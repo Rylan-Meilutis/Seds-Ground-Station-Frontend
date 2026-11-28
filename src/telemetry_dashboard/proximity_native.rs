@@ -39,6 +39,30 @@ impl Fence {
     }
 }
 
+/// What the native layer keeps running for the reporter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Background {
+    Off,
+    /// Location updates (which also keep the app, and so the reporter,
+    /// running in the background), plus the OS fence when there is a
+    /// reference. Location runs without a reference too: otherwise the app
+    /// is suspended in the background, has no fix when a reference appears,
+    /// and the station sees it as "cannot tell" or silent.
+    Location(Option<Fence>),
+}
+
+impl Background {
+    /// The same request, give or take `tolerance_m` of fence movement.
+    pub(crate) fn same_as(&self, other: &Background, tolerance_m: f64) -> bool {
+        match (self, other) {
+            (Background::Off, Background::Off) => true,
+            (Background::Location(None), Background::Location(None)) => true,
+            (Background::Location(Some(a)), Background::Location(Some(b))) => a.close_to(b, tolerance_m),
+            _ => false,
+        }
+    }
+}
+
 #[cfg(target_os = "ios")]
 mod imp {
     use super::*;
@@ -78,10 +102,14 @@ mod imp {
             at_ms: (at * 1000.0) as i64,
         })
     }
-    pub fn set_background(fence: Option<Fence>) {
-        match fence {
-            Some(f) => unsafe { gs26_proximity_start(f.lat, f.lon, f.radius_m) },
-            None => unsafe { gs26_proximity_stop() },
+    pub fn set_background(want: Background) {
+        match want {
+            // NaN centre: location updates only, no region (ProximityShim.m).
+            Background::Location(fence) => {
+                let f = fence.unwrap_or(Fence { lat: f64::NAN, lon: f64::NAN, radius_m: 0.0 });
+                unsafe { gs26_proximity_start(f.lat, f.lon, f.radius_m) }
+            }
+            Background::Off => unsafe { gs26_proximity_stop() },
         }
     }
     pub fn take_wake() -> bool {
@@ -198,15 +226,20 @@ mod imp {
         let at_ms = crate::telemetry_dashboard::gps_android::latest_fix_time_ms()?;
         Some(OwnFix { lat: fix.latitude, lon: fix.longitude, accuracy_m: fix.accuracy_m, at_ms })
     }
-    pub fn set_background(fence: Option<Fence>) {
-        let _ = match fence {
-            Some(f) => call(
+    pub fn set_background(want: Background) {
+        let _ = match want {
+            // NaN centre: the service and location updates without a fence
+            // (ProximityBridge.start).
+            Background::Location(fence) => {
+                let f = fence.unwrap_or(Fence { lat: f64::NAN, lon: f64::NAN, radius_m: 0.0 });
+                call(
                 "start",
                 "(Landroid/content/Context;DDF)V",
-                &[JValue::Double(f.lat), JValue::Double(f.lon), JValue::Float(f.radius_m as f32)],
-                |_, _| Some(()),
-            ),
-            None => call("stop", "(Landroid/content/Context;)V", &[], |_, _| Some(())),
+                    &[JValue::Double(f.lat), JValue::Double(f.lon), JValue::Float(f.radius_m as f32)],
+                    |_, _| Some(()),
+                )
+            }
+            Background::Off => call("stop", "(Landroid/content/Context;)V", &[], |_, _| Some(())),
         };
     }
     pub fn take_wake() -> bool {
@@ -238,7 +271,7 @@ mod imp {
     pub fn own_fix() -> Option<OwnFix> {
         None
     }
-    pub fn set_background(_fence: Option<Fence>) {}
+    pub fn set_background(_want: Background) {}
     pub fn take_wake() -> bool {
         false
     }
@@ -261,8 +294,8 @@ pub(crate) fn request_permission(background: bool) {
 pub(crate) fn own_fix() -> Option<OwnFix> {
     imp::own_fix()
 }
-pub(crate) fn set_background(fence: Option<Fence>) {
-    imp::set_background(fence)
+pub(crate) fn set_background(want: Background) {
+    imp::set_background(want)
 }
 pub(crate) fn take_wake() -> bool {
     imp::take_wake()
@@ -283,5 +316,17 @@ mod tests {
         assert!(!a.close_to(&Fence { lat: 42.001, ..a }, 25.0));
         assert!(!a.close_to(&Fence { radius_m: 300.0, ..a }, 25.0));
         assert_eq!(NATIVE_MOBILE, cfg!(any(target_os = "ios", target_os = "android")));
+    }
+
+    #[test]
+    fn background_requests_compare_with_and_without_a_fence() {
+        let a = Fence { lat: 42.0, lon: -78.0, radius_m: 180.0 };
+        let moved = Fence { lat: 42.0001, ..a };
+        assert!(Background::Off.same_as(&Background::Off, 25.0));
+        assert!(Background::Location(None).same_as(&Background::Location(None), 25.0));
+        assert!(Background::Location(Some(a)).same_as(&Background::Location(Some(moved)), 25.0));
+        assert!(!Background::Location(None).same_as(&Background::Off, 25.0));
+        assert!(!Background::Location(None).same_as(&Background::Location(Some(a)), 25.0));
+        assert!(!Background::Location(Some(a)).same_as(&Background::Location(Some(Fence { lat: 42.01, ..a })), 25.0));
     }
 }

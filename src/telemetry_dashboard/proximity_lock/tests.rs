@@ -205,6 +205,57 @@ fn a_non_participating_report_says_only_why() {
     // Participating but cannot tell: null, which the station treats as unknown.
     let value = serde_json::to_value(sample_report(Participation::AwaitingPermission, Some(Err(Unknown::NoFix)))).unwrap();
     assert_eq!((value["participating"].as_bool(), value["in_range"].is_null()), (Some(true), true));
+    assert_eq!(value["cannot_tell"], "awaiting_permission");
+}
+
+#[test]
+fn a_report_that_cannot_tell_says_why() {
+    // Field report (build 41): the station listed an iPhone as "not reporting
+    // or cannot tell" while it reported every 15 s with in_range null: it had
+    // no rocket fix and no launch site to measure against. The reason now
+    // travels with the report so the station can say so.
+    for (result, why) in [
+        (Some(Err(Unknown::NoReference)), "no_reference"),
+        (Some(Err(Unknown::NoFix)), "no_fix"),
+        (None, "no_fix"),
+    ] {
+        let value = serde_json::to_value(sample_report(Participation::Participating, result)).unwrap();
+        assert!(value["in_range"].is_null());
+        assert_eq!(value["cannot_tell"], why, "{result:?}");
+    }
+    // A definite answer, or a device that does not take part, sends no reason
+    // (and the key stays out of the report).
+    for report in [
+        sample_report(Participation::Participating, Some(Ok(false))),
+        sample_report(Participation::OptedOut, Some(Err(Unknown::NoFix))),
+    ] {
+        assert_eq!(report.cannot_tell, None);
+        assert!(serde_json::to_value(&report).unwrap().get("cannot_tell").is_none());
+    }
+    // A change of reason is sent at once.
+    let a = sample_report(Participation::Participating, Some(Err(Unknown::NoReference)));
+    let b = sample_report(Participation::Participating, Some(Err(Unknown::NoFix)));
+    assert!(report_due(Some((&a, 1_000)), &b, 1_001));
+}
+
+#[test]
+fn unknown_devices_decode_the_station_reason() {
+    let device: DeviceView = serde_json::from_value(json!({
+        "id": "e2d72b9eee72", "name": "rylan's iPhone", "user": "rylan", "platform": "ios", "state": "unknown",
+        "background": true, "cannot_tell": "no_reference",
+        "unknown_reason": "cannot tell: no fresh rocket GPS fix and no launch site configured at the station",
+        "last_report_ms": 1795895237325i64,
+    }))
+    .unwrap();
+    assert_eq!(device.cannot_tell, Some(CannotTell::NoReference));
+    assert!(device.unknown_reason.as_deref().unwrap().contains("no launch site"));
+    // The live station's shape before the reason existed still decodes.
+    let old: DeviceView = serde_json::from_value(json!({
+        "id": "e2d72b9eee72", "name": "rylan's iPhone", "user": "rylan", "platform": "ios", "state": "unknown",
+        "background": true, "last_report_ms": 1795895237325i64,
+    }))
+    .unwrap();
+    assert_eq!((old.cannot_tell, old.unknown_reason), (None, None));
 }
 
 #[test]

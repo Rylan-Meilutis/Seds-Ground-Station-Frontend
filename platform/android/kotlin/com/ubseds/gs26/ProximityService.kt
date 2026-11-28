@@ -101,10 +101,23 @@ class ProximityService : Service() {
         }
     }
 
-    /** Moves the OS fence to the reference point (no-op without a valid one). */
+    /**
+     * Moves the OS fence to the reference point. Without a valid one (no
+     * rocket fix, no launch site) only location runs and an old fence is
+     * removed.
+     */
     @SuppressLint("MissingPermission")
     fun update(lat: Double, lon: Double, radiusM: Float) {
-        if (!ProximityPolicy.validCenter(lat, lon)) return
+        if (!ProximityPolicy.validCenter(lat, lon)) {
+            fenceIntent?.let { pending ->
+                try {
+                    geofencing?.removeGeofences(pending)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "geofence not removed", t)
+                }
+            }
+            return
+        }
         if (!ProximityPolicy.geofencingAllowed(ProximityBridge.permissionState(this))) return
         val client = geofencing ?: LocationServices.getGeofencingClient(this).also { geofencing = it }
         val pending = fenceIntent ?: PendingIntent.getBroadcast(

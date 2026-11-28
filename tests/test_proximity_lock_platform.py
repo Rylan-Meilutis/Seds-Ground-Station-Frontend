@@ -151,3 +151,39 @@ class ProximityNotificationPermission(unittest.TestCase):
             self.assertIn("showNotificationOnceAllowed()", forward.split("\n")[1], name)
             self.assertIn("manager.areNotificationsEnabled()", service, name)
             self.assertIn("manager.notify(NOTIFICATION_ID, notification(this))", service, name)
+
+
+class ProximityLocationWithoutReference(unittest.TestCase):
+    """Build 41 field report: an iPhone stayed "cannot tell" because, with no
+    rocket fix and no launch site, the native layer never started location
+    (and iOS suspended the app in the background). Location now runs while
+    the device takes part; only the OS fence needs a reference."""
+
+    def test_ios_shim_starts_location_for_a_nan_centre(self):
+        shim = (ROOT / "assets/ProximityShim.m").read_text(encoding="utf-8")
+        start = shim[shim.index("- (void)startAtLat:"):shim.index("- (void)stopRegion")]
+        updates = start.index("[m startUpdatingLocation]")
+        no_centre = start.index("if (!hasCentre)")
+        self.assertLess(updates, no_centre, "location starts before the centre is checked")
+        self.assertIn("isnan(lat)", start)
+        self.assertIn("[self stopRegion];", start[no_centre:])
+        rust = (ROOT / "src/telemetry_dashboard/proximity_native.rs").read_text(encoding="utf-8")
+        self.assertIn("Background::Location(fence) =>", rust)
+        self.assertIn("lat: f64::NAN", rust)
+
+    def test_android_bridge_starts_the_service_without_a_fence(self):
+        root = ROOT / "platform/android/kotlin/com/ubseds/gs26"
+        bridge = (root / "ProximityBridge.kt").read_text(encoding="utf-8")
+        start = bridge[bridge.index("fun start(context: Context, lat: Double"):]
+        start = start[:start.index("startForegroundService")]
+        self.assertNotIn("validCenter", start, "an invalid centre must not skip the service")
+        service = (root / "ProximityService.kt").read_text(encoding="utf-8")
+        update = service[service.index("fun update(lat: Double"):]
+        self.assertIn("removeGeofences(pending)", update[:update.index("val client")])
+
+    def test_reports_carry_the_reason_they_cannot_tell(self):
+        model = (ROOT / "src/telemetry_dashboard/proximity_lock.rs").read_text(encoding="utf-8")
+        for value in ["NoFix", "NoReference", "AwaitingPermission"]:
+            self.assertIn(value, model)
+        self.assertIn("pub cannot_tell: Option<CannotTell>,", model)
+        self.assertIn("pub unknown_reason: Option<String>,", model)

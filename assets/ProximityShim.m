@@ -8,7 +8,11 @@
 //    the background (UIBackgroundModes "location", the blue indicator shown),
 //    significant-change monitoring, and a CLCircularRegion around the
 //    reference point (the rocket's fix or the launch site) whose entry/exit
-//    wakes the app even when it was suspended;
+//    wakes the app even when it was suspended. Location runs even with no
+//    reference (start with a NaN centre): it keeps the app and the Rust
+//    reporter running in the background, and the fix is ready the moment a
+//    rocket fix or launch site appears. Before, nothing ran without a
+//    reference, iOS suspended the app, and the station saw "cannot tell";
 //  * keeps the latest fix for Rust, which decides in range / out of range
 //    and sends only that flag. Nothing here sends a location anywhere.
 //
@@ -106,6 +110,12 @@ static NSObject *g_fix_lock;
     }
     self.running = YES;
   }
+  BOOL hasCentre = !isnan(lat) && !isnan(lon) && CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat, lon));
+  if (!hasCentre) {
+    // No reference: location only; drop a region left from an old reference.
+    [self stopRegion];
+    return;
+  }
   // Region monitoring needs "Always"; it is a wake-up, the decision is Rust's.
   if (atomic_load(&g_auth) == kCLAuthorizationStatusAuthorizedAlways &&
       [CLLocationManager isMonitoringAvailableForClass:[CLCircularRegion class]] &&
@@ -122,17 +132,21 @@ static NSObject *g_fix_lock;
   }
 }
 
+- (void)stopRegion {
+  for (CLRegion *region in self.mgr.monitoredRegions) {
+    if ([region.identifier isEqualToString:GS26ProximityRegionId]) {
+      [self.mgr stopMonitoringForRegion:region];
+    }
+  }
+}
+
 - (void)stop {
   if (!self.mgr) {
     return;
   }
   [self.mgr stopUpdatingLocation];
   [self.mgr stopMonitoringSignificantLocationChanges];
-  for (CLRegion *region in self.mgr.monitoredRegions) {
-    if ([region.identifier isEqualToString:GS26ProximityRegionId]) {
-      [self.mgr stopMonitoringForRegion:region];
-    }
-  }
+  [self stopRegion];
   self.mgr.allowsBackgroundLocationUpdates = NO;
   self.running = NO;
 }

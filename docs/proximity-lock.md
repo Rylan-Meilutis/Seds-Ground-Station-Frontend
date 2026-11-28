@@ -14,8 +14,9 @@ This page covers what the app does on each device.
 - It sends the station only `participating`, `in_range` (true / false /
   null), an accuracy class (`high`/`medium`/`low`), which reference it used
   (`rocket`/`pad`), whether it reports in the background, why it does not
-  participate (`user`/`permission_denied`/`unsupported`), a heartbeat counter
-  and its clock. The report type (`proximity_lock::Report`) has no field that
+  participate (`user`/`permission_denied`/`unsupported`), why it cannot tell
+  when `in_range` is null (`cannot_tell`: `no_fix`/`no_reference`/
+  `awaiting_permission`), a heartbeat counter and its clock. The report type (`proximity_lock::Report`) has no field that
   could carry a place, and the station refuses any extra field. A test
   serializes a report and checks that no coordinate, distance or bearing
   appears.
@@ -46,7 +47,11 @@ This page covers what the app does on each device.
 - **hysteresis**: once in range, out only when `distance − accuracy > radius +
   exit margin` (both from the station's settings);
 - a fix older than 5 minutes, or no reference, reports `in_range: null`
-  (the station treats it as unknown).
+  (the station treats it as unknown) with `cannot_tell` saying which. The
+  station names each unknown device with its reason ("no report for over
+  60 s", "cannot tell: no fresh rocket GPS fix and no launch site configured
+  at the station"); the Settings device table shows the station's
+  `unknown_reason` as given.
 
 The reporter (`proximity_lock_view::ProximityRuntime`, mounted once in the
 dashboard) evaluates every second and at once on an OS geofence wake-up,
@@ -70,8 +75,8 @@ and backs off 5 s after an error.
 
 | Platform | How | In the background |
 | --- | --- | --- |
-| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: background location updates (`UIBackgroundModes` `location`, blue indicator), significant-change monitoring, and a `CLCircularRegion` (radius + exit margin, at least 100 m) around the reference that wakes the app on entry/exit; the region moves when the rocket fix moves more than 25 m. | Yes with "Always". With "While Using", until iOS suspends or kills the app. Region monitoring can relaunch a killed app in the background, but the reporter runs only if the app finishes launching. |
-| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, notification "Proximity lock"), `ProximityGeofenceReceiver`: fused location every 10 s into the same Rust fix the map uses, and a Geofencing API fence (needs "Allow all the time"). Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings). | Yes while the service runs ("Allow all the time" for the fence; a service started while the app is open keeps location "while in use"). If Android kills the app, the service stops too. |
+| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: background location updates (`UIBackgroundModes` `location`, blue indicator), significant-change monitoring, and a `CLCircularRegion` (radius + exit margin, at least 100 m) around the reference that wakes the app on entry/exit; the region moves when the rocket fix moves more than 25 m. Location runs while taking part even without a reference (no rocket fix, no launch site): only the region needs one. | Yes with "Always". With "While Using", until iOS suspends or kills the app. Region monitoring can relaunch a killed app in the background, but the reporter runs only if the app finishes launching. |
+| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, notification "Proximity lock"), `ProximityGeofenceReceiver`: fused location every 10 s into the same Rust fix the map uses, and a Geofencing API fence (needs "Allow all the time"). The service runs while taking part even without a reference; only the fence needs one. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings). | Yes while the service runs ("Allow all the time" for the fence; a service started while the app is open keeps location "while in use"). If Android kills the app, the service stops too. |
 | macOS, Windows, Linux | The desktop location (CoreLocation, Windows location, GeoClue) every 15 s while the app is open. | No: best effort while open. |
 | Web | `navigator.geolocation.watchPosition` while the page is open. | No: browsers throttle or stop hidden pages. |
 | Watches | Do not take part. | |
