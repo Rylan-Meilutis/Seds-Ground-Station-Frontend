@@ -45,7 +45,7 @@ pub(crate) fn tone_colors(tone: &str) -> &'static str {
 
 /// A health line the station describes (name, badge text, tone, value),
 /// rendered as given like the client's own lines.
-pub(crate) fn backend_health_line(line: &crate::telemetry_dashboard::types::BackendHealthLine) -> Element {
+pub(crate) fn backend_health_line(line: &super::super::types::BackendHealthLine) -> Element {
     let colors = tone_colors(&line.tone);
     rsx! {
         div { class: "gs26-health-line", "data-health-line": "{line.key}", "data-health": "{line.tone}",
