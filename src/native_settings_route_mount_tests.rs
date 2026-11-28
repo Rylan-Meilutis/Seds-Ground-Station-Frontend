@@ -80,6 +80,8 @@ fn actual_native_settings_route_first_open_has_pin_context_without_connect_or_au
     let before = dom.in_scope(ScopeId::ROOT, || {
         assert!(UrlConfig::_stored_base_url().is_none());
         assert!(crate::auth::current_token().is_none());
+        // Open on Layout, where the header pins live.
+        crate::telemetry_dashboard::test_open_settings_section("layout");
         (UrlConfig::base_http(), crate::auth::current_status())
     });
     dom.rebuild_in_place();

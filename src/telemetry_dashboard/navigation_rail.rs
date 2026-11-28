@@ -19,7 +19,16 @@ pub(super) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
     });
 }
 
-fn group(id: &str) -> &'static str {
+/// The More menu's sections, in display order.
+pub(super) const GROUPS: [&str; 5] = ["Mission", "Telemetry", "Collaboration", "Activity", "Management"];
+/// Whether More is open in the sidebar (remembered on this device).
+pub(super) static MORE_OPEN: GlobalSignal<bool> =
+    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() == Some("true"));
+fn set_more_open(open: bool) {
+    super::persist::set_string("navigation-more-open", if open { "true" } else { "false" });
+    *MORE_OPEN.write() = open;
+}
+pub(super) fn group(id: &str) -> &'static str {
     match id {
         "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" => "Mission",
         "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => "Telemetry",
@@ -28,7 +37,7 @@ fn group(id: &str) -> &'static str {
         _ => "Management",
     }
 }
-fn icon(id: &str) -> &'static str {
+pub(super) fn icon(id: &str) -> &'static str {
     match id {
         "checklists" => "M9 4h11v17H4V4h3 M9 2h6v4H9z M7 11l2 2 3-4 M14 11h3 M7 17h10",
         "state" => "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
@@ -64,6 +73,7 @@ fn icon(id: &str) -> &'static str {
 #[component]
 pub(super) fn NavigationRail(
     items: Vec<NavigationItem>,
+    more: Vec<NavigationItem>,
     active: String,
     title: String,
     on_navigate: EventHandler<String>,
@@ -79,15 +89,34 @@ pub(super) fn NavigationRail(
        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:if collapsed {"M9 5l7 7-7 7"}else{"M15 5l-7 7 7 7"}}}
       }
       nav {"aria-label":"Mission navigation",
-       for category in ["Mission","Telemetry","Collaboration","Activity","Management"] {
-        if items.iter().any(|item|group(&item.id)==category) {
-         div {class:"gs26-navigation-group",p {"{category}"}
-          for item in items.iter().filter(|item|group(&item.id)==category) {
-           {let id=item.id.clone();rsx! {
-            a {href:"#",title:item.label.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
-             svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:icon(&item.id)}} span {"{item.label}"}
+       div {class:"gs26-navigation-group gs26-navigation-primary",
+        for item in items.iter() { NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert} }
+       }
+       if !more.is_empty() {
+        {
+         let more_has_active = more.iter().any(|item| item.id == active);
+         let open = *MORE_OPEN.read() || more_has_active;
+         let more_alert = (warning_alert && more.iter().any(|item| item.id == "warnings")) || (error_alert && more.iter().any(|item| item.id == "errors"));
+         rsx! {
+          button {r#type:"button",class:"gs26-navigation-more","aria-expanded":open.to_string(),"aria-controls":"gs26-navigation-more-list",title:"More pages",
+           "data-alert":if more_alert && !open { if error_alert { "error" } else { "warning" } } else { "none" },
+           onclick:move |_| set_more_open(!open),
+           svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M5 12h.01 M12 12h.01 M19 12h.01"}}
+           span {"More"}
+           i {"aria-hidden":"true", if open {"▴"} else {"▾"}}
+          }
+          if open {
+           div {id:"gs26-navigation-more-list",
+            for category in GROUPS {
+             if more.iter().any(|item|group(&item.id)==category) {
+              div {class:"gs26-navigation-group",p {"{category}"}
+               for item in more.iter().filter(|item|group(&item.id)==category) {
+                NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
+               }
+              }
+             }
             }
-           }}
+           }
           }
          }
         }
@@ -97,6 +126,16 @@ pub(super) fn NavigationRail(
        a {href:"#",onclick:move|e|{e.prevent_default();on_settings.call(());},title:"Settings","aria-label":"Settings",svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"}} span {"Settings"}}
       }
      }
+    }
+}
+
+#[component]
+fn NavigationLink(item: NavigationItem, active: String, on_navigate: EventHandler<String>, warning_alert: bool, error_alert: bool) -> Element {
+    let id = item.id.clone();
+    rsx! {
+        a {href:"#",title:item.label.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
+         svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:icon(&item.id)}} span {"{item.label}"}
+        }
     }
 }
 

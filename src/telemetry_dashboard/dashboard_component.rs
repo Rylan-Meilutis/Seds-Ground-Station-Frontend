@@ -49,7 +49,8 @@ fn TelemetryDashboardInner() -> Element {
     let dashboard_customization = use_signal(load_dashboard_customization);
     let cards = use_signal(custom_dashboard::load_cards);
     use_context_provider(|| cards);
-    let dashboard_edit_mode = use_signal(|| false);
+    // The layout editor (Settings → Layout) over Settings; closing it returns there.
+    let layout_editor_target = use_signal(|| None::<String>);
     let streamer_mode = use_signal(|| persist::get_or(&streamer_mode_key(), "off") == "on");
     let ground_station_view =
         use_signal(|| persist::get_or(&ground_station_view_key(), "off") == "on");
@@ -2641,6 +2642,27 @@ fn TelemetryDashboardInner() -> Element {
         }
     };
     let settings_overlay_open = *show_settings_overlay.read();
+    let layout_editor_overlay: Element = {
+        let open_target = layout_editor_target.read().clone();
+        match (open_target, layout_snapshot.as_ref()) {
+            (Some(start), Some(layout)) if settings_overlay_open => {
+                let valves = custom_dashboard::layout_valve_labels(&layout.state_tab);
+                let targets = vec![
+                    layout_targets::pages_target(layout, *abort_only_mode.read(), *calibration_has_sensors.read(), dashboard_customization),
+                    layout_targets::dashboard_target(cards, &layout.data_tab, &layout.battery, &valves),
+                ];
+                rsx! {
+                    layout_editor::LayoutEditor {
+                        targets,
+                        start,
+                        theme: theme.clone(),
+                        on_close: move |_| { let mut target = layout_editor_target; target.set(None); },
+                    }
+                }
+            }
+            _ => rsx! {},
+        }
+    };
     let settings_overlay: Element = {
         if settings_overlay_open {
             // A filter on this scrolling overlay would contain nested fixed
@@ -2715,6 +2737,13 @@ fn TelemetryDashboardInner() -> Element {
                                 } else { p { "Waiting for station configuration." } }
                             }),
                             on_open_antenna: move |_| { let mut overlay = show_settings_overlay; overlay.set(false); antenna_aiming.set(true); },
+                            on_open_layout_editor: move |target: String| { let mut editor = layout_editor_target; editor.set(Some(target)); },
+                            on_reset_layout: move |_| {
+                                let mut customization = dashboard_customization;
+                                let next = DashboardCustomization::default();
+                                save_dashboard_customization(&next);
+                                customization.set(next);
+                            },
                             distance_units_metric: distance_units_metric,
                             map_header_distance_visible: map_header_distance_visible,
                             map_header_altitude_visible: map_header_altitude_visible,
@@ -2923,9 +2952,9 @@ fn TelemetryDashboardInner() -> Element {
             return rsx! {igt_view::IgtBanner {} admin_console::AdminConsole {
                 on_exit:move |_|{admin_open.set(false);let mut overlay=show_settings_overlay;overlay.set(true);},
                 on_navigate:move |page:String| {
-                    let mut dashboard_edit_mode = dashboard_edit_mode;
+                    let mut layout_editor_target = layout_editor_target;
                     admin_open.set(false);
-                    if page.as_str() == "views" {active_main_tab.set(MainTab::State);dashboard_edit_mode.set(true);}
+                    if page.as_str() == "views" {let mut overlay=show_settings_overlay;overlay.set(true);layout_editor_target.set(Some(layout_editor::PAGES_TARGET.to_string()));}
                 }
             }};
         }
@@ -3426,8 +3455,13 @@ fn TelemetryDashboardInner() -> Element {
                         style {{include_str!("navigation_rail.css")}}
                         style {{include_str!("header.css")}}
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
+                            {
+                            let (primary_tabs, more_tabs) = _primary_and_more_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read());
+                            let nav_item = |tab: MainTab| navigation_rail::NavigationItem{id:_main_tab_to_str(tab).into(),label:_main_tab_label(&layout,tab)};
+                            rsx! {
                             navigation_rail::NavigationRail {
-                                items:_configured_main_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read()).into_iter().map(|tab|navigation_rail::NavigationItem{id:_main_tab_to_str(tab).into(),label:_main_tab_label(&layout,tab)}).collect(),
+                                items:primary_tabs.into_iter().map(nav_item).collect(),
+                                more:more_tabs.into_iter().map(nav_item).collect(),
                                 collapsed:*rail_collapsed.read(),
                                 on_toggle:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next {"true"}else{"false"});},
                                 warning_alert:active_warning_alert,
@@ -3436,6 +3470,8 @@ fn TelemetryDashboardInner() -> Element {
                                 title:navigation_title(layout.branding.app_name.as_deref(),auth::station_name),
                                 on_navigate:move|id:String|{active_main_tab.set(_main_tab_from_str(&id));tabs_expanded.set(false);navigation_rail::close_after_mobile_selection(rail_collapsed);},
                                 on_settings:move |_|{let mut overlay=show_settings_overlay;overlay.set(true);navigation_rail::close_after_mobile_selection(rail_collapsed);},
+                            }
+                            }
                             }
                         }
                         station_mode::OperatingModeNotice {visible:false}
@@ -3506,22 +3542,19 @@ fn TelemetryDashboardInner() -> Element {
                                 span {class:"gs26-desktop-tab-title", "{_main_tab_label(&layout, *active_main_tab.read())}"}
                                 button {
                                     class: "gs26-title-tab-toggle gs26-mobile-tab-picker",
-                                    "aria-expanded": (*tabs_expanded.read() || *dashboard_edit_mode.read()).to_string(),
+                                    "aria-expanded": tabs_expanded.read().to_string(),
                                     "aria-controls": "dashboard-tab-picker-panel",
-                                    "aria-label": if *tabs_expanded.read() || *dashboard_edit_mode.read() { "Close tab picker".to_string() } else { format!("Choose tab · {}", _main_tab_label(&layout, *active_main_tab.read())) },
+                                    "aria-label": if *tabs_expanded.read() { "Close tab picker".to_string() } else { format!("Choose tab · {}", _main_tab_label(&layout, *active_main_tab.read())) },
                                     onclick: {
-                                        let mut editing = dashboard_edit_mode;
                                         let mut actions = header_actions_expanded;
                                         move |_| {
-                                            let next = !(*tabs_expanded.read() || *editing.read());
+                                            let next = !*tabs_expanded.read();
                                             tabs_expanded.set(next);
-
-                                            editing.set(false);
                                             actions.set(false);
                                         }
                                     },
                                     span { "{_main_tab_label(&layout, *active_main_tab.read())}" }
-                                    span { "aria-hidden": "true", style: "font-size:12px;flex-shrink:0;", if *tabs_expanded.read() || *dashboard_edit_mode.read() { "▴" } else { "▾" } }
+                                    span { "aria-hidden": "true", style: "font-size:12px;flex-shrink:0;", if *tabs_expanded.read() { "▴" } else { "▾" } }
                                 }
                             }
 
@@ -3544,7 +3577,6 @@ fn TelemetryDashboardInner() -> Element {
                                     class: "gs26-header-menu-toggle",
                                     onclick: {
                                         let mut header_actions_expanded = header_actions_expanded;
-                                        let mut editing = dashboard_edit_mode;
                                         move |_| {
                                             let next = {
                                                 let current = *header_actions_expanded.read();
@@ -3553,7 +3585,6 @@ fn TelemetryDashboardInner() -> Element {
                                             header_actions_expanded.set(next);
 
                                             tabs_expanded.set(false);
-                                            editing.set(false);
                                         }
                                     },
                                     "Tools"
@@ -3800,28 +3831,13 @@ fn TelemetryDashboardInner() -> Element {
                             div {
                                 class: "gs26-tab-picker-shell",
                                 style: "position:absolute;left:0;top:0;width:100%;min-width:0;height:0;z-index:2100;",
-                                if *tabs_expanded.read() || *dashboard_edit_mode.read() {
+                                if *tabs_expanded.read() {
                                     div {
                                         id: "dashboard-tab-picker-panel",
                                         style:"position:absolute;top:0;left:0;width:min(820px,100%);max-height:70vh;overflow:auto;box-sizing:border-box;padding:10px;border:1px solid {theme.tab_shell_border};border-radius:10px;background:{theme.tab_shell_background};box-shadow:0 12px 32px rgba(0,0,0,0.45);",
-                                        div { style: "display:flex;align-items:center;justify-content:flex-end;gap:8px;",
-                                            button {
-                                                style: "min-height:44px;padding:8px 12px;border-radius:6px;border:1px solid {theme.button_border};background:{theme.button_background};color:{theme.button_text};cursor:pointer;",
-                                                onclick: {
-                                                    let mut editing = dashboard_edit_mode;
-                                                    move |_| {
-                                                        let next = !*editing.read();
-                                                        editing.set(next);
-                                                        tabs_expanded.set(false);
-                                                    }
-                                                },
-                                                if *dashboard_edit_mode.read() { "Done editing" } else { "Organize tabs" }
-                                            }
-                                        }
-                                if *tabs_expanded.read() {
-                                    nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
-                                        style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;padding-top:10px;",
-                                        for tab in _configured_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read()) {
+                                    {
+                                        let (primary_tabs, more_tabs) = _primary_and_more_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
+                                        let tab_button = |tab: MainTab| rsx! {
                                             button {
                                                 key: "main-tab-{_main_tab_to_str(tab)}",
                                                 "data-alert":if tab==MainTab::Warnings && active_warning_alert {"warning"}else if tab==MainTab::Errors && active_error_alert {"error"}else{"none"},
@@ -3833,104 +3849,27 @@ fn TelemetryDashboardInner() -> Element {
                                                 if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", " ⛔" } }
                                                 if tab == MainTab::Notifications { span { style:"{notifications_tab_icon_style}", " ●" } }
                                             }
-                                        }
-                                    }
-                                }
-                    if *dashboard_edit_mode.read() {
-                        div {
-                            style: "flex:1 0 100%; max-height:55vh;overflow:auto;display:flex; flex-direction:column; gap:8px; margin-top:10px; padding:10px; box-sizing:border-box; border:1px dashed {theme.info_accent}; border-radius:12px; background:{theme.info_background};",
-                            div { style: "display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;",
-                                div {
-                                    div { style: "font-size:13px; font-weight:800; color:{theme.info_text};", "Tabs and header" }
-                                    div { style: "font-size:11px; color:{theme.text_muted};", "Saved for your account and this Ground Station on this device." }
-                                }
-                                button {
-                                    style: "padding:5px 9px; border:1px solid {theme.button_border}; border-radius:9px; background:{theme.button_background}; color:{theme.button_text}; cursor:pointer;",
-                                    onclick: {
-                                        let mut dashboard_customization = dashboard_customization;
-                                        move |_| {
-                                            let next = DashboardCustomization::default();
-                                            save_dashboard_customization(&next);
-                                            dashboard_customization.set(next);
-                                        }
-                                    },
-                                    "Reset tab layout"
-                                }
-                            }
-                            custom_dashboard::HeaderPinSettings {}
-                            button { onclick: { let mut editing = dashboard_edit_mode; move |_| { open_dashboard_tool(MainTab::State, active_main_tab, dashboard_customization); editing.set(false); tabs_expanded.set(false); } }, "Edit dashboard cards and content" }
-                            h3 { "Visible tabs and order" }
-                            div { style: "display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:6px;",
-                                for (index, tab) in _ordered_available_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read()).into_iter().enumerate() {
-                                    {
-                                        let tab_id = _main_tab_to_str(tab).to_string();
-                                        let visible = !dashboard_customization.read().hidden.contains(&tab_id);
+                                        };
                                         rsx! {
-                                            div { style: "display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:5px; padding:7px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt};",
-                                                label { style: "display:flex; align-items:center; gap:7px; min-width:0; font-size:12px;",
-                                                    input {
-                                                        r#type: "checkbox",
-                                                        checked: visible || tab == MainTab::State,
-                                                        disabled: tab == MainTab::State,
-                                                        onchange: {
-                                                            let mut dashboard_customization = dashboard_customization;
-                                                            let tab_id = tab_id.clone();
-                                                            move |event| {
-                                                                let mut next = dashboard_customization.read().clone();
-                                                                next.hidden.retain(|id| id != &tab_id);
-                                                                if !event.checked() { next.hidden.push(tab_id.clone()); }
-                                                                save_dashboard_customization(&next);
-                                                                dashboard_customization.set(next);
+                                            nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
+                                                style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
+                                                for tab in primary_tabs { {tab_button(tab)} }
+                                            }
+                                            if !more_tabs.is_empty() {
+                                                h3 { style:"margin:14px 2px 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:{theme.text_muted};", "More" }
+                                                for category in navigation_rail::GROUPS {
+                                                    if more_tabs.iter().any(|tab| navigation_rail::group(_main_tab_to_str(*tab)) == category) {
+                                                        div { key: "more-{category}", style:"margin-top:8px;",
+                                                            p { style:"margin:0 2px 6px;font-size:11px;color:{theme.text_muted};", "{category}" }
+                                                            div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
+                                                                for tab in more_tabs.iter().copied().filter(|tab| navigation_rail::group(_main_tab_to_str(*tab)) == category) { {tab_button(tab)} }
                                                             }
                                                         }
                                                     }
-                                                    span { style: "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{_main_tab_label(&layout, tab)}" }
-                                                }
-                                                button {
-                                                    title: "Move earlier",
-                                                    disabled: index <= 1,
-                                                    style: "padding:3px 7px; border:1px solid {theme.button_border}; border-radius:7px; background:{theme.button_background}; color:{theme.button_text}; cursor:pointer;",
-                                                    onclick: {
-                                                        let mut dashboard_customization = dashboard_customization;
-                                                        let available = _ordered_available_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
-                                                        let tab_id = tab_id.clone();
-                                                        move |_| {
-                                                            let mut next = dashboard_customization.read().clone();
-                                                            let mut order = available.iter().map(|tab| _main_tab_to_str(*tab).to_string()).collect::<Vec<_>>();
-                                                            if let Some(pos) = order.iter().position(|id| id == &tab_id) && pos > 1 { order.swap(pos, pos - 1); }
-                                                            next.order = order;
-                                                            save_dashboard_customization(&next);
-                                                            dashboard_customization.set(next);
-                                                        }
-                                                    },
-                                                    "↑"
-                                                }
-                                                button {
-                                                    title: "Move later",
-                                                    disabled: tab == MainTab::State,
-                                                    style: "padding:3px 7px; border:1px solid {theme.button_border}; border-radius:7px; background:{theme.button_background}; color:{theme.button_text}; cursor:pointer;",
-                                                    onclick: {
-                                                        let mut dashboard_customization = dashboard_customization;
-                                                        let available = _ordered_available_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
-                                                        let tab_id = tab_id.clone();
-                                                        move |_| {
-                                                            let mut next = dashboard_customization.read().clone();
-                                                            let mut order = available.iter().map(|tab| _main_tab_to_str(*tab).to_string()).collect::<Vec<_>>();
-                                                            if let Some(pos) = order.iter().position(|id| id == &tab_id) && pos + 1 < order.len() { order.swap(pos, pos + 1); }
-                                                            next.order = order;
-                                                            save_dashboard_customization(&next);
-                                                            dashboard_customization.set(next);
-                                                        }
-                                                    },
-                                                    "↓"
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
                                     }
                                 }
         }
@@ -4381,6 +4320,7 @@ fn TelemetryDashboardInner() -> Element {
                         }
                     }
                     {settings_overlay}
+                    {layout_editor_overlay}
                     {version_overlay}
                 }
     })();

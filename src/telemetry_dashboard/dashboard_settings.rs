@@ -864,6 +864,7 @@ mod native_settings_mount_tests {
         // The Connect route supplies no dashboard Card context. Mount the same
         // native Settings component directly, without a dashboard or WebView.
         let mut dom = VirtualDom::new(NativeSettingsPage);
+        dom.in_scope(ScopeId::ROOT, || persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout"));
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
         eprintln!("DISCONNECTED_NATIVE_SETTINGS_RENDER {html}");
@@ -900,6 +901,7 @@ mod native_settings_mount_tests {
             let key = custom_dashboard::storage_key();
             persist::set_string(&key, &saved.to_string());
             persist::set_string(&format!("{key}_defaults_version"), "3");
+            persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout");
             (key, saved)
         });
         native.rebuild_in_place();

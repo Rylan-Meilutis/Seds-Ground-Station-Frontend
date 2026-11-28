@@ -113,13 +113,13 @@ fn button_with_text(dom: &VirtualDom, text: &str) -> ElementId {
 }
 fn assert_settings(dom: &VirtualDom, original_base: &str, original_status: &serde_json::Value) {
     let html = dioxus::ssr::render(dom);
-    assert!(html.contains("Pin telemetry to the top bar") && html.contains("Back"), "actual route and pin provider");
+    assert!(html.contains("Pages, dashboard cards, navigation") && html.contains("Back"), "actual route and the Settings section list");
     assert!(!html.contains("Settings scope"), "disconnected Settings shows client preferences only");
     assert!(!html.contains("Encountered panic"));
     let names = component_names(dom);
     assert!(!names.iter().any(|name| name.ends_with("Connect")), "old Connect scope retired: {names:?}");
     assert!(names.iter().any(|name| name.ends_with("NativeSettingsPage")));
-    assert!(names.iter().any(|name| name.ends_with("HeaderPinSettings")));
+    assert!(names.iter().any(|name| name.ends_with("SettingsPage")), "the section list is the Settings page itself");
     dom.in_scope(ScopeId::APP, || {
         assert_eq!(dioxus::history::history().current_route(), "/settings");
         assert_eq!(UrlConfig::base_http(), original_base);

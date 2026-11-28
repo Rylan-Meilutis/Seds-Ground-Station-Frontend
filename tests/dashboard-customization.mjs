@@ -133,7 +133,7 @@ try{
   await page.getByRole('button',{name:'Exit aiming',exact:true}).click();
   await page.getByRole('button',{name:'Aim antenna',exact:true}).waitFor();
   await page.getByRole('button',{name:'Close',exact:true}).click();
-  await page.getByRole('button',{name:'Customize dashboard',exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
   await page.screenshot({path:'/tmp/gs-mission-overview-desktop.png',fullPage:true});
   assert.equal(await page.locator('.antenna-aim').count(),0,'exit restores the dashboard');
   await choose();await page.getByRole('button',{name:/^Detailed/}).click();

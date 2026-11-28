@@ -726,20 +726,24 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
     // Launch metadata is installed by the parent's effect into the history
     // store. Refresh availability even when no telemetry or editor is active.
     let _ = *super::HEADER_CLOCK_TICK.read();
-    let mut cards = use_context::<Signal<Vec<Card>>>();
+    // Layout and defaults are edited in Settings → Layout.
+    let _ = (&battery, &valve_labels);
+    let cards = use_context::<Signal<Vec<Card>>>();
     let extrema_policies = use_memo(use_reactive((&data_layout,), move |(layout,)| {
         cards.read().iter().map(|card| card_minmax_policy(&layout, card)).collect::<Vec<_>>()
     }));
-    let mut editing = use_signal(|| false);
     let mut aggregate = use_signal(|| false);
-    let mut profiles = use_signal(load_profiles);
+    // Settings → Layout edits the profiles; reload when it saves.
+    let profiles = use_memo(move || {
+        let _ = *PROFILE_REVISION.read();
+        load_profiles()
+    });
     let mut preview_phase = use_signal(|| None::<super::mission_phase::Phase>);
-    let mut edit_phase = use_signal(|| super::mission_phase::Phase::InFlight);
     let mut cameras = use_signal(super::live_stream_tab::LiveStreamConfig::default);
     let mut camera_error = use_signal(|| "Loading cameras…".to_string());
     use_future(move || async move {
         loop {
-            if *editing.peek() || cards.peek().iter().any(|card| card.display == "camera" && card.visible) {
+            if cards.peek().iter().any(|card| card.display == "camera" && card.visible) {
                 match super::http_get_json::<super::live_stream_tab::LiveStreamConfig>("/api/live_streams").await {
                     Ok(next) => { if *cameras.peek() != next { cameras.set(next); } camera_error.set(String::new()); }
                     Err(error) => { cameras.set(Default::default()); camera_error.set(format!("Camera service unavailable: {error}")); }
@@ -752,31 +756,10 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
         }
     });
     let snapshot = cards.read().clone();
-    let type_choices = if *editing.read() {
-        // Refresh discovery at the editor heartbeat, not once per telemetry packet.
-        let observed = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| {
-            latest.keys().map(|id| super::resolve_telemetry_text(*id).to_string()).collect::<Vec<_>>()
-        }).unwrap_or_default();
-        data_type_choices(&data_layout, &snapshot, observed)
-    } else { Vec::new() };
-    let (section_choices, sender_choices, unit_choices) = if *editing.read() {
-    let section_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.section).chain(["Cameras".into()]));
-    let observed_senders = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| latest.values().map(|row| row.sender_id).collect::<Vec<_>>()).unwrap_or_default();
-    let sender_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.sender)
-        .chain(observed_senders.into_iter().map(|id| super::resolve_telemetry_text(id).to_string()))
-        .chain(["", "GS", "RRLS", "RF", "FC", "PB", "AB", "VB", "GB", "DAQ"].map(str::to_string)));
-    let unit_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.unit)
-        .chain(["", "%", "kg", "N", "psi", "psig", "bar", "kPa", "MPa", "V", "A", "°C", "m", "m/s", "m/s²", "g", "deg", "rad", "s", "ms"].map(str::to_string)));
-    (section_choices, sender_choices, unit_choices)
-    } else { (Vec::new(), Vec::new(), Vec::new()) };
     let live_phase = super::mission_phase::MISSION_PHASE.read().as_ref().map(|view| view.phase);
     let profiles_snapshot = profiles.read().clone();
     let shown_phase = (*preview_phase.read()).or(if profiles_snapshot.auto_switch { live_phase } else { None });
-    let view: Vec<(usize, bool)> = if *editing.read() {
-        (0..snapshot.len()).map(|index| (index, true)).collect()
-    } else {
-        phase_view(&snapshot, &profiles_snapshot, shown_phase)
-    };
+    let view: Vec<(usize, bool)> = phase_view(&snapshot, &profiles_snapshot, shown_phase);
     let mut sections = Vec::new();
     for (index, visible) in &view { let card = &snapshot[*index]; if *visible && !sections.contains(&card.section) { sections.push(card.section.clone()); } }
     let phase_key = shown_phase.map(|phase| phase.key()).unwrap_or("base");
@@ -786,8 +769,6 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
         (None, Some(phase)) => format!("Base dashboard · state {} (automatic switching off)", phase.label()),
         (None, None) => "Base dashboard · waiting for the station state".to_string(),
     };
-    let edit_phase_value = *edit_phase.read();
-    let edit_profile = profiles_snapshot.profile(edit_phase_value).cloned().unwrap_or_default();
     rsx! {section {class:"gs26-custom-dashboard","data-phase-profile":phase_key,style:"color:{theme.text_primary};--card-button-bg:{theme.button_background};--card-button-border:{theme.button_border};--card-button-text:{theme.button_text};",
         style { {r#"
             .gs26-custom-dashboard { container-type:inline-size; }
@@ -814,8 +795,7 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
                 if super::dashboard_launch_window().is_some_and(|(start,end)|end-start==30_000) {"30s after Launch admission · retained for this launch session"}
                 else {"10min after Launch admission · retained for this launch session"}
             }else{"Live · last 60 seconds"}}
-            button {onclick:move |_| {let next=!*editing.read();editing.set(next); }, if *editing.read(){"Done"}else{"Customize dashboard"}}
-            if !*editing.read() {
+            span {style:"display:contents;",
                 label {style:"display:flex;gap:6px;align-items:center;",
                     "Show "
                     select {aria_label:"Dashboard phase profile",style:"width:auto;",
@@ -828,77 +808,269 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
                 }
                 small {class:"gs26-phase-profile-caption","{phase_caption}"}
             }
-            if *editing.read() {
-                button {onclick:{let restore_layout=data_layout.clone();let restore_battery=battery.clone();let restore_valves=valve_labels.clone();move |_|{let next=layout_defaults(&restore_layout,&restore_battery,&restore_valves);save(&next);cards.set(next);}},"Restore defaults"}
-                button {disabled:snapshot.len()>=32,onclick:move |_|{let mut next=cards.read().clone();let mut card=defaults()[0].clone();card.id=new_card_id(&next,"card");card.label="New telemetry card".into();next.push(card);save(&next);cards.set(next);},"Add card"}
-                button {disabled:snapshot.len()>=32,onclick:move |_|{let mut next=cards.read().clone();let mut card=defaults()[0].clone();card.id=new_card_id(&next,"camera");card.label="Live camera".into();card.section="Cameras".into();card.display="camera".into();card.width="wide".into();next.push(card);save(&next);cards.set(next);},"Add camera"}
-            }
-        }
-        if *editing.read() {p {"Saved for this user and GroundStation on this device. Choose a source, display, visibility and order. Changes do not affect acquisition or safety controls."}}
-        if *editing.read() {
-            fieldset {class:"gs26-phase-profiles",style:"border:1px solid #475569;border-radius:8px;padding:10px;margin:10px 0;",
-                legend {"Phase profiles"}
-                label {style:"display:block;margin-bottom:6px;",
-                    input {r#type:"checkbox",checked:profiles_snapshot.auto_switch,onchange:move |e:Event<FormData>|{let mut next=profiles.read().clone();next.auto_switch=e.checked();save_profiles(&next);profiles.set(next);}}
-                    " Switch the dashboard automatically with the state"
-                }
-                label {"Profile for "
-                    select {aria_label:"Profile phase",style:"width:auto;",onchange:move |e:Event<FormData>|{if let Some(phase)=super::mission_phase::Phase::from_key(&e.value()){edit_phase.set(phase);}},
-                        for phase in super::mission_phase::Phase::ALL {option {value:phase.key(),selected:phase==edit_phase_value,"{phase.label()}"}}
-                    }
-                }
-                small {style:"display:block;margin:6px 0;","Cards marked On top are shown first in this phase, in this order, even if hidden on the base dashboard. Other cards follow in the base order."}
-                button {onclick:move |_|{let mut next=profiles.read().clone();let defaults=super::mission_phase::PhaseProfiles::default();match defaults.profile(edit_phase_value){Some(p)=>{*next.profile_mut(edit_phase_value)=p.clone();}None=>{next.profiles.remove(edit_phase_value.key());}}save_profiles(&next);profiles.set(next);},"Restore this phase's default"}
-                for (index,card) in snapshot.iter().enumerate() {
-                    {
-                        let id=card.id.clone();
-                        let top_pos=edit_profile.top.iter().position(|t|*t==id);
-                        let mode=if top_pos.is_some(){"top"}else if edit_profile.hidden.contains(&id){"hidden"}else{"base"};
-                        let top_len=edit_profile.top.len();
-                        rsx!{div {key:"profile-{index}",style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;",
-                            span {style:"min-width:180px;","{card.section} · {card.label}"}
-                            select {aria_label:"Phase placement for {card.label}",style:"width:auto;",
-                                onchange:{let id=id.clone();move |e:Event<FormData>|{let mut next=profiles.read().clone();let p=next.profile_mut(edit_phase_value);p.top.retain(|t|*t!=id);p.hidden.retain(|h|*h!=id);match e.value().as_str(){"top"=>p.top.push(id.clone()),"hidden"=>p.hidden.push(id.clone()),_=>{}}save_profiles(&next);profiles.set(next);}},
-                                option {value:"base",selected:mode=="base","Base"}
-                                option {value:"top",selected:mode=="top","On top"}
-                                option {value:"hidden",selected:mode=="hidden","Hidden"}
-                            }
-                            if let Some(pos)=top_pos {
-                                button {disabled:pos==0,onclick:move |_|{let mut next=profiles.read().clone();next.profile_mut(edit_phase_value).top.swap(pos,pos-1);save_profiles(&next);profiles.set(next);},"Earlier"}
-                                button {disabled:pos+1==top_len,onclick:move |_|{let mut next=profiles.read().clone();next.profile_mut(edit_phase_value).top.swap(pos,pos+1);save_profiles(&next);profiles.set(next);},"Later"}
-                            }
-                        }}
-                    }
-                }
-            }
         }
         for section in sections {
             h3 {"{section}"}
             div {class:"gs26-card-grid",
                 for (index,card,shown) in view.iter().map(|(index,shown)|(*index,&snapshot[*index],*shown)).filter(|(_,c,shown)|c.section==section && *shown) {
                     div {key:"card-{index}",class:"gs26-dashboard-card","data-card-id":card.id.clone(),"data-width":card.width.clone(),"data-display":card.display.clone(),style:"min-width:0;border:1px solid #475569;border-radius:8px;padding:12px;background:{theme.panel_background_alt};",
-                        if *editing.read() {
-                            CardEditor {card:card.clone(),data_layout:data_layout.clone(),section_choices:section_choices.clone(),sender_choices:sender_choices.clone(),unit_choices:unit_choices.clone(),type_choices:type_choices.clone(),cameras:cameras.read().streams.clone(),onchange:move |next:Card|{let mut all=cards.read().clone();all[index]=next;if valid(&all){save(&all);cards.set(all);}}}
-                            button {disabled:index==0,onclick:move |_|{let mut all=cards.read().clone();all.swap(index,index-1);save(&all);cards.set(all);},"Move up"}
-                            button {disabled:index+1==snapshot.len(),onclick:move |_|{let mut all=cards.read().clone();all.swap(index,index+1);save(&all);cards.set(all);},"Move down"}
-                            button {disabled:snapshot.len()==1,onclick:move |_|{let mut all=cards.read().clone();all.remove(index);save(&all);cards.set(all);},"Remove"}
-                        }
-                        if shown && (card.visible || !*editing.read()) {
+                        if shown {
                             if card.display == "camera" { CameraCard {card:card.clone(),config:cameras.read().clone(),error:camera_error.read().clone()} }
                             else if card.display == "maxima" { MaximaCard {card:card.clone()} }
                             else if card.display == "map" { MiniMapCard {card:card.clone(),dom_id:format!("gs26-mini-map-{}",card.id)} }
                             else { TelemetryCard {card:display_card(card.clone(),test_fire_mode), aggregate:*aggregate.read(), thrust:test_fire_mode && card.data_type=="LOADCELL_WEIGHT_KG", show_min_max:extrema_policies.read().get(index).copied().unwrap_or(card.display=="trend")} }
                         }
-                        if *editing.read() && pinnable(card) {
-                        button { disabled: !card.pinned && snapshot.iter().filter(|c| c.pinned).count() >= 8,
-                            onclick: move |_| { let mut all=cards.read().clone(); all[index].pinned = !all[index].pinned; save(&all); cards.set(all); },
-                            if card.pinned { "Unpin from top bar" } else { "Pin to top bar" }
-                        }}
                     }
                 }
             }
         }
     }}
+}
+
+/// Bumped when Settings → Layout saves phase profiles.
+pub(super) static PROFILE_REVISION: GlobalSignal<u64> = Signal::global(|| 0);
+
+fn display_label(display: &str) -> &'static str {
+    match display {
+        "camera" => "Camera",
+        "map" => "Map",
+        "maxima" => "Flight maxima",
+        "trend" => "Trend",
+        "gauge" => "Gauge",
+        "bar" => "Bar",
+        "state" => "State",
+        _ => "Number",
+    }
+}
+
+/// Every card as a layout-editor item (hidden ones are offered by + Add),
+/// plus templates for new telemetry and camera cards.
+pub(super) fn editor_items(cards: &[Card]) -> Vec<super::layout_editor::EditorItem> {
+    let mut items: Vec<_> = cards
+        .iter()
+        .map(|card| super::layout_editor::EditorItem {
+            id: card.id.clone(),
+            label: card.label.clone(),
+            group: card.section.clone(),
+            icon: None,
+            locked: false,
+            hint: format!("{}|{}", card.width, display_label(&card.display)),
+        })
+        .collect();
+    for (id, label) in [("new:telemetry", "New telemetry card"), ("new:camera", "New camera card")] {
+        items.push(super::layout_editor::EditorItem { id: id.into(), label: label.into(), group: "New".into(), icon: None, locked: false,
+            hint: if id == "new:camera" { "wide|Camera".into() } else { "normal|Number".into() } });
+    }
+    items
+}
+
+/// The shown cards, in order: the editor's one slot.
+pub(super) fn arrangement(cards: &[Card]) -> super::layout_editor::Arrangement {
+    vec![cards.iter().filter(|card| card.visible).map(|card| card.id.clone()).collect()]
+}
+
+/// Cards after an editor save: placed cards shown in the editor's order,
+/// the rest kept but hidden; `new:*` placements become new cards. Defaults
+/// that are not in `cards` (after Reset to defaults) are taken from
+/// `defaults`.
+pub(super) fn apply_arrangement(cards: &[Card], defaults: &[Card], arrangement: &super::layout_editor::Arrangement) -> Vec<Card> {
+    let placed: Vec<String> = arrangement.first().cloned().unwrap_or_default();
+    let mut out: Vec<Card> = Vec::new();
+    for id in &placed {
+        if let Some(card) = cards.iter().chain(defaults.iter()).find(|card| &card.id == id) {
+            if out.iter().any(|c| c.id == card.id) { continue; }
+            let mut card = card.clone();
+            card.visible = true;
+            out.push(card);
+        } else if id.starts_with("new:") {
+            let mut card = defaults_template();
+            let camera = id.starts_with("new:camera");
+            let all: Vec<Card> = cards.iter().chain(out.iter()).cloned().collect();
+            card.id = new_card_id(&all, if camera { "camera" } else { "card" });
+            if camera {
+                card.label = "Live camera".into();
+                card.section = "Cameras".into();
+                card.display = "camera".into();
+                card.width = "wide".into();
+            } else {
+                card.label = "New telemetry card".into();
+            }
+            card.visible = true;
+            out.push(card);
+        }
+    }
+    for card in cards {
+        if !out.iter().any(|c| c.id == card.id) {
+            let mut card = card.clone();
+            card.visible = false;
+            out.push(card);
+        }
+    }
+    out.truncate(32);
+    out
+}
+
+fn defaults_template() -> Card {
+    defaults()[0].clone()
+}
+
+/// The layout defaults with stable ids, for Reset to defaults.
+pub(super) fn default_cards(layout: &super::layout::DataTabLayout, battery: &super::layout::BatteryLayoutConfig, valves: &[(usize, String)]) -> Vec<Card> {
+    let mut cards = layout_defaults(layout, battery, valves);
+    ensure_ids(&mut cards);
+    cards
+}
+
+/// Save cards edited in Settings and update the live dashboard.
+pub(super) fn store_cards(mut target: Signal<Vec<Card>>, next: Vec<Card>) {
+    if valid(&next) {
+        save(&next);
+        target.set(next);
+    }
+}
+
+/// Miniature of the dashboard for the editor preview: one tile per card at
+/// its width, grouped by section like the real dashboard.
+#[component]
+pub(super) fn DashboardPreview(items: Vec<super::layout_editor::EditorItem>, ids: Vec<String>) -> Element {
+    let placed: Vec<super::layout_editor::EditorItem> = ids
+        .iter()
+        .filter_map(|id| {
+            let base = super::layout_editor::template_base(id);
+            items.iter().find(|item| item.id == *id || item.id == base).cloned()
+        })
+        .collect();
+    let mut sections: Vec<String> = Vec::new();
+    for item in &placed {
+        let section = if item.group == "New" { if item.id.starts_with("new:camera") { "Cameras".to_string() } else { "Fill System".to_string() } } else { item.group.clone() };
+        if !sections.contains(&section) { sections.push(section); }
+    }
+    rsx! {
+        div { style: "display:flex;flex-direction:column;gap:8px;font-size:11px;",
+            if placed.is_empty() { p { style: "margin:0;color:#94a3b8;", "The dashboard is empty." } }
+            for section in sections {
+                div { key: "{section}",
+                    div { style: "margin:0 0 4px;font-weight:700;color:#94a3b8;", "{section}" }
+                    div { style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;",
+                        for item in placed.iter().filter(|item| {
+                            let s = if item.group == "New" { if item.id.starts_with("new:camera") { "Cameras" } else { "Fill System" } } else { item.group.as_str() };
+                            s == section
+                        }) {
+                            {
+                                let mut hint = item.hint.split('|');
+                                let width = hint.next().unwrap_or("normal");
+                                let kind = hint.next().unwrap_or("");
+                                let span = match width { "full" => "1 / -1", "wide" => "span 2", _ => "span 1" };
+                                rsx! {
+                                    div { key: "{item.id}", style: "grid-column:{span};min-width:0;padding:6px;border:1px solid #475569;border-radius:6px;background:#111a2b;",
+                                        div { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#e2e8f0;", "{item.label}" }
+                                        div { style: "color:#64748b;", "{kind}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One card's settings (source, display, width, pin) inside the layout
+/// editor. Changes apply at once, like before.
+#[component]
+pub(super) fn CardDetails(card_id: String, data_layout: super::layout::DataTabLayout) -> Element {
+    let mut cards = use_context::<Signal<Vec<Card>>>();
+    let mut cameras = use_signal(Vec::<super::live_stream_tab::LiveStreamSpec>::new);
+    use_future(move || async move {
+        if let Ok(config) = super::http_get_json::<super::live_stream_tab::LiveStreamConfig>("/api/live_streams").await {
+            cameras.set(config.streams);
+        }
+    });
+    let snapshot = cards.read().clone();
+    let Some(index) = snapshot.iter().position(|card| card.id == card_id) else {
+        return rsx! { p { "Save the layout first, then open this card to set its data source." } };
+    };
+    let card = snapshot[index].clone();
+    let observed = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| {
+        latest.keys().map(|id| super::resolve_telemetry_text(*id).to_string()).collect::<Vec<_>>()
+    }).unwrap_or_default();
+    let type_choices = data_type_choices(&data_layout, &snapshot, observed);
+    let section_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.section).chain(["Cameras".into()]));
+    let observed_senders = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| latest.values().map(|row| row.sender_id).collect::<Vec<_>>()).unwrap_or_default();
+    let sender_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.sender)
+        .chain(observed_senders.into_iter().map(|id| super::resolve_telemetry_text(id).to_string()))
+        .chain(["", "GS", "RRLS", "RF", "FC", "PB", "AB", "VB", "GB", "DAQ"].map(str::to_string)));
+    let unit_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.unit)
+        .chain(["", "%", "kg", "N", "psi", "psig", "bar", "kPa", "MPa", "V", "A", "°C", "m", "m/s", "m/s²", "g", "deg", "rad", "s", "ms"].map(str::to_string)));
+    let pinned_count = snapshot.iter().filter(|c| c.pinned).count();
+    rsx! {
+        div { class: "gs26-card-details", style: "display:grid;gap:8px;",
+            style { {".gs26-card-details label{display:grid;gap:4px;font-size:13px}.gs26-card-details small{color:#94a3b8}"} }
+            CardEditor {card:card.clone(),data_layout:data_layout.clone(),section_choices,sender_choices,unit_choices,type_choices,cameras:cameras.read().clone(),
+                onchange:move |next:Card|{let mut all=cards.read().clone();if let Some(slot)=all.iter_mut().find(|c|c.id==next.id){*slot=next;}if valid(&all){save(&all);cards.set(all);}}}
+            if pinnable(&card) {
+                label { style: "display:flex!important;align-items:center;gap:8px;",
+                    input { r#type: "checkbox", checked: card.pinned, disabled: !card.pinned && pinned_count >= 8,
+                        onchange: move |e: Event<FormData>| { let mut all=cards.read().clone(); if let Some(c)=all.iter_mut().find(|c|c.id==card_id){c.pinned=e.checked();} save(&all); cards.set(all); } }
+                    "Pin to the top bar"
+                }
+            }
+        }
+    }
+}
+
+/// Per-phase dashboards: which cards go on top or hide in each state.
+#[component]
+pub(super) fn PhaseProfilesEditor() -> Element {
+    let cards = use_context::<Signal<Vec<Card>>>();
+    let mut profiles = use_signal(load_profiles);
+    let mut edit_phase = use_signal(|| super::mission_phase::Phase::InFlight);
+    let snapshot = cards.read().clone();
+    let profiles_snapshot = profiles.read().clone();
+    let edit_phase_value = *edit_phase.read();
+    let edit_profile = profiles_snapshot.profile(edit_phase_value).cloned().unwrap_or_default();
+    let mut store = move |next: super::mission_phase::PhaseProfiles| {
+        save_profiles(&next);
+        profiles.set(next);
+        *PROFILE_REVISION.write() += 1;
+    };
+    rsx! {
+        div {class:"gs26-phase-profiles",style:"display:grid;gap:8px;",
+            label {style:"display:flex;gap:8px;align-items:center;",
+                input {r#type:"checkbox",checked:profiles_snapshot.auto_switch,onchange:move |e:Event<FormData>|{let mut next=profiles.read().clone();next.auto_switch=e.checked();store(next);}}
+                "Switch with the state"
+            }
+            label {style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;","State "
+                select {aria_label:"Profile phase",style:"width:auto;",onchange:move |e:Event<FormData>|{if let Some(phase)=super::mission_phase::Phase::from_key(&e.value()){edit_phase.set(phase);}},
+                    for phase in super::mission_phase::Phase::ALL {option {value:phase.key(),selected:phase==edit_phase_value,"{phase.label()}"}}
+                }
+                super::info_modal::InfoButton { title: "Phase profiles".to_string(), body: "Cards marked On top are shown first in this state, in this order, even if hidden on the base dashboard. Cards marked Hidden are left out in this state. Other cards follow in the base order.".to_string() }
+            }
+            for (index,card) in snapshot.iter().enumerate() {
+                {
+                    let id=card.id.clone();
+                    let top_pos=edit_profile.top.iter().position(|t|*t==id);
+                    let mode=if top_pos.is_some(){"top"}else if edit_profile.hidden.contains(&id){"hidden"}else{"base"};
+                    let top_len=edit_profile.top.len();
+                    rsx!{div {key:"profile-{index}",style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
+                        span {style:"flex:1 1 160px;min-width:0;","{card.label}"}
+                        select {aria_label:"Placement for {card.label}",style:"width:auto;",
+                            onchange:{let id=id.clone();move |e:Event<FormData>|{let mut next=profiles.read().clone();let p=next.profile_mut(edit_phase_value);p.top.retain(|t|*t!=id);p.hidden.retain(|h|*h!=id);match e.value().as_str(){"top"=>p.top.push(id.clone()),"hidden"=>p.hidden.push(id.clone()),_=>{}}store(next);}},
+                            option {value:"base",selected:mode=="base","Base"}
+                            option {value:"top",selected:mode=="top","On top"}
+                            option {value:"hidden",selected:mode=="hidden","Hidden"}
+                        }
+                        if let Some(pos)=top_pos {
+                            button {disabled:pos==0,"aria-label":"Earlier",onclick:move |_|{let mut next=profiles.read().clone();next.profile_mut(edit_phase_value).top.swap(pos,pos-1);store(next);},"↑"}
+                            button {disabled:pos+1==top_len,"aria-label":"Later",onclick:move |_|{let mut next=profiles.read().clone();next.profile_mut(edit_phase_value).top.swap(pos,pos+1);store(next);},"↓"}
+                        }
+                    }}
+                }
+            }
+            button {style:"justify-self:start;",onclick:move |_|{let mut next=profiles.read().clone();let defaults=super::mission_phase::PhaseProfiles::default();match defaults.profile(edit_phase_value){Some(p)=>{*next.profile_mut(edit_phase_value)=p.clone();}None=>{next.profiles.remove(edit_phase_value.key());}}store(next);},"Restore this state's default"}
+        }
+    }
 }
 
 #[component]
@@ -1028,7 +1200,7 @@ fn CameraCard(card: Card, config: super::live_stream_tab::LiveStreamConfig, erro
         strong {class:"gs26-card-label","{card.label}"}
         if !error.is_empty() {p {role:"status","{error}"}}
         else if !config.can_preview_live {p {"Live cameras require operator or stream-management access."}}
-        else if card.stream_id.is_empty() {p {"Choose a camera source in Customize dashboard."}}
+        else if card.stream_id.is_empty() {p {"Choose a camera source in Settings → Layout → Dashboard."}}
         else if let Some(feed) = feed {
             iframe {src:super::live_stream_tab::media_url(&feed.url),title:card.label.clone(),allow:"autoplay; fullscreen",style:"display:block;width:100%;aspect-ratio:16 / 9;min-height:180px;border:0;margin-top:8px;background:#080d15;", "sandbox":"allow-scripts allow-same-origin"}
         } else {p {role:"status","Camera offline — waiting for {card.stream_id}"}}
@@ -1046,9 +1218,6 @@ fn CardEditor(card: Card, data_layout: super::layout::DataTabLayout,
     let ranges = card_ranges(&card);
     let selected_range = ranges.iter().position(|range| *range == (card.min, card.max)).unwrap_or(0);
     rsx! {div {class:"gs26-card-editor",style:"display:grid;gap:6px;margin-bottom:10px;",
-        label {"Visibility " select {aria_label:"Visibility",value:if card.visible {"show"}else{"hide"},onchange:{let card=card.clone();move |e:Event<FormData>|{let mut c=card.clone();c.visible=e.value()=="show";onchange.call(c);}},
-            option {selected:card.visible,value:"show","Show"} option {selected:!card.visible,value:"hide","Hide"}
-        }}
         label {"Title " input {value:card.label.clone(),maxlength:"127",oninput:{let card=card.clone();move |e:Event<FormData>|{let mut c=card.clone();c.label=e.value();onchange.call(c);}}}}
         label {"Section " select {aria_label:"Section",value:card.section.clone(),onchange:{let card=card.clone();move |e:Event<FormData>|{let mut c=card.clone();c.section=e.value();onchange.call(c);}},
             for name in section_choices {option {selected:name==card.section,value:name.clone(),"{name}"}}
@@ -1320,8 +1489,10 @@ pub(super) fn HeaderPinSettings() -> Element {
     let snapshot = cards.read().clone();
     let count = snapshot.iter().filter(|card|card.pinned).count();
     rsx! {section {
-        h3 {"Pin telemetry to the top bar ({count}/8)"}
-        p {"Pinned values remain visible beside the clock and status as you switch tabs. Edit their sources and formatting in Dashboard."}
+        h3 {style:"display:flex;align-items:center;gap:2px;font-size:15px;",
+            span {"Pin telemetry to the top bar ({count}/8)"}
+            super::info_modal::InfoButton { title: "Pinned telemetry".to_string(), body: "Pinned values stay visible beside the clock and status as you switch pages. Set their sources and formatting with ✎ in Layout → Arrange dashboard.".to_string() }
+        }
         div {style:"display:flex;gap:8px 16px;flex-wrap:wrap;",
             for (index, card) in snapshot.iter().enumerate().filter(|(_,card)|pinnable(card)) {
                 label {
