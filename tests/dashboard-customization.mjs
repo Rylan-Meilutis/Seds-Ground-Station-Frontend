@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import {openSettings,openSettingsSection,closeSettings,openLayoutEditor,layoutEditor,openCardDetails,closeDetails,addFromPicker,removeFromLayout,saveLayout,closeLayoutEditor,pinCards} from './layout-editor-helpers.mjs';
+import {pathToFileURL} from 'node:url';
+// Other tests embed this file as a data: module, so load the helpers by path.
+const {openSettings,openSettingsSection,closeSettings,openLayoutEditor,layoutEditor,openCardDetails,closeDetails,addFromPicker,removeFromLayout,saveLayout,closeLayoutEditor,pinCards}=await import(pathToFileURL(path.resolve('tests/layout-editor-helpers.mjs')).href);
 import {verifyOwnedResetShield,verifyRetiredResetAuth} from './reset-confirmation-owned-shield.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -134,7 +136,7 @@ try{
   await page.getByRole('button',{name:'Exit aiming',exact:true}).click();
   await page.getByRole('button',{name:'Aim antenna',exact:true}).waitFor();
   await page.getByRole('button',{name:'Close',exact:true}).click();
-  await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
+  await page.locator('.gs26-dashboard-card').first().waitFor();
   await page.screenshot({path:'/tmp/gs-mission-overview-desktop.png',fullPage:true});
   assert.equal(await page.locator('.antenna-aim').count(),0,'exit restores the dashboard');
   await choose();await page.getByRole('button',{name:/^Detailed/}).click();

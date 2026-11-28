@@ -113,6 +113,8 @@ async function fullScreen(page,id,{native,shot}){
 try {
  // Desktop: demo (flight), the views by hand, then replays recorded in each mode.
  const context=await browser.newContext({viewport:{width:1440,height:900}});
+ /* every page on (as saved before page defaults): these tests visit specialist pages */
+ await context.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
  const page=await context.newPage();watch(page);
  await page.goto(base+'/preview');
  await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
@@ -186,6 +188,8 @@ try {
 
  // Phone width, iPhone-like: no element Fullscreen API, so the overlay.
  const phone=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ /* every page on (as saved before page defaults): these tests visit specialist pages */
+ await phone.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
  await phone.addInitScript(()=>{for(const k of ['requestFullscreen','webkitRequestFullscreen'])delete Element.prototype[k];});
  const mobile=await phone.newPage();watch(mobile);
  await mobile.goto(base+'/preview');

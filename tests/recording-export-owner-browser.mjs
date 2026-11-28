@@ -16,7 +16,7 @@ fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`
 fixture+=`
 try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
- await context.addInitScript(({session,origin})=>{
+ await context.addInitScript(({session,origin})=>{/* every page on, as saved before page defaults */{const pages='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pages))localStorage.setItem(pages,'{}');}
   if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};
   localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));
  },{session,origin});

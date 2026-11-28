@@ -8,6 +8,8 @@ const boundary=source.indexOf('try {\n const context=');
 if(boundary<0)throw Error('Dashboard fixture boundary changed');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE||'playwright'",JSON.stringify(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright')));
 fixture=fixture.replace("const server=http.createServer",`dashboardLayout.test_fire_mode=true;
+// The live-graphs fixture already lists the 50 kg loadcell; this one configures it.
+dashboardLayout.data_tab.tabs=dashboardLayout.data_tab.tabs.filter(tab=>tab.id!=='LOADCELL_50_WEIGHT_KG');
 dashboardLayout.data_tab.tabs.push(
  {id:'LOADCELL_50_WEIGHT_KG',label:'Configured loadcell',channels:['Mass'],show_min_max:true},
  {id:'BAROMETER_DATA',label:'Configured altitude',channels:['Altitude','Pressure','Temperature'],show_min_max:true},
@@ -49,7 +51,7 @@ fixture+=`try {
   card('Unconfigured trend','UNKNOWN_METRIC','CUSTOM',0,'trend')
  ]));localStorage.setItem(key+'_defaults_version','3');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
+ await page.goto(origin);await page.locator('.gs26-dashboard-card').first().waitFor();
  while(!sockets.size)await page.waitForTimeout(20);
  const aggregate=page.getByRole('button',{name:'Show launch aggregate',exact:true});
  await aggregate.waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Show launch aggregate'&&!e.disabled));
