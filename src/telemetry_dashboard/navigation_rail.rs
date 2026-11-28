@@ -21,9 +21,11 @@ pub(super) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
 
 /// The More menu's sections, in display order.
 pub(super) const GROUPS: [&str; 5] = ["Mission", "Telemetry", "Collaboration", "Activity", "Management"];
-/// Whether More is open in the sidebar (remembered on this device).
+/// Whether More is open in the sidebar (remembered on this device). Open
+/// until the viewer closes it: the groups keep a long list readable, and on
+/// a phone the whole sidebar is already a menu.
 pub(super) static MORE_OPEN: GlobalSignal<bool> =
-    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() == Some("true"));
+    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() != Some("false"));
 fn set_more_open(open: bool) {
     super::persist::set_string("navigation-more-open", if open { "true" } else { "false" });
     *MORE_OPEN.write() = open;
