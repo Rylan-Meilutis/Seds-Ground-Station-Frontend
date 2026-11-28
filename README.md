@@ -42,15 +42,16 @@ Regression checks: `cargo test --bin groundstation_frontend` and
 `cargo test --bin groundstation_frontend -- --ignored --nocapture --test-threads=1`
 (the latter includes long-history profiling checks).
 
-Open **State → Customize dashboard** to add, hide, remove, reorder or configure
-telemetry cards. Cards support numbers, bars, gauges, short trends and binary
+Open **Settings → Layout → Arrange dashboard** to add, hide, reorder or configure
+telemetry cards (drag rows, or press and hold on a phone; ✎ opens a card's
+source and display settings). Cards support numbers, bars, gauges, short trends and binary
 state indicators. Labels are the only free-text card fields. Choose section,
 source, board, named channel, unit label, precision, width and display range from
 dropdowns. Changing source resets its board/channel/unit/range defaults. Existing
 custom units, sections and ranges remain selectable; unit labels do not convert
 measurements.
 Layouts are saved locally per user and backend address; they do not synchronize
-between computers. **Restore defaults** restores the standard layout.
+between computers. **Reset to defaults** restores the standard layout.
 
 Defaults group both loadcells, pressure, fill percentage, valve states and
 fill-system batteries under **Fill System**, and battery/GPS/barometer readings
@@ -117,11 +118,18 @@ permissions. CSV viewing does not grant permission to operate valves.
 
 ## Dashboard
 
-Dashboard opens on a customizable telemetry and live-camera card layout. Use
-**Customize dashboard** to add cards, pick data/camera sources, resize cards, and
-change their sections, order and visibility. Layouts are saved per user and station;
-telemetry values can be pinned to the centered status bar. The boxed active-tab selector
-opens the tab picker without pushing content down. The previous
+Dashboard opens on a customizable telemetry and live-camera card layout. Layout
+is edited only from **Settings → Layout**: **Arrange pages** chooses the few pages
+in the top bar (Dashboard, Actions, Data and Map by default) and which others sit,
+grouped, under **More**; pages taken off are switched off (specialist pages such as
+raw streams, network topology, live diagrams, 3D replay, sequence history, data
+export and cameras start off). **Arrange dashboard** adds cards, picks data/camera
+sources, resizes cards and changes their order and visibility. The editor shows a
+live preview, lists the changes before saving, and has a short guide on first use
+(the **?** button shows it again). Layouts are saved per user and station; layouts
+saved before this change keep every page they showed. Telemetry values can be
+pinned to the centered status bar. The boxed active-tab selector opens the tab
+picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.
 
 The 3D model is confined to the delayed stream: it appears when no cameras are
