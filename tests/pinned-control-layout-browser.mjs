@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {pinCards} from './layout-editor-helpers.mjs';
+import {pathToFileURL} from 'node:url';
+// Other tests embed this file as a data: module, so load the helpers by path.
+const {pinCards}=await import(pathToFileURL(path.resolve('tests/layout-editor-helpers.mjs')).href);
 if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -66,7 +68,7 @@ try {
  const context=await browser.newContext({viewport:{width:1280,height:900}});
  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(8000);
- await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
+ await page.goto(origin);await page.locator('.gs26-dashboard-card').first().waitFor();
  // Pins are chosen in Settings → Layout.
  await pinCards(page,['50 kg loadcell']);
  const strip=page.locator('[aria-label="Pinned telemetry"]'),point=strip.locator(':scope > div').first();await strip.waitFor();

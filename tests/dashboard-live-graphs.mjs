@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
-import {openLayoutEditor,addFromPicker,saveLayout,layoutEditor,openCardDetails,closeDetails,closeLayoutEditor,closeSettings,removeFromLayout} from './layout-editor-helpers.mjs';
+import {pathToFileURL} from 'node:url';
+// Other tests embed this file as a data: module, so load the helpers by path.
+const {openLayoutEditor,addFromPicker,saveLayout,layoutEditor,openCardDetails,closeDetails,closeLayoutEditor,closeSettings,removeFromLayout}=await import(pathToFileURL(path.resolve('tests/layout-editor-helpers.mjs')).href);
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
 const example=name=>JSON.parse(fs.readFileSync(`docs/api-examples/${name}.json`,'utf8'));
@@ -58,7 +60,7 @@ try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
+ await page.goto(origin);await page.locator('.gs26-dashboard-card').first().waitFor();
  while(!sockets.size)await page.waitForTimeout(20);
  const card=page.locator('.gs26-dashboard-card').filter({has:page.getByText('50 kg loadcell',{exact:true})});
  await card.locator('.gs26-card-value').evaluate(e=>{window.changes=[];window.watch=new MutationObserver(()=>window.changes.push({at:performance.now(),text:e.textContent}));watch.observe(e,{subtree:true,characterData:true,childList:true});});

@@ -13,6 +13,8 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const shots=process.env.GS_UI_ARTIFACTS;
 try {
  const context=await browser.newContext({viewport:{width:1280,height:860}});
+ /* every page on (as saved before page defaults): these tests visit specialist pages */
+ await context.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
  const page=await context.newPage();const errors=[];let requests=null,ws=null;
  page.on('pageerror',e=>errors.push(e.message));
  // After the file is chosen: everything but blob/data URLs and the page's own

@@ -106,7 +106,7 @@ try {
  async function open(roles,permissions){
   const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});
   const status={...session,roles,permissions:{view_data:true,send_commands:false,...permissions}};
-  await context.addInitScript(({status,origin})=>{
+  await context.addInitScript(({status,origin})=>{{const pages='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pages))localStorage.setItem(pages,'{}');}
    if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};
    localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session:status,remember_me:true}}]}));
   },{status,origin});
