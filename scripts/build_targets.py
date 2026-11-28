@@ -82,6 +82,87 @@ def watch_widget_skipped_text(widget_bundle_id, sign_kind="development"):
             "create that App ID + profile to get the PTT complication")
 WEAR_APK_NAME = "GS26-WearOS.apk"
 
+# Lock-screen Live Activity (liveactivity/apple/project.yml,
+# docs/live-activity.md): a WidgetKit extension embedded at
+# GS26.app/PlugIns/GS26LiveActivity.appex and the framework the app loads to
+# drive ActivityKit at GS26.app/Frameworks/GS26LiveActivityKit.framework.
+# Device builds embed them only when a provisioning profile for
+# <phone id>.liveactivity exists; without one the app ships without them.
+LIVE_ACTIVITY_APPLE = Path("liveactivity") / "apple"
+LIVE_ACTIVITY_APPEX = "GS26LiveActivity.appex"
+LIVE_ACTIVITY_FRAMEWORK = "GS26LiveActivityKit.framework"
+LIVE_ACTIVITY_BUNDLE_SUFFIX = ".liveactivity"
+LIVE_ACTIVITY_DISTRIBUTION_PROFILE_ENV = "IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION"
+
+
+def live_activity_build_commands(root, debug, simulator=False):
+    """Generate the Live Activity project and build the widget extension and
+    its framework unsigned (signed later with the iOS app, inner first)."""
+    apple = root / LIVE_ACTIVITY_APPLE
+    sdk = "iphonesimulator" if simulator else "iphoneos"
+    destination = "generic/platform=iOS Simulator" if simulator else "generic/platform=iOS"
+    return [
+        ["xcodegen", "generate", "--spec", str(apple / "project.yml"), "--project", str(apple)],
+        ["xcodebuild", "-project", str(apple / "GS26LiveActivity.xcodeproj"), "-scheme", "GS26LiveActivity",
+         "-configuration", "Debug" if debug else "Release", "-sdk", sdk, "-destination", destination,
+         "-derivedDataPath", str(root / "target" / "liveactivity" / sdk),
+         "ONLY_ACTIVE_ARCH=NO", "CODE_SIGNING_ALLOWED=NO", "build"],
+    ]
+
+
+def live_activity_products(root, debug, simulator=False):
+    """(appex, framework) built by live_activity_build_commands."""
+    sdk = "iphonesimulator" if simulator else "iphoneos"
+    config = "Debug" if debug else "Release"
+    products = root / "target" / "liveactivity" / sdk / "Build" / "Products" / f"{config}-{sdk}"
+    return products / LIVE_ACTIVITY_APPEX, products / LIVE_ACTIVITY_FRAMEWORK
+
+
+def live_activity_skipped_text(bundle_id, sign_kind="development"):
+    return (f"Live Activity skipped: no {sign_kind} profile for {bundle_id}; "
+            "create that App ID + profile to get the lock-screen live status")
+
+
+def _write_plist(path, info, raw):
+    fmt = plistlib.FMT_BINARY if raw.startswith(b"bplist") else plistlib.FMT_XML
+    path.write_bytes(plistlib.dumps(info, fmt=fmt))
+
+
+def embed_live_activity(appex, framework, ios_app):
+    """Copy the widget extension into PlugIns/ and its framework into
+    Frameworks/ of the (unsigned) iOS app, give both the app's version and
+    build (App Store Connect rejects a mismatch), and declare
+    NSSupportsLiveActivities in the app. Returns the embedded appex."""
+    appex, framework, ios_app = Path(appex), Path(framework), Path(ios_app)
+    with (ios_app / "Info.plist").open("rb") as f: ios_info = plistlib.load(f)
+    phone_id = ios_info.get("CFBundleIdentifier")
+    with (appex / "Info.plist").open("rb") as f: appex_info = plistlib.load(f)
+    if appex_info.get("CFBundleIdentifier") != f"{phone_id}{LIVE_ACTIVITY_BUNDLE_SUFFIX}":
+        raise RuntimeError(f"Live Activity extension id {appex_info.get('CFBundleIdentifier')!r} is not "
+                           f"{phone_id}{LIVE_ACTIVITY_BUNDLE_SUFFIX}")
+    if (appex_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension":
+        raise RuntimeError("The Live Activity extension is not a WidgetKit extension")
+    placed = []
+    for source, folder in ((appex, "PlugIns"), (framework, "Frameworks")):
+        destination = ios_app / folder / source.name
+        if destination.exists(): shutil.rmtree(destination)
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copytree(source, destination, symlinks=True)
+        placed.append(destination)
+    values = {key: ios_info[key] for key in WATCH_VERSION_KEYS if ios_info.get(key)}
+    for bundle in placed:
+        path = bundle / "Info.plist"
+        raw = path.read_bytes()
+        info = plistlib.loads(raw)
+        if values and any(info.get(key) != value for key, value in values.items()):
+            info.update(values)
+            _write_plist(path, info, raw)
+    raw = (ios_app / "Info.plist").read_bytes()
+    if ios_info.get("NSSupportsLiveActivities") is not True:
+        ios_info["NSSupportsLiveActivities"] = True
+        _write_plist(ios_app / "Info.plist", ios_info, raw)
+    return placed[0]
+
 
 XCODE_INSTALL_HINT = ("install Xcode from the App Store, open it once, then run\n"
                       "    sudo xcode-select -s /Applications/Xcode.app/Contents/Developer")

@@ -291,7 +291,13 @@ decoded into the same `$RUNNER_TEMP/seds-release-signing` directory and
 removed by the same cleanup. Only then does the job install XcodeGen
 (`brew install xcodegen`) and use the image's watchOS SDK, as the `watchos`
 row of `platforms.yml` does. Without the watch secret the job builds the
-iPhone-only IPA and its summary says the watch app is not embedded.
+iPhone-only IPA and its summary says the watch app is not embedded. The
+optional `IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64` (the Live
+Activity widget extension `com.UBSEDS.GS26.liveactivity`) is decoded the same
+way; with it the job installs XcodeGen too and `build.py` embeds the
+extension and its framework in the IPA (docs/live-activity.md). Without it
+the summary says the Live Activity is not embedded.
 
-`tests/test_ci_release.py` and `tests/test_ci_watch_store.py` enforce this.
+`tests/test_ci_release.py`, `tests/test_ci_watch_store.py` and
+`tests/test_ci_live_activity_store.py` enforce this.
 See `docs/releasing.md`.

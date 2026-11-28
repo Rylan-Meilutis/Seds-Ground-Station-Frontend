@@ -1035,6 +1035,9 @@ pub fn SettingsPage(
             p {role:"status",class:"gs26-operating-mode", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
             }
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
+                if super::live_activity::SUPPORTED_PLATFORM {
+                    super::live_activity::LiveActivitySettingsCard { theme: theme.clone() }
+                }
                 div { style: "{card_style}",
                     h3 { style:"margin:0;font-size:15px;", "Antenna alignment" }
                     p { style:"margin:0;color:{theme.text_soft};font-size:14px;", "Aim toward the rocket, RRLS or GroundStation." }

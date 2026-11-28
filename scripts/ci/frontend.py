@@ -387,8 +387,8 @@ def ci_env():
     for key in list(env):
         if key.startswith(("NOTARY_", "IOS_DISTRIBUTION_", "IOS_DEVELOPMENT_", "ANDROID_KEY", "ANDROID_UPLOAD_",
                            "SEDS_GS_CI_ANDROID_", "SEDS_GS_RELEASE_", "SEDS_GS_NOTARY_", "MACOS_SIGNING_",
-                           "MACOS_DEVELOPER_ID_", "APPLE_NOTARY_", "APPLE_APP_SPECIFIC_",
-                           "IOS_APPSTORE_", "IOS_WATCH_", "PLAY_SERVICE_ACCOUNT_")) or key in {"APPLE_ID", "APPLE_TEAM_ID"}:
+                           "MACOS_DEVELOPER_ID_", "APPLE_NOTARY_", "APPLE_APP_SPECIFIC_", "IOS_APPSTORE_",
+                           "IOS_WATCH_", "IOS_LIVE_ACTIVITY_", "PLAY_SERVICE_ACCOUNT_")) or key in {"APPLE_ID", "APPLE_TEAM_ID"}:
             env.pop(key)
     bins = [ROOT / ".ci-tools/dx/bin", ROOT / ".ci-tools/wasm-bindgen", ROOT / ".ci-tools/binaryen/bin", ROOT / ".ci-tools/linuxdeploy/bin", ROOT / ".ci-tools/node/node_modules/.bin"]
     env["PATH"] = os.pathsep.join(map(str, bins)) + os.pathsep + env.get("PATH", "")
@@ -857,7 +857,7 @@ RELEASE_SIGNING_ENV = {
                 "ANDROID_KEY_ALIAS", "ANDROID_KEYSTORE_TYPE"),
     "macos": ("MACOS_SIGNING_IDENTITY", "NOTARY_PROFILE", "NOTARY_KEYCHAIN"),
     "ios": ("IOS_DISTRIBUTION_MOBILEPROVISION", "IOS_WATCH_DISTRIBUTION_MOBILEPROVISION",
-            "IOS_WATCH_WIDGETS_DISTRIBUTION_MOBILEPROVISION"),
+            "IOS_WATCH_WIDGETS_DISTRIBUTION_MOBILEPROVISION", "IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION"),
 }
 ANDROID_RELEASE_SECRETS = ("ANDROID_UPLOAD_KEYSTORE_B64", "ANDROID_KEYSTORE_PASSWORD")
 MACOS_CERT_SECRETS = ("MACOS_DEVELOPER_ID_P12_B64", "MACOS_DEVELOPER_ID_P12_PASSWORD")
@@ -895,6 +895,14 @@ IOS_WATCH_PROFILE_ENV = "IOS_WATCH_DISTRIBUTION_MOBILEPROVISION"
 IOS_WATCH_WIDGETS_PROFILE_ENV = "IOS_WATCH_WIDGETS_DISTRIBUTION_MOBILEPROVISION"
 WATCH_APP_NAME = "GS26Watch.app"
 WATCH_WIDGET_APPEX = "GS26WatchWidgets.appex"
+# Optional: App Store profile for the Live Activity widget extension
+# (docs/live-activity.md; the same ids as build_targets). Without it the IPA
+# ships without the lock-screen Live Activity.
+IOS_LIVE_ACTIVITY_BUNDLE_ID = IOS_BUNDLE_ID + ".liveactivity"
+IOS_LIVE_ACTIVITY_PROFILE_SECRET = "IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64"
+IOS_LIVE_ACTIVITY_PROFILE_ENV = "IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION"
+LIVE_ACTIVITY_APPEX = "GS26LiveActivity.appex"
+LIVE_ACTIVITY_FRAMEWORK = "GS26LiveActivityKit.framework"
 PLAY_STORE_SECRETS = ("PLAY_SERVICE_ACCOUNT_JSON_B64",)
 # store -> (build target, secrets whose presence enables the store, every secret it then needs)
 STORES = {
@@ -1204,7 +1212,7 @@ def release_env(name):
                                "run release-ios-signing with the GitHub secrets first")
         if Path(profile).resolve().parent != release_signing_dir():
             raise RuntimeError("The App Store profile must be the job-local file written by release-ios-signing")
-        for key in (IOS_WATCH_PROFILE_ENV, IOS_WATCH_WIDGETS_PROFILE_ENV):
+        for key in (IOS_WATCH_PROFILE_ENV, IOS_WATCH_WIDGETS_PROFILE_ENV, IOS_LIVE_ACTIVITY_PROFILE_ENV):
             if env.get(key) and Path(env[key]).resolve().parent != release_signing_dir():
                 raise RuntimeError(f"{key} must be the job-local file written by release-ios-signing")
         if env.get(IOS_WATCH_WIDGETS_PROFILE_ENV) and not env.get(IOS_WATCH_PROFILE_ENV):
@@ -1634,6 +1642,27 @@ def prepare_watch_release_signing(directory, team, certificate_sha1, now=None):
             f"**without** its push-to-talk widget: {IOS_WATCH_WIDGETS_PROFILE_SECRET} is not set."]
 
 
+def prepare_live_activity_release_signing(directory, team, certificate_sha1, now=None):
+    """The optional Live Activity extension App Store profile. Returns the job
+    summary lines; exports IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION for
+    build.py and the step output `live_activity`.
+
+    No secret: the release goes ahead without the Live Activity, as before.
+    A secret that is set but wrong fails the job."""
+    if not os.environ.get(IOS_LIVE_ACTIVITY_PROFILE_SECRET, "").strip():
+        github_file("GITHUB_OUTPUT", {"live_activity": "false"})
+        return [f"- Live Activity: **not embedded**. {IOS_LIVE_ACTIVITY_PROFILE_SECRET} is not set, so the IPA has "
+                "no lock-screen Live Activity (see docs/releasing.md)."]
+    path, info = watch_store_profile(directory, IOS_LIVE_ACTIVITY_PROFILE_SECRET,
+                                     "liveactivity-appstore.mobileprovision", IOS_LIVE_ACTIVITY_BUNDLE_ID, team,
+                                     certificate_sha1, now)
+    expires = info.get("ExpirationDate")
+    report_expiry("Live Activity App Store profile", expires if isinstance(expires, datetime.datetime) else None, now)
+    github_file("GITHUB_ENV", {IOS_LIVE_ACTIVITY_PROFILE_ENV: str(path)})
+    github_file("GITHUB_OUTPUT", {"live_activity": "true"})
+    return [f"- Live Activity: **embedded** (`{IOS_LIVE_ACTIVITY_BUNDLE_ID}`, profile `{info.get('Name')}`)."]
+
+
 def prepare_ios_release_signing():
     require_secrets(IOS_STORE_SECRETS, "App Store signing")
     directory = release_signing_dir(create=True)
@@ -1656,8 +1685,9 @@ def prepare_ios_release_signing():
     expires = info.get("ExpirationDate")
     report_expiry("App Store provisioning profile", expires if isinstance(expires, datetime.datetime) else None)
     watch = prepare_watch_release_signing(directory, team, distribution[0][0])
+    live_activity = prepare_live_activity_release_signing(directory, team, distribution[0][0])
     job_summary([f"App Store signing: `{distribution[0][1]}`, profile `{info.get('Name')}` "
-                 f"(team {team}, expires {info.get('ExpirationDate')}).", *watch])
+                 f"(team {team}, expires {info.get('ExpirationDate')}).", *watch, *live_activity])
 
 
 def store_command(name, watch=False):
@@ -1682,6 +1712,9 @@ def store_build(name):
     watch = name == "ios" and bool(env.get(IOS_WATCH_PROFILE_ENV))
     if watch and not shutil.which("xcodegen", path=env["PATH"]):
         raise RuntimeError("Embedding the Apple Watch app needs xcodegen (brew install xcodegen); see CI-RUNNERS.md")
+    live_activity = name == "ios" and bool(env.get(IOS_LIVE_ACTIVITY_PROFILE_ENV))
+    if live_activity and not shutil.which("xcodegen", path=env["PATH"]):
+        raise RuntimeError("Embedding the Live Activity needs xcodegen (brew install xcodegen); see CI-RUNNERS.md")
     if (ROOT / "artifacts" / name).exists() or (watch and (ROOT / "artifacts" / "watchos").exists()):
         raise RuntimeError("Refusing stale platform artifact directory; use a fresh checkout")
     (ROOT / "ci-results").mkdir(exist_ok=True)
@@ -1855,8 +1888,42 @@ def verify_store_watch(app, phone_plist, *, team, authority, expect_watch, expec
             f"({build}), companion `{IOS_BUNDLE_ID}`){widget}; same signer and team"]
 
 
+def verify_store_live_activity(app, phone_plist, *, team, authority, expect):
+    """The Live Activity in Payload/<app>.app: the widget extension in PlugIns
+    (verified like the watch widget) and its framework in Frameworks, plus
+    NSSupportsLiveActivities, when expected (its profile was prepared).
+    Returns the summary lines."""
+    plugins = app / "PlugIns"
+    appexes = sorted(plugins.glob("*.appex")) if plugins.is_dir() else []
+    framework = app / "Frameworks" / LIVE_ACTIVITY_FRAMEWORK
+    names = [a.name for a in appexes]
+    if not expect:
+        if LIVE_ACTIVITY_APPEX in names or framework.exists():
+            raise RuntimeError("The IPA embeds the Live Activity although no Live Activity App Store profile was "
+                               "prepared")
+        return ["- Live Activity: **not embedded** (no Live Activity App Store profile)"]
+    if names != [LIVE_ACTIVITY_APPEX]:
+        raise RuntimeError(f"Expected PlugIns/{LIVE_ACTIVITY_APPEX} in the IPA, found {names}")
+    if not framework.is_dir():
+        raise RuntimeError(f"The IPA has the Live Activity extension but no Frameworks/{LIVE_ACTIVITY_FRAMEWORK}")
+    version, build = phone_plist.get("CFBundleShortVersionString"), phone_plist.get("CFBundleVersion")
+    appex_plist = verify_embedded_bundle(appexes[0], label="Live Activity extension",
+                                         bundle_id=IOS_LIVE_ACTIVITY_BUNDLE_ID, secret=IOS_LIVE_ACTIVITY_PROFILE_SECRET,
+                                         team=team, authority=authority, version=version, build=build)
+    if (appex_plist.get("NSExtension") or {}).get("NSExtensionPointIdentifier") != "com.apple.widgetkit-extension":
+        raise RuntimeError("The embedded Live Activity extension is not a WidgetKit extension")
+    status, details = codesign_details(framework)
+    if status or distribution_authority(details) != authority or signed_team(details) != team:
+        raise RuntimeError(f"Frameworks/{LIVE_ACTIVITY_FRAMEWORK} is not signed by {authority} for team {team}")
+    if phone_plist.get("NSSupportsLiveActivities") is not True:
+        raise RuntimeError("The IPA embeds the Live Activity but its Info.plist lacks NSSupportsLiveActivities")
+    return [f"- Live Activity: **embedded** at `PlugIns/{LIVE_ACTIVITY_APPEX}` (`{IOS_LIVE_ACTIVITY_BUNDLE_ID}` "
+            f"{version} ({build})) with `Frameworks/{LIVE_ACTIVITY_FRAMEWORK}`; same signer and team"]
+
+
 def verify_store_ios(info):
     ipa = ROOT / STORE_OUTPUTS["ios"]
+    expect_live_activity = bool(os.environ.get(IOS_LIVE_ACTIVITY_PROFILE_ENV, "").strip())
     expect_watch = bool(os.environ.get(IOS_WATCH_PROFILE_ENV, "").strip())
     expect_widget = expect_watch and bool(os.environ.get(IOS_WATCH_WIDGETS_PROFILE_ENV, "").strip())
     with tempfile.TemporaryDirectory(prefix="ipa-verify-") as temp:
@@ -1893,8 +1960,10 @@ def verify_store_ios(info):
             raise RuntimeError("The IPA's app is not signed with an Apple Distribution identity")
         watch = verify_store_watch(app, plist, team=team, authority=authority,
                                    expect_watch=expect_watch, expect_widget=expect_widget)
+        live_activity = verify_store_live_activity(app, plist, team=team, authority=authority,
+                                                   expect=expect_live_activity)
     job_summary([f"### TestFlight IPA", f"- `{IOS_BUNDLE_ID}` {info['version']} ({info['build']})",
-                 f"- Signed by `{authority}`, App Store profile embedded", *watch])
+                 f"- Signed by `{authority}`, App Store profile embedded", *watch, *live_activity])
 
 
 def store_verify(name, tag):

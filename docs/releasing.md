@@ -299,6 +299,7 @@ secrets first.
 | `IOS_APPSTORE_PROFILE_B64` | base64 of the **App Store** provisioning profile for `com.UBSEDS.GS26`, made with that certificate |
 | `IOS_WATCH_DISTRIBUTION_MOBILEPROVISION_B64` | optional: base64 of the **App Store** profile for the watch app `com.UBSEDS.GS26.watchkitapp`, made with the same certificate |
 | `IOS_WATCH_WIDGETS_DISTRIBUTION_MOBILEPROVISION_B64` | optional: base64 of the **App Store** profile for the watch widget `com.UBSEDS.GS26.watchkitapp.widgets`, made with the same certificate |
+| `IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64` | optional: base64 of the **App Store** profile for the Live Activity widget extension `com.UBSEDS.GS26.liveactivity`, made with the same certificate |
 | `APPLE_NOTARY_KEY_P8_B64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | the same App Store Connect API key as notarization. It also uploads builds (Developer role or higher) |
 
 On the Mac (`R` as above):
@@ -319,14 +320,16 @@ The `testflight` job runs these steps:
    `<team>.com.UBSEDS.GS26`: no device list, not enterprise, no
    `get-task-allow`, not expired. It imports the `.p12` into a temporary
    keychain, then requires exactly one Apple Distribution identity whose
-   certificate the profile lists. Then the watch profiles, if set (below).
+   certificate the profile lists. Then the watch profiles and the Live
+   Activity profile, if set (below).
 3. `release-store-build`: `build.py --target ios --release --final`, or
    `--target watchos` when the watch profile was prepared (the same iPhone app
    with the watch app embedded). That is the existing distribution path.
    `package_ios_ipa_with_script` with `sign_kind="distribution"` runs
    `scripts/ios_package_sign.sh`, which chooses the identity from the keychain
-   search list by the profile's certificates, signs the watch widget and the
-   watch app with their own profiles first, applies each profile's
+   search list by the profile's certificates, signs the watch widget, the
+   watch app and the Live Activity extension with their own profiles first
+   (the extension is built and embedded only with its profile), applies each profile's
    entitlements and zips `dist/ipas/UBSEDS GS.ipa`.
 4. `release-store-verify` checks:
    - the bundle id;
@@ -335,7 +338,8 @@ The `testflight` job runs these steps:
    - the embedded App Store profile;
    - `codesign --verify --deep --strict`;
    - the Apple Distribution authority;
-   - the embedded watch app, when there is one (below).
+   - the embedded watch app, when there is one (below);
+   - the embedded Live Activity, when its profile was prepared (below).
 5. `release-store-upload`: `xcrun altool --upload-app --type ios --apiKey <id>
    --apiIssuer <issuer>`. `AuthKey_<id>.p8` is placed in
    `$RUNNER_TEMP/seds-release-signing/appstoreconnect-home/.appstoreconnect/private_keys`,
@@ -429,9 +433,72 @@ summary says the watch app is not embedded.
 5. Check with a dry run of `release.yml` from dev: the `testflight` job summary
    says "Apple Watch app: **embedded**".
 
-When the Apple Distribution certificate is renewed, regenerate all three App
-Store profiles with the new certificate and update the three profile secrets;
-a profile without the `.p12`'s certificate fails the job.
+#### The Live Activity in the IPA
+
+The lock-screen Live Activity (docs/live-activity.md) is a WidgetKit
+extension at `Payload/GS26.app/PlugIns/GS26LiveActivity.appex`
+(`com.UBSEDS.GS26.liveactivity`, iOS 16.2+) plus the framework the app opens
+to drive ActivityKit, `Payload/GS26.app/Frameworks/GS26LiveActivityKit.framework`
+(no profile of its own: frameworks are signed with the app's identity). The
+app's Info.plist then carries `NSSupportsLiveActivities`. No capability,
+entitlement, App Group or push certificate is involved: the app updates the
+activity itself (`pushType: nil`).
+
+| Live Activity secret | IPA | Job summary |
+|---|---|---|
+| not set | no Live Activity, as before; the release is not failed | "Live Activity: **not embedded**" |
+| set | extension and framework embedded, `NSSupportsLiveActivities` set | "Live Activity: **embedded** …" |
+
+A set but wrong secret fails the job. `release-ios-signing` decodes it to
+`$RUNNER_TEMP/seds-release-signing/liveactivity-appstore.mobileprovision`
+(mode 600) and checks it like the watch profiles (App Store profile for
+`<team>.com.UBSEDS.GS26.liveactivity`, same team, the `.p12` certificate, not
+expired, expiry reported). It exports
+`IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION` for `build.py` and sets the
+step output `live_activity`, which installs XcodeGen (once, also without the
+watch app). `build.py` (`package_ios_ipa_with_script`, for `--target ios` and
+`--target watchos`) builds `liveactivity/apple` unsigned with XcodeGen and
+`xcodebuild`, embeds both products with the iPhone app's version and build,
+and the signer signs the extension with `LIVE_ACTIVITY_PROVISION`. With the
+profile present a failed extension build fails the store build. Build-only
+CI drops every `IOS_LIVE_ACTIVITY_*` variable.
+
+`release-store-verify` then also requires, when the profile was prepared:
+exactly `PlugIns/GS26LiveActivity.appex` with the checks the watch widget gets
+(bundle id, version and build equal to the iPhone app's, App Store profile of
+the same team, same Apple Distribution signer and team, entitlements its
+profile grants, no `get-task-allow`), a WidgetKit extension point,
+`Frameworks/GS26LiveActivityKit.framework` signed by the same identity and
+team, and `NSSupportsLiveActivities` in the app. Without the profile it
+requires that neither is in the IPA.
+
+**Owner steps, once** (on the Mac, `R` as above):
+
+1. Developer portal → Identifiers → **+** → App IDs → App → explicit bundle id
+   `com.UBSEDS.GS26.liveactivity`, description e.g. `GS26 Live Activity`, no
+   capabilities (leave every box unticked; Push Notifications is not needed).
+2. Profiles → **+** → Distribution → **App Store Connect** → App ID
+   `com.UBSEDS.GS26.liveactivity` → the **Apple Distribution** certificate that
+   is in `IOS_DISTRIBUTION_P12_B64` → name it e.g. `GS26 Live Activity App Store`
+   → download `GS26LiveActivity_AppStore.mobileprovision`.
+3. Add the secret, then delete the downloaded file:
+
+   ```sh
+   base64 -i GS26LiveActivity_AppStore.mobileprovision | gh secret set IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64 -R "$R"
+   ```
+
+4. Check with a dry run of `release.yml` from dev: the `testflight` job summary
+   says "Live Activity: **embedded**".
+
+For local device builds, an optional development profile for the same App ID
+(with the phone's UDID) as `Groundstation_liveactivity_dev.mobileprovision`
+in the frontend directory, `IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION`, or
+an installed Xcode-managed profile is picked up the same way.
+
+When the Apple Distribution certificate is renewed, regenerate every App
+Store profile (iPhone, watch, watch widget, Live Activity) with the new
+certificate and update the profile secrets; a profile without the `.p12`'s
+certificate fails the job.
 
 ### Android → Google Play testing track
 

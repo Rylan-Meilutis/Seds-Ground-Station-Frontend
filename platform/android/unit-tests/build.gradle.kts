@@ -22,6 +22,7 @@ sourceSets {
             setSrcDirs(listOf("../kotlin"))
             include("com/ubseds/gs26/ProximityPolicy.kt")
             include("com/ubseds/gs26/SearchTrackPolicy.kt")
+            include("com/ubseds/gs26/LiveStatusPolicy.kt")
         }
     }
 }

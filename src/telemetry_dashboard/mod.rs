@@ -105,6 +105,7 @@ mod recovery_search_native;
 mod recovery_search_view;
 pub(crate) mod proximity_native;
 mod launch_zero_notice;
+mod live_activity;
 mod recovery_status;
 mod report_studio;
 mod reseed_buffer;

@@ -35,6 +35,26 @@ pub struct LayoutConfig {
     /// built-in channels (`watch_companion::registry`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_items: Vec<WatchItemBinding>,
+    /// The readings the station chose for the phone's lock-screen live
+    /// status (`super::live_activity`); omitted: none are shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub live_summary: Vec<LiveSummaryItem>,
+}
+
+/// One lock-screen reading: the newest finite value of `channels`, shown as
+/// `label value unit` with `decimals` (GroundStation `layout.rs`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveSummaryItem {
+    pub label: String,
+    #[serde(default)]
+    pub unit: String,
+    #[serde(default = "default_live_summary_decimals")]
+    pub decimals: u8,
+    pub channels: Vec<WatchChannel>,
+}
+
+fn default_live_summary_decimals() -> u8 {
+    1
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
