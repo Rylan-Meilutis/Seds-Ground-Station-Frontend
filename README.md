@@ -122,8 +122,8 @@ Dashboard opens on a customizable telemetry and live-camera card layout. Layout
 is edited only from **Settings → Layout**: **Arrange pages** chooses the few pages
 in the top bar (Dashboard, Actions, Data and Map by default) and which others sit,
 grouped, under **More**; pages taken off are switched off (specialist pages such as
-raw streams, network topology, live diagrams, 3D replay, sequence history, data
-export and cameras start off). **Arrange dashboard** adds cards, picks data/camera
+raw streams, network topology, live diagrams, 3D replay, sequence history and data
+export start off). **Arrange dashboard** adds cards, picks data/camera
 sources, resizes cards and changes their order and visibility. The editor shows a
 live preview, lists the changes before saving, and has a short guide on first use
 (the **?** button shows it again). Layouts are saved per user and station; layouts
