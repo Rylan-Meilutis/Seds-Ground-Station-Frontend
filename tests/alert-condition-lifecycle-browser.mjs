@@ -14,7 +14,7 @@ fixture+=`try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.getByRole('button',{name:'Customize dashboard',exact:true}).waitFor();while(!sockets.size)await page.waitForTimeout(20);
+ await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();while(!sockets.size)await page.waitForTimeout(20);
  const status=page.locator('.gs26-status-value'),at=Date.now(),known=[{key:'gateway_low_voltage:GB',source:'GB'},{key:'board_offline:DAQ',source:'DAQ'}];
  const record=(id,state,severity='warning')=>({key:severity==='warning'?'gateway_low_voltage:GB':'board_offline:DAQ',source:severity==='warning'?'GB':'DAQ',authority:'fixture',occurrence_id:'fixture:'+id,severity,message:severity==='warning'?'Fill system battery voltage low':'DAQ communications offline',state,raised_at_ms:at,updated_at_ms:at+100,resolved_at_ms:state==='resolved'?at+100:null});
  const snap=(revision,records,complete=true)=>({version:1,authority:'fixture',revision,complete,evaluated:known,awaiting_evidence:[],persistence_error:complete?null:'Synthetic journal pending',records});

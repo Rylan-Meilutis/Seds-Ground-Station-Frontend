@@ -49,7 +49,7 @@ fixture+=`try {
   card('Unconfigured trend','UNKNOWN_METRIC','CUSTOM',0,'trend')
  ]));localStorage.setItem(key+'_defaults_version','3');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(origin);await page.getByRole('button',{name:'Customize dashboard',exact:true}).waitFor();
+ await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
  while(!sockets.size)await page.waitForTimeout(20);
  const aggregate=page.getByRole('button',{name:'Show launch aggregate',exact:true});
  await aggregate.waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Show launch aggregate'&&!e.disabled));

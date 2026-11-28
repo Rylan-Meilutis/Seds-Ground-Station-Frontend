@@ -82,6 +82,21 @@ fn data_filter_window_string(tab_id: &str, backend_window_ms: Option<u64>) -> St
         .unwrap_or_else(|| backend_window_ms.unwrap_or(500).to_string())
 }
 
+/// The open client Settings section ("" = the list).
+pub(super) const SETTINGS_SECTION_KEY: &str = "settings-client-section";
+
+const SETTINGS_LIST_CSS: &str = r#"
+.gs26-settings-sections{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
+.gs26-settings .gs26-settings-sections button{display:flex!important;align-items:center;gap:12px;width:100%;height:auto!important;min-height:60px!important;padding:10px 14px!important;text-align:left;border-radius:12px!important}
+.gs26-settings-sections svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.gs26-settings-section-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.gs26-settings-section-text b{font-size:15px}
+.gs26-settings-section-text small{font-size:12px;font-weight:400;color:var(--gs26-text-muted,#94a3b8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gs26-settings-chevron{font-size:22px;color:var(--gs26-text-muted,#94a3b8)}
+.gs26-settings-subhead{display:flex;align-items:center;gap:12px;margin:0 0 12px;flex-wrap:wrap}
+.gs26-settings-subhead h2{margin:0;font-size:18px}
+"#;
+
 #[component]
 pub fn SettingsPage(
     distance_units_metric: Signal<bool>,
@@ -123,19 +138,25 @@ pub fn SettingsPage(
     on_clear_all_caches: EventHandler<()>,
     on_prefetch_map_tiles: EventHandler<()>,
     on_reset_app_data: EventHandler<()>,
+    /// Open the layout editor on a target (Settings → Layout).
+    #[props(default)] on_open_layout_editor: EventHandler<String>,
+    #[props(default)] on_reset_layout: EventHandler<()>,
     #[props(default)] title: Option<String>,
     #[props(default)] station_settings: Option<Element>,
 ) -> Element {
     let settings_scope = &super::settings_navigation::SCOPE;
     let mut maintenance_status = use_signal(String::new);
     let mut confirm_reset = use_signal(|| false);
-    let mut active_settings_tab = use_signal(|| "general".to_string());
+    // Empty: the section list. Otherwise the open section.
+    // Reopens on the last section (also after the layout editor closes).
+    let mut active_settings_tab = use_signal(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
+    use_effect(move || persist::set_string(SETTINGS_SECTION_KEY, &active_settings_tab.read()));
     // Watch settings: signed-in users of the native phone apps whose watch
     // has the companion app only. Leave the tab if eligibility goes away.
     let watch_settings_available = super::watch_companion::use_watch_settings_available();
     use_effect(move || {
         if !*watch_settings_available.read() && active_settings_tab.peek().as_str() == "watch" {
-            active_settings_tab.set("general".to_string());
+            active_settings_tab.set(String::new());
         }
     });
     let show_watch_settings = *watch_settings_available.read();
@@ -234,10 +255,6 @@ pub fn SettingsPage(
     let chip_disabled = format!(
         "padding:8px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-family:var(--gs-font); font-size:0.9rem; font-weight:600; cursor:not-allowed; opacity:0.5; filter:saturate(0.7);",
         theme.button_border, theme.button_background, theme.button_text
-    );
-    let settings_tab_bar_style = format!(
-        "display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px 0; padding:10px; border:1px solid {}; border-radius:14px; background:{};",
-        theme.border, theme.panel_background_alt
     );
 
     let section_general = localized_copy(&language, "General", "General", "General");
@@ -960,6 +977,8 @@ pub fn SettingsPage(
     let station_connected = station_settings.is_some();
     rsx! {
         style { {include_str!("controls.css")} }
+        style { {super::info_modal::INFO_CSS} }
+        style { {SETTINGS_LIST_CSS} }
         div { class:"gs26-settings", "aria-label": "{title}", style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",
             // Station settings exist only while connected to a station's
             // dashboard; disconnected, Settings shows client preferences only.
@@ -973,53 +992,84 @@ pub fn SettingsPage(
             }
             }
             if !station_connected || settings_scope.read().as_str() == "client" {
-                p { style: "color:{theme.text_muted};margin:0 0 12px;",
-                    if station_connected { "Saved on this device. Tab layout and split view are kept per account." } else { "Saved on this device. Connect to a station for its shared settings." }
+                p { style: "color:{theme.text_muted};margin:0 0 12px;font-size:13px;display:flex;align-items:center;gap:2px;",
+                    "Saved on this device."
+                    super::info_modal::InfoButton { title: "Where settings are saved".to_string(), body: if station_connected { "These settings are saved on this device. Page layout and split view are kept per account and station.\n\nShared station settings are under Ground Station.".to_string() } else { "These settings are saved on this device. Connect to a station for its shared settings.".to_string() } }
                 }
-            div { style: "{settings_tab_bar_style}",
-                button {
-                    style: if active_settings_tab.read().as_str() == "general" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("general".to_string()),
-                    "{settings_tab_general}"
-                }
-                button {
-                    style: if active_settings_tab.read().as_str() == "map" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("map".to_string()),
-                    "{settings_tab_map}"
-                }
-                button {
-                    style: if active_settings_tab.read().as_str() == "telemetry" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("telemetry".to_string()),
-                    "{settings_tab_telemetry}"
-                }
-                button {
-                    style: if active_settings_tab.read().as_str() == "data" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("data".to_string()),
-                    "{settings_tab_data}"
-                }
-                button {
-                    style: if active_settings_tab.read().as_str() == "history" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("history".to_string()),
-                    "{settings_tab_history}"
-                }
-                button {
-                    style: if active_settings_tab.read().as_str() == "maintenance" { chip_selected.clone() } else { chip_idle.clone() },
-                    onclick: move |_| active_settings_tab.set("maintenance".to_string()),
-                    "{settings_tab_maintenance}"
-                }
+            {
+                let mut sections: Vec<(&'static str, String, &'static str, &'static str)> = vec![
+                    ("layout", "Layout".to_string(), "Pages, dashboard cards, navigation", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"),
+                    ("general", settings_tab_general.clone(), "Viewing mode, language, time, theme", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"),
+                    ("map", settings_tab_map.clone(), "Units, your location, offline tiles", "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"),
+                    ("telemetry", settings_tab_telemetry.clone(), "Network view, alerts, charts", "M3 3v18h18 M5 16l4-7 4 5 6-9"),
+                    ("data", settings_tab_data.clone(), "Data filters", "M4 6h16 M4 12h16 M4 18h10"),
+                    ("history", settings_tab_history.clone(), "How much history to keep and show", "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 3"),
+                    ("maintenance", settings_tab_maintenance.clone(), "Logs, caches, reset", "M14 7l3-3 3 3-3 3 M4 20l9-9 M12 4l8 8"),
+                ];
                 if show_watch_settings {
-                    button {
-                        style: if active_settings_tab.read().as_str() == "watch" { chip_selected.clone() } else { chip_idle.clone() },
-                        onclick: move |_| active_settings_tab.set("watch".to_string()),
-                        "Watch"
-                    }
+                    sections.push(("watch", "Watch".to_string(), "Watch pages and voice", "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
                 if station_connected {
-                    button {
-                        style: if active_settings_tab.read().as_str() == "proximity" { chip_selected.clone() } else { chip_idle.clone() },
-                        "data-settings-tab": "proximity",
-                        onclick: move |_| active_settings_tab.set("proximity".to_string()),
-                        "Proximity"
+                    sections.push(("proximity", "Proximity".to_string(), "Proximity lock on this device", "M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7z M12 9h.01"));
+                }
+                let current = active_settings_tab.read().clone();
+                let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
+                if current.is_empty() {
+                    rsx! {
+                        nav { class: "gs26-settings-sections", "aria-label": "Settings sections",
+                            for (key, label, summary, icon) in sections {
+                                button { key: "{key}", r#type: "button", "data-settings-tab": key,
+                                    onclick: move |_| active_settings_tab.set(key.to_string()),
+                                    svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } }
+                                    span { class: "gs26-settings-section-text", b { "{label}" } small { "{summary}" } }
+                                    span { "aria-hidden": "true", class: "gs26-settings-chevron", "›" }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    rsx! {
+                        div { class: "gs26-settings-subhead",
+                            button { r#type: "button", "aria-label": "Back to all settings", onclick: move |_| active_settings_tab.set(String::new()), "‹ All settings" }
+                            h2 { "{current_label}" }
+                        }
+                    }
+                }
+            }
+            if active_settings_tab.read().as_str() == "layout" {
+                div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
+                    if !station_connected {
+                        p { style: "margin:0;color:{theme.text_muted};", "Connect to a station to arrange its pages and dashboard." }
+                    }
+                    if station_connected {
+                    div { style: "{card_style}",
+                        div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Pages" }
+                            super::info_modal::InfoButton { title: "Pages".to_string(), body: "A few pages stay in the top bar; the rest are grouped under More. Pages you take off are hidden until you add them back. Specialist pages (raw streams, network map, diagrams, 3D replay, history and export) start off.\n\nSaved for your account and this station on this device.".to_string() } }
+                        button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::PAGES_TARGET.to_string()), "Arrange pages" }
+                    }
+                    div { style: "{card_style}",
+                        div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Dashboard" }
+                            super::info_modal::InfoButton { title: "Dashboard".to_string(), body: "Choose which cards the Dashboard shows and in what order, add telemetry or camera cards, and set each card's data source with ✎.\n\nCards only display data. They do not affect acquisition or safety controls.".to_string() } }
+                        button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::DASHBOARD_TARGET.to_string()), "Arrange dashboard" }
+                        details { summary { style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", "Per-state dashboards" }
+                            super::custom_dashboard::PhaseProfilesEditor {}
+                        }
+                    }
+                    }
+                    div { style: "{card_style}",
+                        div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "Navigation" }
+                        label {style:"display:flex;align-items:center;gap:12px;flex-wrap:wrap;",
+                            span {"Style"}
+                            select {"aria-label":"Navigation",style:"width:auto;min-height:44px;max-width:100%;",value:if *super::navigation_rail::SIDEBAR_NAVIGATION.read() {"sidebar"}else{"tabs"},onchange:move |event| {
+                                let sidebar=event.value()=="sidebar";
+                                *super::navigation_rail::SIDEBAR_NAVIGATION.write()=sidebar;
+                                persist::set_string("navigation-style",if sidebar {"sidebar"}else{"tabs"});
+                            }, option {value:"sidebar","Sidebar"} option {value:"tabs","Tab dropdown"}}
+                        }
+                        super::custom_dashboard::HeaderPinSettings {}
+                        if station_connected {
+                            button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_reset_layout.call(()), "Reset pages to defaults" }
+                        }
                     }
                 }
             }
@@ -1044,8 +1094,7 @@ pub fn SettingsPage(
                     button { class:"gs26-settings-aim", style:"{chip_idle}", onclick:move |_| on_open_antenna.call(()), "Aim antenna" }
                 }
                 div { style: "{card_style}",
-                    div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "Viewing mode" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "The dashboard supports custom telemetry and live camera cards. Optionally show ground controls below your cards. Streamer mode shows delayed video and cycling telemetry; no stream-manager role is needed to watch." }
+                    div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Viewing mode" } super::info_modal::InfoButton { title: format!("Viewing mode"), body: format!("The dashboard supports custom telemetry and live camera cards. Optionally show ground controls below your cards. Streamer mode shows delayed video and cycling telemetry; no stream-manager role is needed to watch.") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button { style: if !streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(false), "Dashboard" }
                         button { style: if streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(true), "Streamer" }
@@ -1054,8 +1103,7 @@ pub fn SettingsPage(
                 }
                 div { style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_general}" }
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{language_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{language_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{language_title}" } super::info_modal::InfoButton { title: format!("{language_title}"), body: format!("{language_desc}") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button {
                             style: if selected_language == "en" { chip_selected.clone() } else { chip_idle.clone() },
@@ -1085,8 +1133,7 @@ pub fn SettingsPage(
                             "{french_label}"
                         }
                     }
-                    div { style: "font-size:13px; color:{theme.text_muted}; margin-top:10px;", "{time_format_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{time_format_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; margin-top:10px; display:flex; align-items:center; gap:2px;", span { "{time_format_title}" } super::info_modal::InfoButton { title: format!("{time_format_title}"), body: format!("{time_format_desc}") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button {
                             style: if !clock_24h_enabled { chip_selected.clone() } else { chip_idle.clone() },
@@ -1103,17 +1150,7 @@ pub fn SettingsPage(
 
                 div { style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_appearance}" }
-                    label {style:"display:flex;align-items:center;gap:12px;flex-wrap:wrap;",
-                        span {"Navigation"}
-                        select {"aria-label":"Navigation",style:"width:auto;min-height:44px;max-width:100%;",value:if *super::navigation_rail::SIDEBAR_NAVIGATION.read() {"sidebar"}else{"tabs"},onchange:move |event| {
-                            let sidebar=event.value()=="sidebar";
-                            *super::navigation_rail::SIDEBAR_NAVIGATION.write()=sidebar;
-                            persist::set_string("navigation-style",if sidebar {"sidebar"}else{"tabs"});
-                        }, option {value:"sidebar","Sidebar"} option {value:"tabs","Tab dropdown"}}
-                    }
-                    super::custom_dashboard::HeaderPinSettings {}
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{theme_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{theme_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{theme_title}" } super::info_modal::InfoButton { title: format!("{theme_title}"), body: format!("{theme_desc}") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button {
                             style: if selected_theme == "backend" { chip_selected.clone() } else { chip_idle.clone() },
@@ -1139,8 +1176,7 @@ pub fn SettingsPage(
             if active_settings_tab.read().as_str() == "map" {
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_map}" }
-                div { style: "font-size:13px; color:{theme.text_muted};", "{units_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{units_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{units_title}" } super::info_modal::InfoButton { title: format!("{units_title}"), body: format!("{units_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
                         style: if metric_enabled { chip_selected.clone() } else { chip_idle.clone() },
@@ -1157,8 +1193,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{map_header_distance_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{map_header_distance_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{map_header_distance_title}" } super::info_modal::InfoButton { title: format!("{map_header_distance_title}"), body: format!("{map_header_distance_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if map_header_distance_visible_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1173,8 +1208,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{map_header_altitude_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{map_header_altitude_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{map_header_altitude_title}" } super::info_modal::InfoButton { title: format!("{map_header_altitude_title}"), body: format!("{map_header_altitude_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if map_header_altitude_visible_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1190,8 +1224,7 @@ pub fn SettingsPage(
                 }
                 MapAfterLandingSetting { theme: theme.clone(), chip_selected: chip_selected.clone(), chip_idle: chip_idle.clone() }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{user_location_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{user_location_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{user_location_title}" } super::info_modal::InfoButton { title: format!("{user_location_title}"), body: format!("{user_location_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if !user_location_manual_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1236,8 +1269,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{user_heading_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{user_heading_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{user_heading_title}" } super::info_modal::InfoButton { title: format!("{user_heading_title}"), body: format!("{user_heading_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if !user_heading_manual_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1268,8 +1300,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{prefetch_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{prefetch_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_title}" } super::info_modal::InfoButton { title: format!("{prefetch_title}"), body: format!("{prefetch_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if map_prefetch_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1285,8 +1316,7 @@ pub fn SettingsPage(
                 }
                 div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-top:10px;",
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{prefetch_user_radius_title}" }
-                        div { style: "font-size:12px; color:{theme.text_soft};", "{prefetch_radius_desc} ({radius_unit_label})" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_user_radius_title}" } super::info_modal::InfoButton { title: format!("{prefetch_user_radius_title}"), body: format!("{prefetch_radius_desc} ({radius_unit_label})") } }
                         div { style: "display:flex; align-items:center; gap:8px;",
                             input {
                                 style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
@@ -1317,8 +1347,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{prefetch_rocket_radius_title}" }
-                        div { style: "font-size:12px; color:{theme.text_soft};", "{prefetch_radius_desc} ({radius_unit_label})" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_rocket_radius_title}" } super::info_modal::InfoButton { title: format!("{prefetch_rocket_radius_title}"), body: format!("{prefetch_radius_desc} ({radius_unit_label})") } }
                         div { style: "display:flex; align-items:center; gap:8px;",
                             input {
                                 style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
@@ -1403,8 +1432,7 @@ pub fn SettingsPage(
 
             if active_settings_tab.read().as_str() == "data" {
             div { style: "margin-top:12px; {card_style}",
-                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_data_filters}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{data_filters_desc}" }
+                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "{section_data_filters}" } super::info_modal::InfoButton { title: format!("{section_data_filters}"), body: format!("{data_filters_desc}") } }
                 if data_filter_rows.is_empty() {
                     div { style: "font-size:13px; color:{theme.text_muted};", "{data_filter_none_configured}" }
                 }
@@ -1631,8 +1659,7 @@ pub fn SettingsPage(
             if active_settings_tab.read().as_str() == "telemetry" {
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_network}" }
-                div { style: "font-size:13px; color:{theme.text_muted};", "{network_anim_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{network_anim_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{network_anim_title}" } super::info_modal::InfoButton { title: format!("{network_anim_title}"), body: format!("{network_anim_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
                         style: if flow_animation_enabled { chip_selected.clone() } else { chip_idle.clone() },
@@ -1646,8 +1673,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{topology_layout_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{topology_layout_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{topology_layout_title}" } super::info_modal::InfoButton { title: format!("{topology_layout_title}"), body: format!("{topology_layout_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
                             style: if !topology_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
@@ -1664,8 +1690,7 @@ pub fn SettingsPage(
             }
 
             div { style: "margin-top:12px; {card_style}",
-                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{remote_alert_ack_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{remote_alert_ack_desc}" }
+                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "{remote_alert_ack_title}" } super::info_modal::InfoButton { title: format!("{remote_alert_ack_title}"), body: format!("{remote_alert_ack_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:10px;",
                     button {
                         style: if remote_alert_acks_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1682,8 +1707,7 @@ pub fn SettingsPage(
 
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_charts}" }
-                div { style: "font-size:13px; color:{theme.text_muted};", "{chart_labels_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{chart_labels_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{chart_labels_title}" } super::info_modal::InfoButton { title: format!("{chart_labels_title}"), body: format!("{chart_labels_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
                         style: if !state_chart_labels_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
@@ -1697,8 +1721,7 @@ pub fn SettingsPage(
                     }
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted};", "{chart_gap_title}" }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{chart_gap_desc}" }
+                    div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{chart_gap_title}" } super::info_modal::InfoButton { title: format!("{chart_gap_title}"), body: format!("{chart_gap_desc}") } }
                     input {
                         style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
                         r#type: "number",
@@ -1720,8 +1743,7 @@ pub fn SettingsPage(
 
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_calibration}" }
-                div { style: "font-size:13px; color:{theme.text_muted};", "{calibration_samples_title} — this client" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{calibration_samples_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{calibration_samples_title} — this client" } super::info_modal::InfoButton { title: format!("{calibration_samples_title} — this client"), body: format!("{calibration_samples_desc}") } }
                 input {
                     style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:140px;",
                     r#type: "number",
@@ -1744,8 +1766,7 @@ pub fn SettingsPage(
             if active_settings_tab.read().as_str() == "history" {
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_history}" }
-                div { style: "font-size:13px; color:{theme.text_muted};", "{history_retention_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{history_retention_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{history_retention_title}" } super::info_modal::InfoButton { title: format!("{history_retention_title}"), body: format!("{history_retention_desc}") } }
                 div { style: "display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;",
                     for preset_minutes in TELEMETRY_HISTORY_PRESET_MINUTES {
                         button {
@@ -1799,8 +1820,7 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_soft};", "{minutes_suffix}" }
                 }
                 div { style: "font-size:12px; color:{theme.text_soft};", "{history_custom_minutes_hint}" }
-                div { style: "font-size:13px; color:{theme.text_muted}; margin-top:12px;", "{history_view_title}" }
-                div { style: "font-size:13px; color:{theme.text_soft};", "{history_view_desc}" }
+                div { style: "font-size:13px; color:{theme.text_muted}; margin-top:12px; display:flex; align-items:center; gap:2px;", span { "{history_view_title}" } super::info_modal::InfoButton { title: format!("{history_view_title}"), body: format!("{history_view_desc}") } }
                 div { style: "display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;",
                     for preset_minutes in TELEMETRY_HISTORY_PRESET_MINUTES {
                         button {
@@ -1912,8 +1932,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{logs_clear_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{logs_clear_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{logs_clear_title}" } super::info_modal::InfoButton { title: format!("{logs_clear_title}"), body: format!("{logs_clear_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: chip_idle.clone(),
@@ -1941,8 +1960,7 @@ pub fn SettingsPage(
                         "data-budget-bytes": "{cache_budget_bytes}",
                         "data-measured-bytes": "{measured_cache_bytes}",
                         style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{cache_budget_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{cache_budget_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{cache_budget_title}" } super::info_modal::InfoButton { title: format!("{cache_budget_title}"), body: format!("{cache_budget_desc}") } }
                         div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap;",
                             input {
                                 style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
@@ -1970,8 +1988,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{data_cache_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{data_cache_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{data_cache_title}" } super::info_modal::InfoButton { title: format!("{data_cache_title}"), body: format!("{data_cache_desc}") } }
                         div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                             button {
                                 style: if data_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -1986,8 +2003,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{tile_cache_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{tile_cache_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{tile_cache_title}" } super::info_modal::InfoButton { title: format!("{tile_cache_title}"), body: format!("{tile_cache_desc}") } }
                         div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                             button {
                                 style: if map_tile_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
@@ -2002,8 +2018,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{clear_current_data_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{clear_current_data_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{clear_current_data_title}" } super::info_modal::InfoButton { title: format!("{clear_current_data_title}"), body: format!("{clear_current_data_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: chip_idle.clone(),
@@ -2020,8 +2035,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{clear_data_cache_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{clear_data_cache_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{clear_data_cache_title}" } super::info_modal::InfoButton { title: format!("{clear_data_cache_title}"), body: format!("{clear_data_cache_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: chip_idle.clone(),
@@ -2042,8 +2056,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{clear_data_map_cache_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{clear_data_map_cache_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{clear_data_map_cache_title}" } super::info_modal::InfoButton { title: format!("{clear_data_map_cache_title}"), body: format!("{clear_data_map_cache_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: chip_idle.clone(),
@@ -2060,8 +2073,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{clear_all_caches_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{clear_all_caches_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{clear_all_caches_title}" } super::info_modal::InfoButton { title: format!("{clear_all_caches_title}"), body: format!("{clear_all_caches_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: chip_idle.clone(),
@@ -2078,8 +2090,7 @@ pub fn SettingsPage(
                         }
                     }
                     div { style: "display:flex; flex-direction:column; gap:6px;",
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{reset_app_data_title}" }
-                        div { style: "font-size:13px; color:{theme.text_soft};", "{reset_app_data_desc}" }
+                        div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{reset_app_data_title}" } super::info_modal::InfoButton { title: format!("{reset_app_data_title}"), body: format!("{reset_app_data_desc}") } }
                         div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: danger_idle.clone(),
@@ -2151,8 +2162,7 @@ fn MapAfterLandingSetting(theme: ThemeConfig, chip_selected: String, chip_idle: 
     };
     rsx! {
         div { class: "gs26-setting-map-after-landing", style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
-            div { style: "font-size:13px; color:{theme.text_muted};", "Switch to Map after landing" }
-            div { style: "font-size:13px; color:{theme.text_soft};", "When the dashboard is open and the rocket lands, open the Map tab once." }
+            div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "Switch to Map after landing" } super::info_modal::InfoButton { title: format!("Switch to Map after landing"), body: format!("When the dashboard is open and the rocket lands, open the Map tab once.") } }
             div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                 button { "aria-pressed": "{value}", style: if value { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| set(true), "On" }
                 button { "aria-pressed": "{!value}", style: if !value { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| set(false), "Off" }

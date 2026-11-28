@@ -162,12 +162,90 @@ fn _calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
     auth::can_view_calibration() && calibration_has_sensors.unwrap_or(true)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+/// The viewer's page layout for one station: order, which pages are in the
+/// top bar and which are switched off. Version 0 is a layout saved before
+/// pages had defaults: everything it does not hide stays on.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct DashboardCustomization {
     #[serde(default)]
     order: Vec<String>,
     #[serde(default)]
     hidden: Vec<String>,
+    /// Pages in the top bar (the rest are under More). Empty: the defaults.
+    #[serde(default)]
+    primary: Vec<String>,
+    /// Pages switched on that are off by default.
+    #[serde(default)]
+    shown: Vec<String>,
+    #[serde(default)]
+    version: u32,
+}
+
+const DASHBOARD_CUSTOMIZATION_VERSION: u32 = 1;
+
+impl Default for DashboardCustomization {
+    fn default() -> Self {
+        Self { order: Vec::new(), hidden: Vec::new(), primary: Vec::new(), shown: Vec::new(), version: DASHBOARD_CUSTOMIZATION_VERSION }
+    }
+}
+
+/// Pages in the top bar by default: the state dashboard, commands, live data
+/// and the map. Everything else that is on sits under More.
+fn _default_primary_tab(tab: MainTab) -> bool {
+    matches!(tab, MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map)
+}
+
+/// Specialist and review pages start switched off; Settings → Layout turns
+/// them on. Operational pages and alerts start on.
+fn _default_enabled_tab(tab: MainTab) -> bool {
+    !matches!(
+        tab,
+        MainTab::Detailed
+            | MainTab::NetworkTopology
+            | MainTab::Vehicle
+            | MainTab::Media
+            | MainTab::DataExport
+            | MainTab::SequenceHistory
+            | MainTab::LiveDiagrams
+            | MainTab::RawStreams
+            | MainTab::FlightReview
+    )
+}
+
+impl DashboardCustomization {
+    fn is_hidden(&self, tab: MainTab) -> bool {
+        let id = _main_tab_to_str(tab);
+        if tab == MainTab::State {
+            return false;
+        }
+        if self.hidden.iter().any(|h| h == id) {
+            return true;
+        }
+        if self.shown.iter().any(|h| h == id) || self.version == 0 {
+            return false;
+        }
+        !_default_enabled_tab(tab)
+    }
+
+    fn is_primary(&self, tab: MainTab) -> bool {
+        if tab == MainTab::State {
+            return true;
+        }
+        if self.primary.is_empty() {
+            _default_primary_tab(tab)
+        } else {
+            self.primary.iter().any(|id| id == _main_tab_to_str(tab))
+        }
+    }
+
+    /// Turn a page on (and keep it on when its default is off).
+    fn show(&mut self, tab: MainTab) {
+        let id = _main_tab_to_str(tab).to_string();
+        self.hidden.retain(|h| *h != id);
+        if !_default_enabled_tab(tab) && !self.shown.contains(&id) {
+            self.shown.push(id);
+        }
+    }
 }
 
 fn dashboard_customization_key() -> String {
@@ -269,9 +347,8 @@ fn _available_main_tabs(
 
 fn open_dashboard_tool(tab: MainTab, mut active: Signal<MainTab>, mut customization: Signal<DashboardCustomization>) {
     let mut next = customization.read().clone();
-    let id = _main_tab_to_str(tab);
-    if next.hidden.iter().any(|hidden| hidden == id) {
-        next.hidden.retain(|hidden| hidden != id);
+    if next.is_hidden(tab) {
+        next.show(tab);
         save_dashboard_customization(&next);
         customization.set(next);
     }
@@ -295,27 +372,16 @@ fn _configured_main_tabs(
     let mut tabs = Vec::new();
     for id in &customization.order {
         let tab = _main_tab_from_str(id);
-        if available.contains(&tab)
-            && !tabs.contains(&tab)
-            && !customization
-                .hidden
-                .iter()
-                .any(|hidden| hidden == _main_tab_to_str(tab))
-        {
+        if available.contains(&tab) && !tabs.contains(&tab) && !customization.is_hidden(tab) {
             tabs.push(tab);
         }
     }
     for tab in available {
-        if !tabs.contains(&tab)
-            && !customization
-                .hidden
-                .iter()
-                .any(|hidden| hidden == _main_tab_to_str(tab))
-        {
+        if !tabs.contains(&tab) && !customization.is_hidden(tab) {
             tabs.push(tab);
         }
     }
-    if !customization.hidden.iter().any(|id| id == "messages")
+    if !customization.is_hidden(MainTab::Messages)
         && !tabs.contains(&MainTab::Messages)
         && let Some(notifications_idx) = tabs.iter().position(|tab| *tab == MainTab::Notifications)
     {
@@ -327,6 +393,19 @@ fn _configured_main_tabs(
         && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream())));
     tabs.insert(0, MainTab::State);
     tabs
+}
+
+/// The enabled pages split into the top bar and the More menu, each in the
+/// viewer's order.
+fn _primary_and_more_tabs(
+    layout: &LayoutConfig,
+    abort_only_mode: bool,
+    calibration_has_sensors: Option<bool>,
+    customization: &DashboardCustomization,
+) -> (Vec<MainTab>, Vec<MainTab>) {
+    _configured_main_tabs(layout, abort_only_mode, calibration_has_sensors, customization)
+        .into_iter()
+        .partition(|tab| customization.is_primary(*tab))
 }
 
 // ---------- Base URL config ----------
@@ -664,6 +743,7 @@ mod dashboard_customization_tests {
         let customization = DashboardCustomization {
             order: vec!["my-dashboard".into(), "mission".into()],
             hidden: vec!["crew-voice".into(), "media".into(), "state".into()],
+            ..Default::default()
         };
         let tabs = _configured_main_tabs(&layout, false, None, &customization);
         assert!(tabs[0] == MainTab::State);
@@ -674,5 +754,34 @@ mod dashboard_customization_tests {
         assert!(editor_tabs[0] == MainTab::State);
         assert!(editor_tabs[1] == MainTab::Mission);
         assert!(!editor_tabs.contains(&MainTab::Media),"Customization cannot grant camera permissions");
+    }
+
+    #[test]
+    fn fresh_layouts_start_small_and_saved_layouts_keep_their_pages() {
+        let fresh = DashboardCustomization::default();
+        for tab in [MainTab::State, MainTab::Actions, MainTab::Data, MainTab::Map] {
+            assert!(fresh.is_primary(tab) && !fresh.is_hidden(tab));
+        }
+        for tab in [MainTab::Checklists, MainTab::Warnings, MainTab::Mission] {
+            assert!(!fresh.is_primary(tab) && !fresh.is_hidden(tab), "{} is under More", _main_tab_to_str(tab));
+        }
+        for tab in [MainTab::RawStreams, MainTab::NetworkTopology, MainTab::Detailed, MainTab::LiveDiagrams] {
+            assert!(fresh.is_hidden(tab), "{} starts off", _main_tab_to_str(tab));
+        }
+        // A layout saved before this change has no version: nothing new is hidden.
+        let legacy: DashboardCustomization = serde_json::from_str(r#"{"order":["map","state"],"hidden":["errors"]}"#).unwrap();
+        assert_eq!(legacy.version, 0);
+        assert!(!legacy.is_hidden(MainTab::RawStreams) && !legacy.is_hidden(MainTab::NetworkTopology));
+        assert!(legacy.is_hidden(MainTab::Errors));
+        assert!(legacy.is_primary(MainTab::Map) && !legacy.is_primary(MainTab::Checklists));
+        // Turning an off-by-default page on sticks.
+        let mut next = fresh.clone();
+        next.show(MainTab::RawStreams);
+        assert!(!next.is_hidden(MainTab::RawStreams));
+        let roundtrip: DashboardCustomization = serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
+        assert_eq!(roundtrip, next);
+        // The dashboard can never be hidden or leave the top bar.
+        let odd = DashboardCustomization { hidden: vec!["state".into()], primary: vec!["map".into()], ..Default::default() };
+        assert!(!odd.is_hidden(MainTab::State) && odd.is_primary(MainTab::State));
     }
 }

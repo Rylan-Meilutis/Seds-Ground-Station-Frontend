@@ -65,6 +65,9 @@ mod media_tool_tab;
 mod messages_tab;
 pub(crate) mod mission_phase;
 mod navigation_rail;
+mod info_modal;
+mod layout_editor;
+mod layout_targets;
 mod workspace;
 mod network_health;
 mod network_topology_tab;
@@ -1334,6 +1337,12 @@ pub fn map_tiles_url() -> String {
     {
         abs_http("/tiles/{z}/{x}/{y}.jpg")
     }
+}
+
+/// Tests: open client Settings on a section (as if the viewer left it there).
+#[cfg(test)]
+pub(crate) fn test_open_settings_section(section: &str) {
+    persist::set_string(layout_settings_tab::SETTINGS_SECTION_KEY, section);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
