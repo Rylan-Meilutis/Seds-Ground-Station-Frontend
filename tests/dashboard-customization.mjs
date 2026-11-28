@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import {openSettings,openSettingsSection,closeSettings,openLayoutEditor,layoutEditor,openCardDetails,closeDetails,addFromPicker,removeFromLayout,saveLayout,closeLayoutEditor,pinCards} from './layout-editor-helpers.mjs';
 import {verifyOwnedResetShield,verifyRetiredResetAuth} from './reset-confirmation-owned-shield.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -105,7 +106,7 @@ const origin=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY || (process.platform==='darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome') ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined)});
 try{
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
-  await context.addInitScript(({session,origin})=>{if(!localStorage.getItem('navigation-style'))localStorage.setItem('navigation-style','tabs');if(!localStorage.getItem('auth_session_v1'))localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+  await context.addInitScript(({session,origin})=>{const pagesKey='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pagesKey))localStorage.setItem(pagesKey,'{}');if(!localStorage.getItem('navigation-style'))localStorage.setItem('navigation-style','tabs');if(!localStorage.getItem('auth_session_v1'))localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);
   await page.waitForTimeout(1000);
@@ -125,7 +126,7 @@ try{
   assert.equal(await page.getByRole('navigation',{name:'Mission navigation'}).count(),0,'tab preference excludes sidebar');
   assert.equal(await page.getByRole('button',{name:'Admin',exact:true}).count(),0,'stream manager is not a user administrator');
   assert.equal(await page.getByRole('button',{name:'Aim antenna',exact:true}).count(),0,'aiming is not a main-screen action');
-  await page.getByRole('link',{name:'Settings',exact:true}).or(page.getByRole('button',{name:/^Settings$/i})).click();
+  await openSettings(page);await openSettingsSection(page,'general');
   await page.getByRole('button',{name:'Aim antenna',exact:true}).click();
   await page.getByRole('heading',{name:'Find your alignment',exact:true}).waitFor();
   assert.equal(await page.locator('.gs26-dashboard-card').count(),0,'aiming unmounts ordinary data cards');
@@ -233,14 +234,17 @@ try{
 
   assert.equal(await page.locator('.gs26-status-shell').count(),0,'operator is dedicated with no dashboard status');
   await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
-  await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();
-  await page.getByRole('button',{name:'Pin to top bar',exact:true}).first().click();
+  // Pins, card details and new cards live in Settings → Layout.
+  await pinCards(page,['50 kg loadcell']);
   await page.locator('[aria-label="Pinned telemetry"]').getByText('50 kg loadcell',{exact:true}).waitFor();
-  await page.getByLabel('Title',{exact:true}).first().fill('Pinned load');
-  await page.getByRole('button',{name:'Add camera',exact:true}).click();
-  await page.getByLabel(/^Camera source/).selectOption('pad-wide');
-  await page.getByLabel(/^Card width/).last().selectOption('full');
-  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await openLayoutEditor(page,'dashboard');
+  let details=await openCardDetails(page,'50 kg loadcell');await details.getByLabel('Title',{exact:true}).fill('Pinned load');await closeDetails(page);
+  await addFromPicker(page,'Dashboard cards','New camera card');await saveLayout(page);
+  await page.getByRole('button',{name:'Arrange dashboard',exact:true}).click();await layoutEditor(page).waitFor();
+  details=await openCardDetails(page,'Live camera');
+  await details.getByLabel(/^Camera source/).selectOption('pad-wide');
+  await details.getByLabel(/^Card width/).selectOption('full');
+  await closeDetails(page);await closeLayoutEditor(page);await closeSettings(page);
   await page.frameLocator('iframe[title="Live camera"]').getByText('Live camera fixture').waitFor();
   assert.equal(await page.locator('.gs26-dashboard-card').last().getAttribute('data-width'),'full');
   cameraOnline=false; await page.getByText('Camera offline — waiting for pad-wide').waitFor();
@@ -282,9 +286,8 @@ try{
   await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
 
   await choose();await page.getByRole('button',{name:'Dashboard',exact:true}).click();
-  await choose();await page.getByRole('button',{name:'Organize tabs',exact:true}).click();
-  await page.getByRole('checkbox',{name:'Voice Chat',exact:true}).uncheck();
-  await page.getByRole('button',{name:'Done editing',exact:true}).click();
+  // Pages are turned off in Settings → Layout → Arrange pages.
+  await openLayoutEditor(page,'pages');await removeFromLayout(page,'Voice Chat');await saveLayout(page);await closeSettings(page);
   await choose();assert.equal(await page.getByRole('button',{name:'Voice Chat',exact:true}).count(),0);
   await page.getByRole('button',{name:'Close tab picker',exact:true}).click();
   await page.reload();
@@ -513,9 +516,7 @@ try{
     assert(await commandPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'live overview fits '+width);
     await commandPage.screenshot({path:`/tmp/gs-live-overview-${width}.png`,fullPage:true});
   }
-  await commandPage.getByRole('button',{name:'Customize dashboard',exact:true}).click();
-  await commandPage.getByRole('button',{name:'Pin to top bar',exact:true}).first().click();
-  await commandPage.getByRole('button',{name:'Done',exact:true}).click();
+  await pinCards(commandPage,['50 kg loadcell']);
   const cardCount=await commandPage.locator('.gs26-dashboard-card').count();
   for (const [state,fc,phase] of [['Launch',null,'Launch'],['InFlight','Ascent','In flight'],['Landed','Recovery','Landed']]) {
     commandSocket.send(JSON.stringify({ty:'FlightState',data:{state,fill_phase:null,fc_phase:fc&&{value:null,label:fc,source:'fc_state_report',age_ms:0}}}));
@@ -524,10 +525,11 @@ try{
     await commandPage.locator('[aria-label="Pinned telemetry"]').getByText('50 kg loadcell',{exact:true}).waitFor();
   }
   await commandPage.setViewportSize({width:1280,height:900});
-  await commandPage.getByRole('button',{name:/^Settings$/i}).click();
+  await openSettings(commandPage);await openSettingsSection(commandPage,'layout');
   await commandPage.getByLabel('Navigation',{exact:true}).selectOption('sidebar');
   await commandPage.getByRole('button',{name:'Close',exact:true}).click();
   await commandPage.locator('.gs26-navigation-rail').getByRole('link',{name:'Settings',exact:true}).click();
+  // Settings reopens on the section it was left on (Layout, with the pins).
   await commandPage.getByRole('heading',{name:/Pin telemetry to the top bar/}).waitFor();
   await commandPage.getByRole('checkbox',{name:'1000 kg loadcell',exact:true}).check();
   await commandPage.getByRole('button',{name:'Close',exact:true}).click();
