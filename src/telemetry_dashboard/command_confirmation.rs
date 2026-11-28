@@ -5,9 +5,9 @@ use dioxus::prelude::*;
 struct PendingCommand {
     identity: std::sync::Arc<()>,
     command: String,
-    message: &'static str,
-    title: &'static str,
-    confirm: &'static str,
+    message: Text,
+    title: Text,
+    confirm: Text,
     dispatch: fn(&str, super::CommandOwner),
     owner: super::CommandOwner,
     station: String,
@@ -23,16 +23,16 @@ static PENDING: GlobalSignal<Option<PendingCommand>> = Signal::global(|| None);
 #[derive(Clone)]
 struct RetiredDialog {
     identity: std::sync::Arc<()>,
-    message: &'static str,
-    title: &'static str,
-    confirm: &'static str,
+    message: Text,
+    title: Text,
+    confirm: Text,
     retired_ms: f64,
 }
 static RETIRED: GlobalSignal<Option<RetiredDialog>> = Signal::global(|| None);
 fn retire_dialog(pending: &PendingCommand) {
     *RETIRED.write() = Some(RetiredDialog {
-        identity: pending.identity.clone(), message: pending.message,
-        title: pending.title, confirm: pending.confirm,
+        identity: pending.identity.clone(), message: pending.message.clone(),
+        title: pending.title.clone(), confirm: pending.confirm.clone(),
         retired_ms: super::monotonic_now_ms(),
     });
 }
@@ -51,6 +51,33 @@ fn same_retirement(a: &RetiredDialog, b: &RetiredDialog) -> bool {
 /// The command awaiting the operator's confirmation, if any.
 pub(super) fn pending_command() -> Option<String> {
     PENDING.read().as_ref().map(|pending| pending.command.clone())
+}
+
+type Text = std::borrow::Cow<'static, str>;
+
+/// Confirmations the backend serves with its layout (`ActionSpec::confirm`),
+/// by command. The client stays generic: it only shows the backend's text.
+static BACKEND: GlobalSignal<std::collections::HashMap<String, super::layout::ActionConfirm>> =
+    Signal::global(std::collections::HashMap::new);
+
+pub(super) fn set_backend_confirmations(actions: &[super::layout::ActionSpec]) {
+    let next: std::collections::HashMap<_, _> = actions
+        .iter()
+        .filter_map(|action| action.confirm.clone().map(|confirm| (action.cmd.clone(), confirm)))
+        .collect();
+    if *BACKEND.peek() != next {
+        *BACKEND.write() = next;
+    }
+}
+
+/// (title, message, confirm button): the client's own copy, else the backend's.
+fn dialog_text(command: &str) -> Option<(Text, Text, Text)> {
+    if let Some((title, message, confirm)) = copy(command) {
+        return Some((title.into(), message.into(), confirm.into()));
+    }
+    let backend = BACKEND.peek();
+    let confirm = backend.get(command)?;
+    Some((confirm.title.clone().into(), confirm.message.clone().into(), confirm.button.clone().into()))
 }
 
 /// (title, message, confirm button) for a command that asks first.
@@ -81,7 +108,7 @@ pub(super) fn request(command: &str, owner: super::CommandOwner, dispatch: fn(&s
     if super::igt::ticket_only(command) {
         return;
     }
-    let Some((title, message, confirm)) = copy(command) else {
+    let Some((title, message, confirm)) = dialog_text(command) else {
         if owner.is_current() { dispatch(command, owner); }
         return;
     };
@@ -150,8 +177,8 @@ pub(super) fn CommandConfirmation() -> Element {
     let pending = PENDING.read().clone();
     let retired = RETIRED.read().clone();
     let (message, title, confirm) = match (&pending, &retired) {
-        (Some(pending), _) => (pending.message, pending.title, pending.confirm),
-        (None, Some(retired)) => (retired.message, retired.title, retired.confirm),
+        (Some(pending), _) => (pending.message.clone(), pending.title.clone(), pending.confirm.clone()),
+        (None, Some(retired)) => (retired.message.clone(), retired.title.clone(), retired.confirm.clone()),
         (None, None) => return rsx! {},
     };
     let inert = pending.is_none();
@@ -232,10 +259,32 @@ mod retired_dialog_tests {
     }
 
     #[test]
+    fn a_backend_confirmation_asks_first_and_follows_the_layout() {
+        fn app() -> Element { rsx! {} }
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::ROOT, || {
+            assert!(dialog_text("BackendConfirmedCommand").is_none());
+            let action: super::super::layout::ActionSpec = serde_json::from_value(serde_json::json!({
+                "label": "x", "cmd": "BackendConfirmedCommand", "border": "#000", "bg": "#000", "fg": "#fff",
+                "confirm": {"title": "Backend title", "message": "Backend message", "button": "Do it"}
+            })).unwrap();
+            set_backend_confirmations(std::slice::from_ref(&action));
+            let (title, message, button) = dialog_text("BackendConfirmedCommand").expect("backend asks first");
+            assert_eq!((title.as_ref(), message.as_ref(), button.as_ref()), ("Backend title", "Backend message", "Do it"));
+            // The client's own copy keeps precedence; unconfirmed commands send directly.
+            assert_eq!(dialog_text("ResetTClock").unwrap().0, "Confirm reset");
+            assert!(dialog_text("OtherCommand").is_none());
+            set_backend_confirmations(&[]);
+            assert!(dialog_text("BackendConfirmedCommand").is_none());
+        });
+    }
+
+    #[test]
     fn retirement_identity_cannot_clear_an_equal_message_successor() {
-        let first = RetiredDialog { identity: std::sync::Arc::new(()), message: "same", title: "t", confirm: "c", retired_ms: 100.0 };
+        let first = RetiredDialog { identity: std::sync::Arc::new(()), message: "same".into(), title: "t".into(), confirm: "c".into(), retired_ms: 100.0 };
         let held = first.clone();
-        let next = RetiredDialog { identity: std::sync::Arc::new(()), message: "same", title: "t", confirm: "c", retired_ms: 100.0 };
+        let next = RetiredDialog { identity: std::sync::Arc::new(()), message: "same".into(), title: "t".into(), confirm: "c".into(), retired_ms: 100.0 };
         assert!(same_retirement(&first, &held));
         assert!(!same_retirement(&first, &next));
     }

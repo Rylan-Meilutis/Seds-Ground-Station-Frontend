@@ -146,6 +146,13 @@ fn TelemetryDashboardInner() -> Element {
     }
 
     let layout_config = use_signal(|| None::<LayoutConfig>);
+    // Backend-supplied confirmations follow the served layout.
+    use_effect(move || {
+        let layout = layout_config.read();
+        command_confirmation::set_backend_confirmations(
+            layout.as_ref().map(|layout| layout.actions_tab.actions.as_slice()).unwrap_or(&[]),
+        );
+    });
     let layout_loading = use_signal(|| true);
     let layout_error = use_signal(|| None::<String>);
     let layout_error_dismissed = use_signal(|| None::<String>);
