@@ -620,6 +620,17 @@ pub struct ActionSpec {
     /// Actions-tab section the backend assigns this command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<ActionSection>,
+    /// The confirmation the backend asks for before this command is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<ActionConfirm>,
+}
+
+/// A backend-supplied confirmation dialog (GroundStation `layout::ActionConfirm`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionConfirm {
+    pub title: String,
+    pub message: String,
+    pub button: String,
 }
 
 /// Actions-tab section (GroundStation `sequences::ControlSection`); see
