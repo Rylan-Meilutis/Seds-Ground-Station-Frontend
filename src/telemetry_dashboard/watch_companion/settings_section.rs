@@ -129,7 +129,10 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                         let (id_toggle, id_up, id_down) = (id.clone(), id.clone(), id.clone());
                         let def = registry::page(&id);
                         let title = def.map(|d| d.title).unwrap_or("Unknown");
-                        let is_items = def.is_some_and(|d| d.kind == registry::PageKind::Items);
+                        let kind = def.map(|d| d.kind);
+                        let is_items = matches!(kind, Some(registry::PageKind::Items | registry::PageKind::Dashboard));
+                        let is_dashboard = kind == Some(registry::PageKind::Dashboard);
+                        let max_actions = kind.map_or(MAX_PAGE_ACTIONS, super::settings::max_page_actions);
                         let detail = if is_items {
                             page.items.iter().map(|i| item_label(i)).collect::<Vec<_>>().join(", ")
                         } else {
@@ -148,10 +151,10 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                             .collect();
                         let rows_full = page.items.len() >= MAX_PAGE_ITEMS;
                         let chosen = page.actions.clone();
-                        let actions_full = chosen.len() >= MAX_PAGE_ACTIONS;
+                        let actions_full = chosen.len() >= max_actions;
                         let unavailable: Vec<String> = chosen
                             .iter()
-                            .filter(|c| super::actions::permitted(std::slice::from_ref(c), &offered).is_empty())
+                            .filter(|c| super::actions::permitted(std::slice::from_ref(c), &offered, 1).is_empty())
                             .cloned()
                             .collect();
                         let page_offered = offered.clone();
@@ -172,6 +175,9 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                                 details { style: "margin-left:28px;",
                                     summary { style: "{muted} cursor:pointer;", "Configure {title}" }
                                     div { style: "display:flex; flex-direction:column; gap:6px; padding:6px 0;",
+                                        if is_dashboard {
+                                            span { style: "{muted}", "No rows or actions chosen: the station's default highlights." }
+                                        }
                                         if is_items {
                                             strong { "Rows (up to {MAX_PAGE_ITEMS})" }
                                             for (row_index, item) in rows.iter().enumerate() {
@@ -206,7 +212,10 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                                                 }
                                             }
                                         }
-                                        strong { "Actions (off by default, up to {MAX_PAGE_ACTIONS})" }
+                                        if max_actions == 0 {
+                                            span { style: "{muted}", "Shows every watch action the station offers your account, grouped like the Actions tab." }
+                                        } else {
+                                        strong { "Actions (up to {max_actions})" }
                                         if page_offered.is_empty() {
                                             span { style: "{muted}", "This station offers no watch actions for your account (or the list has not loaded yet)." }
                                         }
@@ -219,12 +228,11 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                                                 } else {
                                                     format!(" · now disabled: {}", action.reason.clone().unwrap_or_default())
                                                 };
-                                                let how = if action.abort { "tap + confirm" } else { "hold to confirm" };
                                                 rsx! {
                                                     label { key: "{id}-a-{action.cmd}", style: "{row}",
                                                         input { r#type: "checkbox", checked: checked, disabled: !checked && actions_full,
                                                             onchange: move |_| edit_settings(|s| { s.toggle_page_action(&pid, &cmd); }) }
-                                                        span { "{action.label} " span { style: "{muted}", "({how}){state}" } }
+                                                        span { "{action.label} " span { style: "{muted}", "{action.cmd}{state}" } }
                                                     }
                                                 }
                                             }
@@ -240,6 +248,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                                                 }
                                             }
                                         }
+                                        }
                                     }
                                 }
                             }
@@ -251,8 +260,9 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
             div { style: "{card}",
                 h3 { style: "{heading}", "Watch actions" }
                 p { style: "{muted} margin:0;",
-                    "Each page may show up to two action buttons, chosen above from the actions this station lets your account run. "
-                    "Every press needs a confirmation on the watch (Abort: tap, then confirm; others: confirm screen, then hold), "
+                    "The watch's Actions page shows every action this station lets your account run on the watch, grouped like the Actions tab; "
+                    "the dashboard highlights up to six and each other page may show up to two buttons, chosen above. "
+                    "Every press needs a confirmation on the watch (the button opens Confirm and Cancel with the command to be sent), "
                     "goes to the station's normal command check with the watch token, and shows accepted, refused (with the reason) "
                     "or outcome unknown. A button the station has disabled shows the station's reason and cannot be pressed."
                 }

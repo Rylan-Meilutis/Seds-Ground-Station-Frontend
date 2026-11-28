@@ -180,30 +180,65 @@ public struct Target: Decodable, Equatable {
 
 public enum PageKind: Equatable {
     case items, cycle, compass, voice
+    /// Landing tab: state, T-clock, link, alerts, highlighted items/actions.
+    case dashboard
+    /// Every watch action the station offers, grouped by section.
+    case actions
     case unknown(String)
 }
 
-/// An opt-in action button on a page (at most two per page).
+/// The station's confirmation text for a command (layout `confirm`).
+public struct ActionConfirm: Decodable, Equatable {
+    public var title: String
+    public var message: String
+    public var button: String
+
+    public init(title: String, message: String, button: String) {
+        self.title = title
+        self.message = message
+        self.button = button
+    }
+
+    enum CodingKeys: String, CodingKey { case title, message, button }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = c.soft(.title, "")
+        message = c.soft(.message, "")
+        button = c.soft(.button, "")
+    }
+}
+
+/// An action button: opt-in on an items page (at most two), highlighted on
+/// the dashboard (at most six), or one of the Actions page's.
 public struct PageAction: Decodable, Equatable, Identifiable {
     public var cmd: String
     public var label: String
-    /// Abort: one tap plus confirm, never disabled on the watch.
+    /// Abort: never disabled on the watch; its Confirm needs no wait.
     public var abort: Bool
+    /// Actions-tab section label ("Fill system"); nil from older phones.
+    public var section: String?
+    /// The station's (or phone's) confirmation text, shown in the confirm step.
+    public var confirm: ActionConfirm?
     public var id: String { cmd }
 
-    public init(cmd: String, label: String, abort: Bool) {
+    public init(cmd: String, label: String, abort: Bool, section: String? = nil, confirm: ActionConfirm? = nil) {
         self.cmd = cmd
         self.label = label
         self.abort = abort
+        self.section = section
+        self.confirm = confirm
     }
 
-    enum CodingKeys: String, CodingKey { case cmd, label, abort }
+    enum CodingKeys: String, CodingKey { case cmd, label, abort, section, confirm }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cmd = try c.decode(String.self, forKey: .cmd)
         label = c.soft(.label, cmd)
         abort = c.soft(.abort, cmd == "Abort")
+        section = c.softOptional(.section)
+        confirm = c.softOptional(.confirm)
     }
 }
 
@@ -239,6 +274,8 @@ public struct Page: Decodable, Equatable, Identifiable {
         case "cycle": return .cycle
         case "compass": return .compass
         case "voice": return .voice
+        case "dashboard": return .dashboard
+        case "actions": return .actions
         default: return .unknown(kind)
         }
     }
@@ -252,7 +289,8 @@ public struct Page: Decodable, Equatable, Identifiable {
         title = c.soft(.title, id)
         items = c.soft(.items, [])
         let decoded: [PageAction] = c.lossyArray(.actions)
-        actions = Array(decoded.prefix(maxPageActions))
+        actions = []  // every stored property set before reading `pageKind`
+        actions = Array(decoded.prefix(actionLimit(for: pageKind)))
     }
 }
 

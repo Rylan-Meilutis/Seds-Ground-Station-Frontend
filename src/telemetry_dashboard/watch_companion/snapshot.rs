@@ -130,7 +130,7 @@ pub struct Inputs<'a> {
     pub rocket_predicted: Option<PredictedFix>,
     pub settings: &'a WatchSettings,
     /// The GS's watch action list for this account; empty shows no actions.
-    pub catalog: &'a [super::actions::CatalogAction],
+    pub catalog: &'a super::actions::ActionCatalog,
     /// Live action policy for the page actions' enable state.
     pub policy: Option<&'a crate::telemetry_dashboard::ActionPolicyMsg>,
 }
@@ -403,7 +403,7 @@ pub fn build(input: &Inputs<'_>) -> Snapshot {
         pages: pages.clone(),
         targets,
         settings: input.settings.clone(),
-        catalog: catalog(),
+        catalog: catalog(input.catalog),
         actions,
         link_timeout_s: LINK_TIMEOUT_S,
     }
@@ -453,7 +453,7 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
         rocket_from_telemetry: None,
         rocket_predicted: None,
         settings,
-        catalog: &[],
+        catalog: &super::actions::NO_ACTIONS,
         policy: None,
     };
     let mut snapshot = build(&input);
@@ -524,7 +524,7 @@ mod tests {
             rocket_from_telemetry: None,
             rocket_predicted: None,
             settings,
-            catalog: &[],
+            catalog: &super::super::actions::NO_ACTIONS,
             policy: None,
         }
     }
@@ -574,7 +574,7 @@ mod tests {
         for case in v["page_layout"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let settings = WatchSettings::from_value(case["settings"].clone()).unwrap();
-            let catalog: Vec<super::super::actions::CatalogAction> = case["published"]
+            let actions: Vec<super::super::actions::CatalogAction> = case["published"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -585,6 +585,7 @@ mod tests {
                     ..Default::default()
                 })
                 .collect();
+            let catalog = super::super::actions::ActionCatalog { actions, ..Default::default() };
             let pages = resolved_pages(&settings, &catalog);
             // The vectors' catalog predates later registry pages (voice);
             // compare only the pages the case's catalog knows.
@@ -792,6 +793,55 @@ mod tests {
         );
         assert_eq!(s.items["flight_state"].text, "In flight · Descent");
         assert!(serde_json::to_vec(&s).unwrap().len() < MAX_MESSAGE_BYTES);
+    }
+
+    /// A full Actions page (the token's maximum, each with a long
+    /// confirmation and a disabled reason) still fits one message.
+    #[test]
+    fn a_full_actions_page_fits_one_message() {
+        use super::super::actions::{ActionCatalog, CatalogAction};
+        use crate::telemetry_dashboard::layout::ActionConfirm;
+        let actions: Vec<CatalogAction> = (0..super::super::actions::MAX_TOKEN_COMMANDS)
+            .map(|i| CatalogAction {
+                cmd: format!("SomeLongerCommandName{i}"),
+                label: format!("Some longer action label {i}"),
+                section: Some("fill_system".into()),
+                enabled: false,
+                reason: Some("x".repeat(80)),
+                confirm: Some(ActionConfirm {
+                    title: "Confirm this action".into(),
+                    message: "m".repeat(160),
+                    button: "Send".into(),
+                }),
+                ..CatalogAction::default()
+            })
+            .collect();
+        let catalog = ActionCatalog { actions, ..ActionCatalog::default() };
+        let settings = WatchSettings::default();
+        let none = |_: &str, _: Option<&str>, _: usize| None;
+        let mut i = input(&settings, &none, None);
+        i.catalog = &catalog;
+        let policy = crate::telemetry_dashboard::ActionPolicyMsg::default_locked();
+        i.policy = Some(&policy);
+        let s = build(&i);
+        assert_eq!(s.pages.iter().find(|p| p.id == "actions").unwrap().actions.len(), 64);
+        assert_eq!(s.actions.len(), 64);
+        // The full copy is too large; the slimmed one (what the publisher
+        // then sends) fits and keeps every command, label and confirm title.
+        assert!(serde_json::to_vec(&s).unwrap().len() > MAX_MESSAGE_BYTES);
+        let slim = s.clone().slimmed();
+        let len = serde_json::to_vec(&slim).unwrap().len();
+        assert!(len < MAX_MESSAGE_BYTES, "{len}");
+        let page = slim.pages.iter().find(|p| p.id == "actions").unwrap();
+        assert_eq!(page.actions.len(), 64);
+        let confirm = page.actions[0].confirm.as_ref().unwrap();
+        assert_eq!(confirm.title, "Confirm this action");
+        assert_eq!(confirm.message.chars().count(), 100);
+        // A normal station (about twenty actions) sends the full copy.
+        let mut few = catalog.clone();
+        few.actions.truncate(20);
+        i.catalog = &few;
+        assert!(serde_json::to_vec(&build(&i)).unwrap().len() < MAX_MESSAGE_BYTES);
     }
 
     #[test]

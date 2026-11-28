@@ -183,11 +183,15 @@ impl Rate {
 }
 
 fn publish(snapshot: &super::protocol::Snapshot, urgent: bool) {
-    let mut value = serde_json::to_value(snapshot).unwrap_or_default();
-    super::search_relay::annotate(&mut value);
-    if let Ok(json) = serde_json::to_string(&value)
-        && json.len() <= super::protocol::MAX_MESSAGE_BYTES
-    {
+    let encode = |snapshot: &super::protocol::Snapshot| {
+        let mut value = serde_json::to_value(snapshot).unwrap_or_default();
+        super::search_relay::annotate(&mut value);
+        serde_json::to_string(&value)
+            .ok()
+            .filter(|json| json.len() <= super::protocol::MAX_MESSAGE_BYTES)
+    };
+    // Very many watch actions: send the slimmed copy rather than nothing.
+    if let Some(json) = encode(snapshot).or_else(|| encode(&snapshot.clone().slimmed())) {
         bridge::publish(&json, urgent);
     }
 }
@@ -275,7 +279,7 @@ fn no_station_snapshot(
     phase: &super::PhonePhase,
     settings: &WatchSettings,
     account: Account,
-    catalog: &[super::actions::CatalogAction],
+    catalog: &super::actions::ActionCatalog,
 ) -> super::protocol::Snapshot {
     let none = |_: &str, _: Option<&str>, _: usize| None;
     let antenna = LAST_ANTENNA.lock().ok().and_then(|g| g.clone());
@@ -307,7 +311,7 @@ fn publish_no_station() {
     let eligible = super::watch_settings_available();
     let settings = super::effective_settings(eligible);
     // Keep the page actions: the watch may still reach the station itself.
-    let catalog = if eligible { super::catalog_actions() } else { Vec::new() };
+    let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
     publish(
         &no_station_snapshot(&super::phone_status::phone_phase(), &settings, account_state(), &catalog),
         false,
@@ -361,7 +365,7 @@ pub(crate) fn use_status_publisher() {
                     let settings = super::effective_settings(eligible);
                     let active = rate.active(now, link);
                     if rate.due(now, active, &settings) {
-                        let catalog = if eligible { super::catalog_actions() } else { Vec::new() };
+                        let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
                         publish(&no_station_snapshot(&phase, &settings, account_state(), &catalog), active);
                     }
                 }
@@ -494,7 +498,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                             .then(|| (list.iter().filter(|b| b.seen).count(), list.len()))
                     };
                     let telemetry = telemetry_sample;
-                    let catalog = if eligible { super::catalog_actions() } else { Vec::new() };
+                    let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
                     let policy = crate::telemetry_dashboard::ACTION_POLICY_SIGNAL.peek().clone();
                     let input = Inputs {
                         // A local station (demo, replay file) is marked demo on the watch.
@@ -561,7 +565,7 @@ mod tests {
             },
             &settings,
             signed_out(),
-            &[],
+            &super::super::actions::NO_ACTIONS,
         );
         let value = serde_json::to_value(&connecting).unwrap();
         assert_eq!(value["mode"], "no_station");
@@ -575,11 +579,11 @@ mod tests {
             },
             &settings,
             signed_out(),
-            &[],
+            &super::super::actions::NO_ACTIONS,
         );
         assert_eq!(serde_json::to_value(&sign_in).unwrap()["station"]["link"], "sign_in");
         assert!(sign_in.seq > connecting.seq);
-        let choosing = no_station_snapshot(&PhonePhase::ChoosingStation, &settings, signed_out(), &[]);
+        let choosing = no_station_snapshot(&PhonePhase::ChoosingStation, &settings, signed_out(), &super::super::actions::NO_ACTIONS);
         let value = serde_json::to_value(&choosing).unwrap();
         assert_eq!(value["station"]["link"], "offline");
         assert_eq!(value["station"]["address"], "");

@@ -455,7 +455,7 @@ GroundStation26 detail: `docs/backend/gse-sequences.md`,
 | GET | `/api/rrls/status` | → `{enabled, role?, forwarding, relay_requested}` | recovery status strip | view_data | H |
 | GET | `/api/board_abort` | → `BoardAbortSnapshot` | board abort readiness | view_data | K |
 | POST | `/api/board_abort/refresh` | `{}` → reply | same | send_commands | M |
-| GET | `/api/watch/actions` | → `ActionCatalog` (commands the account may put on a watch) | watch companion settings | session | watch actions empty |
+| GET | `/api/watch/actions` | → `ActionCatalog` `{actions:[{cmd, label, section?, abort, watch_safe, enabled, reason?, confirm?:{title, message, button}}], excluded:[{cmd, reason}], max_per_page, dashboard?:{items:[watch item id], actions:[cmd]}}`: the watch-eligible commands the account may send, in the layout's Actions-tab order with the layout's `label`/`confirm`; `dashboard` is the default watch dashboard (highlighted items and actions) until the user arranges their own ([watch-companion.md, "Apple Watch tabs"](watch-companion.md#apple-watch-tabs)). Older stations omit `confirm`/`dashboard`: no confirmation text, no default highlights | watch Actions tab, dashboard, page buttons, watch settings | session | watch actions empty |
 
 The command vocabulary is backend-defined (`layout.actions_tab`,
 `action_policy.controls`). GroundStation26 `docs/frontend/api.md`

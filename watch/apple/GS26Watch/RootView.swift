@@ -1,12 +1,15 @@
 import SwiftUI
 import WatchCore
 
-/// Top level: horizontal pages. Status first (the landing page), Alerts,
-/// the pages chosen in the watch settings (the cycle page scrolls
-/// vertically), Settings last. Settings is never selected automatically.
+/// Top level: a few horizontal tabs, each scrolling or paging vertically.
+/// Dashboard first (the landing tab: state, T-clock, link, alerts and the
+/// highlighted data and actions), Data (every items page as a card), then
+/// the other pages chosen in the watch settings in their order (Actions,
+/// Cycle, Recovery, Voice), Search while it runs, Settings last. Settings
+/// is never selected automatically.
 struct RootView: View {
     static let statusTag = "__status"
-    static let alertsTag = "__alerts"
+    static let dataTag = "__data"
     static let settingsTag = "__settings"
 
     @EnvironmentObject private var link: PhoneLink
@@ -21,9 +24,9 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            StatusPage().tag(Self.statusTag)
-            AlertsPage().tag(Self.alertsTag)
-            ForEach(link.pages) { page in
+            DashboardTab(visible: selection == Self.statusTag).tag(Self.statusTag)
+            DataTab(visible: selection == Self.dataTag).tag(Self.dataTag)
+            ForEach(tabPages) { page in
                 PageContainer(page: page, visible: selection == page.id).tag(page.id)
             }
             if link.phoneSnapshot?.search?.active == true || !search.recorder.pending.isEmpty {
@@ -46,8 +49,8 @@ struct RootView: View {
         .onChange(of: link.pages.map(\.id)) {
             // A page that disappeared (disabled in settings) falls back to
             // Status, never to Settings.
-            let fixed = [Self.statusTag, Self.alertsTag, Self.searchTag, Self.settingsTag]
-            if !fixed.contains(selection) && !link.pages.contains(where: { $0.id == selection }) {
+            let fixed = [Self.statusTag, Self.dataTag, Self.searchTag, Self.settingsTag]
+            if !fixed.contains(selection) && !tabPages.contains(where: { $0.id == selection }) {
                 selection = Self.statusTag
             }
         }
@@ -83,10 +86,16 @@ struct RootView: View {
         }
     }
 
+    /// Pages with a tab of their own: everything but the dashboard and the
+    /// items pages (those are the Dashboard and Data tabs).
+    private var tabPages: [Page] {
+        link.pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
+    }
+
     private func pageName(_ tag: String) -> String {
         switch tag {
-        case Self.statusTag: return "status"
-        case Self.alertsTag: return "alerts"
+        case Self.statusTag: return "dashboard"
+        case Self.dataTag: return "data"
         case Self.settingsTag: return "settings"
         case Self.searchTag: return "search"
         default: return tag
@@ -112,47 +121,6 @@ struct RootView: View {
     }
 }
 
-/// Landing page: flight state, T-clock, the data path ("Via phone" or
-/// "Direct to GS"), the station connection and direct-link trouble.
-struct StatusPage: View {
-    @EnvironmentObject private var link: PhoneLink
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let now = currentTimeMs(context.date)
-            let status = link.connectionStatus(nowMs: now)
-            let elapsed = link.elapsedMs(nowMs: now)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    if link.snapshot?.mode == .demo {
-                        Banner(text: "DEMO", color: .orange)
-                    }
-                    if let snap = link.snapshot {
-                        ForEach(["flight_state", "t_clock"], id: \.self) { id in
-                            if let item = snap.items[id] {
-                                ItemRow(label: snap.label(forItem: id), item: item, elapsedMs: elapsed)
-                            }
-                        }
-                    }
-                    StatusLineView(line: status.phone, systemImage: link.route(nowMs: now) == .direct ? "wifi" : "iphone")
-                    if let station = status.station {
-                        StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                    if let direct = status.direct {
-                        StatusLineView(line: direct, systemImage: "wifi.exclamationmark")
-                    }
-                    if status.openPhoneApp && status.phone.text != ConnectionStatus.openPhoneAppText {
-                        Text(ConnectionStatus.openPhoneAppText)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-}
-
 struct StatusLineView: View {
     let line: StatusLine
     let systemImage: String
@@ -170,66 +138,30 @@ struct StatusLineView: View {
     }
 }
 
-/// Items the phone flags at warn or alert level, plus link problems.
-struct AlertsPage: View {
-    @EnvironmentObject private var link: PhoneLink
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let status = link.connectionStatus(nowMs: currentTimeMs(context.date))
-            let rows = alertRows(link.snapshot)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Alerts").font(.headline)
-                    if status.phone.tone == .alert || status.phone.tone == .warn {
-                        StatusLineView(line: status.phone, systemImage: "iphone")
-                    }
-                    if let station = status.station, station.tone == .alert || station.tone == .warn {
-                        StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                    if let direct = status.direct, direct.tone == .alert {
-                        StatusLineView(line: direct, systemImage: "wifi.exclamationmark")
-                    }
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(row.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                            Text(row.text)
-                                .font(.body.monospacedDigit().weight(.semibold))
-                                .foregroundStyle(row.level.color)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                        }
-                    }
-                    if rows.isEmpty {
-                        Text(link.snapshot == nil ? "No data from the phone yet" : "No alerts")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-}
-
-/// One configured page with the status banners on top.
+/// One page with a tab of its own, with the status banners on top. The
+/// Actions tab has no banners: its six buttons fill the screen, and each
+/// button already says when the link or the station stops it.
 struct PageContainer: View {
     let page: Page
     let visible: Bool
 
     var body: some View {
-        VStack(spacing: 2) {
-            StatusBanners()
-            switch page.pageKind {
-            case .items: ItemsPage(page: page)
-            case .cycle: CyclePage(visible: visible)
-            case .compass: CompassPage(visible: visible)
-            case .voice: VoicePage()
-            case .unknown: UnknownPage(page: page)
-            }
-            // Opt-in page actions stay pinned below the content.
-            if !page.actions.isEmpty {
-                ActionsRow(actions: page.actions)
+        if page.pageKind == .actions {
+            ActionsPage(page: page, visible: visible)
+        } else {
+            VStack(spacing: 2) {
+                StatusBanners()
+                switch page.pageKind {
+                case .items: ItemsPage(page: page)
+                case .cycle: CyclePage(visible: visible)
+                case .compass: CompassPage(visible: visible)
+                case .voice: VoicePage()
+                case .dashboard, .actions, .unknown: UnknownPage(page: page)
+                }
+                // Opt-in page actions stay pinned below the content.
+                if !page.actions.isEmpty {
+                    ActionsRow(actions: page.actions, active: visible)
+                }
             }
         }
     }
