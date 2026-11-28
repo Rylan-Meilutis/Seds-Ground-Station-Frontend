@@ -22,7 +22,7 @@ data class WatchSettings(
     @SerialName("direct_link") val directLink: Boolean = true,
     /** Map background under the compass. */
     val map: MapSetting = MapSetting(),
-    /** Crew voice (push-to-talk) on the watch. */
+    /** Voice chat (push-to-talk) on the watch. */
     val voice: VoiceSetting = VoiceSetting(),
 ) {
     val metric: Boolean get() = units != UNITS_IMPERIAL
@@ -190,7 +190,7 @@ private fun <T> moveIn(list: List<T>, up: Boolean, pred: (T) -> Boolean): List<T
 }
 
 /**
- * Crew voice settings (docs/watch-companion.md "Voice"). Enum-like fields
+ * Voice chat settings (docs/watch-companion.md "Voice"). Enum-like fields
  * are strings so a newer phone's values survive a round trip; unknown ones
  * act as the default.
  */
@@ -210,7 +210,7 @@ data class VoiceSetting(
 ) {
     val toggle: Boolean get() = ptt == PTT_TOGGLE
     val radio: Boolean get() = channel == CHANNEL_CREW_RADIO
-    val channelLabel: String get() = if (radio) "Crew + radio" else "Crew"
+    val channelLabel: String get() = if (radio) "Voice chat + radio" else "Voice chat"
 
     companion object {
         const val CHANNEL_CREW = "crew"

@@ -56,7 +56,7 @@ const PERMISSION_TOGGLES: [(&str, &str); 6] = [
     ("view_data", "View telemetry and station data"),
     ("send_commands", "Send hardware commands"),
     ("sign_checklists", "Sign off checklists"),
-    ("voice_transmit", "Join and talk on crew voice"),
+    ("voice_transmit", "Join and talk on voice chat"),
     ("camera_publish", "Share camera and microphone"),
     ("set_system_time", "Set station system time"),
 ];

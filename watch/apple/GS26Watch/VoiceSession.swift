@@ -7,9 +7,9 @@ import WatchKit
 import CallKit
 #endif
 
-/// Crew voice on the watch (docs/watch-companion.md "Voice").
+/// Voice chat on the watch (docs/watch-companion.md "Voice").
 ///
-/// * Background: the session runs as a CallKit call ("GS crew voice"). On
+/// * Background: the session runs as a CallKit call ("GS voice chat"). On
 ///   watchOS a CallKit call is what lets an app keep recording, playing and
 ///   using a socket (low-level networking, TN3135) with the wrist down.
 /// * Transport: `URLSessionWebSocketTask` straight to the station's
@@ -120,7 +120,7 @@ final class VoiceSession: NSObject, ObservableObject {
 
     var joined: Bool { !userLeft }
     var granted: Bool { provision?.voice == true && provision?.configured == true }
-    var channelName: String { settings.channel == .crewRadio ? "Crew + radio" : "Crew" }
+    var channelName: String { settings.channel == .crewRadio ? "Voice chat + radio" : "Voice chat" }
 
     // MARK: Join / leave
 
@@ -573,7 +573,7 @@ final class VoiceSession: NSObject, ObservableObject {
         }
         let id = UUID()
         callId = id
-        let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "GS crew voice"))
+        let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: "GS voice chat"))
         callController.request(CXTransaction(action: action)) { [weak self] error in
             guard let error else { return }
             Task { @MainActor in

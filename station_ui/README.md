@@ -16,7 +16,7 @@ station-asset digest. Direct Cargo builds use its `ui` submodule, or an explicit
 `GS_FRONTEND_SOURCE_DIR` checkout.
 
 Browser and renderer fixtures are in `tests/station-*`. They use synthetic
-media/radios and no physical outputs. The crew-voice fixtures use a native Rust
+media/radios and no physical outputs. The voice chat fixtures use a native Rust
 test server from GroundStation; see its `docs/backend/crew-voice.md`. Set
 `GS_BROWSER_TEST_ORIGIN` to the printed loopback address when using an ephemeral
 port. Chromium's fake audio-output stream keeps the actual audio graph running
@@ -37,7 +37,7 @@ requires live2D artwork and rejects live3D asset requests.
 `station-player-browser.mjs` checks standalone WHEP camera audio/video negotiation,
 combined incoming tracks, session cleanup and restored-page reconnection using
 synthetic WebRTC tracks. `station-program_browser.mjs` plays real synthetic H.264
-and checks that restored pages restart video and crew audio while retaining an
+and checks that restored pages restart video and voice chat audio while retaining an
 explicit mute choice. Page lifecycle callbacks are dispatched by these fixtures;
 physical iOS background behavior still requires testing on a device.
 

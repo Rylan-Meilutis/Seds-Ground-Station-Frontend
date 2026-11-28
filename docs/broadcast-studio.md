@@ -73,9 +73,9 @@ The backend persists the rundown with its presentation revision. It validates st
 
 Interview main and corner picture-in-picture feeds are selected from registered camera/participant feeds. A guest uses the existing authenticated camera-sharing page; this feature does not introduce a new guest-invitation or calling system. Camera microphones are off by default and require the publisher to select **Include this camera's microphone for interviews**. Each interview feed also has an independent audience-audio choice.
 
-**Include programme commentary microphones** enables the audience mix only. It never requests a microphone on any device. The operator must open the audio desk and select **Start commentary microphone**. Commentary uses a separate authenticated programme-only WebSocket and is never registered as a crew/radio participant.
+**Include programme commentary microphones** enables the audience mix only. It never requests a microphone on any device. The operator must open the audio desk and select **Start commentary microphone**. Commentary uses a separate authenticated programme-only WebSocket and is never registered as a voice chat or radio participant.
 
-**Monitor crew voice** receives VC without requesting a microphone. **Hold to speak to VC** temporarily routes the microphone exclusively to crew, pausing commentary; release resumes commentary. Destination changes discard partial and queued microphone packets. Use headphones. Noise suppression is selectable before capture. Stop all audio, logout, lost permissions or closing the desk releases capture. The separate **Include crew voice** mix determines whether crew audio reaches the audience. Camera clip replay retains the existing muted-crew/commentary policy.
+**Monitor voice chat** receives VC without requesting a microphone. **Hold to speak to VC** temporarily routes the microphone exclusively to voice chat, pausing commentary; release resumes commentary. Destination changes discard partial and queued microphone packets. Use headphones. Noise suppression is selectable before capture. Stop all audio, logout, lost permissions or closing the desk releases capture. The separate **Include voice chat** mix determines whether voice chat audio reaches the audience. Camera clip replay retains the existing muted voice chat/commentary policy.
 
 ## Map and recorded replay
 

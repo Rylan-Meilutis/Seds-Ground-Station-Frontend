@@ -14,7 +14,7 @@ fn _main_tab_to_str(tab: MainTab) -> &'static str {
         MainTab::FirmwareUpdate => "firmware-update",
         MainTab::Calibration => "calibration",
         MainTab::Mission => "mission",
-        MainTab::CrewVoice => "crew-voice",
+        MainTab::VoiceChat => "crew-voice",
         MainTab::StreamManager => "stream-manager",
         MainTab::Media => "media",
         MainTab::Vehicle => "vehicle",
@@ -65,7 +65,7 @@ fn _default_main_tab_label(tab: MainTab) -> String {
             localized_copy(&lang, "Mission Live", "Mision en vivo", "Mission en direct")
         }
         MainTab::StreamManager => localized_copy(&lang, "Stream Manager", "Gestor de transmisión", "Gestion du direct"),
-        MainTab::CrewVoice => localized_copy(&lang, "Voice Chat", "Chat de voz", "Discussion vocale"),
+        MainTab::VoiceChat => localized_copy(&lang, "Voice Chat", "Chat de voz", "Discussion vocale"),
         MainTab::Media => if auth::can_manage_stream(){localized_copy(&lang, "Cameras & Recordings", "Cámaras y grabaciones", "Caméras et enregistrements")}else{localized_copy(&lang,"Share camera","Compartir cámara","Partager une caméra")},
         MainTab::Vehicle => localized_copy(&lang, "3D replay", "Repetición 3D", "Relecture 3D"),
         MainTab::Messages => localized_copy(&lang, "Messages", "Mensajes", "Messages"),
@@ -124,7 +124,7 @@ fn _main_tab_from_str(s: &str) -> MainTab {
         "firmware-update" => MainTab::FirmwareUpdate,
         "calibration" => MainTab::Calibration,
         "mission" | "live-stream" => MainTab::Mission,
-        "crew-voice" => MainTab::CrewVoice,
+        "crew-voice" => MainTab::VoiceChat,
         "stream-manager" => MainTab::StreamManager,
         "my-dashboard" => MainTab::State,
         "media" => MainTab::Media,
@@ -237,11 +237,11 @@ fn _available_main_tabs(
     if !tabs.contains(&MainTab::Mission) {
         tabs.insert(0, MainTab::Mission);
     }
-    for tab in [MainTab::CrewVoice, MainTab::Media, MainTab::Vehicle, MainTab::Checklists] {
+    for tab in [MainTab::VoiceChat, MainTab::Media, MainTab::Vehicle, MainTab::Checklists] {
         if !tabs.contains(&tab) { tabs.push(tab); }
     }
     tabs.retain(|tab| *tab != MainTab::State
-        && (*tab != MainTab::CrewVoice || auth::can_join_voice())
+        && (*tab != MainTab::VoiceChat || auth::can_join_voice())
         && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream())));
     if auth::can_manage_stream() && !tabs.contains(&MainTab::StreamManager) { tabs.push(MainTab::StreamManager); }
     tabs.retain(|tab| *tab != MainTab::StreamManager || auth::can_manage_stream());
@@ -323,7 +323,7 @@ fn _configured_main_tabs(
     }
     // The primary dashboard stays reachable regardless of old tab customization.
     tabs.retain(|tab| *tab != MainTab::State
-        && (*tab != MainTab::CrewVoice || auth::can_join_voice())
+        && (*tab != MainTab::VoiceChat || auth::can_join_voice())
         && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream())));
     tabs.insert(0, MainTab::State);
     tabs
@@ -658,7 +658,7 @@ mod dashboard_customization_tests {
     #[test]
     fn media_tabs_roundtrip_and_customization_hides_optional_tools() {
         let layout: LayoutConfig = serde_json::from_str(include_str!("../../docs/api-examples/layout.minimal.json")).unwrap();
-        for tab in [MainTab::CrewVoice, MainTab::Media, MainTab::StreamManager] {
+        for tab in [MainTab::VoiceChat, MainTab::Media, MainTab::StreamManager] {
             assert!(_main_tab_from_str(_main_tab_to_str(tab)) == tab);
         }
         let customization = DashboardCustomization {
@@ -668,7 +668,7 @@ mod dashboard_customization_tests {
         let tabs = _configured_main_tabs(&layout, false, None, &customization);
         assert!(tabs[0] == MainTab::State);
         assert!(tabs[1] == MainTab::Mission);
-        assert!(!tabs.contains(&MainTab::CrewVoice));
+        assert!(!tabs.contains(&MainTab::VoiceChat));
         assert!(!tabs.contains(&MainTab::Media));
         let editor_tabs = _ordered_available_main_tabs(&layout, false, None, &customization);
         assert!(editor_tabs[0] == MainTab::State);

@@ -17,10 +17,10 @@ core/   pure Kotlin/JVM: wire models + parsing, geodesy, formatting,
 app/    Wear OS app (Compose for Wear OS, minSdk 30)
 ```
 
-## Crew voice
+## Voice chat
 
 The Voice page (and the "GS push to talk" tile, which opens it and joins)
-gives push-to-talk on the station's crew channel (`../../docs/watch-companion.md`
+gives push-to-talk on the station's voice chat channel (`../../docs/watch-companion.md`
 "Voice"). The watch connects straight to `/api/voice/ws` with its watch
 token (granted voice only for accounts with the voice permission) using
 `core/VoiceSocket.kt` (a small RFC 6455 client, no extra library) and Opus

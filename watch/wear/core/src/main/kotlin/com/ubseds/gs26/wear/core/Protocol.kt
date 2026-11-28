@@ -23,9 +23,9 @@ object Protocol {
     const val TILE_PATH_PREFIX = "/gs26/tile/"
     const val KEY_SEQ = "seq"
     const val PHONE_CAPABILITY = "gs26_phone"
-    /** Phone → watch relayed crew voice (MessageClient). */
+    /** Phone → watch relayed voice chat (MessageClient). */
     const val VOICE_PATH = "/gs26/voice"
-    /** Watch → phone relayed crew voice (MessageClient, its own fast queue on the phone). */
+    /** Watch → phone relayed voice chat (MessageClient, its own fast queue on the phone). */
     const val WATCH_VOICE_PATH = "/gs26/watch_voice"
 
     val json = Json {

@@ -1488,7 +1488,7 @@ Replay is taken from the audience timeline, independently of the live layout.
 Camera selection may include a camera hidden from the live program. Retaining
 an active replay ID lets the operator reorder/reframe its captured cameras
 without resetting time; duration/speed/new source changes require a new replay.
-Playback automatically returns live. Crew voice is muted during replay;
+Playback automatically returns live. Voice chat is muted during replay;
 selected camera sound follows playback speed. Viewer accounts cannot control it.
 
 Source telemetry snapshots are retained with each replay so slow motion does not age them out of the live ring (up to 128 snapshots per clip). Missing historical telemetry stays unavailable rather than showing current values.

@@ -68,7 +68,7 @@ class VoiceTileService : TileService() {
         return LayoutElementBuilders.Column.Builder()
             .setWidth(expand()).setHeight(expand())
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .addContent(text("GS crew voice", 12f, 0xFFBDBDBD.toInt()))
+            .addContent(text("GS voice chat", 12f, 0xFFBDBDBD.toInt()))
             .addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
             .addContent(button)
             .build()

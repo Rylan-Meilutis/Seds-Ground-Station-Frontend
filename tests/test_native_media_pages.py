@@ -204,8 +204,8 @@ class StationPageExplanations(unittest.TestCase):
         self.assertIn("hls.min.js", manifest)
 
 
-class IosCrewVoiceAudio(unittest.TestCase):
-    """iOS crew voice: the audio-session guard and what the page is told."""
+class IosVoiceChatAudio(unittest.TestCase):
+    """iOS voice chat: the audio-session guard and what the page is told."""
 
     def test_voice_audio_shim_is_built_for_ios_only_with_avfoundation(self):
         build_rs = (ROOT / "build.rs").read_text()

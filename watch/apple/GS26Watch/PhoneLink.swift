@@ -58,7 +58,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     let tiles = TileStore()
     private var reportTimer: Timer?
     private var tileMisses: [String: Int64] = [:]
-    /// Crew voice relayed by the phone (docs/watch-companion.md "Phone
+    /// Voice chat relayed by the phone (docs/watch-companion.md "Phone
     /// relay"): station messages arrive under `gs26_voice`.
     var voiceRelayHandler: (@MainActor (String) -> Void)?
 

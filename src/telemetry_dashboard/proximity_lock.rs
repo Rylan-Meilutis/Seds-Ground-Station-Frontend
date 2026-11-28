@@ -52,7 +52,7 @@ pub(crate) struct Blocks {
     pub arming: bool,
     pub fill: bool,
     pub launch: bool,
-    /// Single manual valve opens; off by default so pad crew can work valves.
+    /// Single manual valve opens; off by default so the pad team can work valves.
     #[serde(default)]
     pub manual_valves: bool,
 }

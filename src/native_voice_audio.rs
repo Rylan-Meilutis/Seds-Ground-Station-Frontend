@@ -1,5 +1,5 @@
 //! What the station's voice page needs to know about the app it runs in, and
-//! the crew-voice audio output on phones.
+//! the voice chat audio output on phones.
 //!
 //! The voice page (`station_ui/scripts/voice.js`) is a station document in an
 //! iframe. It cannot tell a native app from a browser tab on its own, so the
@@ -67,7 +67,7 @@ pub(crate) fn page_info() -> serde_json::Value {
 
 // --- Audio output choice ---------------------------------------------------
 
-/// Where crew voice plays on a phone.
+/// Where voice chat plays on a phone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum OutputChoice {

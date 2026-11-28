@@ -1,7 +1,7 @@
 import SwiftUI
 import WatchCore
 
-/// Crew voice page: channel and connection, a big push-to-talk button, who
+/// Voice chat page: channel and connection, a big push-to-talk button, who
 /// is talking, Join/Leave. The Digital Crown sets the playback volume.
 struct VoicePage: View {
     @EnvironmentObject private var link: PhoneLink

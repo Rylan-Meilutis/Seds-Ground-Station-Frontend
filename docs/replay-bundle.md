@@ -9,7 +9,7 @@ station connected, on any device with nothing cached:
 - derived summaries;
 - the recording's CSV export;
 - optionally, map tiles;
-- optionally, recorded camera video and crew voice
+- optionally, recorded camera video and voice chat
   ([Recorded media](#recorded-media)).
 
 Producers: GroundStation26 `GET /api/recordings/{id}/bundle`, available as
@@ -187,7 +187,7 @@ and never present the data as recorded. Only a boolean `true` marks a
 prediction.
 ## Recorded media
 
-Recorded camera video and crew voice are opt-in, each with its own budget:
+Recorded camera video and voice chat are opt-in, each with its own budget:
 
 | Query | Default | Maximum |
 | --- | --- | --- |
@@ -206,7 +206,7 @@ does not trim them. Within each budget the smallest files go first. Entries:
 | Path | Content |
 | --- | --- |
 | `media/video/<stream>/<file>.mp4` | a MediaMTX camera segment (fragmented MP4, one minute), stored without compression |
-| `media/voice/<stream>/<start_ms>-<speaker>.wav` | one crew voice transmission (16 kHz mono PCM16 WAV); `stream` is `crew` or `radio` |
+| `media/voice/<stream>/<start_ms>-<speaker>.wav` | one voice chat transmission (16 kHz mono PCM16 WAV); `stream` is `crew` or `radio` |
 | `media/index.json` | `{version: 1, clips: [...], video: summary, voice: summary}` |
 
 These entries have no `route`: no station route serves them to the UI. Each
@@ -238,7 +238,7 @@ not fit (for example a copied file) is read as UTC and one minute long
 (`name_as_utc`). Voice bursts are named by their Unix start and their length
 gives the end (`name_unix_ms_and_length`).
 
-Crew voice is recorded only where the station opts in
+Voice chat is recorded only where the station opts in
 (`GS_VOICE_RECORDINGS_DIR`, GroundStation26 `backend/src/voice/recorder.rs`).
 Elsewhere `voice.recorded` is false and the replay says so.
 

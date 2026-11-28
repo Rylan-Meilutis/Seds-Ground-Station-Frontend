@@ -499,7 +499,7 @@ pub(crate) fn direct_status_text() -> String {
                 format!("actions: {}", held.grant.commands.join(", "))
             };
             if held.grant.voice {
-                actions.push_str(", crew voice");
+                actions.push_str(", voice chat");
             } else if held.want.voice {
                 actions.push_str(", no voice permission");
             }

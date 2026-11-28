@@ -253,7 +253,7 @@ try{
   assert((await page.locator('#gs26-crew-voice').boundingBox()).height>300,'voice fills the tab');
   assert.deepEqual((await page.locator('#gs26-crew-voice').getAttribute('sandbox')).split(/\s+/).sort(),
     ['allow-downloads','allow-forms','allow-same-origin','allow-scripts']);
-  assert.equal(context.pages().length,1,'opening crew voice stays inside the application');
+  assert.equal(context.pages().length,1,'opening voice chat stays inside the application');
   assert(await page.evaluate(()=>document.querySelector('#gs26-crew-voice').contentWindow.received.some(m=>m.theme?.['--gs26-app-background'])),'embedded voice receives the selected app theme');
   await page.evaluate(()=>document.querySelector('#gs26-crew-voice').contentWindow.instanceMarker=42);
   await choose();await page.getByRole('button',{name:'Dashboard',exact:true}).click();
@@ -335,7 +335,7 @@ try{
   await page.getByText('Account saved',{exact:true}).waitFor();
   assert(!adminAccounts[0].roles.includes('admin'));
   card=await editor('test-admin');
-  await card.getByLabel('Join and talk on crew voice',{exact:true}).check();
+  await card.getByLabel('Join and talk on voice chat',{exact:true}).check();
   await save('test-admin');
   await page.getByText('Account saved',{exact:true}).waitFor();
   assert.equal(adminAccounts[0].permissions.voice_transmit,true);

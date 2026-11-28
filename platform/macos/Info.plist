@@ -33,7 +33,7 @@
         <string>Share your camera as a Ground Station stream when you choose Start sharing.</string>
 
         <key>NSMicrophoneUsageDescription</key>
-        <string>Use your microphone for crew voice when you choose Join voice.</string>
+        <string>Use your microphone for voice chat when you choose Join voice.</string>
 
         <!-- Voice, camera and recording pages are station documents loaded in
              the web view, often from a LAN address over plain HTTP or a

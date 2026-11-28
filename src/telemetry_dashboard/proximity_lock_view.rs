@@ -518,7 +518,7 @@ fn StartOverride() -> Element {
                 input { r#type: "number", min: "1", max: "30", value: "{minutes}", style: "width:6ch;", oninput: move |e| minutes.set(e.value()) }
             }
             label { style: "display:grid;gap:2px;flex:1;min-width:16ch;", "Reason"
-                input { r#type: "text", value: "{reason}", placeholder: "pad crew filling on purpose", oninput: move |e| reason.set(e.value()) }
+                input { r#type: "text", value: "{reason}", placeholder: "pad team filling on purpose", oninput: move |e| reason.set(e.value()) }
             }
             button { r#type: "button", class: "gs-btn", "data-proximity-override": "", disabled: parsed.is_err() || busy(),
                 onclick: move |_| open.set(true), "Override proximity lock…" }
@@ -531,7 +531,7 @@ fn StartOverride() -> Element {
             ConfirmDialog { id: "gs26-proximity-override", title: "Override the proximity lock?".to_string(),
                 lines: vec![
                     format!("For {} minutes, arming and pressurizing are allowed with people within the lockout radius.", request.minutes),
-                    "Use it only when the people near the rocket are meant to be there (the pad crew filling). It is logged with your name and reason, shown on every view, and ends by itself.".to_string(),
+                    "Use it only when the people near the rocket are meant to be there (the pad team filling). It is logged with your name and reason, shown on every view, and ends by itself.".to_string(),
                 ],
                 confirm_label: "Override".to_string(), busy: busy(),
                 on_cancel: move |_| open.set(false),

@@ -491,7 +491,7 @@ enum MainTab {
     FirmwareUpdate,
     Calibration,
     Mission,
-    CrewVoice,
+    VoiceChat,
     StreamManager,
     Media,
     Vehicle,

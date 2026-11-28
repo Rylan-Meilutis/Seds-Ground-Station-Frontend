@@ -1,4 +1,4 @@
-// Crew voice audio output on iOS (Rust: src/native_voice_audio.rs).
+// Voice chat audio output on iOS (Rust: src/native_voice_audio.rs).
 //
 // The operator chooses the output on the voice page: Phone (the earpiece, or
 // the connected headset, like a call) or Speaker. WebKit owns the audio

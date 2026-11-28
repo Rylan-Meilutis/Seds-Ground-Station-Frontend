@@ -20,7 +20,7 @@ function settings(){
  }
  $('commentate').setAttribute('aria-pressed',String(commentating));$('commentate').textContent=commentating?'Stop commentary microphone':'Start commentary microphone';
  $('speak').setAttribute('aria-pressed',String(held&&!!ready));
- $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing crew microphone…'):target==='program'?(ready?'Commentary to audience only':'Preparing commentary microphone…'):'Microphone off';
+ $('mic-state').textContent=target==='crew'?(ready?'Speaking to VC · commentary paused':'Preparing voice chat microphone…'):target==='program'?(ready?'Commentary to audience only':'Preparing commentary microphone…'):'Microphone off';
  $('commentate').disabled=!token||!caps.can_commentate||!caps.commentary_enabled;
  $('monitor').disabled=!token||!caps.can_listen;$('speak').disabled=!token||!caps.can_transmit;
  $('noise').disabled=!!microphone||!!micPending;
@@ -99,7 +99,7 @@ $('commentate').onclick=async()=>{
 $('monitor').onchange=async()=>{
  monitor=$('monitor').checked;settings();
  if(!monitor){node?.port.postMessage({type:'reset'});if(!held)closeLink('crew');return;}
- try{await audio();await connect('crew');notice('Monitoring crew voice. Microphone routing is unchanged.');}
+ try{await audio();await connect('crew');notice('Monitoring voice chat. Microphone routing is unchanged.');}
  catch(e){monitor=false;$('monitor').checked=false;if(!held)closeLink('crew');settings();notice(e.message);}
 };
 async function speak(){

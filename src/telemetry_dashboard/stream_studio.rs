@@ -80,7 +80,7 @@ pub(super) fn StreamStudio(
       }
       fieldset {class:"gs26-audience-audio",
        legend {"Audience audio"}
-       label { input {r#type:"checkbox",checked:*comms_audio.read(),disabled:*busy.read(),"aria-describedby":"audience-audio-help",onchange:move|e|comms_audio.set(e.checked())} " Include crew voice (VC)" }
+       label { input {r#type:"checkbox",checked:*comms_audio.read(),disabled:*busy.read(),"aria-describedby":"audience-audio-help",onchange:move|e|comms_audio.set(e.checked())} " Include voice chat (VC)" }
        label {input {r#type:"checkbox",checked:commentary_audio(),disabled:busy(),onchange:move|e|commentary_audio.set(e.checked())}" Include programme commentary microphones"}
        p {id:"audience-audio-help","Viewers can listen without joining the call."}
       }
@@ -225,7 +225,7 @@ pub(super) fn ReplayControls(
                 button {r#type:"button",disabled:*busy.read()||!can_apply,onclick:{let current=current.clone();move |_|{authority.spawn(save_replay(authority,current.clone(),None,busy,message,saved,draft));}},"Return to live"}
             }
             p {role:"status",style:"margin:0;","{message}"}
-            details {summary {"Replay help"} p {"Select up to eight cameras, including cameras hidden from the live program. Replay uses the last 1–20 seconds of the audience timeline and returns to live automatically. Frame and order changes apply only to the replay. Start a new replay to add a camera or change its duration or speed. Crew voice is muted during replay."}}
+            details {summary {"Replay help"} p {"Select up to eight cameras, including cameras hidden from the live program. Replay uses the last 1–20 seconds of the audience timeline and returns to live automatically. Frame and order changes apply only to the replay. Start a new replay to add a camera or change its duration or speed. Voice chat is muted during replay."}}
         }
     }
 }
@@ -286,7 +286,7 @@ fn InterviewEditor(
         }
         label {input {r#type:"checkbox",checked:main_audio(),onchange:move|e|main_audio.set(e.checked())}" Include interview-feed audio"}
         label {input {r#type:"checkbox",checked:pip_audio(),onchange:move|e|pip_audio.set(e.checked())}" Include picture-in-picture audio"}
-        details {class:"gs-info",summary {"Audio sources"} p {"Feed audio, commentary and crew-voice inclusion are separate choices. Use headphones when monitoring comms."}}
+        details {class:"gs-info",summary {"Audio sources"} p {"Feed audio, commentary and voice chat inclusion are separate choices. Use headphones when monitoring comms."}}
         div {class:"gs26-studio-actions",
             button {disabled:busy()||main().is_empty()||pip().is_empty()||main()==pip(),onclick:move|_|{
                 let mut request=base();request.layout="interview".into();request.interview=super::live_stream_tab::InterviewScene{main_stream_id:main(),pip_stream_id:pip(),main_audio:main_audio(),pip_audio:pip_audio()};if !authority.current(){return;}busy.set(true);

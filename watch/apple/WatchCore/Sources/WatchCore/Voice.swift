@@ -1,6 +1,6 @@
 import Foundation
 
-// Crew voice on the watch (docs/watch-companion.md "Voice"). Platform-neutral
+// Voice chat on the watch (docs/watch-companion.md "Voice"). Platform-neutral
 // logic checked against the `voice` vectors in watch/test-vectors.json (the
 // Wear OS core checks the same ones): push-to-talk state machine, reconnect
 // backoff, transport choice, binary framing, PCM16, the playout mixer, the
@@ -202,7 +202,7 @@ public struct RosterPeer: Equatable {
 
     init?(_ any: Any) {
         guard let o = any as? [String: Any], let id = (o["id"] as? NSNumber)?.uint32Value else { return nil }
-        self.init(id: id, name: o["name"] as? String ?? "Crew", transmitting: o["transmitting"] as? Bool ?? false,
+        self.init(id: id, name: o["name"] as? String ?? "Participant", transmitting: o["transmitting"] as? Bool ?? false,
                   device: o["device"] as? String ?? "web")
     }
 }

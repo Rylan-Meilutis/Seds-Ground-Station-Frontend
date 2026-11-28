@@ -76,7 +76,7 @@ data class VoiceUi(
     val status: String = "Voice off",
     /** `direct` or `phone` while connected. */
     val path: String? = null,
-    val channel: String = "Crew",
+    val channel: String = "Voice chat",
     val talkers: List<String> = emptyList(),
     val peers: Int = 0,
     val talking: Boolean = false,
@@ -89,7 +89,7 @@ data class VoiceUi(
 )
 
 /**
- * The watch's crew-voice session (docs/watch-companion.md "Voice"), kept
+ * The watch's voice chat session (docs/watch-companion.md "Voice"), kept
  * alive by [VoiceService]. Connects straight to the station with the watch
  * token (core `voiceTransport`), else relays through the phone; captures
  * 16 kHz mono while joined and sends only while push-to-talk is on; plays

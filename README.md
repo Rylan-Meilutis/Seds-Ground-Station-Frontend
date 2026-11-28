@@ -504,7 +504,7 @@ tests need (Rust-exported replay HTML, GroundStation's display-history fixture,
 its chamber layout), serves the previews, runs every test in `tests/` and stops
 everything it started. `--media` also starts the isolated media fixture (Docker
 MediaMTX, synthetic AAC cameras, `serve_synthetic_media`, a debugging Chrome and
-a recording clip) for the broadcast, model and crew-voice tests; without it those
+a recording clip) for the broadcast, model and voice chat tests; without it those
 are reported as skipped. See GroundStation26 `docs/backend/broadcast-studio.md`.
 
 Backend contract tests decode real GroundStation26 replies and websocket frames

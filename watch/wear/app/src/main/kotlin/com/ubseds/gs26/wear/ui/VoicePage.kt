@@ -51,7 +51,7 @@ import com.ubseds.gs26.wear.voice.VoiceService
 import kotlinx.coroutines.delay
 
 /**
- * Crew voice: channel and connection, a big push-to-talk button (hold or
+ * Voice chat: channel and connection, a big push-to-talk button (hold or
  * tap-to-toggle per the settings), who is talking, Join / Leave. The crown
  * (rotary input) sets the playback volume while this page is shown.
  * [joinRequest] changes when the tile asks to join.

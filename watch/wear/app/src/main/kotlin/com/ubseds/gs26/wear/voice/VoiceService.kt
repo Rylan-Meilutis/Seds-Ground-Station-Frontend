@@ -17,7 +17,7 @@ import com.ubseds.gs26.wear.MainActivity
 import com.ubseds.gs26.wear.R
 
 /**
- * Keeps crew voice running with the wrist down or another app in front: a
+ * Keeps voice chat running with the wrist down or another app in front: a
  * foreground service of type `microphone` while [VoiceEngine] is joined.
  * Started only from the voice page (Android requires the app in front to
  * start a microphone service); Leave stops it.
@@ -57,7 +57,7 @@ class VoiceService : Service() {
     private fun notification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Crew voice", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, "Voice chat", NotificationManager.IMPORTANCE_LOW),
         )
         val open = PendingIntent.getActivity(
             this, 0,
@@ -71,7 +71,7 @@ class VoiceService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_voice)
-            .setContentTitle("GS crew voice")
+            .setContentTitle("GS voice chat")
             .setContentText("Joined · open for push-to-talk")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)

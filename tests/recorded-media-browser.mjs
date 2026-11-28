@@ -1,4 +1,4 @@
-// Recorded camera video and crew voice from a replay bundle, at /preview of
+// Recorded camera video and voice chat from a replay bundle, at /preview of
 // the web bundle: the broadcast page says live camera and voice need a
 // station, and plays the bundle's clips from blob URLs in step with the
 // replay clock, with zero network. The fixture (GroundStation26
@@ -42,7 +42,7 @@ try {
  const audio=page.locator('[data-testid=recorded-media] audio');
  await audio.first().waitFor({state:'attached',timeout:20000});
  assert.match(await audio.first().getAttribute('src'),/^blob:/,'voice burst from a blob URL');
- await page.getByText(/Crew · speaker 7/).first().waitFor();
+ await page.getByText(/Voice chat · speaker 7/).first().waitFor();
  // The element follows the clock: it plays the WAV (decodable) near the clock's offset.
  const t=await audio.first().evaluate(e=>new Promise(r=>{const done=()=>r({ready:e.readyState,dur:e.duration});if(e.readyState>=1)done();else e.addEventListener('loadedmetadata',done,{once:true});}));
  assert(t.ready>=1&&Math.abs(t.dur-0.2)<0.05,'the WAV burst decodes: '+JSON.stringify(t));
