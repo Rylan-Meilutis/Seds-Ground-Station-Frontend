@@ -383,7 +383,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
             div { style: "{card}", "data-testid": "watch-voice-settings",
                 h3 { style: "{heading}", "Voice" }
                 p { style: "{muted} margin:0;",
-                    "Push-to-talk crew voice on the watch, in the same channel as the station's Crew voice page. "
+                    "Push-to-talk voice chat on the watch, in the same channel as the station's Voice chat page. "
                     "The watch connects to the station itself (so it keeps working while this phone sleeps) and "
                     "relays through the phone only when it cannot. Needs Direct link and an account with voice "
                     "permission. While the watch has voice, this phone's voice page pauses so the two never echo."
@@ -403,8 +403,8 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
                     span { "Channel" }
                     select { style: "{select}", disabled: !settings.voice.enabled, "aria-label": "Default voice channel",
                         onchange: move |e| { let c = if e.value() == "crew_radio" { VoiceChannel::CrewRadio } else { VoiceChannel::Crew }; edit_settings(|s| s.voice.channel = c) },
-                        option { value: "crew", selected: settings.voice.channel == VoiceChannel::Crew, "Crew voice" }
-                        option { value: "crew_radio", selected: settings.voice.channel == VoiceChannel::CrewRadio, "Crew voice + recovery radio" }
+                        option { value: "crew", selected: settings.voice.channel == VoiceChannel::Crew, "Voice chat" }
+                        option { value: "crew_radio", selected: settings.voice.channel == VoiceChannel::CrewRadio, "Voice chat + recovery radio" }
                     }
                     span { "Push to talk" }
                     select { style: "{select}", disabled: !settings.voice.enabled, "aria-label": "Push-to-talk mode",

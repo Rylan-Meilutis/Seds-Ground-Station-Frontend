@@ -62,7 +62,7 @@ pub enum PageKind {
     Items,
     Cycle,
     Compass,
-    /// Crew voice: push-to-talk (docs/watch-companion.md "Voice").
+    /// Voice chat: push-to-talk (docs/watch-companion.md "Voice").
     Voice,
     /// The landing tab: flight state, T-clock, link, alerts, and the user's
     /// highlighted items and actions (defaults from the station).

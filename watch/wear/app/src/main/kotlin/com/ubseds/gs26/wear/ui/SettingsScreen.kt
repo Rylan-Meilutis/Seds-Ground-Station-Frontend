@@ -125,7 +125,7 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onDone: () -> Unit) {
         item {
             Text(
                 when {
-                    direct.provision?.voice == true -> "Crew voice allowed for this account"
+                    direct.provision?.voice == true -> "Voice chat allowed for this account"
                     direct.provision?.configured == true -> "No voice permission (or Voice off on the phone)"
                     else -> "Needs the direct link from the phone"
                 },

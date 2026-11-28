@@ -38,7 +38,7 @@ object WatchBridge : MessageClient.OnMessageReceivedListener,
     private const val MAP_PATH = "/gs26/map"
     private const val TILE_PATH_PREFIX = "/gs26/tile/"
     private const val MAX_TILE_BYTES = 512 * 1024
-    /** Crew voice relay (docs/watch-companion.md "Phone relay"). */
+    /** Voice chat relay (docs/watch-companion.md "Phone relay"). */
     private const val WATCH_VOICE_PATH = "/gs26/watch_voice"
     private const val VOICE_PATH = "/gs26/voice"
     private const val MAX_VOICE_QUEUED = 64
@@ -204,11 +204,11 @@ object WatchBridge : MessageClient.OnMessageReceivedListener,
     @JvmStatic
     fun takeIncoming(): String? = synchronized(incoming) { incoming.pollFirst() }
 
-    /** Next crew voice relay message from the watch (own queue, drained every 20 ms). */
+    /** Next voice chat relay message from the watch (own queue, drained every 20 ms). */
     @JvmStatic
     fun takeVoice(): String? = synchronized(voiceIncoming) { voiceIncoming.pollFirst() }
 
-    /** Crew voice relay to the watch: a message to each reachable watch node, never queued. */
+    /** Voice chat relay to the watch: a message to each reachable watch node, never queued. */
     @JvmStatic
     fun sendVoice(json: String) {
         val ctx = appContext ?: return

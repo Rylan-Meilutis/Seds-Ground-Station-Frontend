@@ -1,4 +1,4 @@
-// One sound control for camera audio and delayed, receive-only crew comms.
+// One sound control for camera audio and delayed, receive-only voice chat.
 // AudioBuffer playback also works on LAN HTTP where AudioWorklet is unavailable.
 const controls=document.querySelector('#stream-sound');
 const button=document.createElement('button');button.textContent='Unmute stream';button.setAttribute('aria-pressed','false');
@@ -21,7 +21,7 @@ function stateUpdate(next){
   if(!next)return;
   if(program?.delay!==next.delay||program?.enabled!==next.enabled||!next.fresh)reset();
   program=next;lastState=performance.now();
-  label.textContent=listening&&next.enabled?(next.fresh?'Crew comms included':'Audio paused · program unavailable'):'';
+  label.textContent=listening&&next.enabled?(next.fresh?'Voice chat included':'Audio paused · program unavailable'):'';
 }
 window.addEventListener('gs-program-audio-state',event=>stateUpdate(event.detail));
 stateUpdate(window.gsProgramAudioState);
@@ -75,7 +75,7 @@ async function poll(){
       if(generation!==batch.generation){reset();generation=batch.generation;}
       cursor=batch.cursor;
       for(const frame of batch.frames)play(frame);
-      label.textContent='Crew comms included';
+      label.textContent='Voice chat included';
     }catch(error){if(!stopped&&epoch===lifecycle){reset();label.textContent=error.message;}}
     finally{if(!stopped&&epoch===lifecycle)pollTimer=setTimeout(poll,100);}
     return;

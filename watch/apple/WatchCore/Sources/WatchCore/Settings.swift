@@ -226,7 +226,7 @@ public struct WatchSettings: Codable, Equatable {
     public var directLink = true
     /// Map background under the compass.
     public var map = MapSetting()
-    /// Crew voice (push-to-talk) on the watch.
+    /// Voice chat (push-to-talk) on the watch.
     public var voice = VoiceSetting()
 
     public init() {}

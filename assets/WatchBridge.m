@@ -21,7 +21,7 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
 
 @interface GS26WatchBridge : NSObject <WCSessionDelegate>
 @property(nonatomic, strong) NSMutableArray<NSString *> *incoming;
-// Crew voice relay from the watch (key gs26_watch_voice), drained every 20 ms
+// Voice chat relay from the watch (key gs26_watch_voice), drained every 20 ms
 // by the phone's relay while it runs; never mixed with the settings queue.
 @property(nonatomic, strong) NSMutableArray<NSString *> *voiceIncoming;
 @property(nonatomic, copy) NSString *pendingContext;
@@ -282,7 +282,7 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
   }
 }
 
-// Crew voice relay to the watch: only while reachable, never queued (late
+// Voice chat relay to the watch: only while reachable, never queued (late
 // audio is worthless).
 - (void)sendVoice:(NSString *)json {
   WCSession *session = [WCSession defaultSession];

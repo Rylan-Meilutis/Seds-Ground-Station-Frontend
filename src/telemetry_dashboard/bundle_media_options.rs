@@ -1,5 +1,5 @@
 //! What a replay bundle download adds beyond the data: recorded camera video
-//! and crew voice, each with a size cap (`?video=1&video_max_mb=N`,
+//! and voice chat, each with a size cap (`?video=1&video_max_mb=N`,
 //! `?voice=1&voice_max_mb=N`; `docs/replay-bundle.md` "Recorded media").
 use dioxus::prelude::*;
 
@@ -53,10 +53,10 @@ pub(crate) fn BundleMediaToggles(choice: Signal<BundleMedia>) -> Element {
                 "MiB"
             }
             label { style: "display:flex;gap:6px;align-items:center;",
-                input { r#type: "checkbox", checked: current.voice, "aria-label": "Crew voice",
+                input { r#type: "checkbox", checked: current.voice, "aria-label": "Voice chat",
                     onchange: move |e| choice.with_mut(|c| c.voice = e.checked()) }
-                "Crew voice, up to"
-                input { r#type: "number", min: "1", max: "{VOICE_MB.1}", value: "{current.voice_mb}", disabled: !current.voice, style: "width:4.5em;", "aria-label": "Crew voice cap (MiB)",
+                "Voice chat, up to"
+                input { r#type: "number", min: "1", max: "{VOICE_MB.1}", value: "{current.voice_mb}", disabled: !current.voice, style: "width:4.5em;", "aria-label": "Voice chat cap (MiB)",
                     onchange: move |e| choice.with_mut(|c| c.voice_mb = cap(e.value(), VOICE_MB.1, VOICE_MB.0)) }
                 "MiB"
             }

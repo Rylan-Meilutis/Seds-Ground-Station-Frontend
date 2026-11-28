@@ -87,7 +87,7 @@ fn resolve(primary: MainTab, secondary: &str, available: &[MainTab], split: bool
     if split
         && !matches!(
             primary,
-            MainTab::Mission | MainTab::StreamManager | MainTab::CrewVoice | MainTab::Media
+            MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media
         )
     {
         let mut candidates = available
@@ -269,7 +269,7 @@ pub(super) fn WorkspaceToolbar(
     let mut selected_primary = workspace.primary;
     let views = available.into_iter().zip(labels).collect::<Vec<_>>();
     rsx! {
-        if *workspace.wide.read() && !matches!(primary, MainTab::Mission | MainTab::StreamManager | MainTab::CrewVoice | MainTab::Media) {
+        if *workspace.wide.read() && !matches!(primary, MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media) {
             div { class: "gs26-workspace-tools", "aria-label": "Workspace layout", "data-split": secondary.is_some().to_string(),
                 button { r#type: "button", class: "gs26-split-toggle", "aria-pressed": secondary.is_some().to_string(),
                     title: if secondary.is_some() { "Show one tab" } else { "Show two tabs side by side" },

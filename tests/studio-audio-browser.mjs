@@ -46,7 +46,7 @@ try {
  for(let i=0;i<100&&frames.program.length<5;i++)await page.waitForTimeout(20);
  assert(frames.program.length>=5,'real audio worklet emits programme PCM');assert.equal(sockets.crew.length,0,'commentary never joins crew socket');
  assert.equal(frames.crew.length,0);assert.equal(await frame.evaluate(()=>syntheticMicRequests),1);
- await desk.getByRole('checkbox',{name:'Monitor crew voice (VC)'}).check();
+ await desk.getByRole('checkbox',{name:'Monitor voice chat (VC)'}).check();
  for(let i=0;i<100&&!sockets.crew.length;i++)await page.waitForTimeout(20);
  assert.equal(sockets.crew.length,1);assert.equal(await frame.evaluate(()=>syntheticMicRequests),1,'monitoring cannot acquire another microphone');
  const incoming=Buffer.alloc(644);incoming.writeUInt32LE(42);for(let i=4;i<644;i+=2)incoming.writeInt16LE(20000,i);sockets.crew[0].send(incoming);
@@ -62,6 +62,6 @@ try {
  await desk.getByRole('button',{name:'Stop commentary microphone'}).click();await desk.getByText('Microphone off',{exact:true}).waitFor();assert.equal(await frame.evaluate(()=>syntheticMicStops),1);
  for(const width of [320,390,844,1280]){await page.setViewportSize({width,height:900});assert(await frame.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'audio desk fits'+width);}
  await page.evaluate(()=>fixtureToken='');await page.waitForFunction(()=>document.querySelector('iframe').contentDocument.querySelector('#speak').disabled);
- assert(await desk.getByRole('checkbox',{name:'Monitor crew voice (VC)'}).isDisabled());assert.deepEqual(errors,[]);
+ assert(await desk.getByRole('checkbox',{name:'Monitor voice chat (VC)'}).isDisabled());assert.deepEqual(errors,[]);
  await context.close();console.log('PASS: programme-only microphone, independent receive-only VC monitor, explicit exclusive PTT, release/resume, no monitor recapture/radio routing, no automatic capture, auth cleanup and four widths');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

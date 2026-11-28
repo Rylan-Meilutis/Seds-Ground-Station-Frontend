@@ -10,7 +10,7 @@ import android.os.Looper
 import android.util.Log
 
 /**
- * Crew voice audio output on Android (Rust: src/native_voice_audio.rs).
+ * Voice chat audio output on Android (Rust: src/native_voice_audio.rs).
  *
  * The operator chooses Phone (earpiece or the connected headset, like a call)
  * or Speaker on the voice page. Rust picks the device and calls [select]

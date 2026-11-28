@@ -150,7 +150,7 @@ pub(crate) struct Session {
     pub lists: BTreeMap<String, Value>,
     /// What a bundle supplies to answer the station's export routes ([`exports::answer`]).
     pub exports: Option<std::rc::Rc<exports::ExportInputs>>,
-    /// Recorded camera video and crew voice a bundle carries ([`media`]).
+    /// Recorded camera video and voice chat a bundle carries ([`media`]).
     pub media: Option<std::rc::Rc<media::Media>>,
     index: BTreeMap<(String, String), Vec<usize>>,
 }

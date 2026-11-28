@@ -33,7 +33,7 @@ pub struct Grant {
     pub expires_at_ms: i64,
     #[serde(default)]
     pub commands: Vec<String>,
-    /// The station granted crew voice (only with the voice transmit
+    /// The station granted voice chat (only with the voice transmit
     /// permission; older stations omit it).
     #[serde(default)]
     pub voice: bool,
@@ -43,7 +43,7 @@ pub struct Grant {
 pub struct IssueRequest<'a> {
     pub device_id: &'a str,
     pub commands: &'a [String],
-    /// Ask for crew voice (watch voice page on).
+    /// Ask for voice chat (watch voice page on).
     pub voice: bool,
 }
 
@@ -63,7 +63,7 @@ pub struct Want {
     pub station: String,
     pub skip_tls: bool,
     pub commands: Vec<String>,
-    /// Crew voice wanted on the watch.
+    /// Voice chat wanted on the watch.
     pub voice: bool,
 }
 
@@ -127,7 +127,7 @@ pub struct Provision {
     pub skip_tls: bool,
     /// Commands the token may send.
     pub commands: Vec<String>,
-    /// The token may join crew voice (`/api/voice/ws`).
+    /// The token may join voice chat (`/api/voice/ws`).
     pub voice: bool,
 }
 

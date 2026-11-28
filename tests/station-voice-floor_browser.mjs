@@ -1,4 +1,4 @@
-// Crew voice talk floor on the voice page, against a fake station socket
+// Voice chat talk floor on the voice page, against a fake station socket
 // (GroundStation docs/backend/crew-voice.md "Talk floor"). No station needed.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

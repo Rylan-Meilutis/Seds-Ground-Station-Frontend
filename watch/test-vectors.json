@@ -3044,7 +3044,7 @@
    }
   ]
  },
- "_comment_voice": "Crew voice on the watch (docs/watch-companion.md 'Voice'). ptt: press-and-hold or tap-to-toggle state machine; send is the transmitting control to send (null: none), haptic the feedback to play (the app applies the haptics settings). backoff: reconnect delay = floor(min(base*2^(attempt-1), cap) * (0.75 + 0.5*jitter)). transport: direct to the GS, else relayed by the phone. frames: binary framing (LE u32 speaker id + payload). mix: playout buffer per speaker, integer sum*volume_pct/100 truncated toward zero, clipped to i16.",
+ "_comment_voice": "Voice chat on the watch (docs/watch-companion.md 'Voice'). ptt: press-and-hold or tap-to-toggle state machine; send is the transmitting control to send (null: none), haptic the feedback to play (the app applies the haptics settings). backoff: reconnect delay = floor(min(base*2^(attempt-1), cap) * (0.75 + 0.5*jitter)). transport: direct to the GS, else relayed by the phone. frames: binary framing (LE u32 speaker id + payload). mix: playout buffer per speaker, integer sum*volume_pct/100 truncated toward zero, clipped to i16.",
  "voice": {
   "ptt": [
    {

@@ -95,7 +95,7 @@ fn build_apple_objc(manifest_dir: &Path, target: &str) {
     // Recovery search: the track recorded in the background while sharing (iOS only).
     let search_src = manifest_dir.join("assets/SearchTrackShim.m");
     println!("cargo:rerun-if-changed={}", search_src.display());
-    // Crew voice: audio-session reports and the speaker route (iOS only).
+    // Voice chat: audio-session reports and the speaker route (iOS only).
     let voice_audio_src = manifest_dir.join("assets/VoiceAudioShim.m");
     println!("cargo:rerun-if-changed={}", voice_audio_src.display());
     let mut sources = vec![

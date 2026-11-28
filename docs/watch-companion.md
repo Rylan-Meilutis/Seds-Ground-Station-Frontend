@@ -613,8 +613,8 @@ synced watch settings document.
 
 ## Voice
 
-Push-to-talk crew voice on the wrist: the watch joins the same channel as
-the station's Crew voice page (`/radio`) and the phone app's voice page, so
+Push-to-talk voice chat on the wrist: the watch joins the same channel as
+the station's Voice chat page (`/radio`) and the phone app's voice page, so
 web, phone and watch users talk to each other.
 
 ```
@@ -667,7 +667,7 @@ watch ──WSS /api/voice/ws (Opus 16 kHz, 20 ms)──────────
 
 ### Access
 
-The phone asks for crew voice in the watch token request
+The phone asks for voice chat in the watch token request
 (`"voice": true`) while Settings → Watch → Voice is on, the Voice page is
 enabled and Direct link is on. The station grants it only to an account
 that has the voice transmit permission (administrators inherit it) and
@@ -687,7 +687,7 @@ ignored, it receives no audio and it gets `{"type":"handoff","held":true}`;
 the phone's voice page shows "Your watch has voice" and switches open mic
 to listen-only. When the watch leaves or yields the phone gets
 `held:false` and listens again; its microphone comes back only when the
-user presses push-to-talk (never silently). A shared crew login on other
+user presses push-to-talk (never silently). A shared team login on other
 people's phones is a different group and unaffected.
 
 ### Watch behaviour
@@ -715,7 +715,7 @@ people's phones is a different group and unaffected.
 * **Microphone permission** is asked when the user first joins; a denial
   shows how to allow it in the watch's settings.
 * **Background**: watchOS keeps voice running with the wrist down as a
-  CallKit call ("GS crew voice"), which is what lets a watch app record,
+  CallKit call ("GS voice chat"), which is what lets a watch app record,
   play and use a socket in the background; Wear OS runs a foreground
   service of type `microphone`. Leaving voice ends both. While the call
   runs the Apple Watch also keeps its data link up (see "Rates").
@@ -738,7 +738,7 @@ people's phones is a different group and unaffected.
          "talker_haptics":false,"route":"auto","volume":100}
 ```
 
-`channel` is `crew` (the station's crew channel) or `crew_radio` (the same,
+`channel` is `crew` (the station's voice chat channel) or `crew_radio` (the same,
 plus relaying push-to-talk over the recovery radio while the station offers
 it); `ptt` `hold|toggle`; `route` `auto|speaker|bluetooth`; `volume`
 0–150. Unknown values fall back to the defaults. A document without

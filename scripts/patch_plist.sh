@@ -330,7 +330,7 @@ set_string "NSLocationAlwaysUsageDescription" \
 set_string "NSCameraUsageDescription" \
   "Share your camera as a Ground Station stream when you choose Start sharing."
 set_string "NSMicrophoneUsageDescription" \
-  "Use your microphone for crew voice when you choose Join voice."
+  "Use your microphone for voice chat when you choose Join voice."
 set_string "NSMotionUsageDescription" \
   "Use device orientation to help aim your antenna and orient the map."
 

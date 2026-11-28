@@ -1,4 +1,4 @@
-//! Recorded camera video and crew voice of an offline replay, played in step
+//! Recorded camera video and voice chat of an offline replay, played in step
 //! with the local station's clock (`local_station::media`).
 //!
 //! Shown on the broadcast page while a local station is selected, in place of
@@ -118,7 +118,7 @@ fn playing(media: &Media, position: i64) -> (Vec<(String, Option<&Clip>)>, Vec<&
 fn absent(kind: Kind, media: Option<&Media>) -> String {
     let (what, toggle) = match kind {
         Kind::Video => ("camera video", "Camera video"),
-        Kind::Voice => ("crew voice", "Crew voice"),
+        Kind::Voice => ("voice chat", "Voice chat"),
     };
     let summary = media.map(|m| if kind == Kind::Video { &m.video } else { &m.voice });
     match summary {
@@ -278,7 +278,7 @@ mod tests {
         assert!(absent(Kind::Video, None).contains("“Camera video” ticked"));
         let media = Media { clips: Vec::new(), video: serde_json::json!({"requested": true, "recorded": true, "skipped": [{}]}), voice: serde_json::json!({"requested": true, "recorded": false}) };
         assert!(absent(Kind::Video, Some(&media)).contains("size cap (1 clips"));
-        assert!(absent(Kind::Voice, Some(&media)).contains("does not record crew voice"));
+        assert!(absent(Kind::Voice, Some(&media)).contains("does not record voice chat"));
     }
 
     #[test]

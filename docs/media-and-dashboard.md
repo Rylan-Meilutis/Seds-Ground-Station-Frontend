@@ -36,19 +36,19 @@ Preview and Program monitors, scene thumbnails, source tiles (cameras, live
 diagrams and other telemetry views, overlays, graphics) dragged into a scene's
 slots, a layout editor, Cut/Fade and hotkeys; see
 [broadcast studio](broadcast-studio.md#stream-manager). **Broadcast settings**
-holds delay, audience crew audio, label, rundown and replay controls. Stream
+holds delay, audience voice chat audio, label, rundown and replay controls. Stream
 admins can assign stream-master roles there. Dashboard never renders the model.
 The backend enforces every change.
 
 In **Cameras & Recordings**, permitted users choose a camera and select **Start
 sharing camera**. The browser asks for camera permission; video becomes a source
 that the manager can select for the broadcast. Video uses H.264 for the delayed broadcast and MP4 recorder. Camera audio is not captured;
-crew audio uses the separate voice controls. Select **Stop sharing** to release
+voice chat audio uses the separate voice controls. Select **Stop sharing** to release
 the device. Browser capture requires HTTPS or localhost. Native builds include
 Apple usage descriptions and Android camera/audio permissions; device-specific
 WebView support still applies.
 
-## Crew voice in the native apps
+## Voice chat in the native apps
 
 The apps show the station's `/radio` page in an iframe, so voice runs on each
 platform's web view: WKWebView (iOS, macOS), WebKitGTK (Linux), the Android
@@ -82,14 +82,14 @@ interruption, media-services reset and return to the foreground is logged as
 permission, the operator's output choice and any override applied), and the
 page logs `[voice] audio context ...` to the Web Inspector console.
 
-**Audio output.** The operator chooses where crew voice plays; the app never
+**Audio output.** The operator chooses where voice chat plays; the app never
 routes on its own. On the iOS and Android apps the voice page shows **Audio
 output: Phone (earpiece / headset) | Speaker**:
 
 - **Phone** (the default) behaves like a call: the earpiece, or the headset
   that is connected (wired, USB, Bluetooth, hearing aid). It is the private
   choice and what a phone does for a call, so a new install never starts
-  playing crew voice out loud.
+  playing voice chat out loud.
 - **Speaker** forces the loudspeaker, even with a headset connected.
 
 The choice is kept per device (`voice_audio_output.json` beside the app's

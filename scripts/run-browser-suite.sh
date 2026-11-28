@@ -11,7 +11,7 @@
 #
 # --media also starts the isolated media fixture (Docker MediaMTX, two
 # synthetic ffmpeg cameras, GroundStation's serve_synthetic_media and a
-# debugging Chrome) and runs the broadcast, model and crew-voice tests. Without
+# debugging Chrome) and runs the broadcast, model and voice chat tests. Without
 # it those five tests are listed as skipped. It needs Docker, ffmpeg and the
 # loopback ports 18554, 19090, 19101, 19997 and 19998.
 #
@@ -122,7 +122,7 @@ if [ "$media" = 1 ]; then
       -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -bf 0 \
       -c:a aac -b:a 64k -f rtsp -rtsp_transport tcp "rtsp://camera:test-only@127.0.0.1:18554/$path"
   done
-  # The crew-voice tests need one recording; give it a settled modification time.
+  # The voice chat tests need one recording; give it a settled modification time.
   ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440 -t 4 \
     -c:v libx264 -pix_fmt yuv420p -c:a aac -y "$fixture/recordings/test_camera/2026-09-17_12-00-00-000001.mp4"
   touch -d '-10 seconds' "$fixture/recordings/test_camera/2026-09-17_12-00-00-000001.mp4"

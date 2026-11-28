@@ -1,4 +1,4 @@
-//! Recorded camera video and crew voice from a replay bundle
+//! Recorded camera video and voice chat from a replay bundle
 //! (`media/index.json`, `docs/replay-bundle.md` "Recorded media").
 //!
 //! A bundle made with `?video=1` / `?voice=1` carries whole camera segments
@@ -44,7 +44,7 @@ impl Clip {
                 match self.stream.as_str() {
                     "radio" => "Radio".to_string(),
                     stream if speaker.is_empty() => stream.to_string(),
-                    stream => format!("{} · speaker {speaker}", if stream == "crew" { "Crew" } else { stream }),
+                    stream => format!("{} · speaker {speaker}", if stream == "crew" { "Voice chat" } else { stream }),
                 }
             }
         }
@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(media.playing(Kind::Voice, T0 + 30_100).len(), 1);
         assert!(media.playing(Kind::Voice, T0 + 30_200).is_empty(), "a burst ends at its end");
         assert_eq!(media.next(Kind::Voice, None, T0).unwrap().start_ms, T0 + 30_000);
-        assert_eq!(media.playing(Kind::Voice, T0 + 30_100)[0].label(), "Crew · speaker 7");
+        assert_eq!(media.playing(Kind::Voice, T0 + 30_100)[0].label(), "Voice chat · speaker 7");
     }
 
     #[test]

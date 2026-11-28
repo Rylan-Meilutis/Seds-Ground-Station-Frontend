@@ -33,7 +33,7 @@ fn media_tabs_are_selected_without_platform_gates() {
         assert_ungated(&body(connection, signature), signature);
     }
     let available = body(connection, "fn _available_main_tabs(");
-    assert!(available.contains("MainTab::CrewVoice, MainTab::Media"), "voice and media are always offered");
+    assert!(available.contains("MainTab::VoiceChat, MainTab::Media"), "voice and media are always offered");
     assert!(available.contains("tabs.push(MainTab::StreamManager)"), "stream manager is offered to managers");
     let rail = include_str!("navigation_rail.rs");
     for id in ["\"crew-voice\"", "\"media\"", "\"stream-manager\""] {

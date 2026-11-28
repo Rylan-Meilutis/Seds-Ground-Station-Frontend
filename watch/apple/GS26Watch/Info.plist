@@ -28,8 +28,8 @@
 		<true/>
 	</dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Crew voice uses the microphone while you hold push-to-talk.</string>
-	<!-- Crew voice runs as a CallKit call so it keeps playing, recording and
+	<string>Voice chat uses the microphone while you hold push-to-talk.</string>
+	<!-- Voice chat runs as a CallKit call so it keeps playing, recording and
 	     using its socket with the wrist down (watchOS 9+ VoIP). App Store
 	     review expects a real two-way voice feature for "voip".
 	     "location": a recovery search track this watch's user chose to share

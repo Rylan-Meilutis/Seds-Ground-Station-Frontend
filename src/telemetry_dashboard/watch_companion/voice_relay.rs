@@ -1,4 +1,4 @@
-//! Crew voice relay for a watch that cannot reach the station itself
+//! Voice chat relay for a watch that cannot reach the station itself
 //! (docs/watch-companion.md "Phone relay"). The watch speaks the station's
 //! voice protocol inside watch messages; the phone opens `/api/voice/ws`
 //! with the watch's own token (so the station sees the watch, with its voice

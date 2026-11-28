@@ -47,7 +47,7 @@ $('noise-suppression').disabled=!noiseSupported;
 if(!noiseSupported)$('noise-suppression').checked=false;
 showNoisePlan();
 // </noise-suppression>
-// <audio-output> Where incoming crew audio plays. Phones (the iOS and Android
+// <audio-output> Where incoming voice chat audio plays. Phones (the iOS and Android
 // apps) choose natively: Phone, like a call (the earpiece, or the connected
 // headset), or Speaker; the dashboard sends the state in app.audio_output and
 // this page posts the operator's choice back (gs26-audio-output). Elsewhere

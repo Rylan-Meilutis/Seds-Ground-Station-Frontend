@@ -165,7 +165,7 @@ impl MapSetting {
     }
 }
 
-/// Crew voice on the watch (docs/watch-companion.md "Voice").
+/// Voice chat on the watch (docs/watch-companion.md "Voice").
 pub const MAX_VOICE_VOLUME: u32 = 150;
 pub const DEFAULT_VOICE_VOLUME: u32 = 100;
 
@@ -208,7 +208,7 @@ pub enum AudioRoute {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VoiceSetting {
-    /// Ask the station for crew voice in the watch token and offer voice on
+    /// Ask the station for voice chat in the watch token and offer voice on
     /// the watch. The station grants it only to accounts with the voice
     /// transmit permission.
     pub enabled: bool,
@@ -300,7 +300,7 @@ pub struct WatchSettings {
     pub direct_link: bool,
     /// Map background under the compass.
     pub map: MapSetting,
-    /// Crew voice (push-to-talk) on the watch.
+    /// Voice chat (push-to-talk) on the watch.
     pub voice: VoiceSetting,
 }
 
@@ -457,7 +457,7 @@ impl WatchSettings {
             .filter_map(|p| registry::page(&p.id))
     }
 
-    /// Crew voice is wanted on the watch: switched on and on an enabled page.
+    /// Voice chat is wanted on the watch: switched on and on an enabled page.
     pub fn voice_wanted(&self) -> bool {
         self.voice.enabled && self.enabled_pages().any(|p| p.kind == PageKind::Voice)
     }

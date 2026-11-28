@@ -72,7 +72,7 @@ public struct DirectProvision: Codable, Equatable {
     public var station: String
     public var skipTLS: Bool
     public var commands: [String]
-    /// The token may join crew voice (granted by the station only with the
+    /// The token may join voice chat (granted by the station only with the
     /// voice transmit permission).
     public var voice: Bool
 

@@ -357,14 +357,14 @@ pub fn tiles_delivered(json: &str) {
     imp::tiles_delivered(json);
 }
 
-/// Crew voice relay, watch → phone: the next queued relay message (its own
+/// Voice chat relay, watch → phone: the next queued relay message (its own
 /// queue: iOS key `gs26_watch_voice`, Android path `/gs26/watch_voice`).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn take_voice() -> Option<String> {
     imp::take_voice()
 }
 
-/// Crew voice relay, phone → watch: delivered only while the watch is
+/// Voice chat relay, phone → watch: delivered only while the watch is
 /// reachable, never queued (iOS `sendMessage` key `gs26_voice`, Android
 /// `MessageClient` path `/gs26/voice`).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

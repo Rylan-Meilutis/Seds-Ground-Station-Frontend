@@ -21,13 +21,13 @@ watch/apple/
                          action logic, XCTests (Foundation only)
 ```
 
-## Crew voice
+## Voice chat
 
 The Voice page (and the "Push to talk" complication / Smart Stack widget,
 target `GS26WatchWidgets`, which opens `gs26://voice`) joins the station's
-crew voice channel; protocol in `docs/watch-companion.md` "Voice".
+voice chat channel; protocol in `docs/watch-companion.md` "Voice".
 
-* `GS26Watch/VoiceSession.swift`: a CallKit outgoing call ("GS crew voice")
+* `GS26Watch/VoiceSession.swift`: a CallKit outgoing call ("GS voice chat")
   keeps audio, the microphone and the socket alive with the wrist down
   (watchOS 9+; `UIBackgroundModes` `audio` + `voip`). Transport is
   `URLSessionWebSocketTask` to `/api/voice/ws` with the watch token, or the

@@ -16,7 +16,7 @@ import kotlin.math.floor
 import kotlin.math.min
 
 /**
- * Crew voice on the watch (docs/watch-companion.md "Voice"): the station's
+ * Voice chat on the watch (docs/watch-companion.md "Voice"): the station's
  * `/api/voice/ws` protocol, push-to-talk, reconnect, transport choice,
  * playout mixing and the phone-relay envelope. Checked against the `voice`
  * vectors in watch/test-vectors.json (VoiceCore.swift checks the same ones).
@@ -48,7 +48,7 @@ object Voice {
     }
 
     fun speakerLabel(id: Long, peers: List<RosterPeer>): String =
-        if (id == RADIO_SPEAKER) "Recovery radio" else peers.firstOrNull { it.id == id }?.name ?: "Crew"
+        if (id == RADIO_SPEAKER) "Recovery radio" else peers.firstOrNull { it.id == id }?.name ?: "Participant"
 }
 
 // --- Push-to-talk -----------------------------------------------------------

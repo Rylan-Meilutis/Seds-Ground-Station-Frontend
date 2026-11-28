@@ -30,7 +30,7 @@ struct PushToTalkView: View {
             HStack {
                 Image(systemName: "mic.circle.fill").font(.title2)
                 VStack(alignment: .leading) {
-                    Text("GS crew voice").font(.headline)
+                    Text("GS voice chat").font(.headline)
                     Text("Push to talk").font(.caption)
                 }
             }
@@ -57,7 +57,7 @@ struct PushToTalkWidget: Widget {
                 .widgetURL(URL(string: "gs26://voice"))
         }
         .configurationDisplayName("Push to talk")
-        .description("Open GS crew voice and talk.")
+        .description("Open GS voice chat and talk.")
         .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
     }
 }

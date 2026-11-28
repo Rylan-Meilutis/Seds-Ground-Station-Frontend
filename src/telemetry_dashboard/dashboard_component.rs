@@ -2871,7 +2871,7 @@ fn TelemetryDashboardInner() -> Element {
         && !*antenna_aiming.read()
         && !*admin_open.read()
         && !surface_stream
-        && *active_main_tab.read() == MainTab::CrewVoice;
+        && *active_main_tab.read() == MainTab::VoiceChat;
     let view = (|| -> Element {
         // Keep hooks stable, but unmount all normal data views while aiming.
         if *antenna_aiming.read() {
@@ -4177,12 +4177,12 @@ fn TelemetryDashboardInner() -> Element {
                                         } else { p {role:"status","Calibration access is required to view sensor calibration."} }
                                     }
                                 },
-                                MainTab::CrewVoice | MainTab::Media => rsx! {},
+                                MainTab::VoiceChat | MainTab::Media => rsx! {},
                                 MainTab::Mission | MainTab::StreamManager => rsx! {
                                     LiveStreamTab {
                                         key: "broadcast-{_main_tab_to_str(*active_main_tab.read())}",
                                         manager_mode: *active_main_tab.read() == MainTab::StreamManager,
-                                        on_open_voice: move |_| open_dashboard_tool(MainTab::CrewVoice, active_main_tab, dashboard_customization),
+                                        on_open_voice: move |_| open_dashboard_tool(MainTab::VoiceChat, active_main_tab, dashboard_customization),
                                         on_open_media: move |_| open_dashboard_tool(MainTab::Media, active_main_tab, dashboard_customization),
                                         theme: theme.clone(),
                                         program_only: *streamer_mode.read(),
