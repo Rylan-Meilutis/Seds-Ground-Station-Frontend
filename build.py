@@ -51,6 +51,7 @@ DEVELOPMENT_MOBILEPROVISION_REL = Path("Groundstation_dev.mobileprovision")
 DISTRIBUTION_MOBILEPROVISION_REL = Path("UBSEDS_GroundStation.mobileprovision")
 WATCH_DEVELOPMENT_MOBILEPROVISION_REL = Path("Groundstation_watch_dev.mobileprovision")
 WATCH_WIDGETS_DEVELOPMENT_MOBILEPROVISION_REL = Path("Groundstation_watch_widgets_dev.mobileprovision")
+LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION_REL = Path("Groundstation_liveactivity_dev.mobileprovision")
 
 LOG_FILE: Optional[Path] = None
 INTERRUPTED_EXIT_CODE = 130
@@ -5040,6 +5041,88 @@ def _apply_watch_widget(frontend_dir: Path, watch_app: Path, sign_kind: SignKind
     return profile
 
 
+def ios_live_activity_mobileprovision_path(
+        sign_kind: SignKind,
+        frontend_dir: Path,
+        *,
+        bundle_id: str,
+) -> Optional[Path]:
+    """Optional provisioning profile for the Live Activity widget extension
+    (<phone id>.liveactivity, docs/live-activity.md). Never raises: without a
+    usable profile the iOS app is built without the Live Activity.
+
+    Development: IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION, else
+    Groundstation_liveactivity_dev.mobileprovision in the frontend dir or an
+    installed Xcode development profile for the bundle id, the newest of
+    those winning (as for the other profiles).
+    Distribution: IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION."""
+    key = ("IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION" if sign_kind == "development"
+           else "IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION")
+    raw = os.environ.get(key, "").strip()
+    candidate: Optional[Path] = None
+    if raw:
+        path = Path(raw).expanduser()
+        if path.is_file():
+            candidate = path
+        else:
+            print(f"Warning: {key} does not exist: {path}", file=sys.stderr)
+    elif sign_kind == "development":
+        local = frontend_dir / LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION_REL
+        if local.is_file():
+            candidate = _prefer_newer_installed_profile(frontend_dir, local, bundle_id, "Live Activity development")
+        else:
+            candidate = _find_installed_ios_development_profile(frontend_dir, bundle_id)
+    if candidate is None:
+        return None
+    try:
+        info = _decode_mobileprovision(candidate, frontend_dir)
+    except Exception as exc:
+        print(f"Live Activity skipped: cannot read {candidate}: {exc}")
+        return None
+    if sign_kind == "development":
+        from scripts.watch_deploy import development_profile_problem
+        problem = development_profile_problem(info, bundle_id, _profile_matches_bundle)
+        if problem:
+            print(f"Live Activity skipped: development profile {candidate} {problem}")
+            return None
+    elif not _profile_matches_bundle(info, bundle_id):
+        print(f"Live Activity skipped: {candidate} does not match {bundle_id}")
+        return None
+    elif (info.get("Entitlements") or {}).get("get-task-allow") is True:
+        print(f"Live Activity skipped: {candidate} is a development profile, not a distribution profile")
+        return None
+    return candidate
+
+
+def _apply_live_activity(frontend_dir: Path, app: Path, sign_kind: SignKind, *, debug_mode: bool) -> Optional[Path]:
+    """Builds the Live Activity extension and its framework and embeds them
+    in the staged (unsigned) iOS app when a profile for the extension exists.
+    Returns that profile (LIVE_ACTIVITY_PROVISION for the signer), or None
+    with one line saying why the app goes without it. A distribution build
+    whose profile is present but whose extension cannot be built fails."""
+    from scripts import build_targets as bt
+    bundle_id = _bundle_id_from_app(app) + bt.LIVE_ACTIVITY_BUNDLE_SUFFIX
+    profile = ios_live_activity_mobileprovision_path(sign_kind, frontend_dir, bundle_id=bundle_id)
+    if profile is None:
+        print(bt.live_activity_skipped_text(bundle_id, sign_kind))
+        return None
+    problem = bt.apple_watch_tool_problem(xcodegen=True)
+    if problem:
+        message = f"Building the Live Activity needs tools that are missing:\n  {problem}"
+        if sign_kind == "distribution":
+            raise RuntimeError(message)
+        print(f"Live Activity skipped: {message}")
+        return None
+    for command in bt.live_activity_build_commands(frontend_dir, debug_mode):
+        run(command, cwd=frontend_dir)
+    appex, framework = bt.live_activity_products(frontend_dir, debug_mode)
+    if not appex.is_dir() or not framework.is_dir():
+        raise RuntimeError(f"The Live Activity build produced no {appex.name} / {framework.name}")
+    embedded = bt.embed_live_activity(appex, framework, app)
+    print(f"Embedded Live Activity: {embedded} (profile {profile})")
+    return profile
+
+
 def package_ios_ipa_with_script(
         frontend_dir: Path,
         *,
@@ -5065,6 +5148,7 @@ def package_ios_ipa_with_script(
     patch_plist(frontend_dir, app, ios_target="aarch64-apple-ios")
 
     bundle_id = _bundle_id_from_app(app)
+    live_activity_profile = _apply_live_activity(frontend_dir, app, sign_kind, debug_mode=debug_mode)
     watch_profile: Optional[Path] = None
     watch_widget_profile: Optional[Path] = None
     if watch_app is not None:
@@ -5129,6 +5213,8 @@ def package_ios_ipa_with_script(
         env["WATCH_PROVISION"] = str(watch_profile.resolve())
     if watch_widget_profile is not None:
         env["WATCH_WIDGETS_PROVISION"] = str(watch_widget_profile.resolve())
+    if live_activity_profile is not None:
+        env["LIVE_ACTIVITY_PROVISION"] = str(live_activity_profile.resolve())
 
     run(
         ["bash", str(signer), str(app.resolve()), profile_arg, str(ipa_out.resolve())],
@@ -6624,6 +6710,8 @@ def print_usage(exit_code: int = 1) -> None:
     print("  IOS_DISTRIBUTION_MOBILEPROVISION=...  # distribution IPA provisioning profile")
     print("  IOS_WATCH_DEVELOPMENT_MOBILEPROVISION=...   # Apple Watch app profile for watchos_deploy")
     print("  IOS_WATCH_DISTRIBUTION_MOBILEPROVISION=...  # profile for the embedded Apple Watch app (signed watchos)")
+    print("  IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION=...   # optional Live Activity extension profile (dev builds)")
+    print("  IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION=...  # optional Live Activity extension profile (store builds)")
     print("  MACOS_SIGNING_IDENTITY=...        # exact Developer ID identity (overrides CERT_REGEX/CERT_PICK)")
     print("  MACOS_ENTITLEMENTS=...            # entitlements for macOS codesign (default platform/macos/entitlements.plist)")
     print("  NOTARY_PROFILE=...                # optional if exactly one stored profile exists")

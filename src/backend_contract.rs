@@ -51,6 +51,8 @@ pub(crate) const COVERED: &[&str] = &[
     "board-recovery/status-operator",
     "board-recovery/status-viewer",
     "fc-estimator/get",
+    // live_activity/tests.rs: the lock-screen readings the station names.
+    "layout/live-summary",
     "flight-state/get-fill",
     // Flight plans and loss-of-signal prediction: flight_plans.rs and
     // los_prediction.rs `decodes_the_backend_fixtures`.

@@ -380,7 +380,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command, after its own copy for the few commands it confirms itself); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
+| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command, after its own copy for the few commands it confirms itself); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
 | GET | `/api/diagrams` | → `{diagrams:[topology], errors:[{file, error}]}`: one view per station mode (`flight`, `test_fire`, `ground_test`) and `network`; an older station or bundle may serve `fill`, `av_bay`, `stand` (still shown) | Live diagrams tab ([live-diagrams.md](live-diagrams.md)) | view_data | H (bundled copies) |
 | GET | `/api/vehicle_visualization` | → `VehicleVisualizationConfig` ([detail](backend-api.md#get-apivehicle_visualization), [example](api-examples/vehicle-visualization.json)) | Vehicle tab, replay export | view_data | H |
 | GET | `/api/map_config` | → `{max_native_zoom, max_display_zoom, default_center_lat, default_center_lon, default_zoom, map_title, tracked_asset_label}` ([detail](backend-api.md#get-apimap_config), [example](api-examples/map-config.json)) | Map tab, watch map sync, connect test | view_data | cached config; watch plans z15 |
@@ -1006,6 +1006,7 @@ for another vehicle should only need to supply different data on these routes.
 | Calibration channels, fit modes, labels, and the board each sensor is read from | `/api/calibration_config` (`sensors[].sender_id`; without it a load cell is read from `DAQ`, any other sensor from any sender) |
 | GPS fix data types and the latitude/longitude/altitude indices (map, vehicle view, replay track and terrain, watch rocket target) | `/api/layout` `gps` (without it `GPS_DATA`, `GPS`, `ROCKET_GPS` at 0/1/2) |
 | Watch item telemetry channels | `/api/layout` `watch_items` by item id (an item not listed keeps its built-in channels); GroundStation26 `/api/watch/status` reads the same list |
+| Lock-screen live status readings (iOS Live Activity, Android ongoing notification): labels, units, decimals, channels | `/api/layout` `live_summary` (no built-in list: without it the status shows state, T-clock and abort only); contract fixture `layout/live-summary` |
 | Names of controls that are not layout buttons (the HITL interlock toggles) | `/api/layout` `actions_tab.controls[].label` (built-in text without it) |
 | Fill-target fluids edited and their names | `/api/layout` `actions_tab.fill_target_fluids` (ids are `/api/fill_targets` keys; without it nitrogen and nitrous) |
 | Board recovery board set, order and reset-all phrase | `/api/board-recovery/status` `boards[].id` (the built-in seven only while it lists none) |
@@ -1134,7 +1135,7 @@ placeholders (`layout_settings_tab.rs:1211`) and log-redaction examples.
 
 Small-safe fixes done: C1, D6, T4, N3, B9, D8, T2, T3 (with N2 and N6
 earlier). With new optional backend fields: B8 (`sensors[].sender_id`), C5
-(`actions_tab.controls`), D3 (`gps`), D7 (`watch_items`), C10 in part
+(`actions_tab.controls`), D3 (`gps`), D7 (`watch_items`), `live_summary` (new, no built-in fallback), C10 in part
 (`actions_tab.fill_target_fluids`); B1 uses the existing recovery
 `boards[].id`. The layout fields are read by `vehicle_bindings.rs` whenever a
 layout is applied, so they add no request; the demo layout names them

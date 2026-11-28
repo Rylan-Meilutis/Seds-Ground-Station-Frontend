@@ -1,0 +1,71 @@
+# XcodeGen spec: `xcodegen generate` in this directory creates
+# GS26LiveActivity.xcodeproj. build.py builds it unsigned and embeds both
+# products in the iPhone app when a provisioning profile for the widget
+# extension exists (docs/live-activity.md):
+#   GS26.app/PlugIns/GS26LiveActivity.appex      (com.UBSEDS.GS26.liveactivity)
+#   GS26.app/Frameworks/GS26LiveActivityKit.framework
+name: GS26LiveActivity
+options:
+  bundleIdPrefix: com.UBSEDS
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    # The team that signs the iOS app com.UBSEDS.GS26.
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  GS26LiveActivityKit:
+    # Loaded by the Rust app at run time (src/telemetry_dashboard/
+    # live_activity/native.rs): ActivityKit is Swift only, so the app calls
+    # this framework's C entry points to start, update and end the activity.
+    # iOS 15 like the app; ActivityKit is weak linked and used on 16.2+.
+    type: framework
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Kit
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: GS26LiveActivityKit
+        PRODUCT_BUNDLE_IDENTIFIER: com.UBSEDS.GS26.liveactivitykit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS: ["-weak_framework", "ActivityKit"]
+
+  GS26LiveActivity:
+    # WidgetKit extension that draws the Live Activity on the lock screen and
+    # in the Dynamic Island. No App Group and no shared data: ActivityKit
+    # hands it each state the app sets.
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.2"
+    sources:
+      - path: Widget
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: GS26LiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.UBSEDS.GS26.liveactivity
+        INFOPLIST_FILE: Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+
+schemes:
+  GS26LiveActivity:
+    build:
+      targets:
+        GS26LiveActivityKit: all
+        GS26LiveActivity: all
+    archive:
+      config: Release

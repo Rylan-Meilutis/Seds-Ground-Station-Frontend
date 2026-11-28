@@ -6,7 +6,7 @@
 //! built-in value, which is what a station from before these fields meant.
 //! Nothing here is fetched: the layout already carries it.
 
-use super::layout::{ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, WatchItemBinding};
+use super::layout::{ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, WatchItemBinding};
 use std::sync::{PoisonError, RwLock};
 
 /// GPS fix types when the layout names none, in preference order.
@@ -18,10 +18,15 @@ struct Bindings {
     gps: Option<GpsLayout>,
     controls: Vec<ControlLabel>,
     watch_items: Vec<WatchItemBinding>,
+    live_summary: Vec<LiveSummaryItem>,
 }
 
-static BINDINGS: RwLock<Bindings> =
-    RwLock::new(Bindings { gps: None, controls: Vec::new(), watch_items: Vec::new() });
+static BINDINGS: RwLock<Bindings> = RwLock::new(Bindings {
+    gps: None,
+    controls: Vec::new(),
+    watch_items: Vec::new(),
+    live_summary: Vec::new(),
+});
 
 /// Adopts `layout`'s bindings (each absent one reverts to built-in).
 pub(crate) fn configure(layout: &LayoutConfig) {
@@ -29,6 +34,7 @@ pub(crate) fn configure(layout: &LayoutConfig) {
     bindings.gps = layout.gps.clone();
     bindings.controls = layout.actions_tab.controls.clone();
     bindings.watch_items = layout.watch_items.clone();
+    bindings.live_summary = layout.live_summary.clone();
 }
 
 fn read<T>(f: impl FnOnce(&Bindings) -> T) -> T {
@@ -119,6 +125,12 @@ pub(crate) fn watch_channels(id: &str) -> Option<Vec<Channel>> {
     read(|b| watch_channels_in(&b.watch_items, id))
 }
 
+/// The lock-screen live status readings the station named (none when its
+/// layout names none: the app has no built-in list).
+pub(crate) fn live_summary() -> Vec<LiveSummaryItem> {
+    read(|b| b.live_summary.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +183,9 @@ mod tests {
         // `layout::vehicle_binding_tests` checks they equal the built-in text);
         // the flight layout names none, so the built-in text stays.
         assert!(layout.actions_tab.controls.is_empty());
+        // The lock-screen readings are the station's choice, with labels and units.
+        assert!(!layout.live_summary.is_empty() && layout.live_summary.len() <= 4);
+        assert!(layout.live_summary.iter().all(|item| !item.label.is_empty() && !item.channels.is_empty()));
         for item in super::super::watch_companion::registry::ITEMS {
             if let super::super::watch_companion::registry::Source::Telemetry { channels, .. } = item.source {
                 let built_in: Vec<Channel> = channels.iter().map(|(dt, s, i)| ((*dt).to_owned(), s.map(str::to_owned), *i)).collect();

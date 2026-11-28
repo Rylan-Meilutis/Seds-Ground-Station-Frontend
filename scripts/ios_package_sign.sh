@@ -17,6 +17,9 @@ set -euo pipefail
 #   WATCH_WIDGETS_PROVISION=<path>     (required when a watch app carries
 #                                       PlugIns/GS26WatchWidgets.appex; build.py
 #                                       removes the extension when it has none)
+#   LIVE_ACTIVITY_PROVISION=<path>     (required when the app carries
+#                                       PlugIns/GS26LiveActivity.appex; build.py
+#                                       embeds it only when it has one)
 # -----------------------------------------------------------------------------
 
 APP="${1:?Missing .app path}"
@@ -321,14 +324,18 @@ sign_with_profile() {
   fi
 }
 
-# The watch's push-to-talk widget needs its own profile; any other appex is
-# signed plainly as before.
+# The watch's push-to-talk widget and the iPhone app's Live Activity
+# extension need their own profiles; any other appex is signed plainly.
 sign_appex() {
   local appex="$1"
   if [[ "$(basename "$appex")" == "GS26WatchWidgets.appex" ]]; then
     [[ -n "${WATCH_WIDGETS_PROVISION:-}" && -f "$WATCH_WIDGETS_PROVISION" ]] \
       || die "Watch widget $(basename "$appex") needs WATCH_WIDGETS_PROVISION (a profile for its bundle id)."
     sign_with_profile "$appex" "$WATCH_WIDGETS_PROVISION" "watch widget"
+  elif [[ "$(basename "$appex")" == "GS26LiveActivity.appex" ]]; then
+    [[ -n "${LIVE_ACTIVITY_PROVISION:-}" && -f "$LIVE_ACTIVITY_PROVISION" ]] \
+      || die "Live Activity $(basename "$appex") needs LIVE_ACTIVITY_PROVISION (a profile for its bundle id)."
+    sign_with_profile "$appex" "$LIVE_ACTIVITY_PROVISION" "Live Activity"
   else
     sign_path "$appex"
   fi

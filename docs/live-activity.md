@@ -1,0 +1,111 @@
+# Lock-screen live status
+
+While the phone app is connected to a station during an operation it shows
+the flight state, the T-clock, whether an abort is active and a few key
+readings on the lock screen:
+
+- **iOS 16.2+**: a Live Activity on the lock screen and in the Dynamic Island
+  (compact, expanded and minimal).
+- **Android**: an ongoing, silent, low-priority notification with a
+  chronometer for the T-clock.
+
+Web and desktop show nothing extra.
+
+## What it shows
+
+| Field | Source |
+| --- | --- |
+| State | The operator state the dashboard shows (`mission_phase::StateView`, e.g. "In flight · Descent"); "Connected" before the station names one |
+| T-clock | The station's launch clock. A running countdown or count-up carries its T-0 on the phone's clock, so it ticks without updates: SwiftUI `Text(timerInterval:countsDown:)` / `Text(_:style: .timer)` on iOS, `setUsesChronometer` (counting down before T-0) on Android. A held clock shows its text |
+| Abort | Set while the station reports the flight aborted or a board has an active (not dismissed) abort: "Abort: Flight computer", "+N" for more boards. Red banner / red icon on iOS, red accent and first in the title on Android |
+| Link | "reconnecting" while the dashboard's socket is down |
+| Readings | The station's `live_summary` in `/api/layout` (at most 4, in order): `{label, unit, decimals, channels:[{data_type, sender_id?, index}]}`. Each shows the newest finite value of its channels with `decimals`, or "--" with no value in the last 2 minutes |
+
+The UI has no built-in readings and names no vehicle channel: a station
+without `live_summary` gets state, T-clock and abort only. GroundStation's
+shipped layouts name altitude, velocity, ox tank and load cell (flight, HITL)
+and ox tank, chamber, load cell and fill (test fire); see GroundStation
+`docs/frontend/api.md` and the contract fixture `layout/live-summary`.
+
+## When it runs
+
+Settings → General → **Lock screen status** (phone apps only, saved on the
+device, key `gs_live_activity_mode`):
+
+- **During operations** (default): while connected to a station and the phase
+  is Fill, Launch, In flight or Landed, the T-clock is running or held, or an
+  abort is active.
+- **While connected**: whenever the dashboard is connected to a station.
+- **Off**.
+
+It ends when the dashboard goes (sign-out, another station, the connect
+page), when the operation ends, after 5 minutes without the station, and on
+the next app start (left-overs). Demo and replay stations never start it.
+
+## Updates
+
+There is no push server: the station is on a local network and the app keeps
+running in the background while connected, so it updates the status itself
+(`src/telemetry_dashboard/live_activity`):
+
+- state, clock kind, a T-0 that moved by 1.5 s or more, abort, link: at once
+  (at most once a second);
+- readings alone: at most every 15 s;
+- otherwise every 60 s, which moves the iOS stale date (3 minutes; a stale
+  activity is dimmed and says "no update from the app").
+
+If the system refuses (iOS starts a Live Activity only while the app is in
+the foreground; Android without notification permission) the app tries again
+on the next tick.
+
+## iOS
+
+`liveactivity/apple` (XcodeGen, `project.yml`):
+
+- `GS26LiveActivity` (app extension, iOS 16.2, `com.UBSEDS.GS26.liveactivity`):
+  the WidgetKit `ActivityConfiguration` views. No App Group, no shared data.
+- `GS26LiveActivityKit` (framework, iOS 15 like the app, ActivityKit weak
+  linked): C entry points `gs26_live_activity_state`, `_update(json)` and
+  `_end`. ActivityKit is Swift only and the app binary is Rust, so the app
+  opens `@executable_path/Frameworks/GS26LiveActivityKit.framework` with
+  `dlopen` at run time (`live_activity/native.rs`). A build without it
+  finds no framework and shows nothing; nothing else changes.
+- `Shared/GS26LiveActivityAttributes.swift`: the one `ActivityAttributes`
+  type, compiled into both (ActivityKit matches them by name).
+
+`build.py` (`package_ios_ipa_with_script`, every signed device build) looks
+for a profile for `<phone id>.liveactivity`:
+`IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION` for store builds;
+`IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION`,
+`Groundstation_liveactivity_dev.mobileprovision` or an installed Xcode profile
+for development builds. With one it builds the project unsigned
+(`xcodegen`, `xcodebuild`), copies the extension to `PlugIns/` and the
+framework to `Frameworks/`, gives both the app's version and build, sets
+`NSSupportsLiveActivities` in the app's Info.plist, and the signer signs the
+extension with its profile (`LIVE_ACTIVITY_PROVISION`). Without one it prints
+"Live Activity skipped: …" and the app is built as before. Simulator builds
+do not embed it.
+
+Release (TestFlight) wiring, the secret
+`IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64` and the owner steps:
+`docs/releasing.md`, "The Live Activity in the IPA". The App ID needs no
+capability; the profile is an ordinary App Store profile.
+
+The Swift sources cannot be compiled on the Linux CI hosts;
+`tests/test_ci_live_activity_store.py` checks the project, plists, entry
+points and fields against the Rust and Kotlin sides, and the macOS store
+build compiles them.
+
+## Android
+
+`platform/android/kotlin/com/ubseds/gs26/LiveStatusBridge.kt` (JNI from
+`live_activity/native.rs`): channel "Live flight status"
+(`IMPORTANCE_LOW`, no sound, no vibration, no badge, public on the lock
+screen), notification id 2629, `setOngoing(true)`, `setOnlyAlertOnce(true)`,
+category status, local only (not bridged to a watch), a tap opens the app.
+Without `POST_NOTIFICATIONS` (Android 13+) it asks once, shared with the
+recovery search and proximity lock notices, and shows on the next update
+once allowed. Android 14 lets the user swipe an ongoing notification away on
+an unlocked phone; it stays away until the state, clock kind or abort
+changes. Pure logic (texts, chronometer, re-post rule):
+`LiveStatusPolicy.kt`, tested in `platform/android/unit-tests`.
