@@ -92,6 +92,20 @@ phone only refreshes the latest-state context every 10/30/60 s and does not
 poll antenna status faster than 10 s. The watch ticks the T-clock and fix ages
 locally between snapshots.
 
+The Apple Watch counts as foreground (`activity` with `foreground: true`,
+the 15 s activity heartbeat, direct polling) whenever its link is kept up:
+on screen, also with the wrist down (scene phase `inactive`, Always On,
+for the "Return to Clock" time of the app), and in the background while a
+voice call or a shared search track keeps it running. Build 41 sent
+`foreground: false` as soon as the wrist went down, so the phone fell back
+to its 30 s background rate and the 15 s link timeout showed "Phone not
+reachable" / "no update" every time. Coming back from the background the
+watch shows "Updating · last data … ago" (with the old data) for up to
+10 s instead of an alert while the first live snapshot or poll arrives.
+watchOS also wakes the app for queued WatchConnectivity deliveries
+(`.backgroundTask(.watchConnectivity)`), so a wrist raise starts from the
+phone's latest context.
+
 ### Who gets watch settings
 
 Settings → Watch, account sync of the watch document and applying watch-side
@@ -241,8 +255,10 @@ actions, direct link on. Defaults equal the previous fixed layout.
   max(6 s, 3 × the foreground snapshot interval) old and the phone is
   connected to a station or in demo); otherwise the station's own status
   while that is fresh; otherwise whichever is newer.
-* Polling: only while the watch app is in front, provisioned, and the
-  phone's data is not fresh; every 3 s (saver 5 s, recovery 2 s), plain
+* Polling: only while the watch app is in front (Apple Watch: while its
+  link is kept up, see "Rates"; every 5 s at most with the wrist down or in
+  the background), provisioned, and the phone's data is not fresh; every
+  3 s (saver 5 s, recovery 2 s), plain
   URLSession / HttpURLConnection requests, no sockets. The status asks for
   the user's units, the compass staleness and the page actions' state. The
   reply has the phone snapshot's data keys; the watch shows it with the
@@ -701,7 +717,14 @@ people's phones is a different group and unaffected.
 * **Background**: watchOS keeps voice running with the wrist down as a
   CallKit call ("GS crew voice"), which is what lets a watch app record,
   play and use a socket in the background; Wear OS runs a foreground
-  service of type `microphone`. Leaving voice ends both.
+  service of type `microphone`. Leaving voice ends both. While the call
+  runs the Apple Watch also keeps its data link up (see "Rates").
+* **Liveness** (Apple Watch): the station sends the roster every second;
+  12 s without any station message (direct or relayed) counts as a lost
+  connection and redials with the backoff above, as does a relay message
+  the phone cannot take (it redials direct). A route change (AirPods, the
+  call UI) or an ended interruption rebuilds the audio engine, which
+  watchOS otherwise leaves stopped.
 * **Audio route** (`route`): `auto` (a connected Bluetooth headset, else
   the watch), `speaker` (always the watch) or `bluetooth` (prefer the
   headset).

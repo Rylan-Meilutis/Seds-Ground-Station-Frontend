@@ -55,9 +55,11 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase, initial: true) {
-            link.setForeground(scenePhase == .active)
+            syncPresence()
             updateLocation()
         }
+        // A voice call keeps the app (and so the link) running wrist down.
+        .onChange(of: voice.joined) { syncPresence() }
         // Recovery search: every fix, also with the wrist down while sharing.
         // Background updates end as soon as this watch no longer records
         // (the user stopped, or the phone reports the search ended).
@@ -83,6 +85,7 @@ struct RootView: View {
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
             search.tick(link: link, location: location.location)
             updateLocation()
+            syncPresence()
         }
     }
 
@@ -90,6 +93,21 @@ struct RootView: View {
     /// items pages (those are the Dashboard and Data tabs).
     private var tabPages: [Page] {
         link.pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
+    }
+
+    /// Keeps the link up on screen (also wrist down, Always On) and while a
+    /// voice call or a shared search track runs the app in the background.
+    /// watchOS keeps the app frontmost with the wrist down for the "Return
+    /// to Clock" time (Watch app › General › Return to Clock › GS26; up to
+    /// an hour); after that only voice or search sharing keeps it running.
+    private func syncPresence() {
+        let presence: PhoneLink.Presence
+        switch scenePhase {
+        case .active: presence = .active
+        case .inactive: presence = .inactive
+        default: presence = .background
+        }
+        link.setPresence(presence, backgroundWork: voice.joined || search.recording(link))
     }
 
     private func pageName(_ tag: String) -> String {

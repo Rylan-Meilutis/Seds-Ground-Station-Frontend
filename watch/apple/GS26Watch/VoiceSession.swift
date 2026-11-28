@@ -18,6 +18,13 @@ import CallKit
 /// * Codec: Opus (16 kHz mono, one packet per 20 ms) through
 ///   `AVAudioConverter`; PCM16 when this watch cannot create the Opus
 ///   converter.
+/// * Liveness: the station sends the roster every second, so a connection
+///   that has been silent for `silenceMs` is treated as lost and redialled
+///   (a socket left half-open by a Wi-Fi/Bluetooth handover, or a phone
+///   relay that stopped, otherwise hung voice with no error). A relay
+///   message the phone cannot take also redials (direct when the phone is
+///   gone). The audio engine restarts after a route change (AirPods, call
+///   UI) or an interruption instead of going quiet.
 ///
 /// UNVERIFIED: written on Linux without a Swift toolchain. Points to check on
 /// a device are marked "Device check".
@@ -62,6 +69,12 @@ final class VoiceSession: NSObject, ObservableObject {
     private var talkTimer: Timer?
     private var reconnectTimer: Timer?
     private var saveTimer: Timer?
+    private var watchdogTimer: Timer?
+    /// Last message from the station (directly or relayed).
+    private var lastHeardMs: Int64 = 0
+    /// No station message for this long: the connection is lost.
+    private let silenceMs: Int64 = 12_000
+    private var audioObservers: [NSObjectProtocol] = []
 
     // Socket
     private let trust = TrustDelegate()
@@ -88,6 +101,18 @@ final class VoiceSession: NSObject, ObservableObject {
         super.init()
         link.voiceRelayHandler = { [weak self] json in self?.relayReceived(json) }
         volumePct = link.settings?.voice.volume ?? defaultVoiceVolume
+        let center = NotificationCenter.default
+        // The engine stops itself when the route or format changes.
+        audioObservers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                 queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restartAudio(reactivate: false) }
+        })
+        audioObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil,
+                                                 queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:)) == .ended else { return }
+            Task { @MainActor in self?.restartAudio(reactivate: true) }
+        })
     }
 
     private var settings: VoiceSetting { link?.settings?.voice ?? VoiceSetting() }
@@ -214,7 +239,12 @@ final class VoiceSession: NSObject, ObservableObject {
 
     private func connect() {
         guard !userLeft else { return }
+        reconnectTimer?.invalidate()
+        reconnectTimer = nil
+        // Never two sockets: a late CallKit activation or reconnect replaces it.
+        closeSocket()
         lastServerError = nil
+        lastHeardMs = currentTimeMs()
         let chosen = voiceTransport(granted: granted, directFailures: directFailures,
                                     phoneReachable: link?.phoneReachable ?? false)
         transport = chosen
@@ -236,11 +266,34 @@ final class VoiceSession: NSObject, ObservableObject {
             sendText(voiceAuthJSON(token: token, codec: codec))
             receive(on: task)
         case .phone:
-            link?.sendVoiceRelay(RelayToPhone.open(codec).json())
+            if link?.sendVoiceRelay(RelayToPhone.open(codec).json()) != true { relayUnavailable() }
         }
         pingTimer?.invalidate()
         pingTimer = Timer.scheduledTimer(withTimeInterval: Double(voicePingMs) / 1000, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.sendText(voicePingJSON) }
+        }
+        watchdogTimer?.invalidate()
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkSilence() }
+        }
+    }
+
+    /// Redials a connection the station has gone quiet on (it sends the
+    /// roster every second while connected).
+    private func checkSilence() {
+        guard !userLeft, socket != nil || transport == .phone else { return }
+        if currentTimeMs() - lastHeardMs > silenceMs {
+            NSLog("[voice] no message from the station for \(silenceMs / 1000) s; reconnecting")
+            connectionLost()
+        }
+    }
+
+    /// The phone could not take a relay message (not reachable): redial,
+    /// which goes direct while the phone is gone.
+    private func relayUnavailable() {
+        Task { @MainActor in
+            guard self.transport == .phone, !self.userLeft else { return }
+            self.connectionLost()
         }
     }
 
@@ -277,7 +330,7 @@ final class VoiceSession: NSObject, ObservableObject {
             socket?.send(.string(json)) { _ in }
         case .phone:
             if json.contains(#""type":"auth""#) { return } // the phone authenticates itself
-            link?.sendVoiceRelay(RelayToPhone.control(json).json())
+            if link?.sendVoiceRelay(RelayToPhone.control(json).json()) != true { relayUnavailable() }
         case .none:
             break
         }
@@ -300,8 +353,9 @@ final class VoiceSession: NSObject, ObservableObject {
 
     private func flushRelay() {
         guard !relayFrames.isEmpty else { return }
-        link?.sendVoiceRelay(RelayToPhone.audio(relayFrames).json())
+        let sent = link?.sendVoiceRelay(RelayToPhone.audio(relayFrames).json()) == true
         relayFrames.removeAll()
+        if !sent { relayUnavailable() }
     }
 
     private func relayReceived(_ json: String) {
@@ -317,6 +371,7 @@ final class VoiceSession: NSObject, ObservableObject {
     }
 
     private func serverText(_ json: String) {
+        lastHeardMs = currentTimeMs()
         switch VoiceServerMessage.parse(json) {
         case let .joined(id, joinedCodec):
             selfId = id
@@ -354,6 +409,7 @@ final class VoiceSession: NSObject, ObservableObject {
     }
 
     private func serverFrame(_ data: Data) {
+        lastHeardMs = currentTimeMs()
         guard let frame = parseDownlink(data), payloadValid(codec: codec, length: frame.payload.count) else { return }
         let samples: [Int16]?
         switch codec {
@@ -375,6 +431,8 @@ final class VoiceSession: NSObject, ObservableObject {
         apply(ptt.handle(.disconnect))
         held = false
         pingTimer?.invalidate()
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
         guard !userLeft else { return }
         if !everJoined, transport == .direct { directFailures += 1 }
         everJoined = false
@@ -382,6 +440,9 @@ final class VoiceSession: NSObject, ObservableObject {
             fail(lastServerError ?? "Voice refused")
             return
         }
+        // Until the redial picks a transport again; also makes a second
+        // report of the same loss a no-op.
+        transport = .none
         attempts += 1
         let delay = reconnectDelayMs(attempt: attempts, jitter: Double.random(in: 0..<1))
         phase = .reconnecting(inMs: delay)
@@ -403,10 +464,11 @@ final class VoiceSession: NSObject, ObservableObject {
     }
 
     private func stopTimers() {
-        [pingTimer, talkTimer, reconnectTimer].forEach { $0?.invalidate() }
+        [pingTimer, talkTimer, reconnectTimer, watchdogTimer].forEach { $0?.invalidate() }
         pingTimer = nil
         talkTimer = nil
         reconnectTimer = nil
+        watchdogTimer = nil
     }
 
     // MARK: Audio
@@ -459,12 +521,40 @@ final class VoiceSession: NSObject, ObservableObject {
 
     private func stopAudio() {
         capture.set(false)
+        stopEngine()
+    }
+
+    /// Stops the engine and removes the tap and source node, leaving the
+    /// push-to-talk gate as it is.
+    private func stopEngine() {
         guard engineRunning || sourceNode != nil else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         if let node = sourceNode { engine.detach(node) }
         sourceNode = nil
         engineRunning = false
+    }
+
+    /// After a route/format change (the engine stopped itself) or an ended
+    /// interruption: rebuild the engine for the new input format. With a
+    /// CallKit call the session is CallKit's (it calls `didActivate`);
+    /// without one the session is reactivated here.
+    private func restartAudio(reactivate: Bool) {
+        guard !userLeft else { return }
+        #if canImport(CallKit)
+        let ownSession = callId == nil
+        #else
+        let ownSession = true
+        #endif
+        if reactivate {
+            guard ownSession else { return }
+            try? AVAudioSession.sharedInstance().setActive(true)
+        } else {
+            // A configuration change only matters for an engine we started.
+            guard engineRunning || sourceNode != nil else { return }
+        }
+        stopEngine()
+        startAudio()
     }
 
     // MARK: CallKit
@@ -564,8 +654,11 @@ extension VoiceSession: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         Task { @MainActor in
             guard !self.userLeft else { return }
+            // Also after an interruption: rebuild the engine, and connect
+            // only when not already connected or redialling.
+            self.stopEngine()
             self.startAudio()
-            self.connect()
+            if self.transport == .none, self.reconnectTimer == nil { self.connect() }
         }
     }
 
