@@ -20,7 +20,7 @@ pub(super) const PAGES_TARGET: &str = "pages";
 pub(super) const DASHBOARD_TARGET: &str = "dashboard";
 
 /// One placeable thing: a page, a card, a watch widget.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub(super) struct EditorItem {
     pub id: String,
     pub label: String,
@@ -32,14 +32,27 @@ pub(super) struct EditorItem {
     pub locked: bool,
     /// Preview hint: a wide card, a page with an alert, … (target-defined).
     pub hint: String,
+    /// What sort of thing it is; a slot with `accepts` set takes only that
+    /// sort (watch data rows, actions, cards, tabs). Empty: any slot.
+    pub kind: String,
 }
 
 /// An ordered list items are placed in.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub(super) struct EditorSlot {
     pub title: String,
     pub hint: String,
     pub max: Option<usize>,
+    /// At least this many items before Save is allowed.
+    pub min: usize,
+    /// Only items of this kind (empty: any).
+    pub accepts: String,
+}
+
+impl EditorSlot {
+    pub(super) fn takes(&self, item: &EditorItem) -> bool {
+        self.accepts.is_empty() || self.accepts == item.kind
+    }
 }
 
 /// Item ids per slot, in order.
@@ -113,6 +126,9 @@ pub(super) fn move_item(target: &LayoutModel, arrangement: &mut Arrangement, id:
     if slot >= arrangement.len() || locked(target, id) {
         return false;
     }
+    if !target.item(id).is_some_and(|item| target.slots[slot].takes(&item)) {
+        return false;
+    }
     let Some((from_slot, from_index)) = position(arrangement, id) else { return false };
     if let Some(max) = target.slots[slot].max
         && slot != from_slot
@@ -131,6 +147,9 @@ pub(super) fn move_item(target: &LayoutModel, arrangement: &mut Arrangement, id:
 /// Add a catalog item (or a fresh copy of a template) to the end of `slot`.
 pub(super) fn add_item(target: &LayoutModel, arrangement: &mut Arrangement, id: &str, slot: usize) -> Option<String> {
     if slot >= arrangement.len() || target.slots[slot].max.is_some_and(|max| arrangement[slot].len() >= max) {
+        return None;
+    }
+    if !target.item(id).is_some_and(|item| target.slots[slot].takes(&item)) {
         return None;
     }
     let placed = if is_template(id) {
@@ -163,14 +182,24 @@ pub(super) fn remove_item(target: &LayoutModel, arrangement: &mut Arrangement, i
     }
 }
 
-/// Catalog items not placed anywhere, plus every template.
-pub(super) fn unplaced(target: &LayoutModel, arrangement: &Arrangement) -> Vec<EditorItem> {
+/// Catalog items `slot` takes that are not placed anywhere, plus every
+/// template it takes.
+pub(super) fn unplaced(target: &LayoutModel, arrangement: &Arrangement, slot: usize) -> Vec<EditorItem> {
+    let Some(slot) = target.slots.get(slot) else { return Vec::new() };
     target
         .catalog
         .iter()
-        .filter(|item| is_template(&item.id) || position(arrangement, &item.id).is_none())
+        .filter(|item| slot.takes(item) && (is_template(&item.id) || position(arrangement, &item.id).is_none()))
         .cloned()
         .collect()
+}
+
+/// Slots below their minimum, as a sentence for the footer.
+pub(super) fn missing(target: &LayoutModel, arrangement: &Arrangement) -> Option<String> {
+    target.slots.iter().enumerate().find_map(|(index, slot)| {
+        let count = arrangement.get(index).map_or(0, Vec::len);
+        (count < slot.min).then(|| format!("{} needs at least {}", slot.title, slot.min))
+    })
 }
 
 /// Plain-language list of what saving would change.
@@ -237,7 +266,8 @@ if (!window.__gs26LayoutDndInstalled) {
   const clearMarks = () => { const r = root(); if (r) r.querySelectorAll('[data-ld-drop]').forEach(e => e.removeAttribute('data-ld-drop')); };
   const target = (x, y) => {
     const r = root(); if (!r) return null;
-    const slots = Array.from(r.querySelectorAll('[data-ld-slot]'));
+    const kind = drag.row.getAttribute('data-ld-kind') || '';
+    const slots = Array.from(r.querySelectorAll('[data-ld-slot]')).filter(s => { const a = s.getAttribute('data-ld-accepts') || ''; return !a || a === kind; });
     let slot = null, best = Infinity;
     for (const s of slots) {
       const b = s.getBoundingClientRect();
@@ -301,6 +331,7 @@ const EDITOR_CSS: &str = r#"
 #gs26-layout-editor header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--gs26-border,#334155)}
 #gs26-layout-editor header h1{margin:0;font-size:18px;flex:1 1 auto}
 .gs26-le-targets{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:620px){.gs26-le-targets{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto}#gs26-layout-editor header{row-gap:8px}}
 .gs26-le-targets button[aria-pressed=true]{background:#16354a!important;border-color:#38bdf8!important}
 .gs26-le-body{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,380px);gap:16px;padding:16px;align-content:start}
 @media(max-width:820px){.gs26-le-body{grid-template-columns:minmax(0,1fr);padding:12px}}
@@ -385,6 +416,7 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
     let arrangement = draft.read().clone();
     let changes = summarize(&target, &target.initial, &arrangement);
     let dirty = arrangement != target.initial;
+    let blocked = missing(&target, &arrangement);
     let guide_step = *guide.read();
     let focus = |key: &str| guide_step.is_some_and(|step| GUIDE[step].focus == key).to_string();
     let mut finish_guide = move || {
@@ -466,15 +498,15 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
                                         "+ Add"
                                     }
                                 }
-                                div { class: "gs26-le-list", "data-ld-slot": "{slot_index}", "aria-label": "{slot.title}", role: "list",
+                                div { class: "gs26-le-list", "data-ld-slot": "{slot_index}", "data-ld-accepts": "{slot.accepts}", "aria-label": "{slot.title}", role: "list",
                                     if arrangement.get(slot_index).is_none_or(|ids| ids.is_empty()) {
                                         div { class: "gs26-le-empty", "Empty · drag here or use + Add" }
                                     }
                                     for (index, id) in arrangement.get(slot_index).cloned().unwrap_or_default().into_iter().enumerate() {
                                         {
-                                            let item = target.item(&id).unwrap_or(EditorItem { id: id.clone(), label: id.clone(), group: String::new(), icon: None, locked: false, hint: String::new() });
+                                            let item = target.item(&id).unwrap_or(EditorItem { id: id.clone(), label: id.clone(), ..Default::default() });
                                             let count = arrangement.get(slot_index).map(|ids| ids.len()).unwrap_or(0);
-                                            let other_slot = (target.slots.len() == 2).then_some(1 - slot_index);
+                                            let other_slot = (target.slots.len() == 2 && slot_index < 2).then(|| 1 - slot_index);
                                             let other_title = other_slot.map(|s| target.slots[s].title.clone()).unwrap_or_default();
                                             let first_movable = arrangement.get(slot_index).map(|ids| ids.iter().take_while(|other| locked(&target, other)).count()).unwrap_or(0);
                                             let t_up = target.clone(); let t_down = target.clone(); let t_swap = target.clone(); let t_remove = target.clone();
@@ -485,6 +517,7 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
                                                     class: "gs26-le-row",
                                                     role: "listitem",
                                                     "data-ld-item": "{id}",
+                                                    "data-ld-kind": "{item.kind}",
                                                     "data-ld-locked": if item.locked { Some("true") } else { None },
                                                     span { class: "gs26-le-handle", "data-ld-handle": "true", "aria-hidden": "true", title: if item.locked { "Fixed" } else { "Drag to move" }, if item.locked { "🔒" } else { "⠿" } }
                                                     if let Some(icon) = item.icon { svg { view_box: "0 0 24 24", "aria-hidden": "true", path { d: icon } } }
@@ -522,7 +555,8 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
                 }
                 footer { "data-guide-focus": focus("footer"),
                     span { class: "gs26-le-changes", role: "status",
-                        if changes.is_empty() { "No changes yet" } else { {format!("{} change{}", changes.len(), if changes.len() == 1 { "" } else { "s" })} }
+                        if let Some(reason) = blocked.clone() { "{reason}" }
+                        else if changes.is_empty() { "No changes yet" } else { {format!("{} change{}", changes.len(), if changes.len() == 1 { "" } else { "s" })} }
                     }
                     button { r#type: "button", onclick: {
                         let defaults = target.defaults.clone();
@@ -532,12 +566,12 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
                         let initial = target.initial.clone();
                         move |_| draft.set(initial.clone())
                     }, "Undo all" }
-                    button { r#type: "button", class: "gs26-le-save", disabled: !dirty, onclick: move |_| confirming.set(true), "Save…" }
+                    button { r#type: "button", class: "gs26-le-save", disabled: !dirty || blocked.is_some(), onclick: move |_| confirming.set(true), "Save…" }
                 }
             }
             if let Some(slot) = *picker_slot.read() {
                 {
-                    let items = unplaced(&target, &arrangement);
+                    let items = unplaced(&target, &arrangement, slot);
                     let mut groups: Vec<String> = Vec::new();
                     for item in &items { if !groups.contains(&item.group) { groups.push(item.group.clone()); } }
                     let slot_title = target.slots.get(slot).map(|s| s.title.clone()).unwrap_or_default();
@@ -639,13 +673,13 @@ mod tests {
     use super::*;
 
     fn target() -> LayoutModel {
-        let item = |id: &str, locked: bool| EditorItem { id: id.into(), label: id.to_uppercase(), group: "G".into(), icon: None, locked, hint: String::new() };
+        let item = |id: &str, locked: bool| EditorItem { id: id.into(), label: id.to_uppercase(), group: "G".into(), locked, ..Default::default() };
         LayoutModel {
             id: "t".into(),
             title: "Pages".into(),
             slots: vec![
-                EditorSlot { title: "Top bar".into(), hint: String::new(), max: Some(3) },
-                EditorSlot { title: "More".into(), hint: String::new(), max: None },
+                EditorSlot { title: "Top bar".into(), max: Some(3), ..Default::default() },
+                EditorSlot { title: "More".into(), ..Default::default() },
             ],
             catalog: vec![item("home", true), item("a", false), item("b", false), item("c", false), item("new:card", false)],
             initial: vec![vec!["home".into(), "a".into()], vec!["b".into()]],
@@ -668,7 +702,31 @@ mod tests {
         assert_eq!(a, [vec!["home", "b"], vec!["c", "a"]]);
         assert!(!remove_item(&t, &mut a, "home"));
         assert!(remove_item(&t, &mut a, "c"));
-        assert!(unplaced(&t, &a).iter().any(|item| item.id == "c"));
+        assert!(unplaced(&t, &a, 1).iter().any(|item| item.id == "c"));
+    }
+
+    #[test]
+    fn typed_slots_take_only_their_kind_and_minimums_block_save() {
+        let kind = |id: &str, kind: &str| EditorItem { id: id.into(), label: id.into(), kind: kind.into(), ..Default::default() };
+        let t = LayoutModel {
+            id: "w".into(),
+            title: "Watch".into(),
+            slots: vec![
+                EditorSlot { title: "Data".into(), accepts: "item".into(), min: 1, ..Default::default() },
+                EditorSlot { title: "Actions".into(), accepts: "action".into(), ..Default::default() },
+            ],
+            catalog: vec![kind("alt", "item"), kind("Abort", "action"), kind("vel", "item")],
+            initial: vec![vec!["alt".into()], vec![]],
+            defaults: vec![vec!["alt".into()], vec![]],
+        };
+        let mut a = t.initial.clone();
+        assert!(!move_item(&t, &mut a, "alt", 1, 0), "data cannot go to actions");
+        assert_eq!(add_item(&t, &mut a, "vel", 1), None);
+        assert_eq!(unplaced(&t, &a, 1).iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["Abort"]);
+        assert_eq!(unplaced(&t, &a, 0).iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["vel"]);
+        assert_eq!(missing(&t, &a), None);
+        remove_item(&t, &mut a, "alt");
+        assert_eq!(missing(&t, &a).as_deref(), Some("Data needs at least 1"));
     }
 
     #[test]

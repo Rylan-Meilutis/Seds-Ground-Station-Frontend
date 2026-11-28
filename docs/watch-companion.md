@@ -59,6 +59,7 @@ Wear OS watch ──Wear Data Layer──┘                                    
 | Map background: tile math (shared vectors) | `.../watch_companion/map_tiles.rs`, `watch/test-vectors.json` (`map_tiles`) |
 | Map background: tile set, manifest, sending | `.../watch_companion/map_sync.rs`, `fetch_station_tile` in `src/main.rs` |
 | Settings → Watch section | `.../watch_companion/settings_section.rs` |
+| Settings → Layout → Watch (layout editor target) | `.../watch_companion/layout_target.rs`, generic editor `.../layout_editor.rs` |
 | iOS bridge (WatchConnectivity) | `assets/WatchBridge.m` (compiled by `build.rs` for iOS) |
 | Android bridge (Data Layer) | `platform/android/kotlin/com/ubseds/gs26/WatchBridge.kt` |
 | Android foreground service while a Wear watch is connected | `platform/android/kotlin/com/ubseds/gs26/WatchLinkService.kt` |
@@ -157,20 +158,26 @@ state.
 
 ## Page configuration
 
-Settings → Watch → Pages lists the pages in swipe order. Each page can be
-turned off, moved, and opened ("Configure …") to choose:
+On the phone, Settings → Layout → **Arrange watch** (also linked from
+Settings → Watch → Watch layout) opens the layout editor on the watch. It
+has drag and drop (press and hold on a phone), + Add, ×, a watch-shaped
+preview, and Save with a list of the changes. Its lists:
 
-* **Rows** (items pages): which items, in which order, at most 8. A page
-  never becomes empty.
-* **Actions**: up to two buttons, chosen from the actions the station offers
-  this account on the watch (`GET /api/watch/actions`, refreshed with the
-  account sync). Off by default. An action the station no longer offers
-  (another station, a changed account, a different mode) stays in the
-  document but is hidden on the watch and marked in Settings.
-* **Dashboard** (page `dashboard`, always on): its rows are the highlighted
-  data (at most 8) and its actions the highlighted actions (at most 6);
-  empty lists show the station's defaults.
-* **Actions** (page `actions`): every offered action; it keeps no lists.
+* **Watch dashboard data** and **Watch dashboard actions** (page
+  `dashboard`, always on): the highlighted data (at most 8, from the
+  catalog's items) and actions (at most 6, from the actions the station
+  offers this account on the watch, `GET /api/watch/actions`); empty lists
+  show the station's defaults, and a list left untouched is not written.
+* **Data cards**: the enabled items pages, in order. Each card has its own
+  **… card rows** list (at most 8, never empty; Save is refused while one
+  is empty) and **… card buttons** list (at most two offered actions).
+* **Tabs**: the other enabled pages (Actions, Cycle, Recovery, Voice), in
+  order. Taking a card or tab off turns its page off.
+
+Cards and tabs move only within the positions their kind already holds in
+`pages` (as on the watch). An action the station no longer offers (another
+station, a changed account, a different mode) stays in the document,
+listed as "not offered now", and is hidden on the watch.
 
 The auto-cycle items are chosen in the Auto-cycle card as before. The watch's
 own settings screen can change rows and remove actions; adding actions is
@@ -440,7 +447,7 @@ no new storage. Per user, it syncs exactly like the rest of the document:
 watch edits go to the phone as a `settings` message, the phone sanitizes
 and echoes them, stores them locally (`watch_settings_v1`) and syncs them to
 the account (`GET`/`POST /api/account/client-settings/watch`). The phone's
-Settings → Watch edits the same fields.
+Settings → Layout → Arrange watch edits the same fields.
 
 ```json
 {"pages":[{"id":"dashboard","enabled":true,"items":["altitude","tank_pressure"],"actions":["Abort","Dump"]},
@@ -693,7 +700,7 @@ people's phones is a different group and unaffected.
 ### Watch behaviour
 
 * **Voice page** (page id `voice`, kind `voice`, enabled by default and
-  ordered like any other page in Settings → Watch → Pages): channel name,
+  ordered like any other tab in Settings → Layout → Arrange watch): channel name,
   connection state and path ("Direct to GS" / "Via phone"), a big
   push-to-talk button, who is talking (roster names with
   `transmitting`, the radio as "Recovery radio"), and Join / Leave.

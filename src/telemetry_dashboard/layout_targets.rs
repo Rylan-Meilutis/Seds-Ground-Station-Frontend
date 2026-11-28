@@ -38,6 +38,7 @@ pub(super) fn pages_target(
                 icon: Some(navigation_rail::icon(id)),
                 locked: *tab == MainTab::State,
                 hint: String::new(),
+                ..Default::default()
             }
         })
         .collect();
@@ -52,8 +53,8 @@ pub(super) fn pages_target(
         id: PAGES_TARGET.to_string(),
         title: "Pages".to_string(),
         slots: vec![
-            EditorSlot { title: "Top bar".to_string(), hint: format!("Always in view · up to {TOP_BAR_MAX}"), max: Some(TOP_BAR_MAX) },
-            EditorSlot { title: "More".to_string(), hint: "Grouped under More".to_string(), max: None },
+            EditorSlot { title: "Top bar".to_string(), hint: format!("Always in view · up to {TOP_BAR_MAX}"), max: Some(TOP_BAR_MAX), ..Default::default() },
+            EditorSlot { title: "More".to_string(), hint: "Grouped under More".to_string(), ..Default::default() },
         ],
         catalog,
         initial: vec![ids(primary), ids(more)],
@@ -166,7 +167,7 @@ pub(super) fn dashboard_target(
         model: LayoutModel {
         id: DASHBOARD_TARGET.to_string(),
         title: "Dashboard".to_string(),
-        slots: vec![EditorSlot { title: "Dashboard cards".to_string(), hint: "Shown top to bottom, grouped by section".to_string(), max: Some(32) }],
+        slots: vec![EditorSlot { title: "Dashboard cards".to_string(), hint: "Shown top to bottom, grouped by section".to_string(), max: Some(32), ..Default::default() }],
         catalog,
         initial: custom_dashboard::arrangement(&current),
         defaults: custom_dashboard::arrangement(&defaults),

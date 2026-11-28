@@ -17,6 +17,7 @@ pub(crate) mod map_tiles;
 pub(crate) mod phone_status;
 pub(crate) mod protocol;
 mod publisher;
+pub(crate) mod layout_target;
 pub(crate) mod registry;
 // The browser build has no watch: only the phone's relay step runs there.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
