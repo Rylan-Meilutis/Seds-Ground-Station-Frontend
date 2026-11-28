@@ -130,7 +130,7 @@ Only three messages, as JSON strings under the key `gs26_watch`:
 | Message | When | Transport |
 | --- | --- | --- |
 | `{"v":1,"type":"hello"}` | session activated, phone became reachable | `sendMessage` (dropped if unreachable) |
-| `{"v":1,"type":"activity","foreground":…,"page":…}` | scene phase change, page change, every 15 s while active | `sendMessage` (dropped if unreachable) |
+| `{"v":1,"type":"activity","foreground":…,"page":…}` | scene phase change, page change, every 15 s while the link is kept up (on screen, also wrist down; in the background during a voice call or a shared search track) | `sendMessage` (dropped if unreachable) |
 | `{"v":1,"type":"settings","settings":{…}}` | each settings edit | `sendMessage` when reachable, otherwise `transferUserInfo` (older queued settings are cancelled) |
 
 `sendMessage` is called without a reply handler, so the phone delegate must

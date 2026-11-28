@@ -8,7 +8,19 @@ import WatchCore
 /// phone and sends it only `hello`, `activity` and `settings` messages. The
 /// shown data comes from the phone while its data is fresh, otherwise from
 /// the station itself (WatchCore `chooseRoute`).
+///
+/// The link stays up (live snapshots from the phone, the station polled
+/// directly when the phone's data is not fresh) while the app is on screen,
+/// also with the wrist down (Always On, scene phase `inactive`), and while
+/// it runs in the background for a voice call or a shared search track.
+/// Build 41 dropped to the phone's 30 s background rate as soon as the wrist
+/// went down, which the 15 s link timeout showed as "link lost" every time.
 final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
+    /// Where the app is, from the scene phase.
+    enum Presence: Equatable {
+        case active, inactive, background
+    }
+
     /// The phone's last snapshot (pages, settings, catalog, values).
     @Published private(set) var phoneSnapshot: Snapshot? = nil
     @Published private(set) var phoneReceivedAtMs: Int64? = nil
@@ -28,7 +40,15 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private let defaults = UserDefaults.standard
-    private var foreground = false
+    private var presence = Presence.background
+    /// A voice call or a shared search track keeps the app running in the
+    /// background.
+    private var backgroundWork = false
+    /// When the app came back on screen from the background.
+    private var resumedAtMs: Int64?
+    /// The app went to the background (or just launched with a stored
+    /// snapshot) and has not been active since.
+    private var wasInBackground = true
     private var currentPage: String?
     private var activityTimer: Timer?
     /// Direct link to the station (provisioned by the phone).
@@ -106,9 +126,30 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     func connectionStatus(nowMs: Int64) -> ConnectionStatus {
         let current = route(nowMs: nowMs)
         let info = DirectInfo(configured: direct.configured, polling: direct.polling, error: direct.lastError)
-        return ConnectionStatus(snapshot: snapshot, ageMs: elapsedMs(nowMs: nowMs), phoneReachable: phoneReachable,
-                                route: current, direct: info)
+        var status = ConnectionStatus(snapshot: snapshot, ageMs: elapsedMs(nowMs: nowMs), phoneReachable: phoneReachable,
+                                      route: current, direct: info)
+        // Just back from the background the shown data is old by design:
+        // say it is updating (still showing it) instead of flashing "lost"
+        // while the first live snapshot or poll is on its way.
+        if resuming(nowMs: nowMs), snapshot != nil, status.phone.tone == .alert || status.phone.tone == .warn {
+            status.phone = StatusLine("Updating · last data \(formatAge(elapsedMs(nowMs: nowMs))) ago", .waiting)
+            status.openPhoneApp = false
+            status.direct = nil
+        }
+        return status
     }
+
+    /// Within the grace period after coming back on screen, while the phone
+    /// or the station can still answer.
+    private func resuming(nowMs: Int64) -> Bool {
+        guard let at = resumedAtMs, nowMs - at < resumeGraceMs else { return false }
+        return phoneReachable || direct.configured
+    }
+
+    private let resumeGraceMs: Int64 = 10_000
+
+    /// The link is kept up now.
+    var linkAlive: Bool { presence != .background || backgroundWork }
 
     /// The shown data is recent enough to act on.
     func dataIsFresh(nowMs: Int64) -> Bool {
@@ -126,14 +167,17 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         snapshot?.actions[cmd]
     }
 
-    /// Polls the station only while in front and the phone's data is not
-    /// fresh. Call again when the power setting (poll rate) changes.
+    /// Polls the station only while the link is kept up and the phone's data
+    /// is not fresh; at the power setting's rate while active, at most every
+    /// 5 s otherwise (wrist down, background). Call again when the power
+    /// setting (poll rate) changes.
     func updateDirectPolling() {
-        direct.setActive(foreground, intervalMs: directPollMs(power)) { [weak self] in
+        let interval = presence == .active ? directPollMs(power) : max(directPollMs(power), 5_000)
+        direct.setActive(linkAlive, intervalMs: interval) { [weak self] in
             guard let self, let provision = self.direct.provision, provision.configured else { return nil }
             let now = currentTimeMs()
             guard shouldPollDirect(phoneMode: self.phoneSnapshot?.mode, phoneAgeMs: self.phoneAge(now),
-                                   freshMs: phoneFreshMs(self.power), foreground: self.foreground,
+                                   freshMs: phoneFreshMs(self.power), foreground: self.linkAlive,
                                    configured: true)
             else { return nil }
             let s = self.settings ?? WatchSettings()
@@ -169,7 +213,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard settings?.map.enabled ?? true, let provision = direct.provision, provision.configured else { return }
         let now = currentTimeMs()
         guard shouldPollDirect(phoneMode: phoneSnapshot?.mode, phoneAgeMs: phoneAge(now), freshMs: phoneFreshMs(power),
-                               foreground: foreground, configured: true)
+                               foreground: presence == .active, configured: true)
         else { return }
         let wanted = keys.filter { key in
             !tiles.has(key) && (tileMisses[key].map { now - $0 > 60_000 } ?? true)
@@ -186,16 +230,29 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     // MARK: Watch -> phone
 
-    func setForeground(_ isForeground: Bool) {
-        foreground = isForeground
+    /// The scene phase and whether background work (voice, a shared search
+    /// track) keeps the app running. Safe to call often: only changes act.
+    func setPresence(_ next: Presence, backgroundWork work: Bool) {
+        guard next != presence || work != backgroundWork else { return }
+        let wasAlive = linkAlive
+        let wasActive = presence == .active
+        if next == .background { wasInBackground = true }
+        if next == .active, wasInBackground {
+            wasInBackground = false
+            resumedAtMs = currentTimeMs()
+        }
+        presence = next
+        backgroundWork = work
         updateDirectPolling()
-        if isForeground, WCSession.isSupported(), WCSession.default.activationState == .activated {
+        if next == .active, WCSession.isSupported(), WCSession.default.activationState == .activated {
             phoneReachable = WCSession.default.isReachable
         }
+        guard linkAlive != wasAlive || (next == .active) != wasActive else { return }
         sendActivity()
         activityTimer?.invalidate()
         activityTimer = nil
-        if isForeground {
+        if linkAlive {
+            // Keeps the phone at its live rate (it holds it for 30 s).
             activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
                 self?.sendActivity()
             }
@@ -205,7 +262,22 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     func setPage(_ id: String?) {
         guard id != currentPage else { return }
         currentPage = id
-        if foreground { sendActivity() }
+        if linkAlive { sendActivity() }
+    }
+
+    /// WatchConnectivity woke the app in the background
+    /// (`.backgroundTask(.watchConnectivity)`): stay until the queued
+    /// context, user info and files are delivered, so the next wrist raise
+    /// shows the newest snapshot.
+    func finishBackgroundDelivery() async {
+        guard WCSession.isSupported() else { return }
+        var waits = 0
+        while WCSession.default.hasContentPending, waits < 50 {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            waits += 1
+        }
+        // The delegate hands each delivery to the main queue.
+        try? await Task.sleep(nanoseconds: 300_000_000)
     }
 
     /// Applies a settings edit locally at once and sends it to the phone.
@@ -237,8 +309,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         send(message)
     }
 
+    /// `foreground` tells the phone to publish live: true whenever the link
+    /// is kept up, not only while the screen is lit.
     private func sendActivity() {
-        send(.activity(foreground: foreground, page: currentPage))
+        send(.activity(foreground: linkAlive, page: currentPage))
     }
 
     private func send(_ message: WatchMessage) {
@@ -311,7 +385,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             self.phoneReachable = reachable
             if let context { self.receive(context, replayedContext: true) }
             self.send(.hello)
-            if self.foreground { self.sendActivity() }
+            if self.linkAlive { self.sendActivity() }
             self.scheduleTileReport(after: 0)
         }
     }
@@ -360,7 +434,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard reachable else { return }
         DispatchQueue.main.async {
             self.send(.hello)
-            if self.foreground { self.sendActivity() }
+            if self.linkAlive { self.sendActivity() }
             self.scheduleTileReport(after: 2)
         }
     }
