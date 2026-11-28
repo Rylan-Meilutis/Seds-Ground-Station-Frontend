@@ -3857,6 +3857,7 @@ fn TelemetryDashboardInner() -> Element {
                                         };
                                         rsx! {
                                             nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
+                                            div {
                                                 style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
                                                 for tab in primary_tabs { {tab_button(tab)} }
                                             }
@@ -3872,6 +3873,7 @@ fn TelemetryDashboardInner() -> Element {
                                                         }
                                                     }
                                                 }
+                                            }
                                             }
                                         }
                                     }
