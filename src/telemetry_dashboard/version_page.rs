@@ -9,6 +9,42 @@ const CONTRIBUTORS_MD: &str = include_str!("../../CONTRIBUTORS.md");
 
 static VERSION_INFO: Lazy<VersionInfo> = Lazy::new(VersionInfo::load);
 
+/// One entry of the station's `GET /api/credits` (map data and station-side software).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub(crate) struct StationCredit {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    pub name: String,
+    pub text: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+}
+
+/// `GET /api/credits`: rendered as given; the app holds no source names of its own.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub(crate) struct StationCredits {
+    #[serde(default)]
+    pub credits: Vec<StationCredit>,
+}
+
+impl StationCredits {
+    /// Map data first, then software, each in the station's order.
+    pub(crate) fn ordered(&self) -> Vec<&StationCredit> {
+        let mut list: Vec<&StationCredit> = self.credits.iter().filter(|c| !c.name.trim().is_empty() && !c.text.trim().is_empty()).collect();
+        list.sort_by_key(|c| c.kind != "map_data");
+        list
+    }
+}
+
+/// Only http(s) links are offered.
+fn safe_url(url: &Option<String>) -> Option<String> {
+    url.as_ref().filter(|u| u.starts_with("https://") || u.starts_with("http://")).cloned()
+}
+
 struct VersionInfo {
     app_version: String,
     #[cfg(not(target_arch = "wasm32"))]
@@ -126,6 +162,12 @@ fn parse_contributors() -> Vec<String> {
 #[component]
 pub fn VersionTab(theme: ThemeConfig) -> Element {
     let info = &*VERSION_INFO;
+    let mut station_credits = use_signal(|| None::<StationCredits>);
+    use_future(move || async move {
+        if let Ok(credits) = super::http_get_json::<StationCredits>("/api/credits").await {
+            station_credits.set(Some(credits));
+        }
+    });
     let build_rows = vec![("Version", info.app_version.clone())];
     #[cfg(not(target_arch = "wasm32"))]
     let build_rows = {
@@ -185,6 +227,29 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
                     }
                 }
             }
+
+            // Credits the connected ground station supplies (map imagery, terrain, buildings and
+            // its own libraries), separate from the app's own packages above.
+            if let Some(credits) = station_credits.read().as_ref().filter(|c| !c.ordered().is_empty()) {
+                div { class: "gs26-station-credits", style: "margin-top:12px; padding:14px; border:1px solid {theme.border}; border-radius:14px; background:{theme.panel_background};",
+                    div { style: "font-size:14px; color:{theme.text_muted}; margin-bottom:10px;", "Credits supplied by the ground station" }
+                    div { role: "list", style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;",
+                        for credit in credits.ordered() {
+                            div { role: "listitem", key: "{credit.id}{credit.name}", "data-credit": "{credit.id}",
+                                style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background_alt}; min-width:0;",
+                                div { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.05em;", "{credit.name}" }
+                                div { style: "margin-top:4px; font-size:14px; color:{theme.text_primary}; word-break:break-word;", "{credit.text}" }
+                                if let Some(license) = credit.license.as_ref() {
+                                    div { style: "margin-top:4px; font-size:12px; color:{theme.text_muted}; word-break:break-word;", "{license}" }
+                                }
+                                if let Some(url) = safe_url(&credit.url) {
+                                    a { href: "{url}", target: "_blank", rel: "noopener noreferrer", style: "display:inline-block; margin-top:4px; font-size:12px; color:{theme.text_muted}; word-break:break-all;", "{url}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -207,5 +272,23 @@ fn SectionCard(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn station_credits_decode_and_list_map_data_first() {
+        let credits: StationCredits = crate::backend_contract::decode("credits/station");
+        let ordered = credits.ordered();
+        assert!(ordered.len() >= 3);
+        assert!(ordered.iter().take(3).all(|c| c.kind == "map_data"));
+        assert!(ordered.iter().any(|c| c.text.contains("OpenStreetMap contributors")));
+        assert!(ordered.iter().all(|c| safe_url(&c.url).is_some()));
+        assert_eq!(safe_url(&Some("javascript:alert(1)".into())), None);
+        let empty: StationCredits = serde_json::from_str(r#"{"credits":[{"name":" ","text":"x"}]}"#).unwrap();
+        assert!(empty.ordered().is_empty());
     }
 }

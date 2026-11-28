@@ -87,6 +87,11 @@
       "kind": "bytes"
     },
     {
+      "name": "BUILDINGS_JS",
+      "path": "station_ui/rendering/three/buildings.js",
+      "kind": "bytes"
+    },
+    {
       "name": "SOFTWARE_RENDERER_JS",
       "path": "station_ui/rendering/three/software-renderer.js",
       "kind": "bytes"
