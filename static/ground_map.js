@@ -111,6 +111,10 @@ const BROWSER_HEADING_SYNC_INTERVAL_MS = 100;
 let maplibreProtocolInstalled = false;
 let mapRuntimeGuardsInstalled = false;
 let mapReady = false;
+// The first fix of the viewer centres the map once per map instance, unless a
+// tracked target exists, the viewer already moved the map, or follow is on.
+let userAutoCenterDone = false;
+let mapMovedByViewer = false;
 let mapRuntimeActive = true;
 let trackedAssetLabel = "Tracked Asset";
 let mapNavigationControl = null;
@@ -286,6 +290,14 @@ const FOLLOW_CAMERA_FRAME_STALL_SNAP_MS = 180;
 const TILE_SOURCE_ID = "gs26-raster-source";
 const TILE_LAYER_ID = "gs26-raster-layer";
 const MAP_BACKGROUND_LAYER_ID = "gs26-map-background-layer";
+// A latitude/longitude grid under the raster tiles: the map always shows a
+// usable base, even where the station has no offline tiles.
+const GRATICULE_SOURCE_ID = "gs26-graticule-source";
+const GRATICULE_LAYER_ID = "gs26-graticule-layer";
+const GRATICULE_STEPS_DEG = [20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001];
+const GRATICULE_TARGET_LINES = 8;
+// Zoom used when the map centres itself on the viewer's first fix.
+const USER_AUTO_CENTER_ZOOM = 13;
 const MAP_BACKGROUND_COLOR = "#111827";
 const OVERLAY_SOURCE_ID = "gs26-overlay-source";
 const GUIDE_LAYER_ID = "gs26-guide-layer";
@@ -4995,6 +5007,8 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
                 bounds: [NA_BOUNDS.lonMin, NA_BOUNDS.latMin, NA_BOUNDS.lonMax, NA_BOUNDS.latMax],
                 minzoom: effectiveMinZoom(),
                 maxzoom: sourceMaxZoom,
+            }, [GRATICULE_SOURCE_ID]: {
+                type: "geojson", data: emptyFeatureCollection(),
             }, [OVERLAY_SOURCE_ID]: {
                 type: "geojson", data: emptyFeatureCollection(),
             }, [MAP_OVERLAYS_SOURCE_ID]: {
@@ -5003,6 +5017,10 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
         }, layers: [{
             id: MAP_BACKGROUND_LAYER_ID, type: "background", paint: {
                 "background-color": MAP_BACKGROUND_COLOR,
+            },
+        }, {
+            id: GRATICULE_LAYER_ID, type: "line", source: GRATICULE_SOURCE_ID, paint: {
+                "line-color": "#334155", "line-width": 1, "line-opacity": 0.8,
             },
         }, {
             id: TILE_LAYER_ID, type: "raster", source: TILE_SOURCE_ID, paint: {
@@ -5623,6 +5641,8 @@ function installMapHooks() {
         syncOverlaySourcesNow();
         mapOverlaySyncedKey = "";
         syncMapOverlaysNow();
+        updateGraticule();
+        maybeAutoCenterOnUser();
         setTimeout(safeMapCallback("map load deferred prefetch", () => {
             scheduleTrackingTilePrefetch();
             scheduleHighResTilePrefetch();
@@ -5631,7 +5651,13 @@ function installMapHooks() {
         stopMapMainThreadWatchdog("map-load");
     });
 
+    onMap("movestart", "map movestart", (event) => {
+        // Only a gesture carries the original DOM event; camera moves the
+        // map makes itself do not.
+        if (event && event.originalEvent) mapMovedByViewer = true;
+    });
     onMap("moveend", "map moveend", () => {
+        updateGraticule();
         rememberMapView();
         persistMapStateSoon();
         scheduleTileZoomDiscovery();
@@ -5966,6 +5992,8 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
         window.__gs26_ground_map = null;
     }
     resetMapObjects({clearTileRuntimeCache: previousTilesUrl && previousTilesUrl !== currentTilesUrl});
+    userAutoCenterDone = false;
+    mapMovedByViewer = false;
     scheduleCachedZoomDiscoveryAfterStartup(currentTilesUrl);
     if (!shouldUseNativeTileTemplate(currentTilesUrl)) {
         logMapRuntimeBoundary("initGroundMap:first-paint-gate:start");
@@ -6074,6 +6102,7 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
 
     applyPendingCenterIfPossible();
     applyFollowUserIfPossible();
+    maybeAutoCenterOnUser();
     applyMapOrientation();
     updateCenterControlAppearance();
     logMapRuntimeBoundary("initGroundMap:complete");
@@ -6148,6 +6177,9 @@ function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
     scheduleOverlaySourceSync();
     persistMapStateSoon();
     applyPendingCenterIfPossible();
+    if (hasUser) {
+        maybeAutoCenterOnUser();
+    }
     applyMapOrientation();
     if (hasRocket || hasUser) {
         scheduleTileZoomDiscovery();
@@ -6188,6 +6220,67 @@ function updateGroundMapMarkers(rLat, rLon, uLat, uLon) {
         }
         applyGroundMapMarkers(args[0], args[1], args[2], args[3]);
     }), delayMs);
+}
+
+/// Lines every "nice" step so about GRATICULE_TARGET_LINES cross the view.
+function graticuleFeatures(west, south, east, north) {
+    const span = Math.max(east - west, north - south);
+    if (!Number.isFinite(span) || span <= 0) return [];
+    let step = GRATICULE_STEPS_DEG[GRATICULE_STEPS_DEG.length - 1];
+    for (const candidate of GRATICULE_STEPS_DEG) {
+        if (span / candidate >= GRATICULE_TARGET_LINES) {
+            step = candidate;
+            break;
+        }
+    }
+    const features = [];
+    const s = Math.max(-85, south - step), n = Math.min(85, north + step);
+    const w = Math.max(-180, west - step), e = Math.min(180, east + step);
+    for (let lon = Math.ceil(w / step) * step; lon <= e && features.length < 200; lon += step) {
+        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[lon, s], [lon, n]]}});
+    }
+    for (let lat = Math.ceil(s / step) * step; lat <= n && features.length < 400; lat += step) {
+        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[w, lat], [e, lat]]}});
+    }
+    return features;
+}
+
+function updateGraticule() {
+    if (!groundMap || typeof groundMap.getSource !== "function") return;
+    try {
+        const source = groundMap.getSource(GRATICULE_SOURCE_ID);
+        if (!source || typeof source.setData !== "function") return;
+        const b = groundMap.getBounds();
+        source.setData({type: "FeatureCollection", features: graticuleFeatures(b.getWest(), b.getSouth(), b.getEast(), b.getNorth())});
+    } catch (e) {
+    }
+}
+
+/// Centre on the viewer's position once when there is nothing else to show:
+/// no tracked target, no follow mode and no gesture since the map opened.
+function maybeAutoCenterOnUser() {
+    if (userAutoCenterDone || mapMovedByViewer || followUserEnabled) return;
+    if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) return;
+    if (!Array.isArray(lastUserLatLng) || !isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1])) return;
+    const [lat, lon] = lastUserLatLng;
+    if (usingRasterFallback()) {
+        userAutoCenterDone = true;
+        centerGroundMapOn(lat, lon);
+        return;
+    }
+    if (!groundMap) return;
+    userAutoCenterDone = true;
+    try {
+        const zoom = Number(groundMap.getZoom());
+        const target = Math.min(Number.isFinite(currentMaxZoom) ? currentMaxZoom : USER_AUTO_CENTER_ZOOM, Math.max(Number.isFinite(zoom) ? zoom : effectiveMinZoom(), USER_AUTO_CENTER_ZOOM));
+        markInternalCameraUpdate(250);
+        groundMap.jumpTo({center: [lon, lat], zoom: target, bearing: mapBearingDeg});
+        rememberMapView();
+        persistMapStateSoon();
+        updateGraticule();
+        scheduleTileZoomDiscovery();
+    } catch (e) {
+    }
 }
 
 function centerGroundMapOn(lat, lon) {
