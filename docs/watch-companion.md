@@ -1,8 +1,11 @@
 # Watch companion (Apple Watch and Wear OS)
 
-Companion apps that show configurable data pages, an auto-cycle page, a
-recovery compass (over a station map background) and up to two opt-in
-action buttons per page.
+Companion apps that show a dashboard, configurable data cards, an Actions
+tab with every watch action the station offers, an auto-cycle page and a
+recovery compass (over a station map background). The Apple Watch app
+arranges them as a few horizontal tabs that each scroll or page vertically
+(see "Apple Watch tabs"); Wear OS shows the data pages as before and does not
+show the dashboard and Actions tabs yet.
 
 ```
 Apple Watch ──WatchConnectivity──┐
@@ -150,6 +153,10 @@ turned off, moved, and opened ("Configure …") to choose:
   account sync). Off by default. An action the station no longer offers
   (another station, a changed account, a different mode) stays in the
   document but is hidden on the watch and marked in Settings.
+* **Dashboard** (page `dashboard`, always on): its rows are the highlighted
+  data (at most 8) and its actions the highlighted actions (at most 6);
+  empty lists show the station's defaults.
+* **Actions** (page `actions`): every offered action; it keeps no lists.
 
 The auto-cycle items are chosen in the Auto-cycle card as before. The watch's
 own settings screen can change rows and remove actions; adding actions is
@@ -164,8 +171,16 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 ## Page actions
 
-* At most two per page (enforced in the editor, in `sanitize` and on the
-  watch); the phone publishes only actions the GS lists for the account
+* The Actions page carries every action the GS lists for the account,
+  ordered like the phone's Actions tab: sections in
+  `action_sections::arrange` order for the station's current mode (Safety
+  first), the layout's order within a section (`ActionCatalog::arranged`).
+  Each carries its section label and its confirmation text: the layout's
+  `confirm`, else the phone's own copy for the commands it confirms itself
+  (`command_confirmation::copy`).
+* The dashboard highlights at most six; an items page carries at most two
+  (enforced in the editor, in `sanitize` and on the watch).
+* The phone publishes only actions the GS lists for the account
   (`actions::permitted`), and refuses Launch/pyro-class names
   (`actions::LAUNCH_AND_PYRO`) unless the GS entry is explicitly
   `watch_safe`. The GS itself never lists Launch, GroundStationLaunch,
@@ -177,8 +192,20 @@ actions, direct link on. Defaults equal the previous fixed layout.
   and is disabled while the station disables it or the shown data is stale.
   Abort is never disabled: the station admits a manual Abort under every
   policy.
-* Every press needs a confirmation on the watch: Abort is tap, then "Confirm
-  ABORT"; every other action is a confirm screen and a 1.5 s press-and-hold.
+* Every press needs a confirmation on the watch. Tapping a button expands it
+  into Cancel and Confirm and shows what will be sent: the label, "Sends
+  <command>" (the exact GS command name) and the confirmation title and
+  message. Only Confirm sends. Confirm is inert for 0.5 s after the button
+  expands, so the second tap of an accidental double tap cannot send;
+  Abort's Confirm is live at once (red, titled "ABORT" unless the layout
+  says otherwise) and Abort is never disabled. The step closes after 6 s
+  without a tap, when its tab or grid screen leaves the display, and 4 s
+  after the result is shown. Haptics: a click on send, then success,
+  failure or retry for accepted, refused or unknown. (The phone's header
+  Abort is one tap without a dialog; the watch adds the one Confirm tap
+  because a wrist or sleeve can press a watch by accident.) WatchCore
+  `ConfirmText`, `confirmArmDelayMs`; shared by the Actions tab, the
+  dashboard and the data cards (`ActionsGrid`).
 * The watch sends the press itself (`POST /api/command` with the watch
   token; never retried) and shows the result: **accepted** (2xx, with the
   station's message), **refused** with the station's reason (4xx; 401 means
@@ -265,9 +292,19 @@ Snapshot (phone → watch), abridged:
 ```
 
 * `pages` are the enabled pages in order with the user's rows and the
-  permitted actions (`label`, `abort`); `actions` holds the station's enable
+  permitted actions (`cmd`, `label`, `abort`, `section` label, optional
+  `confirm:{title, message, button}`); `actions` holds the station's enable
   state (and `reason` when disabled) of every action on them. Both are
-  absent/empty when no page has actions.
+  absent/empty when no page has actions. The dashboard page carries its
+  resolved highlights (the user's or the station's defaults); the Actions
+  page carries every offered action.
+* `catalog.pages` lists every page with its defaults: the dashboard with the
+  station's default highlights, the Actions page with every offered action
+  (without `confirm`). The watch's layout editor adds from these.
+* With very many actions (beyond about 40 with long confirmations) a full
+  snapshot can exceed 32 KiB; the phone then sends `Snapshot::slimmed`:
+  the catalog's copy of the Actions page is dropped, confirmation messages
+  are cut to 100 characters and disabled reasons to 60.
 * A direct status from the station has the same data keys plus
   `"source":"direct"` and `seq` = server time; it has no `pages`,
   `settings`, `catalog` or `account`.
@@ -311,8 +348,11 @@ Snapshot (phone → watch), abridged:
 
 Limits: `interval_s` 2–60, `stale_after_s` 5–600, `map.cap_mb` 1–5 (a
 document without `map` gets `{"enabled":true,"cap_mb":3}`), ≤ 12 cycle items, ≤ 8 rows
-per items page (only items pages have rows), ≤ 2 actions per page (command
-names), document ≤ 8 KiB. Version 1 documents (no `items`, `actions`,
+per items page and on the dashboard (only those have rows), ≤ 2 actions per
+page and ≤ 6 on the dashboard (command names; the Actions page keeps none),
+document ≤ 8 KiB. A page the document predates is inserted after the
+registry page before it (the dashboard first, the Actions page after the
+data pages). Version 1 documents (no `items`, `actions`,
 `direct_link`) migrate as described under "Page configuration". `updated_by` is `phone|watch|account`. The phone sanitizes every
 document against its registry, so a watch may send any edit and the phone's
 echo is authoritative.
@@ -334,12 +374,14 @@ Both watches use the same pages and the same logic, checked against the
 `connection_status`, `auto_cycle` and `alerts` vectors in
 `watch/test-vectors.json` (`WatchCore/Status.swift`, `core/.../Status.kt`):
 
-* Horizontal pages: **Status** (always the landing page: flight state,
-  T-clock, the data path and the station connection), **Alerts** (items
-  at alert, then warn level, plus link problems), the pages enabled in the
-  watch settings, and **Settings** last. Settings is never selected
-  automatically; a page that disappears falls back to Status.
-* A page's action buttons (if any) sit below its content.
+* Wear OS, horizontal pages: **Status** (always the landing page: flight
+  state, T-clock, the data path and the station connection), **Alerts**
+  (items at alert, then warn level, plus link problems), the pages enabled
+  in the watch settings, and **Settings** last. Settings is never selected
+  automatically; a page that disappears falls back to Status. A page's
+  action buttons (if any) sit below its content.
+* Apple Watch: the same content in a few tabs, Status and Alerts as the
+  Dashboard's first cards; see "Apple Watch tabs" below.
 * Path line: "Via phone · updated 3s ago" or "Direct to GS · updated 2s
   ago"; on the phone path with no data for longer
   than `link_timeout_s`, "Phone reachable · no update for 2m 05s" or "Phone
@@ -356,6 +398,68 @@ Both watches use the same pages and the same logic, checked against the
   rotary input) is the primary control, swipe works too; a manual move
   restarts the wait so the item stays for a full interval. Tap pauses or
   resumes. A small footer shows "2/5 · next in 3s" or "2/5 · paused".
+
+## Apple Watch tabs
+
+A few horizontal tabs (`RootView`, `.tabViewStyle(.page)`), each scrolling
+or paging vertically:
+
+| Tab | Content |
+| --- | --- |
+| Dashboard (always first, the landing tab) | cards: flight state, T-clock and the link; alerts (only when there are any); highlighted data; highlighted actions |
+| Data | every enabled items page as a card (its rows and buttons) |
+| Actions, Cycle, Recovery, Voice | the other enabled pages, in settings order |
+| Search | while the recovery search runs |
+| Settings | always last |
+
+The Actions tab is a vertical pager (`.verticalPage`, Digital Crown or
+swipe) of screens with at most six buttons in a 2 x 3 grid that fills a
+41-49 mm screen without scrolling; a new section starts a new screen,
+titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`.
+
+### Format and storage
+
+The layout is part of the watch settings document (`WatchSettings`, above);
+no new storage. Per user, it syncs exactly like the rest of the document:
+watch edits go to the phone as a `settings` message, the phone sanitizes
+and echoes them, stores them locally (`watch_settings_v1`) and syncs them to
+the account (`GET`/`POST /api/account/client-settings/watch`). The phone's
+Settings → Watch edits the same fields.
+
+```json
+{"pages":[{"id":"dashboard","enabled":true,"items":["altitude","tank_pressure"],"actions":["Abort","Dump"]},
+          {"id":"flight","enabled":true,"items":["flight_state","t_clock","altitude","velocity"],"actions":[]},
+          {"id":"propulsion","enabled":false,"items":["tank_pressure","chamber_pressure"],"actions":[]},
+          {"id":"actions","enabled":true,"items":[],"actions":[]},
+          {"id":"cycle","enabled":true,"items":[],"actions":[]},
+          {"id":"compass","enabled":true,"items":[],"actions":[]},
+          {"id":"voice","enabled":true,"items":[],"actions":[]}], "...": "rest of WatchSettings"}
+```
+
+* Dashboard: `pages[id=dashboard].items` (highlighted data, watch item ids
+  from `catalog.items`, ≤ 8) and `.actions` (highlighted actions, GS command
+  names, ≤ 6), in display order. An empty list means the station's default
+  (`GET /api/watch/actions` `dashboard`); the dashboard is always enabled.
+* Data tab: the enabled items pages in their `pages` order are the cards;
+  each card's rows are its `items` (≤ 8, never empty).
+* Tabs: the enabled non-items pages other than the dashboard, in `pages`
+  order.
+* Arranging the cards or the tabs moves those pages only within the slots
+  they already hold (`WatchSettings.arrangePages(_:among:)`), so the two
+  orders never disturb each other.
+
+### Editing on the watch
+
+Touch and hold the Dashboard or Data tab (or "Edit dashboard" / "Edit
+cards" at its end, or Settings → Layout) to open its editor; Settings →
+Layout → Tabs edits the tabs. Rows move by touch-and-hold, then drag; the
+red minus removes; "Add …" opens a list to add from (data from
+`catalog.items`, actions from the catalog's Actions page, cards and tabs
+from the pages that are off). Done asks "Save …?" (Save, Discard changes,
+Keep editing); Cancel asks before throwing changes away. Only changed lists
+are written, so an untouched dashboard list keeps following the station's
+defaults. `LayoutEditor.swift`; WatchCore `setPageItems`,
+`setDashboardActions`, `arrangePages`, `moved`, `addableEntries`.
 
 ## Compass
 

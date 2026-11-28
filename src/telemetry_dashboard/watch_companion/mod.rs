@@ -300,15 +300,20 @@ static DIRECT: std::sync::Mutex<DirectState> = std::sync::Mutex::new(DirectState
     sent: None,
 });
 
-/// The cached catalog for the current account; empty for anyone else.
-pub(crate) fn catalog_actions() -> Vec<actions::CatalogAction> {
+/// The cached catalog for the current account, grouped like the Actions tab
+/// for the station's current mode; empty for anyone else.
+pub(crate) fn catalog_actions() -> actions::ActionCatalog {
     let key = account_key();
+    let mode = super::action_sections::OperatingMode::from_effective(
+        super::station_mode::OPERATING_MODE.peek()["effective_mode"].as_str(),
+        false,
+    );
     ACTION_CATALOG
         .lock()
         .ok()
         .and_then(|g| g.clone())
         .filter(|(account, _)| Some(account) == key.as_ref())
-        .map(|(_, c)| c.actions)
+        .map(|(_, c)| c.arranged(mode))
         .unwrap_or_default()
 }
 

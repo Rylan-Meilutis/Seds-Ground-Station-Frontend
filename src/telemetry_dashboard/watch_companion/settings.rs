@@ -7,6 +7,12 @@
 //! order) and `actions` (at most two opt-in action buttons per page) plus
 //! `direct_link`. A version 1 document migrates to the same layout it had:
 //! every page gets its registry rows and no actions.
+//!
+//! The `dashboard` page (the watch's landing tab) uses `items` and `actions`
+//! for its highlighted data (at most [`MAX_PAGE_ITEMS`]) and actions (at most
+//! [`MAX_DASHBOARD_ACTIONS`]); empty lists mean the station's defaults
+//! (`GET /api/watch/actions` `dashboard`). The `actions` page shows every
+//! watch action the station offers and keeps no lists of its own.
 use super::registry::{self, PageKind};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +26,19 @@ pub const MAX_CYCLE_ITEMS: usize = 12;
 pub const MAX_PAGE_ITEMS: usize = 8;
 /// Action buttons on one page. Mirrors the GS `watch::MAX_ACTIONS_PER_PAGE`.
 pub const MAX_PAGE_ACTIONS: usize = 2;
+/// Highlighted actions on the watch dashboard.
+pub const MAX_DASHBOARD_ACTIONS: usize = 6;
+
+/// Action buttons a page of this kind keeps in the settings document: two
+/// on ordinary pages, six highlighted on the dashboard, none on the Actions
+/// page (it shows every offered action).
+pub fn max_page_actions(kind: PageKind) -> usize {
+    match kind {
+        PageKind::Dashboard => MAX_DASHBOARD_ACTIONS,
+        PageKind::Actions => 0,
+        _ => MAX_PAGE_ACTIONS,
+    }
+}
 /// Upper bound on the serialized document; the backend enforces the same.
 pub const MAX_SETTINGS_BYTES: usize = 8 * 1024;
 /// Map background tile set size cap, MB.
@@ -319,26 +338,42 @@ impl WatchSettings {
         let mut seen = std::collections::HashSet::new();
         self.pages
             .retain(|p| registry::page(&p.id).is_some() && seen.insert(p.id.clone()));
-        for p in registry::PAGES {
+        for (index, p) in registry::PAGES.iter().enumerate() {
             if !self.pages.iter().any(|s| s.id == p.id) {
-                self.pages.push(PageSetting::default_for(p));
+                // A page this document predates goes right after the
+                // registry page before it (first when there is none), so a
+                // new dashboard leads and a new Actions page follows the
+                // data pages instead of landing at the end.
+                let at = registry::PAGES[..index]
+                    .iter()
+                    .rev()
+                    .find_map(|prev| self.pages.iter().position(|s| s.id == prev.id))
+                    .map_or(0, |i| i + 1);
+                self.pages.insert(at, PageSetting::default_for(p));
             }
         }
         for page in &mut self.pages {
             let Some(def) = registry::page(&page.id) else {
                 continue;
             };
-            if def.kind == PageKind::Items {
-                dedupe_known(&mut page.items, |id| registry::item(id).is_some(), MAX_PAGE_ITEMS);
-                if page.items.is_empty() {
-                    // Version 1 documents (and an emptied page) get the
-                    // page's registry rows: the layout they always had.
-                    page.items = PageSetting::default_for(def).items;
+            match def.kind {
+                PageKind::Items => {
+                    dedupe_known(&mut page.items, |id| registry::item(id).is_some(), MAX_PAGE_ITEMS);
+                    if page.items.is_empty() {
+                        // Version 1 documents (and an emptied page) get the
+                        // page's registry rows: the layout they always had.
+                        page.items = PageSetting::default_for(def).items;
+                    }
                 }
-            } else {
-                page.items.clear();
+                // Empty: the station's default highlights.
+                PageKind::Dashboard => {
+                    dedupe_known(&mut page.items, |id| registry::item(id).is_some(), MAX_PAGE_ITEMS);
+                    // The landing tab is always there.
+                    page.enabled = true;
+                }
+                _ => page.items.clear(),
             }
-            dedupe_known(&mut page.actions, command_name_valid, MAX_PAGE_ACTIONS);
+            dedupe_known(&mut page.actions, command_name_valid, max_page_actions(def.kind));
         }
         if !self.pages.iter().any(|p| p.enabled) {
             // A watch with no pages is useless; fall back to the compass.
@@ -461,11 +496,14 @@ impl WatchSettings {
         let Some(p) = self.pages.iter_mut().find(|p| p.id == page) else {
             return;
         };
-        if registry::page(page).map(|d| d.kind) != Some(PageKind::Items) {
+        let kind = registry::page(page).map(|d| d.kind);
+        if !matches!(kind, Some(PageKind::Items | PageKind::Dashboard)) {
             return;
         }
         if let Some(pos) = p.items.iter().position(|i| i == item) {
-            if p.items.len() > 1 {
+            // An items page never empties; an emptied dashboard shows the
+            // station's defaults.
+            if p.items.len() > 1 || kind == Some(PageKind::Dashboard) {
                 p.items.remove(pos);
             }
         } else if p.items.len() < MAX_PAGE_ITEMS && registry::item(item).is_some() {
@@ -480,15 +518,16 @@ impl WatchSettings {
     }
 
     /// Adds or removes an action button on a page. Adding is refused once
-    /// the page has [`MAX_PAGE_ACTIONS`]; returns whether anything changed.
+    /// the page has [`max_page_actions`]; returns whether anything changed.
     pub fn toggle_page_action(&mut self, page: &str, cmd: &str) -> bool {
+        let max = registry::page(page).map_or(MAX_PAGE_ACTIONS, |def| max_page_actions(def.kind));
         let Some(p) = self.pages.iter_mut().find(|p| p.id == page) else {
             return false;
         };
         if let Some(pos) = p.actions.iter().position(|c| c == cmd) {
             p.actions.remove(pos);
             true
-        } else if p.actions.len() < MAX_PAGE_ACTIONS && command_name_valid(cmd) {
+        } else if p.actions.len() < max && command_name_valid(cmd) {
             p.actions.push(cmd.into());
             true
         } else {
@@ -503,7 +542,8 @@ impl WatchSettings {
     }
 
     pub fn toggle_page(&mut self, id: &str) {
-        if let Some(p) = self.pages.iter_mut().find(|p| p.id == id) {
+        let dashboard = registry::page(id).is_some_and(|def| def.kind == PageKind::Dashboard);
+        if let Some(p) = self.pages.iter_mut().find(|p| p.id == id).filter(|_| !dashboard) {
             p.enabled = !p.enabled;
         }
     }
@@ -562,8 +602,14 @@ mod tests {
             "compass":{"north":"magnetic","stale_after_s":99999,"targets":["rrls","x"]},
             "units":"imperial","power":"recovery","future_field":1}"#;
         let s = WatchSettings::parse(raw).unwrap();
+        // Missing pages go where the registry has them: the dashboard first.
+        let ids: Vec<_> = s.pages.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
-            s.pages[0],
+            ids,
+            vec!["dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice"]
+        );
+        assert_eq!(
+            *s.page_setting("compass").unwrap(),
             PageSetting {
                 id: "compass".into(),
                 enabled: true,
@@ -608,7 +654,8 @@ mod tests {
                 .enabled_pages()
                 .map(|p| p.id)
                 .collect::<Vec<_>>(),
-            vec!["compass"]
+            // The dashboard (the landing tab) cannot be turned off.
+            vec!["dashboard"]
         );
     }
 
@@ -679,12 +726,16 @@ mod tests {
             assert_eq!(page.items, def.items.iter().map(|i| i.to_string()).collect::<Vec<_>>());
             assert!(page.actions.is_empty());
         }
-        // The resolved pages equal the version 1 layout, plus the voice page
-        // that later builds append.
-        let pages = super::super::protocol::resolved_pages(&migrated, &[]);
+        // The resolved pages equal the version 1 layout, plus the pages
+        // later builds add where the registry has them: the dashboard first,
+        // the Actions page after the data pages, voice last.
+        let pages = super::super::protocol::resolved_pages(&migrated, &super::super::actions::NO_ACTIONS);
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
-        assert_eq!(ids, vec!["flight", "propulsion", "trajectory", "health", "cycle", "compass", "voice"]);
-        assert_eq!(pages[0].items, vec!["flight_state", "t_clock", "altitude", "velocity"]);
+        assert_eq!(
+            ids,
+            vec!["dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice"]
+        );
+        assert_eq!(pages[1].items, vec!["flight_state", "t_clock", "altitude", "velocity"]);
         // A disabled v1 page stays disabled.
         let disabled = WatchSettings::parse(&V1_DEFAULT.replace(
             r#"{"id":"health","enabled":true}"#,

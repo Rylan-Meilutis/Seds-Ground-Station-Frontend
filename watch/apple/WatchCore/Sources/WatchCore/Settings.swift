@@ -13,6 +13,20 @@ public let maxCycleItems = 12
 public let maxPageItems = 8
 /// Action buttons on one page.
 public let maxPageActions = 2
+/// Highlighted actions on the dashboard.
+public let maxDashboardActions = 6
+/// Actions on the Actions page (the station's watch token limit).
+public let maxActionsPageActions = 64
+
+/// How many actions a page of this kind shows: six highlighted on the
+/// dashboard, every offered one on the Actions page, two elsewhere.
+public func actionLimit(for kind: PageKind) -> Int {
+    switch kind {
+    case .dashboard: return maxDashboardActions
+    case .actions: return maxActionsPageActions
+    default: return maxPageActions
+    }
+}
 
 /// Rows of each `items` page before page configuration existed (version 1),
 /// the same as the phone registry.
@@ -46,7 +60,9 @@ public struct PageSetting: Codable, Equatable, Identifiable {
     /// `items` pages: the rows to show, in order. Empty (a version 1
     /// document) means the page's default rows.
     public var items: [String]
-    /// Opt-in action buttons (GS command names), at most two.
+    /// Action buttons (GS command names): at most two opt-in buttons on
+    /// an items page, the highlighted ones (at most six) on the dashboard
+    /// (empty: the station's defaults), none on the Actions page.
     public var actions: [String]
 
     public init(id: String, enabled: Bool, items: [String] = [], actions: [String] = []) {
@@ -305,6 +321,42 @@ public struct WatchSettings: Codable, Equatable {
         pages[i].actions.removeAll { $0 == cmd }
     }
 
+    /// Replaces a page's rows (the layout editor's result): duplicates
+    /// dropped, at most `maxPageItems`. An empty dashboard list means the
+    /// station's defaults; an items page keeps its rows instead of emptying.
+    public mutating func setPageItems(_ page: String, _ items: [String]) {
+        guard let i = pages.firstIndex(where: { $0.id == page }) else { return }
+        let rows = Array(uniqued(items).prefix(maxPageItems))
+        if rows.isEmpty && page != dashboardPageId { return }
+        pages[i].items = rows
+    }
+
+    /// Replaces the dashboard's highlighted actions (empty: the station's
+    /// defaults), at most `maxDashboardActions`.
+    public mutating func setDashboardActions(_ cmds: [String]) {
+        guard let i = pages.firstIndex(where: { $0.id == dashboardPageId }) else { return }
+        pages[i].actions = Array(uniqued(cmds).prefix(maxDashboardActions))
+    }
+
+    /// Shows `shown` (in that order) out of the pages in `among` and turns
+    /// the rest of `among` off. Those pages keep the slots they hold among
+    /// the others: arranging the Data tab's cards (items pages) leaves the
+    /// tab order alone, and arranging the tabs leaves the cards alone.
+    public mutating func arrangePages(_ shown: [String], among: Set<String>) {
+        let slots = pages.indices.filter { among.contains(pages[$0].id) }
+        let current = slots.map { pages[$0] }
+        var ordered: [PageSetting] = shown.compactMap { id in
+            guard var p = current.first(where: { $0.id == id }) else { return nil }
+            p.enabled = true
+            return p
+        }
+        for var p in current where !shown.contains(p.id) {
+            p.enabled = false
+            ordered.append(p)
+        }
+        for (slot, page) in zip(slots, ordered) { pages[slot] = page }
+    }
+
     public mutating func setIntervalS(_ s: Int) {
         cycle.intervalS = min(max(s, minIntervalS), maxIntervalS)
     }
@@ -334,18 +386,42 @@ public func resolvedPages(_ settings: WatchSettings, catalog: [Page], published:
     for page in published {
         for action in page.actions where permitted[action.cmd] == nil { permitted[action.cmd] = action }
     }
+    // The catalog's Actions page lists every offered action (without
+    // confirmation text): a dashboard highlight just added on the watch.
+    for page in catalog where page.pageKind == .actions {
+        for action in page.actions where permitted[action.cmd] == nil { permitted[action.cmd] = action }
+    }
     return settings.pages.filter(\.enabled).compactMap { s in
         guard var page = catalog.first(where: { $0.id == s.id }) else { return nil }
-        if page.pageKind == .items, !s.items.isEmpty {
-            page.items = Array(s.items.prefix(maxPageItems))
+        let wanted: [String]
+        switch page.pageKind {
+        case .items:
+            if !s.items.isEmpty { page.items = Array(s.items.prefix(maxPageItems)) }
+            wanted = s.actions
+        case .dashboard:
+            // Empty lists: the station's defaults, carried by the catalog page.
+            if !s.items.isEmpty { page.items = Array(s.items.prefix(maxPageItems)) }
+            wanted = s.actions.isEmpty ? page.actions.map(\.cmd) : s.actions
+        case .actions:
+            wanted = (published.first(where: { $0.id == s.id }) ?? page).actions.map(\.cmd)
+        default:
+            wanted = s.actions
         }
         var actions: [PageAction] = []
-        for cmd in s.actions.prefix(maxPageActions) {
+        for cmd in wanted.prefix(actionLimit(for: page.pageKind)) {
             if let action = permitted[cmd], !actions.contains(where: { $0.cmd == cmd }) { actions.append(action) }
         }
         page.actions = actions
         return page
     }
+}
+
+/// Settings id of the landing dashboard.
+public let dashboardPageId = "dashboard"
+
+private func uniqued(_ ids: [String]) -> [String] {
+    var seen = Set<String>()
+    return ids.filter { seen.insert($0).inserted }
 }
 
 /// True once the phone's echo includes our edit (or a newer one).

@@ -64,6 +64,11 @@ pub enum PageKind {
     Compass,
     /// Crew voice: push-to-talk (docs/watch-companion.md "Voice").
     Voice,
+    /// The landing tab: flight state, T-clock, link, alerts, and the user's
+    /// highlighted items and actions (defaults from the station).
+    Dashboard,
+    /// Every watch action the station offers, grouped like the Actions tab.
+    Actions,
 }
 
 impl PageKind {
@@ -73,6 +78,8 @@ impl PageKind {
             PageKind::Cycle => "cycle",
             PageKind::Compass => "compass",
             PageKind::Voice => "voice",
+            PageKind::Dashboard => "dashboard",
+            PageKind::Actions => "actions",
         }
     }
 }
@@ -232,6 +239,13 @@ pub const ITEMS: &[ItemDef] = &[
 
 pub const PAGES: &[PageDef] = &[
     PageDef {
+        id: "dashboard",
+        title: "Dashboard",
+        kind: PageKind::Dashboard,
+        items: &[],
+        default_enabled: true,
+    },
+    PageDef {
         id: "flight",
         title: "Flight",
         kind: PageKind::Items,
@@ -262,6 +276,13 @@ pub const PAGES: &[PageDef] = &[
         title: "Health",
         kind: PageKind::Items,
         items: &["station_link", "boards", "av_battery", "rocket_fix_age"],
+        default_enabled: true,
+    },
+    PageDef {
+        id: "actions",
+        title: "Actions",
+        kind: PageKind::Actions,
+        items: &[],
         default_enabled: true,
     },
     PageDef {

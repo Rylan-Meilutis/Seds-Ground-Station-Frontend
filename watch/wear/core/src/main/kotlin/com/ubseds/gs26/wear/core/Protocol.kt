@@ -81,6 +81,10 @@ object PageKind {
     const val COMPASS = "compass"
     const val VOICE = "voice"
     val KNOWN = setOf(ITEMS, CYCLE, COMPASS, VOICE)
+    /** Apple Watch tabs (dashboard, all actions) this app does not show yet. */
+    const val DASHBOARD = "dashboard"
+    const val ACTIONS = "actions"
+    val APPLE_ONLY = setOf(DASHBOARD, ACTIONS)
 }
 
 @Serializable

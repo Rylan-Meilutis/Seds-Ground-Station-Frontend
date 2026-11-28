@@ -81,7 +81,7 @@ fn dialog_text(command: &str) -> Option<(Text, Text, Text)> {
 }
 
 /// (title, message, confirm button) for a command that asks first.
-fn copy(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
+pub(super) fn copy(command: &str) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match command {
         "ResetFlightState" => (
             "Confirm reset",

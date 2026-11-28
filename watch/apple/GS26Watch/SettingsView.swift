@@ -5,6 +5,8 @@ import WatchCore
 /// and show "Syncing" until the phone echoes them back.
 struct SettingsView: View {
     @EnvironmentObject private var link: PhoneLink
+    @State private var editingDashboard = false
+    @State private var editingCards = false
 
     var body: some View {
         NavigationStack {
@@ -14,9 +16,10 @@ struct SettingsView: View {
                         Label(link.isSyncing ? "Syncing…" : syncText, systemImage: link.isSyncing ? "arrow.triangle.2.circlepath" : "checkmark.circle")
                             .font(.footnote)
                     }
-                    Section("Pages") {
-                        NavigationLink("Order and visibility") { PagesEditor() }
-                        NavigationLink("Rows and actions") { PageContentList() }
+                    Section("Layout") {
+                        Button("Dashboard") { editingDashboard = true }
+                        Button("Data cards") { editingCards = true }
+                        NavigationLink("Tabs") { PagesEditor() }
                     }
                     Section("Cycle") {
                         NavigationLink("Items (\(s.cycle.items.count))") { CycleItemsEditor() }
@@ -59,6 +62,8 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
         }
+        .sheet(isPresented: $editingDashboard) { DashboardEditor() }
+        .sheet(isPresented: $editingCards) { DataCardsEditor() }
     }
 
     private var directText: String {
@@ -108,33 +113,55 @@ func settingsBinding<T>(
     )
 }
 
+/// Which pages get a tab of their own and in which order (the Dashboard
+/// and Data tabs always lead; items pages are Data cards, see
+/// `DataCardsEditor`).
 struct PagesEditor: View {
     @EnvironmentObject private var link: PhoneLink
+    @State private var shown: [String] = []
+    @State private var start: [String]?
 
     var body: some View {
-        List {
-            Section {
-                ForEach(link.settings?.pages ?? []) { page in
-                    Toggle(title(page.id), isOn: Binding(
-                        get: { page.enabled },
-                        set: { _ in link.edit { $0.togglePage(page.id) } }
-                    ))
-                    .swipeActions(edge: .leading) {
-                        Button { link.edit { $0.movePage(page.id, up: true) } } label: { Image(systemName: "arrow.up") }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button { link.edit { $0.movePage(page.id, up: false) } } label: { Image(systemName: "arrow.down") }
+        let tabs = tabPages
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ReorderList(ids: $shown, label: title)
+                let hidden = tabs.filter { !shown.contains($0.id) }
+                if !hidden.isEmpty {
+                    NavigationLink {
+                        AddList(title: "Add tab", entries: hidden.map { AddEntry(id: $0.id, label: $0.title, group: "Tabs") }) {
+                            shown.append($0)
+                        }
+                    } label: {
+                        Label("Add tab", systemImage: "plus")
                     }
                 }
-            } footer: {
-                Text("Swipe a row to move it up or down.")
+                Text("Touch and hold a tab, then drag it to move it.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Pages")
+        .navigationTitle("Tabs")
+        .modifier(EditorToolbar(changed: start.map { $0 != shown } ?? false, what: "the tabs") {
+            let ids = Set(tabPages.map(\.id))
+            link.edit { $0.arrangePages(shown, among: ids) }
+        })
+        .navigationBarBackButtonHidden(start.map { $0 != shown } ?? false)
+        .onAppear {
+            guard start == nil else { return }
+            let ids = Set(tabs.map(\.id))
+            shown = (link.settings?.pages ?? []).filter { $0.enabled && ids.contains($0.id) }.map(\.id)
+            start = shown
+        }
+    }
+
+    /// Pages with a tab of their own (not the dashboard, not items pages).
+    private var tabPages: [Page] {
+        (link.phoneSnapshot?.catalog?.pages ?? []).filter { $0.pageKind != .items && $0.pageKind != .dashboard }
     }
 
     private func title(_ id: String) -> String {
-        link.snapshot?.catalog?.pages.first { $0.id == id }?.title ?? id
+        link.phoneSnapshot?.catalog?.pages.first { $0.id == id }?.title ?? id
     }
 }
 
@@ -197,86 +224,5 @@ struct TargetsEditor: View {
             }
         }
         .navigationTitle("Targets")
-    }
-}
-
-/// Pages with rows (items pages) or actions; each opens its editor.
-struct PageContentList: View {
-    @EnvironmentObject private var link: PhoneLink
-
-    var body: some View {
-        let catalog = link.phoneSnapshot?.catalog?.pages ?? []
-        List {
-            ForEach(link.settings?.pages ?? []) { page in
-                if let def = catalog.first(where: { $0.id == page.id }), def.pageKind == .items || !page.actions.isEmpty {
-                    NavigationLink(def.title) { PageContentEditor(pageId: page.id) }
-                }
-            }
-        }
-        .navigationTitle("Page contents")
-    }
-}
-
-/// Rows of one items page (tap to remove, swipe to move, add from the
-/// catalog) and its action buttons. Actions are chosen on the phone, which
-/// knows what the station lets this account run; here they can be removed.
-struct PageContentEditor: View {
-    let pageId: String
-
-    @EnvironmentObject private var link: PhoneLink
-
-    var body: some View {
-        let def = link.phoneSnapshot?.catalog?.pages.first { $0.id == pageId }
-        let defaults = def?.items ?? defaultPageItems[pageId] ?? []
-        let setting = link.settings?.pages.first { $0.id == pageId }
-        let rows = (setting?.items.isEmpty ?? true) ? defaults : setting?.items ?? []
-        let catalog = link.phoneSnapshot?.catalog?.items ?? []
-        let known = catalog.isEmpty ? nil : Set(catalog.map(\.id))
-        List {
-            if def?.pageKind == .items {
-                Section {
-                    ForEach(rows, id: \.self) { id in
-                        Button { link.edit { $0.togglePageItem(pageId, id, defaults: defaults, known: known) } } label: {
-                            Label(link.phoneSnapshot?.label(forItem: id) ?? id, systemImage: "minus.circle")
-                        }
-                        .disabled(rows.count <= 1)
-                        .swipeActions(edge: .leading) {
-                            Button { link.edit { $0.movePageItem(pageId, id, up: true, defaults: defaults) } } label: {
-                                Image(systemName: "arrow.up")
-                            }
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button { link.edit { $0.movePageItem(pageId, id, up: false, defaults: defaults) } } label: {
-                                Image(systemName: "arrow.down")
-                            }
-                        }
-                    }
-                } header: {
-                    Text("Rows")
-                } footer: {
-                    Text("Tap to remove, swipe to move.")
-                }
-                Section("Add") {
-                    ForEach(catalog.filter { !rows.contains($0.id) }) { item in
-                        Button { link.edit { $0.togglePageItem(pageId, item.id, defaults: defaults, known: known) } } label: {
-                            Label(item.label, systemImage: "plus.circle")
-                        }
-                        .disabled(rows.count >= maxPageItems)
-                    }
-                }
-            }
-            Section {
-                ForEach(setting?.actions ?? [], id: \.self) { cmd in
-                    Button { link.edit { $0.removePageAction(pageId, cmd) } } label: {
-                        Label(cmd, systemImage: "minus.circle")
-                    }
-                }
-            } header: {
-                Text("Actions")
-            } footer: {
-                Text("Add actions in the phone app: Settings › Watch.")
-            }
-        }
-        .navigationTitle(def?.title ?? pageId)
     }
 }

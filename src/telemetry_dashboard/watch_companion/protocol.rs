@@ -102,8 +102,10 @@ pub struct Page {
     pub title: &'static str,
     /// Rows of an `items` page, in the user's order.
     pub items: Vec<String>,
-    /// Opt-in action buttons (at most two), already filtered to what the GS
-    /// offers this account on the watch.
+    /// Action buttons, already filtered to what the GS offers this account
+    /// on the watch: at most two opt-in buttons on an ordinary page, the
+    /// highlighted ones (at most six) on the dashboard, every offered action
+    /// (grouped by section) on the Actions page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<PageAction>,
 }
@@ -112,8 +114,37 @@ pub struct Page {
 pub struct PageAction {
     pub cmd: String,
     pub label: String,
-    /// Abort: one tap plus confirm, never disabled on the watch.
+    /// Abort: never disabled on the watch, and its Confirm needs no wait.
     pub abort: bool,
+    /// Actions-tab section label ("Fill system"), as the phone's Actions tab
+    /// groups it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
+    /// Confirmation text the watch shows in the confirm step: the station
+    /// layout's, else the phone's own copy for the commands it confirms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<crate::telemetry_dashboard::layout::ActionConfirm>,
+}
+
+impl PageAction {
+    pub fn from_catalog(a: &super::actions::CatalogAction) -> Self {
+        let confirm = a.confirm.clone().or_else(|| {
+            crate::telemetry_dashboard::command_confirmation::copy(&a.cmd).map(|(title, message, button)| {
+                crate::telemetry_dashboard::layout::ActionConfirm {
+                    title: title.into(),
+                    message: message.into(),
+                    button: button.into(),
+                }
+            })
+        });
+        Self {
+            cmd: a.cmd.clone(),
+            label: a.label.clone(),
+            abort: a.cmd == "Abort",
+            section: Some(a.action_section().label().to_string()),
+            confirm,
+        }
+    }
 }
 
 /// The GS's enable state for one page action.
@@ -171,7 +202,65 @@ pub struct Snapshot {
     pub link_timeout_s: u64,
 }
 
-pub fn catalog() -> Catalog {
+fn shorten(text: &mut String, max_chars: usize) {
+    if text.chars().count() > max_chars {
+        *text = text.chars().take(max_chars.saturating_sub(1)).collect::<String>() + "…";
+    }
+}
+
+impl Snapshot {
+    /// A smaller copy for a station with very many watch actions, used
+    /// only when the full snapshot exceeds [`MAX_MESSAGE_BYTES`]: the
+    /// catalog's copy of the Actions page goes (the watch editor then adds
+    /// from the published page), and confirmation messages and disabled
+    /// reasons are shortened. Commands, labels and confirm titles stay.
+    pub fn slimmed(mut self) -> Self {
+        for page in self.catalog.pages.iter_mut().filter(|p| p.kind == "actions") {
+            page.actions.clear();
+        }
+        for action in self.pages.iter_mut().flat_map(|p| p.actions.iter_mut()) {
+            if let Some(confirm) = action.confirm.as_mut() {
+                shorten(&mut confirm.message, 100);
+            }
+        }
+        for state in self.actions.values_mut() {
+            if let Some(reason) = state.reason.as_mut() {
+                shorten(reason, 60);
+            }
+        }
+        self
+    }
+}
+
+/// Every page with its default content. The dashboard carries the
+/// station's default highlights and the Actions page every offered action
+/// (without confirmation text, which travels on the published pages): the
+/// watch's layout editor adds from these.
+pub fn catalog(actions: &super::actions::ActionCatalog) -> Catalog {
+    let mut pages: Vec<Page> = registry::PAGES.iter().map(page).collect();
+    for p in &mut pages {
+        match p.kind {
+            "dashboard" => {
+                p.items = dashboard_default_items(actions);
+                p.actions = super::actions::permitted(
+                    &actions.dashboard.actions,
+                    &actions.actions,
+                    super::settings::MAX_DASHBOARD_ACTIONS,
+                )
+                .into_iter()
+                .map(PageAction::from_catalog)
+                .collect();
+            }
+            "actions" => {
+                p.actions = actions
+                    .actions
+                    .iter()
+                    .map(|a| PageAction { confirm: None, ..PageAction::from_catalog(a) })
+                    .collect();
+            }
+            _ => {}
+        }
+    }
     Catalog {
         items: registry::ITEMS
             .iter()
@@ -181,7 +270,7 @@ pub fn catalog() -> Catalog {
                 group: i.group,
             })
             .collect(),
-        pages: registry::PAGES.iter().map(page).collect(),
+        pages,
         targets: registry::TARGETS
             .iter()
             .map(|(id, label)| CatalogTarget { id, label })
@@ -199,13 +288,24 @@ pub fn page(p: &'static registry::PageDef) -> Page {
     }
 }
 
+fn dashboard_default_items(actions: &super::actions::ActionCatalog) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in &actions.dashboard.items {
+        if registry::item(id).is_some() && !out.contains(id) && out.len() < super::settings::MAX_PAGE_ITEMS {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
 /// Enabled pages in the user's order with their configured rows and the
-/// configured actions that `catalog` (the GS's watch action list for this
-/// account) offers. An empty catalog shows no actions at all.
-pub fn resolved_pages(
-    settings: &WatchSettings,
-    catalog: &[super::actions::CatalogAction],
-) -> Vec<Page> {
+/// actions that `catalog` (the GS's watch action list for this account)
+/// offers: the configured ones (at most two) on ordinary pages; on the
+/// dashboard the user's highlights, or the station's defaults while the
+/// user has none; on the Actions page all of them, in the catalog's order
+/// (`ActionCatalog::arranged`). An empty catalog shows no actions at all.
+pub fn resolved_pages(settings: &WatchSettings, catalog: &super::actions::ActionCatalog) -> Vec<Page> {
+    use registry::PageKind;
     settings
         .pages
         .iter()
@@ -213,17 +313,27 @@ pub fn resolved_pages(
         .filter_map(|s| {
             let def = registry::page(&s.id)?;
             let mut out = page(def);
-            if def.kind == registry::PageKind::Items && !s.items.is_empty() {
-                out.items = s.items.clone();
-            }
-            out.actions = super::actions::permitted(&s.actions, catalog)
-                .into_iter()
-                .map(|a| PageAction {
-                    cmd: a.cmd.clone(),
-                    label: a.label.clone(),
-                    abort: a.cmd == "Abort",
-                })
-                .collect();
+            let max = super::settings::max_page_actions(def.kind);
+            let chosen: Vec<&super::actions::CatalogAction> = match def.kind {
+                PageKind::Items => {
+                    if !s.items.is_empty() {
+                        out.items = s.items.clone();
+                    }
+                    super::actions::permitted(&s.actions, &catalog.actions, max)
+                }
+                PageKind::Dashboard => {
+                    out.items = if s.items.is_empty() { dashboard_default_items(catalog) } else { s.items.clone() };
+                    let wanted = if s.actions.is_empty() { &catalog.dashboard.actions } else { &s.actions };
+                    super::actions::permitted(wanted, &catalog.actions, max)
+                }
+                PageKind::Actions => catalog
+                    .actions
+                    .iter()
+                    .filter(|a| !super::actions::permitted(std::slice::from_ref(&a.cmd), &catalog.actions, 1).is_empty())
+                    .collect(),
+                _ => super::actions::permitted(&s.actions, &catalog.actions, max),
+            };
+            out.actions = chosen.into_iter().map(PageAction::from_catalog).collect();
             Some(out)
         })
         .collect()
@@ -327,13 +437,13 @@ mod tests {
         let mut s = WatchSettings::default();
         s.move_page("compass", true);
         s.toggle_page("propulsion");
-        let pages = resolved_pages(&s, &[]);
+        let pages = resolved_pages(&s, &Default::default());
         assert!(pages.iter().all(|p| p.id != "propulsion"));
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
         assert_eq!(
             ids,
-            vec!["flight", "trajectory", "health", "compass", "cycle", "voice"]
+            vec!["dashboard", "flight", "trajectory", "health", "actions", "compass", "cycle", "voice"]
         );
-        assert_eq!(catalog().items.len(), registry::ITEMS.len());
+        assert_eq!(catalog(&Default::default()).items.len(), registry::ITEMS.len());
     }
 }
