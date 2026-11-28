@@ -313,6 +313,18 @@ fn fc_estimator_frame_and_route_decode_into_the_launch_notice() {
     assert_eq!(fc_estimator_notice::notice(&idle), None, "nothing on the pad");
 }
 
+/// The FC's card in the network health section: the station describes its
+/// Kalman line (Disabled / Armed / Running, the FC state and who started it)
+/// and the card renders it as given.
+#[test]
+fn fc_health_card_carries_the_kalman_line() {
+    let row: super::types::NetworkBoardHealthEntry = decode("network-diagnostics/fc-health-card");
+    assert_eq!(row.sender_id, "FC");
+    let kalman = row.health_lines.iter().find(|line| line.key == "kalman").expect("Kalman line");
+    assert_eq!((kalman.name.as_str(), kalman.badge.as_str(), kalman.tone.as_str()), ("Kalman", "Running", "healthy"));
+    assert!(kalman.value.contains("Launch") && kalman.value.contains("station Launch"), "{}", kalman.value);
+}
+
 /// Recovery search: the station's replies decode with the UI's types, the
 /// opt-in arms the outbox, uploads are acknowledged, and the refusals a
 /// device must stop on are classified as such.

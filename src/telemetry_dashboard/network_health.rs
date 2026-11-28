@@ -548,6 +548,10 @@ pub fn NetworkHealthSection(
                                 if let Some((health, value)) = daq_input_health(row, ws_connected, elapsed) {
                                     {board_display::health_line("inputs", "Inputs", health, &value)}
                                 }
+                                // Station-described lines (the FC's SD and Kalman filter).
+                                for line in &row.health_lines {
+                                    {board_display::backend_health_line(line)}
+                                }
                             }
                             if let Some(offset) = row.clock_offset_ms {
                                 if clock_desynced(offset) {
@@ -864,6 +868,34 @@ mod tests {
         let decoded: BoardDiagnostics = serde_json::from_str(r#"{"version":1,"received_age_ms":0,"uptime_ticks":0,"uptime_frequency_hz":1000,"reset_flags":0,"watchdog_missing_mask":0,"heap_live_bytes":null,"heap_peak_bytes":null,"heap_region_bytes":null,"allocation_failures":null,"admission_refusals":0,"can_rx_drops":null,"can_tx_rejected":null,"uart_rx_drops":null,"tx_queue_high_water":null,"sd_accepted_records":null,"sd_processed_records":null,"sd_rejected_records":null,"sd_flushed_records":null,"sd_write_errors":null,"sd_max_write_ms":null,"adc_overruns":null,"diagnostic_send_failures":0,"daq_input":{"received_age_ms":250,"faults":[{"key":"supply_low","label":"DAQ supply (VMAIN) low","active":true,"latched":true,"episodes":14,"advice":"Check the DAQ power/ground connector."}],"kg50_p6":true,"vmain_mv":11100,"vmain_min_mv":11030,"chamber_mv":null,"chamber_min_mv":null,"p6_imbalance_max_mv":4,"p6_common_mv":1137,"supply_low_mv":12500,"chamber_floor_mv":50}}"#).unwrap();
         let input = decoded.daq_input.unwrap();
         assert_eq!((input.faults[0].episodes, input.vmain_min_mv, input.supply_low_mv), (14, Some(11_030), 12_500));
+    }
+
+    #[test]
+    fn station_described_health_lines_render_as_given() {
+        let row: NetworkBoardHealthEntry = serde_json::from_value(serde_json::json!({
+            "sender_id": "FC", "healthy": true, "age_ms": 0, "last_seen_ms": 0, "disconnects": 0, "reconnects": 0,
+            "rx_observations": 0, "observed_ms": 0, "offline_ms": 0, "longest_outage_ms": 0, "current_outage_ms": 0,
+            "health_lines": [
+                {"key": "sd", "name": "SD", "badge": "Healthy", "tone": "healthy", "value": "Mounted, writable"},
+                {"key": "kalman", "name": "Kalman", "badge": "Running", "tone": "healthy", "value": "Ascent · started by the FC itself"}
+            ]
+        })).unwrap();
+        assert_eq!(row.health_lines.len(), 2);
+        let mut dom = VirtualDom::new_with_props(
+            |line: crate::telemetry_dashboard::types::BackendHealthLine| rsx! { {board_display::backend_health_line(&line)} },
+            row.health_lines[1].clone(),
+        );
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("data-health-line=\"kalman\"") && html.contains("Running") && html.contains("Ascent · started by the FC itself"), "{html}");
+        // Older stations omit the field; a station with none sends nothing.
+        let bare: NetworkBoardHealthEntry = serde_json::from_value(serde_json::json!({
+            "sender_id": "DAQ", "healthy": true, "age_ms": 0, "last_seen_ms": 0, "disconnects": 0, "reconnects": 0,
+            "rx_observations": 0, "observed_ms": 0, "offline_ms": 0, "longest_outage_ms": 0, "current_outage_ms": 0
+        })).unwrap();
+        assert!(bare.health_lines.is_empty());
+        assert!(serde_json::to_value(&bare).unwrap().get("health_lines").is_none());
+        assert_eq!(board_display::tone_colors("stale"), board_display::tone_colors("warning"));
     }
 
     fn render_daq_input(status: DaqInputHealthStatus) -> String {

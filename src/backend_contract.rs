@@ -62,6 +62,7 @@ pub(crate) const COVERED: &[&str] = &[
     "los-prediction/simulate",
     // map_3d.rs: the live track, the recorded trajectory and terrain, with phases.
     "flight-phases/live",
+    "network-diagnostics/fc-health-card",
     "network-diagnostics/radio-tx-budget",
     "radio/modem",
     // Opened with no station in offline_preview/tests.rs and local_station/tests.rs.

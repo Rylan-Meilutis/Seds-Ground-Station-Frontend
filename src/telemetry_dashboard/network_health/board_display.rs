@@ -33,6 +33,30 @@ impl Health {
     }
 }
 
+/// The badge colours of a station-described health line's tone.
+pub(crate) fn tone_colors(tone: &str) -> &'static str {
+    match tone {
+        "healthy" => "color:#86efac;background:#123b27;",
+        "unhealthy" => "color:#fecaca;background:#471e25;",
+        "warning" | "stale" => "color:#ffdc8a;background:#3b2c11;",
+        _ => "color:#cbd5e1;background:#1e293b;",
+    }
+}
+
+/// A health line the station describes (name, badge text, tone, value),
+/// rendered as given like the client's own lines.
+pub(crate) fn backend_health_line(line: &crate::telemetry_dashboard::types::BackendHealthLine) -> Element {
+    let colors = tone_colors(&line.tone);
+    rsx! {
+        div { class: "gs26-health-line", "data-health-line": "{line.key}", "data-health": "{line.tone}",
+            style: "display:grid;grid-template-columns:4.5em auto minmax(0,1fr);align-items:center;gap:var(--gs-space-2,8px);min-width:0;font-size:var(--gs-text-sm,13px);",
+            span { style: "color:var(--gs-text-muted,#9fb0c7);", "{line.name}" }
+            strong { class: "gs26-board-health", style: "{colors}padding:3px 9px;border-radius:999px;font-size:0.85em;", "{line.badge}" }
+            span { style: "min-width:0;overflow-wrap:anywhere;", "{line.value}" }
+        }
+    }
+}
+
 /// A short "Network · State · SD" line: name, its own indicator and a value.
 pub(crate) fn health_line(key: &'static str, name: &str, health: Health, value: &str) -> Element {
     let badge = match health {
