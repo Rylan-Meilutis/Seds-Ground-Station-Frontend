@@ -613,9 +613,12 @@ pub fn MapTab(
 
     // --- 3) Update markers whenever rocket/user changes ---
     {
+        // Read the location signal inside the effect: a value captured from
+        // the first render would never update, so the viewer's own position
+        // would not reach the map.
         use_effect(move || {
             let r = *rocket_gps.read();
-            let u = rendered_user_coords;
+            let u = effective_user();
 
             let (r_lat, r_lon) = r.unwrap_or((f64::NAN, f64::NAN));
             let (u_lat, u_lon) = u.unwrap_or((f64::NAN, f64::NAN));
