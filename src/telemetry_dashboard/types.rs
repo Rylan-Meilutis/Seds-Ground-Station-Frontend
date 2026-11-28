@@ -551,6 +551,26 @@ pub struct NetworkBoardHealthEntry {
     /// packet's time-base epoch), from the least-delayed recent packet.
     #[serde(default)]
     pub clock_offset_ms: Option<i64>,
+    /// Further health lines the station describes for this board (the FC's
+    /// SD card and Kalman filter), rendered as given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub health_lines: Vec<BackendHealthLine>,
+}
+
+/// One station-described "name · badge · value" health line.
+#[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq, Default, Hash)]
+pub struct BackendHealthLine {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub badge: String,
+    /// healthy, warning, unhealthy, neutral or stale.
+    #[serde(default)]
+    pub tone: String,
+    #[serde(default)]
+    pub value: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq, Default, Hash)]

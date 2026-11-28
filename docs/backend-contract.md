@@ -363,7 +363,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | POST | `/api/notifications/{id}/dismiss` | empty → 2xx ([detail](backend-api.md#post-apinotificationsiddismiss)) | notification centre | view_data | local dismiss kept |
 | GET | `/api/messages` | → `PersistentNotification[]` ([detail](backend-api.md#get-apimessages)) | seed | view_data | K |
 | GET | `/api/boards` | → `{boards:[{board, board_label, sender_id, seen, packet_count, last_seen_ms?, age_ms?}]}` ([detail](backend-api.md#get-apiboards)) | seed, Connection tab | view_data | K |
-| GET | `/api/network_topology` | → topology ([detail](backend-api.md#get-apinetwork_topology)) | seed, Network tab | view_data | K |
+| GET | `/api/network_topology` | → topology ([detail](backend-api.md#get-apinetwork_topology)); each `health[]` row may carry `health_lines:[{key, name, badge, tone, value}]` (tone healthy, warning, unhealthy, neutral or stale), station-described lines the network health card renders as given beside its own Network/State/SD lines (the FC's SD card and Kalman filter: Disabled, Armed or Running with the FC state and who started it; Unknown without a fresh FC report) | seed, Network tab | view_data | K |
 | GET | `/api/network_time` | → `NetworkTimeMsg` ([detail](backend-api.md#get-apinetwork_time)) | seed | view_data | K |
 | POST | `/api/network_time` | `{source:"client", utc_ms}` → any | Settings → Station clocks (`actions_tab.rs`) | send_commands | M |
 | GET | `/api/recording_status` | → `RecordingStatusMsg` | seed | view_data | K |
