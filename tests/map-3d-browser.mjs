@@ -39,7 +39,7 @@ const overlays = [
   {id: 'los', kind: 'los_prediction', label: 'Predicted: no signal', predicted: true, tracks: [{id: 'p', phase: 'drogue', style: 'predicted', points: [[lat + .003, lon + .006, 2400], [lat + .0005, lon + .016, 890]]}],
     markers: [{id: 'n', kind: 'predicted_position', label: 'Predicted position', lat_deg: lat + .002, lon_deg: lon + .01, alt_msl_m: 1700}],
     areas: [{id: 'u', kind: 'position_uncertainty', polygon: Array.from({length: 24}, (_, i) => [lat + .002 + .0012 * Math.sin(i / 24 * 2 * Math.PI), lon + .01 + .0015 * Math.cos(i / 24 * 2 * Math.PI)])}]},
-  {id: 'search', kind: 'search_coverage', label: 'Search coverage', tracks: [{id: 's1', style: 'search', label: 'Crew A', points: [[lat - .002, lon + .009], [lat + .003, lon + .009], [lat + .003, lon + .012]]}],
+  {id: 'search', kind: 'search_coverage', label: 'Search coverage', tracks: [{id: 's1', style: 'search', label: 'Team A', points: [[lat - .002, lon + .009], [lat + .003, lon + .009], [lat + .003, lon + .012]]}],
     areas: [{id: 'sw', kind: 'search_swath', polygon: [[lat - .0025, lon + .0085], [lat + .0035, lon + .0085], [lat + .0035, lon + .0095], [lat - .0025, lon + .0095]]}]},
 ];
 /** Synthetic buildings around the pad in the station's gs26.buildings reply (tiles of z15 blocks). */
