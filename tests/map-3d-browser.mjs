@@ -42,6 +42,26 @@ const overlays = [
   {id: 'search', kind: 'search_coverage', label: 'Search coverage', tracks: [{id: 's1', style: 'search', label: 'Crew A', points: [[lat - .002, lon + .009], [lat + .003, lon + .009], [lat + .003, lon + .012]]}],
     areas: [{id: 'sw', kind: 'search_swath', polygon: [[lat - .0025, lon + .0085], [lat + .0035, lon + .0085], [lat + .0035, lon + .0095], [lat - .0025, lon + .0095]]}]},
 ];
+/** Synthetic buildings around the pad in the station's gs26.buildings reply (tiles of z15 blocks). */
+function syntheticBuildings() {
+  const z = 15, n = 2 ** z, rad = pad.latitude * Math.PI / 180;
+  const fx = (pad.longitude + 180) / 360 * n, fy = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
+  const tiles = [];let total = 0;
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+    const out = [0x47, 0x53, 0x42, 0x31], varint = v => {while (v >= 0x80) {out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128);} out.push(v);};
+    const zig = v => (v < 0 ? -2 * v - 1 : 2 * v), list = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      const x = 200 + i * 470, y = 200 + j * 470, h = 4 + ((i * 7 + j * 13 + dx * 5 + dy * 3 + 40) % 9) * 3 + (dx === 0 && dy === 0 && i === 3 && j === 3 ? 45 : 0);
+      list.push({top: h, ring: [[x, y], [x + 260, y], [x + 260, y + 180], [x + 120, y + 180], [x + 120, y + 300], [x, y + 300]]});
+    }
+    varint(list.length);
+    for (const b of list) {varint(b.top * 10);varint(0);varint(b.ring.length);let px = 0, py = 0;for (const [x, y] of b.ring) {varint(zig(x - px));varint(zig(y - py));px = x;py = y;}}
+    tiles.push({x: Math.floor(fx) + dx, y: Math.floor(fy) + dy, count: list.length, data: Buffer.from(out).toString('base64')});total += list.length;
+  }
+  return {available: true, format: 'gs26.buildings', version: 1, encoding: 'gs26-bldg-v1-base64', tile_zoom: z, extent: 4096, lat_deg: pad.latitude, lon_deg: pad.longitude,
+    radius_m: 6000, buildings: total, truncated: false, tiles, source: 'synthetic', attribution: 'Buildings: synthetic test blocks', license: 'test'};
+}
+const buildings = syntheticBuildings();
 const stations = [{role: 'gs', lat: lat - .006, lon: lon - .004, live: true}, {role: 'rrls', lat: lat + .009, lon: lon + .02, live: false}];
 
 const html = String.raw`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101722;color:#eee;font:14px system-ui}#card{position:relative;height:78vh;width:100%}#ground-map{position:absolute;inset:0;background:repeating-linear-gradient(45deg,#1e293b 0 20px,#243247 20px 40px)}#result{padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}</style>
@@ -63,6 +83,7 @@ try{
  view.setTrack(${JSON.stringify(trajectory)});
  view.setTerrain(${heightmap},{check:{radius_m:6000,dem:[{z:12,present:9,checked:9}],imagery:[{z:16,present:0,checked:16}]},dem:{available:true}});
  window.__gs26_map_overlays=${JSON.stringify(overlays)};window.dispatchEvent(new CustomEvent('gs26-map-overlays'));
+ view.setBuildings(${JSON.stringify(buildings)});
  const host=el.querySelector('.gs26-map3d');
  await wait(()=>host.dataset.terrainSource==='dem');
  await wait(()=>host.dataset.imageryReady==='true');
@@ -77,7 +98,20 @@ try{
  checks.overlays=host.dataset.overlayCount==='3'&&view.overlayGroup.children.some(c=>c.userData.dashed&&c.material.opacity===.55)&&view.overlayGroup.children.some(c=>c.name==='overlay-area-position_uncertainty'&&c.material.color.getHexString()==='f472b6');
  checks.stations=!!view.stationGroup.getObjectByName('station-gs')&&!!view.stationGroup.getObjectByName('pad-marker');
  const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(pad.position.y-20-view.heightAt(0,0))<1e-6;
- checks.attribution=host.querySelector('.gs26-map3d-attribution').textContent.includes('Terrain:');
+ checks.noAttributionOnMap=!host.querySelector('.gs26-map3d-attribution')&&!host.textContent.includes('Terrain: synthetic')&&!host.textContent.includes('Buildings: synthetic');
+ checks.buildingsLoaded=host.dataset.buildings==='${buildings.buildings}'&&host.dataset.buildingTiles==='${buildings.tiles.length}';
+ view.distance=1800;view.invalidate();
+ await wait(()=>Number(host.dataset.buildingsShown)>0);
+ const meshes=view.buildings.group.children.filter(c=>c.isMesh);
+ // Bases sit on the lowest ground under each footprint: never buried deep, never floating.
+ checks.buildingsOnTerrain=meshes.length>0&&meshes.every(m=>{const p=m.geometry.getAttribute('position');let low=Infinity;for(let i=0;i<p.count;i++){const d=p.getY(i)-view.heightAt(p.getX(i),p.getZ(i));if(d<-12)return false;low=Math.min(low,d);}return low<=0;});
+ checks.buildingsInfo=host.querySelector('.gs26-map3d-info').textContent.includes('Buildings: ${buildings.buildings.toLocaleString('en-US')}');
+ view.setBuildingsEnabled(false);
+ checks.buildingsToggle=await wait(()=>view.buildings.group.visible===false&&host.dataset.buildingsShown==='0',3000).catch(()=>false);
+ view.setBuildingsEnabled(true);await wait(()=>Number(host.dataset.buildingsShown)>0,3000).catch(()=>false);
+ view.distance=200000;view.invalidate();
+ checks.buildingsHiddenFarOut=await wait(()=>view.buildings.group.visible===false&&host.dataset.buildingsShown==='0',3000).catch(()=>false);
+ view.fitCamera();view.invalidate();
  checks.coverageInfo=host.querySelector('.gs26-map3d-info').textContent.includes('DEM 100 %');
  checks.noOverflow=document.documentElement.scrollWidth<=innerWidth;
  window.__view=view;finish();
@@ -119,6 +153,15 @@ try {
     await value('(()=>{const v=window.__view;v.theta=-2.2;v.phi=1.1;v.distance=Math.max(v.distance*0.75,4000);v.invalidate();return true;})()');
     await sleep(600);
     if (process.env.GS_MAP3D_SCREENSHOT_DIR) {
+      // Close to the pad, where the buildings show.
+      await value('(()=>{const v=window.__view;v.theta=-2.0;v.phi=1.0;v.target.set(0,v.heightAt(0,0),0);v.distance=1400;v.invalidate();return true;})()');
+      await sleep(900);
+      const shot = await call('Page.captureScreenshot', {format: 'png'});
+      fs.writeFileSync(path.join(process.env.GS_MAP3D_SCREENSHOT_DIR, `map-3d-buildings-${width}.png`), Buffer.from(shot.data, 'base64'));
+      await value('(()=>{const v=window.__view;v.theta=-2.2;v.phi=1.1;v.fitCamera();v.distance=Math.max(v.distance*0.75,4000);v.invalidate();return true;})()');
+      await sleep(400);
+    }
+    if (process.env.GS_MAP3D_SCREENSHOT_DIR) {
       const shot = await call('Page.captureScreenshot', {format: 'png'});
       fs.writeFileSync(path.join(process.env.GS_MAP3D_SCREENSHOT_DIR, `map-3d-${process.env.GS_MAP3D_HEIGHTMAP ? 'dem' : 'synthetic'}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
@@ -139,6 +182,6 @@ try {
     const detached = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');const v=m.setMapViewMode(el,'3d',{map2d:document.getElementById('ground-map')});el.remove();m.disposeDetached();return v.disposed===true&&!el.__gs26Map3d;})`);
     assert.equal(detached, true, 'a view whose map left the page is disposed');
   }
-  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend and touch at desktop and phone widths');
+  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution) and touch at desktop and phone widths');
 } catch (error) {console.log('Chrome log:', stderr.slice(-2000));throw error;}
 finally {ws?.close();chrome.kill('SIGTERM');await new Promise(r => server.close(r));await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(3000)]);fs.rmSync(profile, {recursive: true, force: true});}

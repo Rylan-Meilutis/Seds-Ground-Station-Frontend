@@ -7,6 +7,11 @@
 //!   (`GET /api/terrain/status`) are fetched here, with the app's credentials, and handed to
 //!   the view; imagery comes through the 2D map's own tile source. 2D stays the default and
 //!   the fallback (no WebGL: the view says so and the 2D map stays visible).
+//! - The station's offline 3D buildings around the pad (`GET /api/buildings`, OpenStreetMap
+//!   footprints for its high-detail regions only) are fetched here too and handed to the view
+//!   (station_ui/rendering/three/buildings.js); the "Buildings" switch (on by default) hides
+//!   them and skips the fetch. No attribution is drawn on the map: the station's credits
+//!   (`GET /api/credits`) are on the About page.
 //!
 //! Every value is the station's; nothing here derives phases or terrain.
 use super::{UrlConfig, http_get_json, js_eval, layout::ThemeConfig};
@@ -18,8 +23,15 @@ const VIEW_STORAGE_KEY: &str = "gs26_map_view_mode_v1";
 /// The 3D DEM grid: 12 km square, 129 samples (~94 m spacing; 32k triangles).
 const TERRAIN_EXTENT_M: u32 = 12_000;
 const TERRAIN_GRID_SIZE: u32 = 129;
+const BUILDINGS_STORAGE_KEY: &str = "gs26_map_buildings_v1";
+/// Buildings around the pad: the terrain square's half-diagonal, nearest first.
+const BUILDINGS_RADIUS_M: u32 = 6_000;
+/// Buildings per request (buildings.js BUILDINGS_DEFAULTS): fewer on phones.
+const BUILDINGS_MAX: u32 = 40_000;
+const BUILDINGS_MAX_LOW_POWER: u32 = 15_000;
 
 static MAP_VIEW_3D: GlobalSignal<bool> = Signal::global(load_view_mode);
+static MAP_BUILDINGS: GlobalSignal<bool> = Signal::global(load_buildings_enabled);
 
 /// One flight-phase segment, `[start_ms, end_ms)`; `end_ms` None while it lasts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -137,12 +149,43 @@ pub struct LayerStatus {
     pub attribution: Option<String>,
 }
 
+/// The `buildings` block of `GET /api/terrain/status` (absent from older stations).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct BuildingsStatus {
+    pub available: bool,
+    #[serde(default)]
+    pub buildings: u64,
+}
+
 /// `GET /api/terrain/status`.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct TerrainStatus {
     pub dem: LayerStatus,
     pub imagery: LayerStatus,
     pub check: CoverageCheck,
+    #[serde(default)]
+    pub buildings: BuildingsStatus,
+}
+
+/// `GET /api/buildings` (only the fields the app checks; the view decodes the tiles).
+#[cfg(test)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct BuildingsSummary {
+    pub available: bool,
+    #[serde(default)]
+    pub buildings: u64,
+    #[serde(default)]
+    pub tile_zoom: Option<u32>,
+    #[serde(default)]
+    pub tiles: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// The buildings request around a point.
+pub(crate) fn buildings_path(lat: f64, lon: f64, low_power: bool) -> String {
+    let max = if low_power { BUILDINGS_MAX_LOW_POWER } else { BUILDINGS_MAX };
+    format!("/api/buildings?lat={lat:.6}&lon={lon:.6}&radius_m={BUILDINGS_RADIUS_M}&max_buildings={max}")
 }
 
 impl TerrainStatus {
@@ -158,6 +201,10 @@ impl TerrainStatus {
 
 fn load_view_mode() -> bool {
     super::persist::get_string(VIEW_STORAGE_KEY).as_deref() == Some("3d")
+}
+
+fn load_buildings_enabled() -> bool {
+    super::persist::get_string(BUILDINGS_STORAGE_KEY).as_deref() != Some("off")
 }
 
 fn module_url() -> String {
@@ -181,6 +228,14 @@ pub(crate) fn track_js(track: &FlightTrack) -> String {
     format!("(function(){{try{{window.__gs26_flight_track={json};if(typeof window.setGroundMapFlightTrack===\"function\"){{window.setGroundMapFlightTrack(window.__gs26_flight_track);}}}}catch(e){{console.warn(\"setGroundMapFlightTrack threw:\",e);}}}})();")
 }
 
+/// The script that hands the buildings (or null) and the switch state to the view.
+pub(crate) fn buildings_js(doc: Option<&serde_json::Value>, enabled: bool) -> String {
+    let doc = doc.map(|d| d.to_string()).unwrap_or_else(|| "null".into());
+    format!(
+        "(function(){{window.__gs26_map3d_buildings={doc};window.__gs26_map3d_buildings_enabled={enabled};const v=window.__gs26Map3dView;if(v&&v.setBuildings){{v.setBuildingsEnabled({enabled});v.setBuildings(window.__gs26_map3d_buildings);}}}})();"
+    )
+}
+
 /// The script that switches the view (mounting the 3D module on first use).
 pub(crate) fn view_js(three_d: bool, low_power: bool) -> String {
     let url = serde_json::to_string(&module_url()).unwrap_or_default();
@@ -189,9 +244,10 @@ pub(crate) fn view_js(three_d: bool, low_power: bool) -> String {
         r#"(function(){{const el=document.getElementById('gs26-map-3d');if(!el)return;const map2d=document.getElementById('ground-map');
 if('{mode}'==='2d'&&!window.__gs26Map3dModule){{el.style.display='none';el.dataset.mapView='2d';return;}}
 window.__gs26Map3dModule ||= import({url});
-window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map2d,lowPower:{low_power}}});window.__gs26Map3dView=view;
+window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map2d,lowPower:{low_power},buildings:window.__gs26_map3d_buildings_enabled!==false}});window.__gs26Map3dView=view;
  if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status);
- if(view&&window.__gs26_map3d_origin)view.setOrigin(window.__gs26_map3d_origin);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);}});}})();"#
+ if(view&&window.__gs26_map3d_origin)view.setOrigin(window.__gs26_map3d_origin);
+ if(view&&view.setBuildings&&window.__gs26_map3d_buildings)view.setBuildings(window.__gs26_map3d_buildings);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);}});}})();"#
     )
 }
 
@@ -253,6 +309,24 @@ pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
             js_eval(&terrain_js(&heightmap, &raw_status, (lat, lon)));
         });
     });
+    // Buildings around the same point: fetched when 3D opens, the pad moves or the switch turns on.
+    let buildings_key = use_memo(move || (*origin_key.read(), *MAP_BUILDINGS.read(), status.read().as_ref().map(|s| (s.check.lat_deg, s.check.lon_deg)).is_some()));
+    use_effect(move || {
+        let ((three_d, _), enabled, _) = *buildings_key.read();
+        let origin = track.peek().origin().map(|o| (o.0, o.1)).or_else(|| status.peek().as_ref().map(|s| (s.check.lat_deg, s.check.lon_deg)));
+        spawn(async move {
+            if !three_d {
+                return;
+            }
+            if !enabled {
+                js_eval(&buildings_js(None, false));
+                return;
+            }
+            let Some((lat, lon)) = origin else { return };
+            let doc = http_get_json::<serde_json::Value>(&buildings_path(lat, lon, low_power_device())).await.ok();
+            js_eval(&buildings_js(doc.as_ref(), true));
+        });
+    });
     use_effect(move || {
         let three_d = *MAP_VIEW_3D.read();
         js_eval(&view_js(three_d, low_power_device()));
@@ -260,6 +334,7 @@ pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
     // Leaving the map (or switching to fullscreen, which remounts it) frees the 3D view's GPU context.
     use_drop(|| js_eval(DISPOSE_JS));
     let three_d = *MAP_VIEW_3D.read();
+    let buildings_on = *MAP_BUILDINGS.read();
     let button = |active: bool| {
         format!(
             "padding:3px 10px; border:1px solid {}; background:{}; color:{}; font-size:0.78rem; cursor:pointer; min-height:28px;",
@@ -280,9 +355,19 @@ pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
                 button { style: "{button(three_d)} border-radius:0 999px 999px 0;", "aria-pressed": "{three_d}", "data-map-view": "3d",
                     onclick: move |_| set_view_mode(true), "3D" }
             }
+            if three_d {
+                button { style: "{button(buildings_on)} border-radius:999px;", "aria-pressed": "{buildings_on}", "data-map-buildings": "{buildings_on}",
+                    title: "Show the station's offline 3D buildings (high-detail regions only)",
+                    onclick: move |_| set_buildings_enabled(!buildings_on), "Buildings" }
+            }
             if three_d && let Some(text) = coverage { span { "{text}" } }
         }
     }
+}
+
+fn set_buildings_enabled(on: bool) {
+    *MAP_BUILDINGS.write() = on;
+    super::persist::set_string(BUILDINGS_STORAGE_KEY, if on { "on" } else { "off" });
 }
 
 fn set_view_mode(three_d: bool) {
@@ -335,6 +420,22 @@ mod tests {
         assert!(!status.dem.available && !status.imagery.available);
         assert_eq!(status.coverage_percent(), (0, 0));
         assert!(!status.check.dem_complete);
+    }
+
+    #[test]
+    fn buildings_route_decodes_with_and_without_a_bundle() {
+        let doc: BuildingsSummary = decode("buildings/area");
+        assert!(doc.available && doc.buildings > 0 && doc.tile_zoom == Some(15) && !doc.tiles.is_empty());
+        let none: BuildingsSummary = decode("buildings/area-unavailable");
+        assert!(!none.available && none.reason.is_some() && none.tiles.is_empty());
+        let status: TerrainStatus = decode("terrain/status-empty");
+        assert!(!status.buildings.available);
+        let path = buildings_path(42.7, -77.19, true);
+        assert!(path.starts_with("/api/buildings?lat=42.700000&lon=-77.190000") && path.ends_with("max_buildings=15000"));
+        let js = buildings_js(Some(&serde_json::json!({"available": true})), true);
+        assert!(js.contains("setBuildings(") && js.contains("setBuildingsEnabled(true)"));
+        assert!(buildings_js(None, false).contains("__gs26_map3d_buildings=null"));
+        assert!(view_js(true, false).contains("buildings:window.__gs26_map3d_buildings_enabled!==false"));
     }
 
     #[test]

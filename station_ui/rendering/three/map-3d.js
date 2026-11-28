@@ -6,13 +6,16 @@
 // Inputs (all optional, any order):
 //   view.setTrack(doc, {at_ms})  doc = GET /api/flight_phases or GET /api/recordings/{id}/replay/trajectory
 //   view.setTerrain(heightmapDoc, status)   GET /api/terrain/heightmap (+ /api/terrain/status)
+//   view.setBuildings(doc), view.setBuildingsEnabled(on)   GET /api/buildings (buildings.js)
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
 //   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}]
 //   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
 // Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi.
+// No attribution is drawn on the map: the station's credits (GET /api/credits) are on the About page.
 import * as T from './three.module.js';
 import {gpsToLocal, validGps} from './replay-scene.js';
 import {loadTerrain, groundOffset, TERRAIN_DEFAULTS} from './terrain.js';
+import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
 export const PHASE_LABELS = Object.freeze({pad: 'Pad', boost: 'Powered ascent', coast: 'Coast', apogee: 'Apogee', drogue: 'Drogue descent', main: 'Main descent', landed: 'Landed', unknown: 'Unknown'});
@@ -112,6 +115,7 @@ export class Map3dView {
     this.container = container; this.opts = opts; this.doc = null; this.atMs = undefined;
     this.overlays = []; this.stations = []; this.dropLines = opts.dropLines !== false; this.shadow = opts.shadow !== false;
     this.heightmap = null; this.status = null; this.origin = null; this.terrain = null; this.terrainKey = '';
+    this.buildingsDoc = null; this.buildingsEnabled = opts.buildings !== false;
     this.theta = -Math.PI / 2; this.phi = 1.05; this.distance = 6000; this.target = new T.Vector3();
     this.labels = [];
     const host = document.createElement('div');host.className = 'gs26-map3d';
@@ -130,14 +134,13 @@ export class Map3dView {
     this.camera = new T.PerspectiveCamera(50, 1, 5, 400000);
     this.world = new T.Group();this.scene.add(this.world);
     this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);
+    this.buildings = new BuildingsLayer(T, {lowPower: opts.lowPower, enabled: this.buildingsEnabled});this.world.add(this.buildings.group);
     this.labelLayer = document.createElement('div');this.labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;font:12px/1.2 system-ui;color:#f8fafc';host.append(this.labelLayer);
     this.legend = document.createElement('div');this.legend.className = 'gs26-map3d-legend';this.legend.setAttribute('role', 'list');this.legend.setAttribute('aria-label', 'Flight phase legend');
-    this.legend.style.cssText = 'position:absolute;left:8px;bottom:28px;max-width:calc(100% - 16px);display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px;border-radius:8px;background:#0f172ad9;color:#e2e8f0;font:12px/1.3 system-ui;pointer-events:none';
+    this.legend.style.cssText = 'position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px;border-radius:8px;background:#0f172ad9;color:#e2e8f0;font:12px/1.3 system-ui;pointer-events:none';
     this.info = document.createElement('div');this.info.className = 'gs26-map3d-info';this.info.setAttribute('role', 'status');
     this.info.style.cssText = 'position:absolute;right:8px;top:8px;max-width:min(320px,calc(100% - 16px));padding:5px 8px;border-radius:8px;background:#0f172ad9;color:#cbd5e1;font:11px/1.35 system-ui;pointer-events:none';
-    this.attribution = document.createElement('div');this.attribution.className = 'gs26-map3d-attribution';
-    this.attribution.style.cssText = 'position:absolute;right:0;bottom:0;max-width:100%;padding:2px 6px;background:#ffffffcc;color:#1e293b;font:10px/1.3 system-ui;pointer-events:none';
-    host.append(this.legend, this.info, this.attribution);
+    host.append(this.legend, this.info);
     this.controls();
     this.onOverlays = () => this.setOverlays(window.__gs26_map_overlays);
     this.onStations = () => this.setStations(window.__gs26_pending_stations);
@@ -147,6 +150,7 @@ export class Map3dView {
     if (Array.isArray(window.__gs26_map_overlays)) this.overlays = window.__gs26_map_overlays.slice(0, MAX_OVERLAYS);
     if (Array.isArray(window.__gs26_pending_stations)) this.stations = window.__gs26_pending_stations;
     if (window.__gs26_flight_track) this.doc = window.__gs26_flight_track;
+    if (window.__gs26_map3d_buildings) this.buildingsDoc = window.__gs26_map3d_buildings;
     host.dataset.webgl = 'true';VIEWS.add(this);this.rebuild();
   }
 
@@ -158,6 +162,15 @@ export class Map3dView {
   setOrigin(origin) {this.fallbackOrigin = origin;this.rebuild();}
   setDropLines(on) {this.dropLines = !!on;this.rebuildTrack();this.invalidate();}
   setShadow(on) {this.shadow = !!on;this.rebuildTrack();this.invalidate();}
+  /** GET /api/buildings around the pad (null clears them). */
+  setBuildings(doc) {this.buildingsDoc = doc && typeof doc === 'object' ? doc : null;this.rebuildBuildings();this.renderInfo();this.invalidate();}
+  setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.renderInfo();this.invalidate();}
+
+  rebuildBuildings() {
+    if (!this.renderer || !this.buildings) return;
+    const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
+    this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
+  }
 
   /** The scene origin: the track's first fix (the pad), else the configured fallback. */
   pickOrigin() {
@@ -194,6 +207,8 @@ export class Map3dView {
       if (this.terrain) {this.world.remove(this.terrain.group);this.terrain.dispose();}
       this.terrain = terrain;if (terrain.group) this.world.add(terrain.group);
       this.host.dataset.terrainSource = terrain.source;
+      // Buildings stand on this terrain: rebuild them on it.
+      this.rebuildBuildings();
       terrain.ready.then(() => {this.host.dataset.imageryReady = 'true';this.renderInfo();this.invalidate();});
     }
     this.rebuildTrack();this.rebuildOverlays();this.rebuildStations();this.renderLegend();this.renderInfo();
@@ -345,12 +360,11 @@ export class Map3dView {
       lines.push(`Offline coverage within ${Math.round(c.radius_m / 1000)} km: DEM ${pct(c.dem)} %, imagery ${pct(c.imagery)} %`);
       if (!this.status.dem?.available) lines.push('Prefetch the DEM with download_map.py before the trip.');
     }
+    const b = this.buildings?.stats;
+    if (this.buildingsEnabled && b?.buildings) lines.push(`Buildings: ${b.buildings.toLocaleString()} cached nearby${this.buildings.data?.truncated ? ' (nearest shown)' : ''}`);
     if (!this.doc?.points?.length) lines.push('No rocket track yet.');
     this.info.replaceChildren(...lines.map(t => {const d = document.createElement('div');d.textContent = t;return d;}));
-    this.attribution.textContent = this.terrain?.attribution || '';
-    this.attribution.style.display = this.attribution.textContent ? 'block' : 'none';
-    // Keep the legend above the attribution, which wraps on narrow screens.
-    this.legend.style.bottom = `${(this.attribution.textContent ? this.attribution.offsetHeight : 0) + 6}px`;
+    this.legend.style.bottom = '8px';
   }
 
   fitCamera() {
@@ -404,9 +418,13 @@ export class Map3dView {
     // Never under the terrain.
     const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 20;if (this.camera.position.y < ground) this.camera.position.y = ground;
     this.camera.lookAt(this.target);
+    // Buildings near the view centre (a few tiles built per frame until done).
+    const pending = this.buildings?.update(this.target, this.distance);
+    if (this.host.dataset) this.host.dataset.buildingsShown = String(this.buildings?.group.visible ? this.buildings.stats.shown : 0);
     this.renderer.render(this.scene, this.camera);
     this.renderLabels(w, h);
     this.host.dataset.rendered = String((Number(this.host.dataset.rendered) || 0) + 1);
+    if (pending) this.invalidate();
   }
 
   renderLabels(w, h) {
@@ -427,7 +445,7 @@ export class Map3dView {
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
     this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup]) disposeTree(g);
-    this.terrain?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
+    this.buildings?.dispose();this.terrain?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }
 

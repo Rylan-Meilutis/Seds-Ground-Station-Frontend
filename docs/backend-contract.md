@@ -1358,8 +1358,12 @@ zoom by pinching or scrolling; arrow keys orbit, `+`/`-` zoom, `R` refits.
 | --- | --- | --- |
 | Imagery | the station's `/tiles/{z}/{x}/{y}.jpg` (Esri World Imagery, prefetched by GroundStation26 `download_map.py`) | "Imagery: Esri, Maxar, Earthstar Geographics and the GIS User Community"; Esri terms of use |
 | DEM | the station's `/api/terrain/heightmap`, from AWS Terrain Tiles in Terrarium PNG encoding (`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`, keyless open data, prefetched by the same downloader) | "Terrain: Mapzen/Tilezen Terrain Tiles via AWS Open Data (SRTM, USGS 3DEP, GMTED2010, ETOPO1 and others)"; attribution required, <https://github.com/tilezen/joerd/blob/master/docs/attribution.md> |
+| Buildings | the station's `/api/buildings`, OpenStreetMap footprints with heights for its high-detail regions only (prefetched by the same downloader from the Overpass API) | "Buildings: © OpenStreetMap contributors"; ODbL 1.0, <https://www.openstreetmap.org/copyright> |
 
-The 3D view shows both lines at its bottom-right corner. Neither the station
+The 3D view draws no attribution on the map. The station lists every credit
+it needs shown in `GET /api/credits`, and the About page (Version) renders
+that list in its "Credits supplied by the ground station" section, separate
+from the app's own packages; the UI holds no source names of its own. Neither the station
 nor the UI fetches imagery or terrain from the internet in flight: both are
 prefetched for a region before the trip (GroundStation26
 `docs/backend/terrain.md`), and the 3D view's status line shows the offline
@@ -1378,6 +1382,52 @@ Sample `i` (row-major, row 0 north, column 0 west, evenly spaced over
 `[-extent/2, +extent/2]` metres east/north of `lat_deg, lon_deg`) is
 `base_m + u16le(values)[i] * scale_m` metres MSL. With no DEM:
 `{"available": false, "format": "gs26.heightmap", "version": 1, "reason", "source", "attribution"}` (HTTP 200).
+
+### 3D buildings: `GET /api/buildings`
+
+The map tab's switch bar has a **Buildings** button in 3D (on by default,
+remembered on the device as `gs26_map_buildings_v1`). While it is on, the app
+requests `GET /api/buildings?lat=&lon=&radius_m=6000&max_buildings=40000`
+(15,000 on phones) around the pad when 3D opens or the pad moves, with its own
+credentials, and hands the reply to the view (`view.setBuildings(doc)`,
+`view.setBuildingsEnabled(on)`; `window.__gs26_map3d_buildings`).
+
+```json
+{"available": true, "format": "gs26.buildings", "version": 1, "encoding": "gs26-bldg-v1-base64",
+ "tile_zoom": 15, "extent": 4096, "lat_deg": 42.7004, "lon_deg": -77.1941, "radius_m": 1500.0,
+ "buildings": 3, "truncated": false, "tiles": [{"x": 9357, "y": 12077, "count": 2, "data": "R1NCMQ…"}],
+ "source": "…", "attribution": "Buildings: © OpenStreetMap contributors", "license": "…"}
+```
+
+Each tile's `data` is `gs26-bldg-v1`: `GSB1`, varint count, then per building
+varint top and base (decimetres above ground), varint point count and
+zigzag-varint `(dx, dy)` deltas in tile units (0..`extent` across the tile, x
+east, y south). With no bundle on the station (or outside its high-detail
+regions) the reply is `{"available": false, "reason", …}` or has no tiles, and
+nothing is drawn. `GET /api/terrain/status` adds `buildings: {available,
+buildings, …}`. The station also serves one raw tile at
+`GET /buildings/15/{x}/{y}.bin` (204 when none).
+
+`station_ui/rendering/three/buildings.js` (served at
+`/assets/three/buildings.js`): one merged mesh per tile, two shared rings per
+building (flat shading, no stored normals or colours; walls `#d9d4cc`, roofs
+`#a8a29e`), the base on the lowest terrain under the footprint and rebuilt
+when the terrain loads. Tiles within 4.5 km of the view centre (2.5 km on
+phones, less when zoomed in) are drawn, built lazily nearest first, six per
+frame; tiles beyond twice that are freed; the layer hides when the camera is
+farther than 16 km (9 km on phones) and when the switch is off.
+
+### `GET /api/credits`
+
+```json
+{"version": 1, "credits": [{"id": "buildings", "kind": "map_data", "name": "…", "text": "Buildings: © OpenStreetMap contributors",
+  "url": "https://www.openstreetmap.org/copyright", "license": "Open Database License (ODbL) 1.0"}]}
+```
+
+No permission. `kind` is `map_data` or `software`; `url` (http(s) only is
+linked) and `license` are optional. The About page lists map data first, then
+the station's software, in the station's order; entries without a name or
+text are skipped. When no station answers, the section is not shown.
 
 ### Flight phases
 
@@ -1426,8 +1476,10 @@ grid at a coarser one), each at most 36 tiles and 2,048 px (1,024 on phones);
 tiles load nearest-first, four at a time, after the mesh is shown. The view
 renders only when something changes, at a pixel ratio of at most 1.5.
 
-Tests: `tests/terrain.test.mjs`, `tests/map-3d.test.mjs`,
-`tests/map-3d-browser.mjs`, `map_3d.rs` and `local_station/tests.rs`.
+Tests: `tests/terrain.test.mjs`, `tests/buildings.test.mjs`,
+`tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on
+the terrain, the switch, far-out hiding, no on-map attribution), `map_3d.rs`,
+`version_page.rs` and `local_station/tests.rs`.
 
 ---
 
@@ -1482,6 +1534,9 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /terrain/{z}/{x}/{y}.png`
 - `GET /api/terrain/heightmap`
 - `GET /api/terrain/status`
+- `GET /buildings/15/{x}/{y}.bin`
+- `GET /api/buildings`
+- `GET /api/credits`
 - `GET /api/flight_phases`
 - `GET /api/station_positions`
 - `POST /api/station_positions`

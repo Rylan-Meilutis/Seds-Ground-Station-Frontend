@@ -124,6 +124,11 @@ pub(crate) const COVERED: &[&str] = &[
     "studio/take.request",
     "studio/view",
     "terrain/heightmap",
+    // map_3d.rs `buildings_route_decodes_with_and_without_a_bundle`.
+    "buildings/area",
+    "buildings/area-unavailable",
+    // version_page.rs `station_credits_decode_and_list_map_data_first`.
+    "credits/station",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
     "vehicle/geometry",
