@@ -119,6 +119,15 @@ pub(crate) enum OptOut {
     Unsupported,
 }
 
+/// Why a participating device cannot tell (sent with `in_range: null`).
+#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CannotTell {
+    NoFix,
+    NoReference,
+    AwaitingPermission,
+}
+
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Platform {
@@ -145,6 +154,12 @@ pub(crate) struct DeviceView {
     pub background: bool,
     #[serde(default)]
     pub opt_out: Option<OptOut>,
+    /// Unknown but still reporting: the reason the device gave.
+    #[serde(default)]
+    pub cannot_tell: Option<CannotTell>,
+    /// Unknown: the station's reason in words, shown as given.
+    #[serde(default)]
+    pub unknown_reason: Option<String>,
     #[serde(default)]
     pub last_report_ms: i64,
 }
@@ -223,6 +238,9 @@ pub(crate) struct Report {
     pub reference: Option<Reference>,
     pub background: bool,
     pub opt_out: Option<OptOut>,
+    /// Participating with `in_range` null: why. Omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot_tell: Option<CannotTell>,
     pub seq: u64,
     pub sent_ms: i64,
 }
@@ -429,19 +447,31 @@ pub(crate) fn build_report(
     now_ms: i64,
 ) -> Report {
     let participating = participation.participating();
+    let in_range = if participating { result.and_then(Result::ok) } else { None };
+    let cannot_tell = (participating && in_range.is_none()).then(|| cannot_tell(participation, result));
     Report {
         v: 1,
         device_id: device_id.to_owned(),
         device_name: device_name.to_owned(),
         platform,
         participating,
-        in_range: if participating { result.and_then(Result::ok) } else { None },
+        in_range,
         accuracy: fix.filter(|_| participating).map(|f| accuracy_class(f.accuracy_m)),
         reference: if participating { reference.kind() } else { None },
         background: participating && background,
         opt_out: participation.opt_out(),
+        cannot_tell,
         seq,
         sent_ms: now_ms,
+    }
+}
+
+/// Why a participating device has no answer, for the station's operator.
+pub(crate) fn cannot_tell(participation: Participation, result: Option<Result<bool, Unknown>>) -> CannotTell {
+    match (participation, result) {
+        (Participation::AwaitingPermission, _) => CannotTell::AwaitingPermission,
+        (_, Some(Err(Unknown::NoReference))) => CannotTell::NoReference,
+        _ => CannotTell::NoFix,
     }
 }
 

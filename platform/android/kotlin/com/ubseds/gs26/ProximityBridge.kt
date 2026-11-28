@@ -101,10 +101,14 @@ object ProximityBridge {
         }
     }
 
-    /** Starts the service, or moves the fence of the one already running. */
+    /**
+     * Starts the service, or moves the fence of the one already running. A
+     * NaN centre (no rocket fix, no launch site) still starts the service and
+     * its location updates, without a fence: the process keeps reporting and
+     * has a fix as soon as a reference appears.
+     */
     @JvmStatic
     fun start(context: Context, lat: Double, lon: Double, radiusM: Float) {
-        if (!ProximityPolicy.validCenter(lat, lon)) return
         val radius = ProximityPolicy.fenceRadius(radiusM)
         val running = ProximityService.instance
         if (running != null) {

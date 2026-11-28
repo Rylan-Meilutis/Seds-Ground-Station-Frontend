@@ -3,7 +3,7 @@
 use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::proximity_lock::{self as model, *};
-use super::proximity_native::{self as native, Fence};
+use super::proximity_native::{self as native, Background, Fence};
 use dioxus::prelude::*;
 use std::sync::Mutex;
 
@@ -227,14 +227,14 @@ struct Reporter {
     previous: Option<bool>,
     last_sent: Option<(Report, i64)>,
     seq: u64,
-    fence: Option<Fence>,
+    background: Background,
     retry_after_ms: i64,
 }
 
 /// The reporting loop: evaluates every second (and at once on a geofence
 /// wake), sends on change and every heartbeat.
 async fn reporter() {
-    let mut r = Reporter { previous: None, last_sent: None, seq: 0, fence: None, retry_after_ms: 0 };
+    let mut r = Reporter { previous: None, last_sent: None, seq: 0, background: Background::Off, retry_after_ms: 0 };
     loop {
         tick(&mut r).await;
         for _ in 0..10 {
@@ -266,21 +266,13 @@ async fn tick(r: &mut Reporter) {
     } else if !participation.participating() {
         r.previous = None;
     }
-    // Background operation follows participation and the reference.
-    let want_fence = (native::NATIVE_MOBILE
-        && participation == Participation::Participating
-        && matches!(permission, Permission::Foreground | Permission::Background))
-        .then(|| reference.point())
-        .flatten()
-        .map(|p| Fence { lat: p.lat, lon: p.lon, radius_m: (geofence.radius_m + geofence.exit_margin_m).max(100.0) });
-    let fence_changed = match (&r.fence, &want_fence) {
-        (Some(a), Some(b)) => !a.close_to(b, 25.0),
-        (None, None) => false,
-        _ => true,
-    };
-    if fence_changed {
-        native::set_background(want_fence);
-        r.fence = want_fence;
+    // Background operation follows participation; the fence follows the
+    // reference. Location keeps running without a reference (see
+    // `Background::Location`).
+    let want = background_want(native::NATIVE_MOBILE, participation, permission, reference, &geofence);
+    if !r.background.same_as(&want, 25.0) {
+        native::set_background(want);
+        r.background = want;
     }
     let background = background_capable(platform(), permission);
     let mut error = OWN.peek().last_error.clone();
@@ -322,6 +314,29 @@ async fn tick(r: &mut Reporter) {
     if *OWN.peek() != view {
         *OWN.write() = view;
     }
+}
+
+/// What the native layer should keep running: location while this phone
+/// takes part with a granted permission, with the OS fence around the
+/// reference when there is one.
+fn background_want(
+    native_mobile: bool,
+    participation: Participation,
+    permission: Permission,
+    reference: ReferencePoint,
+    geofence: &Geofence,
+) -> Background {
+    let running = native_mobile
+        && participation == Participation::Participating
+        && matches!(permission, Permission::Foreground | Permission::Background);
+    if !running {
+        return Background::Off;
+    }
+    Background::Location(
+        reference
+            .point()
+            .map(|p| Fence { lat: p.lat, lon: p.lon, radius_m: (geofence.radius_m + geofence.exit_margin_m).max(100.0) }),
+    )
 }
 
 /// [`report_due`] with a heartbeat interval: opted-out devices need none
@@ -825,6 +840,9 @@ fn DeviceTable(devices: Vec<DeviceView>, admin: bool) -> Element {
                             "{state_label(device.state)}"
                             if device.state == DeviceState::OptedOut && device.opt_out == Some(OptOut::PermissionDenied) { " (location denied)" }
                             if device.participating_in_background() { " · background" }
+                            if let Some(reason) = device.unknown_reason.as_ref().filter(|_| device.state == DeviceState::Unknown) {
+                                span { "data-proximity-unknown-reason": "", style: "display:block;font-size:12px;opacity:.85;", "{reason}" }
+                            }
                         }
                         td {
                             if admin && device.state == DeviceState::Unknown {
@@ -944,7 +962,8 @@ mod tests {
         let mut status = enabled();
         status.devices = vec![DeviceView {
             id: "a1".into(), name: "Bo's Pixel".into(), user: "bo".into(), platform: Platform::Android,
-            state: DeviceState::Unknown, accuracy: None, reference: None, background: true, opt_out: None, last_report_ms: 0,
+            state: DeviceState::Unknown, accuracy: None, reference: None, background: true, opt_out: None, cannot_tell: None,
+            unknown_reason: None, last_report_ms: 0,
         }];
         let page = render_settings(Some(status), true);
         assert!(page.contains("Settings (administrator only)"), "{page}");
@@ -984,7 +1003,8 @@ mod tests {
     fn heartbeats_follow_participation() {
         let base = Report {
             v: 1, device_id: "d".into(), device_name: "n".into(), platform: Platform::Web, participating: false,
-            in_range: None, accuracy: None, reference: None, background: false, opt_out: Some(OptOut::User), seq: 1, sent_ms: 0,
+            in_range: None, accuracy: None, reference: None, background: false, opt_out: Some(OptOut::User), cannot_tell: None, seq: 1,
+            sent_ms: 0,
         };
         assert!(report_due_every(None, &base, 0, 300_000));
         assert!(!report_due_every(Some((&base, 0)), &base, 20_000, 300_000), "opted out: no 15 s heartbeat");
@@ -993,5 +1013,53 @@ mod tests {
         assert!(report_due_every(Some((&base, 0)), &participating, 1_000, HEARTBEAT_MS), "a change goes at once");
         assert!(!report_due_every(Some((&participating, 0)), &participating, 14_000, HEARTBEAT_MS));
         assert!(report_due_every(Some((&participating, 0)), &participating, 15_000, HEARTBEAT_MS));
+    }
+
+    #[test]
+    fn location_keeps_running_without_a_reference() {
+        // Field report (build 41): with no rocket fix and no launch site the
+        // phone stopped location entirely, so iOS suspended it in the
+        // background and it never had a fix when a reference appeared.
+        let fence = Geofence { radius_m: 150.0, exit_margin_m: 30.0 };
+        let pad = ReferencePoint::Pad(super::super::watch_companion::geodesy::LatLon::new(42.0, -78.0));
+        let want = |native, participation, permission, reference| {
+            background_want(native, participation, permission, reference, &fence)
+        };
+        assert_eq!(
+            want(true, Participation::Participating, Permission::Background, ReferencePoint::None),
+            Background::Location(None)
+        );
+        assert_eq!(
+            want(true, Participation::Participating, Permission::Foreground, pad),
+            Background::Location(Some(Fence { lat: 42.0, lon: -78.0, radius_m: 180.0 }))
+        );
+        for (native, participation, permission) in [
+            (false, Participation::Participating, Permission::Background),
+            (true, Participation::OptedOut, Permission::Background),
+            (true, Participation::AwaitingPermission, Permission::NotDetermined),
+            (true, Participation::PermissionDenied, Permission::Denied),
+            (true, Participation::StationOff, Permission::Background),
+        ] {
+            assert_eq!(want(native, participation, permission, pad), Background::Off, "{participation:?}");
+        }
+    }
+
+    #[test]
+    fn the_device_table_shows_the_station_reason() {
+        let device = DeviceView {
+            id: "e2d72b9eee72".into(), name: "rylan's iPhone".into(), user: "rylan".into(), platform: Platform::Ios,
+            state: DeviceState::Unknown, accuracy: None, reference: None, background: true, opt_out: None,
+            cannot_tell: Some(CannotTell::NoReference),
+            unknown_reason: Some("cannot tell: no fresh rocket GPS fix and no launch site configured at the station".into()),
+            last_report_ms: 0,
+        };
+        let mut dom = VirtualDom::new_with_props(
+            |devices: Vec<DeviceView>| rsx! { DeviceTable { devices, admin: false } },
+            vec![device],
+        );
+        dom.rebuild_in_place();
+        let html = dioxus::ssr::render(&dom);
+        assert!(html.contains("data-proximity-unknown-reason"), "{html}");
+        assert!(html.contains("no launch site configured at the station"), "{html}");
     }
 }
