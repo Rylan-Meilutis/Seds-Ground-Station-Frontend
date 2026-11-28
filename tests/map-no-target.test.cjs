@@ -1,0 +1,57 @@
+// The 2D map with no tracked target: a lat/lon grid base under the tiles and
+// a one-time centre on the viewer's own position (static/ground_map.js).
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../static/ground_map.js'),'utf8');
+function runtime(){
+ const window={addEventListener(){},localStorage:{getItem(){return null;},setItem(){}},dispatchEvent(){return true;}};
+ const context=vm.createContext({window,document:{getElementById(){return null;}},navigator:{},console,Uint8Array,ArrayBuffer,URL,Headers,Response,setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance,CustomEvent:class{}});
+ vm.runInContext(source,context);
+ return context;
+}
+function fakeMap(c){
+ const jumps=[];
+ c.jumps=jumps;
+ vm.runInContext('groundMap={getZoom(){return 7;},jumpTo(o){jumps.push(o);},getBounds(){return {getWest(){return -100;},getSouth(){return 30;},getEast(){return -98;},getNorth(){return 32;}};},getSource(){return null;},getCenter(){return {lat:31,lng:-99};},getBearing(){return 0;}};currentMaxZoom=15;',c);
+ return jumps;
+}
+
+test('the style always has a grid layer under the raster tiles',()=>{
+ const c=runtime();
+ const style=JSON.parse(JSON.stringify(vm.runInContext('makeMapStyle("/tiles/{z}/{x}/{y}.jpg",12)',c)));
+ const ids=style.layers.map(l=>l.id);
+ assert(ids.indexOf('gs26-graticule-layer')>ids.indexOf('gs26-map-background-layer'));
+ assert(ids.indexOf('gs26-graticule-layer')<ids.indexOf('gs26-raster-layer'),'tiles cover the grid where they exist');
+ assert(style.sources['gs26-graticule-source']);
+});
+
+test('grid lines use a step that puts a handful of lines across any view',()=>{
+ const c=runtime();
+ for(const [w,s,e,n] of [[-100,30,-98,32],[-78.8,43,-78.79,43.01],[-170,15,-50,72]]){
+  const lines=vm.runInContext(`graticuleFeatures(${w},${s},${e},${n})`,c);
+  assert(lines.length>=8&&lines.length<=60,`${lines.length} lines for ${w},${s},${e},${n}`);
+ }
+ assert.equal(vm.runInContext('graticuleFeatures(0,0,0,0).length',c),0);
+});
+
+test('the first fix centres the map on the viewer when there is no target',()=>{
+ const c=runtime();const jumps=fakeMap(c);
+ vm.runInContext('lastRocketLatLng=null;lastUserLatLng=[43.0008,-78.789];followUserEnabled=false;maybeAutoCenterOnUser();maybeAutoCenterOnUser();',c);
+ assert.equal(jumps.length,1,'only once per map');
+ assert.deepEqual(Array.from(jumps[0].center),[-78.789,43.0008]);
+ assert.equal(jumps[0].zoom,13);
+});
+
+test('a target, a gesture or follow mode keeps the camera where it is',()=>{
+ for(const setup of ['lastRocketLatLng=[31.7,-102.0];','mapMovedByViewer=true;','followUserEnabled=true;']){
+  const c=runtime();const jumps=fakeMap(c);
+  vm.runInContext(`lastRocketLatLng=null;followUserEnabled=false;mapMovedByViewer=false;${setup}lastUserLatLng=[43,-78.8];maybeAutoCenterOnUser();`,c);
+  assert.equal(jumps.length,0,setup);
+ }
+ const c=runtime();const jumps=fakeMap(c);
+ vm.runInContext('lastRocketLatLng=null;lastUserLatLng=null;maybeAutoCenterOnUser();',c);
+ assert.equal(jumps.length,0,'no position: the configured default view stays');
+});
