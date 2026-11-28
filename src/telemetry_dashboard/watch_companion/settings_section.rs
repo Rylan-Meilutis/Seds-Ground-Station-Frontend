@@ -1,10 +1,10 @@
-//! Settings → Watch: choose and order watch pages, the rows on each page,
-//! up to two opt-in actions per page and the cycle items; set the cycle
-//! interval, compass, power and direct-link options. Edits sync to the watch and,
+//! Settings → Watch: the cycle items; set the cycle
+//! interval, compass, power and direct-link options. The watch layout
+//! (dashboard, Data cards, tabs) is arranged in Settings → Layout → Watch. Edits sync to the watch and,
 //! when signed in, to the account.
 use super::registry;
 use super::settings::{
-    AudioRoute, MAX_CYCLE_ITEMS, MAX_MAP_CAP_MB, MAX_PAGE_ACTIONS, MAX_PAGE_ITEMS,
+    AudioRoute, MAX_CYCLE_ITEMS, MAX_MAP_CAP_MB,
     MAX_VOICE_VOLUME, MIN_MAP_CAP_MB, North, Power, PttMode, Units, VoiceChannel, WatchSettings,
 };
 use super::{WATCH_RECORD, WATCH_SYNC, bridge, edit_settings, sleep_ms};
@@ -21,7 +21,12 @@ fn item_label(id: &str) -> &'static str {
 }
 
 #[component]
-pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -> Element {
+pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
+    theme: ThemeConfig,
+    /// Opens Settings → Layout → Watch (the layout editor).
+    #[props(default)] on_arrange: EventHandler<()>,
+    #[props(default)] can_arrange: bool,
+) -> Element {
     let mut link = use_signal(bridge::link_state);
     use_future(move || async move {
         loop {
@@ -57,8 +62,6 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
     let sync = *WATCH_SYNC.read();
     let link_text = link.read().summary();
     let catalog_now = catalog.read().clone();
-    let offered: Vec<super::actions::CatalogAction> =
-        catalog_now.as_ref().map(|c| c.actions.clone()).unwrap_or_default();
     let excluded_text = catalog_now
         .as_ref()
         .map(|c| c.excluded.iter().map(|e| e.cmd.as_str()).collect::<Vec<_>>().join(", "))
@@ -119,141 +122,12 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(theme: ThemeConfig) -
             }
 
             div { style: "{card}",
-                h3 { style: "{heading}", "Pages" }
-                p { style: "{muted} margin:0;",
-                    "Swipe order on the watch. Turn off pages you do not need. Open a page to choose its rows and actions."
-                }
-                for (index, page) in settings.pages.iter().enumerate() {
-                    {
-                        let id = page.id.clone();
-                        let (id_toggle, id_up, id_down) = (id.clone(), id.clone(), id.clone());
-                        let def = registry::page(&id);
-                        let title = def.map(|d| d.title).unwrap_or("Unknown");
-                        let kind = def.map(|d| d.kind);
-                        let is_items = matches!(kind, Some(registry::PageKind::Items | registry::PageKind::Dashboard));
-                        let is_dashboard = kind == Some(registry::PageKind::Dashboard);
-                        let max_actions = kind.map_or(MAX_PAGE_ACTIONS, super::settings::max_page_actions);
-                        let detail = if is_items {
-                            page.items.iter().map(|i| item_label(i)).collect::<Vec<_>>().join(", ")
-                        } else {
-                            def.map(|d| d.kind.wire().to_string()).unwrap_or_default()
-                        };
-                        let action_note = if page.actions.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · actions: {}", page.actions.join(", "))
-                        };
-                        let last = index + 1 == settings.pages.len();
-                        let rows = page.items.clone();
-                        let addable: Vec<&registry::ItemDef> = registry::ITEMS
-                            .iter()
-                            .filter(|i| !page.items.iter().any(|s| s == i.id))
-                            .collect();
-                        let rows_full = page.items.len() >= MAX_PAGE_ITEMS;
-                        let chosen = page.actions.clone();
-                        let actions_full = chosen.len() >= max_actions;
-                        let unavailable: Vec<String> = chosen
-                            .iter()
-                            .filter(|c| super::actions::permitted(std::slice::from_ref(c), &offered, 1).is_empty())
-                            .cloned()
-                            .collect();
-                        let page_offered = offered.clone();
-                        let id_add = id.clone();
-                        rsx! {
-                            div { key: "{id}", style: "display:flex; flex-direction:column; gap:6px; border-top:1px solid {theme.border}; padding-top:6px;",
-                                div { style: "{row}",
-                                    label { style: "display:flex; align-items:center; gap:8px; flex:1; min-width:180px;",
-                                        input { r#type: "checkbox", checked: page.enabled,
-                                            onchange: move |_| edit_settings(|s| s.toggle_page(&id_toggle)) }
-                                        span { strong { "{title}" } span { style: "{muted}", " · {detail}{action_note}" } }
-                                    }
-                                    button { style: "{button}", disabled: index == 0, "aria-label": "Move {title} earlier",
-                                        onclick: move |_| edit_settings(|s| s.move_page(&id_up, true)), "↑" }
-                                    button { style: "{button}", disabled: last, "aria-label": "Move {title} later",
-                                        onclick: move |_| edit_settings(|s| s.move_page(&id_down, false)), "↓" }
-                                }
-                                details { style: "margin-left:28px;",
-                                    summary { style: "{muted} cursor:pointer;", "Configure {title}" }
-                                    div { style: "display:flex; flex-direction:column; gap:6px; padding:6px 0;",
-                                        if is_dashboard {
-                                            span { style: "{muted}", "No rows or actions chosen: the station's default highlights." }
-                                        }
-                                        if is_items {
-                                            strong { "Rows (up to {MAX_PAGE_ITEMS})" }
-                                            for (row_index, item) in rows.iter().enumerate() {
-                                                {
-                                                    let (pid_up, pid_down, pid_rm) = (id.clone(), id.clone(), id.clone());
-                                                    let (it_up, it_down, it_rm) = (item.clone(), item.clone(), item.clone());
-                                                    let label = item_label(item);
-                                                    let first = row_index == 0;
-                                                    let last_row = row_index + 1 == rows.len();
-                                                    let only = rows.len() == 1;
-                                                    rsx! {
-                                                        div { key: "{id}-{item}", style: "{row}",
-                                                            span { style: "flex:1; min-width:140px;", "{row_index + 1}. {label}" }
-                                                            button { style: "{button}", disabled: first, "aria-label": "Move {label} up on {title}",
-                                                                onclick: move |_| edit_settings(|s| s.move_page_item(&pid_up, &it_up, true)), "↑" }
-                                                            button { style: "{button}", disabled: last_row, "aria-label": "Move {label} down on {title}",
-                                                                onclick: move |_| edit_settings(|s| s.move_page_item(&pid_down, &it_down, false)), "↓" }
-                                                            button { style: "{button}", disabled: only, "aria-label": "Remove {label} from {title}",
-                                                                onclick: move |_| edit_settings(|s| s.toggle_page_item(&pid_rm, &it_rm)), "Remove" }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            div { style: "{row}",
-                                                span { "Add row" }
-                                                select { style: "{select}", disabled: rows_full, value: "",
-                                                    onchange: move |e| { let item = e.value(); if !item.is_empty() { edit_settings(|s| s.toggle_page_item(&id_add, &item)) } },
-                                                    option { value: "", if rows_full { "Limit of {MAX_PAGE_ITEMS} rows" } else { "Choose an item…" } }
-                                                    for item in addable.iter() {
-                                                        option { value: "{item.id}", "{item.group}: {item.label}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if max_actions == 0 {
-                                            span { style: "{muted}", "Shows every watch action the station offers your account, grouped like the Actions tab." }
-                                        } else {
-                                        strong { "Actions (up to {max_actions})" }
-                                        if page_offered.is_empty() {
-                                            span { style: "{muted}", "This station offers no watch actions for your account (or the list has not loaded yet)." }
-                                        }
-                                        for action in page_offered.iter() {
-                                            {
-                                                let checked = chosen.iter().any(|c| c == &action.cmd);
-                                                let (pid, cmd) = (id.clone(), action.cmd.clone());
-                                                let state = if action.enabled {
-                                                    String::new()
-                                                } else {
-                                                    format!(" · now disabled: {}", action.reason.clone().unwrap_or_default())
-                                                };
-                                                rsx! {
-                                                    label { key: "{id}-a-{action.cmd}", style: "{row}",
-                                                        input { r#type: "checkbox", checked: checked, disabled: !checked && actions_full,
-                                                            onchange: move |_| edit_settings(|s| { s.toggle_page_action(&pid, &cmd); }) }
-                                                        span { "{action.label} " span { style: "{muted}", "{action.cmd}{state}" } }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        for cmd in unavailable.iter() {
-                                            {
-                                                let (pid, c) = (id.clone(), cmd.clone());
-                                                rsx! {
-                                                    div { key: "{id}-u-{cmd}", style: "{row}",
-                                                        span { style: "{muted} flex:1;", "{cmd}: not offered on this station for your account (hidden on the watch)" }
-                                                        button { style: "{button}", onclick: move |_| edit_settings(|s| { s.toggle_page_action(&pid, &c); }), "Remove" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                h3 { style: "{heading}", "Watch layout" }
+                p { style: "{muted} margin:0;", "Dashboard readings and actions, Data cards and their rows, and the tab order." }
+                if can_arrange {
+                    button { style: "{button} align-self:flex-start;", onclick: move |_| on_arrange.call(()), "Arrange watch" }
+                } else {
+                    span { style: "{muted}", "Connect to a station, then use Settings → Layout → Arrange watch." }
                 }
             }
 

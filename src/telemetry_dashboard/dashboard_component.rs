@@ -2647,10 +2647,15 @@ fn TelemetryDashboardInner() -> Element {
         match (open_target, layout_snapshot.as_ref()) {
             (Some(start), Some(layout)) if settings_overlay_open => {
                 let valves = custom_dashboard::layout_valve_labels(&layout.state_tab);
-                let targets = vec![
+                let mut targets = vec![
                     layout_targets::pages_target(layout, *abort_only_mode.read(), *calibration_has_sensors.read(), dashboard_customization),
                     layout_targets::dashboard_target(cards, &layout.data_tab, &layout.battery, &valves),
                 ];
+                // The watch layout exists only where watch settings do: a
+                // signed-in phone app with a paired watch that has the app.
+                if watch_companion::watch_settings_available() {
+                    targets.push(watch_companion::layout_target::watch_target());
+                }
                 rsx! {
                     layout_editor::LayoutEditor {
                         targets,

@@ -491,7 +491,10 @@ impl WatchSettings {
     }
 
     /// Adds or removes a row on an `items` page; never empties the page,
-    /// never exceeds [`MAX_PAGE_ITEMS`].
+    /// never exceeds [`MAX_PAGE_ITEMS`]. (The phone edits pages with the
+    /// layout editor, `layout_target.rs`; these are the rules the watch ports
+    /// mirror and the tests check.)
+    #[cfg(test)]
     pub fn toggle_page_item(&mut self, page: &str, item: &str) {
         let Some(p) = self.pages.iter_mut().find(|p| p.id == page) else {
             return;
@@ -511,6 +514,7 @@ impl WatchSettings {
         }
     }
 
+    #[cfg(test)]
     pub fn move_page_item(&mut self, page: &str, item: &str, up: bool) {
         if let Some(p) = self.pages.iter_mut().find(|p| p.id == page) {
             move_in(&mut p.items, |i| i == item, up);
@@ -519,6 +523,7 @@ impl WatchSettings {
 
     /// Adds or removes an action button on a page. Adding is refused once
     /// the page has [`max_page_actions`]; returns whether anything changed.
+    #[cfg(test)]
     pub fn toggle_page_action(&mut self, page: &str, cmd: &str) -> bool {
         let max = registry::page(page).map_or(MAX_PAGE_ACTIONS, |def| max_page_actions(def.kind));
         let Some(p) = self.pages.iter_mut().find(|p| p.id == page) else {
@@ -537,10 +542,12 @@ impl WatchSettings {
 
     // --- Editing helpers shared by the phone settings section. ---
 
+    #[cfg(test)]
     pub fn move_page(&mut self, id: &str, up: bool) {
         move_in(&mut self.pages, |p| p.id == id, up);
     }
 
+    #[cfg(test)]
     pub fn toggle_page(&mut self, id: &str) {
         let dashboard = registry::page(id).is_some_and(|def| def.kind == PageKind::Dashboard);
         if let Some(p) = self.pages.iter_mut().find(|p| p.id == id).filter(|_| !dashboard) {

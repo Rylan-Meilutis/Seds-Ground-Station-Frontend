@@ -855,11 +855,12 @@ pub(super) fn editor_items(cards: &[Card]) -> Vec<super::layout_editor::EditorIt
             icon: None,
             locked: false,
             hint: format!("{}|{}", card.width, display_label(&card.display)),
+            ..Default::default()
         })
         .collect();
     for (id, label) in [("new:telemetry", "New telemetry card"), ("new:camera", "New camera card")] {
         items.push(super::layout_editor::EditorItem { id: id.into(), label: label.into(), group: "New".into(), icon: None, locked: false,
-            hint: if id == "new:camera" { "wide|Camera".into() } else { "normal|Number".into() } });
+            hint: if id == "new:camera" { "wide|Camera".into() } else { "normal|Number".into() }, ..Default::default() });
     }
     items
 }
