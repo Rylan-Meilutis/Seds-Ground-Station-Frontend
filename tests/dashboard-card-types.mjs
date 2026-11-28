@@ -10,6 +10,7 @@ let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || '
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`  if(pathname==='/api/system/time'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({utc_ms:Date.now(),network_utc_ms:Date.now(),can_set_system_time:false}));return;}
  if(pathname.startsWith('/api/')){`);
 fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');dashboardLayout.data_tab.tabs.push({id:'OX_TANK_PRESSURE',label:'Tank pressure',channels:['Pressure'],chart:{enabled:true},chart_groups:null,subtabs:null,boolean_labels:null,channel_boolean_labels:null,channel_formatters:null,show_min_max:null});dashboardLayout.data_tab.tabs.push({id:'SCHEMA_PICKER_TEST',label:'Schema picker sensor',channels:['Value'],chart:null,chart_groups:null,subtabs:null,boolean_labels:null,channel_boolean_labels:null,channel_formatters:null,show_min_max:null});`);
+fixture+=fs.readFileSync('tests/layout-editor-helpers.mjs','utf8').replace(/^export /gm,'');
 fixture+=`
 try {
  const context=await browser.newContext({viewport:{width:1440,height:1100}});
@@ -44,28 +45,37 @@ try {
   await page.getByRole('link',{name:'Telemetry',exact:true}).click();
   for(const label of ['Tank pressure','Combustion chamber pressure']){await page.getByRole('button',{name:label,exact:true}).click();await page.locator('canvas[id^=gs26-chart-canvas]').first().waitFor();}
   await page.getByRole('link',{name:'Dashboard',exact:true}).click();
-  await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();
-  let types=page.getByRole('combobox',{name:'Data type',exact:true});
+  // Cards are configured in Settings → Layout → Arrange dashboard (✎ details).
+  const savedCards=()=>page.evaluate(()=>{const key=Object.keys(localStorage).find(key=>key.endsWith('_cards_v1_ui-test'));return JSON.parse(localStorage.getItem(key));});
   // Four saved cards, the migrated chamber-pressure card and the six flight cards every
   // dashboard gains (altitude, vertical speed, acceleration, three gyro axes).
-  assert.equal(await types.count(),11);
-  assert.equal(await types.first().locator('option[value="SCHEMA_PICKER_TEST"]').textContent(),'Schema picker sensor (SCHEMA_PICKER_TEST)');
-  assert.equal(await types.first().locator('option[value="OFFLINE_CUSTOM_TYPE"]').count(),1);
-  send(true);await types.first().locator('option[value="AAA_RUNTIME_CUSTOM_TYPE"]').waitFor({state:'attached',timeout:3000});assert.equal(await types.first().inputValue(),'LOADCELL_50_WEIGHT_KG','inserting a sorted earlier option preserves selection');
-  await page.getByRole('button',{name:'Add card',exact:true}).click();
-  types=page.getByRole('combobox',{name:'Data type',exact:true});const added=card('New telemetry card').getByRole('combobox',{name:'Data type',exact:true});await added.selectOption('AAA_RUNTIME_CUSTOM_TYPE');
+  assert.equal((await savedCards()).filter(card=>!['camera','map','maxima'].includes(card.display)).length,11);
+  await openLayoutEditor(page,'dashboard');
+  let editor=await openCardDetails(page,'50 kg loadcell');let types=editor.getByRole('combobox',{name:'Data type',exact:true});
+  assert.equal(await types.locator('option[value="SCHEMA_PICKER_TEST"]').textContent(),'Schema picker sensor (SCHEMA_PICKER_TEST)');
+  assert.equal(await types.locator('option[value="OFFLINE_CUSTOM_TYPE"]').count(),1);
+  // The details dialog lists types seen when it opens; reopen after new telemetry.
+  send(true);await closeDetails(page);await page.waitForTimeout(200);
+  editor=await openCardDetails(page,'50 kg loadcell');types=editor.getByRole('combobox',{name:'Data type',exact:true});
+  await types.locator('option[value="AAA_RUNTIME_CUSTOM_TYPE"]').waitFor({state:'attached',timeout:3000});assert.equal(await types.inputValue(),'LOADCELL_50_WEIGHT_KG','inserting a sorted earlier option preserves selection');
+  await closeDetails(page);
+  await addFromPicker(page,'Dashboard cards','New telemetry card');await saveLayout(page);
+  await page.getByRole('button',{name:'Arrange dashboard',exact:true}).click();await layoutEditor(page).waitFor();
+  editor=await openCardDetails(page,'New telemetry card');const added=editor.getByRole('combobox',{name:'Data type',exact:true});await added.selectOption('AAA_RUNTIME_CUSTOM_TYPE');
   await page.waitForTimeout(100);
-  const saved=await page.evaluate(()=>{const key=Object.keys(localStorage).find(key=>key.endsWith('_cards_v1_ui-test'));return JSON.parse(localStorage.getItem(key));});
-  assert.equal(saved.at(-1).data_type,'AAA_RUNTIME_CUSTOM_TYPE');assert.equal(saved[0].display,'trend');assert.equal(saved.find(card=>card.label==='My offline custom sensor').display,'number');
+  const saved=await savedCards();
+  assert.equal(saved.find(card=>card.label==='New telemetry card').data_type,'AAA_RUNTIME_CUSTOM_TYPE');assert.equal(saved[0].display,'trend');assert.equal(saved.find(card=>card.label==='My offline custom sensor').display,'number');
   const longest=await added.locator('option').evaluateAll(options=>options.reduce((longest,option)=>option.textContent.length>longest.text.length?{value:option.value,text:option.textContent}:longest,{value:'',text:''}));await added.selectOption(longest.value);
   for(const width of [390,320]){await page.setViewportSize({width,height:844});const box=await added.boundingBox();assert(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width,'longest type option fits '+width+'px');}
-  await added.selectOption('AAA_RUNTIME_CUSTOM_TYPE');
-  await card('Chamber pressure').getByRole('button',{name:'Remove',exact:true}).click();
-  await page.reload();await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();assert.equal(await page.getByText('Chamber pressure',{exact:true}).count(),0);
-  const offline=card('New telemetry card').getByRole('combobox',{name:'Data type',exact:true});
+  await page.setViewportSize({width:1440,height:1100});
+  await added.selectOption('AAA_RUNTIME_CUSTOM_TYPE');await closeDetails(page);
+  await removeFromLayout(page,'Chamber pressure');await saveLayout(page);await closeSettings(page);
+  await page.reload();await card('50 kg loadcell').waitFor();assert.equal(await card('Chamber pressure').count(),0,'removed card stays off the dashboard');
+  await openLayoutEditor(page,'dashboard');
+  const offline=(await openCardDetails(page,'New telemetry card')).getByRole('combobox',{name:'Data type',exact:true});
   assert.equal(await offline.inputValue(),'AAA_RUNTIME_CUSTOM_TYPE');assert.equal(await offline.locator('option[value="AAA_RUNTIME_CUSTOM_TYPE"]').count(),1);
   assert.deepEqual(errors,[]);
-  console.log('PASS actual Wasm: both calibrated loadcells show moving trends; both pressure gauges/Data charts available; removed chamber stays removed; native data-type picker merges schema/live/offline types and saves added card; mobile44px control fits');
+  console.log('PASS actual Wasm: both calibrated loadcells show moving trends; both pressure gauges/Data charts available; removed chamber stays removed; Settings → Layout card details merge schema/live/offline types and save an added card; mobile44px control fits');
  }finally{clearInterval(timer)}
  await context.close();
 }finally{await browser.close();await new Promise(r=>server.close(r));}`;

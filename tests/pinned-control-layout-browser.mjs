@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {pinCards} from './layout-editor-helpers.mjs';
 if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
@@ -12,6 +13,8 @@ const session={...example('auth-session.anonymous'),authenticated:true,anonymous
 let recentRows=[]; let recentHits=0; let holdRecent=false; let heldResponse; const sockets=new Set(); let cameraOnline=true;
 let fillSource='kg50';
 const dashboardLayout=example('layout.full');
+// The 50 kg loadcell card is a station default only where the layout carries its data type.
+dashboardLayout.data_tab.tabs.push({id:'LOADCELL_50_WEIGHT_KG',label:'50 kg loadcell',channels:['Weight'],chart:{enabled:true},chart_groups:[],summary_items:[]});
 const actionPolicy=example('action-policy');
 actionPolicy.controls=['ToggleAvBayUnderglow','ToggleFlightBuzzer','DeployChutes','ExpandParachutes'].map(cmd=>({cmd,enabled:true,blink:'none',actuated:false}));
 dashboardLayout.actions_tab.actions=[['Underglow','ToggleAvBayUnderglow'],['FC Buzzer','ToggleFlightBuzzer'],['Deploy parachute','DeployChutes'],['Expand parachute','ExpandParachutes']].map(([label,cmd])=>({label,cmd,border:'#38bdf8',bg:'#172638',fg:'#fff',group:'Avionics',new_row_before:cmd==='DeployChutes'}));
@@ -63,9 +66,9 @@ try {
  const context=await browser.newContext({viewport:{width:1280,height:900}});
  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(8000);
- await page.goto(origin);await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();
- const card=page.locator('.gs26-dashboard-card').filter({has:page.getByText('50 kg loadcell',{exact:true})});
- await card.getByRole('button',{name:'Pin to top bar',exact:true}).click();await page.getByRole('button',{name:'Done',exact:true}).click();
+ await page.goto(origin);await page.getByRole('button',{name:/^Show (launch aggregate|live 60s)$/}).waitFor();
+ // Pins are chosen in Settings → Layout.
+ await pinCards(page,['50 kg loadcell']);
  const strip=page.locator('[aria-label="Pinned telemetry"]'),point=strip.locator(':scope > div').first();await strip.waitFor();
  async function reading(value){const now=Date.now();recentRows=[{data_type:'LOADCELL_50_WEIGHT_KG',sender_id:'DAQ',values:[value],timestamp_ms:now,received_timestamp_ms:now}];broadcast({ty:'TelemetryBatch',data:recentRows});await page.waitForFunction(expected=>{const point=document.querySelector('[aria-label="Pinned telemetry"]>div');return point?.querySelector('.gs26-pinned-number')?.textContent.trim()===expected&&point?.querySelector('.gs26-pinned-unit')?.textContent.trim()==='kg'},value.toFixed(2)).catch(async error=>{console.error('PIN DOM',await point.evaluate(e=>({html:e.outerHTML,title:e.title})));throw error;});await page.waitForTimeout(70);return point.evaluate(element=>{const value=element.querySelector('.gs26-card-value'),unit=element.querySelector('.gs26-pinned-unit'),number=element.querySelector('.gs26-pinned-number');const rect=e=>{const r=e.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height};};return{point:rect(element),value:rect(value),unit:unit?rect(unit):null,number:number?rect(number):null,text:value.textContent,numberText:number?.textContent,unitText:unit?.textContent,tooltip:element.title,gap:getComputedStyle(value).columnGap,scrollWidth:value.scrollWidth,clientWidth:value.clientWidth};});}
  for(const width of [1280,844,390,320]){
@@ -90,10 +93,9 @@ try {
   await reading(0);assert.match(await point.getAttribute('title'),/0 kg; received [0-9]+ ms ago; source .*DAQ/,'full value/source/age remain available without second line');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page contains pinned strip at '+width);
  }
- await page.setViewportSize({width:1280,height:900});await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();
- const labels=['50 kg loadcell','1000 kg loadcell','Chamber pressure','Tank pressure','Fill level','Fill box battery','Valve board battery','Pilot'];
- for(const label of labels.slice(1)){const card=page.locator('.gs26-dashboard-card').filter({has:page.getByText(label,{exact:true})});await card.getByRole('button',{name:'Pin to top bar',exact:true}).click();}
- await page.getByRole('button',{name:'Done',exact:true}).click();
+ await page.setViewportSize({width:1280,height:900});
+ const labels=['50 kg loadcell','1000 kg loadcell','Chamber pressure','Fill level','Fill box battery','Valve board battery','Pilot','Vent'];
+ await pinCards(page,labels.slice(1));
  for(const width of[1280,844,390,320]){
   await page.setViewportSize({width,height:900});await page.waitForTimeout(120);
   const sizes=await strip.locator(':scope > div').evaluateAll(nodes=>nodes.map(e=>{const r=e.getBoundingClientRect(),label=e.querySelector('.gs26-card-label').getBoundingClientRect(),value=e.querySelector('.gs26-card-value').getBoundingClientRect();return{text:e.querySelector('.gs26-card-label').textContent,x:r.x,y:r.y,width:r.width,height:r.height,labelRight:label.right,valueX:value.x,valueY:value.y};}));

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {openLayoutEditor,addFromPicker,saveLayout,layoutEditor,openCardDetails,closeDetails,closeLayoutEditor,closeSettings,removeFromLayout} from './layout-editor-helpers.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
 const example=name=>JSON.parse(fs.readFileSync(`docs/api-examples/${name}.json`,'utf8'));
@@ -11,6 +12,8 @@ const session={...example('auth-session.anonymous'),authenticated:true,anonymous
 let recentRows=[]; let recentHits=0; let holdRecent=false; let heldResponse; const sockets=new Set(); let cameraOnline=true;
 let fillSource='kg50';
 const dashboardLayout=example('layout.full');
+// The 50 kg loadcell card is a station default only where the layout carries its data type.
+dashboardLayout.data_tab.tabs.push({id:'LOADCELL_50_WEIGHT_KG',label:'50 kg loadcell',channels:['Weight'],chart:{enabled:true},chart_groups:[],summary_items:[]});
 for(const id of ['LOADCELL','DAQ']) dashboardLayout.data_tab.tabs.push({id,label:id,channels:[],subtabs:[
   {id:'large',label:'1000 kg',data_type:'KG1000',channels:['Raw'],chart:{enabled:true},chart_groups:[{title:'Fill %',data_type:'LOADCELL_FILL_PERCENT',channels:[0]}],summary_items:[{label:'Fill %',data_type:'LOADCELL_FILL_PERCENT',index:0}]},
   {id:'small',label:'50 kg',data_type:'KG50',channels:['Raw'],chart:{enabled:true},chart_groups:[],summary_items:[]}
@@ -89,18 +92,19 @@ try {
    }
    await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Dashboard',exact:true}).click();
    const before=await page.locator('.gs26-dashboard-card').count();
-   await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();await page.getByRole('button',{name:'Add card',exact:true}).click();
-   let added=page.locator('.gs26-dashboard-card').filter({has:page.getByText('New telemetry card',{exact:true})});
+   // Cards are added and configured in Settings → Layout → Arrange dashboard.
+   await openLayoutEditor(page,'dashboard');await addFromPicker(page,'Dashboard cards','New telemetry card');await saveLayout(page);
+   await page.getByRole('button',{name:'Arrange dashboard',exact:true}).click();await layoutEditor(page).waitFor();
+   const added=await openCardDetails(page,'New telemetry card');
    await added.getByLabel('Display',{exact:true}).selectOption('trend');
    await added.getByLabel(/^Card width/).selectOption('full');
    await added.getByLabel('Title',{exact:true}).fill('Saved live trend');
-   await page.getByRole('button',{name:'Done',exact:true}).click();
+   await closeDetails(page);await closeLayoutEditor(page);await closeSettings(page);
    assert.equal(await page.locator('.gs26-dashboard-card').count(),before+1);
    await page.reload();await page.getByText('Saved live trend',{exact:true}).waitFor();
    assert.equal(await page.locator('.gs26-dashboard-card').count(),before+1,'saved layout survives reload');
-   await page.getByRole('button',{name:'Customize dashboard',exact:true}).click();
-   await page.locator('.gs26-dashboard-card').filter({has:page.getByText('Saved live trend',{exact:true})}).getByRole('button',{name:'Remove',exact:true}).click();
-   await page.getByRole('button',{name:'Done',exact:true}).click();assert.equal(await page.locator('.gs26-dashboard-card').count(),before);
+   await openLayoutEditor(page,'dashboard');await removeFromLayout(page,'Saved live trend');await saveLayout(page);await closeSettings(page);
+   assert.equal(await page.locator('.gs26-dashboard-card').count(),before);
    for(const socket of sockets)socket.destroy();await page.waitForTimeout(1500);
    for(let retry=0;retry<50&&!sockets.size;retry++)await page.waitForTimeout(100);
    assert(sockets.size,'actual telemetry WebSocket reconnected');

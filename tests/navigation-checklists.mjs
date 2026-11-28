@@ -138,6 +138,8 @@ try {
  }
  await page.setViewportSize({width:1440,height:1000});
  assert.equal(await page.getByRole('button',{name:/^Settings$/i}).count(),0,'sidebar has only one Settings entry'); await page.getByRole('link',{name:'Settings',exact:true}).click();
+ // Navigation style is under Settings → Layout.
+ await page.locator('[data-settings-tab="layout"]').click();
  await page.getByLabel('Navigation',{exact:true}).selectOption('tabs');
  await page.getByRole('button',{name:'Close',exact:true}).click();
  assert.equal(await rail.count(),0);await page.getByRole('button',{name:/Choose tab/}).waitFor();
@@ -239,6 +241,9 @@ try {
   const tabs=mobile.getByRole('navigation',{name:'Mission navigation'});
   if(!await tabs.isVisible())await mobile.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
   await tabs.waitFor({state:'visible'});
+  // Pages beyond the top bar are under More.
+  const more=tabs.getByRole('button',{name:'More',exact:true});
+  if(await more.getAttribute('aria-expanded')==='false')await more.click();
   assert(await tabs.getByRole('link').count()>5,'sidebar retains page navigation');
   assert.equal(await tabs.getByRole('link',{name:'Voice Chat',exact:true}).count(),entry.name==='voice'?1:0);
   assert.equal(await tabs.getByRole('link',{name:'Cameras & Recordings',exact:true}).count(),entry.name==='manager'?1:0);
