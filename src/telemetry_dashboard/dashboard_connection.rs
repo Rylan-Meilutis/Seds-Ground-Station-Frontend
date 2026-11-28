@@ -203,7 +203,6 @@ fn _default_enabled_tab(tab: MainTab) -> bool {
         MainTab::Detailed
             | MainTab::NetworkTopology
             | MainTab::Vehicle
-            | MainTab::Media
             | MainTab::DataExport
             | MainTab::SequenceHistory
             | MainTab::LiveDiagrams

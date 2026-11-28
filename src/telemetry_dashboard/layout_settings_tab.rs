@@ -1016,6 +1016,9 @@ pub fn SettingsPage(
                 let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
                 if current.is_empty() {
                     rsx! {
+                        if station_connected {
+                            p {role:"status",class:"gs26-operating-mode", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
+                        }
                         nav { class: "gs26-settings-sections", "aria-label": "Settings sections",
                             for (key, label, summary, icon) in sections {
                                 button { key: "{key}", r#type: "button", "data-settings-tab": key,
@@ -1044,7 +1047,7 @@ pub fn SettingsPage(
                     if station_connected {
                     div { style: "{card_style}",
                         div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Pages" }
-                            super::info_modal::InfoButton { title: "Pages".to_string(), body: "A few pages stay in the top bar; the rest are grouped under More. Pages you take off are hidden until you add them back. Specialist pages (raw streams, network map, diagrams, 3D replay, history and export) start off.\n\nSaved for your account and this station on this device.".to_string() } }
+                            super::info_modal::InfoButton { title: "Pages".to_string(), body: "A few pages stay in the top bar; the rest are grouped under More. Pages you take off are hidden until you add them back. Specialist pages (raw streams, network map, detailed info, diagrams, 3D replay, history and export) start off.\n\nSaved for your account and this station on this device.".to_string() } }
                         button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::PAGES_TARGET.to_string()), "Arrange pages" }
                     }
                     div { style: "{card_style}",
@@ -1054,6 +1057,13 @@ pub fn SettingsPage(
                         details { summary { style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", "Per-state dashboards" }
                             super::custom_dashboard::PhaseProfilesEditor {}
                         }
+                    }
+                    }
+                    if station_connected && show_watch_settings {
+                    div { style: "{card_style}",
+                        div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Watch" }
+                            super::info_modal::InfoButton { title: "Watch".to_string(), body: "The watch's Dashboard (highlighted readings and actions), the cards on its Data tab and their rows, and the order of its other tabs.\n\nSaved with your watch settings: it syncs to your account and to the watch.".to_string() } }
+                        button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::watch_companion::layout_target::WATCH_TARGET.to_string()), "Arrange watch" }
                     }
                     }
                     div { style: "{card_style}",
@@ -1074,16 +1084,14 @@ pub fn SettingsPage(
                 }
             }
             if show_watch_settings && active_settings_tab.read().as_str() == "watch" {
-                super::watch_companion::WatchSettingsSection { theme: theme.clone() }
+                super::watch_companion::WatchSettingsSection { theme: theme.clone(), can_arrange: station_connected,
+                    on_arrange: move |_| on_open_layout_editor.call(super::watch_companion::layout_target::WATCH_TARGET.to_string()) }
             }
             if station_connected && active_settings_tab.read().as_str() == "proximity" {
                 super::proximity_lock_view::ProximityUserSettings { theme: theme.clone() }
             }
 
             if active_settings_tab.read().as_str() == "general" {
-            if station_connected {
-            p {role:"status",class:"gs26-operating-mode", {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), crate::auth::current_status().station_role.as_deref() == Some("rrls"))} }
-            }
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
                 if super::live_activity::SUPPORTED_PLATFORM {
                     super::live_activity::LiveActivitySettingsCard { theme: theme.clone() }
