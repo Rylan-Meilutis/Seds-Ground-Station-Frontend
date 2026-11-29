@@ -464,7 +464,9 @@ function setGroundMapPrefetchContext(tilesUrl, maxNativeZoom, rocketLat, rocketL
         window.__gs26_tiles_url = nextTilesUrl;
     }
 
-    const nextMaxNativeZoom = Number(maxNativeZoom);
+    // The Dashboard passes null (no zoom of its own): Number(null) is 0, which
+    // would reset the station's highest zoom to the minimum and persist that.
+    const nextMaxNativeZoom = maxNativeZoom == null || maxNativeZoom === "" ? NaN : Number(maxNativeZoom);
     if (Number.isFinite(nextMaxNativeZoom)) {
         currentMaxNativeZoom = clampMaxNativeZoom(nextMaxNativeZoom);
         window.__gs26_max_native_zoom = currentMaxNativeZoom;
@@ -493,9 +495,8 @@ function setGroundMapPrefetchContext(tilesUrl, maxNativeZoom, rocketLat, rocketL
         scheduleTrackingTilePrefetch();
     }
     if (stableRocket || stableUser) {
-        if (shouldRunAutomaticHighResPrefetch()) {
-            scheduleHighResTilePrefetch();
-        }
+        // Cheap when nothing changed; a moved pad or operator plans again.
+        scheduleHighResTilePrefetch();
     }
     if (usingRasterFallback()) {
         renderRasterFallbackMap();

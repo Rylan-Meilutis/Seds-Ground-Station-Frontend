@@ -794,6 +794,29 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             ));
         });
     }
+    // The map tile pre-cache waits while the station is disconnected and
+    // resumes on reconnect; the station's address keys what it remembers
+    // (native tile URLs are the same for every station).
+    use_effect(move || {
+        let connected = *WS_CONNECTED_SIGNAL.read();
+        let station =
+            serde_json::to_string(&UrlConfig::base_http()).unwrap_or_else(|_| "\"\"".to_string());
+        js_eval(&format!(
+            r#"
+            (function() {{
+              try {{
+                window.__gs26_station_connected = {connected};
+                window.__gs26_station_key = {station};
+                if (typeof window.setGroundMapStationLink === "function") {{
+                  window.setGroundMapStationLink({connected}, {station});
+                }}
+              }} catch (e) {{
+                console.warn("GS26 map station link sync failed:", e);
+              }}
+            }})();
+            "#
+        ));
+    });
 
     // ---------------------------------------------------------
     // Base URL sync
