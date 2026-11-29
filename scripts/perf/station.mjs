@@ -83,7 +83,7 @@ function frame(msg) {
 const MIX = [['FC', 'ACCEL_DATA', 3, 0.4], ['FC', 'GYRO_DATA', 3, 0.05], ['DAQ', 'LOADCELL_WEIGHT_KG', 1, 0.15], ['DAQ', 'COMBUSTION_CHAMBER_PRESSURE', 1, 0.15],
   ['FC', 'GPS_DATA', 3, 0.05], ['VB', 'VALVE_STATE', 3, 0.05], ['FC', 'BAROMETER_DATA', 3, 0.1], ['PB', 'BATTERY_VOLTAGE', 1, 0.05]];
 
-export async function startStation({bundle, layout = example('layout.full')} = {}) {
+export async function startStation({bundle, layout = example('layout.full'), tileDelayMs = 0} = {}) {
   const root = path.resolve(bundle);
   const session = {...example('auth-session.anonymous'), authenticated: true, anonymous: false, username: 'perf', roles: [], permissions: {view_data: true, send_commands: false}};
   const replies = {
@@ -100,7 +100,12 @@ export async function startStation({bundle, layout = example('layout.full')} = {
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, 'http://localhost').pathname;
     requests.set(pathname, (requests.get(pathname) || 0) + 1);
-    if (pathname.startsWith('/tiles/')) { res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'max-age=3600'); res.end(TILE); return; }
+    if (pathname.startsWith('/tiles/')) {
+      res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'max-age=3600');
+      // tileDelayMs: a station over Wi-Fi rather than loopback.
+      if (tileDelayMs > 0) setTimeout(() => res.end(TILE), tileDelayMs); else res.end(TILE);
+      return;
+    }
     if (pathname.startsWith('/api/')) {
       res.setHeader('Content-Type', 'application/json');
       let data = replies[pathname];
@@ -166,6 +171,8 @@ export async function startStation({bundle, layout = example('layout.full')} = {
     },
     stop() { if (timer) clearInterval(timer); timer = null; },
     get sent() { return sent; },
+    /** Imagery tiles served so far. */
+    get tilesServed() { let n = 0; for (const [p, c] of requests) if (p.startsWith('/tiles/')) n += c; return n; },
     close() { this.stop(); for (const s of sockets) s.destroy(); return new Promise(resolve => server.close(resolve)); },
   };
 }
