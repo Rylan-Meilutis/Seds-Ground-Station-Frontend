@@ -153,20 +153,23 @@ class StoreBuildKeepsDebugInfo(unittest.TestCase):
             directory = Path(runner).resolve() / "seds-release-signing"
             values = {"RUNNER_TEMP": runner, "IOS_DISTRIBUTION_MOBILEPROVISION": str(directory / "appstore.mobileprovision"),
                       "ANDROID_KEYSTORE_PATH": str(directory / "upload.jks"), "ANDROID_KEYSTORE_PASSWORD": "fixture"}
-            seen = []
+            seen = {}
 
             def checked(argv, env, label, **kwargs):
-                seen.append(env)
-                output = Path(temp) / ci.STORE_OUTPUTS[name]
-                output.parent.mkdir(parents=True)
+                seen[label] = env
+                # The Android store build also builds the Wear OS bundle.
+                product = ci.WEAR_STORE_OUTPUT if label == "store-wearos" else ci.STORE_OUTPUTS[name]
+                output = Path(temp) / product
+                output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_bytes(b"store")
             with patch.object(ci, "ROOT", Path(temp)), patch.dict(os.environ, values, clear=True), \
                  patch.object(ci, "validate_host"), patch.object(ci, "verify_bundletool"), \
                  patch.object(ci, "checked", side_effect=checked), patch.object(ci, "checked_gradle_build", side_effect=checked), \
                  patch.object(ci.shutil, "which", side_effect=lambda tool, path=None: f"/bin/{tool}"):
                 ci.store_build(name)
-            (env,) = seen
-            return env
+            self.assertEqual(set(seen), {"store-" + name} | ({"store-wearos"} if name == "android" else set()))
+            self.seen = seen
+            return seen["store-" + name]
 
     def test_ios_store_build_writes_a_dsym_and_ships_the_symbol_table(self):
         env = self.build_env("ios")
@@ -180,6 +183,7 @@ class StoreBuildKeepsDebugInfo(unittest.TestCase):
     def test_android_store_build_is_unchanged(self):
         env = self.build_env("android")
         self.assertFalse(set(ci.IOS_STORE_SYMBOLS_ENV) & set(env))
+        self.assertFalse(set(ci.IOS_STORE_SYMBOLS_ENV) & set(self.seen["store-wearos"]))
 
 
 class Wiring(unittest.TestCase):
