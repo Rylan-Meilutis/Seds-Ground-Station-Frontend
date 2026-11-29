@@ -25,6 +25,9 @@ for(const cmd of physicalValveCommands) {
  actionPolicy.controls=actionPolicy.controls.filter(c=>c.cmd!==cmd);
  actionPolicy.controls.push({cmd,enabled:true,actuated:null,blink:'none'});
 }
+// The UI adds the GSE sequence controls (and their operation checks) only
+// when the station's action policy offers them, as current stations do.
+for(const cmd of ['ValveSelfTest','NitrogenTest'])actionPolicy.controls.push({cmd,enabled:true,actuated:null,blink:'none'});
 actionPolicy.controls=actionPolicy.controls.filter(c=>c.cmd!=='NitrogenClose');
 actionPolicy.controls.push({cmd:'NitrogenClose',enabled:true,actuated:null,blink:'none'});
 for(const id of ['LOADCELL','DAQ']) dashboardLayout.data_tab.tabs.push({id,label:id,channels:[],subtabs:[
