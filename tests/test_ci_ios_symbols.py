@@ -114,7 +114,9 @@ class StoreSymbolsStep(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             ipa = make_ipa(root / ci.STORE_OUTPUTS["ios"])
-            output = root / ci.IOS_STORE_RUST_OUTPUT
+            # dx bundle --release: cargo profile ios-release (run 46215130086
+            # failed looking in release/ only).
+            output = root / ci.IOS_STORE_RUST_OUTPUT / "ios-release"
             make_dsym(output / "deps/old-build.dSYM", "old-build")
             make_dsym(output / "groundstation_frontend.dSYM")
             calls = self.run_step(root, {"old-build.dSYM": {("arm64", OTHER)},
@@ -132,7 +134,7 @@ class StoreSymbolsStep(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             make_ipa(root / ci.STORE_OUTPUTS["ios"])
-            make_dsym(root / ci.IOS_STORE_RUST_OUTPUT / "groundstation_frontend.dSYM")
+            make_dsym(root / ci.IOS_STORE_RUST_OUTPUT / "ios-release/groundstation_frontend.dSYM")
             with self.assertRaisesRegex(RuntimeError, "No dSYM"):
                 self.run_step(root, {"groundstation_frontend.dSYM": {("arm64", OTHER)}})
             with zipfile.ZipFile(root / ci.STORE_OUTPUTS["ios"]) as archive:
@@ -145,6 +147,60 @@ class StoreSymbolsStep(unittest.TestCase):
                 self.run_step(root, {})
         with self.assertRaisesRegex(RuntimeError, "android has no store symbols"):
             ci.store_symbols("android")
+
+
+class DsymutilFallback(unittest.TestCase):
+    def test_cargo_executables_under_every_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for path in ["ios-release/groundstation_frontend", "ios-release/deps/groundstation_frontend-0123abcd",
+                         "ios-release/deps/groundstation_frontend-0123abcd.d", "release/groundstation_frontend"]:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(b"macho")
+            self.assertEqual([p.relative_to(root).as_posix() for p in ci.rust_executables(root, "groundstation_frontend")],
+                             ["ios-release/groundstation_frontend", "release/groundstation_frontend",
+                              "ios-release/deps/groundstation_frontend-0123abcd"])
+            self.assertEqual(ci.rust_executables(root / "missing", "groundstation_frontend"), [])
+
+    def test_links_a_dsym_from_the_executable_with_the_same_uuid(self):
+        table = {"exe": {("arm64", UUID)}, "stale": {("arm64", OTHER)}, "fresh": {("arm64", UUID)},
+                 "out.dSYM": {("arm64", UUID)}}
+        uuids = lambda path: table[Path(path).name]
+        runs = []
+
+        class Done:
+            returncode, stdout, stderr = 0, "", ""
+
+        def run(argv, **kwargs):
+            runs.append(argv)
+            return Done()
+        out = ci.dsymutil_fallback(Path("exe"), [Path("stale"), Path("fresh")], Path("out.dSYM"), uuids, run)
+        self.assertEqual(out, Path("out.dSYM"))
+        self.assertEqual(runs, [["xcrun", "dsymutil", "fresh", "-o", "out.dSYM"]])
+        self.assertIsNone(ci.dsymutil_fallback(Path("exe"), [Path("stale")], Path("out.dSYM"), uuids, run))
+
+        class NoDebug(Done):
+            stderr = "warning: no debug symbols in executable (-arch arm64)"
+        with self.assertRaisesRegex(RuntimeError, "no debug symbols"):
+            ci.dsymutil_fallback(Path("exe"), [Path("fresh")], Path("out.dSYM"), uuids, lambda argv, **kw: NoDebug())
+
+    def test_store_step_uses_the_fallback_when_rustc_wrote_no_dsym(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            make_ipa(root / ci.STORE_OUTPUTS["ios"])
+            exe = root / ci.IOS_STORE_RUST_OUTPUT / "ios-release/groundstation_frontend"
+            exe.parent.mkdir(parents=True)
+            exe.write_bytes(b"macho")
+
+            def fallback(executable, candidates, out, uuids=None, run=None):
+                self.assertEqual(candidates, [exe])
+                make_dsym(out)
+                return out
+            with patch.object(ci, "dsymutil_fallback", side_effect=fallback):
+                StoreSymbolsStep.run_step(self, root, {"groundstation_frontend": {("arm64", UUID)},
+                                                       "groundstation_frontend.dSYM": {("arm64", UUID)}})
+            kept = root / ci.IOS_STORE_SYMBOLS / "UBSEDS GS.app.dSYM"
+            self.assertTrue((kept / "Contents/Resources/DWARF/groundstation_frontend").is_file())
 
 
 class StoreBuildKeepsDebugInfo(unittest.TestCase):
@@ -175,10 +231,12 @@ class StoreBuildKeepsDebugInfo(unittest.TestCase):
         env = self.build_env("ios")
         for key, value in ci.IOS_STORE_SYMBOLS_ENV.items():
             self.assertEqual(env[key], value)
-        # Line tables are enough for file:line; the shipped executable keeps its
-        # symbol table (function names) exactly as build 41's did.
-        self.assertEqual(env["CARGO_PROFILE_RELEASE_STRIP"], "debuginfo")
-        self.assertEqual(env["CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO"], "packed")
+        # dx builds with its own profile ios-release (inherits release); both
+        # carry line tables packed into a dSYM. dx forces strip=false itself.
+        for profile in ("RELEASE", "IOS_RELEASE"):
+            self.assertEqual(env[f"CARGO_PROFILE_{profile}_DEBUG"], "line-tables-only")
+            self.assertEqual(env[f"CARGO_PROFILE_{profile}_SPLIT_DEBUGINFO"], "packed")
+        self.assertFalse([key for key in env if key.endswith("_STRIP")])
 
     def test_android_store_build_is_unchanged(self):
         env = self.build_env("android")

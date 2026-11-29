@@ -914,13 +914,15 @@ STORES = {
     "play-promote": ("android", PLAY_STORE_SECRETS, PLAY_STORE_SECRETS),
 }
 STORE_OUTPUTS = {"ios": Path("dist/ipas/UBSEDS GS.ipa"), "android": Path("dist/SEDS GS.aab")}
-# The TestFlight build keeps the debug symbols its crash reports need. rustc
-# writes line tables into a dSYM (dsymutil) before stripping debug info from
-# the executable, so the shipped binary keeps only its symbol table, as before.
-IOS_STORE_SYMBOLS_ENV = {"CARGO_PROFILE_RELEASE_DEBUG": "line-tables-only",
-                         "CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO": "packed",
-                         "CARGO_PROFILE_RELEASE_STRIP": "debuginfo"}
-IOS_STORE_RUST_OUTPUT = Path("target/aarch64-apple-ios/release")
+# The TestFlight build keeps the debug symbols its crash reports need: line
+# tables, packed by rustc into a dSYM (dsymutil). `dx bundle --release` builds
+# with its own profile `ios-release` (inherits `release`) into
+# target/aarch64-apple-ios/ios-release and forces `strip=false` on it, so the
+# shipped executable keeps its symbol table; both profile names are set.
+IOS_STORE_SYMBOLS_ENV = {f"CARGO_PROFILE_{profile}_{key}": value
+                         for profile in ("RELEASE", "IOS_RELEASE")
+                         for key, value in (("DEBUG", "line-tables-only"), ("SPLIT_DEBUGINFO", "packed"))}
+IOS_STORE_RUST_OUTPUT = Path("target/aarch64-apple-ios")
 IOS_STORE_SYMBOLS = Path("dist/symbols")
 # The Wear OS app (watch/wear) is part of the Play release: the store build
 # also builds its bundle, signed by Gradle with the same job-local upload key;
@@ -1835,6 +1837,37 @@ def dsym_bundles(root):
     return sorted(found, key=lambda bundle: ("deps" in bundle.relative_to(root).parts, str(bundle)))
 
 
+def rust_executables(root, name):
+    """Cargo's linked `name` under every profile directory of `root`
+    (uplifted copy first, then deps/name-<hash>)."""
+    if not root.is_dir():
+        return []
+    profiles = sorted(p for p in root.iterdir() if p.is_dir())
+    found = [p / name for p in profiles if (p / name).is_file()]
+    found += sorted(f for p in profiles for f in (p / "deps").glob(f"{name}-*")
+                    if f.is_file() and not f.suffix)
+    return found
+
+
+def dsymutil_fallback(executable, candidates, out, uuids=None, run=None):
+    """When rustc wrote no matching dSYM, link one from the cargo executable
+    with the same UUID (its debug map still points at the objects)."""
+    uuids = uuids or macho_uuids
+    run = run or subprocess.run
+    wanted = uuids(executable)
+    for candidate in candidates:
+        if uuids(candidate) != wanted:
+            continue
+        result = run(["xcrun", "dsymutil", str(candidate), "-o", str(out)], capture_output=True, text=True)
+        output = (result.stdout or "") + (result.stderr or "")
+        if result.returncode or "no debug symbols" in output:
+            raise RuntimeError(f"dsymutil could not write {out.name} from {candidate}:\n{output}")
+        if uuids(out) != wanted:
+            raise RuntimeError(f"dsymutil wrote {out.name} for another UUID")
+        return out
+    return None
+
+
 def matching_dsym(executable, bundles, uuids=None):
     """The dSYM whose UUIDs are exactly the executable's: only those symbols
     describe the binary that crashed."""
@@ -1881,7 +1914,15 @@ def store_symbols(name):
         if len(apps) != 1:
             raise RuntimeError(f"Expected one app in the IPA Payload, found {len(apps)}")
         executable = apps[0] / plistlib.loads((apps[0] / "Info.plist").read_bytes())["CFBundleExecutable"]
-        bundle, uuids = matching_dsym(executable, dsym_bundles(ROOT / IOS_STORE_RUST_OUTPUT))
+        output = ROOT / IOS_STORE_RUST_OUTPUT
+        try:
+            bundle, uuids = matching_dsym(executable, dsym_bundles(output))
+        except RuntimeError as missing:
+            bundle = dsymutil_fallback(executable, rust_executables(output, executable.name),
+                                       temp / f"{executable.name}.dSYM")
+            if bundle is None:
+                raise missing
+            uuids = macho_uuids(bundle)
         dsym = kept / f"{apps[0].name}.dSYM"
         shutil.copytree(bundle, dsym, symlinks=True)
         dwarf = sorted((dsym / "Contents/Resources/DWARF").glob("*"))

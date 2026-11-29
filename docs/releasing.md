@@ -334,12 +334,15 @@ The `testflight` job runs these steps:
    watch app and the Live Activity extension with their own profiles first
    (the extension is built and embedded only with its profile), applies each profile's
    entitlements and zips `dist/ipas/UBSEDS GS.ipa`. The Rust build runs with
-   `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`,
-   `CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed` and
-   `CARGO_PROFILE_RELEASE_STRIP=debuginfo`: rustc writes a dSYM, then strips
-   debug info from the executable, which keeps its symbol table.
-   `release-store-symbols` then copies the dSYM whose UUID matches the IPA's
-   executable to `dist/symbols/UBSEDS GS.app.dSYM` (no match fails the job),
+   `CARGO_PROFILE_{RELEASE,IOS_RELEASE}_DEBUG=line-tables-only` and
+   `..._SPLIT_DEBUGINFO=packed` (`dx bundle --release` builds with its own
+   profile `ios-release`, which inherits `release`, into
+   `target/aarch64-apple-ios/ios-release`, and forces `strip=false`): rustc
+   writes a dSYM; the executable keeps its symbol table.
+   `release-store-symbols` then copies the dSYM under
+   `target/aarch64-apple-ios` whose UUID matches the IPA's executable (or,
+   if rustc wrote none, runs `dsymutil` on the cargo executable with that
+   UUID) to `dist/symbols/UBSEDS GS.app.dSYM` (no match fails the job),
    adds its App Store symbols (`xcrun symbols`) to the IPA as `Symbols/` beside
    `Payload/` so TestFlight crash reports symbolicate, and the job keeps
    `dist/symbols/` as the `testflight-dsym-<tag>` artifact before uploading.
