@@ -30,26 +30,20 @@ mod export;
 #[allow(dead_code)]
 mod flight;
 #[allow(dead_code, clippy::all)]
-// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+// GroundStation26 copy up to its committed-model-files section
+// (scripts/check_review_port.py); the cut leaves a blank last line, so rustfmt
+// leaves it alone.
 #[rustfmt::skip]
 mod hybrid;
 #[allow(dead_code)]
-// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
-#[rustfmt::skip]
 mod merge;
 #[allow(dead_code)]
 mod motor;
 #[allow(dead_code)]
-// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
-#[rustfmt::skip]
 mod plot;
 #[allow(dead_code)]
-// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
-#[rustfmt::skip]
 mod thrust;
 #[allow(dead_code)]
-// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
-#[rustfmt::skip]
 mod zip;
 
 use data::{Data, Row};

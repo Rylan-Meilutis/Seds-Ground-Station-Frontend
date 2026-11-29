@@ -34,6 +34,8 @@ ALLOWED = {
     "src/telemetry_dashboard/dashboard_component.rs": "TelemetryDashboardInner component",
     "src/telemetry_dashboard/settings/layout_settings_tab.rs": "SettingsPage component",
     "src/telemetry_dashboard/calibration/calibration_tab.rs": "CalibrationTab component",
+    # A copy of GroundStation26's file, kept identical (scripts/check_review_port.py).
+    "src/telemetry_dashboard/local_station/exports/review/hybrid.rs": "GroundStation26 copy",
 }
 
 
