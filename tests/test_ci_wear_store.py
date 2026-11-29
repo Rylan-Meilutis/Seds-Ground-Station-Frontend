@@ -85,7 +85,7 @@ class VersionScheme(unittest.TestCase):
     def test_build_py_bundle_is_signed_through_the_environment_and_staged(self):
         prefix = "ORG_GRADLE_PROJECT_android.injected.signing."
         local = {"ANDROID_HOME": "/sdk", "ANDROID_KEYSTORE_PATH": "/k/upload.jks", "ANDROID_KEY_ALIAS": "upload",
-                 "ANDROID_KEYSTORE_PASSWORD": "pw"}
+                 "ANDROID_KEYSTORE_PASSWORD": "fixture-keystore-secret-7f3a"}
         directory, root = fixture_root()
         with directory, patch.dict(os.environ, local), patch.object(targets, "watch_tool_problem", return_value=None), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -97,8 +97,9 @@ class VersionScheme(unittest.TestCase):
                                            root, Mock(), Mock())
             command, kwargs = run.call_args.args[0], run.call_args.kwargs
             self.assertEqual(command[-1], ":app:bundleRelease")
-            self.assertFalse(any("pw" in part for part in command))
-            self.assertEqual(kwargs["env"][prefix + "store.password"], "pw")
+            # A distinctive value: a short one can match random temp paths.
+            self.assertFalse(any("fixture-keystore-secret-7f3a" in part for part in command))
+            self.assertEqual(kwargs["env"][prefix + "store.password"], "fixture-keystore-secret-7f3a")
             self.assertEqual((root / ci.WEAR_STORE_OUTPUT).read_bytes(), b"aab")
 
 
