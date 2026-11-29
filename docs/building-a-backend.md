@@ -466,6 +466,25 @@ same as the matching HTTP route, so you can share code.
 | `StationModeChanged` | `{"mode"?, "label"?}` | makes the UI re-read the layout |
 | `DashboardReset` | none | clears charts and reloads `/api/recent` |
 
+### Pushing status instead of being polled (optional)
+
+Several panels poll status routes (`/api/gse/status` every 500 ms,
+`/api/station_mode`, `/api/recovery`, `/api/igt` and others). You can push
+them instead. Make the **first frame** of every connection:
+
+```json
+{ "ty": "ResourceSnapshot", "data": { "version": 1,
+  "paths": ["/api/gse/status"],
+  "resources": [ { "path": "/api/gse/status", "status": 200, "body": { "phase": "idle" } } ] } }
+```
+
+and send `{"ty": "Resource", "data": {"path", "status", "body"}}` whenever
+one of those replies changes. `body` is exactly what `GET path` would return
+(a refusal's text as a JSON string, with its HTTP `status`). List only the
+routes the signed-in session may read. The UI then stops polling the listed
+routes and reads the pushed replies; anything not listed is polled as before.
+This is entirely optional: without a snapshot every panel polls.
+
 The full list is in
 [backend-contract.md, section 4.1](backend-contract.md#41-main-channel-get-ws),
 with examples in [websocket-messages.json](api-examples/websocket-messages.json).
