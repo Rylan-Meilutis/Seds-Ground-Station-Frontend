@@ -114,7 +114,7 @@ try {
  // Desktop: demo (flight), the views by hand, then replays recorded in each mode.
  const context=await browser.newContext({viewport:{width:1440,height:900}});
  /* every page on (as saved before page defaults): these tests visit specialist pages */
- await context.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
+ await context.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');localStorage.setItem('navigation-more-open','true');});
  const page=await context.newPage();watch(page);
  await page.goto(base+'/preview');
  await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
@@ -142,7 +142,7 @@ try {
 
  // A test-fire recording: the stand view, chosen from the mode.
  await page.getByLabel('Open replay file').setInputFiles({name:'test-fire.json',mimeType:'application/json',buffer:replayFile('test_fire',true)});
- await page.getByText('Offline replay — test-fire.json',{exact:true}).waitFor();
+ await page.getByText('Replay: test-fire.json',{exact:true}).waitFor();
  await openTab(page);
  await expectView(page,'test_fire','Test fire: fill system and motor on the stand');
  for(const id of ['kg50_kg','kg1000_kg','thrust','chamber_pt','fill_mass','tank_pt'])assert.equal(await panel(page).locator(`[data-reading="${id}"]`).count(),1,'test fire: '+id);
@@ -152,7 +152,7 @@ try {
 
  // An integrated-ground-test recording: the stand and the rocket body.
  await page.getByLabel('Open replay file').setInputFiles({name:'ground-test.json',mimeType:'application/json',buffer:replayFile('integrated_ground_test',false)});
- await page.getByText('Offline replay — ground-test.json',{exact:true}).waitFor();
+ await page.getByText('Replay: ground-test.json',{exact:true}).waitFor();
  await openTab(page);
  await expectView(page,'ground_test','Integrated ground test: stand and rocket');
  await panel(page).getByText('Rocket on the ground (FC replaying: SIMULATED)').waitFor();
@@ -162,20 +162,20 @@ try {
 
  // A HITL recording: like flight.
  await page.getByLabel('Open replay file').setInputFiles({name:'hitl.json',mimeType:'application/json',buffer:replayFile('hitl',false)});
- await page.getByText('Offline replay — hitl.json',{exact:true}).waitFor();
+ await page.getByText('Replay: hitl.json',{exact:true}).waitFor();
  await openTab(page);
  await expectView(page,'flight','Flight: fill system and vehicle on the pad');
 
  // The station's bundle (new): its layout names the view.
  await page.getByLabel('Open replay file').setInputFiles(fixture('backend-contract/replay-bundle/flight.gsreplay'));
- await page.getByText('Offline replay — flight.gsreplay',{exact:true}).waitFor();
+ await page.getByText('Replay: flight.gsreplay',{exact:true}).waitFor();
  await openTab(page);
  await expectView(page,'flight','Flight: fill system and vehicle on the pad');
 
  // A bundle from the per-system set still opens: the mode view from the
  // client copy, and its old views listed after it.
  await page.getByLabel('Open replay file').setInputFiles({name:'legacy.gsreplay',mimeType:'application/octet-stream',buffer:legacyBundle()});
- await page.getByText('Offline replay — legacy.gsreplay',{exact:true}).waitFor();
+ await page.getByText('Replay: legacy.gsreplay',{exact:true}).waitFor();
  await openTab(page);
  await expectView(page,'flight','Flight: fill system and vehicle on the pad');
  for(const id of ['fill','av_bay','stand'])assert.equal(await page.locator(`[role=toolbar][aria-label=Diagram] button[data-view="${id}"]`).count(),1,'legacy view listed: '+id);
@@ -189,7 +189,7 @@ try {
  // Phone width, iPhone-like: no element Fullscreen API, so the overlay.
  const phone=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
  /* every page on (as saved before page defaults): these tests visit specialist pages */
- await phone.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
+ await phone.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');localStorage.setItem('navigation-more-open','true');});
  await phone.addInitScript(()=>{for(const k of ['requestFullscreen','webkitRequestFullscreen'])delete Element.prototype[k];});
  const mobile=await phone.newPage();watch(mobile);
  await mobile.goto(base+'/preview');
