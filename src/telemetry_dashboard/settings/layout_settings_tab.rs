@@ -150,8 +150,21 @@ pub fn SettingsPage(
     let mut confirm_reset = use_signal(|| false);
     // Empty: the section list. Otherwise the open section.
     // Reopens on the last section (also after the layout editor closes).
-    let mut active_settings_tab =
-        use_signal(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
+    // The former "proximity" tab now lives in Ground Station > Safety.
+    let saved_tab = use_hook(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
+    let legacy_proximity = saved_tab == super::settings_navigation::LEGACY_PROXIMITY_TAB;
+    let mut active_settings_tab = use_signal(|| {
+        if legacy_proximity {
+            String::new()
+        } else {
+            saved_tab.clone()
+        }
+    });
+    use_hook(move || {
+        if legacy_proximity {
+            spawn(async move { super::settings_navigation::open_safety_settings() });
+        }
+    });
     use_effect(move || persist::set_string(SETTINGS_SECTION_KEY, &active_settings_tab.read()));
     // Watch settings: signed-in users of the native phone apps whose watch
     // has the companion app only. Leave the tab if eligibility goes away.
@@ -1011,9 +1024,6 @@ pub fn SettingsPage(
                 if show_watch_settings {
                     sections.push(("watch", "Watch".to_string(), "Watch pages and voice", "M8 2h8l1 4H7z M7 18h10l-1 4H8z M6 6h12v12H6z"));
                 }
-                if station_connected {
-                    sections.push(("proximity", "Proximity".to_string(), "Proximity lock on this device", "M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7z M12 9h.01"));
-                }
                 let current = active_settings_tab.read().clone();
                 let current_label = sections.iter().find(|section| section.0 == current).map(|section| section.1.clone()).unwrap_or_default();
                 if current.is_empty() {
@@ -1096,9 +1106,6 @@ pub fn SettingsPage(
             if show_watch_settings && active_settings_tab.read().as_str() == "watch" {
                 super::watch_companion::WatchSettingsSection { theme: theme.clone(), can_arrange: station_connected,
                     on_arrange: move |_| on_open_layout_editor.call(super::watch_companion::layout_target::WATCH_TARGET.to_string()) }
-            }
-            if station_connected && active_settings_tab.read().as_str() == "proximity" {
-                super::proximity_lock_view::ProximityUserSettings { theme: theme.clone() }
             }
 
             if active_settings_tab.read().as_str() == "general" {

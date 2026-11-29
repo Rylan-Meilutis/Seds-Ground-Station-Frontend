@@ -65,7 +65,7 @@ and backs off 5 s after an error.
   lock does, that only "in range"/"out of range" is sent, and that the user
   can opt out. "Allow location" asks the OS; "Opt out on this device" opts
   out. Until the prompt is answered the device reports "cannot tell".
-- Settings > Proximity (this device): "Take part on this device", the
+- Settings > Ground Station > Safety, "This device": "Take part on this device", the
   location permission, "Your device reports: in range / out of range / not
   participating / cannot tell (why)", the background note, the device name
   shown to the station, and the last report error.
@@ -105,12 +105,24 @@ on the phone.
   itself after 30 s or when its reason clears; × dismisses it. Station-side
   events (someone entered range, the automatic fill pause, an override or
   ignore started) arrive as the station's own notifications.
-- **Actions tab, Safety section** (`ProximityActionsNotice`, only while there
-  is something to say): the state and reason, who is in range, unknown or
-  ignored, the station's lists ("Refused while active: …", "Always allowed:
-  …"), "Override proximity lock…" (administrators, confirm dialog), "End
-  override now", "Ignore this device…" for a stuck or crashed device
-  (administrators, confirm dialog) and "Count it again".
+- **Settings > Ground Station > Safety** is the lock's single home, in three
+  cards, visible to everyone who can open Settings (administrator-only
+  controls stay administrator-only):
+  - **Proximity lock** (`ProximityStatusPanel`, always shown): off / on and
+    clear / active with the station's reason / overridden (by whom, why,
+    time left) / warning; the pad (its coordinates, or "not set", with "Set in
+    Station locations" for administrators and the menu path for everyone
+    else); the station's summary; who is in range, unknown or ignored; the
+    station's lists ("Refused while active: …", "Always allowed: …");
+    "Override proximity lock…" (administrators, confirm dialog), "End override
+    now" (command access), "Ignore this device…" for a stuck or crashed device
+    (administrators, confirm dialog) and "Count it again"; the device list
+    (administrators remove unknown devices).
+  - **This device** (`ProximityUserSettings`): see "Taking part".
+  - **Proximity lock settings** (`ProximityAdminSettings`): below.
+  The former client settings tab "Proximity" is gone; a saved one opens
+  Ground Station > Safety. The Actions tab has no proximity block: a blocked
+  button says why itself, and the one-shot warnings cover the moment.
 - **Controls**: the station disables gated controls with the reason, shown as
   each control's disabled reason; the commands it always allows (Abort, Pause
   and Cancel fill and the other safing commands, the exemptions) stay enabled.
@@ -119,12 +131,11 @@ on the phone.
   (`blocked_commands`, `allowed_commands`, `gateable_commands`). A Python test
   (`tests/test_proximity_generic.py`) fails if command names appear in the
   proximity code.
-- **Settings > Safety (station)** (`ProximityAdminSettings`): on/off, radius,
+- **Proximity lock settings** (`ProximityAdminSettings`): on/off, radius,
   exit margin, heartbeat timeout, blocked classes, the exemptions (one
   checkbox per command the station lists as gateable), the automatic fill
-  pause, stale policy (warn recommended / block), the device list
-  (administrators remove unknown devices). Saved with a confirm dialog listing
-  each change; read-only for non-administrators.
+  pause, stale policy (warn recommended / block). Saved with a confirm dialog
+  listing each change; read-only for non-administrators.
 - **Admin → Station locations**: the pad row (typed, or this device's
   location) and the manual rocket position with the rocket mode.
 - **About safety**: the station's catalog has a "Personnel proximity lock"
@@ -168,7 +179,7 @@ Station: lock on, radius 150 m, a pad position saved.
    API answers 409 with the name.
 3. Walk back out: "out of range" only beyond 180 m (radius + margin), with no
    flapping at 150–180 m.
-4. Settings > Proximity: turn "Take part" off: the device becomes "not
+4. Settings > Ground Station > Safety > This device: turn "Take part" off: the device becomes "not
    participating" at once and the lock clears; on again: it reports again.
 5. Deny location in the OS: "not participating (location permission denied)"
    on the station and in the app.
@@ -181,8 +192,8 @@ Station: lock on, radius 150 m, a pad position saved.
 8. Force-quit the app: unknown after 60 s (same as 7).
 9. Clear the pad in Station locations: every device shows a one-shot "no pad
    location set" warning and Fill is refused with that reason; set it again.
-10. Override as an administrator (5 min, reason): a one-shot warning and the
-    Actions tab show it; Fill allowed; "End override now" ends it; letting it
+10. Override as an administrator (5 min, reason): a one-shot warning and
+    Settings > Ground Station > Safety show it; Fill allowed; "End override now" ends it; letting it
     expire restores the lock; the audit lists each step. Ignore one device
     the same way: the others still count.
 11. Enter range during a fill: the fill pauses (as Pause fill), a warning and

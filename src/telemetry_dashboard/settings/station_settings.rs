@@ -136,7 +136,12 @@ fn StationSettingsBody(
                     super::recording_download::SystemClockSettings {}
                 }
             },
+            // The proximity lock's single home: its live status (everyone who
+            // can open Settings), this device's part in it, then the station's
+            // settings (read-only unless administrator).
             StationSection::Safety=>rsx! {
+                div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityStatusPanel {}}
+                div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityUserSettings {}}
                 div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}}
                 div {class:"gs-card gs26-station-card",super::about_safety::AboutSafety {}}
             },

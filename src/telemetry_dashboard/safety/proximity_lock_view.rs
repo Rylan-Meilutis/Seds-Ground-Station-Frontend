@@ -4,9 +4,10 @@
 //! No permanent badge: a problem (no pad set, no GPS fix, permission off,
 //! reports not arriving, inside the geofence, lock active or overridden) is a
 //! one-shot toast when it starts, from the reporter loop (which runs whether
-//! or not anything renders). The details and the override live in the
-//! Actions tab's Safety section; a blocked control says why itself (the
-//! station's disabled reason).
+//! or not anything renders). The status, the override, this device's
+//! settings and the station's settings all live in Settings > Ground Station
+//! > Safety; a blocked control says why itself (the station's disabled
+//! reason).
 use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::proximity_lock::{self as model, *};
@@ -579,7 +580,7 @@ fn PermissionAsk(own: OwnView) -> Element {
                 if upgrade {
                     "Allow location \"Always\" / \"All the time\" so it keeps reporting while the app is in the background; otherwise it reports only while open."
                 } else {
-                    "{platform_note(platform())} You can opt out at any time in Settings > Proximity; denying location counts as opting out."
+                    "{platform_note(platform())} You can opt out at any time in Settings > Ground Station > Safety; denying location counts as opting out."
                 }
             }
             div { style: "display:flex;gap:8px;flex-wrap:wrap;",
@@ -594,52 +595,114 @@ fn PermissionAsk(own: OwnView) -> Element {
     }
 }
 
-/// The Actions tab's Safety section: who is in range, unknown or ignored,
-/// what the station refuses and always allows (its lists), the override
-/// (administrators start it, anyone with command access ends it) and the
-/// per-device ignore for a stuck or crashed device. Nothing while the lock is
-/// off or there is nothing to say.
+/// What the status line says about the lock as a whole.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LockState {
+    /// The station has not sent a status (or does not have the lock).
+    Unavailable,
+    Off,
+    Active(String),
+    Overridden(OverrideView),
+    Warning(String),
+    Clear,
+}
+
+impl LockState {
+    pub(crate) fn of(status: Option<&Status>) -> Self {
+        let Some(status) = status else {
+            return Self::Unavailable;
+        };
+        if !status.settings.enabled {
+            Self::Off
+        } else if status.active {
+            Self::Active(
+                status
+                    .reason
+                    .clone()
+                    .unwrap_or_else(|| "Proximity lock active".into()),
+            )
+        } else if let Some(o) = status.override_view.clone() {
+            Self::Overridden(o)
+        } else if let Some(warning) = status.warning.clone() {
+            Self::Warning(warning)
+        } else {
+            Self::Clear
+        }
+    }
+
+    pub(crate) fn key(&self) -> &'static str {
+        match self {
+            Self::Unavailable => "unavailable",
+            Self::Off => "off",
+            Self::Active(_) => "active",
+            Self::Overridden(_) => "override",
+            Self::Warning(_) => "warning",
+            Self::Clear => "clear",
+        }
+    }
+}
+
+/// Settings > Ground Station > Safety: the lock's live status, always shown
+/// there: on / off / active / overridden, the pad, who is in range, unknown
+/// or ignored, what the station refuses and always allows (its lists), the
+/// override (administrators start it, anyone with command access ends it),
+/// the per-device ignore for a stuck or crashed device, and every device.
 #[component]
-pub(in crate::telemetry_dashboard) fn ProximityActionsNotice() -> Element {
+pub(in crate::telemetry_dashboard) fn ProximityStatusPanel() -> Element {
     let status = PROXIMITY_STATUS.read().clone();
-    let Some(status) = status.filter(|s| s.settings.enabled) else {
-        return rsx! {};
-    };
-    let in_range = status.names(DeviceState::InRange);
-    let unknown = status.names(DeviceState::Unknown);
+    let state = LockState::of(status.as_ref());
     let admin = crate::auth::is_admin();
     let can_end = crate::auth::current_status().permissions.send_commands;
-    let ignorable: Vec<DeviceView> = status
-        .devices
-        .iter()
-        .filter(|d| {
-            d.ignored.is_none() && matches!(d.state, DeviceState::InRange | DeviceState::Unknown)
-        })
-        .cloned()
-        .collect();
-    let ignored: Vec<DeviceView> = status
-        .devices
-        .iter()
-        .filter(|d| d.ignored.is_some())
-        .cloned()
-        .collect();
-    let quiet = !status.condition
-        && status.warning.is_none()
-        && ignored.is_empty()
-        && status.override_view.is_none();
-    if quiet {
-        return rsx! {};
-    }
+    let enabled = status.as_ref().is_some_and(|s| s.settings.enabled);
+    let pad = status.as_ref().and_then(|s| s.pad);
+    let radius = status.as_ref().map_or(0, |s| s.settings.radius_m);
+    let (in_range, unknown, ignorable, ignored, devices, lists, condition) = match status.as_ref() {
+        Some(s) if enabled => (
+            s.names(DeviceState::InRange),
+            s.names(DeviceState::Unknown),
+            s.devices
+                .iter()
+                .filter(|d| {
+                    d.ignored.is_none()
+                        && matches!(d.state, DeviceState::InRange | DeviceState::Unknown)
+                })
+                .cloned()
+                .collect::<Vec<_>>(),
+            s.devices
+                .iter()
+                .filter(|d| d.ignored.is_some())
+                .cloned()
+                .collect::<Vec<_>>(),
+            s.devices.clone(),
+            command_lists_text(s),
+            s.condition,
+        ),
+        _ => Default::default(),
+    };
+    let summary = status
+        .as_ref()
+        .filter(|_| enabled)
+        .map(|s| s.summary.clone())
+        .filter(|s| !s.is_empty());
+    let overridden = matches!(state, LockState::Overridden(_));
     rsx! {
-        section { "aria-label": "Proximity lock", "data-proximity-actions": "", style: "display:grid;gap:6px;",
-            if status.active {
-                p { style: "margin:0;", "data-proximity-state": "active", role: "status", strong { "{status.reason.clone().unwrap_or_else(|| \"Proximity lock active\".into())}." } }
-            } else if let Some(o) = status.override_view.as_ref() {
-                p { style: "margin:0;", "data-proximity-state": "override", role: "status",
-                    strong { "Proximity lock overridden " } "by {o.by} ({remaining_text(o.expires_ms, super::current_wallclock_ms())} left): {o.reason}."
-                }
-            } else if let Some(warning) = status.warning.as_ref() {
-                p { style: "margin:0;", "data-proximity-state": "warning", role: "status", "{warning}." }
+        section { "aria-label": "Proximity lock status", "data-proximity-status": "", "data-proximity-state": state.key(), style: "display:grid;gap:8px;min-width:0;",
+            super::info_modal::InfoHeading { title: "Proximity lock".to_string(),
+                info: "While the lock is on, devices that take part tell the station only whether they are within the radius of the pad. While one is, the station refuses the commands it gates and always runs the ones it allows; a blocked button says why.\n\nAdministrators can override the lock for a few minutes (the pad team filling on purpose) or ignore one stuck device. Both are logged, shown here to everyone and end by themselves.".to_string() }
+            match state.clone() {
+                LockState::Unavailable => rsx! { p { role: "status", class: "gs26-station-note", "This station has not reported a proximity lock status." } },
+                LockState::Off => rsx! { p { role: "status", style: "margin:0;", strong { "Off. " } "The station does not check who is near the pad." } },
+                LockState::Active(reason) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", strong { "{reason}." } } },
+                LockState::Overridden(o) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;",
+                    strong { "Overridden " } "by {o.by} ({remaining_text(o.expires_ms, super::current_wallclock_ms())} left): {o.reason}." } },
+                LockState::Warning(warning) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "{warning}." } },
+                LockState::Clear => rsx! { p { role: "status", style: "margin:0;", strong { "On. " } "Nobody is reported within {radius} m of the pad." } },
+            }
+            if status.is_some() {
+                PadLine { pad, admin }
+            }
+            if let Some(summary) = summary {
+                p { class: "gs26-station-note", "data-proximity-summary": "", "{summary}" }
             }
             if !in_range.is_empty() {
                 p { style: "margin:0;", "data-proximity-in-range": "", strong { "In range: " } "{in_range.join(\", \")}" }
@@ -650,18 +713,44 @@ pub(in crate::telemetry_dashboard) fn ProximityActionsNotice() -> Element {
             for device in ignored {
                 IgnoredDevice { device, can_end }
             }
-            if status.active || status.override_view.is_some() {
-                for line in command_lists_text(&status) {
-                    p { style: "margin:0;font-size:13px;opacity:.85;", "data-proximity-commands": "", "{line}" }
-                }
+            for line in lists {
+                p { class: "gs26-station-note", "data-proximity-commands": "", "{line}" }
             }
-            if status.override_view.is_some() && can_end {
+            if overridden && can_end {
                 EndOverride {}
-            } else if admin && status.condition {
+            } else if admin && condition {
                 StartOverride {}
             }
             if admin && !ignorable.is_empty() {
                 IgnoreDevice { devices: ignorable }
+            }
+            if !devices.is_empty() {
+                details { "data-proximity-device-list": "",
+                    summary { "Devices ({devices.len()})" }
+                    DeviceTable { devices, admin }
+                }
+            }
+        }
+    }
+}
+
+/// Whether the pad (the lock's centre) is set, and where to set it.
+#[component]
+fn PadLine(pad: Option<Pad>, admin: bool) -> Element {
+    rsx! {
+        div { "data-proximity-pad": if pad.is_some() { "set" } else { "unset" }, style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
+            if let Some(p) = pad {
+                span { strong { "Pad: " } "{p.lat_deg:.5}, {p.lon_deg:.5}" }
+            } else {
+                span { strong { "Pad: " } "not set. While the lock is on and no pad is set, the station refuses the gated commands." }
+            }
+            if admin {
+                button { r#type: "button", class: "gs-btn", "data-proximity-set-pad": "",
+                    onclick: move |_| super::settings_navigation::open_station_positions(),
+                    if pad.is_some() { "Change in Station locations" } else { "Set in Station locations" }
+                }
+            } else if pad.is_none() {
+                span { class: "gs26-station-note", "An administrator sets it in {super::settings_navigation::STATION_LOCATIONS_PATH}." }
             }
         }
     }
@@ -850,6 +939,9 @@ fn EndOverride() -> Element {
 // ---------------------------------------------------------------------------
 // Settings
 
+/// Behind the (i) of "This device".
+const USER_INFO: &str = "When the station turns the lock on, this device takes part unless you opt out here. It works out on the device whether you are within the lockout radius of the pad and sends the station only in range / out of range. Your location is never sent.\n\nThese choices are stored on this device for your account.";
+
 fn permission_text(permission: Permission) -> &'static str {
     match permission {
         Permission::NotDetermined => "Not asked yet",
@@ -860,15 +952,18 @@ fn permission_text(permission: Permission) -> &'static str {
     }
 }
 
-/// Settings > Proximity (this device): participation, permission, and
-/// what this device reports. Stored on this device only.
+/// Settings > Ground Station > Safety, "This device": participation,
+/// permission, and what this device reports. Stored on this device only.
 #[component]
-pub(in crate::telemetry_dashboard) fn ProximityUserSettings(theme: ThemeConfig) -> Element {
+pub(in crate::telemetry_dashboard) fn ProximityUserSettings() -> Element {
     let _ = PREFS_REVISION.read();
     let status = PROXIMITY_STATUS.read().clone();
     let own = OWN.read().clone();
     let Some((key, user)) = account_key() else {
-        return rsx! { section { p { "Sign in to take part in the proximity lock." } } };
+        return rsx! { section { "data-proximity-user": "", style: "display:grid;gap:10px;min-width:0;",
+            super::info_modal::InfoHeading { title: "This device".to_string(), info: USER_INFO.to_string() }
+            p { class: "gs26-station-note", "Sign in to take part in the proximity lock." }
+        } };
     };
     let prefs = load_prefs().account(&key);
     let name = device_name(&prefs, &user);
@@ -879,10 +974,7 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings(theme: ThemeConfig) 
     let key_name = key.clone();
     rsx! {
         section { "data-proximity-user": "", style: "display:grid;gap:10px;min-width:0;",
-            h3 { style: "margin:0;", "Proximity lock (this device)" }
-            p { style: "margin:0;color:{theme.text_muted};",
-                "When the station turns the lock on, this device takes part unless you opt out here. It works out on the device whether you are within the lockout radius of the pad and sends the station only in range / out of range. Your location is never sent."
-            }
+            super::info_modal::InfoHeading { title: "This device".to_string(), info: USER_INFO.to_string() }
             if !enabled {
                 p { role: "status", class: "gs-notice", style: "margin:0;", "The station has the proximity lock off. Nothing is sent." }
             }
@@ -937,8 +1029,8 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings(theme: ThemeConfig) 
     }
 }
 
-/// Settings > Safety (station): the lock's settings for administrators,
-/// read-only for everyone else, with the device list.
+/// Settings > Ground Station > Safety: the lock's settings for
+/// administrators, read-only for everyone else.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig) -> Element {
     // A write owner bound to this view's station and sign-in, as the other
@@ -968,19 +1060,10 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
     let update = SettingsUpdate::between(&current, &next);
     let valid = validate_settings(&next);
     let number = |text: String, fallback: u32| text.trim().parse::<u32>().unwrap_or(fallback);
-    let devices = status
-        .as_ref()
-        .map(|s| s.devices.clone())
-        .unwrap_or_default();
     rsx! {
         section { "data-proximity-admin": "", style: "display:grid;gap:10px;min-width:0;",
-            h3 { style: "margin:0;", "Personnel proximity lock" }
-            p { style: "margin:0;color:{theme.text_muted};",
-                "Optional. When on, devices that take part tell the station only whether they are within the radius of the pad (set in Station positions); while one is, the station refuses the gated commands. The station decides which commands are gated and which always run. Users may opt out on their own devices."
-            }
-            if let Some(s) = status.as_ref().filter(|s| s.settings.enabled) {
-                p { role: "status", "data-proximity-summary": "", style: "margin:0;", "{s.summary}" }
-            }
+            super::info_modal::InfoHeading { title: "Proximity lock settings".to_string(),
+                info: "Optional. When on, devices that take part tell the station only whether they are within the radius of the pad (set in Station locations); while one is, the station refuses the gated commands. The station decides which commands are gated and which always run. Users may opt out on their own devices.".to_string() }
             fieldset { disabled: !admin || busy(), style: "display:grid;gap:8px;border:1px solid {theme.border};border-radius:10px;padding:10px;",
                 legend { if admin { "Settings" } else { "Settings (administrator only)" } }
                 label { style: "display:flex;gap:8px;align-items:center;font-weight:700;",
@@ -1007,11 +1090,6 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                     label { input { r#type: "checkbox", checked: next.blocks.fill, onchange: move |e| draft.with_mut(|d| d.blocks.fill = e.checked()) } " Fill sequences" }
                     label { input { r#type: "checkbox", checked: next.blocks.launch, onchange: move |e| draft.with_mut(|d| d.blocks.launch = e.checked()) } " Launch and ignition" }
                     label { input { r#type: "checkbox", checked: next.blocks.manual_valves, onchange: move |e| draft.with_mut(|d| d.blocks.manual_valves = e.checked()) } " Single manual valve opens" }
-                    if let Some(s) = status.as_ref().filter(|s| s.settings.enabled) {
-                        for line in command_lists_text(s) {
-                            small { style: "flex-basis:100%;opacity:0.8;", "data-proximity-commands": "", "{line}" }
-                        }
-                    }
                 }
                 if !gateable.is_empty() {
                     div { role: "group", "aria-label": "Exempt commands", "data-proximity-exempt": "", style: "display:flex;flex-wrap:wrap;gap:12px;",
@@ -1058,9 +1136,6 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                             onclick: { let current = current.clone(); move |_| draft.set(current.clone()) }, "Discard" }
                     }
                 }
-            }
-            if !devices.is_empty() {
-                DeviceTable { devices, admin }
             }
             if let Some((ok, text)) = result() {
                 p { role: if ok { "status" } else { "alert" }, class: if ok { "gs-notice" } else { "gs-notice gs-notice--danger" }, style: "margin:0;", "{text}" }
