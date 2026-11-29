@@ -75,6 +75,40 @@ code paths as the build-only CI (`platforms.yml`), with warnings fatal:
     `notarize_macos` runs `notarytool submit --wait`, `stapler staple`,
     `stapler validate` and spctl.
 
+### Build once: the release signs main's build
+
+The push to `main` that a release tag points at already builds every
+platform with the release command. On `main` only, `platforms.yml` keeps
+each release target's output as a `candidate-<target>` artifact for 30 days
+(`python scripts/ci/frontend.py candidate`): unsigned, built without any
+secret, with `candidate.json` naming the commit, version, build and each
+file's SHA-256.
+
+The release's `version` job (`release-source`) looks for the successful
+`All frontend platforms` push run on `main` for the tag's exact commit
+holding all seven candidates, and its summary says which way the run goes.
+When it finds one:
+
+| Platform | In the release |
+|---|---|
+| Linux, Linux arm64, Windows | published as main built them (never signed); the `unsigned` jobs run on ubuntu-24.04 and only download |
+| Android APKs | main's APK (CI development signature, no JAR signature files) re-signed with the upload key by apksigner, exactly as `--final` signs bundletool's APK; `release-verify` checks signer, v2 scheme and 16 KB alignment as before |
+| macOS DMGs | main's unsigned `.app` (kept as a tar so its symlinks survive) signed with Developer ID, packed into the DMG and notarized by `build.py macos_sign existing` / `macos_notarize existing`, the steps `--final` runs after compiling; `release-verify` as before |
+| Play phone AAB | main's unsigned Gradle bundle signed with jarsigner, as `--final --package-type aab` does; `release-store-verify` checks signer, package, versionCode and alignment as before |
+| Play Wear OS AAB | still built in the `play` job (Gradle only, a few minutes): platform CI builds the Wear APK, not the stamped Play bundle |
+| TestFlight IPA, dSYM | still built in the `testflight` job: App Store signing needs the provisioning profiles while packaging (the embedded watch app and Live Activity are signed inside out with their own profiles), and the store build compiles with line tables for the dSYM that must match the shipped binary |
+
+`android-launch` is skipped then: main's run of the same commit already
+launched its release APK on API 36 and 24, and it had to pass for the run to
+succeed. Each reused job checks the candidate's commit, version, build and
+file hashes before signing anything.
+
+The release builds everything itself, as before, when there is no such run:
+the tag was pushed before main's CI finished, the candidates expired, the
+tag is on a commit only `dev` has, or the API could not be read. Dispatch
+with `rebuild` ticked to force that. A dry run dispatched from `main` reuses
+main's build too, so it also proves the reuse path.
+
 ## 0. Protected refs (once)
 
 The `version` job runs `frontend.py release-guard` before anything else. It

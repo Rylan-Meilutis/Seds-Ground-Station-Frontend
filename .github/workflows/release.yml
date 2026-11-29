@@ -9,8 +9,19 @@ name: Release
 # docs/releasing.md. Untrusted pull requests never run it. The version job
 # refuses any run that is not from a protected ref, or whose tag is not on
 # main or dev, and every job holding a secret depends on it.
-# No job here restores a dependency cache: a cache written by a less-trusted run
-# could change a signed build. Gradle download outages are retried instead.
+# Build once, release that build: when main's "All frontend platforms" run for
+# the tag's commit succeeded and still holds its release candidates (unsigned,
+# built with the release command, kept 30 days; platforms.yml), the version job
+# picks it (release-source) and the jobs below download those builds and only
+# sign them: Linux and Windows are published as built, the APKs are re-signed
+# with apksigner, the macOS apps are signed and notarized, the Play phone AAB
+# is signed with jarsigner (scripts/ci/frontend_parts/45_release_reuse.py).
+# TestFlight and the Wear OS AAB are still built here. Without such a run
+# (none yet, artifacts expired, a tag on a dev-only commit) or with the
+# `rebuild` input, everything is built here as before. The version job's
+# summary says which.
+# Dependency caches are restored (written by platform CI, never saved here);
+# Gradle download outages are retried.
 'on':
   push:
     tags:
@@ -31,6 +42,11 @@ name: Release
         required: false
         type: boolean
         default: true
+      rebuild:
+        description: Build every platform in this run even when main's CI already built this commit
+        required: false
+        type: boolean
+        default: false
       play_track:
         description: Google Play testing track (tag pushes use the PLAY_TRACK repository variable, default internal)
         required: false
@@ -45,8 +61,11 @@ name: Release
         required: false
         type: string
         default: ''
+# actions: read lets the version job find main's run and the jobs download
+# its artifacts with the job token.
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
@@ -66,6 +85,9 @@ jobs:
       build: ${{ steps.version.outputs.build }}
       guarded: ${{ steps.guard.outputs.guarded }}
       ref: ${{ steps.guard.outputs.ref }}
+      commit: ${{ steps.guard.outputs.commit }}
+      reuse: ${{ steps.source.outputs.reuse }}
+      reuse_run: ${{ steps.source.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -84,12 +106,22 @@ jobs:
     - name: Tag matches Cargo.toml version and Dioxus.toml build
       id: version
       run: python scripts/ci/frontend.py release-version --tag "$RELEASE_TAG"
+    # Main's successful platform run for this exact commit, with every release
+    # candidate unexpired; otherwise (or with the rebuild input) build here.
+    - name: Release source, main's CI build or this run
+      id: source
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RELEASE_COMMIT: ${{ steps.guard.outputs.commit }}
+        RELEASE_REBUILD: ${{ inputs.rebuild && 'true' || 'false' }}
+      run: python scripts/ci/frontend.py release-source
     - run: python -m pip install PyYAML==6.0.3
     - name: CI contracts
       run: python -W error -m unittest discover -s tests -p 'test_ci*.py' -v
+  # Reusing main's build needs no native runner: it only downloads the files.
   unsigned:
     needs: version
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ needs.version.outputs.reuse == 'true' && 'ubuntu-24.04' || matrix.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: true
@@ -103,6 +135,8 @@ jobs:
           runner: windows-2022
     env:
       CI_FRONTEND_TARGET: ${{ matrix.target }}
+      RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
+      RELEASE_SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -111,10 +145,11 @@ jobs:
       with:
         python-version: '3.11'
     - uses: actions/setup-node@v5
+      if: needs.version.outputs.reuse != 'true'
       with:
         node-version: '22'
     - name: Linux native libraries
-      if: runner.os == 'Linux'
+      if: needs.version.outputs.reuse != 'true' && runner.os == 'Linux'
       # Every package below comes from Ubuntu. The runner image's Microsoft
       # repository has answered 403 and failed apt-get update (run
       # 46046192557), so its source files are dropped first.
@@ -123,6 +158,7 @@ jobs:
         sudo apt-get -o Acquire::Retries=3 update
         sudo apt-get -o Acquire::Retries=3 install -y pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libclang-dev cmake ninja-build patchelf file unzip zip fuse3 libfuse2t64 rpm makepkg libarchive-tools pacman-package-manager fakeroot flatpak desktop-file-utils appstream gnupg zstd
     - name: Windows MSVC environment
+      # Reusing main's build runs on Linux, so this is skipped then.
       if: runner.os == 'Windows'
       # What ilammy/msvc-dev-cmd did (it has no Node 24 release): run the
       # newest Visual Studio's vcvars64.bat and export what it changed.
@@ -143,15 +179,18 @@ jobs:
         }
         if (-not ($lines -match '^VCToolsInstallDir=')) { throw 'vcvars64.bat set no VCToolsInstallDir' }
     - name: Cached dx build tool
+      if: needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: .ci-tools/dx
         key: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--restore-only
         restore-keys: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--
     - name: Pinned frontend tools, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py bootstrap
     # Compiled dependencies saved by platform CI (tags read main's); never saved here.
     - name: Cached compiled dependencies
+      if: needs.version.outputs.reuse != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       with:
         prefix-key: v1-deps
@@ -160,9 +199,22 @@ jobs:
         cache-bin: false
         save-if: false
     - name: Fetch the current lock over the restored registry
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py refetch
     - name: Release build, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py release-build
+    - name: Main's build of this commit
+      if: needs.version.outputs.reuse == 'true'
+      uses: actions/download-artifact@v7
+      with:
+        name: candidate-${{ matrix.target }}
+        path: candidate/${{ matrix.target }}
+        run-id: ${{ needs.version.outputs.reuse_run }}
+        github-token: ${{ github.token }}
+    - name: Main's build, checked against the tag and commit
+      if: needs.version.outputs.reuse == 'true'
+      run: python scripts/ci/frontend.py release-reuse
     - name: Stage release assets
       run: python scripts/ci/frontend.py release-stage
     - uses: actions/upload-artifact@v6
@@ -192,6 +244,8 @@ jobs:
     env:
       CI_FRONTEND_TARGET: ${{ matrix.target }}
       ANDROID_EXPECTED_CERT_SHA256: ${{ vars.ANDROID_EXPECTED_CERT_SHA256 }}
+      RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
+      RELEASE_SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -200,6 +254,7 @@ jobs:
       with:
         python-version: '3.11'
     - uses: actions/setup-node@v5
+      if: needs.version.outputs.reuse != 'true'
       with:
         node-version: '22'
     - uses: actions/setup-java@v5
@@ -219,6 +274,7 @@ jobs:
     # Gradle's downloads saved by platform CI; Maven Central rate-limits
     # (429) hosted runners. Restored only, never saved here.
     - name: Cached Gradle downloads
+      if: needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: |
@@ -229,15 +285,18 @@ jobs:
         key: gradle-downloads-android-${{ hashFiles('build.py', 'Cargo.toml', 'watch/wear/**/*.gradle.kts', 'watch/wear/gradle/**') }}
         restore-keys: gradle-downloads-android-
     - name: Cached dx build tool
+      if: needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: .ci-tools/dx
         key: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--restore-only
         restore-keys: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--
     - name: Pinned frontend tools, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py bootstrap
     # Compiled dependencies saved by platform CI (tags read main's); never saved here.
     - name: Cached compiled dependencies
+      if: needs.version.outputs.reuse != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       with:
         prefix-key: v1-deps
@@ -246,7 +305,16 @@ jobs:
         cache-bin: false
         save-if: false
     - name: Fetch the current lock over the restored registry
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py refetch
+    - name: Main's build of this commit
+      if: needs.version.outputs.reuse == 'true'
+      uses: actions/download-artifact@v7
+      with:
+        name: candidate-${{ matrix.target }}
+        path: candidate/${{ matrix.target }}
+        run-id: ${{ needs.version.outputs.reuse_run }}
+        github-token: ${{ github.token }}
     - name: Production signing keystore from secrets
       env:
         ANDROID_UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_B64 }}
@@ -254,11 +322,21 @@ jobs:
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-android-signing
     - name: Release build and production signing, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       env:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-build
+    # The APK main built (CI development key) re-signed with the upload key,
+    # as build.py --final signs bundletool's APK; release-verify follows.
+    - name: Main's APK, production signing
+      if: needs.version.outputs.reuse == 'true'
+      env:
+        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
+      run: python scripts/ci/frontend.py release-reuse
     - name: Verify APK signature
       run: python scripts/ci/frontend.py release-verify
     - name: Stage release assets
@@ -278,9 +356,11 @@ jobs:
   # render on an API 36 emulator (scripts/android_launch_smoke.py). publish,
   # dry-run and the Play upload wait for it. Hosted arm64 runners expose no
   # KVM, so the arm64 store APK itself cannot be launched here.
+  # Reusing main's build: main's run of the same commit already launched its
+  # release APK on API 36 and 24 (platforms.yml android-launch), so this is skipped.
   android-launch:
     needs: version
-    if: ${{ needs.version.outputs.guarded == 'true' }}
+    if: ${{ needs.version.outputs.guarded == 'true' && needs.version.outputs.reuse != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -385,6 +465,8 @@ jobs:
           runner: macos-15-intel
     env:
       CI_FRONTEND_TARGET: ${{ matrix.target }}
+      RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
+      RELEASE_SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -393,6 +475,7 @@ jobs:
       with:
         python-version: '3.11'
     - uses: actions/setup-node@v5
+      if: needs.version.outputs.reuse != 'true'
       with:
         node-version: '22'
     # Apple silicon builds with Xcode 27 (macOS 27 SDK). The xcode-27 image
@@ -403,15 +486,18 @@ jobs:
     - name: Xcode availability
       run: xcodebuild -version
     - name: Cached dx build tool
+      if: needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: .ci-tools/dx
         key: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--restore-only
         restore-keys: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--
     - name: Pinned frontend tools, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py bootstrap
     # Compiled dependencies saved by platform CI (tags read main's); never saved here.
     - name: Cached compiled dependencies
+      if: needs.version.outputs.reuse != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       with:
         prefix-key: v1-deps
@@ -420,7 +506,16 @@ jobs:
         cache-bin: false
         save-if: false
     - name: Fetch the current lock over the restored registry
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py refetch
+    - name: Main's build of this commit
+      if: needs.version.outputs.reuse == 'true'
+      uses: actions/download-artifact@v7
+      with:
+        name: candidate-${{ matrix.target }}
+        path: candidate/${{ matrix.target }}
+        run-id: ${{ needs.version.outputs.reuse_run }}
+        github-token: ${{ github.token }}
     - name: Developer ID keychain and notarization profile from secrets
       env:
         MACOS_DEVELOPER_ID_P12_B64: ${{ secrets.MACOS_DEVELOPER_ID_P12_B64 }}
@@ -434,7 +529,13 @@ jobs:
         APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       run: python scripts/ci/frontend.py release-macos-signing
     - name: Release build, Developer ID signing and notarization, warnings fatal
+      if: needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py release-build
+    # Main's unsigned app: the signing, DMG and notarization build.py --final
+    # runs after compiling (build.py macos_sign / macos_notarize existing).
+    - name: Main's app, Developer ID signing and notarization, warnings fatal
+      if: needs.version.outputs.reuse == 'true'
+      run: python scripts/ci/frontend.py release-reuse
     - name: Verify signature, notarization and Gatekeeper
       run: python scripts/ci/frontend.py release-verify
     - name: Stage release assets
@@ -455,7 +556,7 @@ jobs:
     - android
     - macos
     - android-launch
-    if: ${{ always() && !inputs.dry_run && needs.version.result == 'success' && needs.version.outputs.guarded == 'true' && needs.unsigned.result == 'success' && needs.android.result == 'success' && needs.android-launch.result == 'success' && (needs.macos.result == 'success' || (inputs.skip_macos && needs.macos.result == 'skipped')) }}
+    if: ${{ always() && !inputs.dry_run && needs.version.result == 'success' && needs.version.outputs.guarded == 'true' && needs.unsigned.result == 'success' && needs.android.result == 'success' && (needs.android-launch.result == 'success' || (needs.version.outputs.reuse == 'true' && needs.android-launch.result == 'skipped')) && (needs.macos.result == 'success' || (inputs.skip_macos && needs.macos.result == 'skipped')) }}
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -467,6 +568,7 @@ jobs:
       TAG: ${{ needs.version.outputs.tag }}
       TITLE: ${{ needs.version.outputs.name }}
       MACOS_INCLUDED: ${{ needs.macos.result == 'success' }}
+      SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -505,6 +607,12 @@ jobs:
         {
           echo "## Published $TITLE"
           echo
+          if [ -n "$SOURCE_RUN" ]; then
+            echo "Built by main's platform CI run $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$SOURCE_RUN, signed in this run."
+          else
+            echo "Built in this run."
+          fi
+          echo
           echo '```'
           cat release-assets/SHA256SUMS
           echo '```'
@@ -520,11 +628,12 @@ jobs:
     - android
     - macos
     - android-launch
-    if: ${{ always() && inputs.dry_run && needs.version.result == 'success' && needs.unsigned.result == 'success' && needs.android.result == 'success' && needs.android-launch.result == 'success' && (needs.macos.result == 'success' || (inputs.skip_macos && needs.macos.result == 'skipped')) }}
+    if: ${{ always() && inputs.dry_run && needs.version.result == 'success' && needs.unsigned.result == 'success' && needs.android.result == 'success' && (needs.android-launch.result == 'success' || (needs.version.outputs.reuse == 'true' && needs.android-launch.result == 'skipped')) && (needs.macos.result == 'success' || (inputs.skip_macos && needs.macos.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       MACOS_INCLUDED: ${{ needs.macos.result == 'success' }}
+      SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -547,6 +656,11 @@ jobs:
           echo "## Dry run: nothing published"
           echo
           echo 'Signed assets are the `release-*` artifacts of this run.'
+          if [ -n "$SOURCE_RUN" ]; then
+            echo "Built by main's platform CI run $SOURCE_RUN, signed in this run."
+          else
+            echo "Built in this run."
+          fi
           echo
           echo '```'
           cat release-assets/SHA256SUMS
@@ -674,7 +788,9 @@ jobs:
     needs:
     - version
     - android-launch
-    if: ${{ needs.version.outputs.guarded == 'true' && needs.android-launch.result == 'success' }}
+    # The launch gate is this run's android-launch, or (reusing main's build)
+    # main's own launch test of the same commit.
+    if: ${{ !cancelled() && needs.version.outputs.guarded == 'true' && (needs.android-launch.result == 'success' || (needs.version.outputs.reuse == 'true' && needs.android-launch.result == 'skipped')) }}
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -686,6 +802,8 @@ jobs:
       # the Wear internal testing track). Unset: the Wear OS app is built and
       # verified but not uploaded (a warning says so). docs/releasing.md.
       PLAY_WEAR_TRACK: ${{ vars.PLAY_WEAR_TRACK }}
+      RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
+      RELEASE_SOURCE_RUN: ${{ needs.version.outputs.reuse_run }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -701,7 +819,7 @@ jobs:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       run: python scripts/ci/frontend.py release-store-check --store play
     - uses: actions/setup-node@v5
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       with:
         node-version: '22'
     - uses: actions/setup-java@v5
@@ -724,7 +842,7 @@ jobs:
     # Gradle's downloads saved by platform CI; Maven Central rate-limits
     # (429) hosted runners. Restored only, never saved here.
     - name: Cached Gradle downloads
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: |
@@ -747,18 +865,18 @@ jobs:
         key: gradle-downloads-wearos-${{ hashFiles('build.py', 'Cargo.toml', 'watch/wear/**/*.gradle.kts', 'watch/wear/gradle/**') }}
         restore-keys: gradle-downloads-wearos-
     - name: Cached dx build tool
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       uses: actions/cache/restore@v5
       with:
         path: .ci-tools/dx
         key: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--restore-only
         restore-keys: dx-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_FRONTEND_TARGET }}--
     - name: Pinned frontend tools, warnings fatal
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py bootstrap
     # Compiled dependencies saved by platform CI (tags read main's); never saved here.
     - name: Cached compiled dependencies
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       with:
         prefix-key: v1-deps
@@ -767,7 +885,7 @@ jobs:
         cache-bin: false
         save-if: false
     - name: Fetch the current lock over the restored registry
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       run: python scripts/ci/frontend.py refetch
     - name: Upload keystore from secrets
       if: steps.store.outputs.enabled == 'true'
@@ -777,12 +895,29 @@ jobs:
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-android-signing
     - name: Release AABs (phone and Wear OS), upload-key signing, warnings fatal
-      if: steps.store.outputs.enabled == 'true'
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse != 'true'
       env:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-store-build
+    - name: Main's build of this commit
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse == 'true'
+      uses: actions/download-artifact@v7
+      with:
+        name: candidate-android
+        path: candidate/android
+        run-id: ${{ needs.version.outputs.reuse_run }}
+        github-token: ${{ github.token }}
+    # Main's unsigned phone AAB signed with jarsigner, as build.py --final
+    # --package-type aab does; the Wear OS AAB (Gradle only) is built here.
+    - name: Main's phone AAB signed, Wear OS AAB built, warnings fatal
+      if: steps.store.outputs.enabled == 'true' && needs.version.outputs.reuse == 'true'
+      env:
+        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
+      run: python scripts/ci/frontend.py release-store-reuse
     - name: Verify phone and Wear OS AAB signer, package and versionCode
       if: steps.store.outputs.enabled == 'true'
       run: python scripts/ci/frontend.py release-store-verify

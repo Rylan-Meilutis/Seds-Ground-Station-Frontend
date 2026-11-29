@@ -141,13 +141,19 @@ PLAY_WEAR_HELP = ("Enable Wear OS for this app in Play Console: Test and release
                   "See docs/releasing.md.")
 
 
+def repository_version():
+    """(Cargo.toml's version, Dioxus.toml's build) of the checkout."""
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    build = str(tomllib.loads((ROOT / "Dioxus.toml").read_text(encoding="utf-8"))["application"]["build"])
+    return version, build
+
+
 def release_version(tag):
     """The tag must name exactly Cargo.toml's version and Dioxus.toml's build."""
     match = RELEASE_TAG.fullmatch(tag or "")
     if not match:
         raise RuntimeError(f"Release tag must look like v<major>.<minor>.<patch>b<build> (e.g. v0.3.1b36), got {tag!r}")
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
-    build = str(tomllib.loads((ROOT / "Dioxus.toml").read_text(encoding="utf-8"))["application"]["build"])
+    version, build = repository_version()
     if (match.group(1), match.group(2)) != (version, build):
         raise RuntimeError(f"Tag {tag} does not match Cargo.toml version {version} and Dioxus.toml build {build}; "
                            f"expected v{version}b{build}")
