@@ -33,7 +33,7 @@ use chart_group::*;
 mod summary;
 pub(in crate::telemetry_dashboard) use summary::*;
 
-const _ACTIVE_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab::";
+const ACTIVE_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab::";
 const DATA_TAB_RESPONSIVE_CSS: &str = r#"
 .gs26-data-tab-shell, .gs26-data-subtab-shell { min-width: 0; width:100%; align-self:stretch; box-sizing:border-box; }
 .gs26-data-tab-toggle, .gs26-data-subtab-toggle { display:none; }
@@ -177,7 +177,7 @@ fn microvolt_axis_labels_remain_distinct() {
 }
 
 fn subtab_storage_key(tab_id: &str) -> String {
-    format!("{_ACTIVE_SUBTAB_STORAGE_KEY_PREFIX}{tab_id}")
+    format!("{ACTIVE_SUBTAB_STORAGE_KEY_PREFIX}{tab_id}")
 }
 
 fn retain_recent_chart_cache_entries<T>(cache: &mut HashMap<u64, T>) {

@@ -35,14 +35,14 @@ fn assert_ungated(text: &str, what: &str) {
 fn media_tabs_are_selected_without_platform_gates() {
     let connection = include_str!("../dashboard_connection.rs");
     for signature in [
-        "fn _available_main_tabs(",
-        "fn _configured_main_tabs(",
-        "fn _main_tab_from_str(",
-        "fn _main_tab_to_str(",
+        "fn available_main_tabs(",
+        "fn configured_main_tabs(",
+        "fn main_tab_from_str(",
+        "fn main_tab_to_str(",
     ] {
         assert_ungated(&body(connection, signature), signature);
     }
-    let available = body(connection, "fn _available_main_tabs(")
+    let available = body(connection, "fn available_main_tabs(")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");

@@ -73,7 +73,7 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
 fn secondary_choice(previous: &[MainTab], primary: MainTab, saved: &str) -> String {
     match previous {
         [first, second] if *second == primary && *first != primary => {
-            _main_tab_to_str(*first).into()
+            main_tab_to_str(*first).into()
         }
         _ => saved.into(),
     }
@@ -98,7 +98,7 @@ fn resolve(primary: MainTab, secondary: &str, available: &[MainTab], split: bool
             .filter(|tab| *tab != primary && secondary_allowed(*tab, primary));
         let selected = candidates
             .clone()
-            .find(|tab| _main_tab_to_str(*tab) == secondary)
+            .find(|tab| main_tab_to_str(*tab) == secondary)
             .or_else(|| candidates.clone().find(|tab| *tab == MainTab::Data))
             .or_else(|| candidates.clone().find(|tab| *tab == MainTab::Actions))
             .or_else(|| candidates.next());
@@ -189,7 +189,7 @@ pub(in crate::telemetry_dashboard) fn use_workspace(
             && *loaded_key.read() == key
             && applied_key.read().as_ref() != Some(&key)
         {
-            let selected = _main_tab_from_str(&preference.peek().primary);
+            let selected = main_tab_from_str(&preference.peek().primary);
             if available.contains(&selected) {
                 primary.set(selected);
             }
@@ -201,12 +201,12 @@ pub(in crate::telemetry_dashboard) fn use_workspace(
         let selected = *primary.read();
         let mut next = preference.read().clone();
         if *wide.read() && *loaded_key.read() == key && applied_key.read().as_ref() == Some(&key) {
-            next.primary = _main_tab_to_str(selected).into();
+            next.primary = main_tab_to_str(selected).into();
             if let Some(previous) = last_primary.replace(Some(selected))
                 && previous != selected
-                && next.secondary == _main_tab_to_str(selected)
+                && next.secondary == main_tab_to_str(selected)
             {
-                next.secondary = _main_tab_to_str(previous).into();
+                next.secondary = main_tab_to_str(previous).into();
             }
             if let Ok(value) = serde_json::to_string(&next) {
                 persist::set_string(&key, &value);
@@ -283,16 +283,16 @@ pub(in crate::telemetry_dashboard) fn WorkspaceToolbar(
                 if let Some(secondary) = secondary {
                     label { span { "Left" }
                         select { "aria-label": "First workspace pane",
-                            onchange: move |event| selected_primary.set(_main_tab_from_str(&event.value())),
+                            onchange: move |event| selected_primary.set(main_tab_from_str(&event.value())),
                             for (tab, label) in views.iter().cloned() {
-                                option { key: "{_main_tab_to_str(tab)}", value: _main_tab_to_str(tab), selected: tab == primary, "{label}" }
+                                option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == primary, "{label}" }
                             }
                         }
                     }
                     label { span { "Right" }
                         select { "aria-label": "Second workspace pane",
                             onchange: move |event| {
-                                let chosen = _main_tab_from_str(&event.value());
+                                let chosen = main_tab_from_str(&event.value());
                                 if chosen == primary {
                                     // Same tab on both sides: swap them. The
                                     // primary-change effect moves the old
@@ -305,7 +305,7 @@ pub(in crate::telemetry_dashboard) fn WorkspaceToolbar(
                                 }
                             },
                             for (tab, label) in views.iter().cloned().filter(|(tab, _)| *tab == primary || secondary_allowed(*tab, primary)) {
-                                option { key: "{_main_tab_to_str(tab)}", value: _main_tab_to_str(tab), selected: tab == secondary, "{label}" }
+                                option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == secondary, "{label}" }
                             }
                         }
                     }

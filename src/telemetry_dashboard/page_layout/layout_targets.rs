@@ -14,8 +14,8 @@ use super::layout_editor::{
 };
 use super::navigation_rail;
 use super::{
-    _available_main_tabs, _main_tab_from_str, _main_tab_label, _main_tab_to_str,
-    _primary_and_more_tabs, DashboardCustomization, MainTab, save_dashboard_customization,
+    DashboardCustomization, MainTab, available_main_tabs, main_tab_from_str, main_tab_label,
+    main_tab_to_str, primary_and_more_tabs, save_dashboard_customization,
 };
 use dioxus::prelude::*;
 
@@ -28,14 +28,14 @@ pub(in crate::telemetry_dashboard) fn pages_target(
     calibration: Option<bool>,
     mut customization: Signal<DashboardCustomization>,
 ) -> LayoutTarget {
-    let available = _available_main_tabs(layout, abort_only_mode, calibration);
+    let available = available_main_tabs(layout, abort_only_mode, calibration);
     let catalog: Vec<EditorItem> = available
         .iter()
         .map(|tab| {
-            let id = _main_tab_to_str(*tab);
+            let id = main_tab_to_str(*tab);
             EditorItem {
                 id: id.to_string(),
-                label: _main_tab_label(layout, *tab),
+                label: main_tab_label(layout, *tab),
                 group: navigation_rail::group(id).to_string(),
                 icon: Some(navigation_rail::icon(id)),
                 locked: *tab == MainTab::State,
@@ -46,12 +46,12 @@ pub(in crate::telemetry_dashboard) fn pages_target(
         .collect();
     let ids = |tabs: Vec<MainTab>| {
         tabs.into_iter()
-            .map(|tab| _main_tab_to_str(tab).to_string())
+            .map(|tab| main_tab_to_str(tab).to_string())
             .collect::<Vec<_>>()
     };
     let current = customization.read().clone();
-    let (primary, more) = _primary_and_more_tabs(layout, abort_only_mode, calibration, &current);
-    let (default_primary, default_more) = _primary_and_more_tabs(
+    let (primary, more) = primary_and_more_tabs(layout, abort_only_mode, calibration, &current);
+    let (default_primary, default_more) = primary_and_more_tabs(
         layout,
         abort_only_mode,
         calibration,
@@ -118,7 +118,7 @@ pub(super) fn customization_from(
         next.primary.insert(0, "state".to_string());
     }
     for tab in available {
-        let id = _main_tab_to_str(*tab).to_string();
+        let id = main_tab_to_str(*tab).to_string();
         if *tab == MainTab::State {
             continue;
         }
@@ -130,7 +130,7 @@ pub(super) fn customization_from(
     }
     // Pages this session cannot see keep their previous setting.
     for id in previous.hidden.iter().chain(previous.shown.iter()) {
-        let tab = _main_tab_from_str(id);
+        let tab = main_tab_from_str(id);
         if !available.contains(&tab) {
             if previous.hidden.contains(id) && !next.hidden.contains(id) {
                 next.hidden.push(id.clone());

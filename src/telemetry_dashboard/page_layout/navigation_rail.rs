@@ -159,7 +159,7 @@ fn NavigationLink(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{_main_tab_to_str, MainTab};
+    use super::super::{MainTab, main_tab_to_str};
     use super::icon;
 
     /// Every tab in turn; adding a tab without extending this fails to compile.
@@ -197,7 +197,7 @@ mod tests {
         let mut seen = std::collections::HashMap::new();
         let mut tab = Some(MainTab::Checklists);
         while let Some(current) = tab {
-            let id = _main_tab_to_str(current);
+            let id = main_tab_to_str(current);
             assert_ne!(icon(id), icon("no such tab"), "{id} uses the fallback icon");
             if let Some(other) = seen.insert(icon(id), id) {
                 panic!("{id} and {other} share an icon");

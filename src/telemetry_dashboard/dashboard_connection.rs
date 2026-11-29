@@ -3,7 +3,7 @@ use super::*;
 
 // tab <-> string
 /// Converts a dashboard tab enum into its persisted string id.
-pub(super) fn _main_tab_to_str(tab: MainTab) -> &'static str {
+pub(super) fn main_tab_to_str(tab: MainTab) -> &'static str {
     match tab {
         MainTab::Checklists => "checklists",
         MainTab::State => "state",
@@ -33,7 +33,7 @@ pub(super) fn _main_tab_to_str(tab: MainTab) -> &'static str {
 }
 
 /// Returns the default label for a dashboard tab when the layout config does not override it.
-pub(super) fn _default_main_tab_label(tab: MainTab) -> String {
+pub(super) fn default_main_tab_label(tab: MainTab) -> String {
     let lang = current_language();
     match tab {
         MainTab::Checklists => localized_copy(
@@ -130,17 +130,17 @@ pub(super) fn _default_main_tab_label(tab: MainTab) -> String {
 }
 
 /// Resolves the visible label for a dashboard tab from the loaded layout config.
-pub(super) fn _main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
+pub(super) fn main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
     layout
         .branding
         .tab_labels
-        .get(_main_tab_to_str(tab))
+        .get(main_tab_to_str(tab))
         .map(|label| translate_text(label))
-        .unwrap_or_else(|| _default_main_tab_label(tab))
+        .unwrap_or_else(|| default_main_tab_label(tab))
 }
 
 /// Converts a persisted tab id back into the corresponding enum.
-pub(super) fn _main_tab_from_str(s: &str) -> MainTab {
+pub(super) fn main_tab_from_str(s: &str) -> MainTab {
     match s {
         "checklists" => MainTab::Checklists,
         "state" => MainTab::State,
@@ -172,16 +172,16 @@ pub(super) fn _main_tab_from_str(s: &str) -> MainTab {
 }
 
 /// Returns whether a tab is enabled by the loaded layout config.
-pub(super) fn _layout_main_tab_enabled(layout: &LayoutConfig, tab: MainTab) -> bool {
+pub(super) fn layout_main_tab_enabled(layout: &LayoutConfig, tab: MainTab) -> bool {
     let listed = layout
         .main_tabs
         .iter()
-        .any(|id| _main_tab_from_str(id) == tab);
+        .any(|id| main_tab_from_str(id) == tab);
     listed && (tab != MainTab::NetworkTopology || layout.network_tab.enabled)
 }
 
 /// Returns whether the actions tab has at least one command the current session may send.
-pub(super) fn _actions_tab_has_visible_actions(
+pub(super) fn actions_tab_has_visible_actions(
     layout: &LayoutConfig,
     abort_only_mode: bool,
 ) -> bool {
@@ -189,7 +189,7 @@ pub(super) fn _actions_tab_has_visible_actions(
     auth::can_view_actions() && !layout.actions_tab.actions.is_empty()
 }
 
-pub(super) fn _calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
+pub(super) fn calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
     auth::can_view_calibration() && calibration_has_sensors.unwrap_or(true)
 }
 
@@ -228,7 +228,7 @@ impl Default for DashboardCustomization {
 
 /// Pages in the top bar by default: the state dashboard, commands, live data
 /// and the map. Everything else that is on sits under More.
-pub(super) fn _default_primary_tab(tab: MainTab) -> bool {
+pub(super) fn default_primary_tab(tab: MainTab) -> bool {
     matches!(
         tab,
         MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map
@@ -237,7 +237,7 @@ pub(super) fn _default_primary_tab(tab: MainTab) -> bool {
 
 /// Specialist and review pages start switched off; Settings → Layout turns
 /// them on. Operational pages and alerts start on.
-pub(super) fn _default_enabled_tab(tab: MainTab) -> bool {
+pub(super) fn default_enabled_tab(tab: MainTab) -> bool {
     !matches!(
         tab,
         MainTab::Detailed
@@ -253,7 +253,7 @@ pub(super) fn _default_enabled_tab(tab: MainTab) -> bool {
 
 impl DashboardCustomization {
     pub(super) fn is_hidden(&self, tab: MainTab) -> bool {
-        let id = _main_tab_to_str(tab);
+        let id = main_tab_to_str(tab);
         if tab == MainTab::State {
             return false;
         }
@@ -263,7 +263,7 @@ impl DashboardCustomization {
         if self.shown.iter().any(|h| h == id) || self.version == 0 {
             return false;
         }
-        !_default_enabled_tab(tab)
+        !default_enabled_tab(tab)
     }
 
     pub(super) fn is_primary(&self, tab: MainTab) -> bool {
@@ -271,17 +271,17 @@ impl DashboardCustomization {
             return true;
         }
         if self.primary.is_empty() {
-            _default_primary_tab(tab)
+            default_primary_tab(tab)
         } else {
-            self.primary.iter().any(|id| id == _main_tab_to_str(tab))
+            self.primary.iter().any(|id| id == main_tab_to_str(tab))
         }
     }
 
     /// Turn a page on (and keep it on when its default is off).
     pub(super) fn show(&mut self, tab: MainTab) {
-        let id = _main_tab_to_str(tab).to_string();
+        let id = main_tab_to_str(tab).to_string();
         self.hidden.retain(|h| *h != id);
-        if !_default_enabled_tab(tab) && !self.shown.contains(&id) {
+        if !default_enabled_tab(tab) && !self.shown.contains(&id) {
             self.shown.push(id);
         }
     }
@@ -327,24 +327,24 @@ pub(super) fn save_dashboard_customization(value: &DashboardCustomization) {
     }
 }
 
-pub(super) fn _available_main_tabs(
+pub(super) fn available_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
 ) -> Vec<MainTab> {
     let mut tabs = Vec::new();
     for id in &layout.main_tabs {
-        let tab = _main_tab_from_str(id);
-        if !_layout_main_tab_enabled(layout, tab) || tabs.contains(&tab) {
+        let tab = main_tab_from_str(id);
+        if !layout_main_tab_enabled(layout, tab) || tabs.contains(&tab) {
             continue;
         }
-        if tab == MainTab::Actions && !_actions_tab_has_visible_actions(layout, abort_only_mode) {
+        if tab == MainTab::Actions && !actions_tab_has_visible_actions(layout, abort_only_mode) {
             continue;
         }
         if tab == MainTab::FirmwareUpdate && !auth::can_send_command("FirmwareUpdate") {
             continue;
         }
-        if tab == MainTab::Calibration && !_calibration_tab_visible(calibration_has_sensors) {
+        if tab == MainTab::Calibration && !calibration_tab_visible(calibration_has_sensors) {
             continue;
         }
         tabs.push(tab);
@@ -425,14 +425,14 @@ pub(super) fn _ordered_available_main_tabs(
     calibration: Option<bool>,
     customization: &DashboardCustomization,
 ) -> Vec<MainTab> {
-    let mut tabs = _available_main_tabs(layout, abort_only_mode, calibration);
+    let mut tabs = available_main_tabs(layout, abort_only_mode, calibration);
     tabs.sort_by_key(|tab| {
         (
             *tab != MainTab::State,
             customization
                 .order
                 .iter()
-                .position(|id| id == _main_tab_to_str(*tab))
+                .position(|id| id == main_tab_to_str(*tab))
                 .unwrap_or(usize::MAX),
         )
     });
@@ -440,16 +440,16 @@ pub(super) fn _ordered_available_main_tabs(
 }
 
 /// Computes the final visible tab list after applying layout and auth filtering.
-pub(super) fn _configured_main_tabs(
+pub(super) fn configured_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
     customization: &DashboardCustomization,
 ) -> Vec<MainTab> {
-    let available = _available_main_tabs(layout, abort_only_mode, calibration_has_sensors);
+    let available = available_main_tabs(layout, abort_only_mode, calibration_has_sensors);
     let mut tabs = Vec::new();
     for id in &customization.order {
-        let tab = _main_tab_from_str(id);
+        let tab = main_tab_from_str(id);
         if available.contains(&tab) && !tabs.contains(&tab) && !customization.is_hidden(tab) {
             tabs.push(tab);
         }
@@ -477,13 +477,13 @@ pub(super) fn _configured_main_tabs(
 
 /// The enabled pages split into the top bar and the More menu, each in the
 /// viewer's order.
-pub(super) fn _primary_and_more_tabs(
+pub(super) fn primary_and_more_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
     customization: &DashboardCustomization,
 ) -> (Vec<MainTab>, Vec<MainTab>) {
-    _configured_main_tabs(
+    configured_main_tabs(
         layout,
         abort_only_mode,
         calibration_has_sensors,
@@ -583,21 +583,21 @@ impl UrlConfig {
             return;
         }
         if !clean.starts_with("https://") {
-            let key = _tls_skip_key(&clean);
+            let key = tls_skip_key(&clean);
             persist::set_string(&key, "false");
             return;
         }
-        let key = _tls_skip_key(&clean);
+        let key = tls_skip_key(&clean);
         persist::set_string(&key, if value { "true" } else { "false" });
     }
 
     /// Returns whether TLS validation is disabled for a specific backend base URL.
-    pub fn _skip_tls_verify_for_base(base: &str) -> bool {
+    pub fn skip_tls_verify_for_base(base: &str) -> bool {
         let clean = normalize_base_url(base.to_string());
         if clean.is_empty() || !clean.starts_with("https://") {
             return false;
         }
-        let key = _tls_skip_key(&clean);
+        let key = tls_skip_key(&clean);
         persist::get_string(&key)
             .map(|v| v == "true")
             .unwrap_or(false)
@@ -606,12 +606,12 @@ impl UrlConfig {
     /// Returns whether TLS validation is disabled for the currently selected backend base URL.
     pub fn _skip_tls_verify() -> bool {
         let base = UrlConfig::base_http();
-        UrlConfig::_skip_tls_verify_for_base(&base)
+        UrlConfig::skip_tls_verify_for_base(&base)
     }
 }
 
 /// Builds the persistence key used for the per-backend TLS validation override.
-pub(super) fn _tls_skip_key(base: &str) -> String {
+pub(super) fn tls_skip_key(base: &str) -> String {
     let mut cleaned = String::with_capacity(base.len());
     for ch in base.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -620,7 +620,7 @@ pub(super) fn _tls_skip_key(base: &str) -> String {
             cleaned.push('_');
         }
     }
-    format!("{_SKIP_TLS_VERIFY_KEY_PREFIX}{cleaned}")
+    format!("{SKIP_TLS_VERIFY_KEY_PREFIX}{cleaned}")
 }
 
 pub(super) static BASE_URL: GlobalSignal<String> = Signal::global(String::new);

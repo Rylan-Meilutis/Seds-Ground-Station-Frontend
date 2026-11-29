@@ -13,10 +13,10 @@ fn only_transport_and_temporary_http_failures_allow_original_lease_retention() {
 }
 #[test]
 fn export_tab_has_a_distinct_persistent_id() {
-    use super::super::{_main_tab_from_str, _main_tab_to_str, MainTab};
-    assert_eq!(_main_tab_to_str(MainTab::DataExport), "data-export");
-    assert!(_main_tab_from_str("data-export") == MainTab::DataExport);
-    assert!(_main_tab_from_str("data") == MainTab::Data);
+    use super::super::{MainTab, main_tab_from_str, main_tab_to_str};
+    assert_eq!(main_tab_to_str(MainTab::DataExport), "data-export");
+    assert!(main_tab_from_str("data-export") == MainTab::DataExport);
+    assert!(main_tab_from_str("data") == MainTab::Data);
 }
 #[test]
 fn date_range_is_explicit_utc_and_validated() {

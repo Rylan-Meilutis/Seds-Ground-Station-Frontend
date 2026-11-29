@@ -1,6 +1,6 @@
 use super::*;
 fn ids(tabs: Vec<MainTab>) -> Vec<&'static str> {
-    tabs.into_iter().map(_main_tab_to_str).collect()
+    tabs.into_iter().map(main_tab_to_str).collect()
 }
 #[test]
 fn distinct_configured_views_and_mobile_single_pane() {

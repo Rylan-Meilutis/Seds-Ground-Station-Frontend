@@ -7,14 +7,14 @@ fn media_tabs_roundtrip_and_customization_hides_optional_tools() {
     ))
     .unwrap();
     for tab in [MainTab::VoiceChat, MainTab::Media, MainTab::StreamManager] {
-        assert!(_main_tab_from_str(_main_tab_to_str(tab)) == tab);
+        assert!(main_tab_from_str(main_tab_to_str(tab)) == tab);
     }
     let customization = DashboardCustomization {
         order: vec!["my-dashboard".into(), "mission".into()],
         hidden: vec!["crew-voice".into(), "media".into(), "state".into()],
         ..Default::default()
     };
-    let tabs = _configured_main_tabs(&layout, false, None, &customization);
+    let tabs = configured_main_tabs(&layout, false, None, &customization);
     assert!(tabs[0] == MainTab::State);
     assert!(tabs[1] == MainTab::Mission);
     assert!(!tabs.contains(&MainTab::VoiceChat));
@@ -43,7 +43,7 @@ fn fresh_layouts_start_small_and_saved_layouts_keep_their_pages() {
         assert!(
             !fresh.is_primary(tab) && !fresh.is_hidden(tab),
             "{} is under More",
-            _main_tab_to_str(tab)
+            main_tab_to_str(tab)
         );
     }
     for tab in [
@@ -52,7 +52,7 @@ fn fresh_layouts_start_small_and_saved_layouts_keep_their_pages() {
         MainTab::Detailed,
         MainTab::LiveDiagrams,
     ] {
-        assert!(fresh.is_hidden(tab), "{} starts off", _main_tab_to_str(tab));
+        assert!(fresh.is_hidden(tab), "{} starts off", main_tab_to_str(tab));
     }
     // A layout saved before this change has no version: nothing new is hidden.
     let legacy: DashboardCustomization =

@@ -128,7 +128,7 @@ pub(crate) fn persisted_base_http_for_native_io() -> String {
 #[cfg(not(target_arch = "wasm32"))]
 /// Reads the persisted TLS-skip flag for the supplied native base URL.
 pub(crate) fn persisted_skip_tls_for_base_for_native_io(base: &str) -> bool {
-    persist::get_string(&_tls_skip_key(base))
+    persist::get_string(&tls_skip_key(base))
         .map(|v| v == "true")
         .unwrap_or(false)
 }

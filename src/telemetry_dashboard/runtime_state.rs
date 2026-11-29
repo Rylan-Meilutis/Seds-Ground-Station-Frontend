@@ -110,7 +110,7 @@ pub(super) fn dashboard_alive() -> Arc<AtomicBool> {
 
 #[inline]
 /// Replaces the dashboard lifetime flag and bumps the mount generation.
-pub(super) fn _set_dashboard_alive(alive: bool) {
+pub(super) fn set_dashboard_alive(alive: bool) {
     let alive = Arc::new(AtomicBool::new(alive));
     *DASHBOARD_LIFE.write() = DashboardLife {
         alive,
