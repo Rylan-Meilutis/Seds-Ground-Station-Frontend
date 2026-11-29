@@ -31,7 +31,9 @@ pub(crate) enum WebProcessEnd {
 pub(crate) fn webkitgtk_reload_reason(end: WebProcessEnd) -> Option<&'static str> {
     match end {
         WebProcessEnd::Crashed => Some("WebKitGTK web process crashed"),
-        WebProcessEnd::ExceededMemoryLimit => Some("WebKitGTK web process exceeded its memory limit"),
+        WebProcessEnd::ExceededMemoryLimit => {
+            Some("WebKitGTK web process exceeded its memory limit")
+        }
         WebProcessEnd::Unknown => Some("WebKitGTK web process ended"),
         WebProcessEnd::TerminatedByApi => None,
     }
@@ -89,17 +91,21 @@ mod platform {
     use webkit2gtk::{WebProcessTerminationReason, WebViewExt as _};
 
     pub(super) fn install(webview: &WebView) {
-        webview.webview().connect_web_process_terminated(|_, reason| {
-            let end = match reason {
-                WebProcessTerminationReason::Crashed => WebProcessEnd::Crashed,
-                WebProcessTerminationReason::ExceededMemoryLimit => WebProcessEnd::ExceededMemoryLimit,
-                WebProcessTerminationReason::TerminatedByApi => WebProcessEnd::TerminatedByApi,
-                _ => WebProcessEnd::Unknown,
-            };
-            if let Some(reason) = webkitgtk_reload_reason(end) {
-                dioxus_desktop::request_webview_reload(reason);
-            }
-        });
+        webview
+            .webview()
+            .connect_web_process_terminated(|_, reason| {
+                let end = match reason {
+                    WebProcessTerminationReason::Crashed => WebProcessEnd::Crashed,
+                    WebProcessTerminationReason::ExceededMemoryLimit => {
+                        WebProcessEnd::ExceededMemoryLimit
+                    }
+                    WebProcessTerminationReason::TerminatedByApi => WebProcessEnd::TerminatedByApi,
+                    _ => WebProcessEnd::Unknown,
+                };
+                if let Some(reason) = webkitgtk_reload_reason(end) {
+                    dioxus_desktop::request_webview_reload(reason);
+                }
+            });
     }
 }
 
@@ -128,7 +134,9 @@ mod platform {
         }));
         let mut token = 0i64;
         if let Err(err) = unsafe { core.add_ProcessFailed(&handler, &mut token) } {
-            crate::debug_log::append(&format!("[webview] could not watch WebView2 process failures: {err}"));
+            crate::debug_log::append(&format!(
+                "[webview] could not watch WebView2 process failures: {err}"
+            ));
         }
     }
 }
@@ -159,7 +167,9 @@ mod platform {
         let reason = if reason.is_null() {
             "page blank after returning to the foreground".to_string()
         } else {
-            unsafe { CStr::from_ptr(reason) }.to_string_lossy().into_owned()
+            unsafe { CStr::from_ptr(reason) }
+                .to_string_lossy()
+                .into_owned()
         };
         dioxus_desktop::request_webview_reload(&reason);
     }
@@ -180,13 +190,19 @@ mod tests {
         assert!(webkitgtk_reload_reason(WebProcessEnd::Crashed).is_some());
         assert!(webkitgtk_reload_reason(WebProcessEnd::ExceededMemoryLimit).is_some());
         assert!(webkitgtk_reload_reason(WebProcessEnd::Unknown).is_some());
-        assert_eq!(webkitgtk_reload_reason(WebProcessEnd::TerminatedByApi), None);
+        assert_eq!(
+            webkitgtk_reload_reason(WebProcessEnd::TerminatedByApi),
+            None
+        );
     }
 
     #[test]
     fn webview2_reloads_only_when_the_page_renderer_failed() {
         assert!(webview2_reload_reason(1).is_some(), "render process exited");
-        assert!(webview2_reload_reason(2).is_some(), "render process unresponsive");
+        assert!(
+            webview2_reload_reason(2).is_some(),
+            "render process unresponsive"
+        );
         for kind in [0, 3, 4, 5, 6, 7, 8, 9] {
             assert_eq!(webview2_reload_reason(kind), None, "kind {kind}");
         }

@@ -185,7 +185,8 @@ async fn actual_host_snapshots_distinguish_loading_empty_failure_and_recovery() 
         "actual_host_snapshots_distinguish_loading_empty_failure_and_recovery",
     ) {
         if let Some(path) = std::env::var_os("GS_EXTERNAL_HOST_LEDGER") {
-            let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let value: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
             println!("ACTUAL_EXTERNAL_HOST_SNAPSHOTS {value}");
         }
         return;
@@ -273,7 +274,13 @@ async fn actual_host_snapshots_distinguish_loading_empty_failure_and_recovery() 
             "post_count": requests.iter().filter(|request| request.method == "POST").count(),
             "loopback_bind": server.base.starts_with("http://127.0.0.1:")
         });
-        let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(path).unwrap();
-        output.write_all(&serde_json::to_vec(&evidence).unwrap()).unwrap();
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .unwrap();
+        output
+            .write_all(&serde_json::to_vec(&evidence).unwrap())
+            .unwrap();
     }
 }

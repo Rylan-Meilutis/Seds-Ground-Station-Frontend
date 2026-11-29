@@ -18,9 +18,20 @@ static PANEL_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 /// Data types the live view follows: GPS, flight state and the HUD channels.
 /// The player binds them through the layout; absent types show a dash.
 pub(super) const LIVE_TYPES: [&str; 14] = [
-    "GPS_DATA", "GPS", "ROCKET_GPS", "FLIGHT_STATE", "BAROMETER_DATA", "VEHICLE_SPEED", "ACCEL_DATA",
-    "COMBUSTION_CHAMBER_PRESSURE", "OX_TANK_PRESSURE", "KG1000", "BATTERY_VOLTAGE", "GPS_STATUS",
-    "ASCENT_STATE", "DESCENT_STATE",
+    "GPS_DATA",
+    "GPS",
+    "ROCKET_GPS",
+    "FLIGHT_STATE",
+    "BAROMETER_DATA",
+    "VEHICLE_SPEED",
+    "ACCEL_DATA",
+    "COMBUSTION_CHAMBER_PRESSURE",
+    "OX_TANK_PRESSURE",
+    "KG1000",
+    "BATTERY_VOLTAGE",
+    "GPS_STATUS",
+    "ASCENT_STATE",
+    "DESCENT_STATE",
 ];
 
 fn encode(value: &str) -> String {
@@ -36,30 +47,52 @@ fn encode(value: &str) -> String {
 }
 
 /// The export completed into a document the player accepts (it requires these sections).
-pub(super) fn complete_document(mut file: Value, layout: Option<Value>, geometry: Option<Value>) -> Value {
+pub(super) fn complete_document(
+    mut file: Value,
+    layout: Option<Value>,
+    geometry: Option<Value>,
+) -> Value {
     if !file.is_object() {
         file = json!({});
     }
-    if file["layout"].is_null() && let Some(layout) = layout {
+    if file["layout"].is_null()
+        && let Some(layout) = layout
+    {
         file["layout"] = layout;
     }
-    for (field, empty) in [("schema", json!({})), ("view_config", json!({"stages": [], "ground_systems": []})), ("layout", json!({})), ("valve_mappings", json!([]))] {
+    for (field, empty) in [
+        ("schema", json!({})),
+        ("view_config", json!({"stages": [], "ground_systems": []})),
+        ("layout", json!({})),
+        ("valve_mappings", json!([])),
+    ] {
         if !file[field].is_object() && !file[field].is_array() {
             file[field] = empty;
         }
     }
-    if file["vehicle_geometry"].is_null() && let Some(g) = geometry {
+    if file["vehicle_geometry"].is_null()
+        && let Some(g) = geometry
+    {
         file["vehicle_geometry"] = g;
     }
     if file["mode"].is_null() {
-        file["mode"] = if file["layout"]["test_fire_mode"].as_bool() == Some(true) { "test_fire" } else { "flight" }.into();
+        file["mode"] = if file["layout"]["test_fire_mode"].as_bool() == Some(true) {
+            "test_fire"
+        } else {
+            "flight"
+        }
+        .into();
     }
     file
 }
 
 /// Overlays of up to five flight plans (their MapOverlay), for comparison.
 pub(super) fn plan_overlays(plans: &[Value]) -> Vec<Value> {
-    plans.iter().filter_map(|p| p.get("overlay").filter(|o| o.is_object()).cloned()).take(5).collect()
+    plans
+        .iter()
+        .filter_map(|p| p.get("overlay").filter(|o| o.is_object()).cloned())
+        .take(5)
+        .collect()
 }
 
 async fn optional(path: &str) -> Option<Value> {
@@ -69,8 +102,13 @@ async fn optional(path: &str) -> Option<Value> {
 async fn recording_document(id: &str) -> Result<(Value, Value), String> {
     let base = format!("/api/recordings/{}", encode(id));
     let export = http_get_json::<Value>(&format!("{base}/replay/export")).await?;
-    let layout = if export["layout"].is_null() { optional("/api/layout").await } else { None };
-    let geometry = super::vehicle_geometry::station_json_now().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let layout = if export["layout"].is_null() {
+        optional("/api/layout").await
+    } else {
+        None
+    };
+    let geometry = super::vehicle_geometry::station_json_now()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
     let document = complete_document(export, layout, geometry);
     let mut extras = serde_json::Map::new();
     if let Some(snapshot) = optional(&format!("{base}/replay")).await
@@ -91,14 +129,25 @@ async fn recording_document(id: &str) -> Result<(Value, Value), String> {
     {
         extras.insert("terrain".into(), terrain);
     }
-    extras.insert("overlays".into(), Value::Array(plan_overlays(&latest_plans().await)));
+    extras.insert(
+        "overlays".into(),
+        Value::Array(plan_overlays(&latest_plans().await)),
+    );
     Ok((document, Value::Object(extras)))
 }
 
 async fn latest_plans() -> Vec<Value> {
-    let Some(list) = optional("/api/flight_plans").await else { return Vec::new() };
+    let Some(list) = optional("/api/flight_plans").await else {
+        return Vec::new();
+    };
     let mut plans = Vec::new();
-    for summary in list["plans"].as_array().into_iter().flatten().filter(|p| p["kind"] == "flight").take(5) {
+    for summary in list["plans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["kind"] == "flight")
+        .take(5)
+    {
         if let Some(id) = summary["id"].as_str()
             && let Some(plan) = optional(&format!("/api/flight_plans/{}", encode(id))).await
         {
@@ -151,7 +200,11 @@ pub(super) fn FlightReplayPanel(recording: String) -> Element {
                 let mut marks = live_marks.read().clone();
                 // Plus the GPS types the layout names, when they differ.
                 let gps = super::vehicle_bindings::gps_types();
-                let kinds = LIVE_TYPES.iter().copied().chain(gps.iter().map(String::as_str).filter(|t| !LIVE_TYPES.contains(t)));
+                let kinds = LIVE_TYPES.iter().copied().chain(
+                    gps.iter()
+                        .map(String::as_str)
+                        .filter(|t| !LIVE_TYPES.contains(t)),
+                );
                 for kind in kinds {
                     if let Some(row) = super::latest_telemetry_row(kind, None)
                         && marks.get(kind).is_none_or(|t| *t < row.timestamp_ms)
@@ -166,7 +219,9 @@ pub(super) fn FlightReplayPanel(recording: String) -> Element {
                 live_marks.set(marks);
                 let rows = serde_json::to_string(&live_rows(fresh)).unwrap_or_else(|_| "[]".into());
                 let target = serde_json::to_string(&live_root).unwrap_or_default();
-                js_eval(&format!("(()=>{{const r=document.getElementById({target});r?.__player?.append?.({rows});}})();"));
+                js_eval(&format!(
+                    "(()=>{{const r=document.getElementById({target});r?.__player?.append?.({rows});}})();"
+                ));
             }
         }
     });
@@ -187,7 +242,10 @@ pub(super) fn FlightReplayPanel(recording: String) -> Element {
                         return Err("Station changed; open the replay again".to_string());
                     }
                     let script = mount_script(&root, &document, &json!({"extras": extras}))?;
-                    document::eval(&script).join::<String>().await.map_err(|e| e.to_string())
+                    document::eval(&script)
+                        .join::<String>()
+                        .await
+                        .map_err(|e| e.to_string())
                 }
                 .await;
                 status.set(match result {
@@ -205,8 +263,13 @@ pub(super) fn FlightReplayPanel(recording: String) -> Element {
             busy.set(true);
             spawn(async move {
                 let layout = optional("/api/layout").await;
-                let geometry = super::vehicle_geometry::station_json_now().and_then(|t| serde_json::from_str::<Value>(&t).ok());
-                let mut document = complete_document(json!({"format": "seds-replay", "version": 1, "recording": "Live telemetry", "samples": live_rows(super::ui_telemetry_rows_snapshot().into_iter().rev().take(20_000).collect::<Vec<_>>().into_iter().rev())}), layout, geometry);
+                let geometry = super::vehicle_geometry::station_json_now()
+                    .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+                let mut document = complete_document(
+                    json!({"format": "seds-replay", "version": 1, "recording": "Live telemetry", "samples": live_rows(super::ui_telemetry_rows_snapshot().into_iter().rev().take(20_000).collect::<Vec<_>>().into_iter().rev())}),
+                    layout,
+                    geometry,
+                );
                 if let Some(rows) = document["samples"].as_array_mut() {
                     rows.sort_by_key(|r| r["timestamp_ms"].as_i64().unwrap_or(0));
                     for (i, row) in rows.iter_mut().enumerate() {
@@ -215,17 +278,29 @@ pub(super) fn FlightReplayPanel(recording: String) -> Element {
                 }
                 let stations = optional("/api/antenna/status").await;
                 let overlays = plan_overlays(&latest_plans().await);
-                let result = match mount_script(&root, &document, &json!({"live": true, "extras": {"stations": stations, "overlays": overlays}})) {
-                    Ok(script) => document::eval(&script).join::<String>().await.map_err(|e| e.to_string()),
+                let result = match mount_script(
+                    &root,
+                    &document,
+                    &json!({"live": true, "extras": {"stations": stations, "overlays": overlays}}),
+                ) {
+                    Ok(script) => document::eval(&script)
+                        .join::<String>()
+                        .await
+                        .map_err(|e| e.to_string()),
                     Err(e) => Err(e),
                 };
                 match result {
                     Ok(text) if text == "ok" => {
                         live_marks.set(Default::default());
                         live.set(true);
-                        status.set("Following the live flight. Scrub to look back; Go live returns.".into());
+                        status.set(
+                            "Following the live flight. Scrub to look back; Go live returns."
+                                .into(),
+                        );
                     }
-                    Ok(text) | Err(text) => status.set(format!("Live flight view unavailable: {text}")),
+                    Ok(text) | Err(text) => {
+                        status.set(format!("Live flight view unavailable: {text}"))
+                    }
                 }
                 busy.set(false);
             });
@@ -252,23 +327,48 @@ mod tests {
 
     #[test]
     fn an_export_without_sections_becomes_a_playable_document() {
-        let doc = complete_document(json!({"format": "seds-replay", "version": 1, "samples": []}), Some(json!({"test_fire_mode": true})), Some(json!({"schema": "gs26.vehicle_geometry"})));
-        assert!(doc["schema"].is_object() && doc["view_config"]["stages"].is_array() && doc["valve_mappings"].is_array());
+        let doc = complete_document(
+            json!({"format": "seds-replay", "version": 1, "samples": []}),
+            Some(json!({"test_fire_mode": true})),
+            Some(json!({"schema": "gs26.vehicle_geometry"})),
+        );
+        assert!(
+            doc["schema"].is_object()
+                && doc["view_config"]["stages"].is_array()
+                && doc["valve_mappings"].is_array()
+        );
         assert_eq!(doc["mode"], "test_fire");
         assert_eq!(doc["vehicle_geometry"]["schema"], "gs26.vehicle_geometry");
-        let kept = complete_document(json!({"layout": {"a": 1}, "mode": "flight"}), Some(json!({"b": 2})), None);
-        assert_eq!(kept["layout"], json!({"a": 1}), "the export's own layout wins");
+        let kept = complete_document(
+            json!({"layout": {"a": 1}, "mode": "flight"}),
+            Some(json!({"b": 2})),
+            None,
+        );
+        assert_eq!(
+            kept["layout"],
+            json!({"a": 1}),
+            "the export's own layout wins"
+        );
     }
 
     #[test]
     fn plan_overlays_take_the_plans_map_overlays() {
-        let plans = vec![json!({"overlay": {"id": "flight_plan:a"}}), json!({"overlay": null}), json!({})];
+        let plans = vec![
+            json!({"overlay": {"id": "flight_plan:a"}}),
+            json!({"overlay": null}),
+            json!({}),
+        ];
         assert_eq!(plan_overlays(&plans), vec![json!({"id": "flight_plan:a"})]);
     }
 
     #[test]
     fn live_rows_keep_only_followed_types() {
-        let row = |t: &str| serde_json::from_value::<super::super::types::TelemetryRow>(json!({"data_type": t, "sender_id": "FC", "timestamp_ms": 5, "values": [1.0]})).unwrap();
+        let row = |t: &str| {
+            serde_json::from_value::<super::super::types::TelemetryRow>(
+                json!({"data_type": t, "sender_id": "FC", "timestamp_ms": 5, "values": [1.0]}),
+            )
+            .unwrap()
+        };
         let rows = live_rows([row("GPS_DATA"), row("HEARTBEAT"), row("FLIGHT_STATE")]);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["data_type"], "GPS_DATA");

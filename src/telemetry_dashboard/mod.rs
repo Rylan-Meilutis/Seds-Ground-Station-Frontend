@@ -2,14 +2,12 @@
 
 // frontend/src/telemetry_dashboard/mod.rs
 
-mod neutral_request_owner;
 mod accel_display_filter;
 mod action_sections;
 mod actions_tab;
-mod self_test_confirmation;
-mod alert_conditions;
-mod alert_condition_panel;
 mod admin_console;
+mod alert_condition_panel;
+mod alert_conditions;
 mod board_abort_readiness;
 mod board_readback_display;
 mod board_recovery_guard;
@@ -19,28 +17,45 @@ mod calibration_tab;
 mod checklists;
 mod command_confirmation;
 mod command_owner;
+mod neutral_request_owner;
+mod self_test_confirmation;
 use command_owner::{CommandOwner, QueuedCommand};
 use mission_phase::{FLIGHT_MAXIMA, FLIGHT_STATE_DETAIL, MISSION_PHASE};
+mod about_safety;
+mod apogee_planner;
+mod auto_vent_notice;
+#[cfg(test)]
+mod backend_contract_tests;
+#[cfg(test)]
+mod board_abort_dismissal_tests;
+mod board_config_sync;
+mod bundle_media_options;
+mod burn_report_view;
+mod cold_flow;
 mod connection_status_tab;
 mod connectivity_health;
-mod radio_modem_health;
+mod control_progress;
 mod custom_dashboard;
-mod dashboard_history;
-mod telemetry_reseed_continuity;
-pub mod data_chart;
-mod data_groups;
-pub mod data_tab;
+mod dac_sim_patch;
 mod daq_dac_model;
 mod daq_dac_panel;
 mod daq_dac_preview;
-mod dac_sim_patch;
+mod dashboard_history;
+pub mod data_chart;
+mod data_groups;
+pub mod data_tab;
+mod detailed_tab;
+mod disabled_reason;
+pub mod errors_tab;
+mod fc_estimator_notice;
+mod fire_archive_view;
 mod firmware_recorded;
 mod firmware_sim_panel;
-mod igniter_sense_model;
-mod igniter_sense_panel;
-mod detailed_tab;
-pub mod errors_tab;
 mod firmware_update_tab;
+mod flight_plans;
+mod flight_plans_view;
+mod flight_replay_panel;
+mod flight_review_view;
 mod gps;
 pub(crate) mod gps_android;
 #[cfg(target_os = "linux")]
@@ -49,113 +64,98 @@ mod gps_webview;
 #[cfg(target_os = "windows")]
 mod gps_windows;
 mod gse_panel;
-mod info_panels;
-pub mod layout;
-mod sequence_progress_model;
-mod cold_flow;
-mod disabled_reason;
-mod sequence_progress_view;
-mod sequence_progress_host;
-mod layout_settings_tab;
-mod live_stream_tab;
-pub(crate) mod live_diagrams;
-pub(crate) mod vehicle_geometry;
-mod raw_streams_tab;
-mod media_tool_tab;
-mod messages_tab;
-pub(crate) mod mission_phase;
-mod navigation_rail;
-mod info_modal;
-mod layout_editor;
-mod layout_targets;
-mod workspace;
-mod network_health;
-mod network_topology_tab;
-mod notifications_tab;
-pub(crate) mod local_station;
-pub(crate) mod station_link;
-pub(crate) mod status_push;
-pub(crate) mod offline_preview;
-mod paired_settings;
-mod plumbing_drive;
-mod board_config_sync;
-pub(crate) mod prelude;
-mod recorded_media_view;
-mod bundle_media_options;
-mod recorded_replay_controls;
-mod recording_download;
-mod recording_store_view;
-mod saved_replay;
 mod host_power_admin;
-mod recovery_marker;
-pub(crate) mod tclock;
-mod auto_vent_notice;
-pub(crate) mod vehicle_bindings;
-mod fc_estimator_notice;
+mod igniter_sense_model;
+mod igniter_sense_panel;
 pub(crate) mod igt;
 mod igt_view;
-mod launch_site;
-mod apogee_planner;
-mod flight_plans;
-mod flight_plans_view;
-mod los_prediction;
-mod burn_report_view;
-mod flight_review_view;
-mod fire_archive_view;
-pub(crate) mod proximity_lock;
-mod proximity_lock_view;
-pub(crate) mod recovery_search;
-mod recovery_search_native;
-mod recovery_search_view;
-pub(crate) mod proximity_native;
-mod launch_zero_notice;
-mod live_activity;
-mod recovery_status;
-mod report_studio;
-mod reseed_buffer;
-mod sd_board_download;
-mod sd_recording_import;
-mod sequence_indicator;
-mod control_progress;
-mod station_mode;
-mod station_recover;
-mod radio_reject_test;
-mod station_positions_admin;
-mod station_pairing_admin;
-mod sequence_access_admin;
-mod physical_panel_admin;
-mod station_mode_contract;
-mod station_mode_observer;
-mod station_policy_context;
-mod station_policy_model;
 mod incoming_epoch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod incoming_epoch_native_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod station_mode_layout_native_tests;
-#[cfg(test)]
-mod backend_contract_tests;
+mod info_modal;
+mod info_panels;
+mod launch_site;
+mod launch_zero_notice;
+pub mod layout;
+mod layout_editor;
+mod layout_settings_tab;
+mod layout_targets;
+mod live_activity;
+pub(crate) mod live_diagrams;
+mod live_stream_tab;
+pub(crate) mod local_station;
+mod los_prediction;
 #[cfg(test)]
 mod media_pages_reachability_tests;
-#[cfg(test)]
-mod board_abort_dismissal_tests;
+mod media_tool_tab;
+mod messages_tab;
+pub(crate) mod mission_phase;
 mod mode_live_view;
+mod navigation_rail;
+mod network_health;
+mod network_topology_tab;
+mod notifications_tab;
+pub(crate) mod offline_preview;
+pub(crate) mod over_range;
+mod paired_settings;
+mod physical_panel_admin;
+mod plumbing_drive;
+pub(crate) mod prelude;
+pub(crate) mod proximity_lock;
+mod proximity_lock_view;
+pub(crate) mod proximity_native;
+mod radio_modem_health;
+mod radio_reject_test;
+mod raw_streams_tab;
+mod recorded_media_view;
+mod recorded_replay_controls;
+mod recording_download;
+mod recording_store_view;
+mod recovery_marker;
+pub(crate) mod recovery_search;
+mod recovery_search_native;
+mod recovery_search_view;
+mod recovery_status;
+mod report_studio;
+mod reseed_buffer;
+mod saved_replay;
+mod sd_board_download;
+mod sd_recording_import;
+mod sequence_access_admin;
+mod sequence_indicator;
+mod sequence_progress_host;
+mod sequence_progress_model;
+mod sequence_progress_view;
+mod settings_navigation;
+pub(crate) mod station_link;
+mod station_mode;
+mod station_mode_contract;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod station_mode_layout_native_tests;
+mod station_mode_observer;
 mod station_mode_settings;
 mod station_mode_transport;
-mod about_safety;
+mod station_pairing_admin;
+mod station_policy_context;
+mod station_policy_model;
+mod station_positions_admin;
+mod station_recover;
 mod station_settings;
-mod settings_navigation;
 mod station_settings_request;
+pub(crate) mod status_push;
 mod stream_rundown;
 mod stream_studio;
 mod stream_switcher;
 pub(crate) mod studio_model;
+pub(crate) mod tclock;
+mod telemetry_reseed_continuity;
 pub mod types;
-pub(crate) mod over_range;
-mod flight_replay_panel;
+pub(crate) mod vehicle_bindings;
+pub(crate) mod vehicle_geometry;
 mod vehicle_replay;
 mod vehicle_tab;
 pub mod version_page;
+mod workspace;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod gps_apple;
@@ -163,11 +163,11 @@ mod gps_apple;
 mod antenna_aiming;
 mod antenna_math;
 mod map_3d;
-mod map_stations;
-mod replay_terrain;
 mod map_overlays;
-mod station_fix;
+mod map_stations;
 pub mod map_tab;
+mod replay_terrain;
+mod station_fix;
 pub mod warnings_tab;
 mod watch_companion;
 pub(crate) use watch_companion::{
@@ -239,9 +239,12 @@ static FRONTEND_NETWORK_METRICS_STATE: Lazy<Mutex<FrontendNetworkMetrics>> =
 static TRANSLATION_MISS_QUEUE: Lazy<Mutex<HashSet<String>>> =
     Lazy::new(|| Mutex::new(HashSet::new()));
 static TRANSLATION_REQUEST_ACTIVE: AtomicBool = AtomicBool::new(false);
-static LAST_COMMAND_ACTIVATION: Lazy<Mutex<Option<(CommandOwner, f64)>>> = Lazy::new(|| Mutex::new(None));
-static PENDING_COMMAND_PRESS: Lazy<Mutex<Option<command_owner::PendingCommandPress>>> = Lazy::new(|| Mutex::new(None));
-static COMMAND_KEYBOARD_SOURCES: Lazy<Mutex<command_owner::KeyboardSources>> = Lazy::new(|| Mutex::new(command_owner::KeyboardSources::default()));
+static LAST_COMMAND_ACTIVATION: Lazy<Mutex<Option<(CommandOwner, f64)>>> =
+    Lazy::new(|| Mutex::new(None));
+static PENDING_COMMAND_PRESS: Lazy<Mutex<Option<command_owner::PendingCommandPress>>> =
+    Lazy::new(|| Mutex::new(None));
+static COMMAND_KEYBOARD_SOURCES: Lazy<Mutex<command_owner::KeyboardSources>> =
+    Lazy::new(|| Mutex::new(command_owner::KeyboardSources::default()));
 #[cfg(target_arch = "wasm32")]
 static PAGE_VISIBILITY_BRIDGE_INSTALLED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_arch = "wasm32")]
@@ -552,7 +555,9 @@ fn schedule_hidden_telemetry_ingest() {
 /// Whether a hidden-page ingest is due at `now_ms`; records it when it is.
 fn hidden_telemetry_ingest_due(last_ms: &AtomicI64, now_ms: i64) -> bool {
     let last = last_ms.load(Ordering::Relaxed);
-    if last != i64::MIN && now_ms.saturating_sub(last) < i64::from(HIDDEN_TELEMETRY_INGEST_INTERVAL_MS) {
+    if last != i64::MIN
+        && now_ms.saturating_sub(last) < i64::from(HIDDEN_TELEMETRY_INGEST_INTERVAL_MS)
+    {
         return false;
     }
     last_ms
@@ -567,12 +572,18 @@ mod hidden_telemetry_ingest_tests {
     #[test]
     fn ingests_at_most_once_a_second_while_hidden() {
         let last = AtomicI64::new(i64::MIN);
-        assert!(hidden_telemetry_ingest_due(&last, 10_000), "the first batch wakes the pump");
+        assert!(
+            hidden_telemetry_ingest_due(&last, 10_000),
+            "the first batch wakes the pump"
+        );
         assert!(!hidden_telemetry_ingest_due(&last, 10_050));
         assert!(!hidden_telemetry_ingest_due(&last, 10_999));
         assert!(hidden_telemetry_ingest_due(&last, 11_000));
         assert!(!hidden_telemetry_ingest_due(&last, 11_400));
-        assert!(hidden_telemetry_ingest_due(&last, 15_000), "after a quiet spell, at once");
+        assert!(
+            hidden_telemetry_ingest_due(&last, 15_000),
+            "after a quiet spell, at once"
+        );
     }
 
     /// Only bulk telemetry takes the throttled hidden-page path. Flight state,
@@ -658,7 +669,8 @@ pub(crate) static WS_CONNECTED_SIGNAL: GlobalSignal<bool> = Signal::global(|| fa
 static SOFTWARE_BUTTONS_ENABLED_SIGNAL: GlobalSignal<bool> = Signal::global(|| false);
 static ACTION_POLICY_SIGNAL: GlobalSignal<ActionPolicyMsg> =
     Signal::global(ActionPolicyMsg::default_locked);
-static ALERT_CONDITION_VIEW: GlobalSignal<alert_conditions::View> = Signal::global(alert_conditions::View::default);
+static ALERT_CONDITION_VIEW: GlobalSignal<alert_conditions::View> =
+    Signal::global(alert_conditions::View::default);
 
 static BOARD_ABORT_SIGNAL: GlobalSignal<BoardAbortSnapshot> =
     Signal::global(BoardAbortSnapshot::default);
@@ -868,7 +880,10 @@ fn telemetry_rows_per_drain_budget(queue_len: usize, now_ms: i64) -> usize {
 
 fn drain_telemetry_queue_for_frame() -> Vec<TelemetryRow> {
     if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-        if !q.current() { q.clear(); return Vec::new(); }
+        if !q.current() {
+            q.clear();
+            return Vec::new();
+        }
         if q.is_empty() {
             return Vec::new();
         }
@@ -1080,8 +1095,10 @@ fn queue_ws_open_event(epoch: u64, ws_url: String) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn queue_ws_message_event(epoch: u64, condition_connection:u64, payload: String) {
-    let Ok(permit) = incoming_epoch::PacketPermit::capture(&payload) else { return; };
+fn queue_ws_message_event(epoch: u64, condition_connection: u64, payload: String) {
+    let Ok(permit) = incoming_epoch::PacketPermit::capture(&payload) else {
+        return;
+    };
     if let Ok(mut q) = PENDING_WS_MESSAGE_EVENTS.lock() {
         q.push_back((epoch, condition_connection, payload, permit));
         while q.len() > 512 {
@@ -1097,7 +1114,9 @@ fn queue_live_telemetry_from_ws_message(payload: &str) -> bool {
         return false;
     };
 
-    let Ok(permit) = incoming_epoch::PacketPermit::capture(payload) else { return true; };
+    let Ok(permit) = incoming_epoch::PacketPermit::capture(payload) else {
+        return true;
+    };
 
     LAST_WS_ACTIVITY_MONO_MS.store(monotonic_now_ms() as i64, Ordering::Relaxed);
     note_incoming_ws_message(payload.len());
@@ -1118,7 +1137,9 @@ fn queue_live_telemetry_from_ws_message(payload: &str) -> bool {
                 v.push(row.clone());
             }
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return true; }
+                if !q.bind(&permit) {
+                    return true;
+                }
                 q.push_back(row);
                 trim_telemetry_queue_to_live_window(&mut q);
             }
@@ -1142,7 +1163,9 @@ fn queue_live_telemetry_from_ws_message(payload: &str) -> bool {
                 None
             };
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return true; }
+                if !q.bind(&permit) {
+                    return true;
+                }
                 if let Some(v) = reseed_live.as_mut() {
                     q.reserve(batch.len());
                     for row in batch {
@@ -1601,7 +1624,8 @@ pub(crate) fn frontend_topology_message_age_ms() -> Option<i64> {
 /// error is final. Only a request that outlived its connection state (the
 /// owner check) is asked again, at most five times, 250 ms to 2 s apart.
 fn layout_refresh_retry_delay_ms(attempt: u32, err: &str) -> Option<u32> {
-    (err == recording_download::STALE_OWNER_ERROR && attempt < 5).then(|| (250u32 << attempt).min(2_000))
+    (err == recording_download::STALE_OWNER_ERROR && attempt < 5)
+        .then(|| (250u32 << attempt).min(2_000))
 }
 
 async fn layout_refresh_sleep_ms(ms: u32) {
@@ -1615,10 +1639,22 @@ async fn layout_refresh_sleep_ms(ms: u32) {
 fn layout_refresh_asks_again_only_after_a_stale_owner() {
     let stale = recording_download::STALE_OWNER_ERROR;
     assert_eq!(
-        (0..6).map(|attempt| layout_refresh_retry_delay_ms(attempt, stale)).collect::<Vec<_>>(),
-        vec![Some(250), Some(500), Some(1_000), Some(2_000), Some(2_000), None]
+        (0..6)
+            .map(|attempt| layout_refresh_retry_delay_ms(attempt, stale))
+            .collect::<Vec<_>>(),
+        vec![
+            Some(250),
+            Some(500),
+            Some(1_000),
+            Some(2_000),
+            Some(2_000),
+            None
+        ]
     );
-    assert_eq!(layout_refresh_retry_delay_ms(0, "HTTP GET /api/layout timed out"), None);
+    assert_eq!(
+        layout_refresh_retry_delay_ms(0, "HTTP GET /api/layout timed out"),
+        None
+    );
     assert_eq!(layout_refresh_retry_delay_ms(0, "HTTP 401"), None);
 }
 
@@ -1660,10 +1696,16 @@ fn refresh_layout_after_ws_reconnect(
             // after a connect bumps the data epoch). This refresh is still the
             // latest one, so ask again rather than leave "Loading layout..."
             // up until the next reconnect.
-            match result.as_ref().err().and_then(|err| layout_refresh_retry_delay_ms(attempt, err)) {
+            match result
+                .as_ref()
+                .err()
+                .and_then(|err| layout_refresh_retry_delay_ms(attempt, err))
+            {
                 Some(delay) => {
                     attempt += 1;
-                    log!("[layout] reconnect refresh outlived its connection state; asking again in {delay} ms");
+                    log!(
+                        "[layout] reconnect refresh outlived its connection state; asking again in {delay} ms"
+                    );
                     layout_refresh_sleep_ms(delay).await;
                     if !layout_generation_current(generation) {
                         return;
@@ -1692,8 +1734,11 @@ fn refresh_layout_after_ws_reconnect(
                 layout_error.set(None);
                 layout_error_dismissed.set(None);
 
-                if let Ok(mut policy) = http_get_json::<ActionPolicyMsg>("/api/action_policy").await {
-                    BOARD_ABORT_SIGNAL.read().constrain_launch_policy(&mut policy);
+                if let Ok(mut policy) = http_get_json::<ActionPolicyMsg>("/api/action_policy").await
+                {
+                    BOARD_ABORT_SIGNAL
+                        .read()
+                        .constrain_launch_policy(&mut policy);
                     set_signal_if_changed(&mut action_policy, policy);
                 }
 

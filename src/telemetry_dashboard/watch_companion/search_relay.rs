@@ -48,7 +48,9 @@ impl Relay {
     /// Takes custody of fixes for the watch's current opt-in. Returns the
     /// new acknowledged sequence number.
     pub(crate) fn accept(&mut self, session_id: &str, points: Vec<WatchFix>) -> u64 {
-        let Some(outbox) = self.outbox.as_mut() else { return self.acked_seq };
+        let Some(outbox) = self.outbox.as_mut() else {
+            return self.acked_seq;
+        };
         if !outbox.armed() || outbox.session_id.as_deref() != Some(session_id) {
             return self.acked_seq;
         }
@@ -65,7 +67,13 @@ impl Relay {
             if outbox.pending.iter().any(|f| f.seq == p.seq) {
                 continue;
             }
-            outbox.pending.push_back(Fix { seq: p.seq, t_ms: p.t_ms, lat: p.lat, lon: p.lon, acc_m: p.acc_m });
+            outbox.pending.push_back(Fix {
+                seq: p.seq,
+                t_ms: p.t_ms,
+                lat: p.lat,
+                lon: p.lon,
+                acc_m: p.acc_m,
+            });
             if p.seq == self.acked_seq + 1 {
                 self.acked_seq = p.seq;
             }
@@ -97,7 +105,12 @@ impl Relay {
     }
 }
 
-pub(crate) static RELAY: Mutex<Relay> = Mutex::new(Relay { outbox: None, share_request: None, acked_seq: 0, dirty: false });
+pub(crate) static RELAY: Mutex<Relay> = Mutex::new(Relay {
+    outbox: None,
+    share_request: None,
+    acked_seq: 0,
+    dirty: false,
+});
 static STATUS_FOR_WATCH: Mutex<Option<Status>> = Mutex::new(None);
 
 /// A watch message: the user toggled sharing on the watch.
@@ -127,7 +140,11 @@ pub(crate) fn annotate(snapshot: &mut Value) {
 }
 
 pub(crate) fn pending() -> usize {
-    RELAY.lock().ok().and_then(|r| r.outbox.as_ref().map(|o| o.pending.len())).unwrap_or(0)
+    RELAY
+        .lock()
+        .ok()
+        .and_then(|r| r.outbox.as_ref().map(|o| o.pending.len()))
+        .unwrap_or(0)
 }
 
 fn owner_key() -> Option<(String, String)> {
@@ -136,11 +153,15 @@ fn owner_key() -> Option<(String, String)> {
         return None;
     }
     let user = session.session.username.clone().filter(|u| !u.is_empty())?;
-    Some((format!("{}|{}|watch", super::super::UrlConfig::base_http(), user), user))
+    Some((
+        format!("{}|{}|watch", super::super::UrlConfig::base_http(), user),
+        user,
+    ))
 }
 
 fn watch_device_id() -> String {
-    let phone = super::super::persist::get_string(model::DEVICE_ID_KEY).unwrap_or_else(|| "srch-phone".into());
+    let phone = super::super::persist::get_string(model::DEVICE_ID_KEY)
+        .unwrap_or_else(|| "srch-phone".into());
     format!("{}-w", phone.chars().take(60).collect::<String>())
 }
 
@@ -153,11 +174,15 @@ pub(crate) async fn relay_once() {
     if let Ok(mut slot) = STATUS_FOR_WATCH.lock() {
         *slot = status.clone();
     }
-    let Some((key, user)) = owner_key() else { return };
+    let Some((key, user)) = owner_key() else {
+        return;
+    };
     let (share, batch) = {
         let Ok(mut relay) = RELAY.lock() else { return };
         if relay.outbox.as_ref().is_none_or(|o| o.owner != key) {
-            let stored = super::super::persist::get_string(STORE_KEY).and_then(|raw| Outbox::parse(&raw)).filter(|o| o.owner == key);
+            let stored = super::super::persist::get_string(STORE_KEY)
+                .and_then(|raw| Outbox::parse(&raw))
+                .filter(|o| o.owner == key);
             relay.acked_seq = stored.as_ref().map_or(0, |o| o.next_seq.saturating_sub(1));
             relay.outbox = Some(stored.unwrap_or_else(|| Outbox::new(&key, &watch_device_id())));
         }
@@ -172,10 +197,17 @@ pub(crate) async fn relay_once() {
         (relay.share_request.take(), batch)
     };
     if let Some(sharing) = share {
-        let device_id = RELAY.lock().ok().and_then(|r| r.outbox.as_ref().map(|o| o.device_id.clone())).unwrap_or_default();
+        let device_id = RELAY
+            .lock()
+            .ok()
+            .and_then(|r| r.outbox.as_ref().map(|o| o.device_id.clone()))
+            .unwrap_or_default();
         let request = model::OptInRequest {
             device_id,
-            device_name: super::super::proximity_lock::default_device_name(&user, super::super::proximity_lock::Platform::Watch),
+            device_name: super::super::proximity_lock::default_device_name(
+                &user,
+                super::super::proximity_lock::Platform::Watch,
+            ),
             platform: "watch".into(),
             sharing,
             delete_my_track: false,
@@ -190,7 +222,12 @@ pub(crate) async fn relay_once() {
         match super::super::http_post_json::<_, OptInReply>(model::OPT_IN_PATH, &request).await {
             Ok(reply) => {
                 if let Ok(mut relay) = RELAY.lock() {
-                    if let (true, Some(session), Some(id), Some(o)) = (reply.sharing, reply.session_id.as_deref(), reply.opt_in_id.as_deref(), relay.outbox.as_mut()) {
+                    if let (true, Some(session), Some(id), Some(o)) = (
+                        reply.sharing,
+                        reply.session_id.as_deref(),
+                        reply.opt_in_id.as_deref(),
+                        relay.outbox.as_mut(),
+                    ) {
                         o.arm(session, id, reply.max_seq);
                         // The watch numbers its own fixes; resume after what the station has.
                         let held = reply.max_seq.unwrap_or(0);
@@ -243,19 +280,35 @@ mod tests {
     use super::*;
 
     fn fix(seq: u64) -> WatchFix {
-        WatchFix { seq, t_ms: seq as i64 * 1000, lat: 31.0 + seq as f64 * 1e-4, lon: -102.0, acc_m: Some(5.0) }
+        WatchFix {
+            seq,
+            t_ms: seq as i64 * 1000,
+            lat: 31.0 + seq as f64 * 1e-4,
+            lon: -102.0,
+            acc_m: Some(5.0),
+        }
     }
 
     fn armed() -> Relay {
         let mut outbox = Outbox::new("gs|ada|watch", "srch-x-w");
         outbox.arm("rs-1", "opt", None);
-        Relay { outbox: Some(outbox), ..Relay::default() }
+        Relay {
+            outbox: Some(outbox),
+            ..Relay::default()
+        }
     }
 
     #[test]
     fn the_phone_relays_only_for_the_watchs_opt_in_and_session() {
-        let mut relay = Relay { outbox: Some(Outbox::new("gs|ada|watch", "w")), ..Relay::default() };
-        assert_eq!(relay.accept("rs-1", vec![fix(1)]), 0, "the watch is not opted in");
+        let mut relay = Relay {
+            outbox: Some(Outbox::new("gs|ada|watch", "w")),
+            ..Relay::default()
+        };
+        assert_eq!(
+            relay.accept("rs-1", vec![fix(1)]),
+            0,
+            "the watch is not opted in"
+        );
         let mut relay = armed();
         assert_eq!(relay.accept("rs-2", vec![fix(1)]), 0, "another session");
         assert!(relay.outbox.as_ref().unwrap().pending.is_empty());
@@ -269,8 +322,18 @@ mod tests {
         assert_eq!(relay.accept("rs-1", vec![fix(5), fix(4)]), 2);
         assert_eq!(relay.accept("rs-1", vec![fix(3)]), 5);
         // The watch resends after missing the acknowledgement.
-        assert_eq!(relay.accept("rs-1", vec![fix(1), fix(2), fix(3), fix(4), fix(5)]), 5);
-        let seqs: Vec<u64> = relay.outbox.as_ref().unwrap().pending.iter().map(|f| f.seq).collect();
+        assert_eq!(
+            relay.accept("rs-1", vec![fix(1), fix(2), fix(3), fix(4), fix(5)]),
+            5
+        );
+        let seqs: Vec<u64> = relay
+            .outbox
+            .as_ref()
+            .unwrap()
+            .pending
+            .iter()
+            .map(|f| f.seq)
+            .collect();
         assert_eq!(seqs, vec![1, 2, 3, 4, 5]);
         // The upload batch is the watch's own sequence numbers.
         let batch = relay.outbox.as_ref().unwrap().batch(0).unwrap();
@@ -287,8 +350,15 @@ mod tests {
         assert_eq!(s["sharing"], true);
         assert_eq!(s["acked_seq"], 1);
         assert_eq!(s["percent"], 12.5);
-        let stopped: Status = serde_json::from_value(json!({"active": false, "session_id": "rs-1", "accepting_uploads": true})).unwrap();
-        assert_eq!(relay.snapshot(Some(&stopped))["sharing"], false, "no recording after the stop");
+        let stopped: Status = serde_json::from_value(
+            json!({"active": false, "session_id": "rs-1", "accepting_uploads": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            relay.snapshot(Some(&stopped))["sharing"],
+            false,
+            "no recording after the stop"
+        );
         assert_eq!(Relay::default().snapshot(None)["sharing"], false);
     }
 }

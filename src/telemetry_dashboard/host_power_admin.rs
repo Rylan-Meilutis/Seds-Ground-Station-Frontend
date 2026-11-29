@@ -43,8 +43,12 @@ impl Action {
     /// What the confirm dialog says will happen.
     pub(super) fn consequence(self, station: &str) -> String {
         let tail = match self {
-            Self::PowerOff => "then the host shuts down. Someone must be at the station to switch it back on.",
-            Self::Reboot => "then the host restarts. The station is offline for about a minute and recording resumes automatically.",
+            Self::PowerOff => {
+                "then the host shuts down. Someone must be at the station to switch it back on."
+            }
+            Self::Reboot => {
+                "then the host restarts. The station is offline for about a minute and recording resumes automatically."
+            }
         };
         format!(
             "{station} will close every event capture (saving its manifest), close the current rolling recording segment, tell every connected client, and {tail} This applies only to {station}, the station this app is connected to."
@@ -83,8 +87,16 @@ pub(super) fn StationPowerAdmin() -> Element {
             body["force"] = "FORCE".into();
         }
         authority.spawn(async move {
-            match authority.post::<_, serde_json::Value>("/api/system/power", &body).await {
-                Ok(reply) => message.set(reply["message"].as_str().unwrap_or("Request accepted.").to_owned()),
+            match authority
+                .post::<_, serde_json::Value>("/api/system/power", &body)
+                .await
+            {
+                Ok(reply) => message.set(
+                    reply["message"]
+                        .as_str()
+                        .unwrap_or("Request accepted.")
+                        .to_owned(),
+                ),
                 Err(error) => message.set(format!("Refused: {error}")),
             }
             confirm.set(None);
@@ -150,8 +162,15 @@ mod tests {
         let text = Action::PowerOff.consequence("RRLS");
         assert!(text.contains("RRLS will close every event capture"));
         assert!(text.contains("applies only to RRLS"));
-        assert!(Action::Reboot.consequence("Ground Station").contains("recording resumes automatically"));
-        assert_eq!(Action::Reboot.button("Ground Station"), "Reboot Ground Station");
+        assert!(
+            Action::Reboot
+                .consequence("Ground Station")
+                .contains("recording resumes automatically")
+        );
+        assert_eq!(
+            Action::Reboot.button("Ground Station"),
+            "Reboot Ground Station"
+        );
         assert_eq!(Action::PowerOff.id(), "power_off");
     }
 
@@ -180,6 +199,8 @@ mod tests {
         let mut dom = VirtualDom::new(Harness);
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
-        assert!(html.contains("Reboot Ground Station") && html.contains("Power off Ground Station"));
+        assert!(
+            html.contains("Reboot Ground Station") && html.contains("Power off Ground Station")
+        );
     }
 }

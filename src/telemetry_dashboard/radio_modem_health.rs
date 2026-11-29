@@ -228,7 +228,8 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
         if busy() {
             return;
         }
-        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(|| true) {
+        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(|| true)
+        {
             Ok(owner) => owner,
             Err(error) => {
                 message.set(error);
@@ -252,8 +253,16 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
                 return;
             }
             match result {
-                Ok(reply) if reply.accepted => message.set(if mode == "reset" { "Radio reset started.".into() } else { "Modem check started.".into() }),
-                Ok(_) => message.set(if mode == "reset" { "Radio reset was not accepted.".into() } else { "Modem check was not accepted.".into() }),
+                Ok(reply) if reply.accepted => message.set(if mode == "reset" {
+                    "Radio reset started.".into()
+                } else {
+                    "Modem check started.".into()
+                }),
+                Ok(_) => message.set(if mode == "reset" {
+                    "Radio reset was not accepted.".into()
+                } else {
+                    "Modem check was not accepted.".into()
+                }),
                 Err(error) => message.set(error),
             }
             busy.set(false);
@@ -363,12 +372,18 @@ mod tests {
         let rows = attention_rows(report);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].number, 2);
-        assert_eq!(outcome_label(&status), "Radio modem settings differ from the profile");
+        assert_eq!(
+            outcome_label(&status),
+            "Radio modem settings differ from the profile"
+        );
     }
 
     #[test]
     fn running_and_unchecked_states_have_labels() {
-        let mut status = ModemStatus { available: true, ..Default::default() };
+        let mut status = ModemStatus {
+            available: true,
+            ..Default::default()
+        };
         assert_eq!(outcome_label(&status), "Radio modem not checked yet");
         status.running = true;
         assert_eq!(outcome_label(&status), "Checking the radio modem…");
@@ -378,7 +393,10 @@ mod tests {
     fn unknown_outcomes_are_failures_not_success() {
         let status = ModemStatus {
             available: true,
-            report: Some(ModemReport { outcome: "verify_failed".into(), ..Default::default() }),
+            report: Some(ModemReport {
+                outcome: "verify_failed".into(),
+                ..Default::default()
+            }),
             ..Default::default()
         };
         assert!(outcome_label(&status).contains("failed"));
@@ -411,12 +429,24 @@ mod tests {
         )
         .unwrap();
         let rf = status.rf_board.as_ref().unwrap();
-        assert_eq!(rf_label(Some(rf)), "RF modem settings corrected and verified");
-        assert_eq!(rf_values(rf), "S3 3968 · S4 10 · S5 10 · S6 50 · S11 32768 · RTSCTS 0");
+        assert_eq!(
+            rf_label(Some(rf)),
+            "RF modem settings corrected and verified"
+        );
+        assert_eq!(
+            rf_values(rf),
+            "S3 3968 · S4 10 · S5 10 · S6 50 · S11 32768 · RTSCTS 0"
+        );
         assert_eq!(rf_label(None), "RF modem not reported");
-        let failed = RfModem { outcome: "verify_failed".into(), ..Default::default() };
+        let failed = RfModem {
+            outcome: "verify_failed".into(),
+            ..Default::default()
+        };
         assert!(rf_label(Some(&failed)).contains("failed"));
-        let pending = RfModem { pending: true, ..Default::default() };
+        let pending = RfModem {
+            pending: true,
+            ..Default::default()
+        };
         assert!(rf_label(Some(&pending)).contains("pending"));
     }
 
@@ -428,7 +458,10 @@ mod tests {
             "good_frames_total":1000,"crc_failures_total":30}}"#,
         )
         .unwrap();
-        assert_eq!(outcome_label(&status), "Radio modem reset and the serial port reopened");
+        assert_eq!(
+            outcome_label(&status),
+            "Radio modem reset and the serial port reopened"
+        );
         assert_eq!(
             receive_quality_line(status.receive_quality.as_ref().unwrap()).unwrap(),
             "Receive quality (last minute): 97 good frames, 3 CRC failures (3%)"

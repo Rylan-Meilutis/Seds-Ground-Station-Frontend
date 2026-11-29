@@ -42,14 +42,34 @@ pub(super) struct ControlDraft {
 }
 fn num(v: Option<&Value>, default: f64) -> String {
     let x = v.and_then(Value::as_f64).unwrap_or(default);
-    if x.fract() == 0.0 { format!("{x:.0}") } else { format!("{x}") }
+    if x.fract() == 0.0 {
+        format!("{x:.0}")
+    } else {
+        format!("{x}")
+    }
 }
 impl ControlDraft {
     /// From the current control document and the plant's reported state (for defaults).
     pub fn from_status(control: &Value, plant: &Value) -> Self {
-        let p = |k: &str| control.pointer(&format!("/plant/{k}")).and_then(Value::as_bool)
-            .or_else(|| plant.pointer(&format!("/supply/{k}")).and_then(Value::as_bool)).unwrap_or(true);
-        let c = |k: &str, d: f64| num(control.pointer(&format!("/conditions/{k}")).or_else(|| plant.pointer(&format!("/conditions/{k}"))), d);
+        let p = |k: &str| {
+            control
+                .pointer(&format!("/plant/{k}"))
+                .and_then(Value::as_bool)
+                .or_else(|| {
+                    plant
+                        .pointer(&format!("/supply/{k}"))
+                        .and_then(Value::as_bool)
+                })
+                .unwrap_or(true)
+        };
+        let c = |k: &str, d: f64| {
+            num(
+                control
+                    .pointer(&format!("/conditions/{k}"))
+                    .or_else(|| plant.pointer(&format!("/conditions/{k}"))),
+                d,
+            )
+        };
         Self {
             qd_connected: p("qd_connected"),
             nitrogen_bottle_open: p("nitrogen_bottle_open"),
@@ -64,21 +84,49 @@ impl ControlDraft {
             kg1000_bypass: num(control.pointer("/faults/kg1000_bypass"), 0.0),
             faults: FAULTS
                 .iter()
-                .map(|(k, _)| (k.to_string(), control.pointer(&format!("/faults/{k}")).and_then(Value::as_bool).unwrap_or(false)))
+                .map(|(k, _)| {
+                    (
+                        k.to_string(),
+                        control
+                            .pointer(&format!("/faults/{k}"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    )
+                })
                 .collect(),
             stuck: VALVES
                 .iter()
-                .map(|v| (v.to_string(), control.pointer(&format!("/faults/stuck_valves/{v}")).and_then(Value::as_str).unwrap_or("").to_string()))
+                .map(|v| {
+                    (
+                        v.to_string(),
+                        control
+                            .pointer(&format!("/faults/stuck_valves/{v}"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    )
+                })
                 .collect(),
-            igt_dataset: control.pointer("/igt/dataset").and_then(Value::as_str).unwrap_or("").to_string(),
+            igt_dataset: control
+                .pointer("/igt/dataset")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             wind_levels: control.pointer("/conditions/wind_levels").cloned(),
         }
     }
     /// The control document, or why the draft cannot be sent.
     pub fn body(&self) -> Result<Value, String> {
         let f = |name: &str, s: &str, lo: f64, hi: f64| -> Result<f64, String> {
-            let x: f64 = s.trim().parse().map_err(|_| format!("{name} must be a number"))?;
-            if (lo..=hi).contains(&x) { Ok(x) } else { Err(format!("{name} must be {lo} to {hi}")) }
+            let x: f64 = s
+                .trim()
+                .parse()
+                .map_err(|_| format!("{name} must be a number"))?;
+            if (lo..=hi).contains(&x) {
+                Ok(x)
+            } else {
+                Err(format!("{name} must be {lo} to {hi}"))
+            }
         };
         // Every fault this panel edits is sent, off as false/0: the station
         // merges `faults` per key, so faults set elsewhere (P10 swap, drift)
@@ -87,12 +135,27 @@ impl ControlDraft {
         for (k, on) in &self.faults {
             faults.insert(k.clone(), json!(*on));
         }
-        for (name, s, lo, hi) in [("KG50 bypass", &self.kg50_bypass, 0.0, 1.0), ("KG1000 bypass", &self.kg1000_bypass, 0.0, 1.0)] {
+        for (name, s, lo, hi) in [
+            ("KG50 bypass", &self.kg50_bypass, 0.0, 1.0),
+            ("KG1000 bypass", &self.kg1000_bypass, 0.0, 1.0),
+        ] {
             let x = f(name, s, lo, hi)?;
-            faults.insert(if name.starts_with("KG50") { "kg50_bypass" } else { "kg1000_bypass" }.into(), json!(x));
+            faults.insert(
+                if name.starts_with("KG50") {
+                    "kg50_bypass"
+                } else {
+                    "kg1000_bypass"
+                }
+                .into(),
+                json!(x),
+            );
         }
-        let stuck: serde_json::Map<String, Value> =
-            self.stuck.iter().filter(|(_, s)| s == "open" || s == "closed").map(|(v, s)| (v.clone(), json!(s))).collect();
+        let stuck: serde_json::Map<String, Value> = self
+            .stuck
+            .iter()
+            .filter(|(_, s)| s == "open" || s == "closed")
+            .map(|(v, s)| (v.clone(), json!(s)))
+            .collect();
         faults.insert("stuck_valves".into(), Value::Object(stuck));
         let mut body = json!({
             "plant": {"qd_connected": self.qd_connected, "nitrogen_bottle_open": self.nitrogen_bottle_open,
@@ -127,9 +190,14 @@ pub(super) fn FirmwareSimPanel(theme: ThemeConfig) -> Element {
     use_future(move || async move {
         loop {
             if let Ok(next) = super::http_get_json::<Value>("/api/firmware-sim").await {
-                if draft.peek().is_none() && next.get("active").and_then(Value::as_bool) == Some(true) {
+                if draft.peek().is_none()
+                    && next.get("active").and_then(Value::as_bool) == Some(true)
+                {
                     let plant = next.pointer("/bay/plant").cloned().unwrap_or(Value::Null);
-                    draft.set(Some(ControlDraft::from_status(next.get("control").unwrap_or(&Value::Null), &plant)));
+                    draft.set(Some(ControlDraft::from_status(
+                        next.get("control").unwrap_or(&Value::Null),
+                        &plant,
+                    )));
                 }
                 status.set(Some(next));
             }
@@ -146,30 +214,98 @@ pub(super) fn FirmwareSimPanel(theme: ThemeConfig) -> Element {
 
 /// Pure view (rendered by tests): status for everyone, controls for administrators.
 #[component]
-pub(super) fn FirmwareSimView(theme: ThemeConfig, status: Value, admin: bool, draft: Signal<Option<ControlDraft>>, message: Signal<String>) -> Element {
+pub(super) fn FirmwareSimView(
+    theme: ThemeConfig,
+    status: Value,
+    admin: bool,
+    draft: Signal<Option<ControlDraft>>,
+    message: Signal<String>,
+) -> Element {
     let bay = status.get("bay").cloned().unwrap_or(Value::Null);
     let plant = bay.get("plant").cloned().unwrap_or(Value::Null);
-    let running = status.get("bay_running").and_then(Value::as_bool).unwrap_or(false);
-    let pace = bay.get("pace_actual").and_then(Value::as_f64).unwrap_or(0.0);
+    let running = status
+        .get("bay_running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pace = bay
+        .get("pace_actual")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
     let firmware: Vec<(String, String)> = bay
         .get("firmware")
         .and_then(Value::as_object)
         .map(|m| {
             m.iter()
-                .map(|(k, v)| (k.clone(), format!("{} {} {}", v.get("repo").and_then(Value::as_str).unwrap_or(""),
-                    v.get("short").and_then(Value::as_str).unwrap_or(""), v.get("subject").and_then(Value::as_str).unwrap_or(""))))
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        format!(
+                            "{} {} {}",
+                            v.get("repo").and_then(Value::as_str).unwrap_or(""),
+                            v.get("short").and_then(Value::as_str).unwrap_or(""),
+                            v.get("subject").and_then(Value::as_str).unwrap_or("")
+                        ),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
-    let nodes: Vec<String> = bay.get("nodes").and_then(Value::as_array).map(|a| a.iter().map(|n| format!("{}{}{}",
-        n.get("node").and_then(Value::as_str).unwrap_or("?"),
-        if n.get("alive").and_then(Value::as_bool) == Some(true) { "" } else { " (down)" },
-        n.get("boots").and_then(Value::as_u64).filter(|b| *b > 0).map(|b| format!(" x{b} resets")).unwrap_or_default())).collect()).unwrap_or_default();
-    let g = |p: &str| plant.pointer(p).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
-    let events: Vec<String> = plant.get("events").and_then(Value::as_array).map(|a| a.iter().rev().take(6)
-        .map(|e| format!("{} s  {}", e.get("t_s").map(|v| v.to_string()).unwrap_or_default(), e.get("event").and_then(Value::as_str).unwrap_or(""))).collect()).unwrap_or_default();
-    let datasets: Vec<String> = status.get("igt_datasets").and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let nodes: Vec<String> = bay
+        .get("nodes")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|n| {
+                    format!(
+                        "{}{}{}",
+                        n.get("node").and_then(Value::as_str).unwrap_or("?"),
+                        if n.get("alive").and_then(Value::as_bool) == Some(true) {
+                            ""
+                        } else {
+                            " (down)"
+                        },
+                        n.get("boots")
+                            .and_then(Value::as_u64)
+                            .filter(|b| *b > 0)
+                            .map(|b| format!(" x{b} resets"))
+                            .unwrap_or_default()
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let g = |p: &str| {
+        plant
+            .pointer(p)
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "-".into())
+    };
+    let events: Vec<String> = plant
+        .get("events")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .rev()
+                .take(6)
+                .map(|e| {
+                    format!(
+                        "{} s  {}",
+                        e.get("t_s").map(|v| v.to_string()).unwrap_or_default(),
+                        e.get("event").and_then(Value::as_str).unwrap_or("")
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let datasets: Vec<String> = status
+        .get("igt_datasets")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
     let fs = field_style(&theme);
     let d = draft.read().clone();
     rsx! {
@@ -289,10 +425,16 @@ mod tests {
         let body = d.body().unwrap();
         assert_eq!(body["faults"]["stuck_valves"]["vent"], "closed");
         assert_eq!(body["faults"]["radio_drop"], true);
-        assert_eq!(body["faults"]["gps_no_fix"], false, "faults switched off here are cleared explicitly");
+        assert_eq!(
+            body["faults"]["gps_no_fix"], false,
+            "faults switched off here are cleared explicitly"
+        );
         assert_eq!(body["faults"]["kg50_bypass"], 0.0);
-        assert!(body["faults"].get("p10_inputs_swapped").is_none() && body["faults"].get("kg50_drift_kg_per_c").is_none(),
-            "faults this panel does not edit are left to the station's per-key merge");
+        assert!(
+            body["faults"].get("p10_inputs_swapped").is_none()
+                && body["faults"].get("kg50_drift_kg_per_c").is_none(),
+            "faults this panel does not edit are left to the station's per-key merge"
+        );
         assert_eq!(body["loads"]["kg50_kg"], 10.0);
         assert!(body.get("igt").is_none());
         let mut bad = d.clone();
@@ -315,12 +457,18 @@ mod tests {
             let d = ControlDraft::from_status(&s["control"], &s["bay"]["plant"]);
             rsx! { FirmwareSimView { theme: ThemeConfig::default(), status: s, admin: true, draft: use_signal(|| Some(d)), message: use_signal(String::new) } }
         });
-        assert!(admin.contains("SIMULATED FIRMWARE") && admin.contains("Apply to the simulation") && admin.contains("nominal_10k"));
+        assert!(
+            admin.contains("SIMULATED FIRMWARE")
+                && admin.contains("Apply to the simulation")
+                && admin.contains("nominal_10k")
+        );
         assert!(admin.contains("659440e"));
         let viewer = render(|| {
             rsx! { FirmwareSimView { theme: ThemeConfig::default(), status: status(), admin: false, draft: use_signal(|| None), message: use_signal(String::new) } }
         });
-        assert!(viewer.contains("SIMULATED FIRMWARE") && !viewer.contains("Apply to the simulation"));
+        assert!(
+            viewer.contains("SIMULATED FIRMWARE") && !viewer.contains("Apply to the simulation")
+        );
         assert!(viewer.contains("need an administrator"));
     }
 }

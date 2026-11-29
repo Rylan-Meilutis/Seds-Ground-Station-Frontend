@@ -154,7 +154,10 @@ impl OperatingMode {
 /// ever hidden by the mode. The one exception is Ground test, which exists
 /// only in the integrated ground test (the station refuses its commands in
 /// every other mode).
-pub fn arrange(mode: OperatingMode, present: &BTreeSet<ActionSection>) -> Vec<(ActionSection, bool)> {
+pub fn arrange(
+    mode: OperatingMode,
+    present: &BTreeSet<ActionSection>,
+) -> Vec<(ActionSection, bool)> {
     let mut out = vec![(ActionSection::Safety, true)];
     for &(section, open) in mode.sections() {
         if present.contains(&section) {
@@ -177,7 +180,11 @@ pub fn arrange(mode: OperatingMode, present: &BTreeSet<ActionSection>) -> Vec<(A
 /// hold even without a control). In HITL it shows for the HITL ground-test
 /// replay setting: leading and open while the replay is on (`igt_active`),
 /// last and closed otherwise. Every other mode never shows it.
-pub fn arrange_for(mode: OperatingMode, present: &BTreeSet<ActionSection>, igt_active: bool) -> Vec<(ActionSection, bool)> {
+pub fn arrange_for(
+    mode: OperatingMode,
+    present: &BTreeSet<ActionSection>,
+    igt_active: bool,
+) -> Vec<(ActionSection, bool)> {
     match mode {
         OperatingMode::IntegratedGroundTest => {
             let mut present = present.clone();
@@ -211,7 +218,12 @@ pub fn ground_test_controls_shown(mode: OperatingMode, igt_active: bool) -> bool
 /// choice wins; otherwise the mode default, except that a section holding a
 /// control that is running, pending or prompting (now or earlier this
 /// session) is never collapsed on its own.
-pub fn is_open(section: ActionSection, default_open: bool, explicit: Option<bool>, active: bool) -> bool {
+pub fn is_open(
+    section: ActionSection,
+    default_open: bool,
+    explicit: Option<bool>,
+    active: bool,
+) -> bool {
     if !section.collapsible() {
         return true;
     }
@@ -278,7 +290,10 @@ pub type Choices = BTreeMap<String, bool>;
 const STORAGE_PREFIX: &str = "gs26_actions_sections_v1";
 
 pub fn storage_key(user: Option<&str>, mode: OperatingMode) -> String {
-    let user = user.map(str::trim).filter(|user| !user.is_empty()).unwrap_or("anonymous");
+    let user = user
+        .map(str::trim)
+        .filter(|user| !user.is_empty())
+        .unwrap_or("anonymous");
     format!("{STORAGE_PREFIX}_user_{user}_mode_{}", mode.id())
 }
 
@@ -286,7 +301,11 @@ pub fn storage_key(user: Option<&str>, mode: OperatingMode) -> String {
 pub fn decode(raw: Option<&str>) -> Choices {
     raw.and_then(|raw| serde_json::from_str::<Choices>(raw).ok())
         .map(|mut choices| {
-            choices.retain(|id, _| ActionSection::ALL.iter().any(|s| s.collapsible() && s.id() == id));
+            choices.retain(|id, _| {
+                ActionSection::ALL
+                    .iter()
+                    .any(|s| s.collapsible() && s.id() == id)
+            });
             choices
         })
         .unwrap_or_default()
@@ -297,7 +316,10 @@ pub fn encode(choices: &Choices) -> String {
 }
 
 pub fn explicit(choices: &Choices, section: ActionSection) -> Option<bool> {
-    section.collapsible().then(|| choices.get(section.id()).copied()).flatten()
+    section
+        .collapsible()
+        .then(|| choices.get(section.id()).copied())
+        .flatten()
 }
 
 /// A header click: flips what the operator currently sees and records it.
@@ -311,7 +333,9 @@ pub fn load(user: Option<&str>, mode: OperatingMode) -> Choices {
     // Storage access never fails the page: a missing, blocked or corrupt
     // store reads as "no choices" and the mode defaults apply.
     let key = storage_key(user, mode);
-    let raw = std::panic::catch_unwind(|| super::persist::get_string(&key)).ok().flatten();
+    let raw = std::panic::catch_unwind(|| super::persist::get_string(&key))
+        .ok()
+        .flatten();
     decode(raw.as_deref())
 }
 
@@ -330,23 +354,40 @@ mod tests {
     }
 
     fn every_section() -> BTreeSet<ActionSection> {
-        ActionSection::ALL.iter().copied().filter(|s| *s != ActionSection::Safety).collect()
+        ActionSection::ALL
+            .iter()
+            .copied()
+            .filter(|s| *s != ActionSection::Safety)
+            .collect()
     }
 
     fn order(mode: OperatingMode, sections: &BTreeSet<ActionSection>) -> Vec<ActionSection> {
-        arrange(mode, sections).into_iter().map(|(section, _)| section).collect()
+        arrange(mode, sections)
+            .into_iter()
+            .map(|(section, _)| section)
+            .collect()
     }
 
     #[test]
     fn every_mode_table_lists_each_section_once_and_never_safety() {
-        for mode in [OperatingMode::Normal, OperatingMode::Hitl, OperatingMode::TestFire, OperatingMode::Testing, OperatingMode::IntegratedGroundTest] {
+        for mode in [
+            OperatingMode::Normal,
+            OperatingMode::Hitl,
+            OperatingMode::TestFire,
+            OperatingMode::Testing,
+            OperatingMode::IntegratedGroundTest,
+        ] {
             let listed: Vec<_> = mode.sections().iter().map(|(s, _)| *s).collect();
             let unique: BTreeSet<_> = listed.iter().copied().collect();
             assert_eq!(unique.len(), listed.len(), "{mode:?} lists a section twice");
             assert!(!unique.contains(&ActionSection::Safety));
             for section in ActionSection::ALL {
                 if section == ActionSection::GroundTest {
-                    assert_eq!(unique.contains(&section), mode == OperatingMode::IntegratedGroundTest, "{mode:?}");
+                    assert_eq!(
+                        unique.contains(&section),
+                        mode == OperatingMode::IntegratedGroundTest,
+                        "{mode:?}"
+                    );
                 } else if !matches!(section, ActionSection::Safety | ActionSection::Other) {
                     assert!(unique.contains(&section), "{mode:?} omits {section:?}");
                 }
@@ -364,16 +405,32 @@ mod tests {
         );
         assert_eq!(
             order(OperatingMode::Normal, &all)[..7],
-            [Safety, Sequences, FlightComputer, FillSystem, AvBay, Recovery, Testing]
+            [
+                Safety,
+                Sequences,
+                FlightComputer,
+                FillSystem,
+                AvBay,
+                Recovery,
+                Testing
+            ]
         );
         // Test fire: FC and AV bay start closed, after the fire-relevant groups.
         let test_fire = arrange(OperatingMode::TestFire, &all);
         for (section, open) in &test_fire {
-            assert_eq!(*open, !matches!(section, FlightComputer | AvBay | Testing), "{section:?}");
+            assert_eq!(
+                *open,
+                !matches!(section, FlightComputer | AvBay | Testing),
+                "{section:?}"
+            );
         }
         // HITL: every section, open.
         let hitl = arrange(OperatingMode::Hitl, &all);
-        assert_eq!(hitl.len(), ActionSection::ALL.len() - 1, "every section but Ground test");
+        assert_eq!(
+            hitl.len(),
+            ActionSection::ALL.len() - 1,
+            "every section but Ground test"
+        );
         assert!(hitl.iter().all(|(_, open)| *open));
         assert_eq!(order(OperatingMode::Testing, &all)[..2], [Safety, Testing]);
     }
@@ -384,23 +441,46 @@ mod tests {
         let all = every_section();
         let igt = arrange(OperatingMode::IntegratedGroundTest, &all);
         assert_eq!(igt[0], (Safety, true), "Abort still leads");
-        assert_eq!(igt[1], (GroundTest, true), "Ground test first after Abort, open");
+        assert_eq!(
+            igt[1],
+            (GroundTest, true),
+            "Ground test first after Abort, open"
+        );
         assert_eq!(
             order(OperatingMode::IntegratedGroundTest, &all)[..6],
-            [Safety, GroundTest, Sequences, FillSystem, FlightComputer, AvBay],
+            [
+                Safety,
+                GroundTest,
+                Sequences,
+                FillSystem,
+                FlightComputer,
+                AvBay
+            ],
             "fill/fire like a test fire, AV bay like flight"
         );
-        for mode in [OperatingMode::Normal, OperatingMode::Hitl, OperatingMode::TestFire, OperatingMode::Testing] {
+        for mode in [
+            OperatingMode::Normal,
+            OperatingMode::Hitl,
+            OperatingMode::TestFire,
+            OperatingMode::Testing,
+        ] {
             assert!(!order(mode, &all).contains(&GroundTest), "{mode:?}");
         }
         assert_eq!(
             OperatingMode::from_effective(Some("integrated_ground_test"), true),
             OperatingMode::IntegratedGroundTest
         );
-        assert_eq!(OperatingMode::IntegratedGroundTest.id(), "integrated_ground_test");
+        assert_eq!(
+            OperatingMode::IntegratedGroundTest.id(),
+            "integrated_ground_test"
+        );
         assert_eq!(GroundTest.label(), "Ground test");
-        let parsed: ActionSection = serde_json::from_value(serde_json::json!("ground_test")).unwrap();
-        assert_eq!(parsed, GroundTest, "backend ControlSection::GroundTest in snake_case");
+        let parsed: ActionSection =
+            serde_json::from_value(serde_json::json!("ground_test")).unwrap();
+        assert_eq!(
+            parsed, GroundTest,
+            "backend ControlSection::GroundTest in snake_case"
+        );
     }
 
     #[test]
@@ -409,7 +489,10 @@ mod tests {
         let all = every_section();
         let none = BTreeSet::new();
         // IGT: shown even with no ground-test control in the layout.
-        assert_eq!(arrange_for(OperatingMode::IntegratedGroundTest, &none, false), [(Safety, true), (GroundTest, true)]);
+        assert_eq!(
+            arrange_for(OperatingMode::IntegratedGroundTest, &none, false),
+            [(Safety, true), (GroundTest, true)]
+        );
         // HITL with the replay on: leads, open.
         let on = arrange_for(OperatingMode::Hitl, &all, true);
         assert_eq!(on[1], (GroundTest, true));
@@ -418,12 +501,27 @@ mod tests {
         let off = arrange_for(OperatingMode::Hitl, &all, false);
         assert_eq!(*off.last().unwrap(), (GroundTest, false));
         assert_eq!(off.iter().filter(|(s, _)| *s == GroundTest).count(), 1);
-        assert!(ground_test_controls_shown(OperatingMode::IntegratedGroundTest, false));
-        assert!(ground_test_controls_shown(OperatingMode::Hitl, true) && !ground_test_controls_shown(OperatingMode::Hitl, false));
-        for mode in [OperatingMode::Normal, OperatingMode::TestFire, OperatingMode::Testing] {
+        assert!(ground_test_controls_shown(
+            OperatingMode::IntegratedGroundTest,
+            false
+        ));
+        assert!(
+            ground_test_controls_shown(OperatingMode::Hitl, true)
+                && !ground_test_controls_shown(OperatingMode::Hitl, false)
+        );
+        for mode in [
+            OperatingMode::Normal,
+            OperatingMode::TestFire,
+            OperatingMode::Testing,
+        ] {
             assert!(!ground_test_controls_shown(mode, true));
             for igt_active in [false, true] {
-                assert!(!arrange_for(mode, &all, igt_active).iter().any(|(s, _)| *s == GroundTest), "{mode:?}");
+                assert!(
+                    !arrange_for(mode, &all, igt_active)
+                        .iter()
+                        .any(|(s, _)| *s == GroundTest),
+                    "{mode:?}"
+                );
             }
         }
     }
@@ -433,13 +531,25 @@ mod tests {
         use ActionSection::*;
         assert_eq!(order(OperatingMode::Normal, &BTreeSet::new()), [Safety]);
         assert_eq!(
-            order(OperatingMode::TestFire, &present(&[FlightComputer, FillSystem, Sequences])),
+            order(
+                OperatingMode::TestFire,
+                &present(&[FlightComputer, FillSystem, Sequences])
+            ),
             [Safety, Sequences, FillSystem, FlightComputer]
         );
         // A control with no known section still shows, open, at the end.
         let with_other = arrange(OperatingMode::Normal, &present(&[Other, FillSystem]));
-        assert_eq!(with_other, [(Safety, true), (FillSystem, true), (Other, true)]);
-        for mode in [OperatingMode::Normal, OperatingMode::Hitl, OperatingMode::TestFire, OperatingMode::Testing, OperatingMode::IntegratedGroundTest] {
+        assert_eq!(
+            with_other,
+            [(Safety, true), (FillSystem, true), (Other, true)]
+        );
+        for mode in [
+            OperatingMode::Normal,
+            OperatingMode::Hitl,
+            OperatingMode::TestFire,
+            OperatingMode::Testing,
+            OperatingMode::IntegratedGroundTest,
+        ] {
             for section in ActionSection::ALL {
                 let shown = order(mode, &present(&[section]));
                 assert_eq!(shown[0], Safety);
@@ -461,7 +571,12 @@ mod tests {
         toggle(&mut choices, ActionSection::Safety, true);
         assert_eq!(decode(Some(&encode(&choices))).get("safety"), None);
         assert!(!ActionSection::Safety.collapsible());
-        assert!(ActionSection::ALL.iter().filter(|s| !s.collapsible()).eq([&ActionSection::Safety]));
+        assert!(
+            ActionSection::ALL
+                .iter()
+                .filter(|s| !s.collapsible())
+                .eq([&ActionSection::Safety])
+        );
     }
 
     #[test]
@@ -473,35 +588,70 @@ mod tests {
         // The operator's own collapse stands; the header badge still signals.
         assert!(!is_open(FillSystem, true, Some(false), true));
         let mut summary = SectionSummary::default();
-        summary.add(ControlActivity { enabled: true, ..Default::default() });
+        summary.add(ControlActivity {
+            enabled: true,
+            ..Default::default()
+        });
         assert!(!summary.active());
         assert_eq!(summary.badge(), None);
-        summary.add(ControlActivity { busy: true, ..Default::default() });
+        summary.add(ControlActivity {
+            busy: true,
+            ..Default::default()
+        });
         assert!(summary.active());
         assert_eq!(summary.badge(), Some("In progress"));
-        summary.add(ControlActivity { attention: true, ..Default::default() });
+        summary.add(ControlActivity {
+            attention: true,
+            ..Default::default()
+        });
         assert_eq!(summary.badge(), Some("Attention"));
         assert_eq!(summary.count_label(), "1 of 3 enabled");
-        let prompted = SectionSummary { prompt: true, ..Default::default() };
+        let prompted = SectionSummary {
+            prompt: true,
+            ..Default::default()
+        };
         assert!(prompted.active());
         assert_eq!(prompted.badge(), Some("Action prompted"));
     }
 
     #[test]
     fn choices_persist_per_operator_and_mode_and_corrupt_storage_falls_back() {
-        assert_ne!(storage_key(Some("alice"), OperatingMode::Hitl), storage_key(Some("bob"), OperatingMode::Hitl));
-        assert_ne!(storage_key(Some("alice"), OperatingMode::Hitl), storage_key(Some("alice"), OperatingMode::TestFire));
-        assert_eq!(storage_key(None, OperatingMode::Normal), storage_key(Some("  "), OperatingMode::Normal));
+        assert_ne!(
+            storage_key(Some("alice"), OperatingMode::Hitl),
+            storage_key(Some("bob"), OperatingMode::Hitl)
+        );
+        assert_ne!(
+            storage_key(Some("alice"), OperatingMode::Hitl),
+            storage_key(Some("alice"), OperatingMode::TestFire)
+        );
+        assert_eq!(
+            storage_key(None, OperatingMode::Normal),
+            storage_key(Some("  "), OperatingMode::Normal)
+        );
         let mut choices = Choices::new();
-        let open = is_open(ActionSection::FlightComputer, false, explicit(&choices, ActionSection::FlightComputer), false);
+        let open = is_open(
+            ActionSection::FlightComputer,
+            false,
+            explicit(&choices, ActionSection::FlightComputer),
+            false,
+        );
         toggle(&mut choices, ActionSection::FlightComputer, open);
         toggle(&mut choices, ActionSection::FillSystem, true);
         let restored = decode(Some(&encode(&choices)));
         assert_eq!(restored, choices);
-        assert_eq!(explicit(&restored, ActionSection::FlightComputer), Some(true));
+        assert_eq!(
+            explicit(&restored, ActionSection::FlightComputer),
+            Some(true)
+        );
         assert_eq!(explicit(&restored, ActionSection::FillSystem), Some(false));
         assert_eq!(explicit(&restored, ActionSection::AvBay), None);
-        for corrupt in [None, Some(""), Some("not json"), Some("[1,2]"), Some("{\"fill_system\":\"yes\"}")] {
+        for corrupt in [
+            None,
+            Some(""),
+            Some("not json"),
+            Some("[1,2]"),
+            Some("{\"fill_system\":\"yes\"}"),
+        ] {
             assert!(decode(corrupt).is_empty(), "{corrupt:?}");
         }
         assert!(decode(Some("{\"unknown_section\":true}")).is_empty());
@@ -509,20 +659,40 @@ mod tests {
 
     #[test]
     fn mode_comes_from_the_station_then_the_layout() {
-        assert_eq!(OperatingMode::from_effective(Some("hitl"), true), OperatingMode::Hitl);
-        assert_eq!(OperatingMode::from_effective(Some("test_fire"), false), OperatingMode::TestFire);
-        assert_eq!(OperatingMode::from_effective(Some("testing"), false), OperatingMode::Testing);
-        assert_eq!(OperatingMode::from_effective(None, true), OperatingMode::TestFire);
-        assert_eq!(OperatingMode::from_effective(Some("unknown"), false), OperatingMode::Normal);
+        assert_eq!(
+            OperatingMode::from_effective(Some("hitl"), true),
+            OperatingMode::Hitl
+        );
+        assert_eq!(
+            OperatingMode::from_effective(Some("test_fire"), false),
+            OperatingMode::TestFire
+        );
+        assert_eq!(
+            OperatingMode::from_effective(Some("testing"), false),
+            OperatingMode::Testing
+        );
+        assert_eq!(
+            OperatingMode::from_effective(None, true),
+            OperatingMode::TestFire
+        );
+        assert_eq!(
+            OperatingMode::from_effective(Some("unknown"), false),
+            OperatingMode::Normal
+        );
     }
 
     #[test]
     fn backend_section_names_deserialize_and_unknown_ones_become_other() {
-        for section in ActionSection::ALL.iter().filter(|s| **s != ActionSection::Other) {
-            let parsed: ActionSection = serde_json::from_value(serde_json::json!(section.id())).unwrap();
+        for section in ActionSection::ALL
+            .iter()
+            .filter(|s| **s != ActionSection::Other)
+        {
+            let parsed: ActionSection =
+                serde_json::from_value(serde_json::json!(section.id())).unwrap();
             assert_eq!(parsed, *section);
         }
-        let future: ActionSection = serde_json::from_value(serde_json::json!("station_network")).unwrap();
+        let future: ActionSection =
+            serde_json::from_value(serde_json::json!("station_network")).unwrap();
         assert_eq!(future, ActionSection::Other);
     }
 }

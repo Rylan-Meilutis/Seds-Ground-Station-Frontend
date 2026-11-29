@@ -217,16 +217,33 @@ pub(super) struct FcCollect {
 /// One status line for the FC collection's active job.
 pub(super) fn fc_progress_text(active: &FcActive) -> String {
     let file = active.file.clone().unwrap_or_else(|| "FC SD card".into());
-    let mut text = format!("FC SD {file}: {}", if active.state.is_empty() { "waiting" } else { active.state.as_str() });
+    let mut text = format!(
+        "FC SD {file}: {}",
+        if active.state.is_empty() {
+            "waiting"
+        } else {
+            active.state.as_str()
+        }
+    );
     if active.total_bytes > 0 {
         let pct = (active.bytes_done as f64 * 100.0 / active.total_bytes as f64).min(100.0);
-        text.push_str(&format!(" · {} of {} ({pct:.0} %)", super::sd_board_download::human_bytes(active.bytes_done), super::sd_board_download::human_bytes(active.total_bytes)));
+        text.push_str(&format!(
+            " · {} of {} ({pct:.0} %)",
+            super::sd_board_download::human_bytes(active.bytes_done),
+            super::sd_board_download::human_bytes(active.total_bytes)
+        ));
     }
     if active.bytes_per_second > 0 {
-        text.push_str(&format!(" · {}/s", super::sd_board_download::human_bytes(active.bytes_per_second)));
+        text.push_str(&format!(
+            " · {}/s",
+            super::sd_board_download::human_bytes(active.bytes_per_second)
+        ));
     }
     if let Some(eta) = active.eta_seconds {
-        text.push_str(&format!(" · about {} left", duration_label(eta as i64 * 1000)));
+        text.push_str(&format!(
+            " · about {} left",
+            duration_label(eta as i64 * 1000)
+        ));
     }
     if !active.link.is_empty() {
         text.push_str(&format!(" · {} link", active.link));
@@ -235,7 +252,10 @@ pub(super) fn fc_progress_text(active: &FcActive) -> String {
         text.push_str(&format!(" · paused: {reason}"));
     }
     if active.crc_errors > 0 {
-        text.push_str(&format!(" · {} blocks re-read after a CRC error", active.crc_errors));
+        text.push_str(&format!(
+            " · {} blocks re-read after a CRC error",
+            active.crc_errors
+        ));
     }
     text
 }
@@ -285,7 +305,11 @@ pub(super) struct StoreView {
 pub(super) fn size_label(bytes: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     let mib = bytes as f64 / MIB;
-    if mib >= 1024.0 { format!("{:.1} GB", mib / 1024.0) } else { format!("{mib:.0} MB") }
+    if mib >= 1024.0 {
+        format!("{:.1} GB", mib / 1024.0)
+    } else {
+        format!("{mib:.0} MB")
+    }
 }
 
 pub(super) fn duration_label(ms: i64) -> String {
@@ -311,7 +335,12 @@ pub(super) fn utc_label(ms: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", tod / 3600, tod % 3600 / 60, tod % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC",
+        tod / 3600,
+        tod % 3600 / 60,
+        tod % 60
+    )
 }
 
 /// One line for the header/Actions: always on, and what is being captured.
@@ -363,16 +392,22 @@ pub(super) fn RecordingStorePanel(
     theme: ThemeConfig,
     on_select: EventHandler<String>,
     /// Opens the saved-data replay of a recording id (see `saved_replay`).
-    #[props(default)] on_replay: Option<EventHandler<String>>,
+    #[props(default)]
+    on_replay: Option<EventHandler<String>>,
     /// Opens the motor & flight summary of a recording id (see `flight_review_view`).
-    #[props(default)] on_review: Option<EventHandler<String>>,
+    #[props(default)]
+    on_review: Option<EventHandler<String>>,
 ) -> Element {
     let review = move |id: String| {
-        if let Some(handler) = on_review { handler.call(id); }
+        if let Some(handler) = on_review {
+            handler.call(id);
+        }
     };
     let replay = move |id: String| {
         on_select.call(id.clone());
-        if let Some(handler) = on_replay { handler.call(id); }
+        if let Some(handler) = on_replay {
+            handler.call(id);
+        }
     };
     let mut range_from = use_signal(String::new);
     let mut range_to = use_signal(String::new);
@@ -402,7 +437,11 @@ pub(super) fn RecordingStorePanel(
     };
     let ring = current.ring.clone();
     // Older stations report only the ceiling.
-    let budget_now = if ring.effective_budget_bytes > 0 { ring.effective_budget_bytes } else { ring.budget_bytes };
+    let budget_now = if ring.effective_budget_bytes > 0 {
+        ring.effective_budget_bytes
+    } else {
+        ring.budget_bytes
+    };
     let span = match (ring.oldest_ms, ring.newest_ms) {
         (Some(a), Some(b)) => format!("{} ({} → now)", duration_label(b - a), utc_label(a)),
         _ => "no data yet".to_owned(),
@@ -412,9 +451,15 @@ pub(super) fn RecordingStorePanel(
         let body = serde_json::json!({"label": label(), "before_s": minutes_value * 60});
         busy.set(true);
         authority.spawn(async move {
-            match authority.post::<_, serde_json::Value>("/api/recordings/snapshot", &body).await {
+            match authority
+                .post::<_, serde_json::Value>("/api/recordings/snapshot", &body)
+                .await
+            {
                 Ok(_) => {
-                    message.set("Protected capture requested. It appears below once saved (a few seconds).".into());
+                    message.set(
+                        "Protected capture requested. It appears below once saved (a few seconds)."
+                            .into(),
+                    );
                     label.set(String::new());
                 }
                 Err(error) => message.set(format!("Snapshot failed: {error}")),
@@ -672,7 +717,10 @@ pub(super) fn RecordingStorePanel(
 /// "AV bay can be powered off" readiness, RRLS forward progress, Stop/Resume.
 #[component]
 fn FcCollectPanel(fc: FcCollect, busy: bool, on_action: EventHandler<&'static str>) -> Element {
-    let who = fc.stopped_by.clone().unwrap_or_else(|| "an operator".into());
+    let who = fc
+        .stopped_by
+        .clone()
+        .unwrap_or_else(|| "an operator".into());
     let idle = fc.active.is_none() && !fc.stopped && !fc.power_off.ready && fc.jobs.is_empty();
     if idle && fc.forward.is_none() {
         return rsx! { p { class: "gs26-fc-sd", style: "margin:0;", if fc.enabled { "FC SD: collected automatically after the next landing ({fc.link} link)." } else { "FC SD: automatic collection is turned off (Recording settings)." } } };
@@ -712,7 +760,12 @@ fn number_input(value: u64, on: impl Fn(u64) + 'static) -> Element {
 }
 
 #[component]
-fn RecordingSettingsForm(settings: Settings, busy: bool, on_change: EventHandler<Settings>, on_save: EventHandler<Settings>) -> Element {
+fn RecordingSettingsForm(
+    settings: Settings,
+    busy: bool,
+    on_change: EventHandler<Settings>,
+    on_save: EventHandler<Settings>,
+) -> Element {
     let s = settings.clone();
     rsx! {
         div { style: "display:flex;flex-direction:column;gap:6px;",
@@ -791,19 +844,31 @@ mod tests {
         let view = store_fixture();
         assert!(view.always_on);
         assert_eq!(view.ring.segments, 3);
-        assert_eq!(view.groups[0].captures[0].manifest.result.as_deref(), Some("Passed: holds"));
+        assert_eq!(
+            view.groups[0].captures[0].manifest.result.as_deref(),
+            Some("Passed: holds")
+        );
         assert_eq!(view.groups[0].captures[0].attachments.len(), 1);
-        assert_eq!(view.legacy[0].id, "groundstation_recording_2026-11-09_06-26-25_821.db");
+        assert_eq!(
+            view.legacy[0].id,
+            "groundstation_recording_2026-11-09_06-26-25_821.db"
+        );
         assert_eq!(view.settings.events["fill"].pre_roll_s, 120);
         assert_eq!(view.settings.reserve_free_mb, 8192);
         assert_eq!(view.board_sd_fetch[0].phase, "fetching");
         assert_eq!(view.board_sd_fetch[0].fetched, 2048);
         assert_eq!(view.ring.effective_budget_bytes, 9000 * 1024 * 1024);
-        assert!(view.settings.fc_sd_auto_collect && view.settings.fc_sd_leadup, "older stations: on");
+        assert!(
+            view.settings.fc_sd_auto_collect && view.settings.fc_sd_leadup,
+            "older stations: on"
+        );
         assert!(view.fc_sd_collect.is_none());
         let board = &view.groups[0].captures[0].manifest.board_sd[0];
         assert_eq!((board.board.as_str(), board.lead_up_rows), ("DAQ", 40));
-        assert_eq!(board.lead_up_file.as_deref(), Some("DAQ_LAUNCH_0007.leadup.csv"));
+        assert_eq!(
+            board.lead_up_file.as_deref(),
+            Some("DAQ_LAUNCH_0007.leadup.csv")
+        );
         let round = serde_json::to_value(&view.settings).unwrap();
         assert_eq!(round["events"]["fill"]["max_duration_s"], 21600);
     }
@@ -836,7 +901,12 @@ mod tests {
             "forward": ["irec_LAUNCH-1799999990-000.csv", 512, 4096], "forward_message": "", "rrls_outbox": []
         })).unwrap();
         let text = fc_progress_text(fc.active.as_ref().unwrap());
-        assert!(text.contains("50 %") && text.contains("paused: commands were sent recently") && text.contains("radio link"), "{text}");
+        assert!(
+            text.contains("50 %")
+                && text.contains("paused: commands were sent recently")
+                && text.contains("radio link"),
+            "{text}"
+        );
         #[component]
         fn Harness(fc: FcCollect) -> Element {
             rsx! { FcCollectPanel { fc, busy: false, on_action: |_| {} } }
@@ -844,15 +914,37 @@ mod tests {
         let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { fc: fc.clone() });
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
-        assert!(html.contains("keep the AV bay powered") && html.contains("Stop FC SD collection") && html.contains("RRLS → GS forward"), "{html}");
-        let ready = FcCollect { stopped: true, power_off: PowerOff { ready: true, at: Some("RRLS".into()), message: "FC SD fully received by RRLS, checksums verified: AV bay can be powered off".into() }, ..fc };
+        assert!(
+            html.contains("keep the AV bay powered")
+                && html.contains("Stop FC SD collection")
+                && html.contains("RRLS → GS forward"),
+            "{html}"
+        );
+        let ready = FcCollect {
+            stopped: true,
+            power_off: PowerOff {
+                ready: true,
+                at: Some("RRLS".into()),
+                message:
+                    "FC SD fully received by RRLS, checksums verified: AV bay can be powered off"
+                        .into(),
+            },
+            ..fc
+        };
         let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { fc: ready });
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
-        assert!(html.contains("AV bay can be powered off") && html.contains("Resume FC SD collection"), "{html}");
+        assert!(
+            html.contains("AV bay can be powered off") && html.contains("Resume FC SD collection"),
+            "{html}"
+        );
         let settings: Settings = serde_json::from_value(serde_json::json!({"ring_budget_mb": 1, "segment_mb": 1, "warn_free_mb": 1, "critical_free_mb": 1, "events": {}, "fc_sd_auto_collect": false})).unwrap();
         assert!(!settings.fc_sd_auto_collect && settings.fc_sd_leadup);
-        assert_eq!(serde_json::to_value(&settings).unwrap()["fc_sd_auto_collect"], false, "round-trips to the station");
+        assert_eq!(
+            serde_json::to_value(&settings).unwrap()["fc_sd_auto_collect"],
+            false,
+            "round-trips to the station"
+        );
     }
 
     #[test]
@@ -865,9 +957,16 @@ mod tests {
         .unwrap();
         let (on, text) = indicator_text(&status);
         assert!(on);
-        assert_eq!(text, "Recording · always on · capturing Launch · saving Fill (Top-off)");
-        let old: super::super::RecordingStatusMsg = serde_json::from_value(serde_json::json!({"mode": "idle", "db_path": null})).unwrap();
-        assert!(!indicator_text(&old).0, "an older station without the ring still decodes");
+        assert_eq!(
+            text,
+            "Recording · always on · capturing Launch · saving Fill (Top-off)"
+        );
+        let old: super::super::RecordingStatusMsg =
+            serde_json::from_value(serde_json::json!({"mode": "idle", "db_path": null})).unwrap();
+        assert!(
+            !indicator_text(&old).0,
+            "an older station without the ring still decodes"
+        );
     }
 
     #[test]

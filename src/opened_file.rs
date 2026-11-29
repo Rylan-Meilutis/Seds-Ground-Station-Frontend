@@ -41,7 +41,9 @@ static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static WAKER: Mutex<Option<Waker>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub(crate) fn too_large(name: &str) -> String {
@@ -131,7 +133,10 @@ fn offer_path_limited(name: Option<String>, path: &std::path::Path, limit: usize
     use std::io::Read;
     let name = name
         .filter(|name| !name.trim().is_empty())
-        .or_else(|| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .or_else(|| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
         .unwrap_or_else(|| "opened file".to_string());
     let result = std::fs::File::open(path).and_then(|file| {
         let mut bytes = Vec::new();
@@ -142,7 +147,10 @@ fn offer_path_limited(name: Option<String>, path: &std::path::Path, limit: usize
         Ok(bytes) if bytes.len() > limit => reject(too_large(&name)),
         Ok(bytes) => offer_from(name, bytes, reopenable(path)),
         Err(error) => {
-            crate::debug_log::append(&format!("[opened-file] could not read {}: {error}", path.display()));
+            crate::debug_log::append(&format!(
+                "[opened-file] could not read {}: {error}",
+                path.display()
+            ));
             reject(format!("Could not read {name}: {error}"));
         }
     }
@@ -164,10 +172,18 @@ fn reopenable(path: &std::path::Path) -> Option<std::path::PathBuf> {
 /// the vendored Tao already started security-scoped access for file URLs.
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 pub(crate) fn offer_urls(urls: &[url::Url]) {
-    let Some(path) = urls.iter().rev().filter(|url| url.scheme() == "file").find_map(|url| url.to_file_path().ok()) else {
+    let Some(path) = urls
+        .iter()
+        .rev()
+        .filter(|url| url.scheme() == "file")
+        .find_map(|url| url.to_file_path().ok())
+    else {
         return;
     };
-    crate::debug_log::append(&format!("[opened-file] opened by the system: {}", path.display()));
+    crate::debug_log::append(&format!(
+        "[opened-file] opened by the system: {}",
+        path.display()
+    ));
     offer_path(None, &path);
 }
 
@@ -180,7 +196,10 @@ pub(crate) fn offer_launch_arguments() {
         .map(std::path::PathBuf::from)
         .find(|path| !path.to_string_lossy().starts_with('-') && path.is_file());
     if let Some(path) = path {
-        crate::debug_log::append(&format!("[opened-file] launch argument: {}", path.display()));
+        crate::debug_log::append(&format!(
+            "[opened-file] launch argument: {}",
+            path.display()
+        ));
         offer_path(None, &path);
     }
 }
@@ -196,7 +215,11 @@ pub(crate) fn use_opened_file_listener() {
                 #[cfg(target_os = "android")]
                 android::pull();
                 let sequence = SEQUENCE.load(Ordering::Acquire);
-                if sequence == seen { Poll::Pending } else { Poll::Ready(sequence) }
+                if sequence == seen {
+                    Poll::Pending
+                } else {
+                    Poll::Ready(sequence)
+                }
             })
             .await;
             seen = sequence;
@@ -237,7 +260,12 @@ mod android {
             let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
             let result = (|| {
                 let loader = env
-                    .call_method(&context, jni_str!("getClassLoader"), jni_sig!("()Ljava/lang/ClassLoader;"), &[])
+                    .call_method(
+                        &context,
+                        jni_str!("getClassLoader"),
+                        jni_sig!("()Ljava/lang/ClassLoader;"),
+                        &[],
+                    )
                     .and_then(|v| v.l())
                     .ok()?;
                 let name: JString<'_> = env.new_string(CLASS).ok()?;
@@ -252,7 +280,12 @@ mod android {
                     .ok()?;
                 let class = unsafe { JClass::from_raw(env, class.into_raw().cast()) };
                 let value = env
-                    .call_static_method(&class, jni_str!("takePending"), jni_sig!("()Ljava/lang/String;"), &[])
+                    .call_static_method(
+                        &class,
+                        jni_str!("takePending"),
+                        jni_sig!("()Ljava/lang/String;"),
+                        &[],
+                    )
                     .and_then(|v| v.l())
                     .ok()?;
                 if value.is_null() {
@@ -323,13 +356,23 @@ mod tests {
         offer_path_limited(None, &path, 32);
         assert_eq!(take(), None);
         let message = take_rejection().expect("rejection");
-        assert!(message.contains("big.gsreplay") && message.contains("192 MiB"), "{message}");
+        assert!(
+            message.contains("big.gsreplay") && message.contains("192 MiB"),
+            "{message}"
+        );
 
         offer_path_limited(Some("named.seds-replay.json".into()), &path, 33);
-        assert_eq!(take(), Some(("named.seds-replay.json".to_string(), vec![0u8; 33])));
+        assert_eq!(
+            take(),
+            Some(("named.seds-replay.json".to_string(), vec![0u8; 33]))
+        );
 
         offer_path(None, &dir.join("missing.gsreplay"));
-        assert!(take_rejection().expect("unreadable").starts_with("Could not read missing.gsreplay"));
+        assert!(
+            take_rejection()
+                .expect("unreadable")
+                .starts_with("Could not read missing.gsreplay")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -344,7 +387,10 @@ mod tests {
         offer_urls(&[url::Url::parse("gs26://station").unwrap()]);
         assert_eq!(SEQUENCE.load(Ordering::Acquire), before);
         offer_urls(&[url::Url::from_file_path(&path).unwrap()]);
-        assert_eq!(take(), Some(("flight.gsreplay".to_string(), b"PK".to_vec())));
+        assert_eq!(
+            take(),
+            Some(("flight.gsreplay".to_string(), b"PK".to_vec()))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

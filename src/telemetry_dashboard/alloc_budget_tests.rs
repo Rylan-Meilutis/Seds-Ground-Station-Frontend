@@ -49,7 +49,15 @@ fn minute_of_history() -> History<u32> {
     let mut history = History::default();
     for i in 0..3_000_i64 {
         let time = 1_000_000 + i * 20;
-        history.record_source(7, Sample { time, value: (i as f32 / 25.0).sin() * 100.0, segment: 0 }, Some(time));
+        history.record_source(
+            7,
+            Sample {
+                time,
+                value: (i as f32 / 25.0).sin() * 100.0,
+                segment: 0,
+            },
+            Some(time),
+        );
     }
     history
 }
@@ -58,8 +66,15 @@ fn minute_of_history() -> History<u32> {
 fn trend_history_query_allocation_budget() {
     let history = minute_of_history();
     let (allocs, bytes, samples) = measure(|| history.matching_samples(|key| *key == 7, false));
-    println!("trend history query: {} samples, {allocs} allocations, {bytes} bytes", samples.len());
-    assert!(samples.len() > 200, "a minute of samples: {}", samples.len());
+    println!(
+        "trend history query: {} samples, {allocs} allocations, {bytes} bytes",
+        samples.len()
+    );
+    assert!(
+        samples.len() > 200,
+        "a minute of samples: {}",
+        samples.len()
+    );
     // One growing Vec, not one per 250 ms bucket.
     assert!(allocs <= 8, "trend history query allocated {allocs} times");
 }
@@ -70,10 +85,17 @@ fn trend_path_allocation_budget() {
     let samples = history.matching_samples(|key| *key == 7, false);
     let window = samples.last().map(|last| (last.time - 60_000, last.time));
     let (allocs, bytes, geometry) = measure(|| trend_geometry(&samples, window));
-    println!("trend path: {} points, {allocs} allocations, {bytes} bytes", samples.len());
+    println!(
+        "trend path: {} points, {allocs} allocations, {bytes} bytes",
+        samples.len()
+    );
     assert!(geometry.path.len() > 1_000);
     // The path is written into one string, not formatted per point.
-    assert!(allocs <= 16, "trend path allocated {allocs} times for {} points", samples.len());
+    assert!(
+        allocs <= 16,
+        "trend path allocated {allocs} times for {} points",
+        samples.len()
+    );
 }
 
 #[test]
@@ -83,9 +105,14 @@ fn telemetry_batch_decode_allocation_budget() {
         .map(|i| format!(r#"{{"timestamp_ms":{},"sender_id":"FC","data_type":"ACCEL_DATA","values":[{i}.5,-1.25,9.81]}}"#, 1_700_000_000_000_i64 + i))
         .collect();
     let payload = format!(r#"{{"ty":"TelemetryBatch","data":[{}]}}"#, rows.join(","));
-    let (allocs, bytes, msg) = measure(|| serde_json::from_str::<crate::telemetry_dashboard::WsTelemetryIngressMsg>(&payload));
+    let (allocs, bytes, msg) = measure(|| {
+        serde_json::from_str::<crate::telemetry_dashboard::WsTelemetryIngressMsg>(&payload)
+    });
     println!("telemetry batch decode: 20 rows, {allocs} allocations, {bytes} bytes");
     assert!(msg.is_ok());
     // Per row: data type, sender and values, plus the batch Vec.
-    assert!(allocs <= 20 * 4 + 8, "decode allocated {allocs} times for 20 rows");
+    assert!(
+        allocs <= 20 * 4 + 8,
+        "decode allocated {allocs} times for 20 rows"
+    );
 }

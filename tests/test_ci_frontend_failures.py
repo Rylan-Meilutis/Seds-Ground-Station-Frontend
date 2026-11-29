@@ -564,7 +564,7 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
         }
         for source, required in consumers.items():
             text = (ROOT / source).read_text()
-            includes = re.findall(r'include_(?:str|bytes)!\("([^\"]+)"\)', text)
+            includes = re.findall(r'include_(?:str|bytes)!\(\s*"([^\"]+)"\s*\)', text)
             self.assertTrue(set(required).issubset(includes), source)
         native = (ROOT / "src/native_assets.rs").read_text()
         for model in ["vehicle.glb", "gse-site.glb"]:

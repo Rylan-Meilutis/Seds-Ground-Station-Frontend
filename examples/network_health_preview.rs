@@ -5,10 +5,10 @@ use dioxus::prelude::*;
 mod layout;
 #[path = "../src/telemetry_dashboard/network_health.rs"]
 mod network_health;
-#[path = "../src/telemetry_dashboard/types.rs"]
-mod types;
 #[path = "../src/telemetry_dashboard/over_range.rs"]
 mod over_range;
+#[path = "../src/telemetry_dashboard/types.rs"]
+mod types;
 /// The shared modules' tests name these through the dashboard module path.
 #[cfg(test)]
 mod telemetry_dashboard {

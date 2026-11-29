@@ -93,7 +93,10 @@ pub(crate) fn station_asset_url(path: &str) -> Option<String> {
         // Relative imports and GLTF requests stay on Dioxus's document origin.
         // A separate custom scheme requires WebKit-specific Fetch/CORS support
         // even when a protocol response carries permissive CORS headers.
-        Some(format!("/station-assets/{}", path.strip_prefix("/assets/")?))
+        Some(format!(
+            "/station-assets/{}",
+            path.strip_prefix("/assets/")?
+        ))
     }
     #[cfg(target_arch = "wasm32")]
     {

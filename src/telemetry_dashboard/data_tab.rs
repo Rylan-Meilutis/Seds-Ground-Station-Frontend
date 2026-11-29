@@ -965,7 +965,9 @@ mod tests {
     fn sender_scoped_chart_group_counts_as_live_telemetry() {
         let _guard = DATA_TAB_TEST_GUARD.lock().unwrap();
         reset_latest_telemetry(&[]);
-        reset_latest_telemetry(&[TelemetryRow { over_range: 0, over_range_low: 0,
+        reset_latest_telemetry(&[TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
             source_timestamp_ms: None,
             timestamp_ms: 1_700_000_050_000,
             received_timestamp_ms: 1_700_000_050_000,
@@ -1018,7 +1020,8 @@ fn summary_item_has_value(item: &DataSummaryItem) -> bool {
 }
 
 fn summary_item_value(item: &DataSummaryItem) -> String {
-    let reading = super::latest_telemetry_reading(&item.data_type, item.sender_id.as_deref(), item.index);
+    let reading =
+        super::latest_telemetry_reading(&item.data_type, item.sender_id.as_deref(), item.index);
     if let Some(state) = reading.over_range() {
         return state.text().to_string();
     }
@@ -1270,17 +1273,18 @@ fn DataSummarySection(
                 None
             };
             let value = if let Some(state) = row.over_range_at(i) {
-                    state.text().to_string()
-                } else if let Some(lbls) = channel_boolean_labels.as_ref().and_then(|list| list.get(i)) {
-                    boolean_value_text(vals.get(i).copied().flatten(), Some(lbls))
-                } else if boolean_labels.is_some() {
-                    boolean_value_text(vals.get(i).copied().flatten(), boolean_labels.as_ref())
-                } else {
-                    format_value(
-                        vals.get(i).copied().flatten(),
-                        channel_formatters.as_ref().and_then(|list| list.get(i)),
-                    )
-                };
+                state.text().to_string()
+            } else if let Some(lbls) = channel_boolean_labels.as_ref().and_then(|list| list.get(i))
+            {
+                boolean_value_text(vals.get(i).copied().flatten(), Some(lbls))
+            } else if boolean_labels.is_some() {
+                boolean_value_text(vals.get(i).copied().flatten(), boolean_labels.as_ref())
+            } else {
+                format_value(
+                    vals.get(i).copied().flatten(),
+                    channel_formatters.as_ref().and_then(|list| list.get(i)),
+                )
+            };
             (
                 label.clone(),
                 min_max.map(|(min, _)| {
@@ -2221,7 +2225,8 @@ pub(super) fn Kg50InputSelector(
     selection: super::settings_navigation::CalibrationContext,
     #[props(default = false)] disabled: bool,
     /// Why the selector is disabled, shown so it never greys out unexplained.
-    #[props(default)] disabled_reason: Option<String>,
+    #[props(default)]
+    disabled_reason: Option<String>,
 ) -> Element {
     use super::settings_navigation::InputSelectionStatus;
     // Every write trigger must retain this mounted form's original owner
@@ -2284,10 +2289,22 @@ pub(super) fn Kg50InputSelector(
     let busy = status.pending();
     let selected = input.read().clone().unwrap_or_default();
     let board_status = board.read().clone();
-    let board_confirmed = board_status.as_ref().is_some_and(|status| status.state == "synced");
-    let board_attribute = board_status.as_ref().map(|status| format!(
-        "{}:{}", status.board_input.as_deref().unwrap_or("unknown"), status.state)).unwrap_or_default();
-    let board_text = board_status.as_ref().map(super::settings_navigation::Kg50BoardStatus::text);
+    let board_confirmed = board_status
+        .as_ref()
+        .is_some_and(|status| status.state == "synced");
+    let board_attribute = board_status
+        .as_ref()
+        .map(|status| {
+            format!(
+                "{}:{}",
+                status.board_input.as_deref().unwrap_or("unknown"),
+                status.state
+            )
+        })
+        .unwrap_or_default();
+    let board_text = board_status
+        .as_ref()
+        .map(super::settings_navigation::Kg50BoardStatus::text);
     let epoch = *selection.input_epoch.read();
     rsx! {
         section { style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px; background:{theme.panel_background}; display:flex; flex-direction:column; gap:8px;",

@@ -257,7 +257,9 @@ fn station(ws_connected: bool) -> Station {
             ws_connected,
             crate::telemetry_dashboard::DASHBOARD_HAS_CONNECTED.load(Ordering::Relaxed),
         ),
-        address: super::phone_status::station_address(&crate::telemetry_dashboard::UrlConfig::base_http()),
+        address: super::phone_status::station_address(
+            &crate::telemetry_dashboard::UrlConfig::base_http(),
+        ),
         telemetry_age_ms,
     }
 }
@@ -311,9 +313,18 @@ fn publish_no_station() {
     let eligible = super::watch_settings_available();
     let settings = super::effective_settings(eligible);
     // Keep the page actions: the watch may still reach the station itself.
-    let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
+    let catalog = if eligible {
+        super::catalog_actions()
+    } else {
+        super::actions::ActionCatalog::default()
+    };
     publish(
-        &no_station_snapshot(&super::phone_status::phone_phase(), &settings, account_state(), &catalog),
+        &no_station_snapshot(
+            &super::phone_status::phone_phase(),
+            &settings,
+            account_state(),
+            &catalog,
+        ),
         false,
     );
 }
@@ -349,7 +360,11 @@ pub(crate) fn use_status_publisher() {
             let eligible = super::settings_eligible(super::COMPANION_PLATFORM, signed_in, link);
             if last_bits != Some((link.bits, signed_in)) {
                 last_bits = Some((link.bits, signed_in));
-                let line = format!("[watch] link {} · {}", link.summary(), super::watch_link_diagnostics());
+                let line = format!(
+                    "[watch] link {} · {}",
+                    link.summary(),
+                    super::watch_link_diagnostics()
+                );
                 crate::debug_log::append(&line);
             }
             if SCREEN_PUBLISHERS.load(Ordering::Acquire) == 0 {
@@ -364,8 +379,15 @@ pub(crate) fn use_status_publisher() {
                     let settings = super::effective_settings(eligible);
                     let active = rate.active(now, link);
                     if rate.due(now, active, &settings) {
-                        let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
-                        publish(&no_station_snapshot(&phase, &settings, account_state(), &catalog), active);
+                        let catalog = if eligible {
+                            super::catalog_actions()
+                        } else {
+                            super::actions::ActionCatalog::default()
+                        };
+                        publish(
+                            &no_station_snapshot(&phase, &settings, account_state(), &catalog),
+                            active,
+                        );
                     }
                 }
             } else {
@@ -455,7 +477,9 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                 // The prediction only matters while the rocket is a compass target.
                 let wants_prediction = settings.compass_enabled()
                     && settings.compass.targets.iter().any(|t| t == "rocket");
-                if wants_prediction && now - last_los_poll >= los_interval(antenna_interval, los_missing) {
+                if wants_prediction
+                    && now - last_los_poll >= los_interval(antenna_interval, los_missing)
+                {
                     last_los_poll = now;
                     match crate::telemetry_dashboard::http_get_json::<LosPrediction>(
                         "/api/los_prediction",
@@ -482,11 +506,17 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                     let seq = next_seq();
                     let antenna = LAST_ANTENNA.lock().ok().and_then(|g| g.clone());
                     let view = crate::telemetry_dashboard::mission_phase::StateView::resolve(
-                        crate::telemetry_dashboard::mission_phase::MISSION_PHASE.peek().as_ref(),
+                        crate::telemetry_dashboard::mission_phase::MISSION_PHASE
+                            .peek()
+                            .as_ref(),
                         &flight_state.peek(),
                         &crate::telemetry_dashboard::mission_phase::FLIGHT_STATE_DETAIL.peek(),
                     );
-                    let flight = if view.phase.is_some() || view.detail.is_some() { view.text() } else { String::new() };
+                    let flight = if view.phase.is_some() || view.detail.is_some() {
+                        view.text()
+                    } else {
+                        String::new()
+                    };
                     let clock = clock_from(
                         launch_clock.peek().as_ref(),
                         (*network_time.peek()).map(compensated_network_time_ms),
@@ -497,11 +527,21 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                             .then(|| (list.iter().filter(|b| b.seen).count(), list.len()))
                     };
                     let telemetry = telemetry_sample;
-                    let catalog = if eligible { super::catalog_actions() } else { super::actions::ActionCatalog::default() };
-                    let policy = crate::telemetry_dashboard::ACTION_POLICY_SIGNAL.peek().clone();
+                    let catalog = if eligible {
+                        super::catalog_actions()
+                    } else {
+                        super::actions::ActionCatalog::default()
+                    };
+                    let policy = crate::telemetry_dashboard::ACTION_POLICY_SIGNAL
+                        .peek()
+                        .clone();
                     let input = Inputs {
                         // A local station (demo, replay file) is marked demo on the watch.
-                        mode: if crate::telemetry_dashboard::station_link::is_local() { Mode::Demo } else { Mode::Live },
+                        mode: if crate::telemetry_dashboard::station_link::is_local() {
+                            Mode::Demo
+                        } else {
+                            Mode::Live
+                        },
                         seq,
                         now_ms: current_wallclock_ms(),
                         station: station(*crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek()),
@@ -580,9 +620,17 @@ mod tests {
             signed_out(),
             &super::super::actions::NO_ACTIONS,
         );
-        assert_eq!(serde_json::to_value(&sign_in).unwrap()["station"]["link"], "sign_in");
+        assert_eq!(
+            serde_json::to_value(&sign_in).unwrap()["station"]["link"],
+            "sign_in"
+        );
         assert!(sign_in.seq > connecting.seq);
-        let choosing = no_station_snapshot(&PhonePhase::ChoosingStation, &settings, signed_out(), &super::super::actions::NO_ACTIONS);
+        let choosing = no_station_snapshot(
+            &PhonePhase::ChoosingStation,
+            &settings,
+            signed_out(),
+            &super::super::actions::NO_ACTIONS,
+        );
         let value = serde_json::to_value(&choosing).unwrap();
         assert_eq!(value["station"]["link"], "offline");
         assert_eq!(value["station"]["address"], "");
@@ -597,12 +645,18 @@ mod tests {
         )
         .unwrap();
         let fix = prediction_at(&status, 1_500.0).unwrap();
-        assert_eq!(fix.since_fix_ms, 13_800, "poll age adds to the time since the fix");
+        assert_eq!(
+            fix.since_fix_ms, 13_800,
+            "poll age adds to the time since the fix"
+        );
         assert!(prediction_at(&status, PREDICTION_MAX_AGE_MS + 1.0).is_none());
         assert!(is_not_found("Export request failed (404): Not Found"));
         assert!(!is_not_found("HTTP GET /api/los_prediction timed out"));
         assert_eq!(los_interval(1_000.0, LOS_MISSING_AFTER - 1), 1_000.0);
-        assert_eq!(los_interval(1_000.0, LOS_MISSING_AFTER), LOS_MISSING_INTERVAL_MS);
+        assert_eq!(
+            los_interval(1_000.0, LOS_MISSING_AFTER),
+            LOS_MISSING_INTERVAL_MS
+        );
         assert_eq!(los_interval(60_000.0, LOS_MISSING_AFTER), 60_000.0);
     }
 

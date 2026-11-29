@@ -48,7 +48,9 @@ static RUNTIME: Mutex<Runtime> = Mutex::new(Runtime {
     outbox: None,
     dirty: false,
     thinner: Thinner::new(),
-    local: LocalTrack { points: std::collections::VecDeque::new() },
+    local: LocalTrack {
+        points: std::collections::VecDeque::new(),
+    },
     last_overlay: String::new(),
     last_overlay_ms: 0,
     background: false,
@@ -110,7 +112,9 @@ fn with_outbox<R>(f: impl FnOnce(&mut Outbox, &mut Runtime) -> R) -> Option<R> {
     let (key, _) = owner()?;
     let mut rt = RUNTIME.lock().ok()?;
     if rt.outbox.as_ref().is_none_or(|o| o.owner != key) {
-        let stored = super::persist::get_string(OUTBOX_KEY).and_then(|raw| Outbox::parse(&raw)).filter(|o| o.owner == key);
+        let stored = super::persist::get_string(OUTBOX_KEY)
+            .and_then(|raw| Outbox::parse(&raw))
+            .filter(|o| o.owner == key);
         rt.outbox = Some(stored.unwrap_or_else(|| Outbox::new(&key, &device_id())));
         rt.dirty = true;
     }
@@ -127,7 +131,9 @@ fn save_outbox(force: bool) {
             return;
         }
         rt.dirty = false;
-        rt.outbox.as_ref().and_then(|o| serde_json::to_string(o).ok())
+        rt.outbox
+            .as_ref()
+            .and_then(|o| serde_json::to_string(o).ok())
     };
     if let Some(raw) = raw {
         super::persist::set_string(OUTBOX_KEY, &raw);
@@ -157,7 +163,11 @@ fn publish_view(has_fix: bool, background_note: Option<&'static str>) {
 fn publish_overlays() {
     let status = STATUS.peek().clone();
     let Ok(mut rt) = RUNTIME.lock() else { return };
-    let local = if *LOCAL_ON.peek() { local_overlay(&rt.local) } else { None };
+    let local = if *LOCAL_ON.peek() {
+        local_overlay(&rt.local)
+    } else {
+        None
+    };
     let js = overlays_js(&overlays(status.as_ref(), local));
     let now = now_ms();
     if js != rt.last_overlay || now - rt.last_overlay_ms >= 30_000 {
@@ -170,7 +180,11 @@ fn publish_overlays() {
 
 fn status_path() -> String {
     let id = with_outbox(|o, _| o.device_id.clone()).unwrap_or_default();
-    if id.is_empty() { STATUS_PATH.to_owned() } else { format!("{STATUS_PATH}?device_id={id}") }
+    if id.is_empty() {
+        STATUS_PATH.to_owned()
+    } else {
+        format!("{STATUS_PATH}?device_id={id}")
+    }
 }
 
 pub(crate) fn apply_status(status: Status) {
@@ -215,7 +229,11 @@ async fn start_sharing() -> Result<(), String> {
     // "While using" location, asked from this tap (never "Always").
     native::request_permission_if_needed();
     let reply = send_opt_in(true, false).await?;
-    match (reply.sharing, reply.session_id.as_deref(), reply.opt_in_id.as_deref()) {
+    match (
+        reply.sharing,
+        reply.session_id.as_deref(),
+        reply.opt_in_id.as_deref(),
+    ) {
         (true, Some(session), Some(id)) => {
             with_outbox(|o, rt| {
                 o.arm(session, id, reply.max_seq);
@@ -268,7 +286,10 @@ fn current_fix(user_gps: Option<(f64, f64)>, manual: bool) -> Option<(f64, f64, 
 /// Stops the native background recorder (if this loop started it) and
 /// drops anything it still held.
 fn stop_background() {
-    let was = RUNTIME.lock().map(|mut rt| std::mem::replace(&mut rt.background, false)).unwrap_or(false);
+    let was = RUNTIME
+        .lock()
+        .map(|mut rt| std::mem::replace(&mut rt.background, false))
+        .unwrap_or(false);
     if was {
         native::set_running(false);
         let _ = native::take();
@@ -300,7 +321,9 @@ fn follow_background(want: bool, now: i64) {
 }
 
 async fn upload_once() {
-    let Some(batch) = with_outbox(|o, _| o.batch(now_ms())).flatten() else { return };
+    let Some(batch) = with_outbox(|o, _| o.batch(now_ms())).flatten() else {
+        return;
+    };
     let reply = super::http_post_json::<_, UploadReply>(TRACK_PATH, &batch).await;
     with_outbox(|o, rt| {
         match &reply {
@@ -318,13 +341,19 @@ async fn upload_once() {
 /// this device's track while it shares (or draws it locally), uploads the
 /// buffer, relays a watch's track, and publishes the map overlay.
 #[component]
-pub(super) fn RecoverySearchRuntime(user_gps: Signal<Option<(f64, f64)>>, user_location_manual: Signal<bool>) -> Element {
+pub(super) fn RecoverySearchRuntime(
+    user_gps: Signal<Option<(f64, f64)>>,
+    user_location_manual: Signal<bool>,
+) -> Element {
     use_future(move || async move {
         let mut last_poll = 0i64;
         let mut last_save = 0i64;
         loop {
             let now = now_ms();
-            let busy = STATUS.peek().as_ref().is_some_and(|s| s.active || s.accepting_uploads)
+            let busy = STATUS
+                .peek()
+                .as_ref()
+                .is_some_and(|s| s.active || s.accepting_uploads)
                 || *LOCAL_ON.peek()
                 || with_outbox(|o, _| !o.pending.is_empty()).unwrap_or(false);
             if now - last_poll >= if busy { 5_000 } else { 20_000 } {
@@ -332,11 +361,12 @@ pub(super) fn RecoverySearchRuntime(user_gps: Signal<Option<(f64, f64)>>, user_l
                 refresh().await;
             }
             let fix = current_fix(*user_gps.peek(), *user_location_manual.peek());
-            let mode = with_outbox(|o, _| model::mode(STATUS.peek().as_ref(), o, *LOCAL_ON.peek())).unwrap_or(if *LOCAL_ON.peek() {
-                Mode::LocalOnly
-            } else {
-                Mode::Off
-            });
+            let mode = with_outbox(|o, _| model::mode(STATUS.peek().as_ref(), o, *LOCAL_ON.peek()))
+                .unwrap_or(if *LOCAL_ON.peek() {
+                    Mode::LocalOnly
+                } else {
+                    Mode::Off
+                });
             // "Stop sharing" pressed outside the app (Android notification).
             if native::take_stop_request() && mode == Mode::Sharing {
                 spawn(async move {
@@ -355,26 +385,40 @@ pub(super) fn RecoverySearchRuntime(user_gps: Signal<Option<(f64, f64)>>, user_l
             // While the native recorder runs, its fixes (with their own times
             // and accuracy, also those taken in the background) replace the
             // dashboard's; both take the same path into the outbox.
-            let fixes: Vec<RawFix> = if background { native::take() } else { fix.into_iter().collect() };
+            let fixes: Vec<RawFix> = if background {
+                native::take()
+            } else {
+                fix.into_iter().collect()
+            };
             if mode != Mode::Off && !fixes.is_empty() {
                 with_outbox(|o, rt| {
                     if background {
                         rt.last_native_fix_ms = now;
                     }
-                    let local = if *LOCAL_ON.peek() { Some(&mut rt.local) } else { None };
+                    let local = if *LOCAL_ON.peek() {
+                        Some(&mut rt.local)
+                    } else {
+                        None
+                    };
                     if model::record_fixes(mode, o, &mut rt.thinner, local, &fixes) {
                         rt.dirty = true;
                     }
                 });
             }
-            let native_fresh = background && RUNTIME.lock().is_ok_and(|rt| now - rt.last_native_fix_ms < 60_000);
+            let native_fresh = background
+                && RUNTIME
+                    .lock()
+                    .is_ok_and(|rt| now - rt.last_native_fix_ms < 60_000);
             super::watch_companion::search_relay::relay_once().await;
             upload_once().await;
             if now - last_save >= 5_000 {
                 last_save = now;
                 save_outbox(false);
             }
-            publish_view(fix.is_some() || native_fresh, model::background_note(mode, native::SUPPORTED, permission));
+            publish_view(
+                fix.is_some() || native_fresh,
+                model::background_note(mode, native::SUPPORTED, permission),
+            );
             publish_overlays();
             sleep_ms(1_000).await;
         }
@@ -409,7 +453,12 @@ fn WebLocation() -> Element {
                 if let (Some(lat), Some(lon)) = (m["lat"].as_f64(), m["lon"].as_f64())
                     && let Ok(mut slot) = WEB_FIX.lock()
                 {
-                    *slot = Some((lat, lon, m["acc"].as_f64(), m["t"].as_f64().map_or_else(now_ms, |t| t as i64)));
+                    *slot = Some((
+                        lat,
+                        lon,
+                        m["acc"].as_f64(),
+                        m["t"].as_f64().map_or_else(now_ms, |t| t as i64),
+                    ));
                 }
             }
         });
@@ -439,19 +488,36 @@ async fn predicted_area() -> Result<(Vec<[f64; 2]>, &'static str, String), Strin
     if let Ok(los) = super::http_get_json::<Value>(LOS_PATH).await
         && let Some(polygon) = los_landing_polygon(&los)
     {
-        return Ok((polygon, "los_prediction", "Predicted landing area (no signal)".into()));
+        return Ok((
+            polygon,
+            "los_prediction",
+            "Predicted landing area (no signal)".into(),
+        ));
     }
-    let plans = super::http_get_json::<Value>(FLIGHT_PLANS_PATH).await.map_err(|_| "No prediction is available.".to_string())?;
-    let id = plans["plans"].as_array().and_then(|p| p.first()).and_then(|p| p["id"].as_str()).ok_or("No flight plan has a landing area.")?;
+    let plans = super::http_get_json::<Value>(FLIGHT_PLANS_PATH)
+        .await
+        .map_err(|_| "No prediction is available.".to_string())?;
+    let id = plans["plans"]
+        .as_array()
+        .and_then(|p| p.first())
+        .and_then(|p| p["id"].as_str())
+        .ok_or("No flight plan has a landing area.")?;
     let plan = super::http_get_json::<Value>(&format!("{FLIGHT_PLANS_PATH}/{id}")).await?;
-    let polygon = plan_landing_polygon(&plan).ok_or("The newest flight plan has no landing area.")?;
-    let label = plan["label"].as_str().map_or_else(|| "Flight plan landing area".to_string(), |l| format!("Flight plan: {l}"));
+    let polygon =
+        plan_landing_polygon(&plan).ok_or("The newest flight plan has no landing area.")?;
+    let label = plan["label"].as_str().map_or_else(
+        || "Flight plan landing area".to_string(),
+        |l| format!("Flight plan: {l}"),
+    );
     Ok((polygon, "flight_plan", label))
 }
 
 /// A settings write with the panel's owner: bound to its station and sign-in,
 /// and allowed to write (an observer owner is refused by `put_captured`).
-async fn operator_put(factory: super::station_settings_request::Factory, body: Value) -> Result<Status, String> {
+async fn operator_put(
+    factory: super::station_settings_request::Factory,
+    body: Value,
+) -> Result<Status, String> {
     let owner = factory.capture();
     super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &body, owner).await
 }
@@ -470,7 +536,9 @@ pub(super) fn RecoverySearchPanel(theme: ThemeConfig) -> Element {
     let mut note = use_signal(|| None::<(bool, String)>);
     let mut swath = use_signal(String::new);
     let session = crate::auth::current_status();
-    let can_operate = session.authenticated && !session.anonymous && (session.permissions.send_commands || crate::auth::is_admin());
+    let can_operate = session.authenticated
+        && !session.anonymous
+        && (session.permissions.send_commands || crate::auth::is_admin());
     let admin = crate::auth::is_admin();
     let signed_in = owner().is_some();
     let active = status.as_ref().is_some_and(|s| s.active);
@@ -478,7 +546,9 @@ pub(super) fn RecoverySearchPanel(theme: ThemeConfig) -> Element {
     // Nothing to show until a search exists, unless the user wants to start
     // one or draw their own track.
     let expanded = open() || active || device.sharing;
-    let mut run = move |work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>>>>| {
+    let mut run = move |work: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<String, String>>>,
+    >| {
         busy.set(true);
         spawn(async move {
             let result = work.await;
@@ -489,7 +559,11 @@ pub(super) fn RecoverySearchPanel(theme: ThemeConfig) -> Element {
             }));
         });
     };
-    let border = if device.sharing { "#ef4444" } else { theme.border.as_str() };
+    let border = if device.sharing {
+        "#ef4444"
+    } else {
+        theme.border.as_str()
+    };
     rsx! {
         section { "data-recovery-search": if active { "active" } else { "off" },
             style: "margin:0 8px;padding:6px 10px;border-radius:10px;border:1px solid {border};background:{theme.panel_background};color:{theme.text_primary};font-size:0.8rem;display:grid;gap:6px;min-width:0;",
@@ -738,15 +812,36 @@ mod tests {
         assert!(on.contains("Covered 42.5%"), "{on}");
         assert!(on.contains("Ada&#39;s iPhone") || on.contains("Ada's iPhone"));
         assert!(on.contains("loss-of-signal prediction"));
-        assert!(!on.contains("data-search-sharing"), "not sharing until the user opts in");
-        let sharing = render(Some(active()), DeviceView { sharing: true, pending: 3, ..DeviceView::default() });
+        assert!(
+            !on.contains("data-search-sharing"),
+            "not sharing until the user opts in"
+        );
+        let sharing = render(
+            Some(active()),
+            DeviceView {
+                sharing: true,
+                pending: 3,
+                ..DeviceView::default()
+            },
+        );
         assert!(sharing.contains("data-search-sharing=\"true\""));
         assert!(sharing.contains("Stop sharing"));
         assert!(sharing.contains("3 fixes waiting for signal"));
         assert!(sharing.contains("Draw my track on this map only (never sent)"));
         assert!(!sharing.contains("data-search-background"));
-        let note = model::background_note(Mode::Sharing, true, super::super::proximity_lock::Permission::Foreground);
-        let background = render(Some(active()), DeviceView { sharing: true, background_note: note, ..DeviceView::default() });
+        let note = model::background_note(
+            Mode::Sharing,
+            true,
+            super::super::proximity_lock::Permission::Foreground,
+        );
+        let background = render(
+            Some(active()),
+            DeviceView {
+                sharing: true,
+                background_note: note,
+                ..DeviceView::default()
+            },
+        );
         assert!(background.contains("data-search-background"));
         assert!(background.contains("in the background until you stop sharing or the search ends"));
     }

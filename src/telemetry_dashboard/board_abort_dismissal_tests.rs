@@ -27,9 +27,14 @@ fn both_tabs_app() -> Element {
     }
 }
 /// A fresh app (new runtime, so global signals start over from storage) showing `snapshot`.
-fn launch(app: fn() -> Element, snapshot: &BoardAbortSnapshot) -> (VirtualDom, Vec<dioxus::core::ElementId>) {
+fn launch(
+    app: fn() -> Element,
+    snapshot: &BoardAbortSnapshot,
+) -> (VirtualDom, Vec<dioxus::core::ElementId>) {
     let mut dom = VirtualDom::new(app);
-    dom.in_scope(ScopeId::ROOT, || *BOARD_ABORT_SIGNAL.write() = snapshot.clone());
+    dom.in_scope(ScopeId::ROOT, || {
+        *BOARD_ABORT_SIGNAL.write() = snapshot.clone()
+    });
     let clicks = dom
         .rebuild_to_vec()
         .edits
@@ -43,14 +48,26 @@ fn launch(app: fn() -> Element, snapshot: &BoardAbortSnapshot) -> (VirtualDom, V
 }
 fn click(dom: &VirtualDom, id: dioxus::core::ElementId) {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
-    let payload = dioxus::html::PlatformEventData::new(Box::new(dioxus::html::SerializedMouseData::default()));
-    dom.runtime().handle_event("click", Event::new(std::rc::Rc::new(payload) as std::rc::Rc<dyn std::any::Any>, true), id);
+    let payload = dioxus::html::PlatformEventData::new(Box::new(
+        dioxus::html::SerializedMouseData::default(),
+    ));
+    dom.runtime().handle_event(
+        "click",
+        Event::new(
+            std::rc::Rc::new(payload) as std::rc::Rc<dyn std::any::Any>,
+            true,
+        ),
+        id,
+    );
 }
 fn shown(html: &str, snapshot: &BoardAbortSnapshot) -> Vec<String> {
     snapshot
         .active_errors
         .iter()
-        .filter(|e| html.contains(&format!("Active: {}", e.board_label)) || html.contains(&format!("Active ERROR: {}", e.board_label)))
+        .filter(|e| {
+            html.contains(&format!("Active: {}", e.board_label))
+                || html.contains(&format!("Active ERROR: {}", e.board_label))
+        })
         .map(|e| e.board.clone())
         .collect()
 }
@@ -59,18 +76,29 @@ fn shown(html: &str, snapshot: &BoardAbortSnapshot) -> Vec<String> {
 fn hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connection_status() {
     let saved = persist::get_string(STORAGE_KEY);
     let snapshot: BoardAbortSnapshot = decode("board-abort/status-hitl");
-    assert_eq!(snapshot.active_errors.len(), 7, "the backend reports every board's Abort");
+    assert_eq!(
+        snapshot.active_errors.len(),
+        7,
+        "the backend reports every board's Abort"
+    );
 
     let (mut dom, clicks) = launch(errors_app, &snapshot);
     let html = dioxus::ssr::render(&dom);
-    assert_eq!(html.matches(">Dismiss<").count(), 7, "HITL offers Dismiss on every board's Abort: {html}");
+    assert_eq!(
+        html.matches(">Dismiss<").count(),
+        7,
+        "HITL offers Dismiss on every board's Abort: {html}"
+    );
     // Every click handler on the tab; the Dismiss buttons are among them, the
     // others (Acknowledge, Clear history) do nothing that outlives the app.
     for id in clicks {
         click(&dom, id);
     }
     dom.render_immediate_to_vec();
-    assert!(shown(&dioxus::ssr::render(&dom), &snapshot).is_empty(), "dismissed on the Errors tab");
+    assert!(
+        shown(&dioxus::ssr::render(&dom), &snapshot).is_empty(),
+        "dismissed on the Errors tab"
+    );
     drop(dom);
 
     // Reload: a new app reads the dismissals back from storage.
@@ -84,6 +112,9 @@ fn hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connecti
     let reshown = shown(&dioxus::ssr::render(&dom2), &again);
     drop((dom, dom2));
     persist::set_string(STORAGE_KEY, saved.as_deref().unwrap_or("[]"));
-    assert!(still.is_empty(), "dismissed aborts reappeared after a reload on the Errors or Connection Status tab: {still:?}");
+    assert!(
+        still.is_empty(),
+        "dismissed aborts reappeared after a reload on the Errors or Connection Status tab: {still:?}"
+    );
     assert_eq!(reshown, vec![again.active_errors[0].board.clone()]);
 }

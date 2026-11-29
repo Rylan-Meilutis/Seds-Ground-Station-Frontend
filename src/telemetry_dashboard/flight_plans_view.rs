@@ -20,9 +20,17 @@ pub(crate) static SHOWN_PLAN: GlobalSignal<Option<ShownPlan>> = Signal::global(|
 const MAX_BUNDLE_BYTES: usize = 192 << 20;
 
 pub(crate) fn show_on_map(plan: &PlanDoc) -> Result<(), String> {
-    let overlay = plan.map_overlay().ok_or("This plan has no trajectory to draw (burn plans are motor-only).")?;
-    map_overlays::set(map_overlays::PROVIDER_FLIGHT_PLAN, std::slice::from_ref(overlay));
-    *SHOWN_PLAN.write() = Some(ShownPlan { id: plan.id.clone(), label: flight_plans::predicted_label(&overlay.label) });
+    let overlay = plan
+        .map_overlay()
+        .ok_or("This plan has no trajectory to draw (burn plans are motor-only).")?;
+    map_overlays::set(
+        map_overlays::PROVIDER_FLIGHT_PLAN,
+        std::slice::from_ref(overlay),
+    );
+    *SHOWN_PLAN.write() = Some(ShownPlan {
+        id: plan.id.clone(),
+        label: flight_plans::predicted_label(&overlay.label),
+    });
     Ok(())
 }
 
@@ -40,7 +48,9 @@ async fn sleep_ms(ms: u64) {
 
 /// Why Run/Delete are unavailable, or None.
 pub(crate) fn command_reason(can_send: bool) -> Option<&'static str> {
-    (!can_send).then_some("Running or deleting a plan needs command permission (operator or administrator).")
+    (!can_send).then_some(
+        "Running or deleting a plan needs command permission (operator or administrator).",
+    )
 }
 
 #[component]
@@ -119,16 +129,26 @@ pub(super) fn FlightSimView(
         if busy.peek().is_some() {
             return;
         }
-        let limits = list.peek().as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.limits.clone()).unwrap_or_default();
-        let request = match flight_plans::build_request(&form.peek().clone().unwrap_or_default(), &limits) {
-            Ok(r) => r,
-            Err(e) => {
-                result.set(Some((false, e)));
-                return;
-            }
-        };
+        let limits = list
+            .peek()
+            .as_ref()
+            .and_then(|l| l.as_ref().ok())
+            .map(|l| l.limits.clone())
+            .unwrap_or_default();
+        let request =
+            match flight_plans::build_request(&form.peek().clone().unwrap_or_default(), &limits) {
+                Ok(r) => r,
+                Err(e) => {
+                    result.set(Some((false, e)));
+                    return;
+                }
+            };
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured::<_, PlanDoc>(flight_plans::RUN_PATH, &request, owner);
+        let work = super::station_settings_request::post_captured::<_, PlanDoc>(
+            flight_plans::RUN_PATH,
+            &request,
+            owner,
+        );
         busy.set(Some("Running the simulation"));
         elapsed_s.set(0);
         result.set(None);
@@ -145,10 +165,19 @@ pub(super) fn FlightSimView(
             busy.set(None);
             match reply {
                 Ok(plan) => {
-                    result.set(Some((true, format!("{} computed.", flight_plans::predicted_label(&plan.label)))));
+                    result.set(Some((
+                        true,
+                        format!("{} computed.", flight_plans::predicted_label(&plan.label)),
+                    )));
                     selected.set(Some(plan));
                 }
-                Err(e) => result.set(Some((false, format!("The station did not run the plan: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!(
+                        "The station did not run the plan: {}",
+                        super::igt::refusal(&e)
+                    ),
+                ))),
             }
             revision += 1;
         });
@@ -165,7 +194,10 @@ pub(super) fn FlightSimView(
             busy.set(None);
             match reply {
                 Ok(plan) => selected.set(Some(plan)),
-                Err(e) => result.set(Some((false, format!("Cannot read the plan: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!("Cannot read the plan: {}", super::igt::refusal(&e)),
+                ))),
             }
         });
     };
@@ -174,7 +206,10 @@ pub(super) fn FlightSimView(
             return;
         }
         let owner = factory.capture();
-        let work = super::station_settings_request::delete_captured::<serde_json::Value>(&flight_plans::plan_path(&id), owner);
+        let work = super::station_settings_request::delete_captured::<serde_json::Value>(
+            &flight_plans::plan_path(&id),
+            owner,
+        );
         busy.set(Some("Deleting the plan"));
         result.set(None);
         spawn(async move {
@@ -190,7 +225,13 @@ pub(super) fn FlightSimView(
                     }
                     result.set(Some((true, "Plan deleted.".into())));
                 }
-                Err(e) => result.set(Some((false, format!("The station did not delete the plan: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!(
+                        "The station did not delete the plan: {}",
+                        super::igt::refusal(&e)
+                    ),
+                ))),
             }
             revision += 1;
         });
@@ -204,12 +245,19 @@ pub(super) fn FlightSimView(
             }
         };
         let (path, name) = if csv {
-            (flight_plans::csv_path(&id), flight_plans::file_name(&id, "csv"))
+            (
+                flight_plans::csv_path(&id),
+                flight_plans::file_name(&id, "csv"),
+            )
         } else {
-            (flight_plans::json_path(&id), flight_plans::file_name(&id, "json"))
+            (
+                flight_plans::json_path(&id),
+                flight_plans::file_name(&id, "json"),
+            )
         };
         spawn(async move {
-            let reply = super::recording_download::download_csv_path_owned(&path, &name, owner).await;
+            let reply =
+                super::recording_download::download_csv_path_owned(&path, &name, owner).await;
             result.set(Some(match reply {
                 Ok(message) => (true, message),
                 Err(e) => (false, format!("Export failed: {}", super::igt::refusal(&e))),
@@ -232,21 +280,34 @@ pub(super) fn FlightSimView(
         busy.set(Some("Downloading the replay bundle"));
         result.set(None);
         spawn(async move {
-            let reply = super::recording_download::saved_bytes(&flight_plans::bundle_path(&id), owner, MAX_BUNDLE_BYTES).await;
+            let reply = super::recording_download::saved_bytes(
+                &flight_plans::bundle_path(&id),
+                owner,
+                MAX_BUNDLE_BYTES,
+            )
+            .await;
             busy.set(None);
-            let opened = reply.map_err(|e| super::igt::refusal(&e)).and_then(|bytes| {
-                // Check it now so a bad bundle is reported here, not as a silent demo.
-                let files = super::local_station::bundle::unzip(&bytes)?;
-                super::local_station::bundle::verify(&files)?;
-                Ok(bytes)
-            });
+            let opened = reply
+                .map_err(|e| super::igt::refusal(&e))
+                .and_then(|bytes| {
+                    // Check it now so a bad bundle is reported here, not as a silent demo.
+                    let files = super::local_station::bundle::unzip(&bytes)?;
+                    super::local_station::bundle::verify(&files)?;
+                    Ok(bytes)
+                });
             match opened {
                 Ok(bytes) => {
                     let Some(router) = router.clone() else {
-                        result.set(Some((false, "The replay workspace is unavailable here.".into())));
+                        result.set(Some((
+                            false,
+                            "The replay workspace is unavailable here.".into(),
+                        )));
                         return;
                     };
-                    super::offline_preview::queue_bundle(flight_plans::file_name(&id, "gsreplay"), bytes);
+                    super::offline_preview::queue_bundle(
+                        flight_plans::file_name(&id, "gsreplay"),
+                        bytes,
+                    );
                     let _ = router.push(crate::app::Route::Preview {});
                 }
                 Err(e) => result.set(Some((false, format!("Cannot play the plan: {e}")))),
@@ -254,14 +315,20 @@ pub(super) fn FlightSimView(
         });
     };
     let mut map = move |plan: PlanDoc| match show_on_map(&plan) {
-        Ok(()) => result.set(Some((true, "Shown on the Map tab with the live track.".into()))),
+        Ok(()) => result.set(Some((
+            true,
+            "Shown on the Map tab with the live track.".into(),
+        ))),
         Err(e) => result.set(Some((false, e))),
     };
 
     let label_style = "display:grid;gap:2px;font-weight:700;";
     let input_style = "font:inherit;min-height:36px;width:11ch;padding:4px 8px;";
     let row_style = "display:flex;flex-wrap:wrap;gap:8px;align-items:end;";
-    let fieldset_style = format!("display:grid;gap:8px;border:1px solid {};border-radius:10px;padding:10px;min-width:0;", theme.border_soft);
+    let fieldset_style = format!(
+        "display:grid;gap:8px;border:1px solid {};border-radius:10px;padding:10px;min-width:0;",
+        theme.border_soft
+    );
     let numbers = |items: Vec<(&'static str, &'static str, String, FieldSetter)>| -> Element {
         rsx! {
             div { style: row_style,
@@ -473,7 +540,12 @@ fn PlanRow(
     let mut confirm = use_signal(|| false);
     let id = plan.id.clone();
     let flight = plan.kind != "burn";
-    let who = plan.created_by.clone().filter(|w| !w.is_empty()).map(|w| format!(" by {w}")).unwrap_or_default();
+    let who = plan
+        .created_by
+        .clone()
+        .filter(|w| !w.is_empty())
+        .map(|w| format!(" by {w}"))
+        .unwrap_or_default();
     rsx! {
         li { "data-flight-plan": "{plan.id}", style: "border:1px solid {theme.border_soft};border-radius:10px;padding:8px 10px;display:grid;gap:6px;min-width:0;",
             div { style: "display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;min-width:0;",
@@ -511,9 +583,14 @@ pub(crate) struct Series {
 }
 
 /// SVG polyline points of series on one shared scale, plus the axis ranges.
-pub(crate) fn scaled_paths(series: &[Series], w: f64, h: f64) -> (Vec<String>, (f64, f64), (f64, f64)) {
+pub(crate) fn scaled_paths(
+    series: &[Series],
+    w: f64,
+    h: f64,
+) -> (Vec<String>, (f64, f64), (f64, f64)) {
     let all = series.iter().flat_map(|s| s.points.iter());
-    let (mut t0, mut t1, mut v0, mut v1) = (f64::INFINITY, f64::NEG_INFINITY, 0.0_f64, f64::NEG_INFINITY);
+    let (mut t0, mut t1, mut v0, mut v1) =
+        (f64::INFINITY, f64::NEG_INFINITY, 0.0_f64, f64::NEG_INFINITY);
     for p in all {
         t0 = t0.min(p[0]);
         t1 = t1.max(p[0]);
@@ -526,13 +603,30 @@ pub(crate) fn scaled_paths(series: &[Series], w: f64, h: f64) -> (Vec<String>, (
     let (ts, vs) = ((t1 - t0).max(1e-6), (v1 - v0).max(1e-6));
     let paths = series
         .iter()
-        .map(|s| s.points.iter().map(|p| format!("{:.1},{:.1}", (p[0] - t0) / ts * w, h - (p[1] - v0) / vs * h)).collect::<Vec<_>>().join(" "))
+        .map(|s| {
+            s.points
+                .iter()
+                .map(|p| {
+                    format!(
+                        "{:.1},{:.1}",
+                        (p[0] - t0) / ts * w,
+                        h - (p[1] - v0) / vs * h
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect();
     (paths, (t0, t1), (v0, v1))
 }
 
 #[component]
-pub(crate) fn CurvePlot(title: String, unit: String, series: Vec<Series>, theme: ThemeConfig) -> Element {
+pub(crate) fn CurvePlot(
+    title: String,
+    unit: String,
+    series: Vec<Series>,
+    theme: ThemeConfig,
+) -> Element {
     let (w, h) = (600.0, 200.0);
     let (paths, (t0, t1), (v0, v1)) = scaled_paths(&series, w, h);
     let lines: Vec<(Series, String)> = series.into_iter().zip(paths).collect();
@@ -572,7 +666,14 @@ fn table(rows: Vec<(String, String)>, theme: &ThemeConfig) -> Element {
 }
 
 #[component]
-fn PlanResult(theme: ThemeConfig, plan: PlanDoc, on_map: bool, on_show: EventHandler<PlanDoc>, on_hide: EventHandler<()>, on_close: EventHandler<()>) -> Element {
+fn PlanResult(
+    theme: ThemeConfig,
+    plan: PlanDoc,
+    on_map: bool,
+    on_show: EventHandler<PlanDoc>,
+    on_hide: EventHandler<()>,
+    on_close: EventHandler<()>,
+) -> Element {
     let altitude = plan.altitude_curve();
     let thrust = plan.thrust();
     let burn = plan.burn.clone();
@@ -581,7 +682,16 @@ fn PlanResult(theme: ThemeConfig, plan: PlanDoc, on_map: bool, on_show: EventHan
     let has_overlay = plan.map_overlay().is_some();
     let label = flight_plans::predicted_label(&plan.label);
     let curve = |title: &str, unit: &str, items: Vec<(&str, &str, Vec<[f64; 2]>)>| -> Element {
-        let series: Vec<Series> = items.into_iter().filter(|(_, _, p)| !p.is_empty()).map(|(l, c, p)| Series { label: l.into(), color: c.into(), dashed: false, points: p }).collect();
+        let series: Vec<Series> = items
+            .into_iter()
+            .filter(|(_, _, p)| !p.is_empty())
+            .map(|(l, c, p)| Series {
+                label: l.into(),
+                color: c.into(),
+                dashed: false,
+                points: p,
+            })
+            .collect();
         if series.is_empty() {
             return rsx! {};
         }
@@ -658,7 +768,9 @@ fn PlanResult(theme: ThemeConfig, plan: PlanDoc, on_map: bool, on_show: EventHan
 /// One line under the map while a plan is drawn on it.
 #[component]
 pub(super) fn PlanMapLegend(theme: ThemeConfig) -> Element {
-    let Some(shown) = SHOWN_PLAN.read().clone() else { return rsx! {} };
+    let Some(shown) = SHOWN_PLAN.read().clone() else {
+        return rsx! {};
+    };
     rsx! {
         div { class: "gs26-map-plan-legend", "data-map-plan": "{shown.id}",
             style: "display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:0 10px;font-size:0.78rem;line-height:1.2;min-width:0;color:{theme.text_muted};",
@@ -674,7 +786,9 @@ mod tests {
     use super::*;
 
     fn mock<T: serde::de::DeserializeOwned>(name: &str) -> T {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flight-predict-mock").join(name);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/flight-predict-mock")
+            .join(name);
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
@@ -697,7 +811,10 @@ mod tests {
     fn panel_prefills_defaults_lists_plans_and_follows_permission() {
         let html = render(true, None);
         assert!(html.contains("data-flight-sim"));
-        assert!(html.contains("value=\"8.5\""), "fill prefilled from defaults");
+        assert!(
+            html.contains("value=\"8.5\""),
+            "fill prefilled from defaults"
+        );
         assert!(html.contains("Predicted: 8.5 kg nominal"));
         assert!(html.contains("Burn (motor only) · 6.00 kg"));
         assert!(html.contains("Play in replay"));
@@ -727,14 +844,25 @@ mod tests {
     /// (written only when GS_FLIGHT_PREDICT_PREVIEW_DIR is set).
     #[test]
     fn write_browser_preview_fragments() {
-        let Some(dir) = std::env::var_os("GS_FLIGHT_PREDICT_PREVIEW_DIR") else { return };
+        let Some(dir) = std::env::var_os("GS_FLIGHT_PREDICT_PREVIEW_DIR") else {
+            return;
+        };
         let dir = std::path::PathBuf::from(dir);
-        std::fs::write(dir.join("flight-sim.html"), render(true, Some(mock("plan.json")))).unwrap();
+        std::fs::write(
+            dir.join("flight-sim.html"),
+            render(true, Some(mock("plan.json"))),
+        )
+        .unwrap();
         fn legend() -> Element {
             rsx! { PlanMapLegend { theme: ThemeConfig::default() } }
         }
         let mut dom = VirtualDom::new(legend);
-        dom.in_scope(ScopeId::ROOT, || *SHOWN_PLAN.write() = Some(ShownPlan { id: "fp-1767225600000-1a2b3c4d".into(), label: "Predicted: SWEET V6 8.5 kg".into() }));
+        dom.in_scope(ScopeId::ROOT, || {
+            *SHOWN_PLAN.write() = Some(ShownPlan {
+                id: "fp-1767225600000-1a2b3c4d".into(),
+                label: "Predicted: SWEET V6 8.5 kg".into(),
+            })
+        });
         dom.rebuild_in_place();
         std::fs::write(dir.join("plan-legend.html"), dioxus::ssr::render(&dom)).unwrap();
     }
@@ -742,8 +870,18 @@ mod tests {
     #[test]
     fn shared_scale_paths_and_reasons() {
         let s = vec![
-            Series { label: "a".into(), color: "#fff".into(), dashed: false, points: vec![[0.0, 0.0], [10.0, 100.0]] },
-            Series { label: "b".into(), color: "#fff".into(), dashed: true, points: vec![[5.0, 50.0]] },
+            Series {
+                label: "a".into(),
+                color: "#fff".into(),
+                dashed: false,
+                points: vec![[0.0, 0.0], [10.0, 100.0]],
+            },
+            Series {
+                label: "b".into(),
+                color: "#fff".into(),
+                dashed: true,
+                points: vec![[5.0, 50.0]],
+            },
         ];
         let (paths, t, v) = scaled_paths(&s, 100.0, 100.0);
         assert_eq!(paths[0], "0.0,100.0 100.0,0.0");

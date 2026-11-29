@@ -57,7 +57,9 @@ pub(crate) struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { swath_width_m: 30.0 }
+        Self {
+            swath_width_m: 30.0,
+        }
     }
 }
 
@@ -213,7 +215,8 @@ pub(crate) enum Mode {
 /// Sharing needs a running search on the station AND this device's opt-in for
 /// that session; anything else records locally at most.
 pub(crate) fn mode(status: Option<&Status>, outbox: &Outbox, local_track: bool) -> Mode {
-    let running = status.is_some_and(|s| s.active && s.session_id.is_some() && s.session_id == outbox.session_id);
+    let running = status
+        .is_some_and(|s| s.active && s.session_id.is_some() && s.session_id == outbox.session_id);
     if running && outbox.armed() {
         Mode::Sharing
     } else if local_track {
@@ -246,7 +249,9 @@ pub(crate) fn background_recording(
     permission: super::proximity_lock::Permission,
 ) -> bool {
     use super::proximity_lock::Permission;
-    mode == Mode::Sharing && supported && matches!(permission, Permission::Foreground | Permission::Background)
+    mode == Mode::Sharing
+        && supported
+        && matches!(permission, Permission::Foreground | Permission::Background)
 }
 
 /// What the panel says about recording with the app in the background
@@ -259,7 +264,9 @@ pub(crate) fn background_note(
     if mode != Mode::Sharing {
         None
     } else if background_recording(mode, supported, permission) {
-        Some("Keeps recording with the app in the background until you stop sharing or the search ends.")
+        Some(
+            "Keeps recording with the app in the background until you stop sharing or the search ends.",
+        )
     } else if supported {
         Some("Allow location to keep recording with the app in the background.")
     } else {
@@ -332,7 +339,11 @@ impl Thinner {
         }
         let keep = match self.last {
             None => true,
-            Some((la, lo, t)) => t_ms > t && (distance_m((la, lo), (lat, lon)) >= MIN_MOVE_M || t_ms - t >= MAX_INTERVAL_MS),
+            Some((la, lo, t)) => {
+                t_ms > t
+                    && (distance_m((la, lo), (lat, lon)) >= MIN_MOVE_M
+                        || t_ms - t >= MAX_INTERVAL_MS)
+            }
         };
         if keep {
             self.last = Some((lat, lon, t_ms));
@@ -361,7 +372,12 @@ pub(crate) enum Failure {
 
 /// Classifies an upload error (`HTTP <status>: <body>` or a transport error).
 pub(crate) fn classify(error: &str) -> Failure {
-    let refused = ["\"search_off\"", "\"session_mismatch\"", "\"not_opted_in\"", "\"sign_in\""];
+    let refused = [
+        "\"search_off\"",
+        "\"session_mismatch\"",
+        "\"not_opted_in\"",
+        "\"sign_in\"",
+    ];
     if refused.iter().any(|code| error.contains(code)) {
         Failure::Refused
     } else if error.starts_with("HTTP 400") || error.starts_with("HTTP 413") {
@@ -399,7 +415,12 @@ pub(crate) struct Outbox {
 
 impl Outbox {
     pub(crate) fn new(owner: &str, device_id: &str) -> Self {
-        Self { owner: owner.into(), device_id: device_id.into(), next_seq: 1, ..Self::default() }
+        Self {
+            owner: owner.into(),
+            device_id: device_id.into(),
+            next_seq: 1,
+            ..Self::default()
+        }
     }
     pub(crate) fn parse(raw: &str) -> Option<Self> {
         serde_json::from_str(raw).ok()
@@ -419,7 +440,10 @@ impl Outbox {
         self.opt_in_id = Some(opt_in_id.into());
         self.opted_out_session = None;
         self.last_error = None;
-        self.next_seq = self.next_seq.max(station_max_seq.map_or(1, |s| s + 1)).max(1);
+        self.next_seq = self
+            .next_seq
+            .max(station_max_seq.map_or(1, |s| s + 1))
+            .max(1);
     }
     /// Stops sharing: nothing more is recorded or sent, the buffer is discarded.
     pub(crate) fn disarm(&mut self) {
@@ -429,13 +453,25 @@ impl Outbox {
         self.retry_at_ms = 0;
     }
     /// Buffers a fix while armed. Returns its sequence number.
-    pub(crate) fn push(&mut self, t_ms: i64, lat: f64, lon: f64, acc_m: Option<f64>) -> Option<u64> {
+    pub(crate) fn push(
+        &mut self,
+        t_ms: i64,
+        lat: f64,
+        lon: f64,
+        acc_m: Option<f64>,
+    ) -> Option<u64> {
         if !self.armed() || !usable(lat, lon, acc_m) {
             return None;
         }
         let seq = self.next_seq;
         self.next_seq += 1;
-        self.pending.push_back(Fix { seq, t_ms, lat, lon, acc_m });
+        self.pending.push_back(Fix {
+            seq,
+            t_ms,
+            lat,
+            lon,
+            acc_m,
+        });
         while self.pending.len() > MAX_PENDING {
             self.pending.pop_front();
             self.dropped += 1;
@@ -472,7 +508,8 @@ impl Outbox {
         match failure {
             Failure::Refused => self.disarm(),
             Failure::BadBatch => {
-                let seqs: std::collections::HashSet<u64> = batch.points.iter().map(|p| p.seq).collect();
+                let seqs: std::collections::HashSet<u64> =
+                    batch.points.iter().map(|p| p.seq).collect();
                 self.pending.retain(|p| !seqs.contains(&p.seq));
             }
             Failure::Retry => {
@@ -537,7 +574,11 @@ impl LocalTrack {
         }
     }
     pub(crate) fn distance_m(&self) -> f64 {
-        self.points.iter().zip(self.points.iter().skip(1)).map(|(a, b)| distance_m((a.0, a.1), (b.0, b.1))).sum()
+        self.points
+            .iter()
+            .zip(self.points.iter().skip(1))
+            .map(|(a, b)| distance_m((a.0, a.1), (b.0, b.1)))
+            .sum()
     }
 }
 
@@ -549,7 +590,11 @@ pub(crate) fn local_overlay(track: &LocalTrack) -> Option<Value> {
     if track.points.is_empty() {
         return None;
     }
-    let points: Vec<Value> = track.points.iter().map(|p| json!([p.0, p.1, Value::Null])).collect();
+    let points: Vec<Value> = track
+        .points
+        .iter()
+        .map(|p| json!([p.0, p.1, Value::Null]))
+        .collect();
     Some(json!({
         "id": "search_local",
         "kind": "search_coverage",
@@ -609,15 +654,24 @@ pub(crate) fn plan_landing_polygon(plan: &Value) -> Option<Vec<[f64; 2]>> {
 }
 
 pub(crate) fn parse_swath(text: &str) -> Result<f64, String> {
-    let value: f64 = text.trim().parse().map_err(|_| "Enter the swath width in metres.".to_string())?;
+    let value: f64 = text
+        .trim()
+        .parse()
+        .map_err(|_| "Enter the swath width in metres.".to_string())?;
     if !(SWATH_MIN_M..=SWATH_MAX_M).contains(&value) {
-        return Err(format!("The swath width must be {SWATH_MIN_M:.0}–{SWATH_MAX_M:.0} m."));
+        return Err(format!(
+            "The swath width must be {SWATH_MIN_M:.0}–{SWATH_MAX_M:.0} m."
+        ));
     }
     Ok(value)
 }
 
 pub(crate) fn area_text(m2: f64) -> String {
-    if m2 >= 100_000.0 { format!("{:.2} km²", m2 / 1e6) } else { format!("{m2:.0} m²") }
+    if m2 >= 100_000.0 {
+        format!("{:.2} km²", m2 / 1e6)
+    } else {
+        format!("{m2:.0} m²")
+    }
 }
 
 pub(crate) fn source_label(source: &str) -> &str {
@@ -649,17 +703,30 @@ mod tests {
     }
 
     fn sharing_you(id: &str, max_seq: Option<u64>) -> Option<You> {
-        Some(You { device_id: "d".into(), sharing: true, opt_in_id: Some(id.into()), max_seq, ..You::default() })
+        Some(You {
+            device_id: "d".into(),
+            sharing: true,
+            opt_in_id: Some(id.into()),
+            max_seq,
+            ..You::default()
+        })
     }
 
     #[test]
     fn nothing_is_buffered_or_sent_without_an_opt_in_and_a_running_search() {
         let mut outbox = Outbox::new("gs|ada", "dev");
-        assert_eq!(outbox.push(1, 31.0, -102.0, Some(5.0)), None, "not opted in");
+        assert_eq!(
+            outbox.push(1, 31.0, -102.0, Some(5.0)),
+            None,
+            "not opted in"
+        );
         assert!(outbox.batch(0).is_none());
         // Station off: local only at most.
         assert_eq!(mode(None, &outbox, false), Mode::Off);
-        assert_eq!(mode(Some(&status(false, None, None)), &outbox, true), Mode::LocalOnly);
+        assert_eq!(
+            mode(Some(&status(false, None, None)), &outbox, true),
+            Mode::LocalOnly
+        );
         // A running search but no opt-in: still not shared.
         let running = status(true, Some("rs-1"), None);
         outbox.reconcile(&running);
@@ -670,11 +737,21 @@ mod tests {
         assert_eq!(mode(Some(&running), &outbox, false), Mode::Sharing);
         assert_eq!(outbox.push(3, 31.0, -102.0, None), Some(1));
         // The search stops: no more recording for sharing (uploads may finish).
-        let stopped = Status { active: false, accepting_uploads: true, ..running.clone() };
+        let stopped = Status {
+            active: false,
+            accepting_uploads: true,
+            ..running.clone()
+        };
         assert_eq!(mode(Some(&stopped), &outbox, false), Mode::Off);
-        assert!(outbox.batch(0).is_some(), "buffered fixes still go during the late grace");
+        assert!(
+            outbox.batch(0).is_some(),
+            "buffered fixes still go during the late grace"
+        );
         // The grace ends: the buffer is discarded.
-        outbox.reconcile(&Status { accepting_uploads: false, ..stopped });
+        outbox.reconcile(&Status {
+            accepting_uploads: false,
+            ..stopped
+        });
         assert!(!outbox.armed() && outbox.pending.is_empty());
     }
 
@@ -686,12 +763,26 @@ mod tests {
             outbox.push(i, 31.0 + i as f64 * 1e-4, -102.0, None);
         }
         let batch = outbox.batch(0).unwrap();
-        assert_eq!(outbox.failed(&batch, r#"HTTP 403: {"code":"not_opted_in","error":"x"}"#, 0), Failure::Refused);
+        assert_eq!(
+            outbox.failed(
+                &batch,
+                r#"HTTP 403: {"code":"not_opted_in","error":"x"}"#,
+                0
+            ),
+            Failure::Refused
+        );
         assert!(!outbox.armed() && outbox.pending.is_empty());
         // The station no longer lists the device as sharing.
         outbox.arm("rs-1", "opt", None);
         outbox.push(9, 31.0, -102.0, None);
-        outbox.reconcile(&status(true, Some("rs-1"), Some(You { sharing: false, ..You::default() })));
+        outbox.reconcile(&status(
+            true,
+            Some("rs-1"),
+            Some(You {
+                sharing: false,
+                ..You::default()
+            }),
+        ));
         assert!(!outbox.armed() && outbox.pending.is_empty());
         // A new session never inherits an opt-in.
         outbox.arm("rs-1", "opt", None);
@@ -710,11 +801,17 @@ mod tests {
         assert_eq!(first.points.len(), MAX_BATCH);
         assert_eq!(first.points.first().unwrap().seq, 1);
         // Offline: kept, retried after 2 s, then 4 s.
-        assert_eq!(outbox.failed(&first, "error sending request: connection refused", 10_000), Failure::Retry);
+        assert_eq!(
+            outbox.failed(&first, "error sending request: connection refused", 10_000),
+            Failure::Retry
+        );
         assert!(outbox.batch(11_000).is_none());
         let again = outbox.batch(12_000).unwrap();
         assert_eq!(again, first, "the same fixes, the same sequence numbers");
-        assert_eq!(outbox.failed(&again, "HTTP 503: busy", 12_000), Failure::Retry);
+        assert_eq!(
+            outbox.failed(&again, "HTTP 503: busy", 12_000),
+            Failure::Retry
+        );
         assert!(outbox.batch(15_999).is_none() && outbox.batch(16_000).is_some());
         assert_eq!(backoff_ms(10), 60_000);
         // Back in range: everything goes, oldest first.
@@ -732,7 +829,11 @@ mod tests {
     fn the_buffer_is_bounded_and_survives_a_reload() {
         let mut outbox = Outbox::new("gs|ada", "dev");
         outbox.arm("rs-1", "opt", Some(41));
-        assert_eq!(outbox.push(0, 31.0, -102.0, None), Some(42), "continues after the station's last seq");
+        assert_eq!(
+            outbox.push(0, 31.0, -102.0, None),
+            Some(42),
+            "continues after the station's last seq"
+        );
         for i in 0..MAX_PENDING as i64 + 10 {
             outbox.push(i, 31.0, -102.0, None);
         }
@@ -755,7 +856,10 @@ mod tests {
         outbox.arm("rs-1", "opt", None);
         outbox.push(1, 31.0, -102.0, None);
         let batch = outbox.batch(0).unwrap();
-        assert_eq!(outbox.failed(&batch, r#"HTTP 400: {"code":"invalid"}"#, 0), Failure::BadBatch);
+        assert_eq!(
+            outbox.failed(&batch, r#"HTTP 400: {"code":"invalid"}"#, 0),
+            Failure::BadBatch
+        );
         assert!(outbox.armed() && outbox.pending.is_empty());
     }
 
@@ -768,37 +872,66 @@ mod tests {
         let still = status(true, Some("rs-1"), sharing_you("opt", None));
         assert!(outbox.opt_out_due(&still));
         outbox.reconcile(&still);
-        assert!(!outbox.armed(), "a pending opt-out is never undone by the station's stale state");
+        assert!(
+            !outbox.armed(),
+            "a pending opt-out is never undone by the station's stale state"
+        );
     }
 
     #[test]
     fn background_recording_needs_sharing_support_and_a_permission() {
         use super::super::proximity_lock::Permission;
         let granted = [Permission::Foreground, Permission::Background];
-        let refused = [Permission::NotDetermined, Permission::Denied, Permission::Unsupported];
+        let refused = [
+            Permission::NotDetermined,
+            Permission::Denied,
+            Permission::Unsupported,
+        ];
         for permission in granted {
             assert!(background_recording(Mode::Sharing, true, permission));
-            assert!(!background_recording(Mode::Sharing, false, permission), "desktop and web never");
-            assert!(!background_recording(Mode::LocalOnly, true, permission), "a local-only track never");
+            assert!(
+                !background_recording(Mode::Sharing, false, permission),
+                "desktop and web never"
+            );
+            assert!(
+                !background_recording(Mode::LocalOnly, true, permission),
+                "a local-only track never"
+            );
             assert!(!background_recording(Mode::Off, true, permission));
         }
         for permission in refused {
-            assert!(!background_recording(Mode::Sharing, true, permission), "{permission:?}");
+            assert!(
+                !background_recording(Mode::Sharing, true, permission),
+                "{permission:?}"
+            );
         }
     }
 
     #[test]
     fn background_recording_follows_the_opt_in_and_the_search() {
         use super::super::proximity_lock::Permission;
-        let bg = |status: &Status, outbox: &Outbox| background_recording(mode(Some(status), outbox, true), true, Permission::Foreground);
+        let bg = |status: &Status, outbox: &Outbox| {
+            background_recording(
+                mode(Some(status), outbox, true),
+                true,
+                Permission::Foreground,
+            )
+        };
         let mut outbox = Outbox::new("gs|ada", "dev");
         let running = status(true, Some("rs-1"), None);
         outbox.reconcile(&running);
-        assert!(!bg(&running, &outbox), "a running search alone never starts it");
+        assert!(
+            !bg(&running, &outbox),
+            "a running search alone never starts it"
+        );
         outbox.arm("rs-1", "opt", None);
         assert!(bg(&running, &outbox), "opted in to the running search");
         // The search ends: off at once, even while late uploads continue.
-        let stopped = Status { active: false, accepting_uploads: true, ..running.clone() };
+        let stopped = Status {
+            active: false,
+            accepting_uploads: true,
+            ..running.clone()
+        };
         assert!(!bg(&stopped, &outbox));
         // Opting out: off.
         outbox.disarm();
@@ -809,16 +942,35 @@ mod tests {
         outbox.reconcile(&next);
         assert!(!bg(&next, &outbox));
         // Without the station's status (offline from the start): off.
-        assert!(!background_recording(mode(None, &outbox, true), true, Permission::Background));
+        assert!(!background_recording(
+            mode(None, &outbox, true),
+            true,
+            Permission::Background
+        ));
     }
 
     #[test]
     fn background_notes() {
         use super::super::proximity_lock::Permission;
-        assert_eq!(background_note(Mode::LocalOnly, true, Permission::Foreground), None);
-        assert!(background_note(Mode::Sharing, true, Permission::Foreground).unwrap().contains("in the background until"));
-        assert!(background_note(Mode::Sharing, true, Permission::Denied).unwrap().starts_with("Allow location"));
-        assert!(background_note(Mode::Sharing, false, Permission::Foreground).unwrap().contains("only while"));
+        assert_eq!(
+            background_note(Mode::LocalOnly, true, Permission::Foreground),
+            None
+        );
+        assert!(
+            background_note(Mode::Sharing, true, Permission::Foreground)
+                .unwrap()
+                .contains("in the background until")
+        );
+        assert!(
+            background_note(Mode::Sharing, true, Permission::Denied)
+                .unwrap()
+                .starts_with("Allow location")
+        );
+        assert!(
+            background_note(Mode::Sharing, false, Permission::Foreground)
+                .unwrap()
+                .contains("only while")
+        );
     }
 
     #[test]
@@ -826,21 +978,47 @@ mod tests {
         let mut outbox = Outbox::new("gs|ada", "dev");
         let mut thinner = Thinner::new();
         let mut local = LocalTrack::default();
-        let fixes: Vec<RawFix> = (0..5).map(|i| (31.0 + i as f64 * 1e-4, -102.0, Some(5.0), 1_000 + i * 1_000)).collect();
+        let fixes: Vec<RawFix> = (0..5)
+            .map(|i| (31.0 + i as f64 * 1e-4, -102.0, Some(5.0), 1_000 + i * 1_000))
+            .collect();
         // Not opted in: nothing is buffered, whatever the native layer queued.
-        assert!(!record_fixes(Mode::Off, &mut outbox, &mut thinner, Some(&mut local), &fixes));
+        assert!(!record_fixes(
+            Mode::Off,
+            &mut outbox,
+            &mut thinner,
+            Some(&mut local),
+            &fixes
+        ));
         assert!(local.points.is_empty());
-        assert!(!record_fixes(Mode::LocalOnly, &mut outbox, &mut thinner, Some(&mut local), &fixes));
+        assert!(!record_fixes(
+            Mode::LocalOnly,
+            &mut outbox,
+            &mut thinner,
+            Some(&mut local),
+            &fixes
+        ));
         assert!(outbox.pending.is_empty() && local.points.len() == 5);
         // Sharing: the same thinning, sequence numbers and buffer as a
         // foreground fix.
         outbox.arm("rs-1", "opt", None);
         thinner.reset();
-        let later: Vec<RawFix> = fixes.iter().map(|f| (f.0, f.1, f.2, f.3 + 10_000)).collect();
+        let later: Vec<RawFix> = fixes
+            .iter()
+            .map(|f| (f.0, f.1, f.2, f.3 + 10_000))
+            .collect();
         let mut with_dupe = later.clone();
         with_dupe.push((31.0004, -102.0, Some(5.0), 15_500));
-        assert!(record_fixes(Mode::Sharing, &mut outbox, &mut thinner, None, &with_dupe));
-        assert_eq!(outbox.pending.iter().map(|f| f.seq).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5]);
+        assert!(record_fixes(
+            Mode::Sharing,
+            &mut outbox,
+            &mut thinner,
+            None,
+            &with_dupe
+        ));
+        assert_eq!(
+            outbox.pending.iter().map(|f| f.seq).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5]
+        );
         assert_eq!(outbox.batch(0).unwrap().points[0].t_ms, 11_000);
     }
 
@@ -852,9 +1030,15 @@ mod tests {
         assert!(thin.keep(31.0001, -102.0, 2_000, Some(5.0)), "11 m");
         assert!(!thin.keep(31.0001, -102.0, 20_000, None));
         assert!(thin.keep(31.0001, -102.0, 32_000, None), "30 s heartbeat");
-        assert!(!thin.keep(31.01, -102.0, 40_000, Some(250.0)), "poor accuracy");
+        assert!(
+            !thin.keep(31.01, -102.0, 40_000, Some(250.0)),
+            "poor accuracy"
+        );
         assert!(!thin.keep(0.0, 0.0, 50_000, None), "null island");
-        assert!(!thin.keep(31.01, -102.0, 1_000, None), "older than the last fix");
+        assert!(
+            !thin.keep(31.01, -102.0, 1_000, None),
+            "older than the last fix"
+        );
     }
 
     #[test]
@@ -868,10 +1052,19 @@ mod tests {
         let list = overlays(Some(&st), local_overlay(&local));
         assert_eq!(list.len(), 2);
         assert_eq!(list[1]["tracks"][0]["style"], "local");
-        assert_eq!(overlays(Some(&status(false, None, None)), None), Vec::<Value>::new());
+        assert_eq!(
+            overlays(Some(&status(false, None, None)), None),
+            Vec::<Value>::new()
+        );
         let js = overlays_js(&list);
-        assert!(js.starts_with("window.setGroundMapOverlays?.(\"search\", ["), "{js}");
-        assert_eq!(overlays_js(&[]), "window.setGroundMapOverlays?.(\"search\", []);");
+        assert!(
+            js.starts_with("window.setGroundMapOverlays?.(\"search\", ["),
+            "{js}"
+        );
+        assert_eq!(
+            overlays_js(&[]),
+            "window.setGroundMapOverlays?.(\"search\", []);"
+        );
         for _ in 0..MAX_LOCAL + 5 {
             local.push(31.0, -102.0, 2);
         }
@@ -893,10 +1086,15 @@ mod tests {
     #[test]
     fn swath_and_labels() {
         assert_eq!(parse_swath(" 30 "), Ok(30.0));
-        assert!(parse_swath("1").is_err() && parse_swath("x").is_err() && parse_swath("501").is_err());
+        assert!(
+            parse_swath("1").is_err() && parse_swath("x").is_err() && parse_swath("501").is_err()
+        );
         assert_eq!(area_text(5_000.0), "5000 m²");
         assert_eq!(area_text(250_000.0), "0.25 km²");
-        assert_eq!(classify("HTTP 409: {\"code\":\"search_off\"}"), Failure::Refused);
+        assert_eq!(
+            classify("HTTP 409: {\"code\":\"search_off\"}"),
+            Failure::Refused
+        );
         assert_eq!(classify("HTTP 429: slow down"), Failure::Retry);
     }
 }

@@ -310,7 +310,10 @@ impl Default for WatchSettings {
             version: SETTINGS_VERSION,
             updated_ms: 0,
             updated_by: Editor::Phone,
-            pages: registry::PAGES.iter().map(PageSetting::default_for).collect(),
+            pages: registry::PAGES
+                .iter()
+                .map(PageSetting::default_for)
+                .collect(),
             cycle: CycleSetting::default(),
             compass: CompassSetting::default(),
             units: Units::Metric,
@@ -358,7 +361,11 @@ impl WatchSettings {
             };
             match def.kind {
                 PageKind::Items => {
-                    dedupe_known(&mut page.items, |id| registry::item(id).is_some(), MAX_PAGE_ITEMS);
+                    dedupe_known(
+                        &mut page.items,
+                        |id| registry::item(id).is_some(),
+                        MAX_PAGE_ITEMS,
+                    );
                     if page.items.is_empty() {
                         // Version 1 documents (and an emptied page) get the
                         // page's registry rows: the layout they always had.
@@ -367,13 +374,21 @@ impl WatchSettings {
                 }
                 // Empty: the station's default highlights.
                 PageKind::Dashboard => {
-                    dedupe_known(&mut page.items, |id| registry::item(id).is_some(), MAX_PAGE_ITEMS);
+                    dedupe_known(
+                        &mut page.items,
+                        |id| registry::item(id).is_some(),
+                        MAX_PAGE_ITEMS,
+                    );
                     // The landing tab is always there.
                     page.enabled = true;
                 }
                 _ => page.items.clear(),
             }
-            dedupe_known(&mut page.actions, command_name_valid, max_page_actions(def.kind));
+            dedupe_known(
+                &mut page.actions,
+                command_name_valid,
+                max_page_actions(def.kind),
+            );
         }
         if !self.pages.iter().any(|p| p.enabled) {
             // A watch with no pages is useless; fall back to the compass.
@@ -550,7 +565,12 @@ impl WatchSettings {
     #[cfg(test)]
     pub fn toggle_page(&mut self, id: &str) {
         let dashboard = registry::page(id).is_some_and(|def| def.kind == PageKind::Dashboard);
-        if let Some(p) = self.pages.iter_mut().find(|p| p.id == id).filter(|_| !dashboard) {
+        if let Some(p) = self
+            .pages
+            .iter_mut()
+            .find(|p| p.id == id)
+            .filter(|_| !dashboard)
+        {
             p.enabled = !p.enabled;
         }
     }
@@ -613,7 +633,17 @@ mod tests {
         let ids: Vec<_> = s.pages.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(
             ids,
-            vec!["dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice"]
+            vec![
+                "dashboard",
+                "flight",
+                "propulsion",
+                "trajectory",
+                "health",
+                "actions",
+                "cycle",
+                "compass",
+                "voice"
+            ]
         );
         assert_eq!(
             *s.page_setting("compass").unwrap(),
@@ -685,7 +715,9 @@ mod tests {
         assert_eq!(s.voice.route, AudioRoute::Bluetooth);
         assert!(!s.voice.haptics && s.voice.talker_haptics);
         assert_eq!(s.voice.volume, MAX_VOICE_VOLUME);
-        let s = WatchSettings::parse(r#"{"voice":{"channel":"moon","ptt":"shout","route":"laser"}}"#).unwrap();
+        let s =
+            WatchSettings::parse(r#"{"voice":{"channel":"moon","ptt":"shout","route":"laser"}}"#)
+                .unwrap();
         assert_eq!(s.voice, VoiceSetting::default());
         // A document from before voice gets the voice page (appended, on) and defaults.
         let s = WatchSettings::parse(V1_DEFAULT).unwrap();
@@ -730,19 +762,36 @@ mod tests {
         // Items pages carry the registry rows they always showed; no actions.
         for page in &migrated.pages {
             let def = registry::page(&page.id).unwrap();
-            assert_eq!(page.items, def.items.iter().map(|i| i.to_string()).collect::<Vec<_>>());
+            assert_eq!(
+                page.items,
+                def.items.iter().map(|i| i.to_string()).collect::<Vec<_>>()
+            );
             assert!(page.actions.is_empty());
         }
         // The resolved pages equal the version 1 layout, plus the pages
         // later builds add where the registry has them: the dashboard first,
         // the Actions page after the data pages, voice last.
-        let pages = super::super::protocol::resolved_pages(&migrated, &super::super::actions::NO_ACTIONS);
+        let pages =
+            super::super::protocol::resolved_pages(&migrated, &super::super::actions::NO_ACTIONS);
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
         assert_eq!(
             ids,
-            vec!["dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice"]
+            vec![
+                "dashboard",
+                "flight",
+                "propulsion",
+                "trajectory",
+                "health",
+                "actions",
+                "cycle",
+                "compass",
+                "voice"
+            ]
         );
-        assert_eq!(pages[1].items, vec!["flight_state", "t_clock", "altitude", "velocity"]);
+        assert_eq!(
+            pages[1].items,
+            vec!["flight_state", "t_clock", "altitude", "velocity"]
+        );
         // A disabled v1 page stays disabled.
         let disabled = WatchSettings::parse(&V1_DEFAULT.replace(
             r#"{"id":"health","enabled":true}"#,
@@ -769,15 +818,25 @@ mod tests {
         // An emptied items page falls back to its registry rows.
         assert_eq!(s.page_setting("propulsion").unwrap().items.len(), 4);
         let many: Vec<_> = registry::ITEMS.iter().map(|i| i.id).collect();
-        let s = WatchSettings::parse(&serde_json::json!({"pages":[{"id":"health","enabled":true,"items":many}]}).to_string()).unwrap();
-        assert_eq!(s.page_setting("health").unwrap().items.len(), MAX_PAGE_ITEMS);
+        let s = WatchSettings::parse(
+            &serde_json::json!({"pages":[{"id":"health","enabled":true,"items":many}]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            s.page_setting("health").unwrap().items.len(),
+            MAX_PAGE_ITEMS
+        );
         assert_eq!(s.configured_actions(), Vec::<String>::new());
         // Every page full of actions still fits the account document.
         let mut full = WatchSettings::default();
         for page in &mut full.pages {
             page.actions = vec!["ToggleAvBayUnderglow".into(), "ToggleFlightBuzzer".into()];
             if !page.items.is_empty() {
-                page.items = many.iter().take(MAX_PAGE_ITEMS).map(|i| i.to_string()).collect();
+                page.items = many
+                    .iter()
+                    .take(MAX_PAGE_ITEMS)
+                    .map(|i| i.to_string())
+                    .collect();
             }
         }
         assert!(serde_json::to_vec(&full).unwrap().len() < MAX_SETTINGS_BYTES / 2);
@@ -788,11 +847,20 @@ mod tests {
         let mut s = WatchSettings::default();
         assert!(s.toggle_page_action("flight", "Abort"));
         assert!(s.toggle_page_action("flight", "Dump"));
-        assert!(!s.toggle_page_action("flight", "Nitrogen"), "third action refused");
-        assert_eq!(s.page_setting("flight").unwrap().actions, vec!["Abort", "Dump"]);
+        assert!(
+            !s.toggle_page_action("flight", "Nitrogen"),
+            "third action refused"
+        );
+        assert_eq!(
+            s.page_setting("flight").unwrap().actions,
+            vec!["Abort", "Dump"]
+        );
         assert!(s.toggle_page_action("flight", "Abort"));
         assert!(s.toggle_page_action("flight", "Nitrogen"));
-        assert_eq!(s.page_setting("flight").unwrap().actions, vec!["Dump", "Nitrogen"]);
+        assert_eq!(
+            s.page_setting("flight").unwrap().actions,
+            vec!["Dump", "Nitrogen"]
+        );
         assert!(!s.toggle_page_action("flight", "not valid"));
         assert!(!s.toggle_page_action("nope", "Abort"));
         assert!(s.toggle_page_action("compass", "Dump"));
@@ -808,12 +876,28 @@ mod tests {
         s.move_page_item("flight", "tank_pressure", true);
         assert_eq!(
             s.page_setting("flight").unwrap().items,
-            vec!["flight_state", "t_clock", "altitude", "tank_pressure", "velocity"]
+            vec![
+                "flight_state",
+                "t_clock",
+                "altitude",
+                "tank_pressure",
+                "velocity"
+            ]
         );
-        for id in ["flight_state", "t_clock", "altitude", "tank_pressure", "velocity"] {
+        for id in [
+            "flight_state",
+            "t_clock",
+            "altitude",
+            "tank_pressure",
+            "velocity",
+        ] {
             s.toggle_page_item("flight", id);
         }
-        assert_eq!(s.page_setting("flight").unwrap().items, vec!["velocity"], "never empties");
+        assert_eq!(
+            s.page_setting("flight").unwrap().items,
+            vec!["velocity"],
+            "never empties"
+        );
         s.toggle_page_item("flight", "bogus");
         s.toggle_page_item("cycle", "altitude");
         assert_eq!(s.page_setting("flight").unwrap().items, vec!["velocity"]);

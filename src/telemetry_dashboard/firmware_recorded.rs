@@ -8,8 +8,13 @@ use serde_json::Value;
 /// The record the local station serves for its recording, or why there is none.
 pub(crate) fn recorded_firmware() -> Result<Value, String> {
     let station = super::station_link::local().ok_or("No local station is selected.")?;
-    let id = station.recording_id().ok_or("This session has no recording.")?;
-    let path = format!("/api/recordings/{}/firmware", super::local_station::station::percent_component(&id));
+    let id = station
+        .recording_id()
+        .ok_or("This session has no recording.")?;
+    let path = format!(
+        "/api/recordings/{}/firmware",
+        super::local_station::station::percent_component(&id)
+    );
     let reply = station.request("GET", &path, None);
     if !reply.ok() {
         return Err(reply.text());
@@ -28,9 +33,17 @@ fn uptime(seconds: f64) -> String {
 
 /// One line per firmware field the record names.
 pub(crate) fn firmware_lines(firmware: &Value) -> Vec<String> {
-    let text = |k: &str| firmware[k].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let text = |k: &str| {
+        firmware[k]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
     let mut out = Vec::new();
-    if let Some(build) = text("describe").or_else(|| text("short")).or_else(|| text("commit")) {
+    if let Some(build) = text("describe")
+        .or_else(|| text("short"))
+        .or_else(|| text("commit"))
+    {
         out.push(format!("Build {build}"));
     }
     match (text("repo"), text("ref")) {
@@ -45,7 +58,10 @@ pub(crate) fn firmware_lines(firmware: &Value) -> Vec<String> {
         out.push(subject);
     }
     if let Some(sdk) = text("sedsnet") {
-        out.push(format!("SEDSnet {}", sdk.chars().take(12).collect::<String>()));
+        out.push(format!(
+            "SEDSnet {}",
+            sdk.chars().take(12).collect::<String>()
+        ));
     }
     out
 }
@@ -54,13 +70,22 @@ pub(crate) fn firmware_lines(firmware: &Value) -> Vec<String> {
 pub(crate) fn health_lines(health: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let reports = health["reports"].as_u64().unwrap_or(0);
-    out.push(format!("{reports} health report{}", if reports == 1 { "" } else { "s" }));
-    if let (Some(first), Some(last)) = (health["first_uptime_s"].as_f64(), health["last_uptime_s"].as_f64()) {
+    out.push(format!(
+        "{reports} health report{}",
+        if reports == 1 { "" } else { "s" }
+    ));
+    if let (Some(first), Some(last)) = (
+        health["first_uptime_s"].as_f64(),
+        health["last_uptime_s"].as_f64(),
+    ) {
         out.push(format!("Uptime {} → {}", uptime(first), uptime(last)));
     }
     match health["resets_observed"].as_u64() {
         Some(0) | None => {}
-        Some(n) => out.push(format!("{n} reset{} during the recording", if n == 1 { "" } else { "s" })),
+        Some(n) => out.push(format!(
+            "{n} reset{} during the recording",
+            if n == 1 { "" } else { "s" }
+        )),
     }
     let last = &health["last"];
     if let Some(centi) = last["die_temperature_centi_c"].as_i64() {
@@ -73,7 +98,14 @@ pub(crate) fn health_lines(health: &Value) -> Vec<String> {
         out.push(format!("Watchdog missing mask 0x{mask:04X}"));
     }
     if let Some(faults) = last["service_faults"].as_array().filter(|f| !f.is_empty()) {
-        out.push(format!("Service faults: {}", faults.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")));
+        out.push(format!(
+            "Service faults: {}",
+            faults
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     if let Some(peak) = last["heap_peak_bytes"].as_u64() {
         out.push(format!("Heap peak {:.1} KiB", peak as f64 / 1024.0));
@@ -82,7 +114,10 @@ pub(crate) fn health_lines(health: &Value) -> Vec<String> {
         out.push(format!("{n} allocation failures"));
     }
     if let Some(n) = health["undecoded_reports"].as_u64().filter(|n| *n != 0) {
-        out.push(format!("{n} report{} not readable", if n == 1 { "" } else { "s" }));
+        out.push(format!(
+            "{n} report{} not readable",
+            if n == 1 { "" } else { "s" }
+        ));
     }
     out
 }
@@ -94,14 +129,22 @@ pub(crate) fn RecordedFirmware(theme: ThemeConfig) -> Element {
         "padding:18px; border:1px solid {}; border-radius:12px; background:{}; color:{};",
         theme.border, theme.panel_background, theme.text_primary
     );
-    let accent = theme.main_tab_accents.get("firmware-update").cloned().unwrap_or_else(|| theme.info_accent.clone());
-    let provenance = record.as_ref().ok().and_then(|r| r["provenance"].as_str()).map(|p| match p {
-        "hardware" => "hardware".to_string(),
-        "firmware_sim" => "simulated board firmware".to_string(),
-        "internal_flight_sim" => "the internal flight simulation".to_string(),
-        "demo" => "the demo scenario (example builds)".to_string(),
-        other => other.to_string(),
-    });
+    let accent = theme
+        .main_tab_accents
+        .get("firmware-update")
+        .cloned()
+        .unwrap_or_else(|| theme.info_accent.clone());
+    let provenance = record
+        .as_ref()
+        .ok()
+        .and_then(|r| r["provenance"].as_str())
+        .map(|p| match p {
+            "hardware" => "hardware".to_string(),
+            "firmware_sim" => "simulated board firmware".to_string(),
+            "internal_flight_sim" => "the internal flight simulation".to_string(),
+            "demo" => "the demo scenario (example builds)".to_string(),
+            other => other.to_string(),
+        });
     rsx! {
         div { style: "height:100%; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
             div { style: "{panel}",
@@ -168,9 +211,26 @@ mod tests {
     #[test]
     fn lines_name_the_build_and_the_health() {
         let firmware = json!({"repo": "Flight-Computer", "ref": "main", "commit": "0123456789abcdef", "short": "0123456", "describe": "v1.2-3-g0123456", "sedsnet": "abcdef0123456789"});
-        assert_eq!(firmware_lines(&firmware), ["Build v1.2-3-g0123456", "Flight-Computer @ main", "Commit 0123456789abcdef", "SEDSnet abcdef012345"]);
+        assert_eq!(
+            firmware_lines(&firmware),
+            [
+                "Build v1.2-3-g0123456",
+                "Flight-Computer @ main",
+                "Commit 0123456789abcdef",
+                "SEDSnet abcdef012345"
+            ]
+        );
         let health = json!({"reports": 3, "first_uptime_s": 5.0, "last_uptime_s": 3725.0, "resets_observed": 1, "watchdog_missing_mask": 0,
             "last": {"die_temperature_centi_c": 2712, "reset_flags": 0, "heap_peak_bytes": 2048}});
-        assert_eq!(health_lines(&health), ["3 health reports", "Uptime 5 s → 1 h 2 min", "1 reset during the recording", "MCU die 27.1 °C", "Heap peak 2.0 KiB"]);
+        assert_eq!(
+            health_lines(&health),
+            [
+                "3 health reports",
+                "Uptime 5 s → 1 h 2 min",
+                "1 reset during the recording",
+                "MCU die 27.1 °C",
+                "Heap peak 2.0 KiB"
+            ]
+        );
     }
 }

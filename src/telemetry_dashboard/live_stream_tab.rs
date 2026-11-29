@@ -1,5 +1,5 @@
 use super::neutral_request_owner;
-use super::{ layout::ThemeConfig, UrlConfig};
+use super::{UrlConfig, layout::ThemeConfig};
 use crate::telemetry_dashboard::vehicle_tab::VehicleTelemetryBinding;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,13 @@ pub(crate) struct BroadcastState {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub(crate) struct CameraTile {pub stream_id:String,pub x:f64,pub y:f64,pub width:f64,pub height:f64}
+pub(crate) struct CameraTile {
+    pub stream_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub(crate) struct RecordedReplayPlan {
@@ -154,8 +160,14 @@ pub(crate) struct CameraRunning {
 }
 
 pub(crate) fn camera_control_path(id: &str, start: bool) -> String {
-    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
-    format!("/api/video/streams/{id}/{}", if start { "start" } else { "stop" })
+    let id: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    format!(
+        "/api/video/streams/{id}/{}",
+        if start { "start" } else { "stop" }
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -213,24 +225,26 @@ pub(crate) fn LiveStreamTab(
     let mut config = use_signal(|| None::<LiveStreamConfig>);
     let mut status = use_signal(|| "Loading broadcast…".to_string());
     let mut edit_mode = use_signal(|| manager_mode);
-    use_future(move || authority.run(async move {
-        // A local station (demo, replay) has no live broadcast to poll.
-        if super::station_link::is_local() {
-            return;
-        }
-        loop {
-            match authority.get::<LiveStreamConfig>("/api/live_streams").await {
-                Ok(next) => {
-                    status.set(String::new());
-                    if config.read().as_ref() != Some(&next) {
-                        config.set(Some(next));
-                    }
-                }
-                Err(error) => status.set(format!("Camera service unavailable: {error}")),
+    use_future(move || {
+        authority.run(async move {
+            // A local station (demo, replay) has no live broadcast to poll.
+            if super::station_link::is_local() {
+                return;
             }
-            stream_poll_delay().await;
-        }
-    }));
+            loop {
+                match authority.get::<LiveStreamConfig>("/api/live_streams").await {
+                    Ok(next) => {
+                        status.set(String::new());
+                        if config.read().as_ref() != Some(&next) {
+                            config.set(Some(next));
+                        }
+                    }
+                    Err(error) => status.set(format!("Camera service unavailable: {error}")),
+                }
+                stream_poll_delay().await;
+            }
+        })
+    });
     let cfg = config.read().clone().unwrap_or_default();
     let url = media_url(&cfg.program_url);
     if super::station_link::is_local() {
@@ -243,7 +257,9 @@ pub(crate) fn LiveStreamTab(
             }
         };
     }
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {
         style { {r#"
             .gs26-program-shell { height:100%; min-height:0; min-width:0; display:flex; flex-direction:column; overflow:auto; padding:8px; box-sizing:border-box; }
@@ -318,7 +334,10 @@ mod tests {
                 .expect("live-stream example should remain valid");
 
         assert_eq!(config.streams.len(), 3);
-        assert!(config.streams.iter().all(|feed| feed.running), "an older station's feeds count as started");
+        assert!(
+            config.streams.iter().all(|feed| feed.running),
+            "an older station's feeds count as started"
+        );
         assert_eq!(config.broadcast.featured_stream_id, "pad-wide");
         assert_eq!(config.stats.len(), 2);
     }
@@ -326,9 +345,23 @@ mod tests {
     #[test]
     fn station_camera_listing_decodes_with_running_state() {
         let config: LiveStreamConfig = crate::backend_contract::decode("cameras/live-streams");
-        let states: Vec<_> = config.streams.iter().map(|feed| (feed.id.as_str(), camera_state(Some(feed)))).collect();
-        assert_eq!(states, [("pad-wide", CameraState::Live), ("infield", CameraState::Off), ("tower", CameraState::Starting)]);
-        assert_eq!(config.default_stream_id, "pad-wide", "only a live camera is the default");
+        let states: Vec<_> = config
+            .streams
+            .iter()
+            .map(|feed| (feed.id.as_str(), camera_state(Some(feed))))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("pad-wide", CameraState::Live),
+                ("infield", CameraState::Off),
+                ("tower", CameraState::Starting)
+            ]
+        );
+        assert_eq!(
+            config.default_stream_id, "pad-wide",
+            "only a live camera is the default"
+        );
         assert_eq!(camera_state(None), CameraState::Missing);
         let started: CameraRunning = crate::backend_contract::decode("cameras/start");
         assert!(started.running);
@@ -344,8 +377,17 @@ mod tests {
 
     #[test]
     fn camera_controls_address_one_camera() {
-        assert_eq!(camera_control_path("pad-wide", true), "/api/video/streams/pad-wide/start");
-        assert_eq!(camera_control_path("pad_wide", false), "/api/video/streams/pad_wide/stop");
-        assert_eq!(camera_control_path("../x?y", true), "/api/video/streams/xy/start");
+        assert_eq!(
+            camera_control_path("pad-wide", true),
+            "/api/video/streams/pad-wide/start"
+        );
+        assert_eq!(
+            camera_control_path("pad_wide", false),
+            "/api/video/streams/pad_wide/stop"
+        );
+        assert_eq!(
+            camera_control_path("../x?y", true),
+            "/api/video/streams/xy/start"
+        );
     }
 }

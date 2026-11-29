@@ -12,12 +12,12 @@ pub(crate) mod geodesy;
 pub(crate) mod map_sync;
 // The phone plans and sends the tile set; the view math (visible tiles,
 // eviction, auto-fit) is the reference for the watch ports.
+pub(crate) mod layout_target;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod map_tiles;
 pub(crate) mod phone_status;
 pub(crate) mod protocol;
 mod publisher;
-pub(crate) mod layout_target;
 pub(crate) mod registry;
 // The browser build has no watch: only the phone's relay step runs there.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -29,8 +29,8 @@ pub(crate) mod snapshot;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod voice_relay;
 
-pub(super) use publisher::use_live_publisher;
 pub(crate) use phone_status::{PhonePhase, set_phone_phase};
+pub(super) use publisher::use_live_publisher;
 pub(crate) use publisher::use_status_publisher;
 pub(super) use settings_section::{WatchLinkDiagnostics, WatchSettingsSection};
 
@@ -117,7 +117,11 @@ fn signed_in_user(session: Option<&crate::auth::StoredAuthSession>) -> Option<&s
     if session.session.anonymous {
         return None;
     }
-    session.session.username.as_deref().filter(|u| !u.is_empty())
+    session
+        .session
+        .username
+        .as_deref()
+        .filter(|u| !u.is_empty())
 }
 
 /// `base|username` for a signed-in, non-anonymous session.
@@ -338,11 +342,12 @@ async fn refresh_action_catalog() {
         }
         return;
     };
-    let catalog = match super::http_get_json::<actions::ActionCatalog>(actions::CATALOG_ENDPOINT).await {
-        Ok(catalog) => catalog.sanitized(),
-        Err(error) if account_sync::is_unsupported(&error) => actions::ActionCatalog::default(),
-        Err(_) => return, // keep the last list through a transient failure
-    };
+    let catalog =
+        match super::http_get_json::<actions::ActionCatalog>(actions::CATALOG_ENDPOINT).await {
+            Ok(catalog) => catalog.sanitized(),
+            Err(error) if account_sync::is_unsupported(&error) => actions::ActionCatalog::default(),
+            Err(_) => return, // keep the last list through a transient failure
+        };
     if account_key().as_deref() != Some(account.as_str()) {
         return;
     }
@@ -355,7 +360,8 @@ async fn refresh_action_catalog() {
 }
 
 fn direct_device_id() -> String {
-    if let Some(id) = super::persist::get_string(direct::DEVICE_ID_KEY).filter(|id| !id.is_empty()) {
+    if let Some(id) = super::persist::get_string(direct::DEVICE_ID_KEY).filter(|id| !id.is_empty())
+    {
         return id;
     }
     let mut random = [0u8; 16];
@@ -411,7 +417,12 @@ async fn direct_tick(eligible: bool) {
     let (step, held) = {
         let Ok(state) = DIRECT.lock() else { return };
         (
-            direct::plan(state.held.as_ref(), want.as_ref(), now, state.last_failure_ms),
+            direct::plan(
+                state.held.as_ref(),
+                want.as_ref(),
+                now,
+                state.last_failure_ms,
+            ),
             state.held.clone(),
         )
     };
@@ -430,7 +441,8 @@ async fn direct_tick(eligible: bool) {
                 commands: &want.commands,
                 voice: want.voice,
             };
-            let result = super::http_post_json::<_, direct::Grant>(direct::TOKEN_ENDPOINT, &request).await;
+            let result =
+                super::http_post_json::<_, direct::Grant>(direct::TOKEN_ENDPOINT, &request).await;
             let Ok(mut state) = DIRECT.lock() else { return };
             match result {
                 // Still the same station and account after the request.
@@ -461,7 +473,11 @@ async fn direct_tick(eligible: bool) {
                 let request = direct::RevokeRequest {
                     device_id: &held.grant.device_id,
                 };
-                let _ = super::http_post_json::<_, serde_json::Value>(direct::REVOKE_ENDPOINT, &request).await;
+                let _ = super::http_post_json::<_, serde_json::Value>(
+                    direct::REVOKE_ENDPOINT,
+                    &request,
+                )
+                .await;
             }
             if let Ok(mut state) = DIRECT.lock() {
                 state.held = None;
@@ -527,7 +543,8 @@ pub(crate) async fn revoke_direct_link() {
         let request = direct::RevokeRequest {
             device_id: &held.grant.device_id,
         };
-        let _ = super::http_post_json::<_, serde_json::Value>(direct::REVOKE_ENDPOINT, &request).await;
+        let _ =
+            super::http_post_json::<_, serde_json::Value>(direct::REVOKE_ENDPOINT, &request).await;
     }
     if let Ok(mut state) = DIRECT.lock() {
         state.held = None;
@@ -566,7 +583,10 @@ mod eligibility_tests {
     #[test]
     fn signed_in_means_a_named_non_anonymous_session() {
         assert_eq!(signed_in_user(None), None);
-        assert_eq!(signed_in_user(Some(&session(Some("ada"), false))), Some("ada"));
+        assert_eq!(
+            signed_in_user(Some(&session(Some("ada"), false))),
+            Some("ada")
+        );
         assert_eq!(signed_in_user(Some(&session(Some("ada"), true))), None);
         assert_eq!(signed_in_user(Some(&session(Some(""), false))), None);
         assert_eq!(signed_in_user(Some(&session(None, false))), None);
@@ -598,7 +618,11 @@ mod eligibility_tests {
         assert!(!settings_eligible(false, true, LinkState::from_bits(15)));
         assert!(!settings_eligible(true, false, LinkState::from_bits(15)));
         assert!(!settings_eligible(true, true, LinkState::from_bits(1)));
-        assert!(!settings_eligible(true, true, LinkState::from_bits(1 | 2 | 8)));
+        assert!(!settings_eligible(
+            true,
+            true,
+            LinkState::from_bits(1 | 2 | 8)
+        ));
     }
 
     #[test]

@@ -61,7 +61,8 @@ impl RelayRequest {
             return None;
         }
         let value: serde_json::Value = serde_json::from_str(json).ok()?;
-        if value.get("v").and_then(|v| v.as_u64()) != Some(u64::from(super::protocol::PROTOCOL_VERSION))
+        if value.get("v").and_then(|v| v.as_u64())
+            != Some(u64::from(super::protocol::PROTOCOL_VERSION))
             || value.get("type").and_then(|t| t.as_str()) != Some("voice")
         {
             return None;
@@ -177,14 +178,19 @@ pub(super) async fn run() {
     loop {
         // Idle: wait for the watch to open a relay.
         let codec = loop {
-            match super::bridge::take_voice().as_deref().and_then(RelayRequest::parse) {
+            match super::bridge::take_voice()
+                .as_deref()
+                .and_then(RelayRequest::parse)
+            {
                 Some(RelayRequest::Open { codec }) => break codec,
                 Some(_) => super::bridge::send_voice(&closed_message("not open")),
                 None => super::sleep_ms(100).await,
             }
         };
         let Some(held) = super::direct_held().filter(|h| h.grant.voice) else {
-            super::bridge::send_voice(&closed_message("This watch has no voice access. Check Settings → Watch → Voice on the phone."));
+            super::bridge::send_voice(&closed_message(
+                "This watch has no voice access. Check Settings → Watch → Voice on the phone.",
+            ));
             continue;
         };
         let Some(url) = voice_ws_url(&held.want.base) else {
@@ -194,38 +200,60 @@ pub(super) async fn run() {
         let connected = tokio::time::timeout(std::time::Duration::from_secs(8), async {
             if url.starts_with("wss://") && held.want.skip_tls {
                 let tls = super::super::insecure_rustls_connector()?;
-                tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(tls))
-                    .await
-                    .map_err(|e| e.to_string())
+                tokio_tungstenite::connect_async_tls_with_config(
+                    url.as_str(),
+                    None,
+                    false,
+                    Some(tls),
+                )
+                .await
+                .map_err(|e| e.to_string())
             } else if url.starts_with("wss://") {
                 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
                 {
                     let tls = super::super::platform_rustls_connector()?;
-                    tokio_tungstenite::connect_async_tls_with_config(url.as_str(), None, false, Some(tls))
-                        .await
-                        .map_err(|e| e.to_string())
+                    tokio_tungstenite::connect_async_tls_with_config(
+                        url.as_str(),
+                        None,
+                        false,
+                        Some(tls),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())
                 }
                 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
                 {
-                    tokio_tungstenite::connect_async(url.as_str()).await.map_err(|e| e.to_string())
+                    tokio_tungstenite::connect_async(url.as_str())
+                        .await
+                        .map_err(|e| e.to_string())
                 }
             } else {
-                tokio_tungstenite::connect_async(url.as_str()).await.map_err(|e| e.to_string())
+                tokio_tungstenite::connect_async(url.as_str())
+                    .await
+                    .map_err(|e| e.to_string())
             }
         })
         .await;
         let mut ws = match connected {
             Ok(Ok((ws, _))) => ws,
             Ok(Err(e)) => {
-                super::bridge::send_voice(&closed_message(&format!("phone cannot reach the station: {e}")));
+                super::bridge::send_voice(&closed_message(&format!(
+                    "phone cannot reach the station: {e}"
+                )));
                 continue;
             }
             Err(_) => {
-                super::bridge::send_voice(&closed_message("phone cannot reach the station: timed out"));
+                super::bridge::send_voice(&closed_message(
+                    "phone cannot reach the station: timed out",
+                ));
                 continue;
             }
         };
-        if ws.send(Message::Text(auth_message(&held.grant.token, codec).into())).await.is_err() {
+        if ws
+            .send(Message::Text(auth_message(&held.grant.token, codec).into()))
+            .await
+            .is_err()
+        {
             super::bridge::send_voice(&closed_message("station closed the connection"));
             continue;
         }
@@ -264,7 +292,9 @@ pub(super) async fn run() {
             match tokio::time::timeout(std::time::Duration::from_millis(20), ws.next()).await {
                 Ok(Some(Ok(Message::Text(text)))) => batch.push_text(text.to_string(), now),
                 Ok(Some(Ok(Message::Binary(bytes)))) => batch.push_frame(&bytes, now),
-                Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Ok(Some(Err(_))) => break "station closed the connection",
+                Ok(Some(Ok(Message::Close(_)))) | Ok(None) | Ok(Some(Err(_))) => {
+                    break "station closed the connection";
+                }
                 Ok(Some(Ok(_))) | Err(_) => {}
             }
             if batch.due(super::super::monotonic_now_ms()) {
@@ -293,9 +323,14 @@ mod tests {
         );
         assert_eq!(
             RelayRequest::parse(r#"{"v":1,"type":"voice","op":"open","codec":"pcm16"}"#),
-            Some(RelayRequest::Open { codec: Codec::Pcm16 })
+            Some(RelayRequest::Open {
+                codec: Codec::Pcm16
+            })
         );
-        assert_eq!(RelayRequest::parse(r#"{"v":1,"type":"voice","op":"close"}"#), Some(RelayRequest::Close));
+        assert_eq!(
+            RelayRequest::parse(r#"{"v":1,"type":"voice","op":"close"}"#),
+            Some(RelayRequest::Close)
+        );
         assert!(matches!(
             RelayRequest::parse(r#"{"v":1,"type":"voice","op":"audio","frames":["AQ=="]}"#),
             Some(RelayRequest::Audio { .. })
@@ -314,12 +349,18 @@ mod tests {
     #[test]
     fn only_the_four_controls_pass_and_are_rebuilt() {
         assert_eq!(
-            sanitize_control(&serde_json::json!({"type":"transmitting","enabled":true,"token":"steal"})).as_deref(),
+            sanitize_control(
+                &serde_json::json!({"type":"transmitting","enabled":true,"token":"steal"})
+            )
+            .as_deref(),
             Some(r#"{"enabled":true,"type":"transmitting"}"#)
         );
         assert!(sanitize_control(&serde_json::json!({"type":"active","enabled":false})).is_some());
         assert!(sanitize_control(&serde_json::json!({"type":"radio","enabled":true})).is_some());
-        assert_eq!(sanitize_control(&serde_json::json!({"type":"ping","x":1})).as_deref(), Some(r#"{"type":"ping"}"#));
+        assert_eq!(
+            sanitize_control(&serde_json::json!({"type":"ping","x":1})).as_deref(),
+            Some(r#"{"type":"ping"}"#)
+        );
         for bad in [
             serde_json::json!({"type":"auth","token":"t"}),
             serde_json::json!({"type":"transmitting"}),
@@ -335,9 +376,17 @@ mod tests {
     fn audio_frames_are_validated_per_codec() {
         let opus = B64.encode([1u8, 2, 3]);
         let pcm = B64.encode([0u8; PCM_FRAME_BYTES]);
-        assert_eq!(decode_audio(std::slice::from_ref(&opus), Codec::Opus).unwrap(), vec![vec![1, 2, 3]]);
+        assert_eq!(
+            decode_audio(std::slice::from_ref(&opus), Codec::Opus).unwrap(),
+            vec![vec![1, 2, 3]]
+        );
         assert!(decode_audio(std::slice::from_ref(&opus), Codec::Pcm16).is_none());
-        assert_eq!(decode_audio(std::slice::from_ref(&pcm), Codec::Pcm16).unwrap().len(), 1);
+        assert_eq!(
+            decode_audio(std::slice::from_ref(&pcm), Codec::Pcm16)
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(decode_audio(&[B64.encode([0u8; MAX_OPUS_BYTES + 1])], Codec::Opus).is_none());
         assert!(decode_audio(&["!!".into()], Codec::Opus).is_none());
         assert!(decode_audio(&vec![opus; MAX_RELAY_FRAMES + 1], Codec::Opus).is_none());
@@ -345,11 +394,21 @@ mod tests {
 
     #[test]
     fn urls_and_auth() {
-        assert_eq!(voice_ws_url("https://gs.local:3000/").as_deref(), Some("wss://gs.local:3000/api/voice/ws"));
-        assert_eq!(voice_ws_url("http://10.0.0.2").as_deref(), Some("ws://10.0.0.2/api/voice/ws"));
+        assert_eq!(
+            voice_ws_url("https://gs.local:3000/").as_deref(),
+            Some("wss://gs.local:3000/api/voice/ws")
+        );
+        assert_eq!(
+            voice_ws_url("http://10.0.0.2").as_deref(),
+            Some("ws://10.0.0.2/api/voice/ws")
+        );
         assert_eq!(voice_ws_url("ftp://x"), None);
-        let auth: serde_json::Value = serde_json::from_str(&auth_message("gsw1.t", Codec::Opus)).unwrap();
-        assert_eq!(auth, serde_json::json!({"type":"auth","token":"gsw1.t","codec":"opus"}));
+        let auth: serde_json::Value =
+            serde_json::from_str(&auth_message("gsw1.t", Codec::Opus)).unwrap();
+        assert_eq!(
+            auth,
+            serde_json::json!({"type":"auth","token":"gsw1.t","codec":"opus"})
+        );
         let closed: serde_json::Value = serde_json::from_str(&closed_message("bye")).unwrap();
         assert_eq!(closed["op"], "closed");
         assert_eq!(closed["reason"], "bye");
@@ -364,7 +423,10 @@ mod tests {
         assert!(batch.due(160.0));
         let json: serde_json::Value = serde_json::from_str(&batch.take_json()).unwrap();
         assert_eq!(json["op"], "server");
-        assert_eq!(json["frames"], serde_json::json!([B64.encode([7, 0, 0, 0, 1])]));
+        assert_eq!(
+            json["frames"],
+            serde_json::json!([B64.encode([7, 0, 0, 0, 1])])
+        );
         assert!(batch.is_empty() && !batch.due(1_000.0));
         batch.push_text(r#"{"type":"roster"}"#.into(), 0.0);
         assert!(batch.due(0.0));

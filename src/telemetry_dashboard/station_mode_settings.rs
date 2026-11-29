@@ -343,8 +343,13 @@ pub(super) fn StationModeSettings(theme: ThemeConfig, inhibited: bool) -> Elemen
     let mut cancel = controls.clone();
     let confirm = controls.clone();
     let current = observed.as_ref().and_then(|o| o.value.current.clone());
-    let changed = target.as_ref().is_some_and(|t| current.as_ref().is_none_or(|c| c.id != t.id));
-    let how = if target.as_ref().is_some_and(contract::OptionEntry::switches_in_process) {
+    let changed = target
+        .as_ref()
+        .is_some_and(|t| current.as_ref().is_none_or(|c| c.id != t.id));
+    let how = if target
+        .as_ref()
+        .is_some_and(contract::OptionEntry::switches_in_process)
+    {
         "Switches in place while the station is idle. Sign-in and connection are kept; layout and controls refresh."
     } else if target.as_ref().is_some_and(contract::OptionEntry::restarts) {
         "The station restarts into the selected mode. Live data pauses for a few seconds and reconnects."

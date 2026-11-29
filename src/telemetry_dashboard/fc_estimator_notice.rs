@@ -82,9 +82,15 @@ pub(super) fn elapsed(ms: u64) -> String {
 
 fn started(t_plus_ms: i64) -> String {
     if t_plus_ms >= 0 {
-        format!("Kalman filter started at T+{:.1} s", t_plus_ms as f64 / 1000.0)
+        format!(
+            "Kalman filter started at T+{:.1} s",
+            t_plus_ms as f64 / 1000.0
+        )
     } else {
-        format!("Kalman filter started {:.1} s before Launch", -t_plus_ms as f64 / 1000.0)
+        format!(
+            "Kalman filter started {:.1} s before Launch",
+            -t_plus_ms as f64 / 1000.0
+        )
     }
 }
 
@@ -100,13 +106,20 @@ fn fallback_title(state: &str) -> &'static str {
 /// The notice, from Launch on (or once the filter has run or warned); on
 /// the pad only the barometer ground reference; nothing without an FC.
 pub(super) fn notice(view: &FcEstimatorView) -> Option<Notice> {
-    let has_run = view.phase.as_deref().is_some_and(|p| !matches!(p, "idle" | "initializing"));
+    let has_run = view
+        .phase
+        .as_deref()
+        .is_some_and(|p| !matches!(p, "idle" | "initializing"));
     if !view.expected || view.state == "not_expected" {
         return None;
     }
     if !(view.launch_seen || has_run || view.warning.is_some()) {
         let body = view.baro_label.clone()?;
-        return Some(Notice { title: "FC barometer reference".into(), body, tone: Tone::Running });
+        return Some(Notice {
+            title: "FC barometer reference".into(),
+            body,
+            tone: Tone::Running,
+        });
     }
     let tone = match view.state.as_str() {
         "running" => Tone::Running,
@@ -130,7 +143,9 @@ pub(super) fn notice(view: &FcEstimatorView) -> Option<Notice> {
     if parts.is_empty() {
         parts.push(match view.phase.as_deref() {
             Some("paused") => "Paused by the FC's recovery hold.".into(),
-            Some("initializing") => "Launch accepted; the FC is initializing its Kalman filter.".into(),
+            Some("initializing") => {
+                "Launch accepted; the FC is initializing its Kalman filter.".into()
+            }
             _ => "Launch accepted; waiting for the FC to report its Kalman filter running.".into(),
         });
     }
@@ -140,8 +155,16 @@ pub(super) fn notice(view: &FcEstimatorView) -> Option<Notice> {
     if let Some(baro) = &view.baro_label {
         parts.push(baro.clone());
     }
-    let title = if view.label.is_empty() { fallback_title(&view.state).to_string() } else { view.label.clone() };
-    Some(Notice { title, body: parts.join(" · "), tone })
+    let title = if view.label.is_empty() {
+        fallback_title(&view.state).to_string()
+    } else {
+        view.label.clone()
+    };
+    Some(Notice {
+        title,
+        body: parts.join(" · "),
+        tone,
+    })
 }
 
 #[component]
@@ -153,9 +176,21 @@ pub(super) fn FcEstimatorNotice(theme: ThemeConfig) -> Element {
     let simulated_input = super::igt::current_simulated_flight();
     n.title = super::igt::estimator_title(&n.title, simulated_input);
     let (border, background, text) = match n.tone {
-        Tone::Running => (theme.info_accent.clone(), theme.info_background.clone(), theme.info_text.clone()),
-        Tone::Waiting => (theme.warning_border.clone(), theme.warning_background.clone(), theme.warning_text.clone()),
-        Tone::Fault => (theme.error_border.clone(), theme.error_background.clone(), theme.error_text.clone()),
+        Tone::Running => (
+            theme.info_accent.clone(),
+            theme.info_background.clone(),
+            theme.info_text.clone(),
+        ),
+        Tone::Waiting => (
+            theme.warning_border.clone(),
+            theme.warning_background.clone(),
+            theme.warning_text.clone(),
+        ),
+        Tone::Fault => (
+            theme.error_border.clone(),
+            theme.error_background.clone(),
+            theme.error_text.clone(),
+        ),
     };
     rsx! {
         aside {
@@ -190,7 +225,10 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(n.title, "FC estimator: running (converged)");
-        assert_eq!(n.body, "Kalman filter started at T+0.3 s · running for 1:12 · 50 Hz");
+        assert_eq!(
+            n.body,
+            "Kalman filter started at T+0.3 s · running for 1:12 · 50 Hz"
+        );
         assert_eq!(n.tone, Tone::Running);
     }
 
@@ -202,13 +240,22 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(waiting.tone, Tone::Waiting);
-        assert_eq!(waiting.body, "Launch accepted; the FC is initializing its Kalman filter.");
+        assert_eq!(
+            waiting.body,
+            "Launch accepted; the FC is initializing its Kalman filter."
+        );
         let late = notice(&view(json!({
             "state": "not_running", "label": "FC estimator: not running", "launch_seen": true, "expected": true,
             "warning": "FC flight estimator not running 3.2 s after Launch."
         })))
         .unwrap();
-        assert_eq!((late.tone, late.body.as_str()), (Tone::Fault, "FC flight estimator not running 3.2 s after Launch."));
+        assert_eq!(
+            (late.tone, late.body.as_str()),
+            (
+                Tone::Fault,
+                "FC flight estimator not running 3.2 s after Launch."
+            )
+        );
         let diverged = notice(&view(json!({
             "state": "faulted", "label": "FC estimator: faulted (diverged)", "phase": "diverged",
             "started_t_plus_ms": 300, "report_age_ms": 9_400, "launch_seen": true, "expected": true,
@@ -229,7 +276,13 @@ mod tests {
             "baro_label": "Baro ref 1003.2 hPa · drift +1.8 hPa · tracking"
         })))
         .unwrap();
-        assert_eq!((pad.title.as_str(), pad.body.as_str()), ("FC barometer reference", "Baro ref 1003.2 hPa · drift +1.8 hPa · tracking"));
+        assert_eq!(
+            (pad.title.as_str(), pad.body.as_str()),
+            (
+                "FC barometer reference",
+                "Baro ref 1003.2 hPa · drift +1.8 hPa · tracking"
+            )
+        );
         assert_eq!(pad.tone, Tone::Running);
         let flight = notice(&view(json!({
             "state": "running", "label": "FC estimator: running", "phase": "running", "expected": true,
@@ -237,9 +290,14 @@ mod tests {
             "baro_label": "Baro ref 1003.2 hPa · drift +1.8 hPa · frozen"
         })))
         .unwrap();
-        assert_eq!(flight.body, "running for 0:04 · Baro ref 1003.2 hPa · drift +1.8 hPa · frozen");
         assert_eq!(
-            notice(&view(json!({"state": "not_expected", "expected": false, "baro_label": "Baro ref"}))),
+            flight.body,
+            "running for 0:04 · Baro ref 1003.2 hPa · drift +1.8 hPa · frozen"
+        );
+        assert_eq!(
+            notice(&view(
+                json!({"state": "not_expected", "expected": false, "baro_label": "Baro ref"})
+            )),
             None,
             "no FC in a test fire"
         );
@@ -247,11 +305,21 @@ mod tests {
 
     #[test]
     fn nothing_on_the_pad_or_without_an_fc() {
-        assert_eq!(notice(&view(json!({"state": "not_running", "phase": "idle", "expected": true}))), None);
-        assert_eq!(notice(&view(json!({"state": "unknown", "expected": true}))), None);
         assert_eq!(
-            notice(&view(json!({"state": "not_expected", "label": "FC estimator: no FC in this configuration",
-                "launch_seen": true, "expected": false}))),
+            notice(&view(
+                json!({"state": "not_running", "phase": "idle", "expected": true})
+            )),
+            None
+        );
+        assert_eq!(
+            notice(&view(json!({"state": "unknown", "expected": true}))),
+            None
+        );
+        assert_eq!(
+            notice(&view(
+                json!({"state": "not_expected", "label": "FC estimator: no FC in this configuration",
+                "launch_seen": true, "expected": false})
+            )),
             None,
             "a test fire has no FC"
         );
@@ -266,6 +334,9 @@ mod tests {
         assert_eq!(elapsed(3_723_000), "1:02:03");
         let n = notice(&view(json!({"state": "running", "phase": "running", "expected": true, "running_for_ms": 4_000})))
             .unwrap();
-        assert_eq!((n.title.as_str(), n.body.as_str()), ("FC estimator: running", "running for 0:04"));
+        assert_eq!(
+            (n.title.as_str(), n.body.as_str()),
+            ("FC estimator: running", "running for 0:04")
+        );
     }
 }

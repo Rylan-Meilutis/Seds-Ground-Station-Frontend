@@ -561,7 +561,10 @@ mod tests {
             .iter()
             .map(|i| i.as_str().unwrap())
             .collect();
-        assert_eq!(ids, registry::ITEMS.iter().map(|i| i.id).collect::<Vec<_>>());
+        assert_eq!(
+            ids,
+            registry::ITEMS.iter().map(|i| i.id).collect::<Vec<_>>()
+        );
     }
 
     /// `page_layout` vectors: the pages the watch renders from settings are
@@ -585,7 +588,10 @@ mod tests {
                     ..Default::default()
                 })
                 .collect();
-            let catalog = super::super::actions::ActionCatalog { actions, ..Default::default() };
+            let catalog = super::super::actions::ActionCatalog {
+                actions,
+                ..Default::default()
+            };
             let pages = resolved_pages(&settings, &catalog);
             // The vectors' catalog predates later registry pages (voice);
             // compare only the pages the case's catalog knows.
@@ -816,7 +822,10 @@ mod tests {
                 ..CatalogAction::default()
             })
             .collect();
-        let catalog = ActionCatalog { actions, ..ActionCatalog::default() };
+        let catalog = ActionCatalog {
+            actions,
+            ..ActionCatalog::default()
+        };
         let settings = WatchSettings::default();
         let none = |_: &str, _: Option<&str>, _: usize| None;
         let mut i = input(&settings, &none, None);
@@ -824,7 +833,15 @@ mod tests {
         let policy = crate::telemetry_dashboard::ActionPolicyMsg::default_locked();
         i.policy = Some(&policy);
         let s = build(&i);
-        assert_eq!(s.pages.iter().find(|p| p.id == "actions").unwrap().actions.len(), 64);
+        assert_eq!(
+            s.pages
+                .iter()
+                .find(|p| p.id == "actions")
+                .unwrap()
+                .actions
+                .len(),
+            64
+        );
         assert_eq!(s.actions.len(), 64);
         // The full copy is too large; the slimmed one (what the publisher
         // then sends) fits and keeps every command, label and confirm title.

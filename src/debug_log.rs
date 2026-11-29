@@ -216,8 +216,14 @@ mod logcat {
     }
 
     pub(super) fn write(message: &str) {
-        let priority = if message.starts_with("[panic]") { ANDROID_LOG_ERROR } else { ANDROID_LOG_INFO };
-        let Ok(tag) = CString::new(super::ANDROID_LOG_TAG) else { return };
+        let priority = if message.starts_with("[panic]") {
+            ANDROID_LOG_ERROR
+        } else {
+            ANDROID_LOG_INFO
+        };
+        let Ok(tag) = CString::new(super::ANDROID_LOG_TAG) else {
+            return;
+        };
         let mut rest = message;
         while !rest.is_empty() {
             let mut end = rest.len().min(CHUNK_BYTES);

@@ -162,7 +162,7 @@ impl InputSelectionStatus {
         (matches!(self, Self::Unconfirmed { .. })
             && status.state == "synced"
             && known_input(&status.selected))
-            .then(|| Self::Confirmed(status.selected.clone()))
+        .then(|| Self::Confirmed(status.selected.clone()))
     }
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -194,12 +194,18 @@ impl CalibrationContext {
     }
     /// Settle an unconfirmed write from a station readback taken while the
     /// selection epoch stayed `epoch`. Returns the confirmed input.
-    pub(super) fn settle_from_readback(mut self, epoch: u64, status: &Kg50BoardStatus) -> Option<String> {
+    pub(super) fn settle_from_readback(
+        mut self,
+        epoch: u64,
+        status: &Kg50BoardStatus,
+    ) -> Option<String> {
         if *self.input_epoch.peek() != epoch || !self.owner_current() {
             return None;
         }
         let next = self.selection.peek().resolved_by_readback(status)?;
-        let InputSelectionStatus::Confirmed(input) = &next else { return None; };
+        let InputSelectionStatus::Confirmed(input) = &next else {
+            return None;
+        };
         let input = input.clone();
         self.selection.set(next);
         Some(input)
@@ -401,9 +407,9 @@ pub(super) fn use_calibration_context(abort_only: Signal<bool>) -> CalibrationCo
             return;
         }
         let request_alive = alive.clone();
-        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(move || {
-            request_alive.load(Ordering::Acquire)
-        }) {
+        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(
+            move || request_alive.load(Ordering::Acquire),
+        ) {
             Ok(owner) => owner,
             Err(_) => {
                 selection.set(InputSelectionStatus::Retired(
@@ -454,11 +460,26 @@ mod tests {
             status(Some("p6_differential"), "synced").text(),
             "DAQ confirmed: using P6 differential."
         );
-        assert!(status(Some("amp2"), "syncing").text().contains("still on AMP2"));
-        assert!(status(Some("amp2"), "mismatch").text().contains("not the selected P6"));
+        assert!(
+            status(Some("amp2"), "syncing")
+                .text()
+                .contains("still on AMP2")
+        );
+        assert!(
+            status(Some("amp2"), "mismatch")
+                .text()
+                .contains("not the selected P6")
+        );
         let stale = status(Some("amp2"), "no_readback").text();
-        assert!(stale.contains("12 s ago") && stale.contains("unknown"), "{stale}");
-        assert!(status(None, "no_readback").text().contains("has not reported"));
+        assert!(
+            stale.contains("12 s ago") && stale.contains("unknown"),
+            "{stale}"
+        );
+        assert!(
+            status(None, "no_readback")
+                .text()
+                .contains("has not reported")
+        );
     }
     #[test]
     fn unknown_preferences_fall_back_without_new_configuration() {
@@ -497,15 +518,24 @@ mod station_pairing_link_tests {
     #[test]
     fn only_administrators_get_the_direct_pairing_button() {
         assert_eq!(station_pairing_link(true), StationPairingLink::Open);
-        assert_eq!(station_pairing_link(false), StationPairingLink::AskAdministrator);
+        assert_eq!(
+            station_pairing_link(false),
+            StationPairingLink::AskAdministrator
+        );
         assert!(STATION_PAIRING_PATH.ends_with("Administration \u{2192} Station pairing"));
     }
     #[test]
     fn rrls_pairing_messages_offer_the_shortcut() {
         let reason = "Pair this RRLS with the primary (Administration > Station pairing) for authenticated primary commands. Standalone hardware authority is unavailable.";
         assert!(proxy_needs_pairing(true, reason));
-        assert!(proxy_needs_pairing(false, "Paired radio transport is unavailable"));
-        assert!(proxy_needs_pairing(true, "Station pairing is invalid; primary commands are disabled."));
+        assert!(proxy_needs_pairing(
+            false,
+            "Paired radio transport is unavailable"
+        ));
+        assert!(proxy_needs_pairing(
+            true,
+            "Station pairing is invalid; primary commands are disabled."
+        ));
         assert!(!proxy_needs_pairing(true, "Primary is busy"));
     }
     #[test]

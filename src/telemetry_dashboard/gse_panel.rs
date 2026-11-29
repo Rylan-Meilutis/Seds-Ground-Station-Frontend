@@ -1,19 +1,22 @@
 #[path = "gse_config_compatibility.rs"]
 mod config_compatibility;
-use super::{
-    ActionPolicyMsg, UrlConfig, js_eval, layout::ThemeConfig,
-};
+use super::recording_download::ExportOwner;
+use super::{ActionPolicyMsg, UrlConfig, js_eval, layout::ThemeConfig};
 use crate::auth;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::{rc::Rc, sync::{Arc, atomic::{AtomicBool, Ordering}}};
-use super::recording_download::ExportOwner;
+use std::{
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 // Capture at the actual gesture, never inside an async task's first poll.
 fn capture_fill_owner(alive: Arc<AtomicBool>) -> Result<Rc<ExportOwner>, String> {
     ExportOwner::capture_ordinary_selected(move || alive.load(Ordering::Acquire))
 }
-
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Settings {
@@ -50,18 +53,28 @@ struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            cold_flow_target_psi: None, nitrogen_target_psi: 0.0, pressure_step_psi: 0.0,
-            nitrogen_steps: Vec::new(), fill_overfill_kg: 0.0, fill_tolerance_kg: 0.0,
-            fill_settle_ms: 0, launch_mass_min_kg: None, launch_mass_max_kg: None,
+            cold_flow_target_psi: None,
+            nitrogen_target_psi: 0.0,
+            pressure_step_psi: 0.0,
+            nitrogen_steps: Vec::new(),
+            fill_overfill_kg: 0.0,
+            fill_tolerance_kg: 0.0,
+            fill_settle_ms: 0,
+            launch_mass_min_kg: None,
+            launch_mass_max_kg: None,
             turbocharge_max_added_mass_kg: None,
             turbocharge_pressure_deadband_psi: default_turbocharge_deadband(),
-            pressure_ceiling_psi: None, maximum_zero_offset_psi: None,
-            dry_self_test_confirmed: false, grouped_panel: false,
+            pressure_ceiling_psi: None,
+            maximum_zero_offset_psi: None,
+            dry_self_test_confirmed: false,
+            grouped_panel: false,
             extra: std::collections::BTreeMap::new(),
         }
     }
 }
-fn default_turbocharge_deadband() -> f32 { 12.0 }
+fn default_turbocharge_deadband() -> f32 {
+    12.0
+}
 fn default_pressure_step() -> f32 {
     50.0
 }
@@ -88,8 +101,14 @@ impl From<&Settings> for FillDraft {
             overfill: config.fill_overfill_kg.to_string(),
             tolerance: config.fill_tolerance_kg.to_string(),
             settle: (config.fill_settle_ms as f64 / 1000.0).to_string(),
-            launch_min: config.launch_mass_min_kg.map(|v| v.to_string()).unwrap_or_default(),
-            launch_max: config.launch_mass_max_kg.map(|v| v.to_string()).unwrap_or_default(),
+            launch_min: config
+                .launch_mass_min_kg
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            launch_max: config
+                .launch_mass_max_kg
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
         }
     }
 }
@@ -121,7 +140,10 @@ fn validated_fill(draft: &FillDraft) -> Result<(f32, f32, u64), String> {
 }
 /// Mirrors the station's check (finite, 0 < minimum < maximum); the station
 /// remains the authority. Returns None when the station lacks the window.
-fn validated_launch_window(draft: &FillDraft, supported: bool) -> Result<Option<(f32, f32)>, String> {
+fn validated_launch_window(
+    draft: &FillDraft,
+    supported: bool,
+) -> Result<Option<(f32, f32)>, String> {
     if !supported {
         return Ok(None);
     }
@@ -303,10 +325,20 @@ mod visibility_tests {
 }
 /// The station's own reason Launch is disabled, if it is.
 pub(super) fn launch_block_reason(policy: &ActionPolicyMsg) -> Option<String> {
-    let control = policy.controls.iter().find(|control| control.cmd == "Launch")?;
-    if control.enabled { return None; }
-    Some(control.disabled_reason.clone().filter(|reason| !reason.trim().is_empty())
-        .unwrap_or_else(|| "disabled by GroundStation".into()))
+    let control = policy
+        .controls
+        .iter()
+        .find(|control| control.cmd == "Launch")?;
+    if control.enabled {
+        return None;
+    }
+    Some(
+        control
+            .disabled_reason
+            .clone()
+            .filter(|reason| !reason.trim().is_empty())
+            .unwrap_or_else(|| "disabled by GroundStation".into()),
+    )
 }
 /// Ground equipment shows on the ground: Startup, Idle, Fill and Armed.
 /// Retired fill names from older stations count as Fill.
@@ -369,13 +401,20 @@ const DEFAULT_GSE_MODEL: &str = "/assets/models/gse-site.glb";
 
 /// The station's `ground_model_url`, or the stock GSE model when it is absent.
 fn gse_model_path(config: Option<&super::vehicle_tab::VehicleVisualizationConfig>) -> &str {
-    config.map(|config| config.ground_model_url.trim()).filter(|url| !url.is_empty()).unwrap_or(DEFAULT_GSE_MODEL)
+    config
+        .map(|config| config.ground_model_url.trim())
+        .filter(|url| !url.is_empty())
+        .unwrap_or(DEFAULT_GSE_MODEL)
 }
 
 fn sync_scene(status: &Status, model_path: &str) {
     let url = serde_json::to_string(&super::vehicle_tab::backend_url(model_path)).unwrap();
     // With a local station the UI's own copy of the renderer serves.
-    let base = if super::station_link::is_local() { String::new() } else { UrlConfig::base_http() };
+    let base = if super::station_link::is_local() {
+        String::new()
+    } else {
+        UrlConfig::base_http()
+    };
     let renderer = serde_json::to_string(&format!("{base}/assets/model-viewer.min.js")).unwrap();
     let animation = match status.phase.as_str() {
         "raising" | "settling" | "holding" => "nitrogen-test",
@@ -413,83 +452,123 @@ pub(super) fn GsePanel(
     let mut observation_owner = use_signal(|| None::<Rc<ExportOwner>>);
     let alive = super::recording_download::use_export_lifetime();
     let polling_alive = alive.clone();
-    use_future(move || { let alive = polling_alive.clone(); async move {
-        // Monotonic time of the last accepted status. A failed read inside the
-        // fill-data window keeps showing it; only a longer outage blanks it.
-        let mut last_ok_ms: Option<f64> = None;
-        loop {
-            if !alive.load(Ordering::Acquire) { return; }
-            if command_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                command_owner.set(None);
-                busy.set(false);
-                message.set("Station, login or connection changed; the previous request was retired.".into());
-            }
-            // Invalidate only the previously accepted observation's actual
-            // context, independently of any pending response or its contents.
-            if observation_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                observation_owner.set(None);
-                last_ok_ms = None;
-                online.set(false);
-                status.set(Status {phase: "unknown".into(), ..Status::default()});
-            }
-            let owner = ExportOwner::capture_observer_selected({let alive=alive.clone();move || alive.load(Ordering::Acquire)});
-            let response = match &owner {
-                Ok(owner) => super::recording_download::saved_json::<Status>("/api/gse/status", owner.clone()).await,
-                Err(error) => Err(error.clone()),
-            };
-            if !alive.load(Ordering::Acquire) { return; }
-            if owner.as_ref().is_ok_and(|owner| !owner.is_current()) {
-                // No response from a retired owner may publish or clear UI.
-                delay().await; continue;
-            }
-            match response {
-                Ok(next)
-                    if auth::current_status().station_role.as_deref() == Some("rrls")
-                        && !next
-                            .primary_observation
-                            .as_ref()
-                            .is_some_and(|source| source.fresh && source.age_ms <= 1500) =>
+    use_future(move || {
+        let alive = polling_alive.clone();
+        async move {
+            // Monotonic time of the last accepted status. A failed read inside the
+            // fill-data window keeps showing it; only a longer outage blanks it.
+            let mut last_ok_ms: Option<f64> = None;
+            loop {
+                if !alive.load(Ordering::Acquire) {
+                    return;
+                }
+                if command_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
                 {
-                    online.set(false);
-                    status.set(Status {
-                        phase: "unknown".into(),
-                        ..Status::default()
-                    });
-                    message.set("Fresh primary GSE observations are unavailable; local RRLS settings are not primary evidence.".into());
+                    command_owner.set(None);
+                    busy.set(false);
+                    message.set(
+                        "Station, login or connection changed; the previous request was retired."
+                            .into(),
+                    );
                 }
-                Ok(next) => {
-                    observation_owner.set(owner.as_ref().ok().cloned());
-                    status.set(next);
-                    online.set(true);
-                    last_ok_ms = Some(super::monotonic_now_ms());
-                    if message.peek().starts_with("GSE status unavailable") {
-                        message.set(String::new());
-                    }
-                }
-                Err(_) if last_ok_ms.is_some_and(|at| fill_status_hold(at, super::monotonic_now_ms())) => {
-                    // Transient failure (loaded station, dropped poll): keep the
-                    // last accepted status; the next read normally recovers it.
-                }
-                Err(err) => {
+                // Invalidate only the previously accepted observation's actual
+                // context, independently of any pending response or its contents.
+                if observation_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    observation_owner.set(None);
                     last_ok_ms = None;
                     online.set(false);
-                    // Never keep stale confirmed valves or an active model animation
-                    // after the primary observation expires or becomes unavailable.
                     status.set(Status {
                         phase: "unknown".into(),
                         ..Status::default()
                     });
-                    message.set(format!("GSE status unavailable: {err}"));
                 }
+                let owner = ExportOwner::capture_observer_selected({
+                    let alive = alive.clone();
+                    move || alive.load(Ordering::Acquire)
+                });
+                let response = match &owner {
+                    Ok(owner) => {
+                        super::recording_download::saved_json::<Status>(
+                            "/api/gse/status",
+                            owner.clone(),
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error.clone()),
+                };
+                if !alive.load(Ordering::Acquire) {
+                    return;
+                }
+                if owner.as_ref().is_ok_and(|owner| !owner.is_current()) {
+                    // No response from a retired owner may publish or clear UI.
+                    delay().await;
+                    continue;
+                }
+                match response {
+                    Ok(next)
+                        if auth::current_status().station_role.as_deref() == Some("rrls")
+                            && !next
+                                .primary_observation
+                                .as_ref()
+                                .is_some_and(|source| source.fresh && source.age_ms <= 1500) =>
+                    {
+                        online.set(false);
+                        status.set(Status {
+                            phase: "unknown".into(),
+                            ..Status::default()
+                        });
+                        message.set("Fresh primary GSE observations are unavailable; local RRLS settings are not primary evidence.".into());
+                    }
+                    Ok(next) => {
+                        observation_owner.set(owner.as_ref().ok().cloned());
+                        status.set(next);
+                        online.set(true);
+                        last_ok_ms = Some(super::monotonic_now_ms());
+                        if message.peek().starts_with("GSE status unavailable") {
+                            message.set(String::new());
+                        }
+                    }
+                    Err(_)
+                        if last_ok_ms
+                            .is_some_and(|at| fill_status_hold(at, super::monotonic_now_ms())) =>
+                    {
+                        // Transient failure (loaded station, dropped poll): keep the
+                        // last accepted status; the next read normally recovers it.
+                    }
+                    Err(err) => {
+                        last_ok_ms = None;
+                        online.set(false);
+                        // Never keep stale confirmed valves or an active model animation
+                        // after the primary observation expires or becomes unavailable.
+                        status.set(Status {
+                            phase: "unknown".into(),
+                            ..Status::default()
+                        });
+                        message.set(format!("GSE status unavailable: {err}"));
+                    }
+                }
+                // Pushed over /ws by a current station: wakes on change.
+                super::status_push::wait("/api/gse/status", 500).await;
             }
-            // Pushed over /ws by a current station: wakes on change.
-            super::status_push::wait("/api/gse/status", 500).await;
         }
-    }});
+    });
     let snapshot = status.read().clone();
     let vehicle = use_resource(move || async move {
-        if !show_model { return None; }
-        super::http_get_json::<super::vehicle_tab::VehicleVisualizationConfig>("/api/vehicle_visualization").await.ok()
+        if !show_model {
+            return None;
+        }
+        super::http_get_json::<super::vehicle_tab::VehicleVisualizationConfig>(
+            "/api/vehicle_visualization",
+        )
+        .await
+        .ok()
     });
     use_effect(move || {
         if show_model {
@@ -504,7 +583,9 @@ pub(super) fn GsePanel(
     let valve_pressure_label = snapshot
         .valve_pressure
         .as_ref()
-        .and_then(|p| (p["age_ms"].as_u64()? <= super::FILL_DATA_STALE_MS).then_some(p["psi"].as_f64()?))
+        .and_then(|p| {
+            (p["age_ms"].as_u64()? <= super::FILL_DATA_STALE_MS).then_some(p["psi"].as_f64()?)
+        })
         .map(|p| format!("{p:.1} psi"))
         .unwrap_or_else(|| "Unknown / stale".into());
     let turbo_enabled = *online.read()
@@ -639,26 +720,50 @@ pub(super) fn PhysicalPanelStatus(status: Signal<serde_json::Value>) -> Element 
 // Reuse the existing policy at the actual opening/confirmation gesture, so a
 // stale rendered enabled button cannot authorize a changed operation state.
 fn qualification_access(value: &serde_json::Value, disabled: bool, busy: bool) -> (bool, bool) {
-    let Some(qualification) = value.get("qualification") else {return (false, false);};
-    let can_reset = qualification_reset_reason(value, disabled, busy, auth::can_send_command("ValveSelfTest")).is_none();
-    let can_override = can_reset && auth::can_send_command("NitrogenTest")
+    let Some(qualification) = value.get("qualification") else {
+        return (false, false);
+    };
+    let can_reset = qualification_reset_reason(
+        value,
+        disabled,
+        busy,
+        auth::can_send_command("ValveSelfTest"),
+    )
+    .is_none();
+    let can_override = can_reset
+        && auth::can_send_command("NitrogenTest")
         && value["topology_stable"].as_bool() == Some(true)
         && qualification["fault"].as_str().is_none()
         && value["storage_error"].is_null()
         && value["mission_stage"].as_str().unwrap_or("idle") == "idle"
         && qualification["self_test"].as_bool() == Some(true)
         && qualification["nitrogen_test"].as_bool() != Some(true)
-        && qualification["nitrogen_override"]["operator"].as_str().is_none();
+        && qualification["nitrogen_override"]["operator"]
+            .as_str()
+            .is_none();
     (can_reset, can_override)
 }
 
 /// Why "Reset operation checks" is unavailable, or None when it can open.
-pub(super) fn qualification_reset_reason(value: &serde_json::Value, disabled: bool, busy: bool, permitted: bool) -> Option<String> {
+pub(super) fn qualification_reset_reason(
+    value: &serde_json::Value,
+    disabled: bool,
+    busy: bool,
+    permitted: bool,
+) -> Option<String> {
     super::disabled_reason::first_reason(&[
-        (value.get("qualification").is_none(), "Operation check status is unavailable."),
+        (
+            value.get("qualification").is_none(),
+            "Operation check status is unavailable.",
+        ),
         (disabled, "Actions Disabled is on (header toggle)."),
         (!permitted, "Not permitted by your account."),
-        (!value["request_gate"]["flight_state"].as_str().is_some_and(|s| matches!(s, "Startup" | "Idle")), "Only in Startup or Idle."),
+        (
+            !value["request_gate"]["flight_state"]
+                .as_str()
+                .is_some_and(|s| matches!(s, "Startup" | "Idle")),
+            "Only in Startup or Idle.",
+        ),
         (busy, "Waiting for the current request."),
     ])
 }
@@ -667,14 +772,34 @@ mod reason_tests {
     #[test]
     fn reset_operation_checks_says_why_it_is_disabled() {
         let idle = serde_json::json!({"qualification":{},"request_gate":{"flight_state":"Idle"}});
-        assert_eq!(super::qualification_reset_reason(&idle, false, false, true), None);
-        let reason = |value: &serde_json::Value, disabled, busy, permitted| super::qualification_reset_reason(value, disabled, busy, permitted).unwrap();
-        assert_eq!(reason(&serde_json::json!({}), false, false, true), "Operation check status is unavailable.");
-        assert_eq!(reason(&idle, true, false, true), "Actions Disabled is on (header toggle).");
-        assert_eq!(reason(&idle, false, false, false), "Not permitted by your account.");
+        assert_eq!(
+            super::qualification_reset_reason(&idle, false, false, true),
+            None
+        );
+        let reason = |value: &serde_json::Value, disabled, busy, permitted| {
+            super::qualification_reset_reason(value, disabled, busy, permitted).unwrap()
+        };
+        assert_eq!(
+            reason(&serde_json::json!({}), false, false, true),
+            "Operation check status is unavailable."
+        );
+        assert_eq!(
+            reason(&idle, true, false, true),
+            "Actions Disabled is on (header toggle)."
+        );
+        assert_eq!(
+            reason(&idle, false, false, false),
+            "Not permitted by your account."
+        );
         let fill = serde_json::json!({"qualification":{},"request_gate":{"flight_state":"Fill"}});
-        assert_eq!(reason(&fill, false, false, true), "Only in Startup or Idle.");
-        assert_eq!(reason(&idle, false, true, true), "Waiting for the current request.");
+        assert_eq!(
+            reason(&fill, false, false, true),
+            "Only in Startup or Idle."
+        );
+        assert_eq!(
+            reason(&idle, false, true, true),
+            "Waiting for the current request."
+        );
     }
 }
 
@@ -693,24 +818,49 @@ pub(super) fn QualificationStatus(status: Signal<serde_json::Value>, disabled: b
     let override_open_alive = alive.clone();
     let reset_confirm_alive = alive.clone();
     let override_confirm_alive = alive.clone();
-    use_future(move || {let alive = alive.clone(); async move {
-        loop {
-            if !alive.load(Ordering::Acquire) {return;}
-            let mut retired = false;
-            if reset_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                reset_owner.set(None);confirm.set(false);retired = true;
+    use_future(move || {
+        let alive = alive.clone();
+        async move {
+            loop {
+                if !alive.load(Ordering::Acquire) {
+                    return;
+                }
+                let mut retired = false;
+                if reset_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    reset_owner.set(None);
+                    confirm.set(false);
+                    retired = true;
+                }
+                if override_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    override_owner.set(None);
+                    override_open.set(false);
+                    retired = true;
+                }
+                // An inactive dialog must not clear another, newer pending request.
+                if pending_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    pending_owner.set(None);
+                    busy.set(false);
+                    retired = true;
+                }
+                if retired {
+                    message.set("Station, login or connection changed. Review a new qualification confirmation.".into());
+                }
+                delay().await;
             }
-            if override_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                override_owner.set(None);override_open.set(false);retired = true;
-            }
-            // An inactive dialog must not clear another, newer pending request.
-            if pending_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                pending_owner.set(None);busy.set(false);retired = true;
-            }
-            if retired {message.set("Station, login or connection changed. Review a new qualification confirmation.".into());}
-            delay().await;
         }
-    }});
+    });
     let value = status.read().clone();
     let Some(qualification) = value.get("qualification") else {
         return rsx! {};
@@ -908,12 +1058,20 @@ pub(super) fn HitlNitrogenOverride(status: Signal<serde_json::Value>, disabled: 
 }
 
 #[component]
-pub(super) fn OverpressureAcknowledge(latched: bool, peak_psi: Option<f64>, detail: String) -> Element {
+pub(super) fn OverpressureAcknowledge(
+    latched: bool,
+    peak_psi: Option<f64>,
+    detail: String,
+) -> Element {
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     let alive = super::recording_download::use_export_lifetime();
-    if !latched && message.read().is_empty() { return rsx! {}; }
-    let peak = peak_psi.map(|p| format!("{p:.0} psi")).unwrap_or_else(|| "unknown".into());
+    if !latched && message.read().is_empty() {
+        return rsx! {};
+    }
+    let peak = peak_psi
+        .map(|p| format!("{p:.0} psi"))
+        .unwrap_or_else(|| "unknown".into());
     let permitted = auth::can_send_command("CancelFill");
     rsx! {
         div { role:"alert", style:"display:grid;gap:8px;justify-items:start;padding:12px 14px;border:1px solid #c0392b;border-radius:10px;background:#3a1512;color:#ffd6d0;",
@@ -955,9 +1113,14 @@ pub(super) fn tank_sensor_fault(overpressure: &serde_json::Value) -> Option<Stri
     if !sensor["fault"].as_bool().unwrap_or(false) {
         return None;
     }
-    let detail = sensor["message"].as_str().unwrap_or("Tank pressure sensor fault.").to_string();
+    let detail = sensor["message"]
+        .as_str()
+        .unwrap_or("Tank pressure sensor fault.")
+        .to_string();
     Some(if sensor["settling"].as_bool().unwrap_or(false) {
-        format!("{detail} Readings are settling; overpressure protection ignores them until they do.")
+        format!(
+            "{detail} Readings are settling; overpressure protection ignores them until they do."
+        )
     } else {
         detail
     })
@@ -967,7 +1130,9 @@ pub(super) fn tank_sensor_fault(overpressure: &serde_json::Value) -> Option<Stri
 /// warning, not an overpressure: nothing was commanded.
 #[component]
 pub(super) fn TankSensorFault(detail: String) -> Element {
-    if detail.is_empty() { return rsx! {}; }
+    if detail.is_empty() {
+        return rsx! {};
+    }
     rsx! {
         div { role:"status", style:"display:grid;gap:6px;justify-items:start;padding:10px 14px;border:1px solid #d39e00;border-radius:10px;background:#3a2e08;color:#ffe9a8;",
             strong { "Tank pressure sensor implausible / not connected" }
@@ -981,11 +1146,21 @@ pub(super) fn TankSensorFault(detail: String) -> Element {
 mod tank_sensor_fault_tests {
     #[test]
     fn sensor_fault_is_shown_only_when_reported() {
-        assert_eq!(super::tank_sensor_fault(&serde_json::json!({"latched":false})), None);
-        assert_eq!(super::tank_sensor_fault(&serde_json::json!({"sensor":{"fault":false,"message":null}})), None);
+        assert_eq!(
+            super::tank_sensor_fault(&serde_json::json!({"latched":false})),
+            None
+        );
+        assert_eq!(
+            super::tank_sensor_fault(&serde_json::json!({"sensor":{"fault":false,"message":null}})),
+            None
+        );
         let shown = super::tank_sensor_fault(&serde_json::json!({"sensor":{"fault":true,"settling":true,
             "message":"Tank pressure sensor implausible or not connected: valve-board reading jumped 0 -> 1038 psi in 20 ms."}})).unwrap();
-        assert!(shown.starts_with("Tank pressure sensor implausible or not connected") && shown.contains("settling"), "{shown}");
+        assert!(
+            shown.starts_with("Tank pressure sensor implausible or not connected")
+                && shown.contains("settling"),
+            "{shown}"
+        );
         let board = super::tank_sensor_fault(&serde_json::json!({"sensor":{"fault":true,"settling":false,
             "message":"Valve Board: tank pressure sensor stale; overpressure protection has no reading."}})).unwrap();
         assert!(!board.contains("settling"));
@@ -1001,18 +1176,27 @@ pub(super) fn ClearGseAbort() -> Element {
     let alive = super::recording_download::use_export_lifetime();
     let opening_alive = alive.clone();
     let watching_alive = alive.clone();
-    use_future(move || {let alive = watching_alive.clone(); async move {
-        loop {
-            if !alive.load(Ordering::Acquire) {return;}
-            if confirmation_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                confirmation_owner.set(None);
-                confirming.set(false);
-                busy.set(false);
-                message.set("Station, login or connection changed. Review a new clear-abort confirmation.".into());
+    use_future(move || {
+        let alive = watching_alive.clone();
+        async move {
+            loop {
+                if !alive.load(Ordering::Acquire) {
+                    return;
+                }
+                if confirmation_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    confirmation_owner.set(None);
+                    confirming.set(false);
+                    busy.set(false);
+                    message.set("Station, login or connection changed. Review a new clear-abort confirmation.".into());
+                }
+                delay().await;
             }
-            delay().await;
         }
-    }});
+    });
     rsx! {
         div { style: "display:grid;gap:8px;justify-items:start;",
             button {
@@ -1080,15 +1264,25 @@ mod clear_abort_message_tests {
         use super::{ActionPolicyMsg, launch_block_reason};
         let policy: ActionPolicyMsg = serde_json::from_value(serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,"controls":[
             {"cmd":"Launch","enabled":false,"blink":"none","actuated":null,"disabled_reason":"Launch is locked after the last attempt. Use Reset all boards to unlock it."}]})).unwrap();
-        assert_eq!(launch_block_reason(&policy).as_deref(), Some("Launch is locked after the last attempt. Use Reset all boards to unlock it."));
-        let open: ActionPolicyMsg = serde_json::from_value(serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,"controls":[
-            {"cmd":"Launch","enabled":true,"blink":"none","actuated":null}]})).unwrap();
+        assert_eq!(
+            launch_block_reason(&policy).as_deref(),
+            Some("Launch is locked after the last attempt. Use Reset all boards to unlock it.")
+        );
+        let open: ActionPolicyMsg = serde_json::from_value(
+            serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,"controls":[
+            {"cmd":"Launch","enabled":true,"blink":"none","actuated":null}]}),
+        )
+        .unwrap();
         assert!(launch_block_reason(&open).is_none());
     }
     #[test]
     fn rrls_request_is_not_reported_as_cleared() {
-        assert!(super::clear_abort_result_message(&serde_json::json!({"cleared":true})).starts_with("GSE abort cleared"));
-        let proxied = serde_json::json!({"pending":{"operation":"ClearGseAbort","phase":"pending_primary"}});
+        assert!(
+            super::clear_abort_result_message(&serde_json::json!({"cleared":true}))
+                .starts_with("GSE abort cleared")
+        );
+        let proxied =
+            serde_json::json!({"pending":{"operation":"ClearGseAbort","phase":"pending_primary"}});
         assert!(super::clear_abort_result_message(&proxied).contains("not confirmed"));
     }
 }
@@ -1185,13 +1379,23 @@ mod nitrogen_settings_tests {
     fn launch_window_draft_mirrors_station_validation_and_hides_on_older_stations() {
         let legacy: Settings = serde_json::from_value(serde_json::json!({"nitrogen_target_psi":100.0,"pressure_ceiling_psi":null,"maximum_zero_offset_psi":20.0,"dry_self_test_confirmed":false,"grouped_panel":false})).unwrap();
         let draft = FillDraft::from(&legacy);
-        assert_eq!((draft.launch_min.as_str(), draft.launch_max.as_str()), ("", ""));
+        assert_eq!(
+            (draft.launch_min.as_str(), draft.launch_max.as_str()),
+            ("", "")
+        );
         assert_eq!(validated_launch_window(&draft, false), Ok(None));
         let current: Settings = serde_json::from_value(serde_json::json!({"nitrogen_target_psi":100.0,"pressure_ceiling_psi":null,"maximum_zero_offset_psi":20.0,"dry_self_test_confirmed":false,"grouped_panel":false,"launch_mass_min_kg":4.0,"launch_mass_max_kg":9.0})).unwrap();
         let draft = FillDraft::from(&current);
         assert_eq!(validated_launch_window(&draft, true), Ok(Some((4.0, 9.0))));
-        let window = |min: &str, max: &str| FillDraft { launch_min: min.into(), launch_max: max.into(), ..FillDraft::default() };
-        assert_eq!(validated_launch_window(&window(" 3.5 ", "9.5"), true), Ok(Some((3.5, 9.5))));
+        let window = |min: &str, max: &str| FillDraft {
+            launch_min: min.into(),
+            launch_max: max.into(),
+            ..FillDraft::default()
+        };
+        assert_eq!(
+            validated_launch_window(&window(" 3.5 ", "9.5"), true),
+            Ok(Some((3.5, 9.5)))
+        );
         for (min, max, expected) in [
             ("", "9", "must both be numbers"),
             ("4", "abc", "must both be numbers"),
@@ -1309,25 +1513,44 @@ pub(super) fn GseConfiguration(abort_only_mode: bool, theme: ThemeConfig) -> Ele
     let mut online = use_signal(|| false);
     use_future(move || async move {
         loop {
-            if config_grant.peek().as_ref().is_none_or(|grant| !grant.current()) {
+            if config_grant
+                .peek()
+                .as_ref()
+                .is_none_or(|grant| !grant.current())
+            {
                 // Retire the old schema capability BEFORE obtaining another
                 // station/session's actual configuration. Never reuse a draft.
-                config_grant.set(None); settings.set(None); online.set(false); message.set(String::new());
+                config_grant.set(None);
+                settings.set(None);
+                online.set(false);
+                message.set(String::new());
                 match config_compatibility::Grant::load().await {
                     Ok((cfg, grant)) => {
                         nitrogen_rows.set(nitrogen_drafts(&cfg));
                         fill_draft.set(FillDraft::from(&cfg));
-                        settings.set(Some(cfg)); config_grant.set(Some(grant));
+                        settings.set(Some(cfg));
+                        config_grant.set(Some(grant));
                     }
-                    Err(error) => { message.set(format!("GSE configuration unavailable: {error}")); delay().await; continue; }
+                    Err(error) => {
+                        message.set(format!("GSE configuration unavailable: {error}"));
+                        delay().await;
+                        continue;
+                    }
                 }
             }
-            let Some(grant) = config_grant.peek().clone() else { delay().await; continue; };
+            let Some(grant) = config_grant.peek().clone() else {
+                delay().await;
+                continue;
+            };
             match grant.status::<Status>().await {
                 Ok(next) if grant.current() => {
                     if !["idle", "passed", "cancelled", "fault"].contains(&next.phase.as_str())
-                        && let Some(cfg) = settings.write().as_mut() { cfg.dry_self_test_confirmed = false; }
-                    status.set(next); online.set(true);
+                        && let Some(cfg) = settings.write().as_mut()
+                    {
+                        cfg.dry_self_test_confirmed = false;
+                    }
+                    status.set(next);
+                    online.set(true);
                 }
                 _ => online.set(false),
             }
@@ -1336,19 +1559,33 @@ pub(super) fn GseConfiguration(abort_only_mode: bool, theme: ThemeConfig) -> Ele
     });
     let active = !["idle", "passed", "cancelled", "fault"].contains(&status.read().phase.as_str());
     let can_edit = online()
-        && config_grant.read().as_ref().is_some_and(|grant| grant.current())
+        && config_grant
+            .read()
+            .as_ref()
+            .is_some_and(|grant| grant.current())
         && auth::current_status().station_role.as_deref() != Some("rrls")
         && auth::can_view_actions()
         && !active
         && !abort_only_mode
         && !busy();
-    let cold_flow_supported = config_grant.read().as_ref().is_some_and(|grant| grant.cold_flow_supported());
-    let turbo_deadband_supported = config_grant.read().as_ref().is_some_and(|grant| grant.turbo_deadband_supported());
+    let cold_flow_supported = config_grant
+        .read()
+        .as_ref()
+        .is_some_and(|grant| grant.cold_flow_supported());
+    let turbo_deadband_supported = config_grant
+        .read()
+        .as_ref()
+        .is_some_and(|grant| grant.turbo_deadband_supported());
     let rows = nitrogen_rows.read().clone();
     let step_error = validated_nitrogen_steps(&rows).err();
     let fill = fill_draft.read().clone();
-    let launch_window_supported = config_grant.read().as_ref().is_some_and(|grant| grant.launch_window_supported());
-    let fill_error = validated_fill(&fill).err().or_else(|| validated_launch_window(&fill, launch_window_supported).err());
+    let launch_window_supported = config_grant
+        .read()
+        .as_ref()
+        .is_some_and(|grant| grant.launch_window_supported());
+    let fill_error = validated_fill(&fill)
+        .err()
+        .or_else(|| validated_launch_window(&fill, launch_window_supported).err());
     rsx! {
         section { class: "gs26-station-gse-settings", style: "display:grid;gap:12px;min-width:0;",
             h3 { "GSE limits and plumbing" }
@@ -1478,7 +1715,10 @@ mod fill_status_hold_tests {
         assert!(super::fill_status_hold(1_000.0, 1_000.0));
         assert!(super::fill_status_hold(1_000.0, 1_000.0 + window));
         assert!(!super::fill_status_hold(1_000.0, 1_001.0 + window));
-        assert!(!super::fill_status_hold(1_000.0, 999.0), "monotonic time never runs backwards");
+        assert!(
+            !super::fill_status_hold(1_000.0, 999.0),
+            "monotonic time never runs backwards"
+        );
         assert!(!super::fill_status_hold(f64::NAN, 1_000.0));
     }
 }
@@ -1490,8 +1730,14 @@ mod scene_model_tests {
     #[test]
     fn scene_model_comes_from_the_vehicle_visualization() {
         let station: super::super::vehicle_tab::VehicleVisualizationConfig =
-            serde_json::from_value(crate::backend_contract::fixture("replay-export/flight")["view_config"].clone()).unwrap();
-        assert_eq!(gse_model_path(Some(&station)), "/assets/models/gse-site.glb");
+            serde_json::from_value(
+                crate::backend_contract::fixture("replay-export/flight")["view_config"].clone(),
+            )
+            .unwrap();
+        assert_eq!(
+            gse_model_path(Some(&station)),
+            "/assets/models/gse-site.glb"
+        );
         let mut other = station.clone();
         other.ground_model_url = "/assets/models/pad-b.glb".into();
         assert_eq!(gse_model_path(Some(&other)), "/assets/models/pad-b.glb");

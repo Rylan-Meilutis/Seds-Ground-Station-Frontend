@@ -33,7 +33,10 @@ pub(crate) struct FixQueue {
 
 impl FixQueue {
     pub(crate) const fn new() -> Self {
-        Self { fixes: VecDeque::new(), dropped: 0 }
+        Self {
+            fixes: VecDeque::new(),
+            dropped: 0,
+        }
     }
     pub(crate) fn push(&mut self, fix: RawFix) {
         self.fixes.push_back(fix);
@@ -80,7 +83,8 @@ mod imp {
         let mut out = Vec::new();
         let mut buf = vec![f64::NAN; CHUNK * 4];
         loop {
-            let n = unsafe { gs26_search_bg_take(buf.as_mut_ptr(), CHUNK as c_int) }.clamp(0, CHUNK as c_int) as usize;
+            let n = unsafe { gs26_search_bg_take(buf.as_mut_ptr(), CHUNK as c_int) }
+                .clamp(0, CHUNK as c_int) as usize;
             for f in buf[..n * 4].chunks_exact(4) {
                 let acc = f[2].is_finite().then_some(f[2]).filter(|a| *a >= 0.0);
                 if f[3].is_finite() {
@@ -152,7 +156,10 @@ mod imp {
         if !RUNNING.load(Ordering::Acquire) {
             return;
         }
-        let acc = accuracy_m.is_finite().then_some(accuracy_m).filter(|a| *a >= 0.0);
+        let acc = accuracy_m
+            .is_finite()
+            .then_some(accuracy_m)
+            .filter(|a| *a >= 0.0);
         if let Ok(mut queue) = QUEUE.lock() {
             queue.push((lat, lon, acc, fix_time_ms));
         }
@@ -217,7 +224,10 @@ mod tests {
 
     #[test]
     fn desktop_builds_never_record_in_the_background() {
-        assert_eq!(SUPPORTED, cfg!(any(target_os = "ios", target_os = "android")));
+        assert_eq!(
+            SUPPORTED,
+            cfg!(any(target_os = "ios", target_os = "android"))
+        );
         if !SUPPORTED {
             set_running(true);
             assert!(take().is_empty());
@@ -231,7 +241,10 @@ mod tests {
         let mut queue = FixQueue::new();
         queue.push((31.0, -102.0, None, 3));
         queue.push((31.0, -102.0, None, 1));
-        assert_eq!(queue.take().iter().map(|f| f.3).collect::<Vec<_>>(), vec![1, 3]);
+        assert_eq!(
+            queue.take().iter().map(|f| f.3).collect::<Vec<_>>(),
+            vec![1, 3]
+        );
         assert_eq!(queue.len(), 0);
         for i in 0..MAX_PENDING as i64 + 3 {
             queue.push((31.0, -102.0, None, i));

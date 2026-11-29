@@ -246,7 +246,10 @@ pub(super) fn wav_to_base64(bytes: &[u8], max_bytes: usize) -> Result<String, St
         ));
     }
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err("Not a WAV file (no RIFF/WAVE header). Convert other audio formats to WAV first.".into());
+        return Err(
+            "Not a WAV file (no RIFF/WAVE header). Convert other audio formats to WAV first."
+                .into(),
+        );
     }
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
@@ -279,11 +282,23 @@ mod tests {
             update_hz: 2.0,
             ..Preview::default()
         };
-        assert_eq!(achieved_text(&stair), "11 steps × 500 ms (achieved dwell) at 0.0020 kS/s");
-        let noise = Preview { waveform: "noise".into(), frequency_hz: 1000.0, ..Preview::default() };
+        assert_eq!(
+            achieved_text(&stair),
+            "11 steps × 500 ms (achieved dwell) at 0.0020 kS/s"
+        );
+        let noise = Preview {
+            waveform: "noise".into(),
+            frequency_hz: 1000.0,
+            ..Preview::default()
+        };
         assert!(achieved_text(&noise).contains("1 kS/s"));
-        let custom = preview(r#"{"waveform":"arbitrary","shape_crc":"79119F9E","upload_needed":false,"shape":[0.0,1.0]}"#);
-        assert_eq!((custom.upload_needed, custom.shape.unwrap().len()), (Some(false), 2));
+        let custom = preview(
+            r#"{"waveform":"arbitrary","shape_crc":"79119F9E","upload_needed":false,"shape":[0.0,1.0]}"#,
+        );
+        assert_eq!(
+            (custom.upload_needed, custom.shape.unwrap().len()),
+            (Some(false), 2)
+        );
     }
 
     #[test]
@@ -312,18 +327,57 @@ mod tests {
         assert!(a.samples[..25].iter().all(|v| (*v - 0.25).abs() < 1e-6));
         assert!(a.samples[26..50].iter().all(|v| (*v + 0.25).abs() < 1e-6));
         // 5 Hz is shifted up 3 octaves to 40 Hz; 10 kHz down one.
-        let slow = audio_preview(&Preview { frequency_hz: 5.0, ..p.clone() }, None, 0.1).unwrap();
+        let slow = audio_preview(
+            &Preview {
+                frequency_hz: 5.0,
+                ..p.clone()
+            },
+            None,
+            0.1,
+        )
+        .unwrap();
         assert_eq!((slow.octaves, slow.heard_hz), (3, 40.0));
         assert!(audio_note(&slow).contains("3 octaves up from 5.000 Hz"));
-        let fast = audio_preview(&Preview { frequency_hz: 10_000.0, ..p.clone() }, None, 0.1).unwrap();
+        let fast = audio_preview(
+            &Preview {
+                frequency_hz: 10_000.0,
+                ..p.clone()
+            },
+            None,
+            0.1,
+        )
+        .unwrap();
         assert_eq!((fast.octaves, fast.heard_hz), (-1, 5000.0));
         assert_eq!(audio_note(&a), "Playing at 441.0 Hz, as the DAC will.");
         // Noise reports a sample rate: the period is the 256-sample sequence.
-        let noise = Preview { waveform: "noise".into(), frequency_hz: 256_000.0, connector_v: vec![1.0; 256], ..Preview::default() };
+        let noise = Preview {
+            waveform: "noise".into(),
+            frequency_hz: 256_000.0,
+            connector_v: vec![1.0; 256],
+            ..Preview::default()
+        };
         assert_eq!(audio_preview(&noise, None, 0.1).unwrap().heard_hz, 1000.0);
-        assert!(audio_preview(&Preview { waveform: "dc".into(), ..p.clone() }, None, 0.1).is_none());
+        assert!(
+            audio_preview(
+                &Preview {
+                    waveform: "dc".into(),
+                    ..p.clone()
+                },
+                None,
+                0.1
+            )
+            .is_none()
+        );
         // Chirp sweeps the clip.
-        let chirp = audio_preview(&Preview { waveform: "chirp".into(), frequency_hz: 100.0, ..p.clone() }, Some(1000.0), 0.5);
+        let chirp = audio_preview(
+            &Preview {
+                waveform: "chirp".into(),
+                frequency_hz: 100.0,
+                ..p.clone()
+            },
+            Some(1000.0),
+            0.5,
+        );
         assert_eq!(chirp.unwrap().samples.len(), 11025);
         let script = play_script(&a);
         assert!(script.contains("createBuffer(1,d.length,22050)") && script.contains("0.2500"));
@@ -335,8 +389,21 @@ mod tests {
         let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
         wav.extend([0u8; 20]);
         let b64 = wav_to_base64(&wav, WAV_MAX_BYTES).unwrap();
-        assert_eq!(base64::engine::general_purpose::STANDARD.decode(b64).unwrap(), wav);
-        assert!(wav_to_base64(b"ID3\x03 mp3 data here", WAV_MAX_BYTES).unwrap_err().contains("Not a WAV"));
-        assert!(wav_to_base64(&vec![0u8; WAV_MAX_BYTES + 1], WAV_MAX_BYTES).unwrap_err().contains("at most 1.0 MiB"));
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .unwrap(),
+            wav
+        );
+        assert!(
+            wav_to_base64(b"ID3\x03 mp3 data here", WAV_MAX_BYTES)
+                .unwrap_err()
+                .contains("Not a WAV")
+        );
+        assert!(
+            wav_to_base64(&vec![0u8; WAV_MAX_BYTES + 1], WAV_MAX_BYTES)
+                .unwrap_err()
+                .contains("at most 1.0 MiB")
+        );
     }
 }

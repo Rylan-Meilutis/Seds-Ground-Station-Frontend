@@ -2144,11 +2144,20 @@ mod timing_tests {
             serde_json::from_value(serde_json::json!({
                 "id":id,"label":id,"kind":kind,"status":"online","group":"board",
                 "sender_id":id,"detail":null
-            })).unwrap()
+            }))
+            .unwrap()
         };
-        let mut nodes = vec![node("gs", "router"), node("a", "board"), node("b", "board"), node("c", "board")];
+        let mut nodes = vec![
+            node("gs", "router"),
+            node("a", "board"),
+            node("b", "board"),
+            node("c", "board"),
+        ];
         let links = [("a", "b"), ("b", "c")].map(|(source, target)| NetworkTopologyLink {
-            source: source.into(), target: target.into(), label: None, status: NetworkTopologyStatus::Online,
+            source: source.into(),
+            target: target.into(),
+            label: None,
+            status: NetworkTopologyStatus::Online,
         });
         let first = compute_graph_layout(&nodes, &links, false);
         assert!(first.placements["a"].x < first.placements["b"].x);

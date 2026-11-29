@@ -169,7 +169,7 @@ class AndroidContract(unittest.TestCase):
         rust = (ROOT / "src/opened_file.rs").read_text()
         self.assertIn("external fun nativeOnOpenedFile()", bridge)
         self.assertIn("Java_com_ubseds_gs26_OpenedFileBridge_nativeOnOpenedFile", rust)
-        self.assertIn('jni_str!("takePending"), jni_sig!("()Ljava/lang/String;")', rust)
+        self.assertIn('jni_str!("takePending"), jni_sig!("()Ljava/lang/String;")', " ".join(rust.split()))
         self.assertIn("fun takePending(): String?", bridge)
         self.assertIn("192L shl 20", bridge)
         self.assertIn("MAX_BYTES: usize = 192 << 20", rust)

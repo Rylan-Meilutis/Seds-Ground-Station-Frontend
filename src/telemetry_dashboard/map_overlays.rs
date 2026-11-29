@@ -85,7 +85,10 @@ mod tests {
 
     #[test]
     fn overlay_json_round_trips_the_contract_shape() {
-        let plan: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/flight-predict-mock/plan.json")).unwrap();
+        let plan: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/flight-predict-mock/plan.json"
+        ))
+        .unwrap();
         let overlay: MapOverlay = serde_json::from_value(plan["overlay"].clone()).unwrap();
         assert_eq!(overlay.kind, "flight_plan");
         assert!(overlay.predicted);
@@ -94,9 +97,15 @@ mod tests {
         assert_eq!(overlay.markers[0].kind, "landing");
         assert_eq!(overlay.areas[0].kind, "landing_ellipse");
         let back = serde_json::to_value(&overlay).unwrap();
-        assert_eq!(back["tracks"][0]["points"][0], plan["overlay"]["tracks"][0]["points"][0]);
+        assert_eq!(
+            back["tracks"][0]["points"][0],
+            plan["overlay"]["tracks"][0]["points"][0]
+        );
         // A null altitude survives.
-        let sparse: MapOverlay = serde_json::from_value(serde_json::json!({"id": "x", "tracks": [{"points": [[1.0, 2.0, null]]}]})).unwrap();
+        let sparse: MapOverlay = serde_json::from_value(
+            serde_json::json!({"id": "x", "tracks": [{"points": [[1.0, 2.0, null]]}]}),
+        )
+        .unwrap();
         assert_eq!(sparse.tracks[0].points[0], vec![Some(1.0), Some(2.0), None]);
         assert!(!sparse.is_empty());
         assert!(MapOverlay::default().is_empty());
@@ -104,7 +113,11 @@ mod tests {
 
     #[test]
     fn js_stores_pending_overlays_and_escapes_labels() {
-        let overlay = MapOverlay { id: "a".into(), label: "</script>\u{2028}".into(), ..Default::default() };
+        let overlay = MapOverlay {
+            id: "a".into(),
+            label: "</script>\u{2028}".into(),
+            ..Default::default()
+        };
         let js = overlays_js(PROVIDER_LOS, &[overlay]);
         assert!(js.contains("window.__gs26_pending_map_overlays"));
         assert!(js.contains("window.setGroundMapOverlays(\"los\",o)"));

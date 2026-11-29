@@ -59,8 +59,7 @@ fn test_fire_layout() -> serde_json::Value {
 /// A new single-binary backend: server-fenced in-process options and no
 /// client epoch fencing.
 fn mode_snapshot(epoch: &str, switched: bool) -> serde_json::Value {
-    let mut raw =
-        serde_json::to_value(station_mode_contract::tests::example_snapshot()).unwrap();
+    let mut raw = serde_json::to_value(station_mode_contract::tests::example_snapshot()).unwrap();
     raw["epoch_fencing_supported"] = false.into();
     raw["backend_instance"] = "single-binary-process".into();
     raw["policy_epoch"] = epoch.into();
@@ -168,7 +167,12 @@ impl Server {
                 worker.join().unwrap();
             }
         });
-        Self { base, state, stop, thread: Some(thread) }
+        Self {
+            base,
+            state,
+            stop,
+            thread: Some(thread),
+        }
     }
     fn switch_to_test_fire(&self) {
         let mut state = self.state.lock().unwrap();
@@ -220,8 +224,10 @@ fn dom(base: &str) -> VirtualDom {
         *BASE_URL.write() = base.into();
         *WS_EPOCH.write() = 7;
         *DASHBOARD_LIFE.write() = DashboardLife::new_alive();
-        *FRONTEND_NETWORK_METRICS_STATE.lock().unwrap() =
-            FrontendNetworkMetrics { ws_connected: true, ..Default::default() };
+        *FRONTEND_NETWORK_METRICS_STATE.lock().unwrap() = FrontendNetworkMetrics {
+            ws_connected: true,
+            ..Default::default()
+        };
         auth::set_current_session(auth::StoredAuthSession {
             token: "incoming-token".into(),
             remember_me: false,
@@ -305,7 +311,9 @@ fn receive_frame(dom: &VirtualDom, frame: serde_json::Value) {
 }
 
 async fn observe_initial_mode(dom: &mut VirtualDom) {
-    let raw = incoming_epoch_native_tests::mode_get_completion(dom).await.unwrap();
+    let raw = incoming_epoch_native_tests::mode_get_completion(dom)
+        .await
+        .unwrap();
     assert_eq!(raw["policy_epoch"], "boot-a:epoch-1");
     // The first observation only records the displayed epoch; it never refetches.
     drive_until(dom, Duration::from_millis(100), |_| false).await;
@@ -338,15 +346,22 @@ async fn station_mode_changed_frame_replaces_layout_without_waiting_for_mode_pol
             refresh_before + 1,
             "the frame asks the mode observer for an immediate readback"
         );
-        assert_eq!(STATION_MODE_CHANGE.peek().1.as_deref(), Some("boot-a:epoch-2"));
+        assert_eq!(
+            STATION_MODE_CHANGE.peek().1.as_deref(),
+            Some("boot-a:epoch-2")
+        );
     });
 
     // Held /api/layout: the old mode's saved layout is gone, so a reload while
     // the refetch is in flight cannot restore it.
     let shared = server.state.clone();
     assert!(
-        drive_until(&mut dom, Duration::from_secs(1), |_| shared.lock().unwrap().layout_reads == 1)
-            .await,
+        drive_until(&mut dom, Duration::from_secs(1), |_| shared
+            .lock()
+            .unwrap()
+            .layout_reads
+            == 1)
+        .await,
         "the notification alone starts the layout refetch"
     );
     assert!(persist::get_string(&cache_key).is_none());
@@ -362,7 +377,10 @@ async fn station_mode_changed_frame_replaces_layout_without_waiting_for_mode_pol
         "{}",
         dioxus::ssr::render(&dom)
     );
-    assert!(started.elapsed() < Duration::from_secs(2), "faster than the 2 s mode poll");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "faster than the 2 s mode poll"
+    );
     assert!(dioxus::ssr::render(&dom).contains("key_enabled=true"));
     {
         let state = server.state.lock().unwrap();
@@ -374,7 +392,9 @@ async fn station_mode_changed_frame_replaces_layout_without_waiting_for_mode_pol
     assert_eq!(cached["test_fire_mode"], true);
 
     // The later mode readback carries the announced epoch: no second refetch.
-    let raw = incoming_epoch_native_tests::mode_get_completion(&dom).await.unwrap();
+    let raw = incoming_epoch_native_tests::mode_get_completion(&dom)
+        .await
+        .unwrap();
     assert_eq!(raw["policy_epoch"], "boot-a:epoch-2");
     drive_until(&mut dom, Duration::from_millis(200), |_| false).await;
     assert_eq!(server.state.lock().unwrap().layout_reads, 1);
@@ -393,7 +413,9 @@ async fn observed_policy_epoch_change_replaces_layout_once() {
     // No websocket notice (for example it was missed): the mode readback alone
     // shows the new epoch and the layout follows it.
     server.switch_to_test_fire();
-    let raw = incoming_epoch_native_tests::mode_get_completion(&dom).await.unwrap();
+    let raw = incoming_epoch_native_tests::mode_get_completion(&dom)
+        .await
+        .unwrap();
     assert_eq!(raw["current"]["id"], "third-sim");
     assert!(
         drive_until(&mut dom, Duration::from_secs(3), |dom| shows_test_fire(
@@ -404,7 +426,9 @@ async fn observed_policy_epoch_change_replaces_layout_once() {
         dioxus::ssr::render(&dom)
     );
     // Repeated readbacks of the same epoch do not refetch again.
-    incoming_epoch_native_tests::mode_get_completion(&dom).await.unwrap();
+    incoming_epoch_native_tests::mode_get_completion(&dom)
+        .await
+        .unwrap();
     drive_until(&mut dom, Duration::from_millis(200), |_| false).await;
     assert_eq!(server.state.lock().unwrap().layout_reads, 1);
 }

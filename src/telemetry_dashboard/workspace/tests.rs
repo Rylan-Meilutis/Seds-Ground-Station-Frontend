@@ -91,5 +91,8 @@ fn choosing_the_second_view_as_first_swaps_instead_of_dropping_the_first() {
     );
     // An unrelated first-pane choice keeps the saved second pane.
     assert_eq!(secondary_choice(&shown, MainTab::Data, "map"), "map");
-    assert_eq!(secondary_choice(&[MainTab::Map], MainTab::Map, "map"), "map");
+    assert_eq!(
+        secondary_choice(&[MainTab::Map], MainTab::Map, "map"),
+        "map"
+    );
 }

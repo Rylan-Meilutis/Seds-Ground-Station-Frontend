@@ -30,7 +30,9 @@ pub(super) fn IgtStatusPoller() -> Element {
                 }
             }
             idle_ticks = if active { 0 } else { (idle_ticks + 1) % 3 };
-            if !igt::active(&snapshot, IGT_STATUS.peek().as_ref()) && snapshot["effective_mode"].is_string() {
+            if !igt::active(&snapshot, IGT_STATUS.peek().as_ref())
+                && snapshot["effective_mode"].is_string()
+            {
                 // Not in a ground test: no replayed track.
                 igt::sim_track::clear();
                 igt::sim_track::set_gps_simulated(None);
@@ -144,8 +146,13 @@ pub(super) fn IgtBanner() -> Element {
 /// What the operator reads after a ticketed request.
 pub(super) fn outcome_message(cmd: &str, result: &Result<(), String>) -> String {
     match (cmd, result) {
-        (igt::ENTER, Ok(())) => "Ground test requested. The FC validates its SD-card CSVs; wait for FC IGT Ready.".into(),
-        (igt::LIVE_PYRO, Ok(())) => "LIVE PYRO requested. The banner shows LIVE PYRO once the FC confirms it.".into(),
+        (igt::ENTER, Ok(())) => {
+            "Ground test requested. The FC validates its SD-card CSVs; wait for FC IGT Ready."
+                .into()
+        }
+        (igt::LIVE_PYRO, Ok(())) => {
+            "LIVE PYRO requested. The banner shows LIVE PYRO once the FC confirms it.".into()
+        }
         (_, Ok(())) => "Requested.".into(),
         (igt::LIVE_PYRO, Err(e)) => format!("LIVE PYRO not armed: {}", igt::refusal(e)),
         (_, Err(e)) => format!("Ground test not entered: {}", igt::refusal(e)),
@@ -168,8 +175,12 @@ async fn prepare_and_confirm(
         return Err("Connection changed. Review the current station and confirm again.".into());
     }
     let body = igt::confirm_request(&prepared, typed.as_deref())?;
-    let _: serde_json::Value =
-        super::station_settings_request::post_captured_no_redirect(igt::CONFIRM_PATH, &body, Ok(owner)).await?;
+    let _: serde_json::Value = super::station_settings_request::post_captured_no_redirect(
+        igt::CONFIRM_PATH,
+        &body,
+        Ok(owner),
+    )
+    .await?;
     Ok(())
 }
 
@@ -183,7 +194,13 @@ pub(super) fn ticket_disabled_reason(cmd: &str) -> Option<String> {
     if cmd == igt::LIVE_PYRO {
         igt::live_pyro_disabled_reason(status.as_ref(), crate::auth::is_admin(), connected, rrls)
     } else {
-        igt::enter_disabled_reason(status.as_ref(), crate::auth::can_send_command(cmd), connected, rrls, station_igt)
+        igt::enter_disabled_reason(
+            status.as_ref(),
+            crate::auth::can_send_command(cmd),
+            connected,
+            rrls,
+            station_igt,
+        )
     }
 }
 
@@ -208,8 +225,16 @@ pub(super) fn IgtTicketControl(cmd: String, #[props(default)] inhibited: bool) -
     } else {
         (igt::ENTER_TITLE, &igt::ENTER_LINES)
     };
-    let dialog_id = if live { "gs26-igt-live-pyro-confirm" } else { "gs26-igt-enter-confirm" };
-    let button_class = if live { "gs-btn gs26-modal-danger" } else { "gs-btn" };
+    let dialog_id = if live {
+        "gs26-igt-live-pyro-confirm"
+    } else {
+        "gs26-igt-enter-confirm"
+    };
+    let button_class = if live {
+        "gs-btn gs26-modal-danger"
+    } else {
+        "gs-btn"
+    };
     rsx! {
         div { class: "gs26-igt-control", "data-igt-action": cmd, style: "display:grid;gap:var(--gs-space-2);justify-items:start;min-width:0;",
             button { r#type: "button", class: button_class, "data-dispatch-command": cmd, disabled, title: reason.clone().unwrap_or_default(),
@@ -331,15 +356,28 @@ pub(super) fn ConfirmDialog(
 }
 
 /// What the operator reads after a settings PUT.
-pub(super) fn settings_outcome(toggle: igt::Toggle, on: bool, result: &Result<(), String>) -> String {
+pub(super) fn settings_outcome(
+    toggle: igt::Toggle,
+    on: bool,
+    result: &Result<(), String>,
+) -> String {
     match result {
-        Ok(()) => format!("{} turned {}.", toggle.label(), if on { "on" } else { "off" }),
+        Ok(()) => format!(
+            "{} turned {}.",
+            toggle.label(),
+            if on { "on" } else { "off" }
+        ),
         Err(e) => format!("{} not changed: {}", toggle.label(), igt::refusal(e)),
     }
 }
 
-async fn put_settings(update: igt::SettingsUpdate, owner: std::rc::Rc<super::recording_download::ExportOwner>) -> Result<(), String> {
-    let reply: serde_json::Value = super::station_settings_request::put_captured(igt::SETTINGS_PATH, &update, Ok(owner)).await?;
+async fn put_settings(
+    update: igt::SettingsUpdate,
+    owner: std::rc::Rc<super::recording_download::ExportOwner>,
+) -> Result<(), String> {
+    let reply: serde_json::Value =
+        super::station_settings_request::put_captured(igt::SETTINGS_PATH, &update, Ok(owner))
+            .await?;
     if let Ok(settings) = serde_json::from_value::<igt::IgtSettings>(reply) {
         igt::apply_settings(settings);
     }
@@ -348,17 +386,30 @@ async fn put_settings(update: igt::SettingsUpdate, owner: std::rc::Rc<super::rec
 
 /// One admin-only ground-test setting, changed through a confirm dialog.
 #[component]
-pub(super) fn SettingsToggle(toggle: igt::Toggle, value: Option<bool>, disabled_reason: Option<String>) -> Element {
+pub(super) fn SettingsToggle(
+    toggle: igt::Toggle,
+    value: Option<bool>,
+    disabled_reason: Option<String>,
+) -> Element {
     let mut confirming = use_signal(|| None::<bool>);
     let mut sending = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
-    let reason = disabled_reason.or_else(|| value.is_none().then(|| "No ground-test settings from the station yet.".to_string()));
+    let reason = disabled_reason.or_else(|| {
+        value
+            .is_none()
+            .then(|| "No ground-test settings from the station yet.".to_string())
+    });
     let checked = value.unwrap_or(false);
     let disabled = reason.is_some() || sending();
     let input_id = format!("gs26-igt-setting-{}", toggle.id());
     let dialog = confirming().map(|on| {
         let (title, lines, button) = toggle.confirm_copy(on);
-        (on, title.to_string(), lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(), button.to_string())
+        (
+            on,
+            title.to_string(),
+            lines.iter().map(|l| l.to_string()).collect::<Vec<_>>(),
+            button.to_string(),
+        )
     });
     rsx! {
         div { class: "gs26-igt-setting", "data-igt-setting": toggle.id(), style: "display:grid;gap:4px;min-width:0;",
@@ -454,10 +505,13 @@ pub(super) fn GroundTestPanelView(
 #[component]
 pub(super) fn GroundTestPanel(inhibited: bool, retry_in_section: bool) -> Element {
     let status = IGT_STATUS.read().clone();
-    let effective_mode = super::station_mode::current_snapshot()["effective_mode"].as_str().map(str::to_owned);
+    let effective_mode = super::station_mode::current_snapshot()["effective_mode"]
+        .as_str()
+        .map(str::to_owned);
     let rrls = crate::auth::current_status().station_role.as_deref() == Some("rrls");
     let connected = *super::WS_CONNECTED_SIGNAL.read();
-    let toggle_reason = igt::toggle_disabled_reason(crate::auth::is_admin(), connected, rrls, inhibited);
+    let toggle_reason =
+        igt::toggle_disabled_reason(crate::auth::is_admin(), connected, rrls, inhibited);
     rsx! { GroundTestPanelView { effective_mode, status, toggle_reason, retry_in_section } }
 }
 
@@ -534,15 +588,23 @@ mod tests {
 
     #[test]
     fn banner_renders_only_in_igt_with_dry_run_live_and_fault_text() {
-        assert!(!banner_html(None).contains("data-igt-banner"), "no IGT: nothing");
-        let other_mode = banner_html(Some(serde_json::json!({"supported": true, "fc_mode": "off", "station_mode_igt": false})));
+        assert!(
+            !banner_html(None).contains("data-igt-banner"),
+            "no IGT: nothing"
+        );
+        let other_mode = banner_html(Some(
+            serde_json::json!({"supported": true, "fc_mode": "off", "station_mode_igt": false}),
+        ));
         assert!(!other_mode.contains("data-igt-banner"));
 
         let page = banner_html(Some(serde_json::json!({
             "supported": true, "fc_mode": "sim", "live_pyro": true, "gps_simulated": true,
             "station_mode_igt": true, "updated_ms": 5
         })));
-        assert!(page.contains("INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA"), "{page}");
+        assert!(
+            page.contains("INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA"),
+            "{page}"
+        );
         assert!(page.contains("data-pyro=\"live\"") && page.contains("LIVE PYRO ARMED"));
         assert!(page.contains("GPS: simulated") && page.contains("FC IGT: SIM"));
 
@@ -558,25 +620,48 @@ mod tests {
     fn image_notice_shows_in_every_mode_by_level() {
         // Not in a ground test (station_mode_igt false, no mode read): no red
         // banner, but the image warning still shows.
-        let page = banner_html(Some(serde_json::json!({"supported": true, "fc_image": "ground_test",
+        let page = banner_html(Some(
+            serde_json::json!({"supported": true, "fc_image": "ground_test",
             "station_mode_igt": false, "igt_active": false, "updated_ms": 1,
-            "image_notice": {"level": "warning", "text": "FC is running a ground-test image (dry-run capable)"}})));
+            "image_notice": {"level": "warning", "text": "FC is running a ground-test image (dry-run capable)"}}),
+        ));
         assert!(!page.contains("data-igt-banner"), "{page}");
-        assert!(page.contains("data-igt-image-notice=\"warning\"") && page.contains("role=\"alert\""), "{page}");
-        assert!(page.contains("FC image warning: ") && page.contains("ground-test image (dry-run capable)"));
-        let info = banner_html(Some(serde_json::json!({"image_notice": {"level": "info", "text": "Ground-test image on the FC"}})));
-        assert!(info.contains("data-igt-image-notice=\"info\"") && info.contains("role=\"status\""), "{info}");
+        assert!(
+            page.contains("data-igt-image-notice=\"warning\"") && page.contains("role=\"alert\""),
+            "{page}"
+        );
+        assert!(
+            page.contains("FC image warning: ")
+                && page.contains("ground-test image (dry-run capable)")
+        );
+        let info = banner_html(Some(
+            serde_json::json!({"image_notice": {"level": "info", "text": "Ground-test image on the FC"}}),
+        ));
+        assert!(
+            info.contains("data-igt-image-notice=\"info\"") && info.contains("role=\"status\""),
+            "{info}"
+        );
         assert!(!info.contains("FC image warning"));
         // In IGT the mismatch warning shows with the banner.
-        let both = banner_html(Some(serde_json::json!({"supported": false, "fc_image": "flight", "station_mode_igt": true,
+        let both = banner_html(Some(
+            serde_json::json!({"supported": false, "fc_image": "flight", "station_mode_igt": true,
             "igt_active": true, "updated_ms": 2,
-            "image_notice": {"level": "warning", "text": "FC is running a flight image: integrated ground test unavailable, flash the ground-test image"}})));
-        assert!(both.contains("data-igt-banner") && both.contains("flash the ground-test image"), "{both}");
+            "image_notice": {"level": "warning", "text": "FC is running a flight image: integrated ground test unavailable, flash the ground-test image"}}),
+        ));
+        assert!(
+            both.contains("data-igt-banner") && both.contains("flash the ground-test image"),
+            "{both}"
+        );
         // HITL replay (igt_active without station_mode_igt) shows the banner.
-        let hitl = banner_html(Some(serde_json::json!({"supported": true, "fc_mode": "ready", "station_mode_igt": false,
-            "igt_active": true, "hitl_replay": true, "updated_ms": 3})));
+        let hitl = banner_html(Some(
+            serde_json::json!({"supported": true, "fc_mode": "ready", "station_mode_igt": false,
+            "igt_active": true, "hitl_replay": true, "updated_ms": 3}),
+        ));
         assert!(hitl.contains("data-igt-banner"), "{hitl}");
-        assert!(!banner_html(Some(serde_json::json!({"supported": true}))).contains("data-igt-image-notice"));
+        assert!(
+            !banner_html(Some(serde_json::json!({"supported": true})))
+                .contains("data-igt-image-notice")
+        );
     }
 
     fn render<P: Clone + 'static>(props: P, app: fn(P) -> Element) -> String {
@@ -587,19 +672,39 @@ mod tests {
 
     #[test]
     fn latch_reason_renders_in_full() {
-        let long = format!("{}. This sentence is here so a two-line clamp would cut it off.", igt::LATCH_REASON);
-        let page = render(Some(long.clone()), |reason| rsx! { LaunchLatchNotice { reason } });
-        assert!(page.contains("data-launch-latch") && page.contains(&long), "{page}");
+        let long = format!(
+            "{}. This sentence is here so a two-line clamp would cut it off.",
+            igt::LATCH_REASON
+        );
+        let page = render(
+            Some(long.clone()),
+            |reason| rsx! { LaunchLatchNotice { reason } },
+        );
+        assert!(
+            page.contains("data-launch-latch") && page.contains(&long),
+            "{page}"
+        );
         assert!(!page.contains("line-clamp"));
-        assert!(!render(None::<String>, |reason| rsx! { LaunchLatchNotice { reason } }).contains("data-launch-latch"));
+        assert!(
+            !render(
+                None::<String>,
+                |reason| rsx! { LaunchLatchNotice { reason } }
+            )
+            .contains("data-launch-latch")
+        );
     }
 
     fn panel(mode: &str, status: serde_json::Value, admin: bool) -> String {
         let status: IgtStatus = serde_json::from_value(status).unwrap();
         let reason = igt::toggle_disabled_reason(admin, true, false, false);
-        render((mode.to_owned(), status, reason), |(mode, status, reason)| rsx! {
-            GroundTestPanelView { effective_mode: Some(mode), status: Some(status), toggle_reason: reason, retry_in_section: true }
-        })
+        render(
+            (mode.to_owned(), status, reason),
+            |(mode, status, reason)| {
+                rsx! {
+                    GroundTestPanelView { effective_mode: Some(mode), status: Some(status), toggle_reason: reason, retry_in_section: true }
+                }
+            },
+        )
     }
 
     #[test]
@@ -607,30 +712,69 @@ mod tests {
         let igt_status = serde_json::json!({"supported": true, "fc_mode": "off", "igt_active": true, "mock_wet_dress": true,
             "sd_ready": false, "sd_retry_pending": true, "updated_ms": 1});
         let admin = panel("integrated_ground_test", igt_status.clone(), true);
-        assert!(admin.contains("data-igt-setting=\"mock_wet_dress\"") && !admin.contains("data-igt-setting=\"hitl_replay\""), "{admin}");
-        assert!(admin.contains("Mock wet dress (flight fill steps)") && admin.contains("checked"), "{admin}");
+        assert!(
+            admin.contains("data-igt-setting=\"mock_wet_dress\"")
+                && !admin.contains("data-igt-setting=\"hitl_replay\""),
+            "{admin}"
+        );
+        assert!(
+            admin.contains("Mock wet dress (flight fill steps)") && admin.contains("checked"),
+            "{admin}"
+        );
         assert!(!admin.contains("Unavailable: Administrator required"));
-        assert!(admin.contains("data-fc-sd-state=\"not_ready\"") && admin.contains("FC SD card not mounted / not writable · Retry pending"));
+        assert!(
+            admin.contains("data-fc-sd-state=\"not_ready\"")
+                && admin.contains("FC SD card not mounted / not writable · Retry pending")
+        );
         let operator = panel("integrated_ground_test", igt_status, false);
-        assert!(operator.contains("Unavailable: Administrator required."), "{operator}");
+        assert!(
+            operator.contains("Unavailable: Administrator required."),
+            "{operator}"
+        );
         assert!(operator.contains("disabled"));
-        let hitl = panel("hitl", serde_json::json!({"igt_active": false, "hitl_replay": false}), true);
-        assert!(hitl.contains("data-igt-setting=\"hitl_replay\"") && hitl.contains("HITL ground-test replay"), "{hitl}");
+        let hitl = panel(
+            "hitl",
+            serde_json::json!({"igt_active": false, "hitl_replay": false}),
+            true,
+        );
+        assert!(
+            hitl.contains("data-igt-setting=\"hitl_replay\"")
+                && hitl.contains("HITL ground-test replay"),
+            "{hitl}"
+        );
         assert!(!hitl.contains("data-igt-setting=\"mock_wet_dress\""));
         assert!(hitl.contains("turn on the HITL ground-test replay"));
-        let latched = panel("integrated_ground_test", serde_json::json!({"launch_latched": true}), true);
-        assert!(latched.contains("Launch latched closed: FC is running a ground-test image"), "{latched}");
+        let latched = panel(
+            "integrated_ground_test",
+            serde_json::json!({"launch_latched": true}),
+            true,
+        );
+        assert!(
+            latched.contains("Launch latched closed: FC is running a ground-test image"),
+            "{latched}"
+        );
     }
 
     #[test]
     fn settings_outcome_shows_the_station_refusal() {
-        assert_eq!(settings_outcome(igt::Toggle::MockWetDress, true, &Ok(())), "Mock wet dress (flight fill steps) turned on.");
         assert_eq!(
-            settings_outcome(igt::Toggle::HitlReplay, true, &Err(r#"HTTP 409: {"error":"refused","message":"FC is replaying (SIM)"}"#.into())),
+            settings_outcome(igt::Toggle::MockWetDress, true, &Ok(())),
+            "Mock wet dress (flight fill steps) turned on."
+        );
+        assert_eq!(
+            settings_outcome(
+                igt::Toggle::HitlReplay,
+                true,
+                &Err(r#"HTTP 409: {"error":"refused","message":"FC is replaying (SIM)"}"#.into())
+            ),
             "HITL ground-test replay not changed: FC is replaying (SIM)"
         );
         assert_eq!(
-            settings_outcome(igt::Toggle::MockWetDress, false, &Err(r#"HTTP 403: {"error":"Administrator required"}"#.into())),
+            settings_outcome(
+                igt::Toggle::MockWetDress,
+                false,
+                &Err(r#"HTTP 403: {"error":"Administrator required"}"#.into())
+            ),
             "Mock wet dress (flight fill steps) not changed: Administrator required"
         );
     }
@@ -645,7 +789,10 @@ mod tests {
     fn outcomes_name_the_next_step_or_the_refusal() {
         assert!(outcome_message(igt::ENTER, &Ok(())).contains("wait for FC IGT Ready"));
         assert_eq!(
-            outcome_message(igt::LIVE_PYRO, &Err(r#"HTTP 403: {"error":"Administrator required"}"#.into())),
+            outcome_message(
+                igt::LIVE_PYRO,
+                &Err(r#"HTTP 403: {"error":"Administrator required"}"#.into())
+            ),
             "LIVE PYRO not armed: Administrator required"
         );
     }

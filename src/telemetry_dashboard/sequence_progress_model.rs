@@ -730,9 +730,10 @@ impl Model {
             || envelope.result_links.len() > MAX_RESULT_LINKS
             || envelope.board_display.len() > 2
             || envelope.controls.len() > MAX_ACTIVE
-            || envelope.controls.iter().any(|c| {
-                !c.valid() || c.key.backend_instance != envelope.backend_instance
-            })
+            || envelope
+                .controls
+                .iter()
+                .any(|c| !c.valid() || c.key.backend_instance != envelope.backend_instance)
             || envelope
                 .board_display
                 .iter()
@@ -783,7 +784,11 @@ impl Model {
             self.accept(epoch, snapshot, observed_at, now)?;
             // Only the header-validated CURRENT envelope can re-establish an
             // active projection. Immutable result/history reads cannot.
-            if let Some(panel) = self.panels.iter_mut().find(|panel| panel.snapshot.key == key) {
+            if let Some(panel) = self
+                .panels
+                .iter_mut()
+                .find(|panel| panel.snapshot.key == key)
+            {
                 panel.applied_retired = false;
             }
         }
@@ -953,7 +958,9 @@ impl Model {
     /// progress fresh. A new current envelope must explicitly establish it.
     pub fn retire_applied_context(&mut self) {
         for panel in &mut self.panels {
-            if !panel.snapshot.outcome.terminal() { panel.applied_retired = true; }
+            if !panel.snapshot.outcome.terminal() {
+                panel.applied_retired = true;
+            }
             panel.cancel_pending = false;
             panel.control_pending = None;
         }
@@ -1602,19 +1609,30 @@ mod tests {
         model.tick(15000);
         assert!(!model.panels()[0].visible);
         model.accept(0, full, 16000, 16000).unwrap();
-        assert!(!model.panels()[0].visible, "detail arrival cannot reopen a completed live panel");
+        assert!(
+            !model.panels()[0].visible,
+            "detail arrival cannot reopen a completed live panel"
+        );
         assert!(model.panels()[0].loading_steps.is_empty());
         assert_eq!(model.panels()[0].snapshot.steps[0].state, StepState::Passed);
     }
     #[test]
     fn terminal_live_progress_closes_once_and_notification_result_stays_reopened() {
-        for outcome in [Outcome::Passed, Outcome::Failed, Outcome::Cancelled, Outcome::Interrupted] {
+        for outcome in [
+            Outcome::Passed,
+            Outcome::Failed,
+            Outcome::Cancelled,
+            Outcome::Interrupted,
+        ] {
             let mut value = run();
             let mut model = Model::default();
             model.set_surface(true);
             model.accept(0, value.clone(), 0, 0).unwrap();
             assert!(model.panels()[0].visible);
-            assert!(!model.dismiss(&value.key), "running progress cannot be dismissed");
+            assert!(
+                !model.dismiss(&value.key),
+                "running progress cannot be dismissed"
+            );
             model.restore(&value.key);
             value.revision += 1;
             value.outcome = outcome;
@@ -1624,7 +1642,10 @@ mod tests {
             value.notification_id = Some(9);
             value.notification_timestamp_ms = Some(1000);
             model.accept(0, value.clone(), 1000, 1000).unwrap();
-            assert!(!model.panels()[0].visible, "{outcome:?} must close live progress");
+            assert!(
+                !model.panels()[0].visible,
+                "{outcome:?} must close live progress"
+            );
             assert_eq!(model.notices().len(), 1);
             assert_eq!(model.notices()[0].warning, outcome != Outcome::Passed);
             assert_eq!(model.cached_result(&value.key), Some(&value));
@@ -1632,15 +1653,24 @@ mod tests {
             model.set_surface(false);
             model.set_surface(true);
             model.tick(15000);
-            assert!(!model.panels()[0].visible, "polls/navigation cannot reopen a result");
+            assert!(
+                !model.panels()[0].visible,
+                "polls/navigation cannot reopen a result"
+            );
             model.open_result(0, value.clone(), 16000).unwrap();
             assert!(model.panels()[0].visible && model.panels()[0].historical);
             model.accept(0, value.clone(), 17000, 17000).unwrap();
             model.tick(20000);
-            assert!(model.panels()[0].visible, "an explicitly reopened result stays open");
+            assert!(
+                model.panels()[0].visible,
+                "an explicitly reopened result stays open"
+            );
             assert!(model.dismiss(&value.key));
             model.accept(0, value.clone(), 21000, 21000).unwrap();
-            assert!(!model.panels()[0].visible, "polls cannot undo explicit close");
+            assert!(
+                !model.panels()[0].visible,
+                "polls cannot undo explicit close"
+            );
             model.open_result(0, value, 22000).unwrap();
             assert!(model.panels()[0].visible);
         }
@@ -1865,29 +1895,61 @@ mod envelope_tests {
 mod applied_context_tests {
     use super::*;
     #[test]
-    fn applied_retirement_preserves_history_and_age_but_only_current_envelope_restores_live_facts() {
-        let live=super::tests::run();
-        let mut value=serde_json::to_value(&live).unwrap();
-        value["key"]["run_id"]="44444444444444444444444444444444".into();
-        value["outcome"]="passed".into(); value["current_step"]=serde_json::Value::Null;
-        value["next_step"]=serde_json::Value::Null; value["steps"]=serde_json::json!([]); value["cancel_allowed"]=false.into();
-        let terminal:Snapshot=serde_json::from_value(value).unwrap();
-        let mut envelope=Envelope {controls:Vec::new(),version:1,backend_instance:live.key.backend_instance.clone(),reset_epoch:live.key.reset_epoch.clone(),
-            cancel_api_version:1,active:vec![live.clone()],terminal:vec![terminal.clone()],reporting_error:None,result_links:Vec::new(),board_display:Default::default()};
-        let mut model=Model::default();model.accept_envelope(0,envelope.clone(),10,10).unwrap();
-        let original=model.panels()[0].clone();let source=model.source_epoch;let scope=model.expected_scope.clone();
-        assert!(original.can_cancel(20,true,Some(1)));
+    fn applied_retirement_preserves_history_and_age_but_only_current_envelope_restores_live_facts()
+    {
+        let live = super::tests::run();
+        let mut value = serde_json::to_value(&live).unwrap();
+        value["key"]["run_id"] = "44444444444444444444444444444444".into();
+        value["outcome"] = "passed".into();
+        value["current_step"] = serde_json::Value::Null;
+        value["next_step"] = serde_json::Value::Null;
+        value["steps"] = serde_json::json!([]);
+        value["cancel_allowed"] = false.into();
+        let terminal: Snapshot = serde_json::from_value(value).unwrap();
+        let mut envelope = Envelope {
+            controls: Vec::new(),
+            version: 1,
+            backend_instance: live.key.backend_instance.clone(),
+            reset_epoch: live.key.reset_epoch.clone(),
+            cancel_api_version: 1,
+            active: vec![live.clone()],
+            terminal: vec![terminal.clone()],
+            reporting_error: None,
+            result_links: Vec::new(),
+            board_display: Default::default(),
+        };
+        let mut model = Model::default();
+        model.accept_envelope(0, envelope.clone(), 10, 10).unwrap();
+        let original = model.panels()[0].clone();
+        let source = model.source_epoch;
+        let scope = model.expected_scope.clone();
+        assert!(original.can_cancel(20, true, Some(1)));
         model.retire_applied_context();
-        assert_eq!(model.source_epoch,source);assert_eq!(model.expected_scope,scope);
-        assert_eq!(model.panels()[0].snapshot,original.snapshot);
-        assert_eq!(model.panels()[0].observed_at_ms,original.observed_at_ms,"mode clearing never rewrites capture/receipt age");
-        assert_eq!(model.cached_result(&terminal.key),Some(&terminal),"immutable result survives mode change");
-        assert!(!model.panels()[0].fresh(20));assert!(!model.panels()[0].can_cancel(20,true,Some(1)));
-        model.accept(0,live.clone(),21,21).unwrap();
-        assert!(!model.panels()[0].fresh(21),"generic/result acceptance cannot rehabilitate a retired live projection");
-        envelope.terminal.clear();model.accept_envelope(0,envelope,22,22).unwrap();
-        assert!(model.panels()[0].fresh(22));assert!(model.panels()[0].can_cancel(22,true,Some(1)));
-        assert_eq!(model.cached_result(&terminal.key),Some(&terminal));
+        assert_eq!(model.source_epoch, source);
+        assert_eq!(model.expected_scope, scope);
+        assert_eq!(model.panels()[0].snapshot, original.snapshot);
+        assert_eq!(
+            model.panels()[0].observed_at_ms,
+            original.observed_at_ms,
+            "mode clearing never rewrites capture/receipt age"
+        );
+        assert_eq!(
+            model.cached_result(&terminal.key),
+            Some(&terminal),
+            "immutable result survives mode change"
+        );
+        assert!(!model.panels()[0].fresh(20));
+        assert!(!model.panels()[0].can_cancel(20, true, Some(1)));
+        model.accept(0, live.clone(), 21, 21).unwrap();
+        assert!(
+            !model.panels()[0].fresh(21),
+            "generic/result acceptance cannot rehabilitate a retired live projection"
+        );
+        envelope.terminal.clear();
+        model.accept_envelope(0, envelope, 22, 22).unwrap();
+        assert!(model.panels()[0].fresh(22));
+        assert!(model.panels()[0].can_cancel(22, true, Some(1)));
+        assert_eq!(model.cached_result(&terminal.key), Some(&terminal));
     }
 }
 
@@ -1916,9 +1978,18 @@ mod control_tests {
         header.terminal.clear();
         header.controls = vec![RunControls {
             key: value.key.clone(),
-            pause: Gate { allowed: pause, reason: (!pause).then(|| reason.into()) },
-            resume: Gate { allowed: resume, reason: (!resume).then(|| reason.into()) },
-            cancel: Gate { allowed: true, reason: None },
+            pause: Gate {
+                allowed: pause,
+                reason: (!pause).then(|| reason.into()),
+            },
+            resume: Gate {
+                allowed: resume,
+                reason: (!resume).then(|| reason.into()),
+            },
+            cancel: Gate {
+                allowed: true,
+                reason: None,
+            },
             hold_choice: None,
         }];
         header.active = vec![value];
@@ -1934,20 +2005,32 @@ mod control_tests {
         model.accept(0, held, 10, 10).unwrap();
         assert!(model.panels()[0].visible, "the prompt is shown");
         model.accept(0, running(2, "running"), 20, 20).unwrap();
-        assert!(model.panels()[0].visible, "Dump keeps the modal open while venting");
+        assert!(
+            model.panels()[0].visible,
+            "Dump keeps the modal open while venting"
+        );
         let mut done = running(3, "passed");
         done.cancel_allowed = false;
         model.accept(0, done, 30, 30).unwrap();
-        assert!(!model.panels()[0].visible, "finished at the zero band: closed");
+        assert!(
+            !model.panels()[0].visible,
+            "finished at the zero band: closed"
+        );
         // Cancel: the run ends at once and the modal closes.
         let mut model = Model::default();
         model.set_surface(true);
         model.accept(0, running(1, "paused"), 10, 10).unwrap();
-        assert_eq!(model.request_cancel(&key, 10, true, Some(1)), Ok(key.clone()));
+        assert_eq!(
+            model.request_cancel(&key, 10, true, Some(1)),
+            Ok(key.clone())
+        );
         let mut cancelled = running(2, "cancelled");
         cancelled.cancel_allowed = false;
         model.accept(0, cancelled, 20, 20).unwrap();
-        assert!(!model.panels()[0].visible, "Cancel returns to the normal screen");
+        assert!(
+            !model.panels()[0].visible,
+            "Cancel returns to the normal screen"
+        );
         assert!(!model.panels()[0].cancel_pending);
     }
     #[test]
@@ -1955,22 +2038,46 @@ mod control_tests {
         let mut model = Model::default();
         let value = running(1, "running");
         let key = value.key.clone();
-        model.accept_envelope(0, live(value, true, false, "Already paused"), 10, 10).unwrap();
+        model
+            .accept_envelope(0, live(value, true, false, "Already paused"), 10, 10)
+            .unwrap();
         assert!(model.can_control(&key, Control::Pause, 10, true));
-        assert!(!model.can_control(&key, Control::Pause, 10, false), "permission");
-        assert!(!model.can_control(&key, Control::Resume, 10, true), "not paused");
-        assert!(!model.can_control(&key, Control::Pause, 5000, true), "stale");
-        assert_eq!(model.request_control(&key, Control::Pause, 10, true), Ok(key.clone()));
-        assert!(!model.can_control(&key, Control::Pause, 10, true), "one request at a time");
+        assert!(
+            !model.can_control(&key, Control::Pause, 10, false),
+            "permission"
+        );
+        assert!(
+            !model.can_control(&key, Control::Resume, 10, true),
+            "not paused"
+        );
+        assert!(
+            !model.can_control(&key, Control::Pause, 5000, true),
+            "stale"
+        );
+        assert_eq!(
+            model.request_control(&key, Control::Pause, 10, true),
+            Ok(key.clone())
+        );
+        assert!(
+            !model.can_control(&key, Control::Pause, 10, true),
+            "one request at a time"
+        );
         model.control_failed(&key);
         assert!(model.can_control(&key, Control::Pause, 10, true));
-        model.request_control(&key, Control::Pause, 10, true).unwrap();
+        model
+            .request_control(&key, Control::Pause, 10, true)
+            .unwrap();
         let paused = running(2, "paused");
-        model.accept_envelope(0, live(paused, false, true, "Already paused"), 20, 20).unwrap();
+        model
+            .accept_envelope(0, live(paused, false, true, "Already paused"), 20, 20)
+            .unwrap();
         assert_eq!(model.panels()[0].control_pending, None);
         assert!(model.can_control(&key, Control::Resume, 20, true));
         assert!(!model.can_control(&key, Control::Pause, 20, true));
-        assert_eq!(model.controls(&key).unwrap().pause.reason.as_deref(), Some("Already paused"));
+        assert_eq!(
+            model.controls(&key).unwrap().pause.reason.as_deref(),
+            Some("Already paused")
+        );
         // Without the station's live gate nothing is enabled.
         let mut silent = envelope(running(3, "paused"));
         silent.terminal.clear();
@@ -1990,9 +2097,15 @@ mod control_tests {
         let mut model = Model::default();
         let mut header = live(running(1, "running"), true, false, "x");
         header.controls[0].key.backend_instance = "5".repeat(32);
-        assert_eq!(model.accept_envelope(0, header, 10, 10), Err(Error::Invalid));
+        assert_eq!(
+            model.accept_envelope(0, header, 10, 10),
+            Err(Error::Invalid)
+        );
         let header = live(running(1, "running"), true, false, &"x".repeat(600));
-        assert_eq!(model.accept_envelope(0, header, 10, 10), Err(Error::Invalid));
+        assert_eq!(
+            model.accept_envelope(0, header, 10, 10),
+            Err(Error::Invalid)
+        );
     }
     #[test]
     fn cancelled_run_closes_its_live_modal() {
@@ -2000,7 +2113,9 @@ mod control_tests {
         model.set_surface(true);
         let value = running(1, "paused");
         let key = value.key.clone();
-        model.accept_envelope(0, live(value, false, true, "Already paused"), 10, 10).unwrap();
+        model
+            .accept_envelope(0, live(value, false, true, "Already paused"), 10, 10)
+            .unwrap();
         assert!(model.panels()[0].visible);
         model.request_cancel(&key, 10, true, Some(1)).unwrap();
         let mut done = running(2, "cancelled");

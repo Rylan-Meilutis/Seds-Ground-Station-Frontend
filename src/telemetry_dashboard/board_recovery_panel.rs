@@ -18,7 +18,10 @@ struct Snapshot {
 impl Snapshot {
     fn review_current(&self) -> bool {
         self.binding == ConnectionBinding::current()
-            && self.read_context.as_ref().is_some_and(|context| context.check_current().is_ok())
+            && self
+                .read_context
+                .as_ref()
+                .is_some_and(|context| context.check_current().is_ok())
     }
     fn elapsed(&self) -> u64 {
         status_age_ms(self.received, super::monotonic_now_ms())
@@ -36,7 +39,8 @@ struct Pending {
 }
 impl Pending {
     fn locally_live(&self) -> bool {
-        self.owner.is_current() && self.snapshot.binding == ConnectionBinding::current()
+        self.owner.is_current()
+            && self.snapshot.binding == ConnectionBinding::current()
             && challenge_unexpired(
                 self.received,
                 self.challenge.expires_in_ms,
@@ -44,13 +48,16 @@ impl Pending {
             )
     }
     fn same_origin(&self, current: &Snapshot) -> bool {
-        self.snapshot.review_current() && current.review_current()
+        self.snapshot.review_current()
+            && current.review_current()
             && current.binding == self.snapshot.binding
             && self.snapshot.status.backend_instance == current.status.backend_instance
             && self.snapshot.status.principal.context == current.status.principal.context
             && self.snapshot.status.reset_epoch == current.status.reset_epoch
-            && self.snapshot.status.mode_capability.current == current.status.mode_capability.current
-            && self.snapshot.status.mode_capability.build_mode == current.status.mode_capability.build_mode
+            && self.snapshot.status.mode_capability.current
+                == current.status.mode_capability.current
+            && self.snapshot.status.mode_capability.build_mode
+                == current.status.mode_capability.build_mode
     }
     fn valid(&self, current: &Snapshot) -> bool {
         self.owner.is_current()
@@ -74,13 +81,22 @@ struct RefreshIntent {
     owner: std::rc::Rc<super::recording_download::ExportOwner>,
 }
 impl RefreshIntent {
-    fn capture(original: &Pending, alive: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<Self, String> {
-        if !alive.load(std::sync::atomic::Ordering::Acquire) || !original.snapshot.review_current() {
+    fn capture(
+        original: &Pending,
+        alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<Self, String> {
+        if !alive.load(std::sync::atomic::Ordering::Acquire) || !original.snapshot.review_current()
+        {
             return Err("Original recovery review retired. Open a new review.".into());
         }
-        let owner = super::recording_download::ExportOwner::capture_ordinary_selected(move || alive.load(std::sync::atomic::Ordering::Acquire))?;
+        let owner = super::recording_download::ExportOwner::capture_ordinary_selected(move || {
+            alive.load(std::sync::atomic::Ordering::Acquire)
+        })?;
         owner.check_ordinary()?;
-        Ok(Self { original: original.clone(), owner })
+        Ok(Self {
+            original: original.clone(),
+            owner,
+        })
     }
     fn check_current(&self) -> Result<(), String> {
         if !self.original.snapshot.review_current() {
@@ -107,18 +123,39 @@ async fn reconfirm_prepare(intent: &RefreshIntent) -> Result<Pending, String> {
     let reviewed = &intent.original;
     let snapshot = intent.read().await?;
     let started = super::monotonic_now_ms();
-    let challenge = prepare_request(&snapshot, intent.owner.clone(), &reviewed.action, reviewed.board.as_deref(), reviewed.mode.as_deref()).await?;
+    let challenge = prepare_request(
+        &snapshot,
+        intent.owner.clone(),
+        &reviewed.action,
+        reviewed.board.as_deref(),
+        reviewed.mode.as_deref(),
+    )
+    .await?;
     intent.check_current()?;
     if !same_reviewed_intent(&reviewed.challenge, &challenge) {
         return Err("The station now proposes a different action or board set than you reviewed. Nothing was sent; review it again.".into());
     }
     let fresh = intent.read().await?;
-    if !challenge.matches(&fresh.status, &reviewed.action, reviewed.board.as_deref(), reviewed.mode.as_deref())
-        || !challenge_unexpired(started, challenge.expires_in_ms, super::monotonic_now_ms())
+    if !challenge.matches(
+        &fresh.status,
+        &reviewed.action,
+        reviewed.board.as_deref(),
+        reviewed.mode.as_deref(),
+    ) || !challenge_unexpired(started, challenge.expires_in_ms, super::monotonic_now_ms())
     {
-        return Err("Board proof changed while preparing. Nothing was sent; review it again.".into());
+        return Err(
+            "Board proof changed while preparing. Nothing was sent; review it again.".into(),
+        );
     }
-    Ok(Pending { owner: intent.owner.clone(), challenge, snapshot: fresh, received: started, action: reviewed.action.clone(), board: reviewed.board.clone(), mode: reviewed.mode.clone() })
+    Ok(Pending {
+        owner: intent.owner.clone(),
+        challenge,
+        snapshot: fresh,
+        received: started,
+        action: reviewed.action.clone(),
+        board: reviewed.board.clone(),
+        mode: reviewed.mode.clone(),
+    })
 }
 fn same_reviewed_intent(reviewed: &Challenge, fresh: &Challenge) -> bool {
     reviewed.action == fresh.action
@@ -134,12 +171,23 @@ fn prepare_request(
     board: Option<&str>,
     mode: Option<&str>,
 ) -> impl std::future::Future<Output = Result<Challenge, String>> + use<> {
-    let body = Prepare { action, board, mode, backend_instance: &snapshot.status.backend_instance, reset_epoch: &snapshot.status.reset_epoch };
+    let body = Prepare {
+        action,
+        board,
+        mode,
+        backend_instance: &snapshot.status.backend_instance,
+        reset_epoch: &snapshot.status.reset_epoch,
+    };
     // Erase borrowed DTO lifetimes synchronously, before creating the future.
     let body = serde_json::to_value(body).map_err(|error| error.to_string());
     async move {
         let body = body?;
-        super::station_settings_request::post_captured("/api/board-recovery/prepare", &body, Ok(owner)).await
+        super::station_settings_request::post_captured(
+            "/api/board-recovery/prepare",
+            &body,
+            Ok(owner),
+        )
+        .await
     }
 }
 // A request started before PREPARE cannot revoke the challenge returned by a newer
@@ -162,7 +210,12 @@ async fn read_status_classified() -> Result<Snapshot, super::recording_download:
     let policy_owner = super::recording_download::ExportOwner::capture_ordinary_selected(|| true);
     let request_started = super::monotonic_now_ms();
     let owner = super::recording_download::ExportOwner::capture_observer_selected(|| true)?;
-    let status = super::recording_download::saved_json_classified_in_context::<Status>(STATUS, owner, read_context.clone()).await?;
+    let status = super::recording_download::saved_json_classified_in_context::<Status>(
+        STATUS,
+        owner,
+        read_context.clone(),
+    )
+    .await?;
     if binding != ConnectionBinding::current() {
         return Err("Station or sign-in changed; refresh the current station.".into());
     }
@@ -211,7 +264,9 @@ fn operation_view(operation: &Operation, order: &[&str]) -> Element {
         } else {
             format!("Selected proof targets: {}.", operation.targets.join(", "))
         };
-        format!("Global Startup broadcast is best effort; unselected boards remain unverified. {proof}")
+        format!(
+            "Global Startup broadcast is best effort; unselected boards remain unverified. {proof}"
+        )
     } else {
         format!("Targets: {}.", operation.targets.join(", "))
     };
@@ -226,7 +281,11 @@ fn operation_view(operation: &Operation, order: &[&str]) -> Element {
 }
 /// "Resync AB to NitrousFill" for a resync; the generic title otherwise.
 fn confirm_title(challenge: &Challenge) -> String {
-    match (challenge.action.as_str(), challenge.targets.as_slice(), challenge.resync_target_label.as_deref()) {
+    match (
+        challenge.action.as_str(),
+        challenge.targets.as_slice(),
+        challenge.resync_target_label.as_deref(),
+    ) {
         ("resync", [board], Some(label)) => format!("Resync {board} to {label}"),
         (FC_RESET_ACTION, _, _) => "Reset FC to Startup".into(),
         _ => "Confirm operator recovery action".into(),
@@ -236,11 +295,19 @@ fn confirm_title(challenge: &Challenge) -> String {
 /// flight phase, shown first and prominently in the one confirmation.
 fn fc_reset_warning(pending: &Pending) -> Option<String> {
     (pending.challenge.action == FC_RESET_ACTION).then_some(())?;
-    pending.snapshot.status.board("FC")?.reset_fc_startup_warning.as_deref()
-        .map(str::trim).filter(|warning| !warning.is_empty()).map(str::to_string)
+    pending
+        .snapshot
+        .status
+        .board("FC")?
+        .reset_fc_startup_warning
+        .as_deref()
+        .map(str::trim)
+        .filter(|warning| !warning.is_empty())
+        .map(str::to_string)
 }
 fn challenge_scope_view(challenge: &Challenge) -> Element {
-    let global = challenge.action=="reset_startup" && challenge.global_startup_best_effort==Some(true);
+    let global =
+        challenge.action == "reset_startup" && challenge.global_startup_best_effort == Some(true);
     rsx! {div{class:"gs26-recovery-confirm-scope",style:"display:grid;gap:var(--gs-space-2);",
         if global {
             p{style:"margin:0;","A GLOBAL Startup request targets ALL boards; unselected boards remain unverified."}
@@ -257,10 +324,22 @@ fn challenge_scope_view(challenge: &Challenge) -> Element {
     }}
 }
 fn begin_prepare(
-    action: String, board: Option<String>, mode: Option<String>, snapshot: Snapshot,
-    busy: Signal<bool>, pending: Signal<Option<Pending>>, message: Signal<String>,
+    action: String,
+    board: Option<String>,
+    mode: Option<String>,
+    snapshot: Snapshot,
+    busy: Signal<bool>,
+    pending: Signal<Option<Pending>>,
+    message: Signal<String>,
 ) {
-    begin_prepare_internal(action, board, mode, snapshot, (busy, pending, message), false);
+    begin_prepare_internal(
+        action,
+        board,
+        mode,
+        snapshot,
+        (busy, pending, message),
+        false,
+    );
 }
 fn begin_prepare_internal(
     action: String,
@@ -304,21 +383,35 @@ fn begin_prepare_internal(
     }
     let owner = match snapshot.policy_owner.clone() {
         Ok(owner) if owner.check_ordinary().is_ok() => owner,
-        _ => { message.set("Original policy view retired. Refresh status and prepare again.".into()); return; }
+        _ => {
+            message.set("Original policy view retired. Refresh status and prepare again.".into());
+            return;
+        }
     };
     busy.set(true);
     message.set("Preparing a server-bound confirmation; no action has been confirmed.".into());
     spawn(async move {
         let prepare_started = super::monotonic_now_ms();
-        let result = prepare_request(&snapshot, owner.clone(), &action, board.as_deref(), mode.as_deref()).await;
-        if !owner.is_current() { return; }
+        let result = prepare_request(
+            &snapshot,
+            owner.clone(),
+            &action,
+            board.as_deref(),
+            mode.as_deref(),
+        )
+        .await;
+        if !owner.is_current() {
+            return;
+        }
         match result {
             Ok(challenge) => {
                 // Preparation may explicitly refresh the board. Bind its resulting
                 // immutable identity snapshot, never the older pre-query nonce.
                 let received = prepare_started;
                 let fresh = read_status().await;
-                if !owner.is_current() { return; }
+                if !owner.is_current() {
+                    return;
+                }
                 match fresh {
                     Ok(fresh) if owner.is_current() && snapshot.binding==fresh.binding && challenge.matches(&fresh.status,&action,board.as_deref(),mode.as_deref()) && challenge_unexpired(received,challenge.expires_in_ms,super::monotonic_now_ms())=>{
                         pending.set(Some(Pending{owner:owner.clone(),challenge,snapshot:fresh,received,action:action.clone(),board:board.clone(),mode:mode.clone()}));message.set(String::new());
@@ -384,8 +477,9 @@ pub(super) fn use_recovery_provider() {
                             fresh.received,
                             super::monotonic_now_ms(),
                         );
-                        if pending.peek().as_ref().is_some_and(|p| !p.valid(&fresh)
-                            && (p.locally_live() || !p.same_origin(&fresh))) {
+                        if pending.peek().as_ref().is_some_and(|p| {
+                            !p.valid(&fresh) && (p.locally_live() || !p.same_origin(&fresh))
+                        }) {
                             pending.set(None);
                             message.set("Confirmation cancelled: board/session changed or ticket expired. No automatic retry.".into());
                         }
@@ -398,11 +492,9 @@ pub(super) fn use_recovery_provider() {
                             display.set(Default::default());
                             pending.set(None);
                         }
-                        if pending
-                            .peek()
-                            .as_ref()
-                            .is_some_and(|pending| pending.snapshot.binding != ConnectionBinding::current())
-                        {
+                        if pending.peek().as_ref().is_some_and(|pending| {
+                            pending.snapshot.binding != ConnectionBinding::current()
+                        }) {
                             pending.set(None);
                         }
                         status_error.set(error.message);
@@ -417,13 +509,24 @@ pub(super) fn use_recovery_provider() {
     });
     let retire_alive = super::recording_download::use_export_lifetime();
     let alive = use_signal(|| retire_alive.clone());
-    use_hook(move || super::mode_live_view::register_recovery(retire_alive, move || {
-        let mut snapshot = snapshot; let mut display = display; let mut pending = pending;
-        let mut busy = busy; let mut serial = serial;
-        if snapshot.try_peek().is_err() { return; }
-        let next = serial.peek().wrapping_add(1); serial.set(next);
-        snapshot.set(None); display.set(Default::default()); pending.set(None); busy.set(false);
-    }));
+    use_hook(move || {
+        super::mode_live_view::register_recovery(retire_alive, move || {
+            let mut snapshot = snapshot;
+            let mut display = display;
+            let mut pending = pending;
+            let mut busy = busy;
+            let mut serial = serial;
+            if snapshot.try_peek().is_err() {
+                return;
+            }
+            let next = serial.peek().wrapping_add(1);
+            serial.set(next);
+            snapshot.set(None);
+            display.set(Default::default());
+            pending.set(None);
+            busy.set(false);
+        })
+    });
     use_context_provider(|| RecoveryUi {
         snapshot,
         pending,
@@ -487,7 +590,12 @@ pub(super) fn RecoveryBoardState(board_id: String) -> Element {
     use super::network_health::board_display::{Health, health_line};
     let ui = use_context::<RecoveryUi>();
     let _ = *super::HEADER_CLOCK_TICK.read();
-    let current = ui.snapshot.read().clone().filter(|snapshot| snapshot.read_context.as_ref().is_some_and(|context| context.check_current().is_ok()));
+    let current = ui.snapshot.read().clone().filter(|snapshot| {
+        snapshot
+            .read_context
+            .as_ref()
+            .is_some_and(|context| context.check_current().is_ok())
+    });
     let display = ui.display.read().display(
         current
             .as_ref()
@@ -496,24 +604,38 @@ pub(super) fn RecoveryBoardState(board_id: String) -> Element {
         &board_id,
         super::monotonic_now_ms(),
     );
-    let local_gs = board_id == "GS"
-        && crate::auth::current_status().station_role.as_deref() != Some("rrls");
+    let local_gs =
+        board_id == "GS" && crate::auth::current_status().station_role.as_deref() != Some("rrls");
     let abort_pushed = super::BOARD_ABORT_SIGNAL.read().board_aborted(&board_id);
     let (health, value) = if local_gs {
-        let label = current.as_ref()
+        let label = current
+            .as_ref()
             .filter(|snapshot| snapshot.binding == ConnectionBinding::current())
-            .map_or_else(|| "Unknown".to_string(), |snapshot| snapshot.status.global_state_label());
+            .map_or_else(
+                || "Unknown".to_string(),
+                |snapshot| snapshot.status.global_state_label(),
+            );
         match label.as_str() {
             "Unknown" => (Health::Stale, label),
             "Aborted" => (Health::Unhealthy, label),
             _ => (Health::Healthy, label),
         }
     } else {
-        let raw = current.as_ref().and_then(|snapshot| snapshot.status.board(&board_id));
+        let raw = current
+            .as_ref()
+            .and_then(|snapshot| snapshot.status.board(&board_id));
         let queries_paused = matches!(board_id.as_str(), "RF" | "FC" | "PB")
-            && current.as_ref().is_some_and(|snapshot| snapshot.status.av_bay_status_queries_paused.is_some());
-        state_health(&display.state, display.fresh && !display.retained, display.abort_latched,
-            raw.is_some_and(|board| board.recovery_required), abort_pushed, queries_paused)
+            && current
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.status.av_bay_status_queries_paused.is_some());
+        state_health(
+            &display.state,
+            display.fresh && !display.retained,
+            display.abort_latched,
+            raw.is_some_and(|board| board.recovery_required),
+            abort_pushed,
+            queries_paused,
+        )
     };
     health_line("state", "State", health, &value)
 }
@@ -528,12 +650,23 @@ pub(super) fn RecoveryBoardActions(board_id: String, ws_connected: bool) -> Elem
         ..
     } = ui;
     // Only boards the station lists (any board while it lists none).
-    if snapshot.peek().as_ref().is_some_and(|current| !current.status.board_ids().contains(&board_id.as_str())) {
+    if snapshot
+        .peek()
+        .as_ref()
+        .is_some_and(|current| !current.status.board_ids().contains(&board_id.as_str()))
+    {
         return rsx! {};
     }
-    let unavailable = || rsx! {div{class:"gs26-recovery-actions",style:"display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;",button{disabled:true,"Query board"}button{disabled:true,{targeted_recovery_label(&board_id).map_or("Recovery unavailable",|(label,_)|label)}}
-        DisabledReason{reason:Some("Recovery status from the station is unavailable.".to_string())}}};
-    let Some(current) = snapshot.read().clone().filter(|snapshot| snapshot.read_context.as_ref().is_some_and(|context| context.check_current().is_ok())) else {
+    let unavailable = || {
+        rsx! {div{class:"gs26-recovery-actions",style:"display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;",button{disabled:true,"Query board"}button{disabled:true,{targeted_recovery_label(&board_id).map_or("Recovery unavailable",|(label,_)|label)}}
+        DisabledReason{reason:Some("Recovery status from the station is unavailable.".to_string())}}}
+    };
+    let Some(current) = snapshot.read().clone().filter(|snapshot| {
+        snapshot
+            .read_context
+            .as_ref()
+            .is_some_and(|context| context.check_current().is_ok())
+    }) else {
         return unavailable();
     };
     let Some(board) = current.status.board(&board_id).cloned() else {
@@ -550,11 +683,16 @@ pub(super) fn RecoveryBoardActions(board_id: String, ws_connected: bool) -> Elem
     let abort_recovery = status.abort_recovery_shown(&board);
     let fc_reset_reason = status.fc_reset_reason(&board);
     // What the operator reads under each disabled button, most basic cause first.
-    let ui_reason = |needs_permission: bool| first_reason(&[
-        (!connected, "Station connection is down."),
-        (needs_permission && !permitted, "Not permitted by your account."),
-        (controls_busy, "Waiting for the current recovery step."),
-    ]);
+    let ui_reason = |needs_permission: bool| {
+        first_reason(&[
+            (!connected, "Station connection is down."),
+            (
+                needs_permission && !permitted,
+                "Not permitted by your account.",
+            ),
+            (controls_busy, "Waiting for the current recovery step."),
+        ])
+    };
     let query_reason = ui_reason(false).or_else(|| status.query_reason(&board));
     let recover_shown_reason = ui_reason(true).or_else(|| recover_reason.clone());
     let fc_reset_shown_reason = ui_reason(true).or_else(|| fc_reset_reason.clone());
@@ -615,7 +753,12 @@ pub(super) fn RecoveryBoardDetails(
 ) -> Element {
     let ui = use_context::<RecoveryUi>();
     let _ = *super::HEADER_CLOCK_TICK.read();
-    let current = ui.snapshot.read().clone().filter(|snapshot| snapshot.read_context.as_ref().is_some_and(|context| context.check_current().is_ok()));
+    let current = ui.snapshot.read().clone().filter(|snapshot| {
+        snapshot
+            .read_context
+            .as_ref()
+            .is_some_and(|context| context.check_current().is_ok())
+    });
     let raw = current
         .as_ref()
         .and_then(|snapshot| snapshot.status.board(&board_id));
@@ -642,7 +785,9 @@ pub(super) fn RecoveryBoardDetails(
     // Background AV-bay queries paused: the long explanation goes in the
     // row's "About these readbacks" disclosure, not in the row text.
     let av_bay_paused = matches!(board_id.as_str(), "RF" | "FC" | "PB")
-        && current.as_ref().is_some_and(|snapshot| snapshot.status.av_bay_status_queries_paused.is_some());
+        && current
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.status.av_bay_status_queries_paused.is_some());
     let state = if display.state.is_empty() {
         "Unknown"
     } else {
@@ -736,11 +881,9 @@ pub(super) fn RecoveryTools(ws_connected: bool, theme: ThemeConfig) -> Element {
                         display.set(Default::default());
                         pending.set(None);
                     }
-                    if pending
-                        .peek()
-                        .as_ref()
-                        .is_some_and(|pending| pending.snapshot.binding != ConnectionBinding::current())
-                    {
+                    if pending.peek().as_ref().is_some_and(|pending| {
+                        pending.snapshot.binding != ConnectionBinding::current()
+                    }) {
                         pending.set(None);
                     }
                     status_error.set(error.message);
@@ -750,7 +893,12 @@ pub(super) fn RecoveryTools(ws_connected: bool, theme: ThemeConfig) -> Element {
         });
     };
     let mut section = use_signal(|| ToolsSection::Boards);
-    let current = snapshot.read().clone().filter(|snapshot| snapshot.read_context.as_ref().is_some_and(|context| context.check_current().is_ok()));
+    let current = snapshot.read().clone().filter(|snapshot| {
+        snapshot
+            .read_context
+            .as_ref()
+            .is_some_and(|context| context.check_current().is_ok())
+    });
     let connected = connected(ui, ws_connected);
     let tab = |id: ToolsSection, label: &'static str| {
         let selected = section() == id;
@@ -794,10 +942,19 @@ pub(super) fn RecoveryTools(ws_connected: bool, theme: ThemeConfig) -> Element {
     }
 }
 #[derive(Clone, Copy, PartialEq)]
-enum ToolsSection { Boards, Reset, Launch }
+enum ToolsSection {
+    Boards,
+    Reset,
+    Launch,
+}
 /// One row per reported board: state, latched abort, and its own recovery commands.
 fn boards_section(current: &Snapshot, ws_connected: bool) -> Element {
-    let boards: Vec<Board> = current.status.board_ids().into_iter().filter_map(|id| current.status.board(id).cloned()).collect();
+    let boards: Vec<Board> = current
+        .status
+        .board_ids()
+        .into_iter()
+        .filter_map(|id| current.status.board(id).cloned())
+        .collect();
     rsx! {
         if boards.is_empty() {p{class:"gs-notice","No boards are reported yet."}}
         for board in boards {
@@ -815,7 +972,11 @@ fn boards_section(current: &Snapshot, ws_connected: bool) -> Element {
     }
 }
 /// Reset all boards: one button, one server-issued confirmation.
-fn reset_section(current: &Snapshot, connected: bool, ui: (Signal<bool>, Signal<Option<Pending>>, Signal<String>)) -> Element {
+fn reset_section(
+    current: &Snapshot,
+    connected: bool,
+    ui: (Signal<bool>, Signal<Option<Pending>>, Signal<String>),
+) -> Element {
     let (busy, pending, message) = ui;
     let status = current.status.clone();
     let reset_reason = status.reset_reason(current.elapsed());
@@ -870,14 +1031,23 @@ pub(super) fn server_refusal(error: &str) -> String {
     let body = error.split_once(": ").map_or(error, |(_, body)| body);
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
-        .and_then(|value| value.get("message").and_then(|m| m.as_str()).map(str::to_owned))
+        .and_then(|value| {
+            value
+                .get("message")
+                .and_then(|m| m.as_str())
+                .map(str::to_owned)
+        })
         .unwrap_or_else(|| error.to_owned())
 }
 /// Administrator waiver of absent boards in an unfinished recovery. The
 /// dialog names the boards; the request names exactly those boards, and the
 /// server refuses unless they are still exactly the absent ones.
 #[component]
-fn FinishWithoutAbsentControl(offer: FinishWithoutAbsent, connected: bool, controls_busy: bool) -> Element {
+fn FinishWithoutAbsentControl(
+    offer: FinishWithoutAbsent,
+    connected: bool,
+    controls_busy: bool,
+) -> Element {
     let mut confirming = use_signal(|| None::<Vec<String>>);
     let mut sending = use_signal(|| false);
     let mut result = use_signal(String::new);
@@ -892,7 +1062,12 @@ fn FinishWithoutAbsentControl(offer: FinishWithoutAbsent, connected: bool, contr
     let dialog = confirming.read().clone().map(|boards| {
         let one = boards.len() == 1;
         let joined = boards.join(", ");
-        (boards, joined, if one { "has" } else { "have" }, if one { "it returns" } else { "they return" })
+        (
+            boards,
+            joined,
+            if one { "has" } else { "have" },
+            if one { "it returns" } else { "they return" },
+        )
     });
     rsx! {
         div{class:"gs26-finish-without-absent",style:"display:grid;gap:var(--gs-space-2);justify-items:start;",
@@ -980,7 +1155,15 @@ fn ResetFlow(on_done: EventHandler<String>) -> Element {
                     on_done.call(format!("Reset unavailable: {reason}"));
                     return;
                 }
-                begin_prepare("reset_startup".into(), None, None, snapshot, ui.busy, ui.pending, ui.message);
+                begin_prepare(
+                    "reset_startup".into(),
+                    None,
+                    None,
+                    snapshot,
+                    ui.busy,
+                    ui.pending,
+                    ui.message,
+                );
             } else if !error.is_empty() {
                 on_done.call(format!("Reset unavailable: {error}"));
             }
@@ -990,7 +1173,11 @@ fn ResetFlow(on_done: EventHandler<String>) -> Element {
             reviewed.set(true);
         } else if !is_busy {
             // Preparation refused, the review was cancelled, or Confirm finished.
-            on_done.call(if *reviewed.peek() && text.is_empty() { "Reset cancelled; nothing was sent.".into() } else { text });
+            on_done.call(if *reviewed.peek() && text.is_empty() {
+                "Reset cancelled; nothing was sent.".into()
+            } else {
+                text
+            });
         }
     });
     rsx! {RecoveryDialogs{ws_connected}}
@@ -1005,7 +1192,10 @@ pub(super) fn RecoveryDialogs(ws_connected: bool) -> Element {
         ..
     } = ui;
     let _ = *super::HEADER_CLOCK_TICK.read();
-    let dialog = pending.read().clone().filter(|pending| pending.snapshot.binding == ConnectionBinding::current());
+    let dialog = pending
+        .read()
+        .clone()
+        .filter(|pending| pending.snapshot.binding == ConnectionBinding::current());
     let connected = connected(ui, ws_connected);
     let permitted = crate::auth::can_view_actions();
     rsx! {
@@ -1107,12 +1297,18 @@ mod tests {
     #[test]
     fn finish_without_absent_shows_the_station_refusal_text() {
         assert_eq!(
-            server_refusal(r#"HTTP 409: {"error":"finish_without_absent_refused","message":"The absent boards are now FC, RF. Review and confirm again."}"#),
+            server_refusal(
+                r#"HTTP 409: {"error":"finish_without_absent_refused","message":"The absent boards are now FC, RF. Review and confirm again."}"#
+            ),
             "The absent boards are now FC, RF. Review and confirm again."
         );
         assert_eq!(server_refusal("HTTP 403: Forbidden"), "HTTP 403: Forbidden");
         assert_eq!(server_refusal("connection refused"), "connection refused");
-        let body = serde_json::to_value(FinishWithoutAbsentBody { boards: &["FC".to_string()], confirm: true }).unwrap();
+        let body = serde_json::to_value(FinishWithoutAbsentBody {
+            boards: &["FC".to_string()],
+            confirm: true,
+        })
+        .unwrap();
         assert_eq!(body, serde_json::json!({"boards":["FC"],"confirm":true}));
     }
     fn reviewed_challenge() -> Challenge {
@@ -1125,14 +1321,21 @@ mod tests {
         let mut fresh = reviewed_challenge();
         fresh.ticket = "new-ticket".into();
         fresh.reset_epoch = "e2".into();
-        assert!(same_reviewed_intent(&reviewed, &fresh), "new ticket/epoch for the same intent is allowed");
-        let mut other = fresh.clone(); other.targets = vec!["AB".into()];
+        assert!(
+            same_reviewed_intent(&reviewed, &fresh),
+            "new ticket/epoch for the same intent is allowed"
+        );
+        let mut other = fresh.clone();
+        other.targets = vec!["AB".into()];
         assert!(!same_reviewed_intent(&reviewed, &other));
-        let mut other = fresh.clone(); other.confirmation = "RESET ALL STARTUP; VERIFY AB".into();
+        let mut other = fresh.clone();
+        other.confirmation = "RESET ALL STARTUP; VERIFY AB".into();
         assert!(!same_reviewed_intent(&reviewed, &other));
-        let mut other = fresh.clone(); other.action = "recover_abort".into();
+        let mut other = fresh.clone();
+        other.action = "recover_abort".into();
         assert!(!same_reviewed_intent(&reviewed, &other));
-        let mut other = fresh; other.backend_instance = "restarted".into();
+        let mut other = fresh;
+        other.backend_instance = "restarted".into();
         assert!(!same_reviewed_intent(&reviewed, &other));
     }
     fn resync_challenge() -> Challenge {
@@ -1140,11 +1343,19 @@ mod tests {
             "expires_in_ms":5000,"action":"resync","targets":["AB"],"summary":"Resync AB to NitrousFill.","confirmation":"RESYNC AB TO NITROUSFILL",
             "resync_target_state":5,"resync_target_label":"NitrousFill","outputs_unchanged":true})).unwrap()
     }
-    fn resync_scope() -> Element { challenge_scope_view(&resync_challenge()) }
+    fn resync_scope() -> Element {
+        challenge_scope_view(&resync_challenge())
+    }
     #[test]
     fn resync_review_names_board_and_phase_and_says_no_outputs_move() {
-        assert_eq!(confirm_title(&resync_challenge()), "Resync AB to NitrousFill");
-        assert_eq!(confirm_title(&reviewed_challenge()), "Confirm operator recovery action");
+        assert_eq!(
+            confirm_title(&resync_challenge()),
+            "Resync AB to NitrousFill"
+        );
+        assert_eq!(
+            confirm_title(&reviewed_challenge()),
+            "Confirm operator recovery action"
+        );
         let html = render(resync_scope);
         assert!(html.contains("No outputs move."), "{html}");
         assert!(html.contains("command any output explicitly"));
@@ -1159,18 +1370,25 @@ mod tests {
             "expires_in_ms":5000,"action":"reset_fc_startup","targets":["FC"],"summary":"Reset the FC to Startup.",
             "confirmation":"RESET FC TO STARTUP"})).unwrap()
     }
-    fn fc_reset_scope() -> Element { challenge_scope_view(&fc_reset_challenge()) }
+    fn fc_reset_scope() -> Element {
+        challenge_scope_view(&fc_reset_challenge())
+    }
     #[test]
     fn fc_reset_review_is_one_titled_confirmation_that_keeps_history() {
         assert_eq!(confirm_title(&fc_reset_challenge()), "Reset FC to Startup");
         let html = render(fc_reset_scope);
         assert!(html.contains("Deployment history is kept."), "{html}");
         assert!(html.contains("without an Abort"), "{html}");
-        assert!(!html.contains("Valve position"), "FC reset has no valve readbacks: {html}");
+        assert!(
+            !html.contains("Valve position"),
+            "FC reset has no valve readbacks: {html}"
+        );
         assert!(!html.contains("Outputs move."), "{html}");
     }
     #[cfg(not(target_arch = "wasm32"))]
-    mod refresh_native_tests { include!("board_recovery_refresh_native_tests.rs"); }
+    mod refresh_native_tests {
+        include!("board_recovery_refresh_native_tests.rs");
+    }
     #[test]
     fn older_status_cannot_rewind_post_prepare_context_but_authority_change_is_seen() {
         let status: Status = serde_json::from_str(include_str!(
@@ -1217,10 +1435,10 @@ mod tests {
         .unwrap()
     }
     fn host_result() -> Element {
-        operation_view(&result(true),&BOARD_IDS)
+        operation_view(&result(true), &BOARD_IDS)
     }
     fn selected_result() -> Element {
-        operation_view(&result(false),&BOARD_IDS)
+        operation_view(&result(false), &BOARD_IDS)
     }
     fn host_scope() -> Element {
         let ticket: Challenge = serde_json::from_value(serde_json::json!({
@@ -1238,33 +1456,75 @@ mod tests {
         dioxus::ssr::render(&dom)
     }
     fn finish_ready() -> Element {
-        rsx!{FinishWithoutAbsentControl{offer:FinishWithoutAbsent::Ready{absent:vec!["FC".into(),"RF".into()]},connected:true,controls_busy:false}}
+        rsx! {FinishWithoutAbsentControl{offer:FinishWithoutAbsent::Ready{absent:vec!["FC".into(),"RF".into()]},connected:true,controls_busy:false}}
     }
     fn finish_blocked() -> Element {
-        rsx!{FinishWithoutAbsentControl{offer:FinishWithoutAbsent::Blocked{absent:vec!["FC".into()],reason:"DAQ on the network still needs recovery. Recover it first.".into()},connected:true,controls_busy:false}}
+        rsx! {FinishWithoutAbsentControl{offer:FinishWithoutAbsent::Blocked{absent:vec!["FC".into()],reason:"DAQ on the network still needs recovery. Recover it first.".into()},connected:true,controls_busy:false}}
     }
     #[test]
     fn finish_without_absent_control_names_the_boards_and_explains_when_unavailable() {
         let ready = render(finish_ready);
-        assert!(ready.contains("Finish without absent boards") && ready.contains("without FC, RF, which are not on the network"), "{ready}");
+        assert!(
+            ready.contains("Finish without absent boards")
+                && ready.contains("without FC, RF, which are not on the network"),
+            "{ready}"
+        );
         assert!(!ready.contains("disabled"), "{ready}");
         let blocked = render(finish_blocked);
-        assert!(blocked.contains("disabled") && blocked.contains("Unavailable: DAQ on the network still needs recovery"), "{blocked}");
-        assert!(blocked.contains("without FC, which is not on the network"), "{blocked}");
+        assert!(
+            blocked.contains("disabled")
+                && blocked.contains("Unavailable: DAQ on the network still needs recovery"),
+            "{blocked}"
+        );
+        assert!(
+            blocked.contains("without FC, which is not on the network"),
+            "{blocked}"
+        );
     }
     #[test]
     fn state_line_never_calls_an_aborted_stale_or_paused_board_healthy() {
         use super::super::network_health::board_display::Health;
-        assert_eq!(state_health("Idle", true, Some(false), false, false, false), (Health::Healthy, "Idle".into()));
-        assert_eq!(state_health("Aborted", true, Some(true), false, false, false).0, Health::Unhealthy);
-        assert_eq!(state_health("Startup", true, Some(true), false, false, false), (Health::Unhealthy, "Startup · abort latched".into()));
-        assert_eq!(state_health("Idle", true, Some(false), false, true, false).0, Health::Unhealthy, "an Abort push is unhealthy");
-        assert_eq!(state_health("Idle", true, Some(false), true, false, false).0, Health::Unhealthy, "a required recovery is unhealthy");
-        assert_eq!(state_health("Idle", false, Some(false), false, false, false).0, Health::Stale, "a readback that is not fresh is stale");
-        assert_eq!(state_health("Idle", true, Some(false), false, false, true).0, Health::Stale, "paused AV-bay queries are stale");
-        assert_eq!(state_health("", true, None, false, false, false), (Health::Stale, "Unknown".into()));
+        assert_eq!(
+            state_health("Idle", true, Some(false), false, false, false),
+            (Health::Healthy, "Idle".into())
+        );
+        assert_eq!(
+            state_health("Aborted", true, Some(true), false, false, false).0,
+            Health::Unhealthy
+        );
+        assert_eq!(
+            state_health("Startup", true, Some(true), false, false, false),
+            (Health::Unhealthy, "Startup · abort latched".into())
+        );
+        assert_eq!(
+            state_health("Idle", true, Some(false), false, true, false).0,
+            Health::Unhealthy,
+            "an Abort push is unhealthy"
+        );
+        assert_eq!(
+            state_health("Idle", true, Some(false), true, false, false).0,
+            Health::Unhealthy,
+            "a required recovery is unhealthy"
+        );
+        assert_eq!(
+            state_health("Idle", false, Some(false), false, false, false).0,
+            Health::Stale,
+            "a readback that is not fresh is stale"
+        );
+        assert_eq!(
+            state_health("Idle", true, Some(false), false, false, true).0,
+            Health::Stale,
+            "paused AV-bay queries are stale"
+        );
+        assert_eq!(
+            state_health("", true, None, false, false, false),
+            (Health::Stale, "Unknown".into())
+        );
         // An Abort outranks staleness: a stale aborted board is still unhealthy.
-        assert_eq!(state_health("Aborted", false, Some(true), false, false, true).0, Health::Unhealthy);
+        assert_eq!(
+            state_health("Aborted", false, Some(true), false, false, true).0,
+            Health::Unhealthy
+        );
     }
     #[test]
     fn network_health_follows_server_policy_not_displayed_age() {

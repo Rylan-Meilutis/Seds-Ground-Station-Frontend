@@ -28,7 +28,12 @@ pub(super) fn patch_body(links: &[Option<String>; 2]) -> Value {
 
 /// Current links from `/api/firmware-sim` (bay.plant.dac.patch).
 pub(super) fn links_from(status: &Value) -> [Option<String>; 2] {
-    let get = |k: &str| status.pointer(&format!("/bay/plant/dac/patch/{k}/target")).and_then(Value::as_str).map(str::to_owned);
+    let get = |k: &str| {
+        status
+            .pointer(&format!("/bay/plant/dac/patch/{k}/target"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     [get("dac1"), get("dac2")]
 }
 
@@ -59,9 +64,18 @@ pub(super) fn DacSimPatchView(theme: ThemeConfig, status: Value, admin: bool) ->
     let mut pending = use_signal(|| None::<usize>);
     let mut message = use_signal(String::new);
     let volts: Vec<String> = (0..2)
-        .map(|c| status.pointer(&format!("/bay/plant/dac/connector_v/{c}")).and_then(Value::as_f64).map(|v| format!("{v:.3} V")).unwrap_or_else(|| "off".into()))
+        .map(|c| {
+            status
+                .pointer(&format!("/bay/plant/dac/connector_v/{c}"))
+                .and_then(Value::as_f64)
+                .map(|v| format!("{v:.3} V"))
+                .unwrap_or_else(|| "off".into())
+        })
         .collect();
-    let swapped = status.pointer("/bay/plant/dac/p10_inputs_swapped").and_then(Value::as_bool).unwrap_or(false);
+    let swapped = status
+        .pointer("/bay/plant/dac/p10_inputs_swapped")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let row_h = 26.0;
     let height = row_h * INPUTS.len() as f64 + 10.0;
     let y_in = |i: usize| 15.0 + row_h * i as f64;
@@ -69,13 +83,27 @@ pub(super) fn DacSimPatchView(theme: ThemeConfig, status: Value, admin: bool) ->
     let mut send = move |next: [Option<String>; 2]| {
         let body = patch_body(&next);
         let owner = super::recording_download::ExportOwner::capture_ordinary_selected(|| true);
-        let request = super::station_settings_request::post_captured::<_, Value>("/api/firmware-sim/control", &body, owner);
+        let request = super::station_settings_request::post_captured::<_, Value>(
+            "/api/firmware-sim/control",
+            &body,
+            owner,
+        );
         message.set("Patching...".into());
         spawn(async move {
-            message.set(match request.await { Ok(_) => "Patched.".into(), Err(e) => format!("Refused: {e}") });
+            message.set(match request.await {
+                Ok(_) => "Patched.".into(),
+                Err(e) => format!("Refused: {e}"),
+            });
         });
     };
-    let lines: Vec<(usize, usize)> = (0..2).filter_map(|c| links[c].as_ref().and_then(|t| INPUTS.iter().position(|(id, _)| id == t)).map(|i| (c, i))).collect();
+    let lines: Vec<(usize, usize)> = (0..2)
+        .filter_map(|c| {
+            links[c]
+                .as_ref()
+                .and_then(|t| INPUTS.iter().position(|(id, _)| id == t))
+                .map(|i| (c, i))
+        })
+        .collect();
     rsx! {
         section {class:"gs26-dac-sim-patch", style:"border:2px dashed #a33; border-radius:8px; padding:10px; margin:10px 0;",
             h4 {style:"margin:0 0 6px 0;", "Simulated loopback cable (SIMULATED FIRMWARE)"}
@@ -139,8 +167,14 @@ mod tests {
         let body = patch_body(&links);
         assert_eq!(body["patch"]["dac1"], "hvain1");
         assert!(body["patch"]["dac2"].is_null());
-        assert!(body["patch"].get("dac1_attenuation").is_none(), "attenuations are not reset by re-patching");
-        assert!(INPUTS.iter().all(|(id, _)| !id.starts_with("sar")), "only inputs the plant routes");
+        assert!(
+            body["patch"].get("dac1_attenuation").is_none(),
+            "attenuations are not reset by re-patching"
+        );
+        assert!(
+            INPUTS.iter().all(|(id, _)| !id.starts_with("sar")),
+            "only inputs the plant routes"
+        );
     }
 
     fn render(root: fn() -> Element) -> String {
@@ -151,10 +185,18 @@ mod tests {
 
     #[test]
     fn diagram_shows_the_patch_and_gates_controls() {
-        let html = render(|| rsx! { DacSimPatchView { theme: ThemeConfig::default(), status: status(), admin: true } });
-        assert!(html.contains("Simulated loopback cable") && html.contains("CC PT HVAIN1") && html.contains("<line"));
+        let html = render(
+            || rsx! { DacSimPatchView { theme: ThemeConfig::default(), status: status(), admin: true } },
+        );
+        assert!(
+            html.contains("Simulated loopback cable")
+                && html.contains("CC PT HVAIN1")
+                && html.contains("<line")
+        );
         assert!(html.contains("3.300 V") && html.contains("Disconnect all"));
-        let viewer = render(|| rsx! { DacSimPatchView { theme: ThemeConfig::default(), status: status(), admin: false } });
+        let viewer = render(
+            || rsx! { DacSimPatchView { theme: ThemeConfig::default(), status: status(), admin: false } },
+        );
         assert!(!viewer.contains("Disconnect all") && viewer.contains("needs an administrator"));
     }
 }

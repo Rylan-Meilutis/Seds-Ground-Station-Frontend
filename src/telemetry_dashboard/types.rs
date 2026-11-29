@@ -45,7 +45,11 @@ pub fn canonicalize_legacy_type_names(value: &mut serde_json::Value) -> bool {
                 }
             }
             serde_json::Value::Object(map) => {
-                let legacy: Vec<String> = map.keys().filter(|k| renamed(k).is_some()).cloned().collect();
+                let legacy: Vec<String> = map
+                    .keys()
+                    .filter(|k| renamed(k).is_some())
+                    .cloned()
+                    .collect();
                 for key in legacy {
                     let new = renamed(&key).unwrap().to_string();
                     if let Some(item) = map.remove(&key) {
@@ -602,10 +606,16 @@ mod tests {
             "timestamp_ms": 1, "data_type": "FUEL_TANK_PRESSURE", "sender_id": "VB", "values": [512.0]
         }))
         .unwrap();
-        assert_eq!(row.interned_data_type_id(), super::intern_telemetry_text("OX_TANK_PRESSURE"));
+        assert_eq!(
+            row.interned_data_type_id(),
+            super::intern_telemetry_text("OX_TANK_PRESSURE")
+        );
         row.refresh_interned_ids();
         assert_eq!(row.data_type, "OX_TANK_PRESSURE");
-        assert_eq!(row.interned_data_type_id(), super::intern_telemetry_text("OX_TANK_PRESSURE"));
+        assert_eq!(
+            row.interned_data_type_id(),
+            super::intern_telemetry_text("OX_TANK_PRESSURE")
+        );
         assert_eq!(super::canonical_data_type("KG1000"), "KG1000");
     }
 
@@ -619,7 +629,10 @@ mod tests {
         assert_eq!(layout["data_tab"]["tabs"][0]["id"], "OX_TANK_PRESSURE");
         assert_eq!(layout["data_tab"]["tabs"][0]["label"], "Ox Tank Pressure");
         assert_eq!(layout["data_tab"]["tabs"][1]["id"], "FUEL_FLOW");
-        assert_eq!(layout["data_tab"]["tabs"][1]["label"], "Fuel flow (FUEL_TANK_PRESSURE text)");
+        assert_eq!(
+            layout["data_tab"]["tabs"][1]["label"],
+            "Fuel flow (FUEL_TANK_PRESSURE text)"
+        );
         assert_eq!(layout["per_type"]["OX_TANK_PRESSURE"]["min"], 0);
         assert!(!super::canonicalize_legacy_type_names(&mut layout));
     }
@@ -634,7 +647,11 @@ mod tests {
         .unwrap();
         assert_eq!((old.over_range, old.over_range_low), (0, 0));
         assert_eq!(old.reading(0), Reading::Value(0.5));
-        assert_eq!(old.reading(1), Reading::Missing, "null without a flag stays no data");
+        assert_eq!(
+            old.reading(1),
+            Reading::Missing,
+            "null without a flag stays no data"
+        );
         // Zero bits are omitted again, so cached rows keep their old shape.
         assert!(!serde_json::to_string(&old).unwrap().contains("over_range"));
 
@@ -647,7 +664,8 @@ mod tests {
         assert_eq!(new.over_range_at(2), None);
         assert_eq!(new.reading(2), Reading::Value(3.0));
         // The persisted telemetry cache round-trips the bits.
-        let cached: TelemetryRow = serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+        let cached: TelemetryRow =
+            serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
         assert_eq!((cached.over_range, cached.over_range_low), (3, 2));
     }
 
@@ -668,8 +686,8 @@ mod tests {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TelemetryRow {
     /// Canonical device UTC only when the backend has explicit source evidence.
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    pub source_timestamp_ms:Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_timestamp_ms: Option<i64>,
     pub timestamp_ms: i64,
     #[serde(default)]
     pub received_timestamp_ms: i64,

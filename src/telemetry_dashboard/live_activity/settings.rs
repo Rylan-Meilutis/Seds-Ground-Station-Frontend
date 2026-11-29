@@ -31,9 +31,21 @@ pub(in crate::telemetry_dashboard) fn LiveActivitySettingsCard(theme: ThemeConfi
     let chip = |on: bool| {
         format!(
             "padding:6px 10px; border-radius:8px; border:1px solid {}; background:{}; color:{}; cursor:pointer;",
-            if on { &theme.info_accent } else { &theme.button_border },
-            if on { &theme.info_background } else { &theme.button_background },
-            if on { &theme.info_text } else { &theme.button_text },
+            if on {
+                &theme.info_accent
+            } else {
+                &theme.button_border
+            },
+            if on {
+                &theme.info_background
+            } else {
+                &theme.button_background
+            },
+            if on {
+                &theme.info_text
+            } else {
+                &theme.button_text
+            },
         )
     };
     rsx! {

@@ -110,22 +110,39 @@ pub(crate) fn review_label(fire: &Fire) -> String {
     if fire.review.exclude_from_fit {
         label.push_str(", excluded from fit");
     }
-    label.push_str(if fire.in_fit { " — used by the motor fit" } else { " — not in the fit" });
+    label.push_str(if fire.in_fit {
+        " — used by the motor fit"
+    } else {
+        " — not in the fit"
+    });
     label
 }
 
 /// The metadata edits typed in the form (text fields), as a patch against `fire`.
-pub(crate) fn metadata_patch(fire: &Fire, label: &str, fill: &str, ambient: &str, tank: &str, supercharge: &str, notes: &str) -> Result<Patch, String> {
+pub(crate) fn metadata_patch(
+    fire: &Fire,
+    label: &str,
+    fill: &str,
+    ambient: &str,
+    tank: &str,
+    supercharge: &str,
+    notes: &str,
+) -> Result<Patch, String> {
     let parse = |text: &str, name: &str, old: Option<f64>| -> Result<Option<f64>, String> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(None);
         }
-        let v: f64 = text.parse().ok().filter(|v: &f64| v.is_finite()).ok_or_else(|| format!("{name} must be a number."))?;
+        let v: f64 = text
+            .parse()
+            .ok()
+            .filter(|v: &f64| v.is_finite())
+            .ok_or_else(|| format!("{name} must be a number."))?;
         Ok((old.is_none_or(|o| (o - v).abs() > 1e-9)).then_some(v))
     };
     Ok(Patch {
-        label: (label.trim() != fire.label && !label.trim().is_empty()).then(|| label.trim().to_owned()),
+        label: (label.trim() != fire.label && !label.trim().is_empty())
+            .then(|| label.trim().to_owned()),
         fill_kg: parse(fill, "Fill", fire.fill_kg)?,
         ambient_c: parse(ambient, "Ambient temperature", fire.ambient_c)?,
         tank_psi_at_ignition: parse(tank, "Tank pressure", fire.tank_psi_at_ignition)?,
@@ -153,11 +170,18 @@ pub(super) fn FireArchiveSettings(theme: super::layout::ThemeConfig) -> Element 
         }
         busy.set(true);
         let owner = factory.capture();
-        let work = super::station_settings_request::patch_captured::<_, Fire>(&record_path(&id), &patch, owner);
+        let work = super::station_settings_request::patch_captured::<_, Fire>(
+            &record_path(&id),
+            &patch,
+            owner,
+        );
         spawn(async move {
             match work.await {
                 Ok(_) => result.set(Some((true, "Fire record updated.".into()))),
-                Err(e) => result.set(Some((false, format!("Fire record not changed: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!("Fire record not changed: {}", super::igt::refusal(&e)),
+                ))),
             }
             busy.set(false);
             revision += 1;
@@ -201,14 +225,28 @@ pub(super) fn FireArchiveView(
 }
 
 #[component]
-fn FireRow(theme: super::layout::ThemeConfig, fire: Fire, can_review: bool, busy: bool, on_patch: EventHandler<(String, Patch)>) -> Element {
+fn FireRow(
+    theme: super::layout::ThemeConfig,
+    fire: Fire,
+    can_review: bool,
+    busy: bool,
+    on_patch: EventHandler<(String, Patch)>,
+) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut curve = use_signal(|| None::<Result<Curve, String>>);
     let label = use_signal(|| fire.label.clone());
     let fill = use_signal(|| fire.fill_kg.map(|v| format!("{v}")).unwrap_or_default());
     let ambient = use_signal(|| fire.ambient_c.map(|v| format!("{v}")).unwrap_or_default());
-    let tank = use_signal(|| fire.tank_psi_at_ignition.map(|v| format!("{v}")).unwrap_or_default());
-    let supercharge = use_signal(|| fire.supercharge_psi.map(|v| format!("{v}")).unwrap_or_default());
+    let tank = use_signal(|| {
+        fire.tank_psi_at_ignition
+            .map(|v| format!("{v}"))
+            .unwrap_or_default()
+    });
+    let supercharge = use_signal(|| {
+        fire.supercharge_psi
+            .map(|v| format!("{v}"))
+            .unwrap_or_default()
+    });
     let mut notes = use_signal(|| fire.review.notes.clone());
     let mut problem = use_signal(|| None::<String>);
     let mut replaying = use_signal(|| false);
@@ -235,17 +273,41 @@ fn FireRow(theme: super::layout::ThemeConfig, fire: Fire, can_review: bool, busy
     };
     let set_status = |status: &'static str| {
         let id = id.clone();
-        move |_| on_patch.call((id.clone(), Patch { status: Some(status.into()), ..Patch::default() }))
+        move |_| {
+            on_patch.call((
+                id.clone(),
+                Patch {
+                    status: Some(status.into()),
+                    ..Patch::default()
+                },
+            ))
+        }
     };
     let toggle_exclude = {
         let id = id.clone();
         let exclude = !fire.review.exclude_from_fit;
-        move |_| on_patch.call((id.clone(), Patch { exclude_from_fit: Some(exclude), ..Patch::default() }))
+        move |_| {
+            on_patch.call((
+                id.clone(),
+                Patch {
+                    exclude_from_fit: Some(exclude),
+                    ..Patch::default()
+                },
+            ))
+        }
     };
     let save_meta = {
         let id = id.clone();
         let fire = fire.clone();
-        move |_| match metadata_patch(&fire, &label.peek(), &fill.peek(), &ambient.peek(), &tank.peek(), &supercharge.peek(), &notes.peek()) {
+        move |_| match metadata_patch(
+            &fire,
+            &label.peek(),
+            &fill.peek(),
+            &ambient.peek(),
+            &tank.peek(),
+            &supercharge.peek(),
+            &notes.peek(),
+        ) {
             Ok(patch) if patch.is_empty() => problem.set(Some("Nothing changed.".into())),
             Ok(patch) => {
                 problem.set(None);
@@ -340,25 +402,52 @@ mod tests {
         let mut p = fire("pending");
         p.simulated = true;
         p.review.exclude_from_fit = true;
-        assert_eq!(review_label(&p), "Pending review, simulated, excluded from fit — not in the fit");
+        assert_eq!(
+            review_label(&p),
+            "Pending review, simulated, excluded from fit — not in the fit"
+        );
         let empty: Archive = serde_json::from_value(json!({"fires": [{}]})).unwrap();
         assert_eq!(empty.fires[0].review.status, "");
-        let patch = metadata_patch(&f, "2026-11-16 static fire", "5.65", "4", "404", "", "").unwrap();
-        assert_eq!(serde_json::to_value(&patch).unwrap(), json!({"ambient_c": 4.0}));
-        assert!(metadata_patch(&f, "x", "abc", "", "", "", "").unwrap_err().contains("Fill"));
+        let patch =
+            metadata_patch(&f, "2026-11-16 static fire", "5.65", "4", "404", "", "").unwrap();
+        assert_eq!(
+            serde_json::to_value(&patch).unwrap(),
+            json!({"ambient_c": 4.0})
+        );
+        assert!(
+            metadata_patch(&f, "x", "abc", "", "", "", "")
+                .unwrap_err()
+                .contains("Fill")
+        );
         let notes = metadata_patch(&f, "", "", "", "", "", "bad tare").unwrap();
-        assert_eq!(serde_json::to_value(&notes).unwrap(), json!({"notes": "bad tare"}));
-        assert!(metadata_patch(&f, "", "5.65", "", "404", "", "").unwrap().is_empty());
-        assert_eq!(serde_json::to_value(Patch { status: Some("rejected".into()), ..Patch::default() }).unwrap(), json!({"status": "rejected"}));
+        assert_eq!(
+            serde_json::to_value(&notes).unwrap(),
+            json!({"notes": "bad tare"})
+        );
+        assert!(
+            metadata_patch(&f, "", "5.65", "", "404", "", "")
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            serde_json::to_value(Patch {
+                status: Some("rejected".into()),
+                ..Patch::default()
+            })
+            .unwrap(),
+            json!({"status": "rejected"})
+        );
         assert_eq!(thrust_path("a b"), "/api/fire_archive/a%20b/thrust");
     }
 
     fn render(can_review: bool) -> String {
         let mut dom = VirtualDom::new_with_props(
-            |can_review: bool| rsx! {
-                FireArchiveView { theme: super::super::layout::ThemeConfig::default(),
-                    archive: Some(Ok(Archive { fires: vec![fire("pending"), fire("accepted")] })),
-                    can_review, busy: false, result: None, on_patch: |_| {} }
+            |can_review: bool| {
+                rsx! {
+                    FireArchiveView { theme: super::super::layout::ThemeConfig::default(),
+                        archive: Some(Ok(Archive { fires: vec![fire("pending"), fire("accepted")] })),
+                        can_review, busy: false, result: None, on_patch: |_| {} }
+                }
             },
             can_review,
         );
@@ -369,7 +458,12 @@ mod tests {
     #[test]
     fn review_controls_only_with_command_permission() {
         let page = render(true);
-        assert!(page.contains("data-review-controls") && page.contains("Exclude from fit") && page.contains("Save metadata"), "{page}");
+        assert!(
+            page.contains("data-review-controls")
+                && page.contains("Exclude from fit")
+                && page.contains("Save metadata"),
+            "{page}"
+        );
         assert!(page.contains("Pending review") && page.contains("KG50 slope unverified"));
         let viewer = render(false);
         assert!(!viewer.contains("data-review-controls"));

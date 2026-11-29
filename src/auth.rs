@@ -94,22 +94,32 @@ pub struct CommandProxyRequest {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct CommandProxyStatus {
-    #[serde(default)] pub supported: bool,
-    #[serde(default)] pub paired: bool,
-    #[serde(default)] pub connected: bool,
-    #[serde(default)] pub available: bool,
+    #[serde(default)]
+    pub supported: bool,
+    #[serde(default)]
+    pub paired: bool,
+    #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
+    pub available: bool,
     pub primary_mode: Option<serde_json::Value>,
-    #[serde(default)] pub supported_commands: Vec<String>,
+    #[serde(default)]
+    pub supported_commands: Vec<String>,
     pub pending: Option<CommandProxyRequest>,
     pub last: Option<CommandProxyRequest>,
-    #[serde(default)] pub reason: String,
+    #[serde(default)]
+    pub reason: String,
     /// RRLS takeover: the primary is out of range; these AV-bay commands go to
     /// this RRLS's own command endpoint, not the proxy.
-    #[serde(default)] pub takeover: bool,
-    #[serde(default)] pub takeover_commands: Vec<String>,
+    #[serde(default)]
+    pub takeover: bool,
+    #[serde(default)]
+    pub takeover_commands: Vec<String>,
 }
 pub fn update_command_proxy(status: Option<CommandProxyStatus>) {
-    if let Ok(mut current) = CURRENT_STATUS.lock() { current.command_proxy = status; }
+    if let Ok(mut current) = CURRENT_STATUS.lock() {
+        current.command_proxy = status;
+    }
 }
 pub fn is_local_station_command(cmd: &str) -> bool {
     // RadioModemCheck checks this station's own radio (/api/radio/modem/check
@@ -117,7 +127,8 @@ pub fn is_local_station_command(cmd: &str) -> bool {
     matches!(cmd, "ResetTClock" | "RadioModemCheck")
 }
 pub fn command_uses_primary_proxy(status: &SessionStatus, cmd: &str) -> bool {
-    status.station_role.as_deref() == Some("rrls") && !is_local_station_command(cmd)
+    status.station_role.as_deref() == Some("rrls")
+        && !is_local_station_command(cmd)
         && !rrls_takeover_command(status, cmd)
 }
 /// An RRLS holding a takeover sends this AV-bay command itself.
@@ -261,14 +272,23 @@ pub(crate) fn request_identity() -> Option<RequestIdentity> {
     REQUEST_REVISION.capture(session.as_ref().map(|session| session.token.clone()))
 }
 pub(crate) fn request_identity_is_current(identity: &RequestIdentity) -> bool {
-    let Ok(session) = CURRENT_SESSION.lock() else { return false; };
-    REQUEST_REVISION.matches(identity, session.as_ref().map(|session| session.token.as_str()))
+    let Ok(session) = CURRENT_SESSION.lock() else {
+        return false;
+    };
+    REQUEST_REVISION.matches(
+        identity,
+        session.as_ref().map(|session| session.token.as_str()),
+    )
 }
 fn authority_changed(before: &SessionStatus, after: &SessionStatus) -> bool {
-    before.authenticated != after.authenticated || before.anonymous != after.anonymous
-        || before.username != after.username || before.roles != after.roles
-        || before.permissions != after.permissions || before.session_type != after.session_type
-        || before.expires_at_ms != after.expires_at_ms || before.station_role != after.station_role
+    before.authenticated != after.authenticated
+        || before.anonymous != after.anonymous
+        || before.username != after.username
+        || before.roles != after.roles
+        || before.permissions != after.permissions
+        || before.session_type != after.session_type
+        || before.expires_at_ms != after.expires_at_ms
+        || before.station_role != after.station_role
         || before.allowed_commands != after.allowed_commands
         || before.can_view_calibration != after.can_view_calibration
         || before.can_edit_calibration != after.can_edit_calibration
@@ -316,7 +336,12 @@ pub fn station_name() -> String {
 
 /// [`station_name`] for a given session status.
 pub fn station_name_of(status: &SessionStatus) -> String {
-    if let Some(name) = status.station_name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+    if let Some(name) = status
+        .station_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
         return name.chars().take(64).collect();
     }
     match status.station_role.as_deref() {
@@ -330,7 +355,8 @@ pub fn is_admin() -> bool {
     status.authenticated && !status.anonymous && status.roles.iter().any(|role| role == "admin")
 }
 
-pub(crate) static RRLS_CLOCK_RESET_SUPPORTED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+pub(crate) static RRLS_CLOCK_RESET_SUPPORTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub fn can_send_command(cmd: &str) -> bool {
     can_send_command_for_status(&current_status(), cmd)
@@ -344,24 +370,43 @@ pub fn primary_proxy_unavailable_reason(cmd: &str) -> Option<String> {
         return None;
     }
     match status.command_proxy.as_ref() {
-        Some(proxy) if proxy.supported && proxy.paired && proxy.connected && proxy.available
-            && proxy.supported_commands.iter().any(|name| name == cmd) => None,
-        Some(proxy) if proxy.supported && proxy.paired && proxy.connected && proxy.available =>
-            Some("The primary ground station does not offer this command".into()),
-        Some(proxy) if !proxy.reason.trim().is_empty() =>
-            Some(format!("Primary GS link not ready: {}", proxy.reason)),
+        Some(proxy)
+            if proxy.supported
+                && proxy.paired
+                && proxy.connected
+                && proxy.available
+                && proxy.supported_commands.iter().any(|name| name == cmd) =>
+        {
+            None
+        }
+        Some(proxy) if proxy.supported && proxy.paired && proxy.connected && proxy.available => {
+            Some("The primary ground station does not offer this command".into())
+        }
+        Some(proxy) if !proxy.reason.trim().is_empty() => {
+            Some(format!("Primary GS link not ready: {}", proxy.reason))
+        }
         _ => Some("Primary GS link not ready".into()),
     }
 }
 
 fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> bool {
-    if command_uses_primary_proxy(status, cmd) && !status.command_proxy.as_ref().is_some_and(|proxy|
-        proxy.supported && proxy.paired && proxy.connected && proxy.available
-            && proxy.supported_commands.iter().any(|name|name == cmd)) {
+    if command_uses_primary_proxy(status, cmd)
+        && !status.command_proxy.as_ref().is_some_and(|proxy| {
+            proxy.supported
+                && proxy.paired
+                && proxy.connected
+                && proxy.available
+                && proxy.supported_commands.iter().any(|name| name == cmd)
+        })
+    {
         return false;
     }
-    if status.station_role.as_deref() == Some("rrls") && cmd == "ResetTClock"
-        && !RRLS_CLOCK_RESET_SUPPORTED.load(std::sync::atomic::Ordering::Relaxed) { return false; }
+    if status.station_role.as_deref() == Some("rrls")
+        && cmd == "ResetTClock"
+        && !RRLS_CLOCK_RESET_SUPPORTED.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return false;
+    }
     if status.roles.iter().any(|role| role == "admin") {
         return true;
     }
@@ -456,7 +501,11 @@ pub(crate) fn hold_station_identity_for_test() {
     HELD.with(|held| {
         let mut held = held.borrow_mut();
         if held.is_none() {
-            *held = Some(STATION_IDENTITY.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+            *held = Some(
+                STATION_IDENTITY
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
         }
     });
 }
@@ -563,7 +612,9 @@ pub async fn fetch_session_status(
     configure_browser_discovery(status.station_pairing.as_ref());
     if let Ok(mut session_slot) = CURRENT_SESSION.lock() {
         if let Ok(mut current) = CURRENT_STATUS.lock() {
-            if authority_changed(&current, &status) { REQUEST_REVISION.invalidate(); }
+            if authority_changed(&current, &status) {
+                REQUEST_REVISION.invalidate();
+            }
             *current = status.clone();
         }
         if let Some(session) = session_slot.as_mut() {
@@ -820,11 +871,18 @@ pub async fn logout(base: &str, skip_tls_verify: bool) -> Result<(), String> {
     Ok(())
 }
 
-
 /// A local station (demo, replay file) answers its own session routes.
 fn local_auth(method: &str, url: &str, body: Option<&str>) -> Option<Result<String, String>> {
-    let reply = crate::telemetry_dashboard::station_link::request_url(method, url, body.map(str::as_bytes))?;
-    Some(if reply.ok() { Ok(reply.text()) } else { Err(format!("HTTP {}: {}", reply.status, reply.text())) })
+    let reply = crate::telemetry_dashboard::station_link::request_url(
+        method,
+        url,
+        body.map(str::as_bytes),
+    )?;
+    Some(if reply.ok() {
+        Ok(reply.text())
+    } else {
+        Err(format!("HTTP {}: {}", reply.status, reply.text()))
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1284,7 +1342,16 @@ mod recovery_command_permissions {
             station_role: Some("rrls".into()),
             ..SessionStatus::default()
         };
-        for cmd in ["Pilot", "Nitrogen", "NitrogenClose", "NitrousClose", "DeployChutes", "ResetFlightState", "ResetTClock", "Abort"] {
+        for cmd in [
+            "Pilot",
+            "Nitrogen",
+            "NitrogenClose",
+            "NitrousClose",
+            "DeployChutes",
+            "ResetFlightState",
+            "ResetTClock",
+            "Abort",
+        ] {
             assert!(!can_send_command_for_status(&status, cmd), "{cmd}");
         }
         status.station_role = Some("primary".into());
@@ -1297,37 +1364,66 @@ mod primary_proxy_permissions {
     use super::*;
     #[test]
     fn signed_catalog_does_not_bypass_local_permission_or_availability() {
-        let mut status=SessionStatus {station_role:Some("rrls".into()),permissions:Permissions {send_commands:true,..Default::default()},allowed_commands:vec!["Pilot".into()],command_proxy:Some(CommandProxyStatus {supported:true,paired:true,connected:true,available:true,supported_commands:vec!["Pilot".into(),"Launch".into()],..Default::default()}),..Default::default()};
-        assert!(can_send_command_for_status(&status,"Pilot"));
-        assert!(!can_send_command_for_status(&status,"Launch"));
-        assert!(!can_send_command_for_status(&status,"ResetFlightState"));
-        status.command_proxy.as_mut().unwrap().available=false;
-        assert!(!can_send_command_for_status(&status,"Pilot"));
-        status.roles=vec!["admin".into()];
-        assert!(!can_send_command_for_status(&status,"Pilot"));
-        status.command_proxy=None;
-        assert!(!can_send_command_for_status(&status,"Pilot"));
-        assert!(can_send_command_for_status(&status,"RadioModemCheck"));
+        let mut status = SessionStatus {
+            station_role: Some("rrls".into()),
+            permissions: Permissions {
+                send_commands: true,
+                ..Default::default()
+            },
+            allowed_commands: vec!["Pilot".into()],
+            command_proxy: Some(CommandProxyStatus {
+                supported: true,
+                paired: true,
+                connected: true,
+                available: true,
+                supported_commands: vec!["Pilot".into(), "Launch".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(can_send_command_for_status(&status, "Pilot"));
+        assert!(!can_send_command_for_status(&status, "Launch"));
+        assert!(!can_send_command_for_status(&status, "ResetFlightState"));
+        status.command_proxy.as_mut().unwrap().available = false;
+        assert!(!can_send_command_for_status(&status, "Pilot"));
+        status.roles = vec!["admin".into()];
+        assert!(!can_send_command_for_status(&status, "Pilot"));
+        status.command_proxy = None;
+        assert!(!can_send_command_for_status(&status, "Pilot"));
+        assert!(can_send_command_for_status(&status, "RadioModemCheck"));
     }
     #[test]
     fn rrls_takeover_sends_only_listed_av_bay_commands_itself() {
         // Primary out of range: no proxy available, but the RRLS holds a takeover.
-        let mut status=SessionStatus {station_role:Some("rrls".into()),roles:vec!["admin".into()],command_proxy:Some(CommandProxyStatus {supported:true,paired:true,takeover:true,takeover_commands:vec!["DeployParachute".into()],..Default::default()}),..Default::default()};
-        assert!(!command_uses_primary_proxy(&status,"DeployParachute"));
-        assert!(can_send_command_for_status(&status,"DeployParachute"));
+        let mut status = SessionStatus {
+            station_role: Some("rrls".into()),
+            roles: vec!["admin".into()],
+            command_proxy: Some(CommandProxyStatus {
+                supported: true,
+                paired: true,
+                takeover: true,
+                takeover_commands: vec!["DeployParachute".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(!command_uses_primary_proxy(&status, "DeployParachute"));
+        assert!(can_send_command_for_status(&status, "DeployParachute"));
         // Fill and launch controls still need the primary.
-        assert!(command_uses_primary_proxy(&status,"Nitrous"));
-        assert!(!can_send_command_for_status(&status,"Nitrous"));
-        status.command_proxy.as_mut().unwrap().takeover=false;
-        assert!(command_uses_primary_proxy(&status,"DeployParachute"));
-        assert!(!can_send_command_for_status(&status,"DeployParachute"));
+        assert!(command_uses_primary_proxy(&status, "Nitrous"));
+        assert!(!can_send_command_for_status(&status, "Nitrous"));
+        status.command_proxy.as_mut().unwrap().takeover = false;
+        assert!(command_uses_primary_proxy(&status, "DeployParachute"));
+        assert!(!can_send_command_for_status(&status, "DeployParachute"));
     }
     #[test]
     fn legacy_session_without_proxy_does_not_gain_hardware_authority() {
-        let status:SessionStatus=serde_json::from_value(serde_json::json!({"station_role":"rrls","roles":["admin"]})).unwrap();
+        let status: SessionStatus =
+            serde_json::from_value(serde_json::json!({"station_role":"rrls","roles":["admin"]}))
+                .unwrap();
         assert!(status.command_proxy.is_none());
-        assert!(!can_send_command_for_status(&status,"Launch"));
-        assert!(!command_uses_primary_proxy(&status,"ResetTClock"));
+        assert!(!can_send_command_for_status(&status, "Launch"));
+        assert!(!command_uses_primary_proxy(&status, "ResetTClock"));
     }
 }
 
@@ -1354,7 +1450,12 @@ mod admin_authority_tests {
         listed.sort();
         assert_eq!(stored, listed);
         let all = serde_json::to_value(Permissions::all()).unwrap();
-        assert!(all.as_object().unwrap().values().all(|v| v == &serde_json::Value::Bool(true)));
+        assert!(
+            all.as_object()
+                .unwrap()
+                .values()
+                .all(|v| v == &serde_json::Value::Bool(true))
+        );
     }
     #[test]
     fn admin_status_holds_every_permission_whatever_was_reported() {
@@ -1379,7 +1480,10 @@ mod admin_authority_tests {
     }
     #[test]
     fn non_admin_and_anonymous_status_is_unchanged() {
-        let operator = Permissions { view_data: true, ..Default::default() };
+        let operator = Permissions {
+            view_data: true,
+            ..Default::default()
+        };
         let mut status = admin(operator);
         status.roles = vec!["stream_admin".into()];
         assert_eq!(status.clone().with_role_authority().permissions, operator);
@@ -1407,13 +1511,19 @@ mod backend_contract_tests {
         assert_eq!(operator.allowed_commands, ["Abort", "StationMode"]);
         assert!(operator.expires_at_ms.is_some());
         assert_eq!(operator.station_role.as_deref(), Some("primary"));
-        assert_eq!(operator.operating_mode.as_ref().unwrap()["effective_mode"], "normal");
+        assert_eq!(
+            operator.operating_mode.as_ref().unwrap()["effective_mode"],
+            "normal"
+        );
         let proxy = operator.command_proxy.as_ref().expect("command_proxy");
         assert!(proxy.supported && !proxy.reason.is_empty());
         // Every permission the UI knows is sent by the backend.
         let raw = fixture("auth/session-operator");
         for name in PERMISSION_NAMES {
-            assert!(raw["permissions"].get(*name).is_some(), "backend permissions lack {name}");
+            assert!(
+                raw["permissions"].get(*name).is_some(),
+                "backend permissions lack {name}"
+            );
         }
 
         let anonymous: SessionStatus = decode("auth/session-anonymous");

@@ -71,7 +71,9 @@ fn state_colors(theme: &ThemeConfig, state: &str) -> (String, String) {
     match state {
         "synced" => (theme.success_text.clone(), theme.panel_background.clone()),
         "resyncing" => (theme.info_text.clone(), theme.info_background.clone()),
-        "out_of_sync" | "conflict" => (theme.warning_text.clone(), theme.warning_background.clone()),
+        "out_of_sync" | "conflict" => {
+            (theme.warning_text.clone(), theme.warning_background.clone())
+        }
         _ => (theme.text_muted.clone(), theme.panel_background.clone()),
     }
 }
@@ -86,7 +88,13 @@ pub(super) fn BoardConfigSyncPanel(theme: ThemeConfig) -> Element {
         loop {
             let owner = super::recording_download::ExportOwner::capture_ordinary_selected(|| true);
             let next = match owner {
-                Ok(owner) => super::recording_download::saved_json::<Value>("/api/board-config/status", owner).await,
+                Ok(owner) => {
+                    super::recording_download::saved_json::<Value>(
+                        "/api/board-config/status",
+                        owner,
+                    )
+                    .await
+                }
                 Err(e) => Err(e),
             };
             match next {
@@ -198,9 +206,17 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].items.len(), 2);
         assert!(rows[1].items[0].conflict && rows[1].items[0].can_keep_board);
-        assert_eq!(rows[1].items[0].board_value.as_deref(), Some("the auxiliary drive"));
-        for (state, label) in [("synced", "Synced"), ("resyncing", "Resyncing"), ("out_of_sync", "Config out of sync"),
-                               ("conflict", "Conflict"), ("unknown", "No readback")] {
+        assert_eq!(
+            rows[1].items[0].board_value.as_deref(),
+            Some("the auxiliary drive")
+        );
+        for (state, label) in [
+            ("synced", "Synced"),
+            ("resyncing", "Resyncing"),
+            ("out_of_sync", "Config out of sync"),
+            ("conflict", "Conflict"),
+            ("unknown", "No readback"),
+        ] {
             assert_eq!(state_label(state), label);
         }
         assert!(super::rows(&json!({})).is_empty());

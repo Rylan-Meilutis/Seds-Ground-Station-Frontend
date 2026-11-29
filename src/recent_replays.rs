@@ -22,7 +22,9 @@ pub(crate) struct RecentReplay {
 }
 
 fn store_path() -> PathBuf {
-    crate::native_storage::fallback_data_dir().join("gs26").join("recent_replays.json")
+    crate::native_storage::fallback_data_dir()
+        .join("gs26")
+        .join("recent_replays.json")
 }
 
 /// `list` with `opened` moved to the front, without duplicates, at most
@@ -42,19 +44,28 @@ fn read_from(path: &Path) -> Vec<RecentReplay> {
 }
 
 fn write_to(path: &Path, list: &[RecentReplay]) {
-    let Ok(bytes) = serde_json::to_vec(list) else { return };
+    let Ok(bytes) = serde_json::to_vec(list) else {
+        return;
+    };
     if let Err(error) = crate::native_storage::atomic_write(path, &bytes) {
         crate::native_storage::report_error("recent replays write", &error);
     }
 }
 
 fn record_at(store: &Path, name: &str, path: &Path) {
-    let opened = RecentReplay { name: name.to_string(), path: path.to_path_buf() };
+    let opened = RecentReplay {
+        name: name.to_string(),
+        path: path.to_path_buf(),
+    };
     write_to(store, &with_opened(read_from(store), opened));
 }
 
 fn list_at(store: &Path) -> Vec<RecentReplay> {
-    read_from(store).into_iter().filter(|entry| entry.path.is_file()).take(MAX_RECENT).collect()
+    read_from(store)
+        .into_iter()
+        .filter(|entry| entry.path.is_file())
+        .take(MAX_RECENT)
+        .collect()
 }
 
 fn forget_at(store: &Path, path: &Path) {
@@ -86,7 +97,10 @@ mod tests {
     use super::*;
 
     fn entry(name: &str) -> RecentReplay {
-        RecentReplay { name: name.into(), path: PathBuf::from(format!("/replays/{name}")) }
+        RecentReplay {
+            name: name.into(),
+            path: PathBuf::from(format!("/replays/{name}")),
+        }
     }
 
     #[test]
@@ -95,9 +109,15 @@ mod tests {
         for name in ["a", "b", "c", "d", "e", "f"] {
             list = with_opened(list, entry(name));
         }
-        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["f", "e", "d", "c", "b"]);
+        assert_eq!(
+            list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["f", "e", "d", "c", "b"]
+        );
         let list = with_opened(list, entry("d"));
-        assert_eq!(list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["d", "f", "e", "c", "b"]);
+        assert_eq!(
+            list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["d", "f", "e", "c", "b"]
+        );
     }
 
     #[test]
@@ -114,7 +134,13 @@ mod tests {
         record_at(&store, "gone.gsreplay", &gone);
         assert_eq!(list_at(&store).len(), 2);
         std::fs::remove_file(&gone).unwrap();
-        assert_eq!(list_at(&store), vec![RecentReplay { name: "kept.gsreplay".into(), path: kept.clone() }]);
+        assert_eq!(
+            list_at(&store),
+            vec![RecentReplay {
+                name: "kept.gsreplay".into(),
+                path: kept.clone()
+            }]
+        );
         forget_at(&store, &kept);
         assert!(list_at(&store).is_empty());
         std::fs::write(&store, b"not json").unwrap();

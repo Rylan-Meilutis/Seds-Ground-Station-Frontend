@@ -43,7 +43,10 @@ pub(super) struct ResetStartupPolicy {
 impl ResetStartupPolicy {
     fn valid_for(&self, mode: &ModeCapability) -> bool {
         // A reset covers whichever boards are available, so none are required.
-        if !matches!(self.mode.as_str(), "normal" | "testing" | "test_fire" | "hitl" | super::igt::MODE) {
+        if !matches!(
+            self.mode.as_str(),
+            "normal" | "testing" | "test_fire" | "hitl" | super::igt::MODE
+        ) {
             return false;
         }
         self.version == 1
@@ -222,7 +225,10 @@ pub(super) struct BlockedReasons {
     pub reset_startup_any_state: Option<String>,
 }
 fn reason(text: &Option<String>) -> Option<String> {
-    text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
+    text.as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
 }
 /// The FC reset to Startup from any state: its action and the station phrase.
 pub(super) const FC_RESET_ACTION: &str = "reset_fc_startup";
@@ -236,10 +242,16 @@ fn hex(value: &str, length: usize) -> bool {
 }
 impl Board {
     pub fn recovery_notice(&self) -> Option<&'static str> {
-        if !self.recovery_required { return None; }
+        if !self.recovery_required {
+            return None;
+        }
         Some(match self.recovery_reason.as_deref() {
-            Some("abort_latched") => "This board reports Abort. Review recovery before starting another launch.",
-            Some("unfinished_recovery") => "The previous recovery for this board is incomplete. Review its result and retry recovery.",
+            Some("abort_latched") => {
+                "This board reports Abort. Review recovery before starting another launch."
+            }
+            Some("unfinished_recovery") => {
+                "The previous recovery for this board is incomplete. Review its result and retry recovery."
+            }
             _ => "GroundStation reports that this board requires recovery.",
         })
     }
@@ -307,12 +319,19 @@ pub(super) struct StationRecoveryStatus {
 impl StationRecoveryStatus {
     /// The control's view while the latch is set; None hides it.
     pub fn view(&self) -> Option<super::station_recover::StationRecoveryPolicy> {
-        self.latched.then(|| super::station_recover::StationRecoveryPolicy {
-            disabled_reason: if self.available { None } else {
-                Some(self.blocked_reason.clone().unwrap_or_else(|| "Recover station is not available right now.".into()))
-            },
-            target_state_label: self.target_state_label.clone(),
-        })
+        self.latched
+            .then(|| super::station_recover::StationRecoveryPolicy {
+                disabled_reason: if self.available {
+                    None
+                } else {
+                    Some(
+                        self.blocked_reason.clone().unwrap_or_else(|| {
+                            "Recover station is not available right now.".into()
+                        }),
+                    )
+                },
+                target_state_label: self.target_state_label.clone(),
+            })
     }
 }
 #[derive(Clone, Default, Deserialize, PartialEq)]
@@ -399,14 +418,21 @@ impl Status {
                 ids.push(board.id.as_str());
             }
         }
-        if ids.is_empty() { BOARD_IDS.to_vec() } else { ids }
+        if ids.is_empty() {
+            BOARD_IDS.to_vec()
+        } else {
+            ids
+        }
     }
     /// Only an advertised mutation owns recovery admission. Background status
     /// queries may run while preparation asks the backend for fresh proof.
     pub fn mutating_pending(&self) -> bool {
         let mutation = |operation: &Operation| operation.action != "query" && operation.pending();
         self.operation.as_ref().is_some_and(mutation)
-            || self.boards.iter().any(|board| board.operation.as_ref().is_some_and(mutation))
+            || self
+                .boards
+                .iter()
+                .any(|board| board.operation.as_ref().is_some_and(mutation))
     }
     /// GS is the server's global state, not a recoverable MCU identity:
     /// the network state with the fill step or FC phase beside it.
@@ -475,7 +501,9 @@ impl Status {
         }
         if !self.permissions.reset_startup {
             return Some(match self.reset_startup_blocked_reason.as_deref() {
-                Some(reason) if !reason.trim().is_empty() => format!("Reset all boards is blocked: {reason}"),
+                Some(reason) if !reason.trim().is_empty() => {
+                    format!("Reset all boards is blocked: {reason}")
+                }
                 _ => "Reset ALL is not permitted by this server/session.".into(),
             });
         }
@@ -532,7 +560,9 @@ impl Status {
         }
         if !self.valid() || !self.permissions.recover {
             return Some(match self.recover_blocked_reason.as_deref() {
-                Some(reason) if self.valid() && !reason.trim().is_empty() => format!("Review recovery is blocked: {reason}"),
+                Some(reason) if self.valid() && !reason.trim().is_empty() => {
+                    format!("Review recovery is blocked: {reason}")
+                }
                 _ => "Recovery is not permitted by this server/session.".into(),
             });
         }
@@ -540,9 +570,11 @@ impl Status {
             return Some("Recovery requires GS Startup, Idle or Aborted.".into());
         }
         if board.capabilities.prepare_recover != Some(true) || !board.query_allowed() {
-            return Some(reason(&board.blocked_reasons.prepare_recover).unwrap_or_else(|| {
-                "Recovery preparation is not advertised by this server/board.".into()
-            }));
+            return Some(
+                reason(&board.blocked_reasons.prepare_recover).unwrap_or_else(|| {
+                    "Recovery preparation is not advertised by this server/board.".into()
+                }),
+            );
         }
         if self.mutating_pending() {
             return Some("Another operation is pending.".into());
@@ -559,10 +591,16 @@ impl Status {
             return Some("Resync is not permitted by this server/session.".into());
         }
         if board.capabilities.resync != Some(true) {
-            return Some(reason(&board.blocked_reasons.resync)
-                .unwrap_or_else(|| "This board's firmware does not support Resync.".into()));
+            return Some(
+                reason(&board.blocked_reasons.resync)
+                    .unwrap_or_else(|| "This board's firmware does not support Resync.".into()),
+            );
         }
-        if let Some(reason) = board.resync_blocked_reason.as_deref().filter(|r| !r.trim().is_empty()) {
+        if let Some(reason) = board
+            .resync_blocked_reason
+            .as_deref()
+            .filter(|r| !r.trim().is_empty())
+        {
             return Some(reason.to_string());
         }
         if self.resync_target_state.is_none_or(|state| state > 6) {
@@ -580,20 +618,32 @@ impl Status {
     /// board from this list once a fresh verified readback shows it healthy.
     /// The server re-checks everything; this only decides what to show.
     pub fn finish_without_absent(&self, admin: bool) -> FinishWithoutAbsent {
-        let Some(recovery) = self.host_recovery.as_ref().filter(|r| r.pending && !r.publication_acknowledged) else {
+        let Some(recovery) = self
+            .host_recovery
+            .as_ref()
+            .filter(|r| r.pending && !r.publication_acknowledged)
+        else {
             return FinishWithoutAbsent::None;
         };
         if recovery.absent.is_empty() {
             return FinishWithoutAbsent::None;
         }
         let absent = recovery.absent.clone();
-        let present: Vec<&String> = recovery.unsatisfied.iter().filter(|board| !absent.contains(board)).collect();
+        let present: Vec<&String> = recovery
+            .unsatisfied
+            .iter()
+            .filter(|board| !absent.contains(board))
+            .collect();
         let reason = if !admin {
             Some("Only an administrator can finish a recovery without absent boards.".to_string())
         } else if !present.is_empty() {
             Some(format!(
                 "{} on the network still {} recovery. Recover {} first.",
-                present.iter().map(|b| b.as_str()).collect::<Vec<_>>().join(", "),
+                present
+                    .iter()
+                    .map(|b| b.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 if present.len() == 1 { "needs" } else { "need" },
                 if present.len() == 1 { "it" } else { "them" }
             ))
@@ -608,7 +658,11 @@ impl Status {
         }
     }
     pub fn unfinished_boards(&self) -> Vec<String> {
-        if !self.host_recovery.as_ref().is_some_and(|recovery| !recovery.publication_acknowledged) {
+        if !self
+            .host_recovery
+            .as_ref()
+            .is_some_and(|recovery| !recovery.publication_acknowledged)
+        {
             return Vec::new();
         }
         self.boards
@@ -625,7 +679,12 @@ impl Status {
             .into_iter()
             .filter(|id| id != board_id)
             .collect::<Vec<_>>();
-        (!others.is_empty()).then(|| format!("Finish the unfinished recovery of {} first, or use Reset all boards.", others.join(", ")))
+        (!others.is_empty()).then(|| {
+            format!(
+                "Finish the unfinished recovery of {} first, or use Reset all boards.",
+                others.join(", ")
+            )
+        })
     }
     pub fn board_reason(&self, board: &Board, action: &str, elapsed: u64) -> Option<String> {
         if !self.valid() || !self.permissions.recover {
@@ -782,13 +841,15 @@ impl Challenge {
             // Idle the board stops its launch sequence and drives outputs safe.
             ("resync", Some(id), None)
                 if self.targets == [id]
-                    && self.outputs_unchanged == Some(self.resync_target_state.is_some_and(|state| state > 1))
+                    && self.outputs_unchanged
+                        == Some(self.resync_target_state.is_some_and(|state| state > 1))
                     && self.resync_target_state.is_some()
                     && self.resync_target_state == status.resync_target_state =>
             {
                 match self.resync_target_label.as_deref() {
                     Some(label) if !label.is_empty() => {
-                        return self.confirmation == format!("RESYNC {id} TO {}", label.to_ascii_uppercase())
+                        return self.confirmation
+                            == format!("RESYNC {id} TO {}", label.to_ascii_uppercase())
                             && status.board(id).is_some();
                     }
                     _ => return false,
@@ -832,10 +893,9 @@ impl Challenge {
             && self.backend_instance == current.backend_instance
             && self.principal_context == current.principal.context
             && self.reset_epoch == current.reset_epoch
-            && !current
-                .operation
-                .as_ref()
-                .is_some_and(|op| op.action != "query" && op.pending() && op.phase != "awaiting_confirmation")
+            && !current.operation.as_ref().is_some_and(|op| {
+                op.action != "query" && op.pending() && op.phase != "awaiting_confirmation"
+            })
             && original.permissions == current.permissions
             && original.flight_state == current.flight_state
             && original.mode_capability == current.mode_capability
@@ -886,11 +946,21 @@ mod tests {
         // DAQ is on the network and still unhealthy.
         assert_eq!(
             s.finish_without_absent(true),
-            FinishWithoutAbsent::Blocked { absent: vec!["FC".into()], reason: "DAQ on the network still needs recovery. Recover it first.".into() }
+            FinishWithoutAbsent::Blocked {
+                absent: vec!["FC".into()],
+                reason: "DAQ on the network still needs recovery. Recover it first.".into()
+            }
         );
         s.host_recovery.as_mut().unwrap().unsatisfied = vec!["FC".into()];
-        assert_eq!(s.finish_without_absent(true), FinishWithoutAbsent::Ready { absent: vec!["FC".into()] });
-        assert!(matches!(s.finish_without_absent(false), FinishWithoutAbsent::Blocked { reason, .. } if reason.contains("administrator")));
+        assert_eq!(
+            s.finish_without_absent(true),
+            FinishWithoutAbsent::Ready {
+                absent: vec!["FC".into()]
+            }
+        );
+        assert!(
+            matches!(s.finish_without_absent(false), FinishWithoutAbsent::Blocked { reason, .. } if reason.contains("administrator"))
+        );
         // Nothing absent, or the recovery already published: nothing offered.
         s.host_recovery.as_mut().unwrap().absent.clear();
         assert_eq!(s.finish_without_absent(true), FinishWithoutAbsent::None);
@@ -901,7 +971,10 @@ mod tests {
     #[test]
     fn host_recovery_reads_unsatisfied_and_absent_boards_and_tolerates_older_servers() {
         let new: HostRecovery = serde_json::from_value(serde_json::json!({"pending":true,"verified":false,"publication_acknowledged":false,"targets":["FC","AB"],"unsatisfied":["FC"],"absent":["FC"]})).unwrap();
-        assert_eq!((new.unsatisfied, new.absent), (vec!["FC".to_string()], vec!["FC".to_string()]));
+        assert_eq!(
+            (new.unsatisfied, new.absent),
+            (vec!["FC".to_string()], vec!["FC".to_string()])
+        );
         let old: HostRecovery = serde_json::from_value(serde_json::json!({"pending":true,"verified":false,"publication_acknowledged":false,"targets":["FC"]})).unwrap();
         assert!(old.absent.is_empty() && old.unsatisfied.is_empty());
     }
@@ -920,11 +993,16 @@ mod tests {
     #[test]
     fn the_av_bay_query_pause_reason_is_read_from_status() {
         assert_eq!(status().av_bay_status_queries_paused, None);
-        let mut value: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/board-recovery/status-example.json")).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/board-recovery/status-example.json"
+        ))
+        .unwrap();
         value["av_bay_status_queries_paused"] = "an AV-bay status query went unanswered".into();
         let paused: Status = serde_json::from_value(value).unwrap();
-        assert_eq!(paused.av_bay_status_queries_paused.as_deref(), Some("an AV-bay status query went unanswered"));
+        assert_eq!(
+            paused.av_bay_status_queries_paused.as_deref(),
+            Some("an AV-bay status query went unanswered")
+        );
     }
     #[test]
     fn targeted_recovery_labels_and_confirmation_remain_exact_board_scopes() {
@@ -974,19 +1052,34 @@ mod tests {
         let ab = s.board("AB").unwrap().clone();
         assert_eq!(s.prepare_board_reason(&ab, "resync", 0), None);
         let mut blocked = ab.clone();
-        blocked.resync_blocked_reason = Some("A tank overpressure is latched; use Review recovery or Reset all boards.".into());
-        assert_eq!(s.prepare_board_reason(&blocked, "resync", 0).as_deref(),
-            Some("A tank overpressure is latched; use Review recovery or Reset all boards."));
+        blocked.resync_blocked_reason =
+            Some("A tank overpressure is latched; use Review recovery or Reset all boards.".into());
+        assert_eq!(
+            s.prepare_board_reason(&blocked, "resync", 0).as_deref(),
+            Some("A tank overpressure is latched; use Review recovery or Reset all boards.")
+        );
         let mut unsupported = ab.clone();
         unsupported.capabilities.resync = Some(false);
-        assert!(s.prepare_board_reason(&unsupported, "resync", 0).unwrap().contains("does not support Resync"));
+        assert!(
+            s.prepare_board_reason(&unsupported, "resync", 0)
+                .unwrap()
+                .contains("does not support Resync")
+        );
         let mut idle = s.clone();
         idle.resync_target_state = None;
-        assert!(idle.prepare_board_reason(&ab, "resync", 0).unwrap().contains("current phase"));
+        assert!(
+            idle.prepare_board_reason(&ab, "resync", 0)
+                .unwrap()
+                .contains("current phase")
+        );
         let mut station_idle = s.clone();
         station_idle.resync_target_state = Some(1);
         station_idle.resync_target_label = Some("Idle".into());
-        assert_eq!(station_idle.prepare_board_reason(&ab, "resync", 0), None, "Resync to Idle is offered");
+        assert_eq!(
+            station_idle.prepare_board_reason(&ab, "resync", 0),
+            None,
+            "Resync to Idle is offered"
+        );
 
         let mut ticket = challenge();
         ticket.action = "resync".into();
@@ -1001,13 +1094,22 @@ mod tests {
         assert!(ticket.matches(&s, "resync", Some("AB"), None));
         let mut other = ticket.clone();
         other.confirmation = "RESYNC AB".into();
-        assert!(!other.matches(&s, "resync", Some("AB"), None), "phrase must name the phase");
+        assert!(
+            !other.matches(&s, "resync", Some("AB"), None),
+            "phrase must name the phase"
+        );
         let mut other = ticket.clone();
         other.outputs_unchanged = None;
-        assert!(!other.matches(&s, "resync", Some("AB"), None), "no-output promise required");
+        assert!(
+            !other.matches(&s, "resync", Some("AB"), None),
+            "no-output promise required"
+        );
         let mut moved = s.clone();
         moved.resync_target_state = Some(6);
-        assert!(!ticket.matches(&moved, "resync", Some("AB"), None), "station left the reviewed phase");
+        assert!(
+            !ticket.matches(&moved, "resync", Some("AB"), None),
+            "station left the reviewed phase"
+        );
         assert!(!ticket.matches(&s, "resync", Some("VB"), None));
     }
 
@@ -1086,8 +1188,11 @@ mod tests {
                         targets: vec!["AB".into(), "VB".into()],
                         ..Default::default()
                     });
-                    s.boards.iter_mut().find(|b| b.id == "VB").unwrap().recovery_reason =
-                        Some("unfinished_recovery".into());
+                    s.boards
+                        .iter_mut()
+                        .find(|b| b.id == "VB")
+                        .unwrap()
+                        .recovery_reason = Some("unfinished_recovery".into());
                 }
                 _ => {
                     s.operation = Some(Operation {
@@ -1484,8 +1589,11 @@ mod tests {
                 .is_none(),
             "a pending board that reads back healthy does not block"
         );
-        s.boards.iter_mut().find(|b| b.id == "VB").unwrap().recovery_reason =
-            Some("unfinished_recovery".into());
+        s.boards
+            .iter_mut()
+            .find(|b| b.id == "VB")
+            .unwrap()
+            .recovery_reason = Some("unfinished_recovery".into());
         assert_eq!(s.unfinished_boards(), vec!["VB".to_string()]);
         assert!(
             s.board_reason(s.board("AB").unwrap(), "recover_abort", 0)
@@ -1517,10 +1625,18 @@ mod tests {
             "../../tests/fixtures/backend-contract/board-recovery/status-operator.json"
         ))
         .unwrap();
-        assert_eq!(backend.board_ids(), BOARD_IDS, "GroundStation26 lists the SEDS boards");
+        assert_eq!(
+            backend.board_ids(),
+            BOARD_IDS,
+            "GroundStation26 lists the SEDS boards"
+        );
         let mut empty = status();
         empty.boards.clear();
-        assert_eq!(empty.board_ids(), BOARD_IDS, "built-in only while the station lists none");
+        assert_eq!(
+            empty.board_ids(),
+            BOARD_IDS,
+            "built-in only while the station lists none"
+        );
 
         let mut s = all_boards();
         let ab = s.board("AB").unwrap().clone();
@@ -1537,9 +1653,15 @@ mod tests {
         c.targets = vec!["EB".into(), "AB".into(), "TB".into()];
         c.confirmation = "RESET STARTUP EB AB TB".into();
         s.confirmation = Some(identity(&c));
-        assert!(c.matches(&s, "reset_startup", None, None), "another vehicle's boards are not refused");
+        assert!(
+            c.matches(&s, "reset_startup", None, None),
+            "another vehicle's boards are not refused"
+        );
         c.confirmation = format!("RESET STARTUP {}", BOARD_IDS.join(" "));
-        assert!(!c.matches(&s, "reset_startup", None, None), "the SEDS phrase is not this station's");
+        assert!(
+            !c.matches(&s, "reset_startup", None, None),
+            "the SEDS phrase is not this station's"
+        );
         let mut op: Operation = serde_json::from_str(include_str!(
             "../../tests/fixtures/board-recovery/operation-example.json"
         ))
@@ -1552,7 +1674,11 @@ mod tests {
         assert_eq!(op.label(&s.board_ids()), "Confirmed by board readbacks");
         assert_eq!(op.label(&BOARD_IDS), "Reset result is not confirmed");
         op.targets = vec!["AB".into(), "EB".into(), "TB".into()];
-        assert_eq!(op.label(&s.board_ids()), "Reset result is not confirmed", "out of the station's order");
+        assert_eq!(
+            op.label(&s.board_ids()),
+            "Reset result is not confirmed",
+            "out of the station's order"
+        );
     }
 
     #[test]
@@ -1656,9 +1782,11 @@ mod tests {
         assert!(ticket.matches(&current, "reset_startup", None, None));
         assert!(ticket.context_unchanged(&current, &current));
         // A grant to reset host metadata is not a grant for targeted recovery.
-        assert!(current
-            .prepare_board_reason(current.board("VB").unwrap(), "recover_abort", 0)
-            .is_some());
+        assert!(
+            current
+                .prepare_board_reason(current.board("VB").unwrap(), "recover_abort", 0)
+                .is_some()
+        );
         let original = current.clone();
         current.permissions.reset_startup = false;
         assert!(current.reset_reason(0).is_some());
@@ -1669,21 +1797,37 @@ mod tests {
     fn background_queries_do_not_lock_preparation_but_real_mutations_do() {
         let (mut status, ticket) = scoped_reset("hitl");
         let original = status.clone();
-        status.boards[0].operation = Some(Operation { action:"query".into(),phase:"querying".into(),..Default::default() });
+        status.boards[0].operation = Some(Operation {
+            action: "query".into(),
+            phase: "querying".into(),
+            ..Default::default()
+        });
         status.operation = status.boards[0].operation.clone();
         assert!(!status.mutating_pending());
         assert!(status.reset_reason(20_000).is_none());
-        let board = status.boards.iter_mut().find(|board|board.id=="AB").unwrap();
-        board.capabilities.prepare_recover=Some(true);
-        assert!(status.prepare_board_reason(status.board("AB").unwrap(),"recover_abort",0).is_none());
-        assert!(ticket.context_unchanged(&original,&status));
-        status.operation.as_mut().unwrap().action="recover_abort".into();
+        let board = status
+            .boards
+            .iter_mut()
+            .find(|board| board.id == "AB")
+            .unwrap();
+        board.capabilities.prepare_recover = Some(true);
+        assert!(
+            status
+                .prepare_board_reason(status.board("AB").unwrap(), "recover_abort", 0)
+                .is_none()
+        );
+        assert!(ticket.context_unchanged(&original, &status));
+        status.operation.as_mut().unwrap().action = "recover_abort".into();
         assert!(status.mutating_pending());
         assert!(status.reset_reason(0).is_some());
-        assert!(status.prepare_board_reason(status.board("AB").unwrap(),"recover_abort",0).is_some());
-        assert!(!ticket.context_unchanged(&original,&status));
-        status.operation=None;
-        status.boards[0].operation.as_mut().unwrap().action="reset_startup".into();
+        assert!(
+            status
+                .prepare_board_reason(status.board("AB").unwrap(), "recover_abort", 0)
+                .is_some()
+        );
+        assert!(!ticket.context_unchanged(&original, &status));
+        status.operation = None;
+        status.boards[0].operation.as_mut().unwrap().action = "reset_startup".into();
         assert!(status.mutating_pending());
     }
     #[test]
@@ -1699,8 +1843,10 @@ mod tests {
                 status.reset_reason(0).is_none(),
                 "prepare queries must be allowed under explicit {mode} capability"
             );
-            assert!(status.reset_reason(20_000).is_none(),
-                "server permission and scoped policy govern preparation, not a client age threshold");
+            assert!(
+                status.reset_reason(20_000).is_none(),
+                "server permission and scoped policy govern preparation, not a client age threshold"
+            );
             assert!(ticket.matches(&status, "reset_startup", None, None));
             assert!(ticket.context_unchanged(&status, &status));
         }
@@ -1843,7 +1989,10 @@ mod tests {
             "selected_proof_count":0,"unselected_board_verification":"unverified_best_effort"
         }))
         .unwrap();
-        assert_eq!(operation.label(&BOARD_IDS), "Host Startup reset; no board proof");
+        assert_eq!(
+            operation.label(&BOARD_IDS),
+            "Host Startup reset; no board proof"
+        );
         operation.targets = vec!["AB".into(), "VB".into(), "GB".into(), "DAQ".into()];
         operation.selected_proof_count = Some(4);
         assert_eq!(
@@ -1902,7 +2051,11 @@ mod tests {
         assert_eq!(s.global_state_label(), "Fill · Nitrous fill");
         s.flight_state = Some(13);
         s.boards.iter_mut().find(|b| b.id == "FC").unwrap().fc_phase =
-            Some(super::super::mission_phase::FcPhase { value: Some(14), label: "Recovery".into(), ..Default::default() });
+            Some(super::super::mission_phase::FcPhase {
+                value: Some(14),
+                label: "Recovery".into(),
+                ..Default::default()
+            });
         assert_eq!(s.global_state_label(), "Landed · Recovery");
         // Retired values from an older station map to their network state.
         s.flight_state = Some(9);
@@ -1923,19 +2076,29 @@ mod tests {
             let fc = s.board("FC").unwrap().clone();
             assert!(s.fc_reset_advertised(&fc));
             assert_eq!(s.fc_reset_reason(&fc), None, "state {state}");
-            assert_eq!(s.prepare_board_reason(&fc, FC_RESET_ACTION, 0), None, "state {state}");
+            assert_eq!(
+                s.prepare_board_reason(&fc, FC_RESET_ACTION, 0),
+                None,
+                "state {state}"
+            );
         }
         // The station's reason is shown as given.
         let fc = s.boards.iter_mut().find(|b| b.id == "FC").unwrap();
         fc.capabilities.reset_startup_any_state = Some(false);
         fc.reset_startup_any_state_blocked_reason = Some("A recovery charge is firing.".into());
         let fc = s.board("FC").unwrap().clone();
-        assert_eq!(s.fc_reset_reason(&fc).as_deref(), Some("A recovery charge is firing."));
+        assert_eq!(
+            s.fc_reset_reason(&fc).as_deref(),
+            Some("A recovery charge is firing.")
+        );
         let fc = s.boards.iter_mut().find(|b| b.id == "FC").unwrap();
         fc.reset_startup_any_state_blocked_reason = None;
         fc.blocked_reasons.reset_startup_any_state = Some("FC firmware lacks the reset.".into());
         let fc = s.board("FC").unwrap().clone();
-        assert_eq!(s.fc_reset_reason(&fc).as_deref(), Some("FC firmware lacks the reset."));
+        assert_eq!(
+            s.fc_reset_reason(&fc).as_deref(),
+            Some("FC firmware lacks the reset.")
+        );
         // FC firmware without the reset keeps abort recovery while that is offered;
         // with neither, the reset is shown with the station's reason.
         let mut legacy = fc_status();
@@ -1943,24 +2106,57 @@ mod tests {
         fc.capabilities.reset_startup_any_state = Some(false);
         fc.capabilities.prepare_recover = Some(true);
         assert!(legacy.abort_recovery_shown(legacy.board("FC").unwrap()));
-        legacy.boards.iter_mut().find(|b| b.id == "FC").unwrap().capabilities.prepare_recover = Some(false);
+        legacy
+            .boards
+            .iter_mut()
+            .find(|b| b.id == "FC")
+            .unwrap()
+            .capabilities
+            .prepare_recover = Some(false);
         assert!(!legacy.abort_recovery_shown(legacy.board("FC").unwrap()));
         let mut current = fc_status();
-        current.boards.iter_mut().find(|b| b.id == "FC").unwrap().capabilities.prepare_recover = Some(true);
-        assert!(!current.abort_recovery_shown(current.board("FC").unwrap()), "one FC button while the reset is available");
+        current
+            .boards
+            .iter_mut()
+            .find(|b| b.id == "FC")
+            .unwrap()
+            .capabilities
+            .prepare_recover = Some(true);
+        assert!(
+            !current.abort_recovery_shown(current.board("FC").unwrap()),
+            "one FC button while the reset is available"
+        );
         // Every row carries the field, but only the FC has the reset.
         let mut ab_row = fc_status();
-        ab_row.boards.iter_mut().find(|b| b.id == "AB").unwrap().capabilities.reset_startup_any_state = Some(false);
+        ab_row
+            .boards
+            .iter_mut()
+            .find(|b| b.id == "AB")
+            .unwrap()
+            .capabilities
+            .reset_startup_any_state = Some(false);
         assert!(!ab_row.fc_reset_advertised(ab_row.board("AB").unwrap()));
         assert!(ab_row.abort_recovery_shown(ab_row.board("AB").unwrap()));
         // A station without the reset never shows it.
         let mut old = fc_status();
-        old.boards.iter_mut().find(|b| b.id == "FC").unwrap().capabilities.reset_startup_any_state = None;
+        old.boards
+            .iter_mut()
+            .find(|b| b.id == "FC")
+            .unwrap()
+            .capabilities
+            .reset_startup_any_state = None;
         assert!(!old.fc_reset_advertised(old.board("FC").unwrap()));
         // A pending mutation still owns admission.
         let mut busy = fc_status();
-        busy.operation = Some(Operation { action: "recover_abort".into(), phase: "applying".into(), ..Default::default() });
-        assert_eq!(busy.fc_reset_reason(busy.board("FC").unwrap()).as_deref(), Some("Another operation is pending."));
+        busy.operation = Some(Operation {
+            action: "recover_abort".into(),
+            phase: "applying".into(),
+            ..Default::default()
+        });
+        assert_eq!(
+            busy.fc_reset_reason(busy.board("FC").unwrap()).as_deref(),
+            Some("Another operation is pending.")
+        );
     }
     #[test]
     fn fc_reset_challenge_binds_the_fc_and_the_single_station_phrase() {
@@ -1999,13 +2195,28 @@ mod tests {
         s.permissions.recover = true;
         s.permissions.query = true;
         let ab = s.board("AB").unwrap().clone();
-        assert_eq!(s.query_reason(&ab).as_deref(), Some("Board is powered off."));
-        assert_eq!(s.prepare_board_reason(&ab, "recover_abort", 0).as_deref(), Some("Board is powered off."));
-        assert_eq!(s.resync_reason(&ab).as_deref(), Some("Not available on this board."));
+        assert_eq!(
+            s.query_reason(&ab).as_deref(),
+            Some("Board is powered off.")
+        );
+        assert_eq!(
+            s.prepare_board_reason(&ab, "recover_abort", 0).as_deref(),
+            Some("Board is powered off.")
+        );
+        assert_eq!(
+            s.resync_reason(&ab).as_deref(),
+            Some("Not available on this board.")
+        );
         // Without the station's words, a short generic reason is still given.
         let mut plain = s.clone();
-        plain.boards.iter_mut().for_each(|b| b.blocked_reasons = BlockedReasons::default());
+        plain
+            .boards
+            .iter_mut()
+            .for_each(|b| b.blocked_reasons = BlockedReasons::default());
         let ab = plain.board("AB").unwrap().clone();
-        assert_eq!(plain.query_reason(&ab).as_deref(), Some("No verified dedicated recovery endpoint."));
+        assert_eq!(
+            plain.query_reason(&ab).as_deref(),
+            Some("No verified dedicated recovery endpoint.")
+        );
     }
 }

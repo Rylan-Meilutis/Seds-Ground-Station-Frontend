@@ -30,7 +30,9 @@ pub(crate) fn repr_float(x: f64) -> String {
     let sci = format!("{x:e}");
     let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
-    let (sign, mantissa) = mantissa.strip_prefix('-').map_or(("", mantissa), |m| ("-", m));
+    let (sign, mantissa) = mantissa
+        .strip_prefix('-')
+        .map_or(("", mantissa), |m| ("-", m));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     if !(-4..16).contains(&exponent) {
         let rest = &digits[1..];
@@ -38,7 +40,11 @@ pub(crate) fn repr_float(x: f64) -> String {
         return if rest.is_empty() {
             format!("{sign}{}e{sign_e}{:02}", &digits[..1], exponent.abs())
         } else {
-            format!("{sign}{}.{rest}e{sign_e}{:02}", &digits[..1], exponent.abs())
+            format!(
+                "{sign}{}.{rest}e{sign_e}{:02}",
+                &digits[..1],
+                exponent.abs()
+            )
         };
     }
     let point = exponent + 1;
@@ -47,7 +53,11 @@ pub(crate) fn repr_float(x: f64) -> String {
     } else if point as usize >= digits.len() {
         format!("{digits}{}.0", "0".repeat(point as usize - digits.len()))
     } else {
-        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        format!(
+            "{}.{}",
+            &digits[..point as usize],
+            &digits[point as usize..]
+        )
     };
     format!("{sign}{body}")
 }
@@ -157,8 +167,14 @@ impl Py {
         match (self, other) {
             (Py::None, Py::None) => true,
             (Py::Str(a), Py::Str(b)) => a == b,
-            (Py::List(a), Py::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y)),
-            (Py::Dict(a), Py::Dict(b)) => a.len() == b.len() && a.iter().all(|(k, v)| other.get(k).is_some_and(|w| v.py_eq(w))),
+            (Py::List(a), Py::List(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.py_eq(y))
+            }
+            (Py::Dict(a), Py::Dict(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(k, v)| other.get(k).is_some_and(|w| v.py_eq(w)))
+            }
             (Py::Int(a), Py::Int(b)) => a == b,
             _ => match (self.number(), other.number()) {
                 (Some(a), Some(b)) => a == b,
@@ -195,7 +211,9 @@ impl Py {
             Py::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Py::Int(i) => out.push_str(&i.to_string()),
             Py::Float(f) if f.is_nan() => out.push_str("NaN"),
-            Py::Float(f) if f.is_infinite() => out.push_str(if *f > 0.0 { "Infinity" } else { "-Infinity" }),
+            Py::Float(f) if f.is_infinite() => {
+                out.push_str(if *f > 0.0 { "Infinity" } else { "-Infinity" })
+            }
             Py::Float(f) => out.push_str(&repr_float(*f)),
             Py::Str(s) => escape(s, out),
             Py::List(items) => {
@@ -232,17 +250,27 @@ impl Py {
         match value {
             Value::Null => Py::None,
             Value::Bool(b) => Py::Bool(*b),
-            Value::Number(n) => n.as_i64().map(Py::Int).unwrap_or_else(|| Py::Float(n.as_f64().unwrap_or(f64::NAN))),
+            Value::Number(n) => n
+                .as_i64()
+                .map(Py::Int)
+                .unwrap_or_else(|| Py::Float(n.as_f64().unwrap_or(f64::NAN))),
             Value::String(s) => Py::Str(s.clone()),
             Value::Array(items) => Py::List(items.iter().map(Py::from_json).collect()),
-            Value::Object(map) => Py::Dict(map.iter().map(|(k, v)| (k.clone(), Py::from_json(v))).collect()),
+            Value::Object(map) => Py::Dict(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), Py::from_json(v)))
+                    .collect(),
+            ),
         }
     }
 
     /// `json.loads(text)`: key order kept, `1` an int and `1.0` a float,
     /// `NaN`/`Infinity` accepted, floats correctly rounded.
     pub fn parse(text: &str) -> Result<Py, String> {
-        let mut parser = Parser { b: text.as_bytes(), i: 0 };
+        let mut parser = Parser {
+            b: text.as_bytes(),
+            i: 0,
+        };
         let value = parser.value()?;
         parser.ws();
         if parser.i != parser.b.len() {
@@ -259,7 +287,11 @@ struct Parser<'a> {
 
 impl Parser<'_> {
     fn ws(&mut self) {
-        while self.b.get(self.i).is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
+        while self
+            .b
+            .get(self.i)
+            .is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r'))
+        {
             self.i += 1;
         }
     }
@@ -276,7 +308,9 @@ impl Parser<'_> {
     }
     fn value(&mut self) -> Result<Py, String> {
         self.ws();
-        let Some(&c) = self.b.get(self.i) else { return self.err() };
+        let Some(&c) = self.b.get(self.i) else {
+            return self.err();
+        };
         match c {
             b'{' => {
                 self.i += 1;
@@ -351,11 +385,14 @@ impl Parser<'_> {
                     }
                     self.i += 1;
                 }
-                let text = std::str::from_utf8(&self.b[start..self.i]).map_err(|e| e.to_string())?;
+                let text =
+                    std::str::from_utf8(&self.b[start..self.i]).map_err(|e| e.to_string())?;
                 if !float && let Ok(i) = text.parse::<i64>() {
                     return Ok(Py::Int(i));
                 }
-                text.parse::<f64>().map(Py::Float).map_err(|_| format!("Expecting value: char {start}"))
+                text.parse::<f64>()
+                    .map(Py::Float)
+                    .map_err(|_| format!("Expecting value: char {start}"))
             }
             _ => self.err(),
         }
@@ -388,10 +425,14 @@ impl Parser<'_> {
                         b't' => out.push('\t'),
                         b'u' => {
                             let unit = self.hex4()?;
-                            let code = if (0xd800..0xdc00).contains(&unit) && self.b[self.i..].starts_with(b"\\u") {
+                            let code = if (0xd800..0xdc00).contains(&unit)
+                                && self.b[self.i..].starts_with(b"\\u")
+                            {
                                 self.i += 2;
                                 let low = self.hex4()?;
-                                0x10000 + ((unit - 0xd800) << 10) + (low.wrapping_sub(0xdc00) & 0x3ff)
+                                0x10000
+                                    + ((unit - 0xd800) << 10)
+                                    + (low.wrapping_sub(0xdc00) & 0x3ff)
                             } else {
                                 unit
                             };
@@ -405,7 +446,11 @@ impl Parser<'_> {
         }
     }
     fn hex4(&mut self) -> Result<u32, String> {
-        let text = self.b.get(self.i..self.i + 4).and_then(|h| std::str::from_utf8(h).ok()).ok_or("Invalid \\uXXXX escape")?;
+        let text = self
+            .b
+            .get(self.i..self.i + 4)
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .ok_or("Invalid \\uXXXX escape")?;
         self.i += 4;
         u32::from_str_radix(text, 16).map_err(|_| "Invalid \\uXXXX escape".into())
     }
@@ -441,9 +486,22 @@ mod tests {
     fn json_round_trips_like_python() {
         let text = r#"{"b": 1, "a": [1.0, 2, -0, 1e5, true, null, "\u00e9\n"], "b": 3}"#;
         let value = Py::parse(text).unwrap();
-        assert_eq!(value.dumps(false, false), r#"{"b": 3, "a": [1.0, 2, 0, 100000.0, true, null, "\u00e9\n"]}"#);
-        assert_eq!(value.dumps(true, true), r#"{"a":[1.0,2,0,100000.0,true,null,"\u00e9\n"],"b":3}"#);
-        assert!(Py::parse("[1]").unwrap().py_eq(&Py::parse("[1.0]").unwrap()));
-        assert_eq!(Py::str("\u{1f600}\u{b0}").dumps(true, false), r#""\ud83d\ude00\u00b0""#);
+        assert_eq!(
+            value.dumps(false, false),
+            r#"{"b": 3, "a": [1.0, 2, 0, 100000.0, true, null, "\u00e9\n"]}"#
+        );
+        assert_eq!(
+            value.dumps(true, true),
+            r#"{"a":[1.0,2,0,100000.0,true,null,"\u00e9\n"],"b":3}"#
+        );
+        assert!(
+            Py::parse("[1]")
+                .unwrap()
+                .py_eq(&Py::parse("[1.0]").unwrap())
+        );
+        assert_eq!(
+            Py::str("\u{1f600}\u{b0}").dumps(true, false),
+            r#""\ud83d\ude00\u00b0""#
+        );
     }
 }

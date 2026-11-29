@@ -16,8 +16,10 @@ pub(super) struct ReadOwner {
 }
 impl PartialEq for ReadOwner {
     fn eq(&self, other: &Self) -> bool {
-        self.origin == other.origin && self.identity == other.identity
-            && self.ws_epoch == other.ws_epoch && self.mount == other.mount
+        self.origin == other.origin
+            && self.identity == other.identity
+            && self.ws_epoch == other.ws_epoch
+            && self.mount == other.mount
             && std::sync::Arc::ptr_eq(&self.alive, &other.alive)
     }
 }
@@ -29,9 +31,14 @@ impl std::fmt::Debug for ReadOwner {
 }
 impl ReadOwner {
     fn capture() -> Result<Self, String> {
-        Ok(Self { origin: super::UrlConfig::base_http(),
-            identity: crate::auth::request_identity().ok_or("Read authentication identity is unavailable")?,
-            ws_epoch: *super::WS_EPOCH.read(), mount: super::dashboard_gen(), alive: super::dashboard_alive() })
+        Ok(Self {
+            origin: super::UrlConfig::base_http(),
+            identity: crate::auth::request_identity()
+                .ok_or("Read authentication identity is unavailable")?,
+            ws_epoch: *super::WS_EPOCH.read(),
+            mount: super::dashboard_gen(),
+            alive: super::dashboard_alive(),
+        })
     }
     fn check_current(&self) -> Result<(), String> {
         if self.origin != super::UrlConfig::base_http()
@@ -40,8 +47,11 @@ impl ReadOwner {
             || !self.alive.load(std::sync::atomic::Ordering::Acquire)
             || !std::sync::Arc::ptr_eq(&self.alive, &super::dashboard_alive())
             || self.mount != super::dashboard_gen()
-        { Err("Original read station, sign-in, connection or view retired.".into()) }
-        else { Ok(()) }
+        {
+            Err("Original read station, sign-in, connection or view retired.".into())
+        } else {
+            Ok(())
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,21 +92,40 @@ impl ReadContext {
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn validate_native_headers(&self, headers: &reqwest::header::HeaderMap) -> Result<(), String> {
+    pub(super) fn validate_native_headers(
+        &self,
+        headers: &reqwest::header::HeaderMap,
+    ) -> Result<(), String> {
         let scope = headers.get_all(SCOPE_HEADER).iter().collect::<Vec<_>>();
-        let epoch = headers.get_all(policy::HTTP_EPOCH_HEADER).iter().collect::<Vec<_>>();
-        if scope.len() > 1 || epoch.len() > 1 { return Err("Duplicate live response epoch metadata".into()); }
-        let scope = scope.first().map(|v| v.to_str()).transpose().map_err(|_| "Invalid live response scope")?;
-        let epoch = epoch.first().map(|v| v.to_str()).transpose().map_err(|_| "Invalid live response epoch")?;
+        let epoch = headers
+            .get_all(policy::HTTP_EPOCH_HEADER)
+            .iter()
+            .collect::<Vec<_>>();
+        if scope.len() > 1 || epoch.len() > 1 {
+            return Err("Duplicate live response epoch metadata".into());
+        }
+        let scope = scope
+            .first()
+            .map(|v| v.to_str())
+            .transpose()
+            .map_err(|_| "Invalid live response scope")?;
+        let epoch = epoch
+            .first()
+            .map(|v| v.to_str())
+            .transpose()
+            .map_err(|_| "Invalid live response epoch")?;
         self.validate_mode_headers(scope, epoch)
     }
     /// UI-runtime await: reuse the published original-owner cancellation loop.
     /// Its existing wakeups also retire an old installed domain during IO.
     pub(super) async fn wait<F: std::future::Future>(
-        &self, owner: &super::recording_download::ExportOwner, future: F,
+        &self,
+        owner: &super::recording_download::ExportOwner,
+        future: F,
     ) -> Result<F::Output, String> {
         super::native_session::await_owned(owner.wait(future), || self.check_current().is_ok())
-            .await.ok_or("Original live read domain retired during IO")?
+            .await
+            .ok_or("Original live read domain retired during IO")?
     }
     pub(super) fn validate_mode_headers(
         &self,
@@ -118,19 +147,50 @@ impl ReadContext {
 /// auth, mode observation and neutral media use their separate owner/channels;
 /// an unknown type or an `independent` tag cannot exempt current UI facts.
 pub(super) fn mode_family(ty: &str) -> bool {
-    matches!(ty, "DashboardReset" | "CalibrationChanged" | "Telemetry" | "TelemetryBatch" | "FlightState"
-        | "LaunchClock" | "AlertConditions" | "BoardStatus" | "BoardAbort"
-        | "NetworkTopology" | "ActionPolicy" | "FillTargets" | "NetworkTime"
-        | "Warning" | "Error" | "AlertAckState" | "Notifications" | "Notification"
-        | "Messages" | "RecordingStatus" | "MissionPhase" | "FlightMaxima"
-        | "FcEstimator" | "IgtStatus" | "ProximityLock" | "StationModeChanged")
+    matches!(
+        ty,
+        "DashboardReset"
+            | "CalibrationChanged"
+            | "Telemetry"
+            | "TelemetryBatch"
+            | "FlightState"
+            | "LaunchClock"
+            | "AlertConditions"
+            | "BoardStatus"
+            | "BoardAbort"
+            | "NetworkTopology"
+            | "ActionPolicy"
+            | "FillTargets"
+            | "NetworkTime"
+            | "Warning"
+            | "Error"
+            | "AlertAckState"
+            | "Notifications"
+            | "Notification"
+            | "Messages"
+            | "RecordingStatus"
+            | "MissionPhase"
+            | "FlightMaxima"
+            | "FcEstimator"
+            | "IgtStatus"
+            | "ProximityLock"
+            | "StationModeChanged"
+    )
 }
 
 #[cfg(test)]
 mod mode_family_tests {
     #[test]
     fn mission_phase_and_flight_maxima_are_current_station_messages() {
-        for ty in ["MissionPhase", "FlightMaxima", "FcEstimator", "IgtStatus", "ProximityLock", "FlightState", "StationModeChanged"] {
+        for ty in [
+            "MissionPhase",
+            "FlightMaxima",
+            "FcEstimator",
+            "IgtStatus",
+            "ProximityLock",
+            "FlightState",
+            "StationModeChanged",
+        ] {
             assert!(super::mode_family(ty), "{ty}");
         }
         assert!(!super::mode_family("UnknownFamily"));
@@ -145,7 +205,9 @@ struct Metadata {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct PacketPermit { context: ReadContext }
+pub(super) struct PacketPermit {
+    context: ReadContext,
+}
 
 /// One homogeneous installed-domain owner for the entire telemetry FIFO.
 /// Binding and enqueue happen under its single Mutex without an intervening
@@ -159,7 +221,9 @@ pub(super) struct TelemetryQueue {
 impl TelemetryQueue {
     pub(super) fn bind(&mut self, permit: &PacketPermit) -> bool {
         let context = &permit.context;
-        if context.check_current().is_err() { return false; }
+        if context.check_current().is_err() {
+            return false;
+        }
         if self.original.as_ref() != Some(context) {
             self.rows.clear();
             self.original = Some(context.clone());
@@ -179,23 +243,33 @@ impl TelemetryQueue {
 }
 impl std::ops::Deref for TelemetryQueue {
     type Target = std::collections::VecDeque<super::TelemetryRow>;
-    fn deref(&self) -> &Self::Target { &self.rows }
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
 }
 impl std::ops::DerefMut for TelemetryQueue {
-    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.rows }
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.rows
+    }
 }
 impl PacketPermit {
     pub(super) fn capture(payload: &str) -> Result<Self, String> {
         // Serde rejects duplicate recognized metadata fields. Value would
         // silently replace duplicate epoch fields before validation.
         let meta: Metadata = serde_json::from_str(payload).map_err(|e| e.to_string())?;
-        if !mode_family(&meta.ty) { return Err("Unknown incoming station message family".into()); }
+        if !mode_family(&meta.ty) {
+            return Err("Unknown incoming station message family".into());
+        }
         let context = ReadContext::capture()?;
         context.validate_mode_headers(meta.epoch_scope.as_deref(), meta.policy_epoch.as_deref())?;
         Ok(Self { context })
     }
-    pub(super) fn check_current(&self) -> Result<(), String> { self.context.check_current() }
-    pub(super) fn matches_installed(&self) -> bool { self.context.matches_installed() }
+    pub(super) fn check_current(&self) -> Result<(), String> {
+        self.context.check_current()
+    }
+    pub(super) fn matches_installed(&self) -> bool {
+        self.context.matches_installed()
+    }
 }
 
 /// Explicit live GET families; no guessed path prefix or HTTP-verb policy.
@@ -203,11 +277,31 @@ impl PacketPermit {
 /// its original installed context. Independent auth/history/mode owners do not.
 pub(super) fn context_for_path(path: &str, ordinary: bool) -> Result<Option<ReadContext>, String> {
     let route = path.split('?').next().unwrap_or(path);
-    let live = matches!(route,
-        "/flightstate" | "/api/action_policy" | "/api/recent" | "/api/fill_targets"
-        | "/api/launch_clock" | "/api/boards" | "/api/network_topology" | "/api/network_time"
-        | "/api/board-recovery/status" | "/api/actuator/plumbing/status" | "/api/gse/status"
-        | "/api/antenna/status" | "/api/recovery" | "/api/rrls/control" | "/api/los_prediction"
-        | "/api/recording_status" | "/api/notifications" | "/api/messages" | "/api/alerts");
-    if ordinary || live { ReadContext::capture().map(Some) } else { Ok(None) }
+    let live = matches!(
+        route,
+        "/flightstate"
+            | "/api/action_policy"
+            | "/api/recent"
+            | "/api/fill_targets"
+            | "/api/launch_clock"
+            | "/api/boards"
+            | "/api/network_topology"
+            | "/api/network_time"
+            | "/api/board-recovery/status"
+            | "/api/actuator/plumbing/status"
+            | "/api/gse/status"
+            | "/api/antenna/status"
+            | "/api/recovery"
+            | "/api/rrls/control"
+            | "/api/los_prediction"
+            | "/api/recording_status"
+            | "/api/notifications"
+            | "/api/messages"
+            | "/api/alerts"
+    );
+    if ordinary || live {
+        ReadContext::capture().map(Some)
+    } else {
+        Ok(None)
+    }
 }

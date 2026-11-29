@@ -131,7 +131,10 @@ impl Snapshot {
             return Err("Mode capability is missing required nullable status.".into());
         }
         if value["control_origin_required"].as_bool() == Some(true)
-            && !value.as_object().is_some_and(|fields| fields.contains_key("control_origin")) {
+            && !value
+                .as_object()
+                .is_some_and(|fields| fields.contains_key("control_origin"))
+        {
             return Err("Mode capability is missing nullable ordinary control origin.".into());
         }
         let result: Self =
@@ -196,10 +199,15 @@ impl Snapshot {
         self.target(mode_id, simulation, false)
     }
     /// The option for a mode, its Simulation flag and its firmware simulation flag.
-    pub fn target(&self, mode_id: &str, simulation: bool, firmware_sim: bool) -> Option<&OptionEntry> {
-        self.options
-            .iter()
-            .find(|o| o.mode_id == mode_id && o.simulation == simulation && o.firmware_sim == firmware_sim)
+    pub fn target(
+        &self,
+        mode_id: &str,
+        simulation: bool,
+        firmware_sim: bool,
+    ) -> Option<&OptionEntry> {
+        self.options.iter().find(|o| {
+            o.mode_id == mode_id && o.simulation == simulation && o.firmware_sim == firmware_sim
+        })
     }
     pub fn reason(&self, target: &str, received: f64, now: f64) -> Option<String> {
         if !self.fresh(received, now) {
@@ -463,7 +471,11 @@ pub(super) mod tests {
         let s = example_snapshot();
         let c = challenge(&s);
         assert!(c.matches(&c.binding));
-        assert_eq!(c.echo(), "SIMULATE", "an older backend's phrase is echoed, never typed");
+        assert_eq!(
+            c.echo(),
+            "SIMULATE",
+            "an older backend's phrase is echoed, never typed"
+        );
         let mut current = challenge(&s);
         current.required_confirmation = None;
         assert!(current.matches(&current.binding));
@@ -558,7 +570,10 @@ pub(super) mod tests {
         let mut closed = s.clone();
         closed.options[0].available = false;
         closed.options[0].reason = Some("Station is not idle: the T clock is running".into());
-        assert_eq!(closed.reason("third-sim", 0., 1.).as_deref(), Some("Station is not idle: the T clock is running"));
+        assert_eq!(
+            closed.reason("third-sim", 0., 1.).as_deref(),
+            Some("Station is not idle: the T clock is running")
+        );
         let mut unknown = s.clone();
         unknown.policy_epoch = None;
         assert!(unknown.reason("third-sim", 0., 1.).is_some());
@@ -604,16 +619,30 @@ pub(super) mod tests {
     }
     #[test]
     fn origin_capability_is_optional_for_older_v2_but_required_flag_never_invents_form_token() {
-        let old=Snapshot::decode(example()).unwrap();
-        assert!(!old.control_origin_required);assert!(old.control_origin.is_none());
-        let mut value=example();value["control_origin_required"]=true.into();
-        assert!(Snapshot::decode(value.clone()).is_err(),"required capability must carry explicit nullable origin");
-        value["control_origin"]=serde_json::Value::Null;
-        let unknown=Snapshot::decode(value.clone()).unwrap();assert!(unknown.control_origin_required);assert!(unknown.control_origin.is_none());
-        value["control_origin"]="opaque-form-origin".into();assert_eq!(Snapshot::decode(value.clone()).unwrap().control_origin.as_deref(),Some("opaque-form-origin"));
-        value["control_origin"]="invalid\nheader-origin".into();assert!(Snapshot::decode(value).is_err());
+        let old = Snapshot::decode(example()).unwrap();
+        assert!(!old.control_origin_required);
+        assert!(old.control_origin.is_none());
+        let mut value = example();
+        value["control_origin_required"] = true.into();
+        assert!(
+            Snapshot::decode(value.clone()).is_err(),
+            "required capability must carry explicit nullable origin"
+        );
+        value["control_origin"] = serde_json::Value::Null;
+        let unknown = Snapshot::decode(value.clone()).unwrap();
+        assert!(unknown.control_origin_required);
+        assert!(unknown.control_origin.is_none());
+        value["control_origin"] = "opaque-form-origin".into();
+        assert_eq!(
+            Snapshot::decode(value.clone())
+                .unwrap()
+                .control_origin
+                .as_deref(),
+            Some("opaque-form-origin")
+        );
+        value["control_origin"] = "invalid\nheader-origin".into();
+        assert!(Snapshot::decode(value).is_err());
     }
-
 
     #[test]
     fn current_reports_firmware_simulation_and_older_backends_default_to_hardware() {

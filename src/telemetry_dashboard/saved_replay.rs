@@ -21,7 +21,13 @@ use std::collections::BTreeMap;
 const WINDOW_MS: i64 = 29_999;
 const TYPES_PER_REQUEST: usize = 32;
 const TICK_MS: u32 = 250;
-pub(super) const VIEWS: [&str; 5] = ["normal", "test_fire", "testing", "hitl", "integrated_ground_test"];
+pub(super) const VIEWS: [&str; 5] = [
+    "normal",
+    "test_fire",
+    "testing",
+    "hitl",
+    "integrated_ground_test",
+];
 const ROCKET_SENDERS: [&str; 4] = ["FC", "RF", "PB", "FC_SD"];
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -173,7 +179,11 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
             kind: "hitl",
             text: format!(
                 "HITL — hardware in the loop, simulated flight{}.",
-                if ctx.hitl_replay { " with the ground-test replay" } else { "" }
+                if ctx.hitl_replay {
+                    " with the ground-test replay"
+                } else {
+                    ""
+                }
             ),
         });
     }
@@ -184,11 +194,27 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         _ => {}
     }
     if view != ctx.recorded_mode && ctx.recorded_mode != "unknown" {
-        out.push(Banner { kind: "view", text: format!("Shown in the {} view; recorded in {recorded} mode.", view_label(view)) });
+        out.push(Banner {
+            kind: "view",
+            text: format!(
+                "Shown in the {} view; recorded in {recorded} mode.",
+                view_label(view)
+            ),
+        });
     }
     if ctx.mode_timeline.len() > 1 {
-        let changes: Vec<String> = ctx.mode_timeline.iter().map(|s| format!("{} from {}", view_label(&s.mode), utc_label(s.from_ms))).collect();
-        out.push(Banner { kind: "mode_change", text: format!("The station mode changed during this recording: {}.", changes.join(", ")) });
+        let changes: Vec<String> = ctx
+            .mode_timeline
+            .iter()
+            .map(|s| format!("{} from {}", view_label(&s.mode), utc_label(s.from_ms)))
+            .collect();
+        out.push(Banner {
+            kind: "mode_change",
+            text: format!(
+                "The station mode changed during this recording: {}.",
+                changes.join(", ")
+            ),
+        });
     }
     out
 }
@@ -197,8 +223,26 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
 pub(super) fn tabs_for(view: &str) -> Vec<(&'static str, &'static str)> {
     let keys: &[&str] = match view {
         "test_fire" => &["overview", "data", "gse", "thrust", "alerts"],
-        "integrated_ground_test" => &["overview", "stand", "rocket", "data", "map", "estimator", "recovery", "thrust", "alerts"],
-        "hitl" => &["overview", "data", "map", "estimator", "recovery", "hitl", "alerts"],
+        "integrated_ground_test" => &[
+            "overview",
+            "stand",
+            "rocket",
+            "data",
+            "map",
+            "estimator",
+            "recovery",
+            "thrust",
+            "alerts",
+        ],
+        "hitl" => &[
+            "overview",
+            "data",
+            "map",
+            "estimator",
+            "recovery",
+            "hitl",
+            "alerts",
+        ],
         _ => &["overview", "data", "map", "estimator", "recovery", "alerts"],
     };
     keys.iter().map(|k| (*k, tab_label(k))).collect()
@@ -231,13 +275,25 @@ fn rocket_sender(sender: &str) -> bool {
 /// How a series is labelled in the replay: which body it belongs to in an
 /// integrated ground test, and whether it is simulated, from the board's SD
 /// card or from simulated firmware.
-pub(super) fn origin_label(ctx: &ReplayContext, view: &str, sender: &str, data_type: &str) -> String {
+pub(super) fn origin_label(
+    ctx: &ReplayContext,
+    view: &str,
+    sender: &str,
+    data_type: &str,
+) -> String {
     let simulated_type = data_type.starts_with("SIM_")
-        || ctx.bodies.iter().any(|b| b.simulated_types.iter().any(|t| t == data_type));
+        || ctx
+            .bodies
+            .iter()
+            .any(|b| b.simulated_types.iter().any(|t| t == data_type));
     let mut parts: Vec<&str> = Vec::new();
     if view == "integrated_ground_test" {
         if rocket_sender(sender) {
-            parts.push(if simulated_type { "Rocket flight (replayed) · SIMULATED" } else { "Rocket (real)" });
+            parts.push(if simulated_type {
+                "Rocket flight (replayed) · SIMULATED"
+            } else {
+                "Rocket (real)"
+            });
         } else {
             parts.push("Stand (real)");
         }
@@ -259,21 +315,59 @@ pub(super) fn origin_label(ctx: &ReplayContext, view: &str, sender: &str, data_t
 }
 
 fn is_gse(t: &str) -> bool {
-    ["LOADCELL", "KG1000", "KG50", "PRESSURE", "COMBUSTION", "VALVE", "IGNITER", "FUEL", "UMBILICAL", "FILL", "DAQ_SD_"]
-        .iter()
-        .any(|k| t.contains(k))
+    [
+        "LOADCELL",
+        "KG1000",
+        "KG50",
+        "PRESSURE",
+        "COMBUSTION",
+        "VALVE",
+        "IGNITER",
+        "FUEL",
+        "UMBILICAL",
+        "FILL",
+        "DAQ_SD_",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
         || t == "BURN_REPORT_THRUST"
 }
 fn is_estimator(t: &str) -> bool {
-    ["BAROMETER", "ASCENT", "DESCENT", "ESTIMATOR", "EULER", "IMU", "ACCEL", "GYRO"].iter().any(|k| t.contains(k))
+    [
+        "BAROMETER",
+        "ASCENT",
+        "DESCENT",
+        "ESTIMATOR",
+        "EULER",
+        "IMU",
+        "ACCEL",
+        "GYRO",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
 }
 fn is_recovery(t: &str) -> bool {
     !t.starts_with("BOARD_RECOVERY")
-        && (["FLIGHT_STATE", "ASCENT_STATE", "DESCENT_STATE", "LAUNCH_SITE", "ABORT"].contains(&t)
-            || ["RECOVERY", "PYRO", "DEPLOY", "DROGUE", "MAIN_CHUTE"].iter().any(|k| t.contains(k)))
+        && ([
+            "FLIGHT_STATE",
+            "ASCENT_STATE",
+            "DESCENT_STATE",
+            "LAUNCH_SITE",
+            "ABORT",
+        ]
+        .contains(&t)
+            || ["RECOVERY", "PYRO", "DEPLOY", "DROGUE", "MAIN_CHUTE"]
+                .iter()
+                .any(|k| t.contains(k)))
 }
 fn is_thrust(t: &str) -> bool {
-    ["LOADCELL_WEIGHT_KG", "KG1000", "COMBUSTION_CHAMBER_PRESSURE", "BURN_REPORT_THRUST"].contains(&t)
+    [
+        "LOADCELL_WEIGHT_KG",
+        "KG1000",
+        "COMBUSTION_CHAMBER_PRESSURE",
+        "BURN_REPORT_THRUST",
+    ]
+    .contains(&t)
 }
 
 /// The recorded series a tab shows.
@@ -303,7 +397,10 @@ pub(super) fn fetch_groups(ctx: &ReplayContext, tab: &str) -> Vec<Vec<String>> {
     let mut types: Vec<String> = tab_series(ctx, tab).into_iter().map(|(t, _)| t).collect();
     types.sort();
     types.dedup();
-    types.chunks(TYPES_PER_REQUEST).map(<[String]>::to_vec).collect()
+    types
+        .chunks(TYPES_PER_REQUEST)
+        .map(<[String]>::to_vec)
+        .collect()
 }
 
 /// Channel labels from the replay layout's data tabs: data type -> (tab
@@ -315,7 +412,8 @@ pub(super) fn layout_labels(layout: &LayoutConfig) -> BTreeMap<String, (String, 
         out.insert(tab.id.clone(), (tab.label.clone(), tab.channels.clone()));
         for sub in tab.subtabs.iter().flatten() {
             if let (Some(ty), Some(channels)) = (&sub.data_type, &sub.channels) {
-                out.entry(ty.clone()).or_insert_with(|| (sub.label.clone(), channels.clone()));
+                out.entry(ty.clone())
+                    .or_insert_with(|| (sub.label.clone(), channels.clone()));
             }
         }
     }
@@ -330,9 +428,16 @@ pub(super) struct Frame {
 }
 pub(super) fn frame_at(seeds: &[Sample], rows: &[Sample], at_ms: i64) -> Frame {
     let mut latest: BTreeMap<(String, String), Sample> = BTreeMap::new();
-    for s in seeds.iter().chain(rows.iter()).filter(|s| s.timestamp_ms <= at_ms) {
+    for s in seeds
+        .iter()
+        .chain(rows.iter())
+        .filter(|s| s.timestamp_ms <= at_ms)
+    {
         let key = (s.data_type.clone(), s.sender_id.clone());
-        if latest.get(&key).is_none_or(|old| (old.timestamp_ms, old.id) <= (s.timestamp_ms, s.id)) {
+        if latest
+            .get(&key)
+            .is_none_or(|old| (old.timestamp_ms, old.id) <= (s.timestamp_ms, s.id))
+        {
             latest.insert(key, s.clone());
         }
     }
@@ -358,7 +463,10 @@ fn series_lines(
     series
         .iter()
         .map(|(ty, sender)| {
-            let title = labels.get(ty).map(|(l, _)| l.clone()).unwrap_or_else(|| ty.clone());
+            let title = labels
+                .get(ty)
+                .map(|(l, _)| l.clone())
+                .unwrap_or_else(|| ty.clone());
             let origin = origin_label(ctx, view, sender, ty);
             let value = match frame.latest.get(&(ty.clone(), sender.clone())) {
                 Some(s) => {
@@ -405,7 +513,16 @@ pub(super) struct StageProps {
 /// Pure: every value comes from props.
 #[component]
 pub(super) fn ReplayStage(props: StageProps) -> Element {
-    let StageProps { ctx, view, tab, frame, labels, overlay, alerts, theme } = props;
+    let StageProps {
+        ctx,
+        view,
+        tab,
+        frame,
+        labels,
+        overlay,
+        alerts,
+        theme,
+    } = props;
     let banners = banners(&ctx, &view);
     let tabs = tabs_for(&view);
     let series = tab_series(&ctx, &tab);
@@ -486,7 +603,11 @@ fn ThrustOverlay(overlay: Value, at_ms: i64) -> Element {
     let thrust = &overlay["thrust"];
     let points: Vec<(i64, f64)> = thrust["points"]
         .as_array()
-        .map(|p| p.iter().filter_map(|x| Some((x[0].as_i64()?, x[1].as_f64()?))).collect())
+        .map(|p| {
+            p.iter()
+                .filter_map(|x| Some((x[0].as_i64()?, x[1].as_f64()?)))
+                .collect()
+        })
         .unwrap_or_default();
     if points.len() < 2 {
         return rsx! { p { "data-thrust-overlay": "none", "No burn report thrust curve for this recording." } };
@@ -494,7 +615,10 @@ fn ThrustOverlay(overlay: Value, at_ms: i64) -> Element {
     let (t0, t1) = (points[0].0, points[points.len() - 1].0.max(points[0].0 + 1));
     let peak = points.iter().map(|p| p.1).fold(1.0_f64, f64::max);
     let x = |t: i64| ((t - t0) as f64 / (t1 - t0) as f64 * 600.0).clamp(0.0, 600.0);
-    let line: Vec<String> = points.iter().map(|(t, f)| format!("{:.1},{:.1}", x(*t), 150.0 - f / peak * 140.0)).collect();
+    let line: Vec<String> = points
+        .iter()
+        .map(|(t, f)| format!("{:.1},{:.1}", x(*t), 150.0 - f / peak * 140.0))
+        .collect();
     let cursor = x(at_ms);
     let source = thrust["source"].as_str().unwrap_or("").replace('_', " ");
     let simulated = thrust["simulated"].as_bool() == Some(true);
@@ -519,7 +643,13 @@ async fn sleep_ms(ms: u32) {
 fn encoded(value: &str) -> String {
     value
         .bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
         .collect()
 }
 
@@ -532,7 +662,14 @@ struct Buffer {
     seeds: Vec<Sample>,
 }
 
-async fn load_window(owner: std::rc::Rc<ExportOwner>, id: String, upper: i64, groups: Vec<Vec<String>>, from: i64, to: i64) -> Result<(Vec<Sample>, Vec<Sample>), String> {
+async fn load_window(
+    owner: std::rc::Rc<ExportOwner>,
+    id: String,
+    upper: i64,
+    groups: Vec<Vec<String>>,
+    from: i64,
+    to: i64,
+) -> Result<(Vec<Sample>, Vec<Sample>), String> {
     let (mut rows, mut seeds) = (Vec::new(), Vec::new());
     for types in groups {
         let types = encoded(&serde_json::to_string(&types).map_err(|e| e.to_string())?);
@@ -559,7 +696,11 @@ async fn load_window(owner: std::rc::Rc<ExportOwner>, id: String, upper: i64, gr
 /// The replay player: loads the recorded context, offers the view picker,
 /// plays, pauses, seeks and changes speed. Never mounts live data.
 #[component]
-pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: EventHandler<()>) -> Element {
+pub(super) fn SavedReplayView(
+    recording: String,
+    theme: ThemeConfig,
+    on_close: EventHandler<()>,
+) -> Element {
     let mut ctx = use_signal(|| None::<Result<ReplayContext, String>>);
     let mut view = use_signal(String::new);
     let mut labels = use_signal(BTreeMap::<String, (String, Vec<String>)>::new);
@@ -586,16 +727,21 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
         buffer.set(None);
         position.set(0);
         playing.set(false);
-        let owner = match ExportOwner::capture_selected(move || id.try_peek().is_ok_and(|r| *r == rec)) {
-            Ok(owner) => owner,
-            Err(e) => {
-                ctx.set(Some(Err(e)));
-                return;
-            }
-        };
+        let owner =
+            match ExportOwner::capture_selected(move || id.try_peek().is_ok_and(|r| *r == rec)) {
+                Ok(owner) => owner,
+                Err(e) => {
+                    ctx.set(Some(Err(e)));
+                    return;
+                }
+            };
         let rec = id.peek().clone();
         spawn(async move {
-            let result = saved_json::<ReplayContext>(&format!("/api/recordings/{}/replay/context", encoded(&rec)), owner.clone()).await;
+            let result = saved_json::<ReplayContext>(
+                &format!("/api/recordings/{}/replay/context", encoded(&rec)),
+                owner.clone(),
+            )
+            .await;
             if !owner.is_current() {
                 return;
             }
@@ -604,12 +750,20 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
                 tab.set("overview".into());
             }
             ctx.set(Some(result));
-            if let Ok(v) = saved_json::<Value>(&format!("/api/recordings/{}/replay/overlays", encoded(&rec)), owner.clone()).await
+            if let Ok(v) = saved_json::<Value>(
+                &format!("/api/recordings/{}/replay/overlays", encoded(&rec)),
+                owner.clone(),
+            )
+            .await
                 && owner.is_current()
             {
                 overlay.set(v);
             }
-            if let Ok(v) = saved_json::<Value>(&format!("/api/recordings/{}/replay/alerts", encoded(&rec)), owner.clone()).await
+            if let Ok(v) = saved_json::<Value>(
+                &format!("/api/recordings/{}/replay/alerts", encoded(&rec)),
+                owner.clone(),
+            )
+            .await
                 && owner.is_current()
             {
                 alerts.set(v["alerts"].as_array().cloned().unwrap_or_default());
@@ -624,12 +778,19 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
             return;
         }
         let rec = id.peek().clone();
-        let Ok(owner) = ExportOwner::capture_selected(move || view.try_peek().is_ok_and(|now| *now == v)) else {
+        let Ok(owner) =
+            ExportOwner::capture_selected(move || view.try_peek().is_ok_and(|now| *now == v))
+        else {
             return;
         };
         let v = view.peek().clone();
         spawn(async move {
-            match saved_json::<LayoutConfig>(&format!("/api/recordings/{}/replay/layout?view={v}", encoded(&rec)), owner.clone()).await {
+            match saved_json::<LayoutConfig>(
+                &format!("/api/recordings/{}/replay/layout?view={v}", encoded(&rec)),
+                owner.clone(),
+            )
+            .await
+            {
                 Ok(layout) if owner.is_current() => labels.set(layout_labels(&layout)),
                 Ok(_) => {}
                 Err(e) => message.set(format!("Layout unavailable for this view: {e}")),
@@ -665,10 +826,17 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
     use_effect(move || {
         let pos = position();
         let shown = tab();
-        let Some(Ok(c)) = ctx.read().clone() else { return };
-        let (Some(start), Some(end)) = (c.start_ms, c.end_ms) else { return };
+        let Some(Ok(c)) = ctx.read().clone() else {
+            return;
+        };
+        let (Some(start), Some(end)) = (c.start_ms, c.end_ms) else {
+            return;
+        };
         let at = start + pos;
-        let covered = buffer.peek().as_ref().is_some_and(|b| b.tab == shown && at >= b.from_ms && at <= b.to_ms);
+        let covered = buffer
+            .peek()
+            .as_ref()
+            .is_some_and(|b| b.tab == shown && at >= b.from_ms && at <= b.to_ms);
         if covered || *loading.peek() || shown == "alerts" {
             return;
         }
@@ -677,7 +845,11 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
         let groups = fetch_groups(&c, &shown);
         let rec = id.peek().clone();
         let tab_now = shown.clone();
-        let Ok(owner) = ExportOwner::capture_selected(move || tab.try_peek().is_ok_and(|t| *t == tab_now)) else { return };
+        let Ok(owner) =
+            ExportOwner::capture_selected(move || tab.try_peek().is_ok_and(|t| *t == tab_now))
+        else {
+            return;
+        };
         loading.set(true);
         spawn(async move {
             let result = load_window(owner.clone(), rec, c.upper_id, groups, from, to).await;
@@ -686,7 +858,13 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
                 return;
             }
             match result {
-                Ok((rows, seeds)) => buffer.set(Some(Buffer { tab: shown, from_ms: from, to_ms: to, rows, seeds })),
+                Ok((rows, seeds)) => buffer.set(Some(Buffer {
+                    tab: shown,
+                    from_ms: from,
+                    to_ms: to,
+                    rows,
+                    seeds,
+                })),
                 Err(e) => {
                     playing.set(false);
                     message.set(format!("Replay samples unavailable: {e}"));
@@ -706,9 +884,20 @@ pub(super) fn SavedReplayView(recording: String, theme: ThemeConfig, on_close: E
                 _ => 0,
             };
             let at = c.start_ms.unwrap_or(0) + position();
-            let frame = buffer.read().as_ref().map(|b| frame_at(&b.seeds, &b.rows, at)).unwrap_or(Frame { at_ms: at, latest: BTreeMap::new() });
+            let frame = buffer
+                .read()
+                .as_ref()
+                .map(|b| frame_at(&b.seeds, &b.rows, at))
+                .unwrap_or(Frame {
+                    at_ms: at,
+                    latest: BTreeMap::new(),
+                });
             let current_view = view();
-            let options: Vec<String> = if c.view_options.is_empty() { VIEWS.iter().map(|s| s.to_string()).collect() } else { c.view_options.clone() };
+            let options: Vec<String> = if c.view_options.is_empty() {
+                VIEWS.iter().map(|s| s.to_string()).collect()
+            } else {
+                c.view_options.clone()
+            };
             rsx! {
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;", role: "group", "aria-label": "Replay controls",
                     button { disabled: span == 0, onclick: move |_| playing.set(!playing()), if playing() { "Pause" } else { "Play" } }
@@ -794,13 +983,38 @@ mod tests {
     }
 
     fn sample(id: i64, ts: i64, sender: &str, ty: &str, values: &[f32]) -> Sample {
-        Sample { id, timestamp_ms: ts, sender_id: sender.into(), data_type: ty.into(), values: values.iter().map(|v| Some(*v)).collect(), decoded: None, valid_until_ms: None }
+        Sample {
+            id,
+            timestamp_ms: ts,
+            sender_id: sender.into(),
+            data_type: ty.into(),
+            values: values.iter().map(|v| Some(*v)).collect(),
+            decoded: None,
+            valid_until_ms: None,
+        }
     }
 
     fn stage(c: &ReplayContext, view: &str, tab: &str, frame: Frame, overlay: Value) -> String {
         let mut labels = BTreeMap::new();
-        labels.insert("BAROMETER_DATA".to_string(), ("Barometer Data".to_string(), vec!["Altitude".into(), "Pressure".into(), "Temp".into()]));
-        let props = StageProps { ctx: c.clone(), view: view.into(), tab: tab.into(), frame, labels, overlay, alerts: vec![serde_json::json!({"timestamp_ms": 2000, "severity": "critical", "message": "Chamber pressure high", "recorded": true})], theme: ThemeConfig::default() };
+        labels.insert(
+            "BAROMETER_DATA".to_string(),
+            (
+                "Barometer Data".to_string(),
+                vec!["Altitude".into(), "Pressure".into(), "Temp".into()],
+            ),
+        );
+        let props = StageProps {
+            ctx: c.clone(),
+            view: view.into(),
+            tab: tab.into(),
+            frame,
+            labels,
+            overlay,
+            alerts: vec![
+                serde_json::json!({"timestamp_ms": 2000, "severity": "critical", "message": "Chamber pressure high", "recorded": true}),
+            ],
+            theme: ThemeConfig::default(),
+        };
         let mut dom = VirtualDom::new_with_props(ReplayStage, props);
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
@@ -808,32 +1022,75 @@ mod tests {
 
     #[test]
     fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
-        for (mode, provenance) in [("normal", "hardware"), ("test_fire", "hardware"), ("testing", "hardware"), ("hitl", "hardware"),
-            ("integrated_ground_test", "hardware"), ("normal", "firmware_sim"), ("test_fire", "firmware_sim")] {
+        for (mode, provenance) in [
+            ("normal", "hardware"),
+            ("test_fire", "hardware"),
+            ("testing", "hardware"),
+            ("hitl", "hardware"),
+            ("integrated_ground_test", "hardware"),
+            ("normal", "firmware_sim"),
+            ("test_fire", "firmware_sim"),
+        ] {
             let c = ctx(mode, provenance, Value::Null);
-            let page = stage(&c, &c.default_view, "overview", Frame::default(), Value::Null);
-            assert!(page.contains(&format!("data-replay-stage=\"{mode}\"")), "{mode}: {page}");
+            let page = stage(
+                &c,
+                &c.default_view,
+                "overview",
+                Frame::default(),
+                Value::Null,
+            );
+            assert!(
+                page.contains(&format!("data-replay-stage=\"{mode}\"")),
+                "{mode}: {page}"
+            );
             assert!(page.contains("data-replay-banner=\"replay\""), "{mode}");
             assert!(page.contains("REPLAY — saved data, not live"), "{mode}");
-            assert!(page.contains(&format!("Recorded in {} mode", view_label(mode))), "{mode}");
+            assert!(
+                page.contains(&format!("Recorded in {} mode", view_label(mode))),
+                "{mode}"
+            );
             assert!(page.contains("unchanged by this replay"));
             let first_banner = page.find("data-replay-banner=").unwrap();
-            assert!(page[first_banner..].starts_with("data-replay-banner=\"replay\""), "REPLAY first");
+            assert!(
+                page[first_banner..].starts_with("data-replay-banner=\"replay\""),
+                "REPLAY first"
+            );
             let tabs: Vec<&str> = tabs_for(mode).iter().map(|t| t.0).collect();
             for t in &tabs {
-                assert!(page.contains(&format!("data-replay-tab=\"{t}\"")), "{mode} {t}");
+                assert!(
+                    page.contains(&format!("data-replay-tab=\"{t}\"")),
+                    "{mode} {t}"
+                );
             }
             match mode {
-                "test_fire" => assert!(tabs.contains(&"gse") && tabs.contains(&"thrust") && !tabs.contains(&"map")),
+                "test_fire" => assert!(
+                    tabs.contains(&"gse") && tabs.contains(&"thrust") && !tabs.contains(&"map")
+                ),
                 "integrated_ground_test" => {
-                    assert!(page.contains("data-replay-banner=\"igt\"") && page.contains("SIMULATED FLIGHT DATA"));
+                    assert!(
+                        page.contains("data-replay-banner=\"igt\"")
+                            && page.contains("SIMULATED FLIGHT DATA")
+                    );
                     assert!(tabs.contains(&"stand") && tabs.contains(&"rocket"));
                 }
-                "hitl" => assert!(page.contains("data-replay-banner=\"hitl\"") && tabs.contains(&"hitl")),
-                _ => assert!(tabs.contains(&"map") && tabs.contains(&"estimator") && tabs.contains(&"recovery")),
+                "hitl" => {
+                    assert!(page.contains("data-replay-banner=\"hitl\"") && tabs.contains(&"hitl"))
+                }
+                _ => assert!(
+                    tabs.contains(&"map")
+                        && tabs.contains(&"estimator")
+                        && tabs.contains(&"recovery")
+                ),
             }
-            assert_eq!(page.contains("data-replay-banner=\"firmware_sim\""), provenance == "firmware_sim", "{mode}");
-            assert!(!page.contains("data-replay-banner=\"view\""), "recorded view: no override note");
+            assert_eq!(
+                page.contains("data-replay-banner=\"firmware_sim\""),
+                provenance == "firmware_sim",
+                "{mode}"
+            );
+            assert!(
+                !page.contains("data-replay-banner=\"view\""),
+                "recorded view: no override note"
+            );
         }
     }
 
@@ -846,28 +1103,84 @@ mod tests {
             sample(3, 2200, "FC", "BAROMETER_DATA", &[0.5, 98765.0, 21.5]),
         ];
         let frame = frame_at(&[], &rows, 3000);
-        let stand = stage(&c, "integrated_ground_test", "stand", frame.clone(), Value::Null);
-        assert!(stand.contains("data-replay-body=\"stand\"") && stand.contains("Stand (real)"), "{stand}");
+        let stand = stage(
+            &c,
+            "integrated_ground_test",
+            "stand",
+            frame.clone(),
+            Value::Null,
+        );
+        assert!(
+            stand.contains("data-replay-body=\"stand\"") && stand.contains("Stand (real)"),
+            "{stand}"
+        );
         assert!(stand.contains("data-series-type=\"LOADCELL_WEIGHT_KG\""));
-        assert!(!stand.contains("data-series-type=\"SIM_SAMPLE\""), "no rocket data on the stand");
-        let rocket = stage(&c, "integrated_ground_test", "rocket", frame.clone(), Value::Null);
-        assert!(rocket.contains("data-replay-body=\"rocket\"") && rocket.contains("Rocket flight (replayed)"));
-        assert!(rocket.contains("data-origin=\"Rocket flight (replayed) · SIMULATED\""), "{rocket}");
-        assert!(rocket.contains("data-origin=\"Rocket (real)\""), "at-rest sensors are real");
-        assert!(rocket.contains("Altitude 0.500, Pressure 98765.0, Temp 21.500"), "barometer in FC order: {rocket}");
-        assert!(!rocket.contains("LOADCELL_WEIGHT_KG"), "stand thrust never in the rocket's views");
-        assert!(!tab_series(&c, "estimator").iter().any(|(t, _)| t.contains("LOADCELL")));
-        assert!(!tab_series(&c, "recovery").iter().any(|(t, _)| t.contains("LOADCELL")));
+        assert!(
+            !stand.contains("data-series-type=\"SIM_SAMPLE\""),
+            "no rocket data on the stand"
+        );
+        let rocket = stage(
+            &c,
+            "integrated_ground_test",
+            "rocket",
+            frame.clone(),
+            Value::Null,
+        );
+        assert!(
+            rocket.contains("data-replay-body=\"rocket\"")
+                && rocket.contains("Rocket flight (replayed)")
+        );
+        assert!(
+            rocket.contains("data-origin=\"Rocket flight (replayed) · SIMULATED\""),
+            "{rocket}"
+        );
+        assert!(
+            rocket.contains("data-origin=\"Rocket (real)\""),
+            "at-rest sensors are real"
+        );
+        assert!(
+            rocket.contains("Altitude 0.500, Pressure 98765.0, Temp 21.500"),
+            "barometer in FC order: {rocket}"
+        );
+        assert!(
+            !rocket.contains("LOADCELL_WEIGHT_KG"),
+            "stand thrust never in the rocket's views"
+        );
+        assert!(
+            !tab_series(&c, "estimator")
+                .iter()
+                .any(|(t, _)| t.contains("LOADCELL"))
+        );
+        assert!(
+            !tab_series(&c, "recovery")
+                .iter()
+                .any(|(t, _)| t.contains("LOADCELL"))
+        );
     }
 
     #[test]
     fn test_fire_replay_shows_the_stand_with_its_thrust_overlay_and_sd_rows_labelled() {
         let c = ctx("test_fire", "hardware", Value::Null);
         let overlay = serde_json::json!({"thrust": {"source": "burn_report", "simulated": false, "points": [[1000, 0.0], [1500, 2000.0], [2000, 0.0]]}});
-        let rows = vec![sample(1, 1500, "DAQ_SD", "LOADCELL_WEIGHT_KG", &[11.0]), sample(2, 1600, "DAQ", "LOADCELL_WEIGHT_KG", &[10.0])];
-        let page = stage(&c, "test_fire", "gse", frame_at(&[], &rows, 1700), overlay.clone());
-        assert!(page.contains("data-thrust-overlay=\"burn_report\"") && page.contains("peak 2000 N"), "{page}");
-        assert!(page.contains("data-origin=\"board SD\""), "SD rows are their own series: {page}");
+        let rows = vec![
+            sample(1, 1500, "DAQ_SD", "LOADCELL_WEIGHT_KG", &[11.0]),
+            sample(2, 1600, "DAQ", "LOADCELL_WEIGHT_KG", &[10.0]),
+        ];
+        let page = stage(
+            &c,
+            "test_fire",
+            "gse",
+            frame_at(&[], &rows, 1700),
+            overlay.clone(),
+        );
+        assert!(
+            page.contains("data-thrust-overlay=\"burn_report\"") && page.contains("peak 2000 N"),
+            "{page}"
+        );
+        assert!(
+            page.contains("data-origin=\"board SD\""),
+            "SD rows are their own series: {page}"
+        );
         assert!(page.contains("data-series-type=\"COMBUSTION_CHAMBER_PRESSURE\""));
         assert!(!page.contains("GPS_DATA"));
         let none = stage(&c, "test_fire", "thrust", Frame::default(), Value::Null);
@@ -876,16 +1189,39 @@ mod tests {
 
     #[test]
     fn hitl_view_picker_redraws_only_the_replay_and_says_so() {
-        let c = ctx("hitl", "hardware", serde_json::json!({"view_options": VIEWS}));
+        let c = ctx(
+            "hitl",
+            "hardware",
+            serde_json::json!({"view_options": VIEWS}),
+        );
         for view in VIEWS {
             let page = stage(&c, view, "overview", Frame::default(), Value::Null);
             assert!(page.contains(&format!("data-replay-stage=\"{view}\"")));
-            assert!(page.contains("data-replay-banner=\"hitl\""), "{view}: the HITL banner stays");
-            assert_eq!(page.contains("data-replay-banner=\"view\""), view != "hitl", "{view}");
-            assert!(page.contains("Live station") && page.contains("Flight (normal) — unchanged by this replay"));
+            assert!(
+                page.contains("data-replay-banner=\"hitl\""),
+                "{view}: the HITL banner stays"
+            );
+            assert_eq!(
+                page.contains("data-replay-banner=\"view\""),
+                view != "hitl",
+                "{view}"
+            );
+            assert!(
+                page.contains("Live station")
+                    && page.contains("Flight (normal) — unchanged by this replay")
+            );
         }
-        let igt = stage(&c, "integrated_ground_test", "overview", Frame::default(), Value::Null);
-        assert!(igt.contains("data-replay-tab=\"stand\"") && igt.contains("Shown in the Integrated ground test view; recorded in HITL mode."));
+        let igt = stage(
+            &c,
+            "integrated_ground_test",
+            "overview",
+            Frame::default(),
+            Value::Null,
+        );
+        assert!(
+            igt.contains("data-replay-tab=\"stand\"")
+                && igt.contains("Shown in the Integrated ground test view; recorded in HITL mode.")
+        );
         let fire = stage(&c, "test_fire", "overview", Frame::default(), Value::Null);
         assert!(fire.contains("data-replay-tab=\"gse\""));
     }
@@ -894,23 +1230,55 @@ mod tests {
     fn recorded_alerts_are_labelled_and_firmware_sim_series_marked() {
         let c = ctx("normal", "firmware_sim", Value::Null);
         let page = stage(&c, "normal", "alerts", Frame::default(), Value::Null);
-        assert!(page.contains("data-recorded-alert=\"true\"") && page.contains("RECORDED (critical"), "{page}");
-        assert!(!page.contains("role=\"alert\""), "recorded alerts never present as live alerts");
+        assert!(
+            page.contains("data-recorded-alert=\"true\"") && page.contains("RECORDED (critical"),
+            "{page}"
+        );
+        assert!(
+            !page.contains("role=\"alert\""),
+            "recorded alerts never present as live alerts"
+        );
         let rows = vec![sample(1, 2000, "FC", "BAROMETER_DATA", &[1.0, 2.0, 3.0])];
-        let est = stage(&c, "normal", "estimator", frame_at(&[], &rows, 2500), Value::Null);
+        let est = stage(
+            &c,
+            "normal",
+            "estimator",
+            frame_at(&[], &rows, 2500),
+            Value::Null,
+        );
         assert!(est.contains("data-origin=\"SIMULATED FIRMWARE\""), "{est}");
-        let mode_change = ctx("normal", "hardware", serde_json::json!({"mode_timeline": [{"from_ms": 0, "mode": "normal"}, {"from_ms": 5000, "mode": "test_fire"}]}));
-        assert!(banners(&mode_change, "normal").iter().any(|b| b.kind == "mode_change" && b.text.contains("Test fire from")));
+        let mode_change = ctx(
+            "normal",
+            "hardware",
+            serde_json::json!({"mode_timeline": [{"from_ms": 0, "mode": "normal"}, {"from_ms": 5000, "mode": "test_fire"}]}),
+        );
+        assert!(
+            banners(&mode_change, "normal")
+                .iter()
+                .any(|b| b.kind == "mode_change" && b.text.contains("Test fire from"))
+        );
     }
 
     #[test]
     fn frames_take_the_latest_sample_per_series_and_ids_name_composed_sources() {
         let seeds = vec![sample(1, 500, "DAQ", "KG50", &[1.0])];
-        let rows = vec![sample(2, 1500, "DAQ", "KG50", &[2.0]), sample(3, 2500, "DAQ", "KG50", &[3.0])];
-        assert_eq!(frame_at(&seeds, &rows, 1000).latest[&("KG50".into(), "DAQ".into())].values, vec![Some(1.0)]);
-        assert_eq!(frame_at(&seeds, &rows, 2000).latest[&("KG50".into(), "DAQ".into())].values, vec![Some(2.0)]);
+        let rows = vec![
+            sample(2, 1500, "DAQ", "KG50", &[2.0]),
+            sample(3, 2500, "DAQ", "KG50", &[3.0]),
+        ];
+        assert_eq!(
+            frame_at(&seeds, &rows, 1000).latest[&("KG50".into(), "DAQ".into())].values,
+            vec![Some(1.0)]
+        );
+        assert_eq!(
+            frame_at(&seeds, &rows, 2000).latest[&("KG50".into(), "DAQ".into())].values,
+            vec![Some(2.0)]
+        );
         assert_eq!(range_id(10, 20), "range.10.20");
-        assert_eq!(merge_sd_id("event.launch.x.db"), "merge-sd.event.launch.x.db");
+        assert_eq!(
+            merge_sd_id("event.launch.x.db"),
+            "merge-sd.event.launch.x.db"
+        );
         assert_eq!(sd_only_id("event.launch.x.db"), "sd-only.event.launch.x.db");
         assert_eq!(fire_id("f1"), "fire.f1");
         let c = ctx("integrated_ground_test", "hardware", Value::Null);

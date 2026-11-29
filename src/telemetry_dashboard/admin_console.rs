@@ -46,10 +46,26 @@ struct Deleted {
 const ADMIN: &str = "admin";
 /// Stream roles in increasing authority; an account shows the strongest one.
 const STREAM_ROLES: [(&str, &str, &str); 4] = [
-    ("", "No stream role", "Uses only the permissions chosen below."),
-    ("stream_viewer", "Stream viewer", "Watches the program feed; can never direct the stream."),
-    ("stream_master", "Stream manager", "Switches cameras and runs the broadcast."),
-    ("stream_admin", "Stream administrator", "Manages the stream and chooses stream managers."),
+    (
+        "",
+        "No stream role",
+        "Uses only the permissions chosen below.",
+    ),
+    (
+        "stream_viewer",
+        "Stream viewer",
+        "Watches the program feed; can never direct the stream.",
+    ),
+    (
+        "stream_master",
+        "Stream manager",
+        "Switches cameras and runs the broadcast.",
+    ),
+    (
+        "stream_admin",
+        "Stream administrator",
+        "Manages the stream and chooses stream managers.",
+    ),
 ];
 /// Per-permission toggles offered to non-administrator accounts.
 const PERMISSION_TOGGLES: [(&str, &str); 6] = [
@@ -63,8 +79,16 @@ const PERMISSION_TOGGLES: [(&str, &str); 6] = [
 /// Choices when creating an account; each is a starting point that can be edited.
 const NEW_ACCOUNT_KINDS: [(&str, &str, &str); 3] = [
     ("viewer", "Viewer", "Can see data only."),
-    ("operator", "Operator", "Can see data and send hardware commands."),
-    ("admin", "Administrator", "Every permission, always, plus user management."),
+    (
+        "operator",
+        "Operator",
+        "Can see data and send hardware commands.",
+    ),
+    (
+        "admin",
+        "Administrator",
+        "Every permission, always, plus user management.",
+    ),
 ];
 
 fn is_admin(account: &Account) -> bool {
@@ -121,9 +145,11 @@ fn set_admin(account: &mut Account, admin: bool) {
     }
 }
 fn set_stream_role(account: &mut Account, role: &str) {
-    account
-        .roles
-        .retain(|r| !STREAM_ROLES.iter().any(|(stream, _, _)| !stream.is_empty() && r == stream));
+    account.roles.retain(|r| {
+        !STREAM_ROLES
+            .iter()
+            .any(|(stream, _, _)| !stream.is_empty() && r == stream)
+    });
     if !role.is_empty() {
         account.roles.push(role.into());
     }
@@ -160,20 +186,28 @@ fn same_user(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 fn enabled_admins(accounts: &[Account]) -> usize {
-    accounts.iter().filter(|a| !a.disabled && is_admin(a)).count()
+    accounts
+        .iter()
+        .filter(|a| !a.disabled && is_admin(a))
+        .count()
 }
 /// Why the current admin may not demote, disable or delete this account.
 fn protected_reason(saved: &[Account], account: &str, me: Option<&str>) -> Option<&'static str> {
     if me.is_some_and(|me| same_user(me, account)) {
-        return Some("This is your account. You can't remove your own administrator access, disable it or delete it.");
+        return Some(
+            "This is your account. You can't remove your own administrator access, disable it or delete it.",
+        );
     }
     let saved_account = saved.iter().find(|a| same_user(&a.username, account))?;
-    (is_admin(saved_account) && !saved_account.disabled && enabled_admins(saved) <= 1)
-        .then_some("This is the last enabled administrator. Make another account an administrator first.")
+    (is_admin(saved_account) && !saved_account.disabled && enabled_admins(saved) <= 1).then_some(
+        "This is the last enabled administrator. Make another account an administrator first.",
+    )
 }
 /// Changes that take access away from someone and so need confirmation.
 fn destructive_changes(before: Option<&Account>, after: &Account) -> Vec<String> {
-    let Some(before) = before else { return Vec::new() };
+    let Some(before) = before else {
+        return Vec::new();
+    };
     let mut changes = Vec::new();
     if is_admin(before) && !is_admin(after) {
         changes.push("remove administrator access".into());
@@ -187,7 +221,9 @@ fn destructive_changes(before: Option<&Account>, after: &Account) -> Vec<String>
     if !is_admin(after) {
         let revoked: Vec<_> = PERMISSION_TOGGLES
             .iter()
-            .filter(|(name, _)| (is_admin(before) || permission(before, name)) && !permission(after, name))
+            .filter(|(name, _)| {
+                (is_admin(before) || permission(before, name)) && !permission(after, name)
+            })
             .map(|(_, label)| label.to_lowercase())
             .collect();
         if !revoked.is_empty() && !(is_admin(before) && !is_admin(after)) {
@@ -199,7 +235,10 @@ fn destructive_changes(before: Option<&Account>, after: &Account) -> Vec<String>
 fn validation_error(account: &Account) -> Option<String> {
     let password = account.password.as_deref().unwrap_or("");
     if !password.is_empty() && !(12..=128).contains(&password.chars().count()) {
-        return Some(format!("The new password for {} must be 12–128 characters.", account.username));
+        return Some(format!(
+            "The new password for {} must be 12–128 characters.",
+            account.username
+        ));
     }
     if account.command_access.allowed_commands.len() > 128 {
         return Some("Allow at most 128 commands.".into());
@@ -224,14 +263,22 @@ fn server_error(action: &str, error: String) -> String {
 
 #[derive(Clone, PartialEq)]
 enum Pending {
-    Save { username: String, changes: Vec<String> },
-    Delete { username: String },
+    Save {
+        username: String,
+        changes: Vec<String>,
+    },
+    Delete {
+        username: String,
+    },
 }
 /// Search and filters appear once the list is long enough to need them.
 const FILTER_THRESHOLD: usize = 6;
 
 #[component]
-pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<String>) -> Element {
+pub(super) fn AdminConsole(
+    on_exit: EventHandler<()>,
+    on_navigate: EventHandler<String>,
+) -> Element {
     let authority = neutral_request_owner::use_factory();
     // `accounts` holds editable drafts; `saved` is the last server copy.
     let mut accounts = use_signal(Vec::<Account>::new);
@@ -247,7 +294,9 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
     let mut filter = use_signal(|| "all".to_string());
     let mut pending = use_signal(|| None::<Pending>);
     #[cfg(all(test, not(target_arch = "wasm32")))]
-    super::neutral_request_owner::native_tests::observe_admin_signals(move || (*busy.peek(), message.peek().clone()));
+    super::neutral_request_owner::native_tests::observe_admin_signals(move || {
+        (*busy.peek(), message.peek().clone())
+    });
     use_future(move || {
         authority.run(async move {
             match authority.get::<Vec<Account>>("/api/admin/users").await {
@@ -278,7 +327,13 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
     };
     let save = move |name: String| {
         let (mut busy, mut pending) = (busy, pending);
-        let Some(index) = accounts.read().iter().position(|a| same_user(&a.username, &name)) else { return };
+        let Some(index) = accounts
+            .read()
+            .iter()
+            .position(|a| same_user(&a.username, &name))
+        else {
+            return;
+        };
         let account = accounts.read()[index].clone();
         if let Some(error) = validation_error(&account) {
             report(error, true);
@@ -291,18 +346,25 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
         pending.set(None);
         authority.spawn(async move {
             let (mut accounts, mut saved, mut busy) = (accounts, saved, busy);
-            match authority.post::<Account, Account>("/api/admin/users", &account).await {
+            match authority
+                .post::<Account, Account>("/api/admin/users", &account)
+                .await
+            {
                 Ok(stored) => {
                     let name = stored.username.clone();
                     for list in [&mut accounts, &mut saved] {
                         let mut list = list.write();
-                        if let Some(slot) = list.iter_mut().find(|a| same_user(&a.username, &name)) {
+                        if let Some(slot) = list.iter_mut().find(|a| same_user(&a.username, &name))
+                        {
                             *slot = stored.clone();
                         }
                     }
                     report("Account saved".into(), false);
                 }
-                Err(error) => report(server_error(&format!("save {}", account.username), error), true),
+                Err(error) => report(
+                    server_error(&format!("save {}", account.username), error),
+                    true,
+                ),
             }
             busy.set(false);
         });
@@ -316,8 +378,13 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
         pending.set(None);
         authority.spawn(async move {
             let (mut accounts, mut saved, mut busy) = (accounts, saved, busy);
-            let body = DeleteRequest { username: name.clone() };
-            match authority.post::<DeleteRequest, Deleted>("/api/admin/users/delete", &body).await {
+            let body = DeleteRequest {
+                username: name.clone(),
+            };
+            match authority
+                .post::<DeleteRequest, Deleted>("/api/admin/users/delete", &body)
+                .await
+            {
                 Ok(_) => {
                     accounts.write().retain(|a| !same_user(&a.username, &name));
                     saved.write().retain(|a| !same_user(&a.username, &name));
@@ -342,7 +409,10 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
         .collect();
     let new_name = username.read().trim().to_string();
     let new_password_len = password.read().chars().count();
-    let duplicate = accounts.read().iter().any(|a| same_user(&a.username, &new_name));
+    let duplicate = accounts
+        .read()
+        .iter()
+        .any(|a| same_user(&a.username, &new_name));
     let create_problem = if new_name.is_empty() {
         None
     } else if duplicate {
@@ -354,7 +424,10 @@ pub(super) fn AdminConsole(on_exit: EventHandler<()>, on_navigate: EventHandler<
     } else {
         None
     };
-    let can_create = !is_busy && !new_name.is_empty() && create_problem.is_none() && (12..=128).contains(&new_password_len);
+    let can_create = !is_busy
+        && !new_name.is_empty()
+        && create_problem.is_none()
+        && (12..=128).contains(&new_password_len);
     rsx! {
         style {{include_str!("controls.css")}}
         style {{include_str!("admin_console.css")}}
@@ -564,7 +637,10 @@ mod tests {
         Account {
             username: name.into(),
             roles: roles.iter().map(|r| r.to_string()).collect(),
-            permissions: Permissions { view_data: true, ..Default::default() },
+            permissions: Permissions {
+                view_data: true,
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -586,7 +662,10 @@ mod tests {
         let mut after = before.clone();
         assert!(destructive_changes(Some(&before), &after).is_empty());
         set_admin(&mut after, false);
-        assert_eq!(destructive_changes(Some(&before), &after), vec!["remove administrator access"]);
+        assert_eq!(
+            destructive_changes(Some(&before), &after),
+            vec!["remove administrator access"]
+        );
         let before = account("bob", &[]);
         let mut after = before.clone();
         set_permission(&mut after, "send_commands", true);

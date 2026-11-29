@@ -16,7 +16,11 @@ pub(crate) struct Row {
 
 impl Row {
     pub(crate) fn v(&self, i: usize) -> Option<f64> {
-        self.values.get(i).copied().flatten().filter(|v| v.is_finite())
+        self.values
+            .get(i)
+            .copied()
+            .flatten()
+            .filter(|v| v.is_finite())
     }
     pub(crate) fn from_fc(&self) -> bool {
         canonical_sender_id(self.sender.trim()) == "FC"
@@ -50,19 +54,22 @@ impl Data {
     }
     /// The recording's context: the first GS_STATION_MODE row.
     pub(crate) fn station_mode(&self) -> Option<serde_json::Value> {
-        self.of_type("GS_STATION_MODE")
-            .find_map(|r| r.payload.as_deref().and_then(|p| serde_json::from_str(p).ok()))
+        self.of_type("GS_STATION_MODE").find_map(|r| {
+            r.payload
+                .as_deref()
+                .and_then(|p| serde_json::from_str(p).ok())
+        })
     }
     /// Keeps only what falls in `[from, to]`.
     pub(crate) fn clip(&mut self, from_ms: Option<i64>, to_ms: Option<i64>) {
         let keep = |t: i64| from_ms.is_none_or(|f| t >= f) && to_ms.is_none_or(|e| t <= e);
         // The station-mode context rows are kept whatever their time.
-        self.rows.retain(|r| keep(r.t_ms) || r.data_type == "GS_STATION_MODE");
+        self.rows
+            .retain(|r| keep(r.t_ms) || r.data_type == "GS_STATION_MODE");
         self.messages.retain(|m| keep(m.0));
         self.station_states.retain(|s| keep(s.0));
     }
 }
-
 
 /// GroundStation26 `types::canonical_sender_id`: the boards' legacy sender ids.
 pub(crate) fn canonical_sender_id(sender: &str) -> &str {

@@ -59,7 +59,12 @@ pub(crate) struct Blocks {
 
 impl Default for Blocks {
     fn default() -> Self {
-        Self { arming: true, fill: true, launch: true, manual_valves: false }
+        Self {
+            arming: true,
+            fill: true,
+            launch: true,
+            manual_valves: false,
+        }
     }
 }
 
@@ -208,7 +213,11 @@ pub(crate) struct Status {
 
 impl Status {
     pub(crate) fn names(&self, state: DeviceState) -> Vec<String> {
-        self.devices.iter().filter(|d| d.state == state).map(|d| d.name.clone()).collect()
+        self.devices
+            .iter()
+            .filter(|d| d.state == state)
+            .map(|d| d.name.clone())
+            .collect()
     }
 }
 
@@ -275,7 +284,10 @@ pub(crate) struct Geofence {
 
 impl Geofence {
     pub(crate) fn of(settings: &Settings) -> Self {
-        Self { radius_m: f64::from(settings.radius_m), exit_margin_m: f64::from(settings.exit_margin_m) }
+        Self {
+            radius_m: f64::from(settings.radius_m),
+            exit_margin_m: f64::from(settings.exit_margin_m),
+        }
     }
 
     /// In range or not, given the last answer (hysteresis), the distance to
@@ -286,8 +298,15 @@ impl Geofence {
     /// * hysteresis: a device in range leaves only once the near edge of its
     ///   accuracy circle is beyond `radius + exit_margin`, so it is out by at
     ///   least the margin or its accuracy, whichever is larger.
-    pub(crate) fn in_range(&self, previous: Option<bool>, distance_m: f64, accuracy_m: Option<f64>) -> bool {
-        let accuracy = accuracy_m.filter(|a| a.is_finite() && *a >= 0.0).unwrap_or(UNKNOWN_ACCURACY_M);
+    pub(crate) fn in_range(
+        &self,
+        previous: Option<bool>,
+        distance_m: f64,
+        accuracy_m: Option<f64>,
+    ) -> bool {
+        let accuracy = accuracy_m
+            .filter(|a| a.is_finite() && *a >= 0.0)
+            .unwrap_or(UNKNOWN_ACCURACY_M);
         let near_edge = distance_m - accuracy;
         if near_edge <= self.radius_m {
             return true;
@@ -323,11 +342,18 @@ impl ReferencePoint {
 /// The rocket's fix while fresh, else the station's configured launch site,
 /// else nothing (the device then cannot tell). A null-island or out-of-range
 /// point is ignored.
-pub(crate) fn choose_reference(rocket: Option<((f64, f64), i64)>, pad: Option<Pad>, now_ms: i64) -> ReferencePoint {
+pub(crate) fn choose_reference(
+    rocket: Option<((f64, f64), i64)>,
+    pad: Option<Pad>,
+    now_ms: i64,
+) -> ReferencePoint {
     let usable = |p: LatLon| p.valid() && !(p.lat.abs() < 1e-6 && p.lon.abs() < 1e-6);
     if let Some(((lat, lon), at_ms)) = rocket {
         let p = LatLon::new(lat, lon);
-        if usable(p) && now_ms.saturating_sub(at_ms) <= ROCKET_FIX_FRESH_MS && at_ms <= now_ms + 5_000 {
+        if usable(p)
+            && now_ms.saturating_sub(at_ms) <= ROCKET_FIX_FRESH_MS
+            && at_ms <= now_ms + 5_000
+        {
             return ReferencePoint::Rocket(p);
         }
     }
@@ -395,7 +421,12 @@ pub(crate) enum Participation {
 }
 
 impl Participation {
-    pub(crate) fn of(station_enabled: bool, signed_in: bool, opted_out: bool, permission: Permission) -> Self {
+    pub(crate) fn of(
+        station_enabled: bool,
+        signed_in: bool,
+        opted_out: bool,
+        permission: Permission,
+    ) -> Self {
         if !station_enabled {
             Participation::StationOff
         } else if !signed_in {
@@ -419,7 +450,10 @@ impl Participation {
 
     /// The device affects the lock.
     pub(crate) fn participating(self) -> bool {
-        matches!(self, Participation::Participating | Participation::AwaitingPermission)
+        matches!(
+            self,
+            Participation::Participating | Participation::AwaitingPermission
+        )
     }
 
     pub(crate) fn opt_out(self) -> Option<OptOut> {
@@ -447,8 +481,13 @@ pub(crate) fn build_report(
     now_ms: i64,
 ) -> Report {
     let participating = participation.participating();
-    let in_range = if participating { result.and_then(Result::ok) } else { None };
-    let cannot_tell = (participating && in_range.is_none()).then(|| cannot_tell(participation, result));
+    let in_range = if participating {
+        result.and_then(Result::ok)
+    } else {
+        None
+    };
+    let cannot_tell =
+        (participating && in_range.is_none()).then(|| cannot_tell(participation, result));
     Report {
         v: 1,
         device_id: device_id.to_owned(),
@@ -456,8 +495,14 @@ pub(crate) fn build_report(
         platform,
         participating,
         in_range,
-        accuracy: fix.filter(|_| participating).map(|f| accuracy_class(f.accuracy_m)),
-        reference: if participating { reference.kind() } else { None },
+        accuracy: fix
+            .filter(|_| participating)
+            .map(|f| accuracy_class(f.accuracy_m)),
+        reference: if participating {
+            reference.kind()
+        } else {
+            None
+        },
         background: participating && background,
         opt_out: participation.opt_out(),
         cannot_tell,
@@ -467,7 +512,10 @@ pub(crate) fn build_report(
 }
 
 /// Why a participating device has no answer, for the station's operator.
-pub(crate) fn cannot_tell(participation: Participation, result: Option<Result<bool, Unknown>>) -> CannotTell {
+pub(crate) fn cannot_tell(
+    participation: Participation,
+    result: Option<Result<bool, Unknown>>,
+) -> CannotTell {
     match (participation, result) {
         (Participation::AwaitingPermission, _) => CannotTell::AwaitingPermission,
         (_, Some(Err(Unknown::NoReference))) => CannotTell::NoReference,
@@ -477,13 +525,27 @@ pub(crate) fn cannot_tell(participation: Participation, result: Option<Result<bo
 
 /// Send now: something the station shows changed, or the heartbeat is due.
 pub(crate) fn report_due(last: Option<(&Report, i64)>, next: &Report, now_ms: i64) -> bool {
-    let Some((last, at_ms)) = last else { return true };
-    let same = Report { seq: 0, sent_ms: 0, ..last.clone() } == Report { seq: 0, sent_ms: 0, ..next.clone() };
+    let Some((last, at_ms)) = last else {
+        return true;
+    };
+    let same = Report {
+        seq: 0,
+        sent_ms: 0,
+        ..last.clone()
+    } == Report {
+        seq: 0,
+        sent_ms: 0,
+        ..next.clone()
+    };
     !same || now_ms.saturating_sub(at_ms) >= HEARTBEAT_MS
 }
 
 /// "Your device reports: …" for the Settings line.
-pub(crate) fn own_state_text(participation: Participation, result: Option<Result<bool, Unknown>>, reference: ReferencePoint) -> String {
+pub(crate) fn own_state_text(
+    participation: Participation,
+    result: Option<Result<bool, Unknown>>,
+    reference: ReferencePoint,
+) -> String {
     match participation {
         Participation::StationOff => "The station has the proximity lock off. Nothing is sent.".into(),
         Participation::SignedOut => "Sign in to take part. Nothing is sent.".into(),
@@ -649,7 +711,8 @@ pub(crate) fn validate_settings(s: &Settings) -> Result<(), String> {
     if !(30..=600).contains(&s.heartbeat_timeout_s) {
         return Err("The heartbeat timeout must be 30–600 s.".into());
     }
-    if s.enabled && !(s.blocks.arming || s.blocks.fill || s.blocks.launch || s.blocks.manual_valves) {
+    if s.enabled && !(s.blocks.arming || s.blocks.fill || s.blocks.launch || s.blocks.manual_valves)
+    {
         return Err("Choose at least one action class to block.".into());
     }
     Ok(())
@@ -670,7 +733,11 @@ pub(crate) fn validate_override(minutes: u32, reason: &str) -> Result<OverrideRe
     if reason.chars().count() < 3 || reason.chars().count() > 200 {
         return Err("Give a reason (3–200 characters).".into());
     }
-    Ok(OverrideRequest { minutes, reason: reason.to_owned(), confirm: true })
+    Ok(OverrideRequest {
+        minutes,
+        reason: reason.to_owned(),
+        confirm: true,
+    })
 }
 
 /// The status banner, by severity: what blocks, what is overridden, what is
@@ -678,7 +745,12 @@ pub(crate) fn validate_override(minutes: u32, reason: &str) -> Result<OverrideRe
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Banner {
     Active(String),
-    Overridden { text: String, by: String, reason: String, expires_ms: i64 },
+    Overridden {
+        text: String,
+        by: String,
+        reason: String,
+        expires_ms: i64,
+    },
     Warning(String),
     Indicator(String),
 }
@@ -689,11 +761,19 @@ pub(crate) fn banner(status: Option<&Status>) -> Option<Banner> {
         return None;
     }
     if status.active {
-        return Some(Banner::Active(status.reason.clone().unwrap_or_else(|| "Proximity lock active".into())));
+        return Some(Banner::Active(
+            status
+                .reason
+                .clone()
+                .unwrap_or_else(|| "Proximity lock active".into()),
+        ));
     }
     if let Some(o) = &status.override_view {
         return Some(Banner::Overridden {
-            text: status.reason.clone().unwrap_or_else(|| status.summary.clone()),
+            text: status
+                .reason
+                .clone()
+                .unwrap_or_else(|| status.summary.clone()),
             by: o.by.clone(),
             reason: o.reason.clone(),
             expires_ms: o.expires_ms,

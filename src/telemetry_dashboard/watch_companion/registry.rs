@@ -323,7 +323,12 @@ pub fn telemetry_channels(def: &ItemDef) -> Option<Vec<super::super::vehicle_bin
         return None;
     };
     super::super::vehicle_bindings::watch_channels(def.id).or_else(|| {
-        Some(channels.iter().map(|(dt, sender, index)| ((*dt).to_owned(), sender.map(str::to_owned), *index)).collect())
+        Some(
+            channels
+                .iter()
+                .map(|(dt, sender, index)| ((*dt).to_owned(), sender.map(str::to_owned), *index))
+                .collect(),
+        )
     })
 }
 

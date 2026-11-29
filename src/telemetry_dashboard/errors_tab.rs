@@ -17,10 +17,13 @@ pub fn ErrorsTab(
         .history_error_message()
         .map(str::to_owned);
     let has_errors = !errors.read().is_empty();
-    let condition_view=super::ALERT_CONDITION_VIEW.read().clone();
+    let condition_view = super::ALERT_CONDITION_VIEW.read().clone();
     let shown = super::alert_conditions::newest_first(errors.read().iter().filter(|event| {
         !matches!(
-            condition_view.event_projection(event.condition.as_ref(), event.timestamp_ms <= ack_timestamp_ms),
+            condition_view.event_projection(
+                event.condition.as_ref(),
+                event.timestamp_ms <= ack_timestamp_ms
+            ),
             super::alert_conditions::EventProjection::Represented
         )
     }));
@@ -125,10 +128,18 @@ pub(super) struct ErrorBadge {
 }
 
 fn capped(count: usize) -> String {
-    if count >= 500 { "500+".into() } else { count.to_string() }
+    if count >= 500 {
+        "500+".into()
+    } else {
+        count.to_string()
+    }
 }
 
-pub(super) fn error_badge(active: usize, unacknowledged_events: usize, undismissed_history: usize) -> ErrorBadge {
+pub(super) fn error_badge(
+    active: usize,
+    unacknowledged_events: usize,
+    undismissed_history: usize,
+) -> ErrorBadge {
     let label = if unacknowledged_events > 0 {
         format!("{} · {} new", capped(active), capped(unacknowledged_events))
     } else {
@@ -175,7 +186,11 @@ pub(super) fn dismiss_cutoff(
 
 /// Local to this viewer: hides resolved history from the header badge only.
 #[component]
-pub(super) fn DismissResolvedErrorsButton(count: usize, cutoff_ms: i64, mut dismissed_error_ts: Signal<i64>) -> Element {
+pub(super) fn DismissResolvedErrorsButton(
+    count: usize,
+    cutoff_ms: i64,
+    mut dismissed_error_ts: Signal<i64>,
+) -> Element {
     rsx! {
         button {
             class: "gs26-status-count",
@@ -261,8 +276,8 @@ fn ClearHistoryControl(theme: ThemeConfig, on_cleared: EventHandler<i64>) -> Ele
 
 #[cfg(test)]
 mod badge_tests {
-    use super::*;
     use super::super::alert_conditions::{ConditionState, Record, Severity};
+    use super::*;
 
     fn record(state: ConditionState, resolved_at_ms: Option<i64>) -> Record {
         Record {
@@ -289,7 +304,10 @@ mod badge_tests {
         assert_eq!(history, 6);
         let badge = error_badge(0, 0, history);
         assert_eq!(badge.label, "0");
-        assert!(badge.visible, "undismissed resolved history keeps the badge in view");
+        assert!(
+            badge.visible,
+            "undismissed resolved history keeps the badge in view"
+        );
         assert_eq!(badge.dismissible, 6);
         assert_eq!(error_badge(2, 0, history).label, "2");
         assert_eq!(error_badge(1, 3, history).label, "1 · 3 new");
@@ -305,13 +323,19 @@ mod badge_tests {
         let reviewed_events = [90_i64, 95];
         let cutoff = dismiss_cutoff(&records, reviewed_events.iter().copied());
         assert_eq!(cutoff, 106);
-        assert_eq!(undismissed_error_history(&records, reviewed_events.iter().copied(), cutoff), 0);
+        assert_eq!(
+            undismissed_error_history(&records, reviewed_events.iter().copied(), cutoff),
+            0
+        );
         let badge = error_badge(1, 0, 0);
         assert_eq!(badge.label, "1", "the active error is never dismissed");
         assert!(badge.visible);
         assert!(!error_badge(0, 0, 0).visible);
         records.push(record(ConditionState::Resolved, Some(200)));
-        assert_eq!(undismissed_error_history(&records, reviewed_events.iter().copied(), cutoff), 1);
+        assert_eq!(
+            undismissed_error_history(&records, reviewed_events.iter().copied(), cutoff),
+            1
+        );
     }
 }
 
@@ -319,7 +343,8 @@ mod badge_tests {
 mod backend_contract_tests {
     #[test]
     fn history_clear_reply_decodes() {
-        let reply: super::ClearHistoryReply = crate::backend_contract::decode("alerts/history-clear");
+        let reply: super::ClearHistoryReply =
+            crate::backend_contract::decode("alerts/history-clear");
         assert!(reply.cleared_through_ms > 0);
     }
 }

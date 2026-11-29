@@ -13,7 +13,9 @@ pub(super) fn MediaToolTab(
     let mut opened = use_signal(|| visible);
     let mut token = use_signal(crate::auth::current_token);
     let mut shown_visible = use_signal(|| visible);
-    use_effect(use_reactive((&visible,), move |(visible,)| shown_visible.set(visible)));
+    use_effect(use_reactive((&visible,), move |(visible,)| {
+        shown_visible.set(visible)
+    }));
     use_future(move || async move {
         let mut audio_revision = crate::native_voice_audio::revision();
         loop {
@@ -66,13 +68,23 @@ pub(super) fn MediaToolTab(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn use_native_preflight(_base: String, _path: &'static str, _title: &'static str, _opened: bool) -> Option<String> {
+fn use_native_preflight(
+    _base: String,
+    _path: &'static str,
+    _title: &'static str,
+    _opened: bool,
+) -> Option<String> {
     // The web build loads these pages from its own origin.
     None
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn use_native_preflight(base: String, path: &'static str, title: &'static str, opened: bool) -> Option<String> {
+fn use_native_preflight(
+    base: String,
+    path: &'static str,
+    title: &'static str,
+    opened: bool,
+) -> Option<String> {
     let mut notice = use_signal(|| None::<String>);
     use_effect(use_reactive((&base, &opened), move |(base, opened)| {
         if !opened {
@@ -82,11 +94,19 @@ fn use_native_preflight(base: String, path: &'static str, title: &'static str, o
             let skip_tls = super::persisted_skip_tls_for_base_for_native_io(&base);
             let (tx, rx) = futures_channel::oneshot::channel();
             let station = base.clone();
-            let _ = std::thread::Builder::new().name("gs26-media-preflight".into()).spawn(move || {
-                let _ = tx.send(crate::native_media::preflight_station_document(&station, path, skip_tls));
-            });
+            let _ = std::thread::Builder::new()
+                .name("gs26-media-preflight".into())
+                .spawn(move || {
+                    let _ = tx.send(crate::native_media::preflight_station_document(
+                        &station, path, skip_tls,
+                    ));
+                });
             if let Ok(result) = rx.await {
-                notice.set(result.err().map(|issue| crate::native_media::preflight_message(&issue, title)));
+                notice.set(
+                    result
+                        .err()
+                        .map(|issue| crate::native_media::preflight_message(&issue, title)),
+                );
             }
         });
     }));
@@ -164,7 +184,12 @@ fn send_session(id: &str, token: Option<&str>, visible: bool) {
 
 /// Camera/voice documents outlive dashboard, aiming and stream-only surfaces.
 #[component]
-pub(super) fn MediaSurface(media_visible: bool, voice_visible: bool, stream_visible:bool, children: Element) -> Element {
+pub(super) fn MediaSurface(
+    media_visible: bool,
+    voice_visible: bool,
+    stream_visible: bool,
+    children: Element,
+) -> Element {
     // Native WebViews need media capture, WebRTC and the live station's
     // iframe navigation set up before these documents mount.
     #[cfg(not(target_arch = "wasm32"))]
@@ -176,7 +201,16 @@ pub(super) fn MediaSurface(media_visible: bool, voice_visible: bool, stream_visi
             "for (const owner of ['media-view', 'gs26-media', 'gs26-crew-voice']) { window.GS26StayAwake?.setActive(owner, false); }",
         );
     });
-    use_effect(use_reactive((&media_visible,&voice_visible,&stream_visible), move |(media,voice,stream)|{document::eval(include_str!("../../station_ui/scripts/stay-awake.js"));document::eval(&format!("window.GS26StayAwake?.setActive('media-view', {});",media||voice||stream));}));
+    use_effect(use_reactive(
+        (&media_visible, &voice_visible, &stream_visible),
+        move |(media, voice, stream)| {
+            document::eval(include_str!("../../station_ui/scripts/stay-awake.js"));
+            document::eval(&format!(
+                "window.GS26StayAwake?.setActive('media-view', {});",
+                media || voice || stream
+            ));
+        },
+    ));
     rsx! {
         div {style:"display:contents;",
             if crate::auth::can_publish_camera() || crate::auth::can_manage_stream() { MediaHost {host:"gs26-camera-host",slot:"gs26-media-slot",visible:media_visible,
@@ -196,9 +230,10 @@ fn MediaHost(host: &'static str, slot: &'static str, visible: bool, children: El
     rsx! {div {id:host,"data-visible":visible.to_string(),style:"position:fixed;display:none;z-index:50;",onmounted:move |_|bind_slot(host,slot),{children}}}
 }
 fn bind_slot(host: &str, slot: &str) {
-
-        let host=serde_json::to_string(host).unwrap();let slot=serde_json::to_string(slot).unwrap();
-        document::eval(&format!(r#"
+    let host = serde_json::to_string(host).unwrap();
+    let slot = serde_json::to_string(slot).unwrap();
+    document::eval(&format!(
+        r#"
             const host=document.getElementById({host});
             if(host && !host.gs26SlotBridge) {{
                 const layout=()=>{{
@@ -212,6 +247,6 @@ fn bind_slot(host: &str, slot: &str) {
                 const timer=setInterval(layout,250);addEventListener('resize',layout);addEventListener('scroll',layout,true);
                 host.gs26SlotBridge=true;layout();
             }}
-        "#));
-
+        "#
+    ));
 }

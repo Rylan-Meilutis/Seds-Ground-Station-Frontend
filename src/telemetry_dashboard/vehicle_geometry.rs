@@ -83,14 +83,23 @@ pub(crate) fn parse(text: &str) -> Result<Geometry, String> {
     if text.len() > MAX_BYTES {
         return Err("The vehicle geometry is too large.".into());
     }
-    let g: Geometry = serde_json::from_str(text).map_err(|e| format!("The vehicle geometry is not readable: {e}"))?;
+    let g: Geometry = serde_json::from_str(text)
+        .map_err(|e| format!("The vehicle geometry is not readable: {e}"))?;
     if g.schema != SCHEMA {
         return Err(format!("Unknown vehicle geometry schema `{}`.", g.schema));
     }
     if g.version != VERSION {
-        return Err(format!("Vehicle geometry version {} is not supported (this dashboard reads version {VERSION}).", g.version));
+        return Err(format!(
+            "Vehicle geometry version {} is not supported (this dashboard reads version {VERSION}).",
+            g.version
+        ));
     }
-    if !(finite(g.length_m) && (0.1..=200.0).contains(&g.length_m) && finite(g.diameter_m) && g.diameter_m > 0.0 && g.diameter_m < g.length_m) {
+    if !(finite(g.length_m)
+        && (0.1..=200.0).contains(&g.length_m)
+        && finite(g.diameter_m)
+        && g.diameter_m > 0.0
+        && g.diameter_m < g.length_m)
+    {
         return Err("The vehicle geometry has an impossible length or diameter.".into());
     }
     if g.profile.len() < 2 || g.profile.len() > 4096 {
@@ -98,13 +107,29 @@ pub(crate) fn parse(text: &str) -> Result<Geometry, String> {
     }
     let mut last = f64::NEG_INFINITY;
     for [x, r] in &g.profile {
-        if !(finite(*x) && finite(*r) && *r >= 0.0 && *x >= last - 1e-9 && *x <= g.length_m + 1e-3 && *r <= g.length_m) {
-            return Err("The vehicle geometry profile is not a radius profile along the axis.".into());
+        if !(finite(*x)
+            && finite(*r)
+            && *r >= 0.0
+            && *x >= last - 1e-9
+            && *x <= g.length_m + 1e-3
+            && *r <= g.length_m)
+        {
+            return Err(
+                "The vehicle geometry profile is not a radius profile along the axis.".into(),
+            );
         }
         last = *x;
     }
     for f in &g.fins {
-        if f.count > 16 || f.planform.len() > 64 || !f.planform.iter().flatten().chain([&f.x_m, &f.root_radius_m]).all(|v| finite(*v)) {
+        if f.count > 16
+            || f.planform.len() > 64
+            || !f
+                .planform
+                .iter()
+                .flatten()
+                .chain([&f.x_m, &f.root_radius_m])
+                .all(|v| finite(*v))
+        {
             return Err("The vehicle geometry has an unusable fin set.".into());
         }
     }
@@ -120,14 +145,20 @@ pub(crate) fn generic() -> Geometry {
             let x = nose * i as f64 / 16.0;
             // Tangent ogive.
             let rho = (r * r + nose * nose) / (2.0 * r);
-            [x, ((rho * rho - (nose - x).powi(2)).max(0.0).sqrt() + r - rho).max(0.0)]
+            [
+                x,
+                ((rho * rho - (nose - x).powi(2)).max(0.0).sqrt() + r - rho).max(0.0),
+            ]
         })
         .collect();
     profile.push([len, r]);
     Geometry {
         schema: SCHEMA.into(),
         version: VERSION,
-        source: Source { kind: "generic".into(), ..Default::default() },
+        source: Source {
+            kind: "generic".into(),
+            ..Default::default()
+        },
         length_m: len,
         diameter_m: 2.0 * r,
         span_m: 2.0 * (r + 0.15),
@@ -135,8 +166,18 @@ pub(crate) fn generic() -> Geometry {
         cp_m: None,
         profile,
         sections: vec![
-            Section { name: "Nose".into(), role: "nose".into(), x0_m: 0.0, x1_m: nose },
-            Section { name: "Body".into(), role: "airframe".into(), x0_m: nose, x1_m: len },
+            Section {
+                name: "Nose".into(),
+                role: "nose".into(),
+                x0_m: 0.0,
+                x1_m: nose,
+            },
+            Section {
+                name: "Body".into(),
+                role: "airframe".into(),
+                x0_m: nose,
+                x1_m: len,
+            },
         ],
         fins: vec![FinSet {
             count: 4,
@@ -160,13 +201,20 @@ fn cache_key(base: &str) -> String {
     if base.is_empty() {
         key.push_str("default");
     }
-    key.extend(base.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }));
+    key.extend(
+        base.chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }),
+    );
     key
 }
 
 /// The geometry to draw: the station's, else the generic rocket.
 pub(crate) fn current() -> Geometry {
-    STATION.read().as_ref().map(|(_, g)| g.clone()).unwrap_or_else(generic)
+    STATION
+        .read()
+        .as_ref()
+        .map(|(_, g)| g.clone())
+        .unwrap_or_else(generic)
 }
 
 /// The station's reply as JSON for the 3D renderer (`None`: draw the generic rocket).
@@ -242,7 +290,11 @@ fn clip(profile: &[[f64; 2]], x0: f64, x1: f64) -> Vec<[f64; 2]> {
         for w in profile.windows(2) {
             let ([a, ra], [b, rb]) = (w[0], w[1]);
             if x >= a && x <= b {
-                return if b - a > 1e-12 { ra + (rb - ra) * (x - a) / (b - a) } else { ra.max(rb) };
+                return if b - a > 1e-12 {
+                    ra + (rb - ra) * (x - a) / (b - a)
+                } else {
+                    ra.max(rb)
+                };
             }
         }
         profile.last().map_or(0.0, |p| p[1])
@@ -277,7 +329,8 @@ pub(crate) fn vertical(g: &Geometry, bx: f64, by: f64, bw: f64, bh: f64) -> Silh
     let mut fins = String::new();
     for f in &g.fins {
         for k in 0..f.count {
-            let a = f.angle_offset_deg.to_radians() + std::f64::consts::TAU * k as f64 / f.count.max(1) as f64;
+            let a = f.angle_offset_deg.to_radians()
+                + std::f64::consts::TAU * k as f64 / f.count.max(1) as f64;
             let side = a.cos();
             if side.abs() < 1e-3 {
                 continue;
@@ -293,7 +346,13 @@ pub(crate) fn vertical(g: &Geometry, bx: f64, by: f64, bw: f64, bh: f64) -> Silh
         .sections
         .iter()
         .filter(|s| s.role != "airframe" && s.x1_m > s.x0_m)
-        .map(|s| (s.role.clone(), s.name.clone(), outline(&clip(&g.profile, s.x0_m, s.x1_m))))
+        .map(|s| {
+            (
+                s.role.clone(),
+                s.name.clone(),
+                outline(&clip(&g.profile, s.x0_m, s.x1_m)),
+            )
+        })
         .collect();
     let r_at = |x: f64| clip(&g.profile, x, x)[0][1];
     let separations = g
@@ -305,7 +364,15 @@ pub(crate) fn vertical(g: &Geometry, bx: f64, by: f64, bw: f64, bh: f64) -> Silh
             [cx - r, y, cx + r, y]
         })
         .collect();
-    Silhouette { body, fins, sections, separations, scale: s, length_px: g.length_m * s, width_px: span * s }
+    Silhouette {
+        body,
+        fins,
+        sections,
+        separations,
+        scale: s,
+        length_px: g.length_m * s,
+        width_px: span * s,
+    }
 }
 
 #[cfg(test)]
@@ -356,7 +423,10 @@ pub(crate) mod tests {
         let text = serde_json::to_string(&g).unwrap();
         assert_eq!(parse(&text).unwrap(), g);
         let s = vertical(&g, 10.0, 10.0, 60.0, 300.0);
-        assert!(s.body.starts_with('M') && s.fins.matches('Z').count() == 2, "two of four fins face sideways");
+        assert!(
+            s.body.starts_with('M') && s.fins.matches('Z').count() == 2,
+            "two of four fins face sideways"
+        );
     }
 
     #[test]

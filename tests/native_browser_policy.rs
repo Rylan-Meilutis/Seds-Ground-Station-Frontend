@@ -7,13 +7,24 @@ mod native_navigation;
 
 #[test]
 fn actual_station_media_documents_are_allowed_in_app() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!("../docs/api-examples/live-streams.json")).unwrap();
-    let base="https://station.invalid:3443";
-    let mut documents=vec![fixture["program_url"].as_str().unwrap()];
-    documents.extend(fixture["streams"].as_array().unwrap().iter().map(|s|s["url"].as_str().unwrap()));
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../docs/api-examples/live-streams.json")).unwrap();
+    let base = "https://station.invalid:3443";
+    let mut documents = vec![fixture["program_url"].as_str().unwrap()];
+    documents.extend(
+        fixture["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["url"].as_str().unwrap()),
+    );
     documents.push("/api/media-assets/recorded-vehicle?ticket=EXAMPLE_REPLAY_TICKET");
     for path in documents {
-        assert!(native_navigation::station_document_allowed(&format!("{base}{path}"),base), "station document path {}", path.split('?').next().unwrap());
+        assert!(
+            native_navigation::station_document_allowed(&format!("{base}{path}"), base),
+            "station document path {}",
+            path.split('?').next().unwrap()
+        );
     }
 }
 
@@ -22,8 +33,14 @@ fn body(source: &str, signature: &str) -> String {
     let open = start + source[start..].find('{').unwrap();
     let mut depth = 1;
     for (offset, c) in source[open + 1..].char_indices() {
-        match c { '{' => depth += 1, '}' => depth -= 1, _ => {} }
-        if depth == 0 { return source[open..open + 2 + offset].to_string(); }
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return source[open..open + 2 + offset].to_string();
+        }
     }
     panic!("unclosed vendor body")
 }
@@ -36,17 +53,35 @@ fn native_navigation_and_ipc_respect_each_originating_window_policy() {
     let recovery = include_str!("../vendor-dioxus-desktop/src/recovery.rs");
     let allow_reload = body(recovery, "pub(crate) fn allow_app_document_navigation(");
     let station = "https://station.invalid:3443";
-    let fixture: serde_json::Value = serde_json::from_str(include_str!("../docs/api-examples/live-streams.json")).unwrap();
-    let mut paths = vec![fixture["program_url"].as_str().unwrap(), "/api/media-assets/recorded-vehicle?ticket=EXAMPLE"];
-    paths.extend(fixture["streams"].as_array().unwrap().iter().map(|s| s["url"].as_str().unwrap()));
-    let document_decisions: Vec<_> = paths.into_iter().map(|path| {
-        let url=format!("{station}{path}");
-        let allowed=native_navigation::station_document_allowed(&url, station);
-        assert!(allowed, "actual document path {}", path.split('?').next().unwrap());
-        (url, allowed)
-    }).collect();
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("../docs/api-examples/live-streams.json")).unwrap();
+    let mut paths = vec![
+        fixture["program_url"].as_str().unwrap(),
+        "/api/media-assets/recorded-vehicle?ticket=EXAMPLE",
+    ];
+    paths.extend(
+        fixture["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["url"].as_str().unwrap()),
+    );
+    let document_decisions: Vec<_> = paths
+        .into_iter()
+        .map(|path| {
+            let url = format!("{station}{path}");
+            let allowed = native_navigation::station_document_allowed(&url, station);
+            assert!(
+                allowed,
+                "actual document path {}",
+                path.split('?').next().unwrap()
+            );
+            (url, allowed)
+        })
+        .collect();
     let document_decisions = format!("{document_decisions:?}");
-    let code = format!(r##"
+    let code = format!(
+        r##"
 #![allow(dead_code)]
 use std::{{collections::HashMap,sync::atomic::{{AtomicBool,AtomicUsize,Ordering}}}};
 #[macro_export] macro_rules! report_error {{($($arg:tt)*)=>{{let _=format_args!($($arg)*);}}}}
@@ -83,13 +118,26 @@ fn main() {{
  app.handle_browser_open(IpcMessage(Params(None)),2);assert_eq!(OPENS.load(Ordering::SeqCst),before+1);
  app.webviews.remove(&2);app.handle_browser_open(IpcMessage(Params(Some(Value("https://external.invalid/".into())))),2);assert_eq!(OPENS.load(Ordering::SeqCst),before+1);
 }}
-"##);
-    let dir = std::env::temp_dir().join(format!("gs26-native-browser-policy-{}", std::process::id()));
+"##
+    );
+    let dir =
+        std::env::temp_dir().join(format!("gs26-native-browser-policy-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("main.rs"); let binary = dir.join("policy");
+    let source = dir.join("main.rs");
+    let binary = dir.join("policy");
     fs::write(&source, code).unwrap();
-    let result = Command::new("rustc").args(["--edition=2024", "-Dwarnings"]).arg(&source).arg("-o").arg(&binary).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let result = Command::new("rustc")
+        .args(["--edition=2024", "-Dwarnings"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     assert!(Command::new(&binary).status().unwrap().success());
     fs::remove_dir_all(dir).unwrap();
 }

@@ -6,9 +6,11 @@
 //! stops under `prefers-reduced-motion`.
 use super::derive::{EdgeState, Flow, Link, ValveState, format_age, visible};
 use super::shown::{EdgeShown, LiveStore, NodeShown, ReadingShown, ValveShown};
-use super::topology::{Anchor, Edge, EdgeKind, FrameVehicle, Node, NodeKind, Reading, Topology, Valve, ValveKind};
-use crate::telemetry_dashboard::vehicle_geometry::{Geometry, current, vertical};
+use super::topology::{
+    Anchor, Edge, EdgeKind, FrameVehicle, Node, NodeKind, Reading, Topology, Valve, ValveKind,
+};
 use crate::telemetry_dashboard::layout::ThemeConfig;
+use crate::telemetry_dashboard::vehicle_geometry::{Geometry, current, vertical};
 use dioxus::prelude::*;
 
 /// Fluid colours: the first three categorical slots of the dashboard's
@@ -112,8 +114,16 @@ pub(crate) fn theme_is_light(theme: &ThemeConfig) -> bool {
 }
 
 pub(crate) fn theme_vars(theme: &ThemeConfig) -> String {
-    let fluids = if theme_is_light(theme) { FLUID_LIGHT } else { FLUID_DARK };
-    let warning_text = if theme_is_light(theme) { "#9a6700" } else { WARNING };
+    let fluids = if theme_is_light(theme) {
+        FLUID_LIGHT
+    } else {
+        FLUID_DARK
+    };
+    let warning_text = if theme_is_light(theme) {
+        "#9a6700"
+    } else {
+        WARNING
+    };
     format!(
         "--pid-surface:{};--pid-surface-alt:{};--pid-text:{};--pid-muted:{};--pid-border:{};--pid-border-strong:{};\
          --pid-fluid-1:{};--pid-fluid-2:{};--pid-fluid-3:{};--pid-good:{GOOD};--pid-warning:{WARNING};--pid-warning-text:{warning_text};--pid-critical:{CRITICAL};",
@@ -130,7 +140,11 @@ pub(crate) fn theme_vars(theme: &ThemeConfig) -> String {
 }
 
 fn points(edge: &Edge) -> String {
-    edge.points.iter().map(|[x, y]| format!("{x},{y}")).collect::<Vec<_>>().join(" ")
+    edge.points
+        .iter()
+        .map(|[x, y]| format!("{x},{y}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Midpoint of the longest segment, for the edge label.
@@ -146,11 +160,18 @@ fn label_point(edge: &Edge) -> (f32, f32) {
 }
 
 fn fluid_label(topology: &Topology, id: &str) -> String {
-    topology.fluids.iter().find(|f| f.id == id).map(|f| f.label.clone()).unwrap_or_else(|| id.to_string())
+    topology
+        .fluids
+        .iter()
+        .find(|f| f.id == id)
+        .map(|f| f.label.clone())
+        .unwrap_or_else(|| id.to_string())
 }
 
 pub(crate) fn edge_title(topology: &Topology, edge: &Edge, state: Option<&EdgeState>) -> String {
-    let Some(state) = state else { return edge.id.clone() };
+    let Some(state) = state else {
+        return edge.id.clone();
+    };
     if edge.kind != EdgeKind::Pipe {
         let link = match state.link {
             Some(Link::Up) => "up".to_string(),
@@ -160,15 +181,30 @@ pub(crate) fn edge_title(topology: &Topology, edge: &Edge, state: Option<&EdgeSt
             },
             _ => "unknown".into(),
         };
-        return format!("{}: {link}", edge.label.clone().unwrap_or_else(|| edge.id.replace('_', " ")));
+        return format!(
+            "{}: {link}",
+            edge.label
+                .clone()
+                .unwrap_or_else(|| edge.id.replace('_', " "))
+        );
     }
-    let fluids = state.fluids.iter().map(|f| fluid_label(topology, f)).collect::<Vec<_>>().join(" + ");
-    let dp = state.dp_psi.map(|dp| format!(", Δp {dp:.0} psi")).unwrap_or_default();
+    let fluids = state
+        .fluids
+        .iter()
+        .map(|f| fluid_label(topology, f))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let dp = state
+        .dp_psi
+        .map(|dp| format!(", Δp {dp:.0} psi"))
+        .unwrap_or_default();
     match state.flow {
         Flow::Flowing => format!("{fluids} flowing{dp}"),
         Flow::Static => format!("Open path, no pressure difference{dp}"),
         Flow::Blocked => "No flow: a valve on this path is closed".into(),
-        Flow::Unknown => "Flow unknown: a valve or pressure on this path is stale or not reported".into(),
+        Flow::Unknown => {
+            "Flow unknown: a valve or pressure on this path is stale or not reported".into()
+        }
     }
 }
 
@@ -177,7 +213,11 @@ pub(crate) fn edge_title(topology: &Topology, edge: &Edge, state: Option<&EdgeSt
 fn EdgeView(edge: Edge, shown: Signal<EdgeShown>) -> Element {
     let pts = points(&edge);
     match &*shown.read() {
-        EdgeShown::Link { css, animate, title } => {
+        EdgeShown::Link {
+            css,
+            animate,
+            title,
+        } => {
             let (lx, ly) = label_point(&edge);
             let kind = format!("{:?}", edge.kind).to_lowercase();
             rsx! {
@@ -191,7 +231,13 @@ fn EdgeView(edge: Edge, shown: Signal<EdgeShown>) -> Element {
                 }
             }
         }
-        EdgeShown::Pipe { flow, stroke, dashed, second, title } => rsx! {
+        EdgeShown::Pipe {
+            flow,
+            stroke,
+            dashed,
+            second,
+            title,
+        } => rsx! {
             g { class: "pid-edge-group", "data-edge": edge.id.clone(), "data-flow": flow.css(),
                 title { "{title}" }
                 polyline {
@@ -212,24 +258,36 @@ fn EdgeView(edge: Edge, shown: Signal<EdgeShown>) -> Element {
 fn node_shape(node: &Node) -> Element {
     let (x, y, w, h) = (node.x, node.y, node.w, node.h);
     match node.kind {
-        NodeKind::Bottle => rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{w / 2.6}" } },
-        NodeKind::Tank => rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{(w / 2.0).min(40.0)}" } },
+        NodeKind::Bottle => {
+            rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{w / 2.6}" } }
+        }
+        NodeKind::Tank => {
+            rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{(w / 2.0).min(40.0)}" } }
+        }
         NodeKind::Regulator => rsx! {
             circle { class: "pid-shape", cx: "{x + w / 2.0}", cy: "{y + h / 2.0}", r: "{h / 2.0}" }
             path { d: "M{x + w / 2.0 - h / 3.0} {y + h - 6.0} L{x + w / 2.0 + h / 3.0} {y + 6.0}", style: "fill:none;" }
         },
-        NodeKind::Junction => rsx! { circle { class: "pid-shape", cx: "{x + w / 2.0}", cy: "{y + h / 2.0}", r: "{w / 2.0}" } },
+        NodeKind::Junction => {
+            rsx! { circle { class: "pid-shape", cx: "{x + w / 2.0}", cy: "{y + h / 2.0}", r: "{w / 2.0}" } }
+        }
         NodeKind::Chamber => rsx! {
             path { class: "pid-shape",
                 d: "M{x} {y} L{x + w * 0.62} {y} L{x + w * 0.74} {y + h * 0.36} L{x + w} {y + h * 0.06} L{x + w} {y + h * 0.94} L{x + w * 0.74} {y + h * 0.64} L{x + w * 0.62} {y + h} L{x} {y + h} Z" }
         },
-        NodeKind::Atmosphere => rsx! { ellipse { class: "pid-shape", cx: "{x + w / 2.0}", cy: "{y + h / 2.0}", rx: "{w / 2.0}", ry: "{h / 2.0}" } },
-        NodeKind::Bus => rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{h / 2.0}" } },
+        NodeKind::Atmosphere => {
+            rsx! { ellipse { class: "pid-shape", cx: "{x + w / 2.0}", cy: "{y + h / 2.0}", rx: "{w / 2.0}", ry: "{h / 2.0}" } }
+        }
+        NodeKind::Bus => {
+            rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "{h / 2.0}" } }
+        }
         NodeKind::LoadCell => rsx! {
             rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "4" }
             path { d: "M{x + 8.0} {y + h / 2.0} L{x + w - 8.0} {y + h / 2.0}", style: "fill:none;stroke-dasharray:3 3;" }
         },
-        _ => rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "8" } },
+        _ => {
+            rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "8" } }
+        }
     }
 }
 
@@ -276,9 +334,15 @@ pub(crate) fn valve_state_text(valve: &Valve, state: ValveState) -> String {
     match state {
         ValveState::Open => word(true),
         ValveState::Closed => word(false),
-        ValveState::Pending { to_open, .. } if valve.kind == ValveKind::Qd && !to_open => "RETRACTING / pending".into(),
+        ValveState::Pending { to_open, .. } if valve.kind == ValveKind::Qd && !to_open => {
+            "RETRACTING / pending".into()
+        }
         ValveState::Pending { to_open, .. } => format!("→ {} (pending)", word(to_open)),
-        ValveState::Stale { was_open, age_ms } => format!("stale {} (was {})", format_age(age_ms), word(was_open).to_lowercase()),
+        ValveState::Stale { was_open, age_ms } => format!(
+            "stale {} (was {})",
+            format_age(age_ms),
+            word(was_open).to_lowercase()
+        ),
         ValveState::Unknown => "unknown".into(),
         ValveState::Manual => "not monitored".into(),
     }
@@ -291,9 +355,29 @@ fn ValveView(valve: Valve, shown: Signal<ValveShown>) -> Element {
     let s = 13.0_f32;
     // Bow-tie: two triangles meeting at the centre, along the pipe.
     let body = if valve.vertical {
-        format!("M{} {} L{} {} L{x} {y} Z M{} {} L{} {} L{x} {y} Z", x - s, y - s, x + s, y - s, x - s, y + s, x + s, y + s)
+        format!(
+            "M{} {} L{} {} L{x} {y} Z M{} {} L{} {} L{x} {y} Z",
+            x - s,
+            y - s,
+            x + s,
+            y - s,
+            x - s,
+            y + s,
+            x + s,
+            y + s
+        )
     } else {
-        format!("M{} {} L{} {} L{x} {y} Z M{} {} L{} {} L{x} {y} Z", x - s, y - s, x - s, y + s, x + s, y - s, x + s, y + s)
+        format!(
+            "M{} {} L{} {} L{x} {y} Z M{} {} L{} {} L{x} {y} Z",
+            x - s,
+            y - s,
+            x - s,
+            y + s,
+            x + s,
+            y - s,
+            x + s,
+            y + s
+        )
     };
     let actuator = match valve.kind {
         ValveKind::Solenoid => "S",
@@ -317,7 +401,9 @@ fn ValveView(valve: Valve, shown: Signal<ValveShown>) -> Element {
 #[component]
 fn ReadingView(reading: Reading, shown: Signal<Option<ReadingShown>>) -> Element {
     let shown = shown.read();
-    let Some(shown) = shown.as_ref() else { return rsx! {} };
+    let Some(shown) = shown.as_ref() else {
+        return rsx! {};
+    };
     let anchor = match reading.anchor {
         Anchor::Start => "start",
         Anchor::Middle => "middle",
@@ -337,8 +423,18 @@ fn ReadingView(reading: Reading, shown: Signal<Option<ReadingShown>>) -> Element
 #[component]
 fn VehicleView(frame: String, vehicle: FrameVehicle, geometry: Geometry) -> Element {
     let v = &vehicle;
-    let s = vertical(&geometry, f64::from(v.x), f64::from(v.y), f64::from(v.w), f64::from(v.h));
-    let name = if geometry.source.rocket.is_empty() { "Generic rocket (the station sent no vehicle)".to_string() } else { geometry.source.rocket.clone() };
+    let s = vertical(
+        &geometry,
+        f64::from(v.x),
+        f64::from(v.y),
+        f64::from(v.w),
+        f64::from(v.h),
+    );
+    let name = if geometry.source.rocket.is_empty() {
+        "Generic rocket (the station sent no vehicle)".to_string()
+    } else {
+        geometry.source.rocket.clone()
+    };
     let length_ft = geometry.length_m / 0.3048;
     let diameter_in = geometry.diameter_m / 0.0254;
     rsx! {
@@ -362,11 +458,19 @@ fn VehicleView(frame: String, vehicle: FrameVehicle, geometry: Geometry) -> Elem
 /// IGT flag (which elements exist) re-renders this component.
 /// `vehicle` overrides the station geometry (tests); `None` reads it.
 #[component]
-pub(crate) fn DiagramSvg(topology: Topology, store: LiveStore, #[props(default)] vehicle: Option<Geometry>) -> Element {
+pub(crate) fn DiagramSvg(
+    topology: Topology,
+    store: LiveStore,
+    #[props(default)] vehicle: Option<Geometry>,
+) -> Element {
     let [min_x, min_y, width, height] = topology.view_box;
     let igt = *store.igt().read();
     let paused = *store.paused().read();
-    let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) { Some(vehicle.unwrap_or_else(current)) } else { None };
+    let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) {
+        Some(vehicle.unwrap_or_else(current))
+    } else {
+        None
+    };
     rsx! {
         svg { class: "gs26-pid", "data-diagram": topology.id.clone(), view_box: "{min_x} {min_y} {width} {height}",
             preserve_aspect_ratio: "xMidYMid meet", role: "img", "aria-label": "{topology.title}",

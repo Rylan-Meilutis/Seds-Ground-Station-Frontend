@@ -38,7 +38,10 @@ pub(crate) fn windows_browser_args(base: &str, skip_tls: bool) -> String {
     );
     let mut secure = vec![WINDOWS_APP_ORIGIN.to_string()];
     let station = url::Url::parse(base).ok();
-    if let Some(url) = station.as_ref().filter(|url| url.scheme() == "http" && url.host_str().is_some()) {
+    if let Some(url) = station
+        .as_ref()
+        .filter(|url| url.scheme() == "http" && url.host_str().is_some())
+    {
         let origin = url.origin().ascii_serialization();
         if !secure.contains(&origin) {
             secure.push(origin);
@@ -58,7 +61,9 @@ pub(crate) fn pinned_tls_host(base: &str, skip_tls: bool) -> Option<String> {
         return None;
     }
     let url = url::Url::parse(base).ok()?;
-    (url.scheme() == "https").then(|| url.host_str().map(str::to_ascii_lowercase)).flatten()
+    (url.scheme() == "https")
+        .then(|| url.host_str().map(str::to_ascii_lowercase))
+        .flatten()
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -102,7 +107,11 @@ fn error_mentions_certificate(error: &(dyn std::error::Error + 'static)) -> bool
     let mut current = Some(error);
     while let Some(err) = current {
         let text = err.to_string().to_ascii_lowercase();
-        if text.contains("certificate") || text.contains("unknownissuer") || text.contains("self-signed") || text.contains("self signed") {
+        if text.contains("certificate")
+            || text.contains("unknownissuer")
+            || text.contains("self-signed")
+            || text.contains("self signed")
+        {
             return true;
         }
         current = err.source();
@@ -111,7 +120,11 @@ fn error_mentions_certificate(error: &(dyn std::error::Error + 'static)) -> bool
 }
 
 /// Loads a station page the way the WebView will, to explain a blank frame.
-pub(crate) fn preflight_station_document(base: &str, path: &str, skip_tls: bool) -> Result<(), PreflightIssue> {
+pub(crate) fn preflight_station_document(
+    base: &str,
+    path: &str,
+    skip_tls: bool,
+) -> Result<(), PreflightIssue> {
     let client = reqwest::blocking::Client::builder()
         .danger_accept_invalid_certs(skip_tls)
         .connect_timeout(Duration::from_secs(5))
@@ -122,7 +135,9 @@ pub(crate) fn preflight_station_document(base: &str, path: &str, skip_tls: bool)
     match client.get(url).send() {
         Ok(response) if response.status().is_success() => Ok(()),
         Ok(response) => Err(PreflightIssue::Status(response.status().as_u16())),
-        Err(error) if error_mentions_certificate(&error) => Err(PreflightIssue::UntrustedCertificate),
+        Err(error) if error_mentions_certificate(&error) => {
+            Err(PreflightIssue::UntrustedCertificate)
+        }
         Err(_) => Err(PreflightIssue::Unreachable),
     }
 }
@@ -137,7 +152,10 @@ pub(crate) fn fetch_station_certificate(base: &str) -> Option<Vec<u8>> {
         .timeout(Duration::from_secs(10))
         .build()
         .ok()?;
-    let response = client.get(format!("{}/radio", base.trim_end_matches('/'))).send().ok()?;
+    let response = client
+        .get(format!("{}/radio", base.trim_end_matches('/')))
+        .send()
+        .ok()?;
     response
         .extensions()
         .get::<reqwest::tls::TlsInfo>()
@@ -150,8 +168,8 @@ mod platform {
     use dioxus_desktop::wry::{WebView, WebViewExtUnix as _};
     use webkit2gtk::glib::prelude::*;
     use webkit2gtk::{
-        DeviceInfoPermissionRequest, PermissionRequestExt as _,
-        UserMediaPermissionRequest, WebContextExt as _, WebViewExt as _,
+        DeviceInfoPermissionRequest, PermissionRequestExt as _, UserMediaPermissionRequest,
+        WebContextExt as _, WebViewExt as _,
     };
 
     /// Capture permission is granted only for microphone/camera and device
@@ -284,7 +302,8 @@ pub(crate) fn use_station_media_webview(base: String) {
             return;
         };
         let skip_tls = crate::telemetry_dashboard::persisted_skip_tls_for_base_for_native_io(&base);
-        let Some(host) = pinned_tls_host(&base, skip_tls).filter(|_| platform::PINS_CERTIFICATES) else {
+        let Some(host) = pinned_tls_host(&base, skip_tls).filter(|_| platform::PINS_CERTIFICATES)
+        else {
             return;
         };
         spawn(async move {
@@ -318,7 +337,10 @@ mod tests {
     fn windows_app_document_and_http_station_are_secure_contexts() {
         let args = windows_browser_args("http://192.168.1.20:3000", false);
         assert!(args.contains("--autoplay-policy=no-user-gesture-required"));
-        assert!(args.contains("msSmartScreenProtection"), "wry's defaults are kept");
+        assert!(
+            args.contains("msSmartScreenProtection"),
+            "wry's defaults are kept"
+        );
         assert!(args.contains(
             "--unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html,http://192.168.1.20:3000"
         ));
@@ -328,10 +350,19 @@ mod tests {
     #[test]
     fn windows_skips_tls_only_for_an_unverified_https_station() {
         let verified = windows_browser_args("https://gs.local:3443", false);
-        assert!(verified.ends_with("--unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html"));
+        assert!(
+            verified
+                .ends_with("--unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html")
+        );
         assert!(!verified.contains("--ignore-certificate-errors"));
-        assert!(windows_browser_args("https://gs.local:3443", true).contains(" --ignore-certificate-errors"));
-        assert!(!windows_browser_args("http://gs.local:3000", true).contains("--ignore-certificate-errors"));
+        assert!(
+            windows_browser_args("https://gs.local:3443", true)
+                .contains(" --ignore-certificate-errors")
+        );
+        assert!(
+            !windows_browser_args("http://gs.local:3000", true)
+                .contains("--ignore-certificate-errors")
+        );
         // A malformed address adds nothing that could split the argument list.
         let malformed = windows_browser_args("not a url --remote-debugging-port=1", true);
         assert!(!malformed.contains("remote-debugging"));
@@ -339,7 +370,10 @@ mod tests {
 
     #[test]
     fn only_unverified_https_stations_get_a_pinned_certificate() {
-        assert_eq!(pinned_tls_host("https://GS.Local:3443", true).as_deref(), Some("gs.local"));
+        assert_eq!(
+            pinned_tls_host("https://GS.Local:3443", true).as_deref(),
+            Some("gs.local")
+        );
         assert_eq!(pinned_tls_host("https://gs.local:3443", false), None);
         assert_eq!(pinned_tls_host("http://gs.local:3000", true), None);
         assert_eq!(pinned_tls_host("garbage", true), None);
@@ -359,7 +393,9 @@ mod tests {
         assert!(tls.starts_with("Voice chat cannot load"));
         assert!(tls.contains("skipping TLS verification"));
         assert!(preflight_message(&PreflightIssue::Status(404), "Cameras").contains("HTTP 404"));
-        assert!(preflight_message(&PreflightIssue::Unreachable, "Cameras").contains("did not answer"));
+        assert!(
+            preflight_message(&PreflightIssue::Unreachable, "Cameras").contains("did not answer")
+        );
     }
 
     #[test]
@@ -373,11 +409,21 @@ mod tests {
 
     #[test]
     fn webkitgtk_enables_webrtc_capture_and_mse() {
-        let settings: std::collections::HashMap<_, _> = WEBKITGTK_MEDIA_SETTINGS.into_iter().collect();
-        for name in ["enable-media-stream", "enable-webrtc", "enable-mediasource", "enable-media", "media-playback-allows-inline"] {
+        let settings: std::collections::HashMap<_, _> =
+            WEBKITGTK_MEDIA_SETTINGS.into_iter().collect();
+        for name in [
+            "enable-media-stream",
+            "enable-webrtc",
+            "enable-mediasource",
+            "enable-media",
+            "media-playback-allows-inline",
+        ] {
             assert_eq!(settings.get(name), Some(&true), "{name}");
         }
-        assert_eq!(settings.get("media-playback-requires-user-gesture"), Some(&false));
+        assert_eq!(
+            settings.get("media-playback-requires-user-gesture"),
+            Some(&false)
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -385,11 +431,17 @@ mod tests {
     fn webkitgtk_media_settings_are_real_boolean_properties() {
         // Class lookup needs no display; a misspelt name would panic in set_property.
         use webkit2gtk::glib::{self, prelude::*};
-        let class = glib::object::ObjectClass::from_type(webkit2gtk::Settings::static_type()).unwrap();
+        let class =
+            glib::object::ObjectClass::from_type(webkit2gtk::Settings::static_type()).unwrap();
         for (name, _) in WEBKITGTK_MEDIA_SETTINGS {
-            let property = class.find_property(name).unwrap_or_else(|| panic!("WebKitSettings has no {name}"));
+            let property = class
+                .find_property(name)
+                .unwrap_or_else(|| panic!("WebKitSettings has no {name}"));
             assert_eq!(property.value_type(), bool::static_type(), "{name}");
-            assert!(property.flags().contains(glib::ParamFlags::WRITABLE), "{name}");
+            assert!(
+                property.flags().contains(glib::ParamFlags::WRITABLE),
+                "{name}"
+            );
         }
     }
 }

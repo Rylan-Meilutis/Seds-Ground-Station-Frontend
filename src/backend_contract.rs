@@ -13,28 +13,37 @@ use std::path::{Path, PathBuf};
 pub(crate) const DIR_ENV: &str = "GS_CONTRACT_FIXTURES_DIR";
 
 pub(crate) fn dir() -> PathBuf {
-    std::env::var_os(DIR_ENV).map(PathBuf::from).unwrap_or_else(|| {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests")
-            .join("fixtures")
-            .join("backend-contract")
-    })
+    std::env::var_os(DIR_ENV)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join("fixtures")
+                .join("backend-contract")
+        })
 }
 
 /// The fixture's JSON, e.g. `fixture("station-modes/snapshot")`.
 pub(crate) fn fixture(name: &str) -> Value {
     let path = dir().join(format!("{name}.json"));
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("backend contract fixture {} unreadable: {e}", path.display()));
-    serde_json::from_str(&text)
-        .unwrap_or_else(|e| panic!("backend contract fixture {} is not JSON: {e}", path.display()))
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "backend contract fixture {} unreadable: {e}",
+            path.display()
+        )
+    });
+    serde_json::from_str(&text).unwrap_or_else(|e| {
+        panic!(
+            "backend contract fixture {} is not JSON: {e}",
+            path.display()
+        )
+    })
 }
 
 /// Decodes a fixture with a UI type, naming the fixture on failure.
 pub(crate) fn decode<T: serde::de::DeserializeOwned>(name: &str) -> T {
-    serde_json::from_value(fixture(name)).unwrap_or_else(|e| {
-        panic!("the UI cannot decode backend contract fixture {name}: {e}")
-    })
+    serde_json::from_value(fixture(name))
+        .unwrap_or_else(|e| panic!("the UI cannot decode backend contract fixture {name}: {e}"))
 }
 
 /// Every fixture some UI test decodes. A fixture the backend adds must be

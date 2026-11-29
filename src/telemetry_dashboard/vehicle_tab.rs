@@ -71,7 +71,12 @@ mod phase_version_tests {
         assert_eq!(restored.flight_phase_version, 1);
         let legacy: VehicleVisualizationConfig = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.flight_phase_version, 0);
-        assert!(serde_json::to_value(legacy).unwrap().get("flight_phase_version").is_none());
+        assert!(
+            serde_json::to_value(legacy)
+                .unwrap()
+                .get("flight_phase_version")
+                .is_none()
+        );
     }
 }
 
@@ -145,7 +150,9 @@ fn value(binding: &VehicleTelemetryBinding, frame: &super::vehicle_replay::Frame
 }
 
 pub(super) fn backend_url(path: &str) -> String {
-    if let Some(local)=crate::native_assets::station_asset_url(path) { return local; }
+    if let Some(local) = crate::native_assets::station_asset_url(path) {
+        return local;
+    }
     if path.starts_with("http://") || path.starts_with("https://") {
         return path.to_string();
     }
@@ -214,16 +221,25 @@ fn sync_model_viewer(
             result
         })
         .collect();
-    let components:Vec<_>=config.ground_systems.iter().chain(config.stages.iter().flat_map(|s|s.components.iter())).take(256).map(|c|{
-        let mut row=serde_json::to_value(c).unwrap_or_default();
-        row["value"]=serde_json::json!(c.binding.as_ref().and_then(|b|frame.value(b,false)));
-        row
-    }).collect();
-    let valves=replay_visual_valves(layout,frame);
+    let components: Vec<_> = config
+        .ground_systems
+        .iter()
+        .chain(config.stages.iter().flat_map(|s| s.components.iter()))
+        .take(256)
+        .map(|c| {
+            let mut row = serde_json::to_value(c).unwrap_or_default();
+            row["value"] =
+                serde_json::json!(c.binding.as_ref().and_then(|b| frame.value(b, false)));
+            row
+        })
+        .collect();
+    let valves = replay_visual_valves(layout, frame);
     let payload=serde_json::json!({"motions":motions,"orbit":config.camera_orbit,"attitude":[pitch,yaw,roll],"gps":frame.gps_for(gps_sender).map(|(lat,lon,alt)|[lat,lon,alt]),"clip":model_animation(config,&phase),"replay_time_seconds":replay_seconds,"replay_timestamp_ms":frame.at_ms,"replay_scene":scene_mode,"phase":phase,"visual_components":components,"visual_valves":valves}).to_string();
     let payload = serde_json::to_string(&payload).unwrap();
     // The station's vehicle geometry; empty draws the generic rocket.
-    let geometry = serde_json::to_string(&super::vehicle_geometry::station_json().unwrap_or_default()).unwrap();
+    let geometry =
+        serde_json::to_string(&super::vehicle_geometry::station_json().unwrap_or_default())
+            .unwrap();
     let src = serde_json::to_string(&backend_url(&config.model_url)).unwrap();
     let renderer =
         serde_json::to_string(&backend_url("/assets/three/vehicle-renderer.js")).unwrap();
@@ -240,18 +256,28 @@ fn sync_model_viewer(
     ));
 }
 
-fn replay_visual_valves(layout:&serde_json::Value,frame:&super::vehicle_replay::Frame)->Vec<serde_json::Value>{
-    saved_valve_mappings(layout).as_array().into_iter().flatten().map(|mapping|{
-        let mut row=mapping.clone();
-        let value=serde_json::from_value::<VehicleTelemetryBinding>(mapping.clone()).ok().and_then(|b|frame.value(&b,false));
-        row["value"]=serde_json::json!(value);
-        row["state"]=serde_json::json!(match value {
-            Some(1.0)=>mapping["true_label"].as_str().unwrap_or("Open"),
-            Some(0.0)=>mapping["false_label"].as_str().unwrap_or("Closed"),
-            _=>mapping["unknown_label"].as_str().unwrap_or("Unknown"),
-        });
-        row
-    }).collect()
+fn replay_visual_valves(
+    layout: &serde_json::Value,
+    frame: &super::vehicle_replay::Frame,
+) -> Vec<serde_json::Value> {
+    saved_valve_mappings(layout)
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|mapping| {
+            let mut row = mapping.clone();
+            let value = serde_json::from_value::<VehicleTelemetryBinding>(mapping.clone())
+                .ok()
+                .and_then(|b| frame.value(&b, false));
+            row["value"] = serde_json::json!(value);
+            row["state"] = serde_json::json!(match value {
+                Some(1.0) => mapping["true_label"].as_str().unwrap_or("Open"),
+                Some(0.0) => mapping["false_label"].as_str().unwrap_or("Closed"),
+                _ => mapping["unknown_label"].as_str().unwrap_or("Unknown"),
+            });
+            row
+        })
+        .collect()
 }
 
 fn component_kind_label(kind: &str) -> &'static str {
@@ -295,10 +321,22 @@ fn component_readout(
     (raw, display, fraction, active)
 }
 
-fn configured_tank_fraction(component:&VehicleComponentConfig,value:Option<f32>)->Option<f32>{
-    if component.kind!="tank" || !matches!(component.unit.trim().to_ascii_lowercase().as_str(),"%"|"percent"|"kg"|"g") || component.binding.as_ref().is_none_or(|b|b.data_type.trim().is_empty()){return None;}
-    let (value,min,max)=(value?,component.min?,component.max?);
-    (value.is_finite() && min.is_finite() && max.is_finite() && max>min).then(||((value-min)/(max-min)).clamp(0.0,1.0))
+fn configured_tank_fraction(component: &VehicleComponentConfig, value: Option<f32>) -> Option<f32> {
+    if component.kind != "tank"
+        || !matches!(
+            component.unit.trim().to_ascii_lowercase().as_str(),
+            "%" | "percent" | "kg" | "g"
+        )
+        || component
+            .binding
+            .as_ref()
+            .is_none_or(|b| b.data_type.trim().is_empty())
+    {
+        return None;
+    }
+    let (value, min, max) = (value?, component.min?, component.max?);
+    (value.is_finite() && min.is_finite() && max.is_finite() && max > min)
+        .then(|| ((value - min) / (max - min)).clamp(0.0, 1.0))
 }
 
 fn percent_component(value: &str) -> String {
@@ -367,7 +405,10 @@ fn playback_clock_ms() -> f64 {
 }
 // A native application may switch stations while a paginated request is in flight.
 // Never combine records, configuration or pages fetched from different servers.
-async fn saved_get<T: serde::de::DeserializeOwned + 'static>(origin: &str, path: &str) -> Result<T, String> {
+async fn saved_get<T: serde::de::DeserializeOwned + 'static>(
+    origin: &str,
+    path: &str,
+) -> Result<T, String> {
     if UrlConfig::base_http() != origin {
         return Err("Station changed; select a saved recording again".into());
     }
@@ -384,10 +425,10 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
     };
     let mut station = use_signal(UrlConfig::base_http);
     super::vehicle_geometry::use_station_geometry();
-    let mut scene_mode=use_signal(||"configured".to_string());
-    let scene_layout=use_resource(move||{
-        let origin=station.read().clone();
-        async move{saved_get::<serde_json::Value>(&origin,"/api/layout").await}
+    let mut scene_mode = use_signal(|| "configured".to_string());
+    let scene_layout = use_resource(move || {
+        let origin = station.read().clone();
+        async move { saved_get::<serde_json::Value>(&origin, "/api/layout").await }
     });
     let mut config = use_resource(move || {
         let origin = station.read().clone();
@@ -673,7 +714,12 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
         .and_then(|r| r.as_ref().ok())
         .and_then(|r| r.as_ref())
         .filter(|(o, i, _, _)| o == &UrlConfig::base_http() && i == &*selected.read())
-        .map(|(_, _, _, t)| t.points.iter().map(|p| (p.timestamp_ms, p.latitude, p.longitude, p.altitude_m)).collect())
+        .map(|(_, _, _, t)| {
+            t.points
+                .iter()
+                .map(|p| (p.timestamp_ms, p.latitude, p.longitude, p.altitude_m))
+                .collect()
+        })
         .unwrap_or_default();
     let error = recordings
         .read()
@@ -755,8 +801,21 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                 })
                 .and_then(|(_, _, _, t)| t.source_sender_id.clone())
                 .unwrap_or_else(|| "FC".into());
-            let layout=scene_layout.read().as_ref().and_then(|r|r.as_ref().ok()).cloned().unwrap_or(serde_json::Value::Null);
-            sync_model_viewer(viewer_id, &cfg, &frame, at / 1000., &gps_sender, &scene_mode.read(), &layout);
+            let layout = scene_layout
+                .read()
+                .as_ref()
+                .and_then(|r| r.as_ref().ok())
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            sync_model_viewer(
+                viewer_id,
+                &cfg,
+                &frame,
+                at / 1000.,
+                &gps_sender,
+                &scene_mode.read(),
+                &layout,
+            );
         }
     });
     let button = format!(
@@ -868,8 +927,15 @@ fn component_row(
     frame: &super::vehicle_replay::Frame,
 ) -> Element {
     let (raw, display, fraction, active) = component_readout(component, frame);
-    let tank_fraction=configured_tank_fraction(component,raw);
-    let width = format!("{:.1}%", if component.kind=="tank"{tank_fraction.unwrap_or(0.0)}else{fraction} * 100.0);
+    let tank_fraction = configured_tank_fraction(component, raw);
+    let width = format!(
+        "{:.1}%",
+        if component.kind == "tank" {
+            tank_fraction.unwrap_or(0.0)
+        } else {
+            fraction
+        } * 100.0
+    );
     let status = if raw.is_none() {
         "NO DATA"
     } else if matches!(component.kind.as_str(), "motor" | "parachute" | "link") {
@@ -910,35 +976,106 @@ mod tests {
     use super::*;
 
     #[test]
-    fn illustrative_tanks_require_explicit_mass_or_percent_mapping_and_range(){
-        let mut c=VehicleComponentConfig{kind:"tank".into(),unit:"kg".into(),min:Some(1.0),max:Some(11.0),binding:Some(VehicleTelemetryBinding{data_type:"FILL_MASS".into(),..Default::default()}),..Default::default()};
-        assert_eq!(configured_tank_fraction(&c,Some(6.0)),Some(0.5));
-        assert_eq!(configured_tank_fraction(&c,None),None);
-        for unit in ["psi","bar","kPa","V",""]{c.unit=unit.into();assert_eq!(configured_tank_fraction(&c,Some(6.0)),None);}
-        c.unit="%".into();assert_eq!(configured_tank_fraction(&c,Some(6.0)),Some(0.5));
-        c.min=None;assert_eq!(configured_tank_fraction(&c,Some(6.0)),None);
+    fn illustrative_tanks_require_explicit_mass_or_percent_mapping_and_range() {
+        let mut c = VehicleComponentConfig {
+            kind: "tank".into(),
+            unit: "kg".into(),
+            min: Some(1.0),
+            max: Some(11.0),
+            binding: Some(VehicleTelemetryBinding {
+                data_type: "FILL_MASS".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(configured_tank_fraction(&c, Some(6.0)), Some(0.5));
+        assert_eq!(configured_tank_fraction(&c, None), None);
+        for unit in ["psi", "bar", "kPa", "V", ""] {
+            c.unit = unit.into();
+            assert_eq!(configured_tank_fraction(&c, Some(6.0)), None);
+        }
+        c.unit = "%".into();
+        assert_eq!(configured_tank_fraction(&c, Some(6.0)), Some(0.5));
+        c.min = None;
+        assert_eq!(configured_tank_fraction(&c, Some(6.0)), None);
     }
 
     #[test]
-    fn shared_scene_and_text_valves_use_named_saved_states_and_expire_together(){
-        use super::super::vehicle_replay::{Frame,Index,Sample};
-        let mut frame=Frame{data:Some(std::rc::Rc::new(Index::new(vec![Sample{id:1,timestamp_ms:1000,source_timestamp_ms:Some(999),sender_id:"VB".into(),data_type:"VALVE_STATE".into(),values:vec![Some(1.0),Some(0.0),None],phase:None,valid_until_ms:None}]))),at_ms:1500};
-        let layout=serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":0,"label":"Saved pilot name"},{"index":1},{"index":2}]});
-        let rows=replay_visual_valves(&layout,&frame);
-        assert_eq!(rows[0]["label"],"Saved pilot name");assert_eq!(rows[0]["state"],"Open");assert_eq!(rows[1]["state"],"Closed");assert_eq!(rows[2]["state"],"Unknown");
-        frame.at_ms=9000;let stale=replay_visual_valves(&layout,&frame);assert!(stale.iter().all(|row|row["state"]=="Unknown" && row["value"].is_null()));
+    fn shared_scene_and_text_valves_use_named_saved_states_and_expire_together() {
+        use super::super::vehicle_replay::{Frame, Index, Sample};
+        let mut frame = Frame {
+            data: Some(std::rc::Rc::new(Index::new(vec![Sample {
+                id: 1,
+                timestamp_ms: 1000,
+                source_timestamp_ms: Some(999),
+                sender_id: "VB".into(),
+                data_type: "VALVE_STATE".into(),
+                values: vec![Some(1.0), Some(0.0), None],
+                phase: None,
+                valid_until_ms: None,
+            }]))),
+            at_ms: 1500,
+        };
+        let layout = serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":0,"label":"Saved pilot name"},{"index":1},{"index":2}]});
+        let rows = replay_visual_valves(&layout, &frame);
+        assert_eq!(rows[0]["label"], "Saved pilot name");
+        assert_eq!(rows[0]["state"], "Open");
+        assert_eq!(rows[1]["state"], "Closed");
+        assert_eq!(rows[2]["state"], "Unknown");
+        frame.at_ms = 9000;
+        let stale = replay_visual_valves(&layout, &frame);
+        assert!(
+            stale
+                .iter()
+                .all(|row| row["state"] == "Unknown" && row["value"].is_null())
+        );
     }
 
     #[test]
     fn saved_valve_labels_preserve_inverted_custom_and_unknown_raw_samples() {
-        use super::super::vehicle_replay::{Frame,Index,Sample};
-        let mut frame=Frame{data:Some(std::rc::Rc::new(Index::new(vec![Sample{id:1,timestamp_ms:1000,source_timestamp_ms:None,sender_id:"VB".into(),data_type:"VALVE_STATE".into(),values:vec![Some(1.0),Some(0.0),Some(1.0),Some(0.0),Some(1.0),None,Some(2.0)],phase:None,valid_until_ms:None}]))),at_ms:1500};
-        let layout=serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":0},{"index":1},{"index":2},{"index":3},{"index":4},{"index":5},{"index":6}],"valve_labels":[{"true_label":"Closed","false_label":"Open","unknown_label":"No saved sample"},{"true_label":"Closed","false_label":"Open"},{"true_label":"On","false_label":"Off"},{"true_label":"Ouvert","false_label":"Fermé"},{"true_label":" cLoSeD ","false_label":" OpEn "}]});
-        let rows=replay_visual_valves(&layout,&frame);
-        for (index,expected) in ["Closed","Open","On","Fermé"," cLoSeD ","Unknown","Unknown"].into_iter().enumerate(){assert_eq!(rows[index]["state"],expected);}
-        assert_eq!(rows[0]["value"],1.0);assert_eq!(rows[1]["value"],0.0);assert!(rows[5]["value"].is_null());assert_eq!(rows[6]["value"],2.0);
-        assert_eq!(rows[0]["true_label"],"Closed");assert_eq!(rows[2]["true_label"],"On");
-        frame.at_ms=9000;let stale=replay_visual_valves(&layout,&frame);assert!(stale.iter().all(|row|row["value"].is_null()));assert_eq!(stale[0]["state"],"No saved sample");assert!(stale[1..].iter().all(|row|row["state"]=="Unknown"));
+        use super::super::vehicle_replay::{Frame, Index, Sample};
+        let mut frame = Frame {
+            data: Some(std::rc::Rc::new(Index::new(vec![Sample {
+                id: 1,
+                timestamp_ms: 1000,
+                source_timestamp_ms: None,
+                sender_id: "VB".into(),
+                data_type: "VALVE_STATE".into(),
+                values: vec![
+                    Some(1.0),
+                    Some(0.0),
+                    Some(1.0),
+                    Some(0.0),
+                    Some(1.0),
+                    None,
+                    Some(2.0),
+                ],
+                phase: None,
+                valid_until_ms: None,
+            }]))),
+            at_ms: 1500,
+        };
+        let layout = serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":0},{"index":1},{"index":2},{"index":3},{"index":4},{"index":5},{"index":6}],"valve_labels":[{"true_label":"Closed","false_label":"Open","unknown_label":"No saved sample"},{"true_label":"Closed","false_label":"Open"},{"true_label":"On","false_label":"Off"},{"true_label":"Ouvert","false_label":"Fermé"},{"true_label":" cLoSeD ","false_label":" OpEn "}]});
+        let rows = replay_visual_valves(&layout, &frame);
+        for (index, expected) in [
+            "Closed", "Open", "On", "Fermé", " cLoSeD ", "Unknown", "Unknown",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(rows[index]["state"], expected);
+        }
+        assert_eq!(rows[0]["value"], 1.0);
+        assert_eq!(rows[1]["value"], 0.0);
+        assert!(rows[5]["value"].is_null());
+        assert_eq!(rows[6]["value"], 2.0);
+        assert_eq!(rows[0]["true_label"], "Closed");
+        assert_eq!(rows[2]["true_label"], "On");
+        frame.at_ms = 9000;
+        let stale = replay_visual_valves(&layout, &frame);
+        assert!(stale.iter().all(|row| row["value"].is_null()));
+        assert_eq!(stale[0]["state"], "No saved sample");
+        assert!(stale[1..].iter().all(|row| row["state"] == "Unknown"));
     }
 
     #[test]
@@ -983,7 +1120,7 @@ mod tests {
 /// exactly the valves the layout names (labels and state words from the
 /// layout, this table filling gaps); the offline viewer never guesses order.
 fn saved_valve_mappings(layout: &serde_json::Value) -> serde_json::Value {
-    let table=serde_json::json!([
+    let table = serde_json::json!([
         {"label":"Pilot valve","data_type":"VALVE_STATE","index":0,"true_label":"Open","false_label":"Closed"},
         {"label":"Normally-open valve","data_type":"VALVE_STATE","index":1,"true_label":"Open","false_label":"Closed"},
         {"label":"Dump valve","data_type":"VALVE_STATE","index":2,"true_label":"Open","false_label":"Closed"},
@@ -992,33 +1129,74 @@ fn saved_valve_mappings(layout: &serde_json::Value) -> serde_json::Value {
         {"label":"Nitrous valve","data_type":"VALVE_STATE","index":5,"true_label":"Open","false_label":"Closed"},
         {"label":"Plumbing","data_type":"VALVE_STATE","index":6,"true_label":"Retracted","false_label":"Extended"}
     ]);
-    fn labels(value: &serde_json::Value, table: &serde_json::Value, mappings: &mut BTreeMap<u64, serde_json::Value>) {
+    fn labels(
+        value: &serde_json::Value,
+        table: &serde_json::Value,
+        mappings: &mut BTreeMap<u64, serde_json::Value>,
+    ) {
         if value["data_type"] == "VALVE_STATE"
-            && let Some(items)=value.get("valves").and_then(|v|v.as_array()).or_else(||value.get("items").and_then(|v|v.as_array()))
+            && let Some(items) = value
+                .get("valves")
+                .and_then(|v| v.as_array())
+                .or_else(|| value.get("items").and_then(|v| v.as_array()))
         {
-            for (ordinal,item) in items.iter().enumerate() {
-                if let Some(index)=item["index"].as_u64().filter(|i|*i<128) {
+            for (ordinal, item) in items.iter().enumerate() {
+                if let Some(index) = item["index"].as_u64().filter(|i| *i < 128) {
                     let mapping=mappings.entry(index).or_insert_with(|| table.get(index as usize).cloned().unwrap_or_else(||
                         serde_json::json!({"label":format!("Valve {index}"),"data_type":"VALVE_STATE","index":index,"true_label":"Open","false_label":"Closed"})));
-                    if let Some(label)=item["label"].as_str().filter(|s|!s.is_empty()&&s.len()<=128) {mapping["label"]=label.into();}
-                    let labels=value.get("valve_labels").and_then(|v|v.get(ordinal)).filter(|v|v.is_object()).or_else(||value.get("boolean_labels"));
-                    if let Some(labels)=labels { for field in ["true_label","false_label","unknown_label"] { if let Some(text)=labels[field].as_str().filter(|s|!s.is_empty()&&s.len()<=128) {mapping[field]=text.into();} } }
+                    if let Some(label) = item["label"]
+                        .as_str()
+                        .filter(|s| !s.is_empty() && s.len() <= 128)
+                    {
+                        mapping["label"] = label.into();
+                    }
+                    let labels = value
+                        .get("valve_labels")
+                        .and_then(|v| v.get(ordinal))
+                        .filter(|v| v.is_object())
+                        .or_else(|| value.get("boolean_labels"));
+                    if let Some(labels) = labels {
+                        for field in ["true_label", "false_label", "unknown_label"] {
+                            if let Some(text) = labels[field]
+                                .as_str()
+                                .filter(|s| !s.is_empty() && s.len() <= 128)
+                            {
+                                mapping[field] = text.into();
+                            }
+                        }
+                    }
                 }
             }
         }
-        match value { serde_json::Value::Object(m)=>{for child in m.values(){labels(child,table,mappings);}},serde_json::Value::Array(a)=>{for child in a{labels(child,table,mappings);}},_=>{} }
+        match value {
+            serde_json::Value::Object(m) => {
+                for child in m.values() {
+                    labels(child, table, mappings);
+                }
+            }
+            serde_json::Value::Array(a) => {
+                for child in a {
+                    labels(child, table, mappings);
+                }
+            }
+            _ => {}
+        }
     }
-    let mut mappings=BTreeMap::new();
-    labels(layout,&table,&mut mappings);
-    if mappings.is_empty() { table } else { serde_json::Value::Array(mappings.into_values().collect()) }
+    let mut mappings = BTreeMap::new();
+    labels(layout, &table, &mut mappings);
+    if mappings.is_empty() {
+        table
+    } else {
+        serde_json::Value::Array(mappings.into_values().collect())
+    }
 }
 
 #[component]
 pub(super) fn ReplayFileExport(recording: String) -> Element {
-    let mut standalone=use_signal(||true);
-    let mut busy=use_signal(||false);
-    let mut status=use_signal(String::new);
-    let lifetime=super::recording_download::use_export_lifetime();
+    let mut standalone = use_signal(|| true);
+    let mut busy = use_signal(|| false);
+    let mut status = use_signal(String::new);
+    let lifetime = super::recording_download::use_export_lifetime();
     rsx! { div {style:"min-width:0;max-width:100%;",
         label {style:"display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;", "Replay file format " select {style:"min-width:0;max-width:100%;box-sizing:border-box;",value:if standalone(){"html"}else{"json"},onchange:move |e|standalone.set(e.value()=="html"),option {value:"html","Offline HTML — opens without an app or server"}option {value:"json","Portable JSON — import into replay"}}}
         button {style:"max-width:100%;white-space:normal;",disabled:recording.is_empty() || busy(),onclick:move |_| {
@@ -1053,8 +1231,8 @@ pub(super) fn ReplayFileExport(recording: String) -> Element {
 
 #[component]
 fn OfflineReplayImport() -> Element {
-    let mut message=use_signal(String::new);
-    let id=use_hook(||VIEWER_ID.fetch_add(1,std::sync::atomic::Ordering::Relaxed));
+    let mut message = use_signal(String::new);
+    let id = use_hook(|| VIEWER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     rsx! { section {style:"padding:12px;border:1px solid #64748b;border-radius:10px;margin-bottom:16px;",
         h3 {"Import an offline replay"}
         p {"Open a portable .seds-replay.json file. Samples, units, schema and valve mappings come from that file; no station connection is needed."}
@@ -1081,30 +1259,50 @@ fn OfflineReplayImport() -> Element {
 #[cfg(test)]
 #[test]
 fn portable_valve_mapping_keeps_configured_names_and_state_words() {
-    let layout=serde_json::json!({"data_type":"VALVE_STATE","valves":null,"items":[{"index":1,"label":"Saved vent"}],"valve_labels":[{"true_label":"Opened","false_label":"Shut","unknown_label":"No saved sample"}]});
-    let mappings=saved_valve_mappings(&layout);
-    assert_eq!(mappings.as_array().unwrap().len(),1,"only the valve the layout names");
-    assert_eq!(mappings[0]["index"],1);
-    assert_eq!(mappings[0]["label"],"Saved vent");
-    assert_eq!(mappings[0]["false_label"],"Shut");
-    assert_eq!(mappings[0]["unknown_label"],"No saved sample");
-    let fallback=saved_valve_mappings(&serde_json::json!({}));
-    assert_eq!(fallback.as_array().unwrap().len(),7,"no VALVE_STATE block: the built-in order");
-    assert_eq!(fallback[4]["label"],"Nitrogen valve");
+    let layout = serde_json::json!({"data_type":"VALVE_STATE","valves":null,"items":[{"index":1,"label":"Saved vent"}],"valve_labels":[{"true_label":"Opened","false_label":"Shut","unknown_label":"No saved sample"}]});
+    let mappings = saved_valve_mappings(&layout);
+    assert_eq!(
+        mappings.as_array().unwrap().len(),
+        1,
+        "only the valve the layout names"
+    );
+    assert_eq!(mappings[0]["index"], 1);
+    assert_eq!(mappings[0]["label"], "Saved vent");
+    assert_eq!(mappings[0]["false_label"], "Shut");
+    assert_eq!(mappings[0]["unknown_label"], "No saved sample");
+    let fallback = saved_valve_mappings(&serde_json::json!({}));
+    assert_eq!(
+        fallback.as_array().unwrap().len(),
+        7,
+        "no VALVE_STATE block: the built-in order"
+    );
+    assert_eq!(fallback[4]["label"], "Nitrogen valve");
 }
 
 #[cfg(test)]
 #[test]
 fn portable_valve_mapping_follows_the_station_layout() {
-    let layout=crate::backend_contract::fixture("replay-export/flight")["layout"].clone();
-    let mappings=saved_valve_mappings(&layout);
-    let rows=mappings.as_array().unwrap();
-    assert_eq!(rows.iter().map(|m|m["index"].as_u64().unwrap()).collect::<Vec<_>>(),[0,1,2,3,4,5,6]);
-    assert_eq!(rows[1]["label"],"Vent","the layout's VALVE_STATE widget names, not the built-in table");
-    assert_eq!(rows[6]["label"],"Fill Lines");
+    let layout = crate::backend_contract::fixture("replay-export/flight")["layout"].clone();
+    let mappings = saved_valve_mappings(&layout);
+    let rows = mappings.as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|m| m["index"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 5, 6]
+    );
+    assert_eq!(
+        rows[1]["label"], "Vent",
+        "the layout's VALVE_STATE widget names, not the built-in table"
+    );
+    assert_eq!(rows[6]["label"], "Fill Lines");
     // Another vehicle's valve beyond the built-in seven keeps its own name.
-    let other=serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":9,"label":"Main LOX"}]});
-    let mapped=saved_valve_mappings(&other);
-    assert_eq!(mapped.as_array().unwrap().len(),1);
-    assert_eq!((mapped[0]["index"].as_u64(),mapped[0]["label"].as_str()),(Some(9),Some("Main LOX")));
+    let other =
+        serde_json::json!({"data_type":"VALVE_STATE","valves":[{"index":9,"label":"Main LOX"}]});
+    let mapped = saved_valve_mappings(&other);
+    assert_eq!(mapped.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (mapped[0]["index"].as_u64(), mapped[0]["label"].as_str()),
+        (Some(9), Some("Main LOX"))
+    );
 }

@@ -8,7 +8,9 @@ fn is_ws_disconnect_notification(notification: &PersistentNotification) -> bool 
     notification
         .message
         .starts_with(WS_DISCONNECT_NOTIFICATION_PREFIX)
-        || notification.message.starts_with(RRLS_DISCONNECT_NOTIFICATION_PREFIX)
+        || notification
+            .message
+            .starts_with(RRLS_DISCONNECT_NOTIFICATION_PREFIX)
         || notification
             .message
             .starts_with(LEGACY_WS_DISCONNECT_PREFIX)

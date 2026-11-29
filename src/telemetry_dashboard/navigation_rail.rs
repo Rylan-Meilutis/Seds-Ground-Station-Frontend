@@ -12,7 +12,9 @@ pub(super) static SIDEBAR_NAVIGATION: GlobalSignal<bool> =
 pub(super) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
     spawn(async move {
         if document::eval("return window.matchMedia('(max-width:900px)').matches;")
-            .join::<bool>().await.unwrap_or(false)
+            .join::<bool>()
+            .await
+            .unwrap_or(false)
         {
             collapsed.set(true);
         }
@@ -20,11 +22,18 @@ pub(super) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
 }
 
 /// The More menu's sections, in display order.
-pub(super) const GROUPS: [&str; 5] = ["Mission", "Telemetry", "Collaboration", "Activity", "Management"];
+pub(super) const GROUPS: [&str; 5] = [
+    "Mission",
+    "Telemetry",
+    "Collaboration",
+    "Activity",
+    "Management",
+];
 /// Whether More is open in the sidebar (remembered on this device). Closed
 /// until the viewer opens it, so the sidebar starts with the top-bar pages.
-pub(super) static MORE_OPEN: GlobalSignal<bool> =
-    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() == Some("true"));
+pub(super) static MORE_OPEN: GlobalSignal<bool> = Signal::global(|| {
+    super::persist::get_string("navigation-more-open").as_deref() == Some("true")
+});
 fn set_more_open(open: bool) {
     super::persist::set_string("navigation-more-open", if open { "true" } else { "false" });
     *MORE_OPEN.write() = open;
@@ -32,7 +41,9 @@ fn set_more_open(open: bool) {
 pub(super) fn group(id: &str) -> &'static str {
     match id {
         "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" => "Mission",
-        "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => "Telemetry",
+        "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => {
+            "Telemetry"
+        }
         "crew-voice" | "media" | "stream-manager" => "Collaboration",
         "messages" | "notifications" | "warnings" | "errors" => "Activity",
         _ => "Management",
@@ -131,7 +142,13 @@ pub(super) fn NavigationRail(
 }
 
 #[component]
-fn NavigationLink(item: NavigationItem, active: String, on_navigate: EventHandler<String>, warning_alert: bool, error_alert: bool) -> Element {
+fn NavigationLink(
+    item: NavigationItem,
+    active: String,
+    on_navigate: EventHandler<String>,
+    warning_alert: bool,
+    error_alert: bool,
+) -> Element {
     let id = item.id.clone();
     rsx! {
         a {href:"#",title:item.label.clone(),"aria-label":item.label.clone(),"data-alert":if item.id=="warnings" && warning_alert {"warning"}else if item.id=="errors" && error_alert {"error"}else{"none"},"aria-current":if active==id {"page"}else{"false"},onclick:move |e|{e.prevent_default();on_navigate.call(id.clone());},
@@ -142,7 +159,7 @@ fn NavigationLink(item: NavigationItem, active: String, on_navigate: EventHandle
 
 #[cfg(test)]
 mod tests {
-    use super::super::{MainTab, _main_tab_to_str};
+    use super::super::{_main_tab_to_str, MainTab};
     use super::icon;
 
     /// Every tab in turn; adding a tab without extending this fails to compile.

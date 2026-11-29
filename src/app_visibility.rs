@@ -37,7 +37,8 @@ pub(crate) enum HiddenReason {
 }
 
 /// Reasons the app (not the webview) knows about; the page's scripts are told these.
-const NATIVE_REASONS: u8 = HiddenReason::AppInBackground as u8 | HiddenReason::WindowMinimized as u8;
+const NATIVE_REASONS: u8 =
+    HiddenReason::AppInBackground as u8 | HiddenReason::WindowMinimized as u8;
 
 static HIDDEN_REASONS: AtomicU8 = AtomicU8::new(0);
 
@@ -125,7 +126,11 @@ pub(crate) enum PlatformEvent {
     Resumed,
     /// The window was resized; whether it is minimized now.
     #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-    Resized { width: u32, height: u32, minimized: bool },
+    Resized {
+        width: u32,
+        height: u32,
+        minimized: bool,
+    },
     /// The window gained or lost focus; whether it is minimized now.
     #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
     Focused { minimized: bool },
@@ -137,9 +142,14 @@ pub(crate) fn hidden_update(event: PlatformEvent) -> Option<(HiddenReason, bool)
         PlatformEvent::Suspended => Some((HiddenReason::AppInBackground, true)),
         PlatformEvent::Resumed => Some((HiddenReason::AppInBackground, false)),
         // Windows sends a 0x0 resize when it minimizes the window.
-        PlatformEvent::Resized { width, height, minimized } => {
-            Some((HiddenReason::WindowMinimized, minimized || width == 0 || height == 0))
-        }
+        PlatformEvent::Resized {
+            width,
+            height,
+            minimized,
+        } => Some((
+            HiddenReason::WindowMinimized,
+            minimized || width == 0 || height == 0,
+        )),
         PlatformEvent::Focused { minimized } => Some((HiddenReason::WindowMinimized, minimized)),
     }
 }
@@ -259,13 +269,19 @@ pub(crate) fn use_app_visibility() {
             Event::Suspended => PlatformEvent::Suspended,
             Event::Resumed => PlatformEvent::Resumed,
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => PlatformEvent::Resized {
+            Event::WindowEvent {
+                event: WindowEvent::Resized(size),
+                ..
+            } => PlatformEvent::Resized {
                 width: size.width,
                 height: size.height,
                 minimized: window.window.is_minimized(),
             },
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            Event::WindowEvent { event: WindowEvent::Focused(_), .. } => PlatformEvent::Focused {
+            Event::WindowEvent {
+                event: WindowEvent::Focused(_),
+                ..
+            } => PlatformEvent::Focused {
                 minimized: window.window.is_minimized(),
             },
             _ => return,
@@ -292,11 +308,16 @@ mod tests {
     fn visible_only_when_no_reason_holds() {
         let set = HiddenSet::default();
         assert!(set.visible());
-        let set = set.with(HiddenReason::AppInBackground, true).with(HiddenReason::WebviewHidden, true);
+        let set = set
+            .with(HiddenReason::AppInBackground, true)
+            .with(HiddenReason::WebviewHidden, true);
         assert!(!set.visible());
         let set = set.with(HiddenReason::AppInBackground, false);
         assert!(!set.visible(), "the webview still reports hidden");
-        assert!(!set.natively_hidden(), "the page is not told about the webview's own state");
+        assert!(
+            !set.natively_hidden(),
+            "the page is not told about the webview's own state"
+        );
         assert!(set.with(HiddenReason::WebviewHidden, false).visible());
     }
 
@@ -304,41 +325,80 @@ mod tests {
     fn setting_a_reason_twice_is_idempotent() {
         let once = HiddenSet::default().with(HiddenReason::WindowMinimized, true);
         assert_eq!(once.with(HiddenReason::WindowMinimized, true), once);
-        assert_eq!(once.with(HiddenReason::WindowMinimized, false), HiddenSet::default());
-        assert_eq!(HiddenSet::default().with(HiddenReason::WindowMinimized, false), HiddenSet::default());
+        assert_eq!(
+            once.with(HiddenReason::WindowMinimized, false),
+            HiddenSet::default()
+        );
+        assert_eq!(
+            HiddenSet::default().with(HiddenReason::WindowMinimized, false),
+            HiddenSet::default()
+        );
     }
 
     #[test]
     fn changes_name_only_what_moved() {
         let none = HiddenSet::default();
         let bg = none.with(HiddenReason::AppInBackground, true);
-        assert_eq!(Change::between(none, bg), Change { visible: Some(false), natively_hidden: Some(true) });
+        assert_eq!(
+            Change::between(none, bg),
+            Change {
+                visible: Some(false),
+                natively_hidden: Some(true)
+            }
+        );
         let both = bg.with(HiddenReason::WebviewHidden, true);
         assert!(Change::between(bg, both).is_empty(), "already hidden");
         let webview_only = both.with(HiddenReason::AppInBackground, false);
-        assert_eq!(Change::between(both, webview_only), Change { visible: None, natively_hidden: Some(false) });
+        assert_eq!(
+            Change::between(both, webview_only),
+            Change {
+                visible: None,
+                natively_hidden: Some(false)
+            }
+        );
         assert_eq!(
             Change::between(webview_only, none),
-            Change { visible: Some(true), natively_hidden: None }
+            Change {
+                visible: Some(true),
+                natively_hidden: None
+            }
         );
     }
 
     #[test]
     fn lifecycle_events_map_to_reasons() {
-        assert_eq!(hidden_update(PlatformEvent::Suspended), Some((HiddenReason::AppInBackground, true)));
-        assert_eq!(hidden_update(PlatformEvent::Resumed), Some((HiddenReason::AppInBackground, false)));
         assert_eq!(
-            hidden_update(PlatformEvent::Resized { width: 0, height: 0, minimized: false }),
+            hidden_update(PlatformEvent::Suspended),
+            Some((HiddenReason::AppInBackground, true))
+        );
+        assert_eq!(
+            hidden_update(PlatformEvent::Resumed),
+            Some((HiddenReason::AppInBackground, false))
+        );
+        assert_eq!(
+            hidden_update(PlatformEvent::Resized {
+                width: 0,
+                height: 0,
+                minimized: false
+            }),
             Some((HiddenReason::WindowMinimized, true)),
             "Windows minimizes with a 0x0 resize"
         );
         assert_eq!(
-            hidden_update(PlatformEvent::Resized { width: 1280, height: 800, minimized: true }),
+            hidden_update(PlatformEvent::Resized {
+                width: 1280,
+                height: 800,
+                minimized: true
+            }),
             Some((HiddenReason::WindowMinimized, true)),
             "GTK keeps the size and reports iconified"
         );
         assert_eq!(
-            hidden_update(PlatformEvent::Resized { width: 1280, height: 800, minimized: false }),
+            hidden_update(PlatformEvent::Resized {
+                width: 1280,
+                height: 800,
+                minimized: false
+            }),
             Some((HiddenReason::WindowMinimized, false))
         );
         assert_eq!(
@@ -360,18 +420,41 @@ mod tests {
         };
         assert!(visible());
         let change = apply(PlatformEvent::Suspended);
-        assert_eq!(change, Change { visible: Some(false), natively_hidden: Some(true) });
+        assert_eq!(
+            change,
+            Change {
+                visible: Some(false),
+                natively_hidden: Some(true)
+            }
+        );
         assert!(!visible());
         // The webview notices too; nothing new to publish.
         assert!(set_hidden_in(&cell, HiddenReason::WebviewHidden, true).is_empty());
         let change = apply(PlatformEvent::Resumed);
-        assert_eq!(change, Change { visible: None, natively_hidden: Some(false) });
+        assert_eq!(
+            change,
+            Change {
+                visible: None,
+                natively_hidden: Some(false)
+            }
+        );
         assert!(!visible(), "until the webview shows its page again");
-        assert_eq!(set_hidden_in(&cell, HiddenReason::WebviewHidden, false).visible, Some(true));
+        assert_eq!(
+            set_hidden_in(&cell, HiddenReason::WebviewHidden, false).visible,
+            Some(true)
+        );
         assert!(visible());
-        apply(PlatformEvent::Resized { width: 0, height: 0, minimized: false });
+        apply(PlatformEvent::Resized {
+            width: 0,
+            height: 0,
+            minimized: false,
+        });
         assert!(!visible());
-        apply(PlatformEvent::Resized { width: 900, height: 700, minimized: false });
+        apply(PlatformEvent::Resized {
+            width: 900,
+            height: 700,
+            minimized: false,
+        });
         assert!(visible());
     }
 

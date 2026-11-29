@@ -161,10 +161,8 @@ mod tests {
         let mut tab: super::super::layout::DataTabSpec =
             serde_json::from_str(include_str!("igniter_sense_tab.json")).unwrap();
         tab.channels[2] = "Current (unavailable)".into();
-        tab.subtabs.as_mut().unwrap()[0]
-            .channels
-            .as_mut()
-            .unwrap()[2] = "Current (unavailable)".into();
+        tab.subtabs.as_mut().unwrap()[0].channels.as_mut().unwrap()[2] =
+            "Current (unavailable)".into();
         let layout = super::super::layout::DataTabLayout {
             tabs: vec![tab.clone()],
             sender_split_data_types: vec![],

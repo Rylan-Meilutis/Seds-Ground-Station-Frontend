@@ -30,16 +30,26 @@ mod export;
 #[allow(dead_code)]
 mod flight;
 #[allow(dead_code, clippy::all)]
+// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+#[rustfmt::skip]
 mod hybrid;
 #[allow(dead_code)]
+// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+#[rustfmt::skip]
 mod merge;
 #[allow(dead_code)]
 mod motor;
 #[allow(dead_code)]
+// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+#[rustfmt::skip]
 mod plot;
 #[allow(dead_code)]
+// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+#[rustfmt::skip]
 mod thrust;
 #[allow(dead_code)]
+// Byte-identical GroundStation26 copy (scripts/check_review_port.py): keep its formatting.
+#[rustfmt::skip]
 mod zip;
 
 use data::{Data, Row};
@@ -95,7 +105,11 @@ impl Bundle {
         let model = |name: &str| files.get(&format!("{MODEL_DIR}/{name}")).cloned();
         Some(Self {
             inputs: files.get(INPUTS_PATH)?.clone(),
-            model: match (model("hybrid_motor.json"), model("sweet_v6_cea.json"), model("sweet_v6_grain.json")) {
+            model: match (
+                model("hybrid_motor.json"),
+                model("sweet_v6_cea.json"),
+                model("sweet_v6_grain.json"),
+            ) {
                 (Some(spec), Some(cea), Some(grain)) => Some([spec, cea, grain]),
                 _ => None,
             },
@@ -142,12 +156,23 @@ impl Inputs {
             return Err("unknown format".into());
         }
         let text = |key: &str| v[key].as_str().map(str::to_owned);
-        let names = |key: &str| -> Vec<String> { v[key].as_array().into_iter().flatten().map(|n| n.as_str().unwrap_or_default().to_owned()).collect() };
+        let names = |key: &str| -> Vec<String> {
+            v[key]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|n| n.as_str().unwrap_or_default().to_owned())
+                .collect()
+        };
         let (types, senders) = (names("types"), names("senders"));
         let mut data = Data::default();
         for row in v["rows"].as_array().into_iter().flatten() {
-            let index = |i: usize, list: &[String]| row[i].as_u64().and_then(|n| list.get(n as usize)).cloned();
-            let (Some(t_ms), Some(data_type), Some(sender)) = (row[0].as_i64(), index(1, &types), index(2, &senders)) else {
+            let index = |i: usize, list: &[String]| {
+                row[i].as_u64().and_then(|n| list.get(n as usize)).cloned()
+            };
+            let (Some(t_ms), Some(data_type), Some(sender)) =
+                (row[0].as_i64(), index(1, &types), index(2, &senders))
+            else {
                 return Err("bad row".into());
             };
             data.rows.push(Row {
@@ -159,22 +184,45 @@ impl Inputs {
             });
         }
         for m in v["messages"].as_array().into_iter().flatten() {
-            data.messages.push((m[0].as_i64().ok_or("bad message")?, m[1].as_str().unwrap_or_default().to_owned()));
+            data.messages.push((
+                m[0].as_i64().ok_or("bad message")?,
+                m[1].as_str().unwrap_or_default().to_owned(),
+            ));
         }
         for s in v["station_states"].as_array().into_iter().flatten() {
-            let code = s[1].as_u64().and_then(|c| u8::try_from(c).ok()).ok_or("bad state")?;
-            data.station_states.push((s[0].as_i64().ok_or("bad state")?, code));
+            let code = s[1]
+                .as_u64()
+                .and_then(|c| u8::try_from(c).ok())
+                .ok_or("bad state")?;
+            data.station_states
+                .push((s[0].as_i64().ok_or("bad state")?, code));
         }
         let mut extra_daq = Vec::new();
         for d in v["extra_daq"].as_array().into_iter().flatten() {
-            let channel = Channel::ALL.into_iter().find(|c| Some(motor::channel_key(*c)) == d[0].as_str()).ok_or("bad DAQ row")?;
-            let (Some(t_ms), Some(value)) = (d[1].as_i64(), value(&d[2])) else { return Err("bad DAQ row".into()) };
-            extra_daq.push((channel, Sample { t_ms, value, source: Source::DaqSd }));
+            let channel = Channel::ALL
+                .into_iter()
+                .find(|c| Some(motor::channel_key(*c)) == d[0].as_str())
+                .ok_or("bad DAQ row")?;
+            let (Some(t_ms), Some(value)) = (d[1].as_i64(), value(&d[2])) else {
+                return Err("bad DAQ row".into());
+            };
+            extra_daq.push((
+                channel,
+                Sample {
+                    t_ms,
+                    value,
+                    source: Source::DaqSd,
+                },
+            ));
         }
         let model = match model {
             Some([spec, cea, grain]) => {
                 let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-                Some(Rc::new(burn::Model::from_json(&text(spec), &text(cea), &text(grain))?))
+                Some(Rc::new(burn::Model::from_json(
+                    &text(spec),
+                    &text(cea),
+                    &text(grain),
+                )?))
             }
             None => None,
         };
@@ -185,7 +233,9 @@ impl Inputs {
             mode: text("mode"),
             provenance: text("provenance"),
             simulated: v["simulated"].as_bool().unwrap_or(false),
-            planner: serde_json::from_value(v["planner_prediction"].clone()).ok().flatten(),
+            planner: serde_json::from_value(v["planner_prediction"].clone())
+                .ok()
+                .flatten(),
             station_software: text("station_software").unwrap_or_default(),
             data,
             extra_daq,
@@ -203,7 +253,12 @@ struct Loaded {
 
 /// GroundStation26 `flight_review::load` for a requested range (a saved burn
 /// report is used only without one; bundles hold no fire-archive sources).
-fn load(inputs: &Inputs, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) -> Result<Loaded, (u16, String)> {
+fn load(
+    inputs: &Inputs,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<Loaded, (u16, String)> {
     let mut data = inputs.data.clone();
     data.clip(from_ms, to_ms);
     let mut review = RecordingReview {
@@ -224,11 +279,15 @@ fn load(inputs: &Inputs, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) 
     review.mode = review.mode.or(inputs.mode.clone());
     review.provenance = review.provenance.or(inputs.provenance.clone());
     let mut extra_daq = inputs.extra_daq.clone();
-    extra_daq.retain(|(_, s)| from_ms.is_none_or(|f| s.t_ms >= f) && to_ms.is_none_or(|t| s.t_ms <= t));
+    extra_daq
+        .retain(|(_, s)| from_ms.is_none_or(|f| s.t_ms >= f) && to_ms.is_none_or(|t| s.t_ms <= t));
     review.simulated = inputs.simulated
         || igt
         || review.mode.as_deref() == Some("hitl")
-        || review.provenance.as_deref().is_some_and(|p| p != "hardware");
+        || review
+            .provenance
+            .as_deref()
+            .is_some_and(|p| p != "hardware");
     review.data_from_ms = data.first_ms();
     review.data_to_ms = data.last_ms();
     burn::use_model(inputs.model.clone());
@@ -256,10 +315,19 @@ fn load(inputs: &Inputs, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) 
         f.simulated |= review.simulated;
     }
     data.sort();
-    Ok(Loaded { data, review, extra_daq })
+    Ok(Loaded {
+        data,
+        review,
+        extra_daq,
+    })
 }
 
-fn checked(inputs: &Bundle, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) -> Result<Loaded, (u16, String)> {
+fn checked(
+    inputs: &Bundle,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<Loaded, (u16, String)> {
     if from_ms.zip(to_ms).is_some_and(|(a, b)| b <= a) {
         return Err((400, "The range must end after it starts.".into()));
     }
@@ -267,13 +335,25 @@ fn checked(inputs: &Bundle, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i6
 }
 
 /// `GET /api/flight_review/recording/{id}?from_ms&to_ms`: the review JSON.
-pub(crate) fn summary(inputs: &Bundle, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) -> Result<Vec<u8>, (u16, String)> {
+pub(crate) fn summary(
+    inputs: &Bundle,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<Vec<u8>, (u16, String)> {
     let loaded = checked(inputs, from_ms, to_ms, now_ms)?;
     serde_json::to_vec(&loaded.review).map_err(|e| (500, e.to_string()))
 }
 
 /// GroundStation26 `flight_review::provenance`.
-fn provenance(inputs: &Inputs, review: &RecordingReview, from_ms: Option<i64>, to_ms: Option<i64>, rows: usize, now_ms: i64) -> export::Provenance {
+fn provenance(
+    inputs: &Inputs,
+    review: &RecordingReview,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+    rows: usize,
+    now_ms: i64,
+) -> export::Provenance {
     export::Provenance {
         source_id: review.id.clone(),
         source_kind: review.source_kind.clone(),
@@ -293,21 +373,39 @@ fn provenance(inputs: &Inputs, review: &RecordingReview, from_ms: Option<i64>, t
 }
 
 /// `.../motor_export` or `.../flight_export` for a range: (file name, ZIP).
-pub(crate) fn export(bundle: &Bundle, kind: &str, from_ms: Option<i64>, to_ms: Option<i64>, now_ms: i64) -> Result<(String, Vec<u8>), (u16, String)> {
+pub(crate) fn export(
+    bundle: &Bundle,
+    kind: &str,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+    now_ms: i64,
+) -> Result<(String, Vec<u8>), (u16, String)> {
     let mut loaded = checked(bundle, from_ms, to_ms, now_ms)?;
     let inputs = bundle.inputs()?;
     let (mut from, mut to) = (loaded.review.from_ms, loaded.review.to_ms);
     if kind == "motor_export" {
         let Some(view) = loaded.review.motor.clone() else {
-            return Err((404, "No motor data (load cells, chamber or tank PT) in this recording or range.".into()));
+            return Err((
+                404,
+                "No motor data (load cells, chamber or tank PT) in this recording or range.".into(),
+            ));
         };
         // GroundStation26 `flight_review::motor_export_bytes`.
         if from.is_none() && to.is_none() {
             (from, to) = (view.window_from_ms, view.window_to_ms);
             loaded.data.clip(from, to);
-            loaded.extra_daq.retain(|(_, s)| from.is_none_or(|f| s.t_ms >= f) && to.is_none_or(|t| s.t_ms <= t));
+            loaded.extra_daq.retain(|(_, s)| {
+                from.is_none_or(|f| s.t_ms >= f) && to.is_none_or(|t| s.t_ms <= t)
+            });
         }
-        let prov = provenance(&inputs, &loaded.review, from, to, loaded.data.rows.len(), now_ms);
+        let prov = provenance(
+            &inputs,
+            &loaded.review,
+            from,
+            to,
+            loaded.data.rows.len(),
+            now_ms,
+        );
         let name = format!("motor-{}.zip", export::file_stem(&loaded.review.label));
         burn::use_model(inputs.model.clone());
         let bytes = export::motor_bundle(&loaded.data, &loaded.extra_daq, &view, prov);
@@ -315,15 +413,30 @@ pub(crate) fn export(bundle: &Bundle, kind: &str, from_ms: Option<i64>, to_ms: O
         Ok((name, bytes))
     } else {
         let Some(summary) = loaded.review.flight.clone() else {
-            return Err((404, "No flight data (FC phases, altitude or velocity) in this recording or range.".into()));
+            return Err((
+                404,
+                "No flight data (FC phases, altitude or velocity) in this recording or range."
+                    .into(),
+            ));
         };
         // GroundStation26 `flight_review::flight_export_bytes`.
         if from.is_none() && to.is_none() {
-            from = summary.launch_accepted_ms.or(summary.t0_ms).or(summary.liftoff_ms).map(|t| t - 30_000);
+            from = summary
+                .launch_accepted_ms
+                .or(summary.t0_ms)
+                .or(summary.liftoff_ms)
+                .map(|t| t - 30_000);
             to = summary.landed_ms.map(|t| t + 60_000);
             loaded.data.clip(from, to);
         }
-        let prov = provenance(&inputs, &loaded.review, from, to, loaded.data.rows.len(), now_ms);
+        let prov = provenance(
+            &inputs,
+            &loaded.review,
+            from,
+            to,
+            loaded.data.rows.len(),
+            now_ms,
+        );
         let name = format!("flight-{}.zip", export::file_stem(&loaded.review.label));
         Ok((name, export::flight_bundle(&loaded.data, &summary, prov)))
     }

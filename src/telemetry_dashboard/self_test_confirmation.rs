@@ -29,7 +29,9 @@ impl Notice {
             Self::Empty => "",
             Self::Pending => "Saving isolation confirmation…",
             Self::Accepted => "Self-test confirmation accepted. Backend interlocks still apply.",
-            Self::Locked => "Tick the box above to confirm isolation and unlock the valve self-test.",
+            Self::Locked => {
+                "Tick the box above to confirm isolation and unlock the valve self-test."
+            }
             Self::Consumed => {
                 "Confirmation consumed by the last run. Confirm isolation again before retrying self-test."
             }

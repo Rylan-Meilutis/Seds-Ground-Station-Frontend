@@ -98,7 +98,9 @@ enum PushMsg {
 /// message text for a refusal.
 fn body_bytes(status: u16, body: &serde_json::Value) -> Vec<u8> {
     match body {
-        serde_json::Value::String(text) if !(200..300).contains(&status) => text.as_bytes().to_vec(),
+        serde_json::Value::String(text) if !(200..300).contains(&status) => {
+            text.as_bytes().to_vec()
+        }
         other => serde_json::to_vec(other).unwrap_or_default(),
     }
 }
@@ -114,11 +116,22 @@ impl Store {
             return;
         }
         let body = body_bytes(item.status, &item.body);
-        if self.entries.get(&item.path).is_some_and(|e| e.status == item.status && e.body == body) {
+        if self
+            .entries
+            .get(&item.path)
+            .is_some_and(|e| e.status == item.status && e.body == body)
+        {
             return;
         }
         self.next_rev += 1;
-        self.entries.insert(item.path, Entry { status: item.status, body, rev: self.next_rev });
+        self.entries.insert(
+            item.path,
+            Entry {
+                status: item.status,
+                body,
+                rev: self.next_rev,
+            },
+        );
         self.wake();
     }
     fn apply(&mut self, msg: PushMsg, epoch: u64, token: Option<String>) {
@@ -172,13 +185,27 @@ impl Store {
         self.paths.contains(path) && self.token.as_deref() == token && self.epoch == epoch
     }
     fn within_grace(&self, now_ms: f64) -> bool {
-        self.live || self.down_since_ms.is_some_and(|since| now_ms - since < RECONNECT_GRACE_MS)
+        self.live
+            || self
+                .down_since_ms
+                .is_some_and(|since| now_ms - since < RECONNECT_GRACE_MS)
     }
-    fn reply(&self, path: &str, epoch: u64, token: Option<&str>, now_ms: f64, stalled: bool) -> Option<Reply> {
+    fn reply(
+        &self,
+        path: &str,
+        epoch: u64,
+        token: Option<&str>,
+        now_ms: f64,
+        stalled: bool,
+    ) -> Option<Reply> {
         if !self.capable(path, epoch, token) || !self.within_grace(now_ms) {
             return None;
         }
-        let reply = |status: u16, body: Vec<u8>| Reply { status, body, content_type: "application/json".into() };
+        let reply = |status: u16, body: Vec<u8>| Reply {
+            status,
+            body,
+            content_type: "application/json".into(),
+        };
         if !self.live || stalled {
             return Some(reply(503, b"Live connection is reconnecting".to_vec()));
         }
@@ -189,7 +216,10 @@ impl Store {
     }
     /// What a waiter compares: this path's revision and the connection.
     fn marker(&self, path: &str) -> (u64, u64) {
-        (self.entries.get(path).map_or(0, |e| e.rev), self.connection_gen)
+        (
+            self.entries.get(path).map_or(0, |e| e.rev),
+            self.connection_gen,
+        )
     }
 }
 
@@ -217,7 +247,9 @@ pub(super) fn handle_message(text: &str, epoch: u64) -> bool {
     if !text.contains("\"Resource") {
         return false;
     }
-    let Ok(msg) = serde_json::from_str::<PushMsg>(text) else { return false };
+    let Ok(msg) = serde_json::from_str::<PushMsg>(text) else {
+        return false;
+    };
     let token = crate::auth::current_token();
     with_store(|store| store.apply(msg, epoch, token));
     true
@@ -288,14 +320,27 @@ pub(crate) async fn wait(path: &str, poll_ms: u32) {
         let (epoch, now) = (current_epoch(), super::monotonic_now_ms());
         let stalled = stalled(now);
         with_store(|store| {
-            (store.reply(path, epoch, token.as_deref(), now, stalled).is_some(), store.live && !stalled, store.marker(path))
+            (
+                store
+                    .reply(path, epoch, token.as_deref(), now, stalled)
+                    .is_some(),
+                store.live && !stalled,
+                store.marker(path),
+            )
         })
     };
     if !pushed {
         return sleep_ms(poll_ms).await;
     }
-    let changed = Changed { path: path.to_owned(), marker };
-    let idle = if live { poll_ms.max(LIVE_RECHECK_MS) } else { poll_ms };
+    let changed = Changed {
+        path: path.to_owned(),
+        marker,
+    };
+    let idle = if live {
+        poll_ms.max(LIVE_RECHECK_MS)
+    } else {
+        poll_ms
+    };
     futures_util::future::select(Box::pin(changed), Box::pin(sleep_ms(idle))).await;
 }
 
@@ -312,50 +357,134 @@ mod tests {
         serde_json::from_value(text).unwrap()
     }
     fn update(path: &str, body: serde_json::Value) -> PushMsg {
-        serde_json::from_value(serde_json::json!({"ty":"Resource","data":{"path":path,"status":200,"body":body}})).unwrap()
+        serde_json::from_value(
+            serde_json::json!({"ty":"Resource","data":{"path":path,"status":200,"body":body}}),
+        )
+        .unwrap()
     }
 
     #[test]
     fn snapshot_answers_pushed_paths_and_leaves_the_rest_to_http() {
         let mut store = Store::default();
-        assert!(store.reply("/api/gse/status", 1, None, 0.0, false).is_none(), "older station: HTTP");
-        store.apply(snapshot(&["/api/gse/status"], &[("/api/gse/status", 200, serde_json::json!({"phase":"idle"}))]), 1, None);
+        assert!(
+            store
+                .reply("/api/gse/status", 1, None, 0.0, false)
+                .is_none(),
+            "older station: HTTP"
+        );
+        store.apply(
+            snapshot(
+                &["/api/gse/status"],
+                &[("/api/gse/status", 200, serde_json::json!({"phase":"idle"}))],
+            ),
+            1,
+            None,
+        );
         let reply = store.reply("/api/gse/status", 1, None, 0.0, false).unwrap();
         assert_eq!(reply.status, 200);
         assert_eq!(reply.text(), r#"{"phase":"idle"}"#);
-        assert!(store.reply("/api/station_mode", 1, None, 0.0, false).is_none());
-        store.apply(update("/api/gse/status", serde_json::json!({"phase":"filling"})), 1, None);
-        assert_eq!(store.reply("/api/gse/status", 1, None, 0.0, false).unwrap().text(), r#"{"phase":"filling"}"#);
+        assert!(
+            store
+                .reply("/api/station_mode", 1, None, 0.0, false)
+                .is_none()
+        );
+        store.apply(
+            update("/api/gse/status", serde_json::json!({"phase":"filling"})),
+            1,
+            None,
+        );
+        assert_eq!(
+            store
+                .reply("/api/gse/status", 1, None, 0.0, false)
+                .unwrap()
+                .text(),
+            r#"{"phase":"filling"}"#
+        );
     }
 
     #[test]
     fn refusals_keep_their_status_and_text() {
         let mut store = Store::default();
-        store.apply(snapshot(&["/api/gse/status"], &[("/api/gse/status", 503, serde_json::json!("valve states are unknown"))]), 1, None);
+        store.apply(
+            snapshot(
+                &["/api/gse/status"],
+                &[(
+                    "/api/gse/status",
+                    503,
+                    serde_json::json!("valve states are unknown"),
+                )],
+            ),
+            1,
+            None,
+        );
         let reply = store.reply("/api/gse/status", 1, None, 0.0, false).unwrap();
-        assert_eq!((reply.status, reply.text().as_str()), (503, "valve states are unknown"));
+        assert_eq!(
+            (reply.status, reply.text().as_str()),
+            (503, "valve states are unknown")
+        );
     }
 
     #[test]
     fn reconnect_answers_locally_then_falls_back_to_http() {
         let mut store = Store::default();
-        store.apply(snapshot(&["/api/gse/status"], &[("/api/gse/status", 200, serde_json::json!({}))]), 1, None);
+        store.apply(
+            snapshot(
+                &["/api/gse/status"],
+                &[("/api/gse/status", 200, serde_json::json!({}))],
+            ),
+            1,
+            None,
+        );
         store.connection(false, 1_000.0);
-        let reply = store.reply("/api/gse/status", 1, None, 2_000.0, false).unwrap();
+        let reply = store
+            .reply("/api/gse/status", 1, None, 2_000.0, false)
+            .unwrap();
         assert_eq!(reply.status, 503, "no HTTP while the socket reconnects");
-        assert!(store.reply("/api/gse/status", 1, None, 1_000.0 + RECONNECT_GRACE_MS, false).is_none(), "a long outage polls again");
+        assert!(
+            store
+                .reply(
+                    "/api/gse/status",
+                    1,
+                    None,
+                    1_000.0 + RECONNECT_GRACE_MS,
+                    false
+                )
+                .is_none(),
+            "a long outage polls again"
+        );
         // A frame from the old connection never revives it.
-        store.apply(update("/api/gse/status", serde_json::json!({"x":1})), 1, None);
+        store.apply(
+            update("/api/gse/status", serde_json::json!({"x":1})),
+            1,
+            None,
+        );
         assert!(!store.live);
         store.connection(true, 7_000.0);
-        store.apply(snapshot(&["/api/gse/status"], &[("/api/gse/status", 200, serde_json::json!({"x":2}))]), 2, None);
-        assert_eq!(store.reply("/api/gse/status", 2, None, 7_000.0, false).unwrap().text(), r#"{"x":2}"#);
+        store.apply(
+            snapshot(
+                &["/api/gse/status"],
+                &[("/api/gse/status", 200, serde_json::json!({"x":2}))],
+            ),
+            2,
+            None,
+        );
+        assert_eq!(
+            store
+                .reply("/api/gse/status", 2, None, 7_000.0, false)
+                .unwrap()
+                .text(),
+            r#"{"x":2}"#
+        );
     }
 
     #[test]
     fn a_silent_connection_no_longer_vouches_for_pushed_values() {
         let mut store = Store::default();
-        store.apply(snapshot(&["/p"], &[("/p", 200, serde_json::json!({}))]), 1, None);
+        store.apply(
+            snapshot(&["/p"], &[("/p", 200, serde_json::json!({}))]),
+            1,
+            None,
+        );
         assert_eq!(store.reply("/p", 1, None, 0.0, false).unwrap().status, 200);
         assert_eq!(store.reply("/p", 1, None, 0.0, true).unwrap().status, 503);
     }
@@ -364,31 +493,76 @@ mod tests {
     fn another_session_or_protocol_is_not_capable() {
         let mut store = Store::default();
         store.apply(snapshot(&["/api/gse/status"], &[]), 1, Some("a".into()));
-        assert!(store.reply("/api/gse/status", 1, Some("b"), 0.0, false).is_none());
-        assert_eq!(store.reply("/api/gse/status", 1, Some("a"), 0.0, false).unwrap().status, 503, "listed but not yet sent");
+        assert!(
+            store
+                .reply("/api/gse/status", 1, Some("b"), 0.0, false)
+                .is_none()
+        );
+        assert_eq!(
+            store
+                .reply("/api/gse/status", 1, Some("a"), 0.0, false)
+                .unwrap()
+                .status,
+            503,
+            "listed but not yet sent"
+        );
         let future: PushMsg = serde_json::from_value(serde_json::json!({"ty":"ResourceSnapshot","data":{"version":2,"paths":["/api/gse/status"]}})).unwrap();
         store.apply(future, 2, Some("a".into()));
-        assert!(store.reply("/api/gse/status", 2, Some("a"), 0.0, false).is_none());
+        assert!(
+            store
+                .reply("/api/gse/status", 2, Some("a"), 0.0, false)
+                .is_none()
+        );
     }
 
     #[test]
     fn station_snapshot_and_frame_fixtures_answer_like_the_http_route() {
         let mut store = Store::default();
-        store.apply(crate::backend_contract::decode::<PushMsg>("websocket/resource-snapshot"), 1, None);
-        for path in ["/api/gse/status", "/api/station_mode", "/api/station-modes", "/api/recovery", "/api/igt"] {
+        store.apply(
+            crate::backend_contract::decode::<PushMsg>("websocket/resource-snapshot"),
+            1,
+            None,
+        );
+        for path in [
+            "/api/gse/status",
+            "/api/station_mode",
+            "/api/station-modes",
+            "/api/recovery",
+            "/api/igt",
+        ] {
             assert!(store.paths.contains(path), "{path} is pushed");
         }
         let http: serde_json::Value = crate::backend_contract::decode("station-mode/status");
-        let pushed: serde_json::Value = serde_json::from_slice(&store.reply("/api/station_mode", 1, None, 0.0, false).unwrap().body).unwrap();
+        let pushed: serde_json::Value = serde_json::from_slice(
+            &store
+                .reply("/api/station_mode", 1, None, 0.0, false)
+                .unwrap()
+                .body,
+        )
+        .unwrap();
         assert_eq!(pushed, http);
-        store.apply(crate::backend_contract::decode::<PushMsg>("websocket/resource"), 1, None);
-        assert_eq!(store.reply("/api/station_mode", 1, None, 0.0, false).unwrap().status, 200);
+        store.apply(
+            crate::backend_contract::decode::<PushMsg>("websocket/resource"),
+            1,
+            None,
+        );
+        assert_eq!(
+            store
+                .reply("/api/station_mode", 1, None, 0.0, false)
+                .unwrap()
+                .status,
+            200
+        );
     }
 
     #[test]
     fn unchanged_updates_do_not_wake_waiters() {
         let mut store = Store::default();
-        store.apply(snapshot(&["/p"], &[("/p", 200, serde_json::json!({"a":1}))]), 1, None);
+        store.apply(
+            snapshot(&["/p"], &[("/p", 200, serde_json::json!({"a":1}))]),
+            1,
+            None,
+        );
         let marker = store.marker("/p");
         store.apply(update("/p", serde_json::json!({"a":1})), 1, None);
         assert_eq!(store.marker("/p"), marker);

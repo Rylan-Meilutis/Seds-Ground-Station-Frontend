@@ -83,7 +83,10 @@ pub(super) enum RowState {
 }
 
 pub(super) fn active_phase(phase: &str) -> bool {
-    matches!(phase, "queued" | "connecting" | "transferring" | "cancelling")
+    matches!(
+        phase,
+        "queued" | "connecting" | "transferring" | "cancelling"
+    )
 }
 
 pub(super) fn key(dir: &str, name: &str) -> String {
@@ -96,9 +99,16 @@ pub(super) fn row_state(status: &Status, board: &str, dir: &str, name: &str) -> 
         .iter()
         .find(|j| j.board == board && j.dir == dir && j.name == name && active_phase(&j.phase))
     {
-        return RowState::Active { done: job.bytes_done, total: job.total_bytes, rate: job.bytes_per_second };
+        return RowState::Active {
+            done: job.bytes_done,
+            total: job.total_bytes,
+            rate: job.bytes_per_second,
+        };
     }
-    let local = status.local.iter().filter(|l| l.board == board && l.dir == dir && l.name == name);
+    let local = status
+        .local
+        .iter()
+        .filter(|l| l.board == board && l.dir == dir && l.name == name);
     let mut partial = None;
     for file in local {
         if file.complete {
@@ -118,8 +128,16 @@ pub(super) fn rows(status: &Status, board: &str) -> Vec<RemoteFile> {
         .map(|l| l.files.clone())
         .unwrap_or_default();
     for local in status.local.iter().filter(|l| l.board == board) {
-        if !files.iter().any(|f| f.dir == local.dir && f.name == local.name) {
-            files.push(RemoteFile { dir: local.dir.clone(), name: local.name.clone(), size: local.bytes, open: false });
+        if !files
+            .iter()
+            .any(|f| f.dir == local.dir && f.name == local.name)
+        {
+            files.push(RemoteFile {
+                dir: local.dir.clone(),
+                name: local.name.clone(),
+                size: local.bytes,
+                open: false,
+            });
         }
     }
     files
@@ -133,7 +151,11 @@ pub(super) fn human_bytes(bytes: u64) -> String {
         value /= 1000.0;
         unit += 1;
     }
-    if unit == 0 { format!("{bytes} B") } else { format!("{value:.1} {}", UNITS[unit]) }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
 }
 
 pub(super) fn eta(remaining: u64, rate: u64) -> String {
@@ -149,7 +171,11 @@ pub(super) fn eta(remaining: u64, rate: u64) -> String {
 }
 
 fn percent(done: u64, total: u64) -> f64 {
-    if total == 0 { 0.0 } else { (done as f64 * 100.0 / total as f64).clamp(0.0, 100.0) }
+    if total == 0 {
+        0.0
+    } else {
+        (done as f64 * 100.0 / total as f64).clamp(0.0, 100.0)
+    }
 }
 
 /// Station URL for a path, like the firmware tab.
@@ -162,7 +188,10 @@ fn station_url(owner: &ExportOwner, path: &str) -> Result<String, String> {
     #[cfg(target_arch = "wasm32")]
     {
         let window = web_sys::window().ok_or("no browser window".to_string())?;
-        let origin = window.location().origin().map_err(|_| "failed to read browser origin".to_string())?;
+        let origin = window
+            .location()
+            .origin()
+            .map_err(|_| "failed to read browser origin".to_string())?;
         Ok(format!("{origin}{path}"))
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -178,13 +207,18 @@ async fn post_json(path: &str, body: String, owner: Rc<ExportOwner>) -> Result<S
     let url = station_url(&owner, path)?;
     let local = super::station_link::request("POST", path, Some(body.as_bytes()));
     #[cfg(not(target_arch = "wasm32"))]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
+    let (status, text) = if let Some(reply) = &local {
+        (reply.status, reply.text())
+    } else {
         let client = auth::build_native_http_client(
             owner.skip_tls(),
             std::time::Duration::from_secs(10),
             std::time::Duration::from_secs(300),
         )?;
-        let mut request = client.post(url).header("Content-Type", "application/json").body(body);
+        let mut request = client
+            .post(url)
+            .header("Content-Type", "application/json")
+            .body(body);
         if let Some(epoch) = owner.policy_epoch() {
             request = request.header(super::station_policy_context::HTTP_EPOCH_HEADER, epoch);
         }
@@ -194,14 +228,23 @@ async fn post_json(path: &str, body: String, owner: Rc<ExportOwner>) -> Result<S
         if let Some(token) = owner.token() {
             request = request.bearer_auth(token.to_owned());
         }
-        let response = owner.wait(request.send()).await?.map_err(|e| e.to_string())?;
+        let response = owner
+            .wait(request.send())
+            .await?
+            .map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
-        let text = owner.wait(response.text()).await?.map_err(|e| e.to_string())?;
+        let text = owner
+            .wait(response.text())
+            .await?
+            .map_err(|e| e.to_string())?;
         (status, text)
     };
     #[cfg(target_arch = "wasm32")]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
-        let controller = web_sys::AbortController::new().map_err(|_| "Request cancellation unavailable")?;
+    let (status, text) = if let Some(reply) = &local {
+        (reply.status, reply.text())
+    } else {
+        let controller =
+            web_sys::AbortController::new().map_err(|_| "Request cancellation unavailable")?;
         let _cancel = super::HttpAbortOnDrop(controller.clone());
         let signal = controller.signal();
         let mut request = gloo_net::http::Request::post(&url)
@@ -217,9 +260,15 @@ async fn post_json(path: &str, body: String, owner: Rc<ExportOwner>) -> Result<S
             request = request.header("Authorization", &format!("Bearer {token}"));
         }
         let request = request.body(body).map_err(|e| e.to_string())?;
-        let response = owner.wait(request.send()).await?.map_err(|e| e.to_string())?;
+        let response = owner
+            .wait(request.send())
+            .await?
+            .map_err(|e| e.to_string())?;
         let status = response.status();
-        let text = owner.wait(response.text()).await?.map_err(|e| e.to_string())?;
+        let text = owner
+            .wait(response.text())
+            .await?
+            .map_err(|e| e.to_string())?;
         (status, text)
     };
     owner.check()?;
@@ -275,7 +324,8 @@ pub(super) fn SdBoardDownload(busy: bool, onselect: EventHandler<DownloadedSourc
             loop {
                 let _ = refresh();
                 let probe = alive.clone();
-                if let Ok(owner) = ExportOwner::capture_selected(move || probe.load(Ordering::Acquire))
+                if let Ok(owner) =
+                    ExportOwner::capture_selected(move || probe.load(Ordering::Acquire))
                     && let Ok(next) = saved_json::<Status>("/api/sd_download", owner.clone()).await
                     && owner.is_current()
                 {
@@ -288,11 +338,19 @@ pub(super) fn SdBoardDownload(busy: bool, onselect: EventHandler<DownloadedSourc
                     }
                     status.set(next);
                     // Start the next queued file once nothing is running.
-                    if !running && let Some((dir, name)) = queue.with_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
+                    if !running
+                        && let Some((dir, name)) =
+                            queue.with_mut(|q| (!q.is_empty()).then(|| q.remove(0)))
+                    {
                         let probe = alive.clone();
-                        if let Ok(owner) = ExportOwner::capture_ordinary_selected(move || probe.load(Ordering::Acquire)) {
+                        if let Ok(owner) = ExportOwner::capture_ordinary_selected(move || {
+                            probe.load(Ordering::Acquire)
+                        }) {
                             let body = serde_json::json!({"dir":dir,"name":name}).to_string();
-                            let path = format!("/api/sd_download/{}/start", board.peek().to_ascii_lowercase());
+                            let path = format!(
+                                "/api/sd_download/{}/start",
+                                board.peek().to_ascii_lowercase()
+                            );
                             if let Err(error) = post_json(&path, body, owner).await {
                                 message.set(error);
                                 queue.set(Vec::new());
@@ -304,7 +362,8 @@ pub(super) fn SdBoardDownload(busy: bool, onselect: EventHandler<DownloadedSourc
                 if !alive.load(Ordering::Acquire) {
                     return;
                 }
-                let fast = status.peek().jobs.iter().any(|j| active_phase(&j.phase)) || !queue.peek().is_empty();
+                let fast = status.peek().jobs.iter().any(|j| active_phase(&j.phase))
+                    || !queue.peek().is_empty();
                 pause(if fast { 1000 } else { 5000 }).await;
             }
         }
@@ -313,14 +372,22 @@ pub(super) fn SdBoardDownload(busy: bool, onselect: EventHandler<DownloadedSourc
     let snapshot = status();
     let current_board = board();
     let files = rows(&snapshot, &current_board);
-    let active = snapshot.jobs.iter().find(|j| active_phase(&j.phase)).cloned();
+    let active = snapshot
+        .jobs
+        .iter()
+        .find(|j| active_phase(&j.phase))
+        .cloned();
     let last = snapshot
         .jobs
         .iter()
         .find(|j| j.board == current_board && !active_phase(&j.phase))
         .cloned();
     let chosen = selected();
-    let selected_bytes: u64 = files.iter().filter(|f| chosen.contains(&key(&f.dir, &f.name))).map(|f| f.size).sum();
+    let selected_bytes: u64 = files
+        .iter()
+        .filter(|f| chosen.contains(&key(&f.dir, &f.name)))
+        .map(|f| f.size)
+        .sum();
     let allowed = snapshot.allowed;
     let gate_text = snapshot.blocked_reason.clone().unwrap_or_default();
     let list_life = lifetime.clone();
@@ -469,7 +536,11 @@ pub(super) fn SdBoardDownload(busy: bool, onselect: EventHandler<DownloadedSourc
 }
 
 /// Selected rows that still need data, in display order.
-pub(super) fn files_for_queue(status: &Status, board: &str, selected: &BTreeSet<String>) -> Vec<(String, String)> {
+pub(super) fn files_for_queue(
+    status: &Status,
+    board: &str,
+    selected: &BTreeSet<String>,
+) -> Vec<(String, String)> {
     rows(status, board)
         .into_iter()
         .filter(|f| selected.contains(&key(&f.dir, &f.name)))
@@ -509,20 +580,40 @@ mod tests {
     fn row_states_follow_jobs_then_local_copies() {
         let s = status();
         assert_eq!(row_state(&s, "DAQ", "LAUNCH", "L0.CSV"), RowState::Local);
-        assert_eq!(row_state(&s, "DAQ", "LAUNCH", "L1.CSV"), RowState::Partial { have: 1024 });
-        assert_eq!(row_state(&s, "DAQ", "UTC", "S.CSV"), RowState::Active { done: 4500, total: 9000, rate: 1500 });
+        assert_eq!(
+            row_state(&s, "DAQ", "LAUNCH", "L1.CSV"),
+            RowState::Partial { have: 1024 }
+        );
+        assert_eq!(
+            row_state(&s, "DAQ", "UTC", "S.CSV"),
+            RowState::Active {
+                done: 4500,
+                total: 9000,
+                rate: 1500
+            }
+        );
         assert_eq!(row_state(&s, "DAQ", "UTC", "T.CSV"), RowState::Local);
     }
 
     #[test]
     fn rows_include_local_only_copies_and_queue_skips_done_or_running() {
         let s = status();
-        let names = rows(&s, "DAQ").into_iter().map(|f| f.name).collect::<Vec<_>>();
+        let names = rows(&s, "DAQ")
+            .into_iter()
+            .map(|f| f.name)
+            .collect::<Vec<_>>();
         assert_eq!(names, ["L0.CSV", "L1.CSV", "S.CSV", "T.CSV", "OLD.CSV"]);
-        let all = names.iter().zip(rows(&s, "DAQ")).map(|(_, f)| key(&f.dir, &f.name)).collect::<BTreeSet<_>>();
+        let all = names
+            .iter()
+            .zip(rows(&s, "DAQ"))
+            .map(|(_, f)| key(&f.dir, &f.name))
+            .collect::<BTreeSet<_>>();
         assert_eq!(
             files_for_queue(&s, "DAQ", &all),
-            vec![("LAUNCH".to_string(), "L1.CSV".to_string()), ("UTC".to_string(), "T.CSV".to_string())]
+            vec![
+                ("LAUNCH".to_string(), "L1.CSV".to_string()),
+                ("UTC".to_string(), "T.CSV".to_string())
+            ]
         );
     }
 
@@ -530,9 +621,21 @@ mod tests {
     fn board_selection_follows_the_station_list() {
         let boards = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         assert_eq!(board_selection("DAQ", &boards(&["DAQ", "FC"])), None);
-        assert_eq!(board_selection("DAQ", &boards(&["FC", "PB"])).as_deref(), Some("FC"), "another vehicle's first board");
-        assert_eq!(board_selection("FC", &boards(&["DAQ", "FC"])), None, "an operator's choice is kept");
-        assert_eq!(board_selection("DAQ", &[]), None, "no list yet: the fallback stays");
+        assert_eq!(
+            board_selection("DAQ", &boards(&["FC", "PB"])).as_deref(),
+            Some("FC"),
+            "another vehicle's first board"
+        );
+        assert_eq!(
+            board_selection("FC", &boards(&["DAQ", "FC"])),
+            None,
+            "an operator's choice is kept"
+        );
+        assert_eq!(
+            board_selection("DAQ", &[]),
+            None,
+            "no list yet: the fallback stays"
+        );
     }
 
     #[test]

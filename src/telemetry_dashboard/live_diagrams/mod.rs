@@ -11,10 +11,10 @@
 pub(crate) mod derive;
 pub(crate) mod pace;
 pub(crate) mod render;
-pub(crate) mod shown;
-pub(crate) mod topology;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod render_tests;
+pub(crate) mod shown;
+pub(crate) mod topology;
 
 use super::layout::ThemeConfig;
 use super::types::{BoardStatusEntry, NetworkTopologyMsg, NetworkTopologyStatus};
@@ -35,7 +35,10 @@ pub(crate) const PROGRAM_SCENES: &[(&str, &str)] = &[
     ("diagram-mode", "System overview: this station mode"),
     ("diagram-flight", "System overview: flight (fill + vehicle)"),
     ("diagram-test_fire", "System overview: test fire stand"),
-    ("diagram-ground_test", "System overview: integrated ground test"),
+    (
+        "diagram-ground_test",
+        "System overview: integrated ground test",
+    ),
     ("diagram-network", "System overview: network"),
 ];
 const PROGRAM_KEY: &str = "gs26_live_diagram_program_v1";
@@ -85,23 +88,45 @@ pub(crate) struct LiveInputs {
 
 fn fc_phase_label() -> Option<String> {
     let detail = super::mission_phase::FLIGHT_STATE_DETAIL.peek().clone();
-    let label = detail.fc_phase.map(|p| p.label).filter(|l| !l.trim().is_empty())?;
-    Some(if detail.simulated { format!("{label} (SIMULATED)") } else { label })
+    let label = detail
+        .fc_phase
+        .map(|p| p.label)
+        .filter(|l| !l.trim().is_empty())?;
+    Some(if detail.simulated {
+        format!("{label} (SIMULATED)")
+    } else {
+        label
+    })
 }
 
 /// Drogue/main channel text from what the station actually knows: the FC's
 /// phase (deployment), the network flight state (armed after Launch) and the
 /// ground-test dry-run flags. Continuity is not reported by the FC.
-pub(crate) fn pyro_text(main: bool, flight_state: &str, fc_phase: Option<&str>, dry_run: Option<bool>) -> String {
+pub(crate) fn pyro_text(
+    main: bool,
+    flight_state: &str,
+    fc_phase: Option<&str>,
+    dry_run: Option<bool>,
+) -> String {
     let phase = fc_phase.unwrap_or("");
     let fired = if main {
-        ["Reef", "Landed", "Recovery"].iter().any(|p| phase.contains(p))
+        ["Reef", "Landed", "Recovery"]
+            .iter()
+            .any(|p| phase.contains(p))
     } else {
-        ["Descent", "Reef", "Landed", "Recovery"].iter().any(|p| phase.contains(p))
+        ["Descent", "Reef", "Landed", "Recovery"]
+            .iter()
+            .any(|p| phase.contains(p))
     };
     let base = if fired {
-        format!("Fired (FC phase {})", phase.trim_end_matches(" (SIMULATED)"))
-    } else if matches!(flight_state, "Launch" | "Ascent" | "Coast" | "Apogee" | "Descent" | "InFlight" | "Reefing") {
+        format!(
+            "Fired (FC phase {})",
+            phase.trim_end_matches(" (SIMULATED)")
+        )
+    } else if matches!(
+        flight_state,
+        "Launch" | "Ascent" | "Coast" | "Apogee" | "Descent" | "InFlight" | "Reefing"
+    ) {
         "Armed by the FC in flight".into()
     } else {
         "Safe (FC arms after Launch)".into()
@@ -136,10 +161,16 @@ impl Inputs for LiveInputs {
         let received = super::telemetry_row_received_ms(&row);
         let age_ms = Some(self.now_wall_ms.saturating_sub(received).max(0));
         if let Some(state) = row.over_range_at(index) {
-            return Some(Observed { value: Value::OverRange(state), age_ms });
+            return Some(Observed {
+                value: Value::OverRange(state),
+                age_ms,
+            });
         }
         let value = row.values.get(index).copied().flatten()?;
-        Some(Observed { value: Value::Num(value), age_ms })
+        Some(Observed {
+            value: Value::Num(value),
+            age_ms,
+        })
     }
     fn control(&self, cmd: &str) -> Option<ControlView> {
         let policy = super::ACTION_POLICY_SIGNAL.peek();
@@ -148,12 +179,18 @@ impl Inputs for LiveInputs {
             actuated: control.actuated,
             requested: control.requested,
             running: control.progress.as_ref().is_some_and(|p| {
-                matches!(p.state, super::ControlProgressState::Starting | super::ControlProgressState::Running)
+                matches!(
+                    p.state,
+                    super::ControlProgressState::Starting | super::ControlProgressState::Running
+                )
             }),
         })
     }
     fn board(&self, sender: &str) -> Option<Observed> {
-        let entry = self.boards.iter().find(|b| b.sender_id == sender || b.board == sender)?;
+        let entry = self
+            .boards
+            .iter()
+            .find(|b| b.sender_id == sender || b.board == sender)?;
         if !entry.seen && entry.last_seen_ms.is_none() {
             return None;
         }
@@ -163,9 +200,18 @@ impl Inputs for LiveInputs {
         })
     }
     fn status(&self, key: &str) -> Option<Observed> {
-        let text = |t: String| Some(Observed { value: Value::Text(t), age_ms: None });
+        let text = |t: String| {
+            Some(Observed {
+                value: Value::Text(t),
+                age_ms: None,
+            })
+        };
         if let Some(sender) = key.strip_prefix("topology:") {
-            let node = self.topology.nodes.iter().find(|n| n.sender_id.as_deref() == Some(sender))?;
+            let node = self
+                .topology
+                .nodes
+                .iter()
+                .find(|n| n.sender_id.as_deref() == Some(sender))?;
             return Some(Observed {
                 value: Value::Bool(node.status != NetworkTopologyStatus::Offline),
                 age_ms: node.current_age_ms(self.now_mono_ms).map(|a| a as i64),
@@ -179,14 +225,25 @@ impl Inputs for LiveInputs {
                 detail
                     .fill_phase_label
                     .filter(|l| !l.trim().is_empty())
-                    .or_else(|| detail.fill_phase.filter(|p| !p.is_empty()).map(|p| super::types::display_flight_state(&p)))
+                    .or_else(|| {
+                        detail
+                            .fill_phase
+                            .filter(|p| !p.is_empty())
+                            .map(|p| super::types::display_flight_state(&p))
+                    })
                     .and_then(text)
             }
             "fc_phase" => fc_phase_label().and_then(text),
             "estimator" => super::fc_estimator_notice::FC_ESTIMATOR
                 .peek()
                 .as_ref()
-                .map(|e| if e.label.is_empty() { e.state.clone() } else { e.label.trim_start_matches("FC estimator: ").to_string() })
+                .map(|e| {
+                    if e.label.is_empty() {
+                        e.state.clone()
+                    } else {
+                        e.label.trim_start_matches("FC estimator: ").to_string()
+                    }
+                })
                 .filter(|l| !l.is_empty())
                 .and_then(text),
             "estimator_rate_hz" => super::fc_estimator_notice::FC_ESTIMATOR
@@ -198,7 +255,11 @@ impl Inputs for LiveInputs {
             "igt_mode" => igt
                 .filter(|_| super::igt::current_active())
                 .map(|s| {
-                    let pyro = if s.live_pyro { "LIVE PYRO" } else { "pyro DRY-RUN" };
+                    let pyro = if s.live_pyro {
+                        "LIVE PYRO"
+                    } else {
+                        "pyro DRY-RUN"
+                    };
                     format!("{} · {pyro}", s.mode_label())
                 })
                 .and_then(text),
@@ -206,17 +267,30 @@ impl Inputs for LiveInputs {
                 let main = key == "pyro_main";
                 let dry = igt
                     .filter(|s| s.supported && super::igt::current_active())
-                    .map(|s| if main { s.main_dry_run } else { s.drogue_dry_run });
-                text(pyro_text(main, &self.flight_state, fc_phase_label().as_deref(), dry))
+                    .map(|s| {
+                        if main {
+                            s.main_dry_run
+                        } else {
+                            s.drogue_dry_run
+                        }
+                    });
+                text(pyro_text(
+                    main,
+                    &self.flight_state,
+                    fc_phase_label().as_deref(),
+                    dry,
+                ))
             }
             "pyro_continuity" => None,
-            "fc_sd" => igt.and_then(|s| {
-                s.sd_ready.map(|ready| match (ready, s.sd_retry_pending) {
-                    (true, _) => "Ready".to_string(),
-                    (false, true) => "Not ready (retry pending)".into(),
-                    (false, false) => "Not ready".into(),
+            "fc_sd" => igt
+                .and_then(|s| {
+                    s.sd_ready.map(|ready| match (ready, s.sd_retry_pending) {
+                        (true, _) => "Ready".to_string(),
+                        (false, true) => "Not ready (retry pending)".into(),
+                        (false, false) => "Not ready".into(),
+                    })
                 })
-            }).and_then(text),
+                .and_then(text),
             "radio_rssi" => self.rssi.clone().and_then(text),
             "provenance" => text(provenance_text()),
             _ => None,
@@ -266,7 +340,10 @@ pub(crate) fn legacy_view(id: &str) -> Option<&'static str> {
 /// view, else the first available.
 fn pick<'a>(list: &'a [Topology], chosen: Option<&str>, mode: &str) -> Option<&'a Topology> {
     let find = |id: &str| list.iter().find(|t| t.id == id);
-    chosen.and_then(find).or_else(|| find(mode)).or_else(|| list.first())
+    chosen
+        .and_then(find)
+        .or_else(|| find(mode))
+        .or_else(|| list.first())
 }
 
 /// Tab order: the mode's view first, then the other mode views, then the
@@ -278,7 +355,15 @@ fn ordered(list: &[Topology], mode: &str) -> Vec<Topology> {
         _ => 2,
     };
     let mut out = list.to_vec();
-    out.sort_by_key(|t| (rank(t), topology::BUNDLED.iter().position(|(b, _)| *b == t.id).unwrap_or(usize::MAX)));
+    out.sort_by_key(|t| {
+        (
+            rank(t),
+            topology::BUNDLED
+                .iter()
+                .position(|(b, _)| *b == t.id)
+                .unwrap_or(usize::MAX),
+        )
+    });
     out
 }
 
@@ -461,7 +546,13 @@ impl LiveSources {
 /// timer, no work) and the flow animations pause; the stores it reads stay
 /// current meanwhile.
 #[component]
-fn LiveDiagram(topology: Topology, sources: LiveSources, program: bool, fullscreen: Fullscreen, mode_view: bool) -> Element {
+fn LiveDiagram(
+    topology: Topology,
+    sources: LiveSources,
+    program: bool,
+    fullscreen: Fullscreen,
+    mode_view: bool,
+) -> Element {
     let fixed = use_hook(|| Rc::new(topology.clone()));
     let store = use_hook(|| LiveStore::new(sources.shown(&fixed), provenance_text()));
     use_future({
@@ -495,7 +586,14 @@ fn LiveDiagram(topology: Topology, sources: LiveSources, program: bool, fullscre
 /// The live diagram under `key`: a new key (another view, or a new copy of
 /// the topology) mounts a new [`LiveDiagram`] with its own signals and loop.
 /// Keys only count in a list, hence the one-item loop.
-fn live_view(key: String, mode_view: bool, topology: Topology, sources: LiveSources, program: bool, fullscreen: Fullscreen) -> Element {
+fn live_view(
+    key: String,
+    mode_view: bool,
+    topology: Topology,
+    sources: LiveSources,
+    program: bool,
+    fullscreen: Fullscreen,
+) -> Element {
     rsx! {
         for (key, topology) in std::iter::once((key, topology)) {
             LiveDiagram { key: "{key}", mode_view, topology, sources, program, fullscreen }
@@ -512,8 +610,7 @@ pub(crate) fn LiveDiagramsTab(
     /// The layout's `live_diagram` (the station's view for its mode).
     #[props(default)]
     layout_view: Option<String>,
-    #[props(default)]
-    test_fire_mode: bool,
+    #[props(default)] test_fire_mode: bool,
 ) -> Element {
     super::vehicle_geometry::use_station_geometry();
     let mut topologies = use_signal(topology::bundled);
@@ -523,8 +620,14 @@ pub(crate) fn LiveDiagramsTab(
     // The operator's pick, with the mode view it was made in: a change of
     // station mode returns to the new mode's view.
     let mut chosen = use_signal(|| None::<(String, String)>);
-    let fullscreen = Fullscreen { on: use_signal(|| false) };
-    let mode = mode_view(layout_view.as_deref(), test_fire_mode, super::igt::current_active());
+    let fullscreen = Fullscreen {
+        on: use_signal(|| false),
+    };
+    let mode = mode_view(
+        layout_view.as_deref(),
+        test_fire_mode,
+        super::igt::current_active(),
+    );
     let mut program = use_signal(|| persist_get(PROGRAM_KEY).as_deref() == Some("1"));
     let mut rssi = use_signal(|| None::<String>);
     use_future(move || async move {
@@ -534,7 +637,10 @@ pub(crate) fn LiveDiagramsTab(
                 source_note.set(if problems.is_empty() {
                     "Station topology".into()
                 } else {
-                    format!("Station topology ({} invalid file(s) ignored)", problems.len())
+                    format!(
+                        "Station topology ({} invalid file(s) ignored)",
+                        problems.len()
+                    )
                 });
                 topologies.set(merged);
                 generation += 1;
@@ -547,7 +653,11 @@ pub(crate) fn LiveDiagramsTab(
             pace::until_visible().await;
             if let Ok(reply) = super::http_get_json::<AntennaRssi>("/api/antenna/status").await {
                 let next = reply.rssi.map(|r| {
-                    if r.source.is_empty() { format!("{:.1} {}", r.value, r.unit) } else { format!("{:.1} {} ({})", r.value, r.unit, r.source) }
+                    if r.source.is_empty() {
+                        format!("{:.1} {}", r.value, r.unit)
+                    } else {
+                        format!("{:.1} {} ({})", r.value, r.unit, r.source)
+                    }
                 });
                 if *rssi.peek() != next {
                     rssi.set(next);
@@ -557,11 +667,20 @@ pub(crate) fn LiveDiagramsTab(
         }
     });
     let list = ordered(&topologies.read(), &mode);
-    let pick_now = chosen.read().as_ref().filter(|(m, _)| *m == mode).map(|(_, id)| id.clone());
+    let pick_now = chosen
+        .read()
+        .as_ref()
+        .filter(|(m, _)| *m == mode)
+        .map(|(_, id)| id.clone());
     let Some(current) = pick(&list, pick_now.as_deref(), &mode).cloned() else {
         return rsx! { p { role: "status", "No diagram topology is available." } };
     };
-    let sources = LiveSources { board_status, network_topology, flight_state, rssi };
+    let sources = LiveSources {
+        board_status,
+        network_topology,
+        flight_state,
+        rssi,
+    };
     let vars = render::theme_vars(&theme);
     let is_program = *program.read();
     let key = format!("{}-{}", current.id, generation.read());
@@ -595,11 +714,26 @@ mod tests {
 
     #[test]
     fn pyro_text_reports_only_what_the_station_knows() {
-        assert_eq!(pyro_text(false, "PadIdle", None, None), "Safe (FC arms after Launch)");
-        assert_eq!(pyro_text(false, "InFlight", Some("Coast"), None), "Armed by the FC in flight");
-        assert_eq!(pyro_text(false, "InFlight", Some("Descent"), None), "Fired (FC phase Descent)");
-        assert_eq!(pyro_text(true, "InFlight", Some("Descent"), None), "Armed by the FC in flight");
-        assert_eq!(pyro_text(true, "InFlight", Some("Reefing (SIMULATED)"), Some(true)), "Fired (FC phase Reefing) · DRY-RUN");
+        assert_eq!(
+            pyro_text(false, "PadIdle", None, None),
+            "Safe (FC arms after Launch)"
+        );
+        assert_eq!(
+            pyro_text(false, "InFlight", Some("Coast"), None),
+            "Armed by the FC in flight"
+        );
+        assert_eq!(
+            pyro_text(false, "InFlight", Some("Descent"), None),
+            "Fired (FC phase Descent)"
+        );
+        assert_eq!(
+            pyro_text(true, "InFlight", Some("Descent"), None),
+            "Armed by the FC in flight"
+        );
+        assert_eq!(
+            pyro_text(true, "InFlight", Some("Reefing (SIMULATED)"), Some(true)),
+            "Fired (FC phase Reefing) · DRY-RUN"
+        );
     }
 
     #[test]
@@ -609,8 +743,16 @@ mod tests {
         let mut broken = fill.clone();
         broken["id"] = "broken".into();
         broken["edges"][0]["to"] = "nowhere".into();
-        let (merged, problems) = merge_station(topology::bundled(), DiagramsReply { diagrams: vec![fill, broken] });
-        assert_eq!(merged.iter().find(|t| t.id == "flight").unwrap().title, "Flight (station edit)");
+        let (merged, problems) = merge_station(
+            topology::bundled(),
+            DiagramsReply {
+                diagrams: vec![fill, broken],
+            },
+        );
+        assert_eq!(
+            merged.iter().find(|t| t.id == "flight").unwrap().title,
+            "Flight (station edit)"
+        );
         assert!(merged.iter().all(|t| t.id != "broken"));
         assert_eq!(problems.len(), 1);
         assert_eq!(merged.len(), topology::BUNDLED.len());
@@ -620,7 +762,11 @@ mod tests {
     fn each_station_mode_gets_its_view_and_old_layouts_fall_back_to_the_mode_flags() {
         // The station's layout names the view (GroundStation `live_diagram`).
         assert_eq!(mode_view(Some("test_fire"), true, false), "test_fire");
-        assert_eq!(mode_view(Some("flight"), false, true), "flight", "the layout wins");
+        assert_eq!(
+            mode_view(Some("flight"), false, true),
+            "flight",
+            "the layout wins"
+        );
         // A layout without it (an older station or replay bundle).
         assert_eq!(mode_view(None, false, false), "flight");
         assert_eq!(mode_view(Some(" "), true, false), "test_fire");
@@ -628,8 +774,15 @@ mod tests {
         // A layout naming a per-system view of the old set.
         assert_eq!(mode_view(Some("stand"), true, false), "ground_test");
         assert_eq!(mode_view(Some("fill"), false, false), "flight");
-        for (_, id) in [("normal", "flight"), ("test_fire", "test_fire"), ("igt", "ground_test")] {
-            assert!(topology::BUNDLED.iter().any(|(b, _)| *b == id), "{id} is bundled");
+        for (_, id) in [
+            ("normal", "flight"),
+            ("test_fire", "test_fire"),
+            ("igt", "ground_test"),
+        ] {
+            assert!(
+                topology::BUNDLED.iter().any(|(b, _)| *b == id),
+                "{id} is bundled"
+            );
         }
     }
 
@@ -640,11 +793,27 @@ mod tests {
         let mut legacy = list[0].clone();
         legacy.id = "fill".into();
         list.push(legacy);
-        let order: Vec<String> = ordered(&list, "test_fire").into_iter().map(|t| t.id).collect();
-        assert_eq!(order, ["test_fire", "flight", "ground_test", "network", "fill"]);
+        let order: Vec<String> = ordered(&list, "test_fire")
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(
+            order,
+            ["test_fire", "flight", "ground_test", "network", "fill"]
+        );
         assert_eq!(pick(&list, None, "flight").unwrap().id, "flight");
-        assert_eq!(pick(&list, Some("network"), "flight").unwrap().id, "network");
-        assert_eq!(pick(&list, Some("gone"), "test_fire").unwrap().id, "test_fire");
-        assert_eq!(pick(&list, None, "missing").unwrap().id, "flight", "first available");
+        assert_eq!(
+            pick(&list, Some("network"), "flight").unwrap().id,
+            "network"
+        );
+        assert_eq!(
+            pick(&list, Some("gone"), "test_fire").unwrap().id,
+            "test_fire"
+        );
+        assert_eq!(
+            pick(&list, None, "missing").unwrap().id,
+            "flight",
+            "first available"
+        );
     }
 }

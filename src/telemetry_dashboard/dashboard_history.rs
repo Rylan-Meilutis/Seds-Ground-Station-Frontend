@@ -69,8 +69,8 @@ struct Series {
     live: BTreeMap<i64, Envelope>,
     capture: BTreeMap<i64, Envelope>,
     canonical: BTreeMap<i64, Envelope>,
-    live_segment:u64,
-    source_segment:u64,
+    live_segment: u64,
+    source_segment: u64,
 }
 
 /// Capture identity is the durable authority/session and admitted Launch action
@@ -78,7 +78,7 @@ struct Series {
 pub(crate) struct History<K> {
     series: BTreeMap<K, Series>,
     newest: Option<i64>,
-    next_segment:u64,
+    next_segment: u64,
     pub launch: Option<(i64, i64)>,
     identity: Option<String>,
     newest_source: Option<i64>,
@@ -88,7 +88,7 @@ impl<K> Default for History<K> {
         Self {
             series: BTreeMap::new(),
             newest: None,
-            next_segment:0,
+            next_segment: 0,
             launch: None,
             identity: None,
             newest_source: None,
@@ -97,22 +97,22 @@ impl<K> Default for History<K> {
 }
 impl<K: Ord + Clone> History<K> {
     /// Explicit missing/invalid data breaks both timelines without a value.
-    pub fn gap(&mut self,key:&K) {
-        if let Some(series)=self.series.get_mut(key) {
-            self.next_segment=self.next_segment.wrapping_add(1);
-            series.live_segment=self.next_segment;
-            self.next_segment=self.next_segment.wrapping_add(1);
-            series.source_segment=self.next_segment;
+    pub fn gap(&mut self, key: &K) {
+        if let Some(series) = self.series.get_mut(key) {
+            self.next_segment = self.next_segment.wrapping_add(1);
+            series.live_segment = self.next_segment;
+            self.next_segment = self.next_segment.wrapping_add(1);
+            series.source_segment = self.next_segment;
         }
     }
     /// An explicit display epoch reset invalidates cached graph timelines.
     /// Ordinary reseed never calls this; fresh canonical evidence can rebuild.
     pub fn reset_display_epoch(&mut self) {
         self.series.clear();
-        self.newest=None;
-        self.newest_source=None;
-        self.launch=None;
-        self.identity=None;
+        self.newest = None;
+        self.newest_source = None;
+        self.launch = None;
+        self.identity = None;
     }
 
     pub fn observe_launch(&mut self, identity: String, anchor: Option<i64>, test_fire: bool) {
@@ -162,9 +162,9 @@ impl<K: Ord + Clone> History<K> {
         let Some(time) = source else {
             // A sample without source-time evidence must not join the next
             // known source sample to an earlier one across that missing span.
-            if let Some(series)=self.series.get_mut(&key) {
-                self.next_segment=self.next_segment.wrapping_add(1);
-                series.source_segment=self.next_segment;
+            if let Some(series) = self.series.get_mut(&key) {
+                self.next_segment = self.next_segment.wrapping_add(1);
+                series.source_segment = self.next_segment;
             }
             return;
         };
@@ -174,7 +174,7 @@ impl<K: Ord + Clone> History<K> {
         let source = Sample {
             time,
             value: sample.value,
-            segment:series.source_segment,
+            segment: series.source_segment,
         };
         let floor = self
             .newest_source
@@ -204,11 +204,20 @@ impl<K: Ord + Clone> History<K> {
             return;
         }
         if !self.series.contains_key(&key) {
-            if self.series.len() >= MAX_SERIES {return;}
-            self.next_segment=self.next_segment.wrapping_add(1);
-            let live_segment=self.next_segment;
-            self.next_segment=self.next_segment.wrapping_add(1);
-            self.series.insert(key.clone(),Series {live_segment,source_segment:self.next_segment,..Default::default()});
+            if self.series.len() >= MAX_SERIES {
+                return;
+            }
+            self.next_segment = self.next_segment.wrapping_add(1);
+            let live_segment = self.next_segment;
+            self.next_segment = self.next_segment.wrapping_add(1);
+            self.series.insert(
+                key.clone(),
+                Series {
+                    live_segment,
+                    source_segment: self.next_segment,
+                    ..Default::default()
+                },
+            );
         }
         let newest = self
             .newest
@@ -217,8 +226,11 @@ impl<K: Ord + Clone> History<K> {
             .newest
             .is_none_or(|old| old.div_euclid(LIVE_BUCKET_MS) != newest.div_euclid(LIVE_BUCKET_MS));
         self.newest = Some(newest);
-        let series = self.series.get_mut(&key).expect("series was inserted above");
-        sample.segment=series.live_segment;
+        let series = self
+            .series
+            .get_mut(&key)
+            .expect("series was inserted above");
+        sample.segment = series.live_segment;
         if sample.time >= newest.saturating_sub(LIVE_MS) {
             insert(&mut series.live, LIVE_BUCKET_MS, sample);
         }
@@ -237,8 +249,14 @@ impl<K: Ord + Clone> History<K> {
         }
     }
     #[cfg(test)]
-    fn test_points(&self,key:&K,aggregate:bool)->Vec<Sample> {
-        self.samples(key,aggregate).into_iter().map(|mut point|{point.segment=0;point}).collect()
+    fn test_points(&self, key: &K, aggregate: bool) -> Vec<Sample> {
+        self.samples(key, aggregate)
+            .into_iter()
+            .map(|mut point| {
+                point.segment = 0;
+                point
+            })
+            .collect()
     }
 
     pub fn matching_samples(&self, matches: impl Fn(&K) -> bool, aggregate: bool) -> Vec<Sample> {
@@ -259,7 +277,11 @@ impl<K: Ord + Clone> History<K> {
         let Some(series) = self.series.get(key) else {
             return;
         };
-        let buckets = if aggregate { &series.capture } else { &series.live };
+        let buckets = if aggregate {
+            &series.capture
+        } else {
+            &series.live
+        };
         out.reserve(buckets.len() * 4);
         for bucket in buckets.values() {
             bucket.extend_into(out);
@@ -277,7 +299,11 @@ fn insert(buckets: &mut BTreeMap<i64, Envelope>, width: i64, sample: Sample) {
 mod tests {
     use super::*;
     fn sample(time: i64, value: f32) -> Sample {
-        Sample { time, value,segment:0 }
+        Sample {
+            time,
+            value,
+            segment: 0,
+        }
     }
     #[test]
     fn retains_subframe_spikes_and_actual_times_in_order() {
@@ -365,7 +391,10 @@ mod tests {
             history.test_points(&("DAQ", 0), true),
             vec![sample(10_000, 12.)]
         );
-        assert_eq!(history.test_points(&("FC", 1), true), vec![sample(10_000, -2.)]);
+        assert_eq!(
+            history.test_points(&("FC", 1), true),
+            vec![sample(10_000, -2.)]
+        );
     }
     #[test]
     fn canonical_capture_is_independent_of_receipt_pause_speed_and_missing_clock() {
@@ -394,48 +423,61 @@ mod tests {
     }
     #[test]
     fn explicit_missing_and_invalid_samples_break_continuity_without_points() {
-        let mut history=History::default();
-        history.record("DAQ",sample(1000,1.));
+        let mut history = History::default();
+        history.record("DAQ", sample(1000, 1.));
         history.gap(&"DAQ"); // An explicit None channel has no plotted value.
-        history.record("DAQ",sample(1002,10.));
-        history.record("DAQ",sample(1003,f32::NAN));
-        history.record("DAQ",sample(1004,-3.));
-        let points=history.samples(&"DAQ",false);
-        assert_eq!(points.iter().map(|p|(p.time,p.value)).collect::<Vec<_>>(),vec![(1000,1.),(1002,10.),(1004,-3.)]);
-        assert_ne!(points[0].segment,points[1].segment);
-        assert_ne!(points[1].segment,points[2].segment);
+        history.record("DAQ", sample(1002, 10.));
+        history.record("DAQ", sample(1003, f32::NAN));
+        history.record("DAQ", sample(1004, -3.));
+        let points = history.samples(&"DAQ", false);
+        assert_eq!(
+            points.iter().map(|p| (p.time, p.value)).collect::<Vec<_>>(),
+            vec![(1000, 1.), (1002, 10.), (1004, -3.)]
+        );
+        assert_ne!(points[0].segment, points[1].segment);
+        assert_ne!(points[1].segment, points[2].segment);
     }
     #[test]
     fn wildcard_sender_series_cannot_join_each_other() {
-        let mut history=History::default();
-        history.record("DAQ",sample(1000,1.));
-        history.record("FC",sample(1001,2.));
-        let points=history.matching_samples(|_|true,false);
-        assert_eq!(points.len(),2);
-        assert_ne!(points[0].segment,points[1].segment);
+        let mut history = History::default();
+        history.record("DAQ", sample(1000, 1.));
+        history.record("FC", sample(1001, 2.));
+        let points = history.matching_samples(|_| true, false);
+        assert_eq!(points.len(), 2);
+        assert_ne!(points[0].segment, points[1].segment);
     }
     #[test]
     fn explicit_display_epoch_reset_allows_backstep_and_discards_old_graph_epoch() {
-        let mut history=History::default();
-        history.observe_launch("old-session".into(),Some(900_000),true);
-        history.record("DAQ",sample(900_000,500.));
+        let mut history = History::default();
+        history.observe_launch("old-session".into(), Some(900_000), true);
+        history.record("DAQ", sample(900_000, 500.));
         history.reset_display_epoch();
-        assert!(history.samples(&"DAQ",false).is_empty());
-        assert_eq!(history.launch,None);assert!(history.samples(&"DAQ",true).is_empty());
-        history.record("DAQ",sample(1000,5.));
-        assert_eq!(history.samples(&"DAQ",false).iter().map(|p|(p.time,p.value)).collect::<Vec<_>>(),vec![(1000,5.)]);
+        assert!(history.samples(&"DAQ", false).is_empty());
+        assert_eq!(history.launch, None);
+        assert!(history.samples(&"DAQ", true).is_empty());
+        history.record("DAQ", sample(1000, 5.));
+        assert_eq!(
+            history
+                .samples(&"DAQ", false)
+                .iter()
+                .map(|p| (p.time, p.value))
+                .collect::<Vec<_>>(),
+            vec![(1000, 5.)]
+        );
     }
 
     #[test]
     fn missing_source_time_breaks_aggregate_without_fake_canonical_timestamp() {
-        let mut history=History::default();
-        history.observe_launch("session".into(),Some(1000),true);
-        history.record_source("DAQ",sample(50_000,1.),Some(1000));
-        history.record_source("DAQ",sample(50_001,99.),None);
-        history.record_source("DAQ",sample(50_002,10.),Some(1002));
-        let points=history.samples(&"DAQ",true);
-        assert_eq!(points.iter().map(|p|(p.time,p.value)).collect::<Vec<_>>(),vec![(1000,1.),(1002,10.)]);
-        assert_ne!(points[0].segment,points[1].segment);
+        let mut history = History::default();
+        history.observe_launch("session".into(), Some(1000), true);
+        history.record_source("DAQ", sample(50_000, 1.), Some(1000));
+        history.record_source("DAQ", sample(50_001, 99.), None);
+        history.record_source("DAQ", sample(50_002, 10.), Some(1002));
+        let points = history.samples(&"DAQ", true);
+        assert_eq!(
+            points.iter().map(|p| (p.time, p.value)).collect::<Vec<_>>(),
+            vec![(1000, 1.), (1002, 10.)]
+        );
+        assert_ne!(points[0].segment, points[1].segment);
     }
-
 }

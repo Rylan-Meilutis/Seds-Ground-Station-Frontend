@@ -1,11 +1,11 @@
 use super::{latest_telemetry_row, layout::ThemeConfig, persist};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-#[path = "dashboard_card_values.rs"]
-mod card_values;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "alloc_budget_tests.rs"]
 mod alloc_budget_tests;
+#[path = "dashboard_card_values.rs"]
+mod card_values;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Card {
@@ -31,8 +31,12 @@ pub(super) struct Card {
     max: f32,
     visible: bool,
 }
-fn default_width() -> String { "normal".into() }
-fn default_precision() -> usize { 2 }
+fn default_width() -> String {
+    "normal".into()
+}
+fn default_precision() -> usize {
+    2
+}
 fn defaults() -> Vec<Card> {
     let mut cards = Vec::new();
     for (section, label, dt, sender, index, unit, max, display) in [
@@ -222,9 +226,18 @@ fn defaults() -> Vec<Card> {
 fn default_card_id(section: &str, label: &str, data_type: &str, index: usize) -> String {
     let slug: String = format!("{section}-{label}-{data_type}-{index}")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
-    slug.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-")
+    slug.split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// BAROMETER_DATA is the FC's `baro { alt, prs, tmp }`: altitude is element 0.
@@ -233,7 +246,14 @@ const BARO_ALTITUDE_INDEX: usize = 0;
 /// Flight cards: hidden in the base dashboard, shown on top by the default
 /// In flight and Landed phase profiles.
 fn flight_cards() -> Vec<Card> {
-    let card = |id: &str, label: &str, data_type: &str, index: usize, unit: &str, min: f32, max: f32, display: &str| Card {
+    let card = |id: &str,
+                label: &str,
+                data_type: &str,
+                index: usize,
+                unit: &str,
+                min: f32,
+                max: f32,
+                display: &str| Card {
         id: id.into(),
         pinned: false,
         stream_id: String::new(),
@@ -242,7 +262,11 @@ fn flight_cards() -> Vec<Card> {
         label: label.into(),
         section: "Flight".into(),
         data_type: data_type.into(),
-        sender: if matches!(display, "map" | "maxima") || data_type == "VEHICLE_SPEED" { String::new() } else { "FC".into() },
+        sender: if matches!(display, "map" | "maxima") || data_type == "VEHICLE_SPEED" {
+            String::new()
+        } else {
+            "FC".into()
+        },
         index,
         unit: unit.into(),
         display: display.into(),
@@ -251,17 +275,107 @@ fn flight_cards() -> Vec<Card> {
         visible: false,
     };
     vec![
-        card("flight-altitude", "Altitude", "BAROMETER_DATA", BARO_ALTITUDE_INDEX, "m", 0.0, 5000.0, "trend"),
-        card("flight-speed", "Vertical speed", "VEHICLE_SPEED", 0, "m/s", -500.0, 500.0, "trend"),
-        card("flight-accel", "Acceleration (Z)", "ACCEL_DATA", 2, "m/s²", -200.0, 200.0, "trend"),
-        card("flight-gyro-x", "Gyro roll", "GYRO_DATA", 0, "deg/s", -1000.0, 1000.0, "trend"),
-        card("flight-gyro-y", "Gyro pitch", "GYRO_DATA", 1, "deg/s", -1000.0, 1000.0, "trend"),
-        card("flight-gyro-z", "Gyro yaw", "GYRO_DATA", 2, "deg/s", -1000.0, 1000.0, "trend"),
-        card("flight-max-altitude", "Max altitude", "FLIGHT_MAXIMA", 0, "m", 0.0, 1.0, "maxima"),
-        card("flight-max-speed", "Max speed", "FLIGHT_MAXIMA", 1, "m/s", 0.0, 1.0, "maxima"),
-        card("flight-max-accel", "Max acceleration", "FLIGHT_MAXIMA", 2, "m/s²", 0.0, 1.0, "maxima"),
+        card(
+            "flight-altitude",
+            "Altitude",
+            "BAROMETER_DATA",
+            BARO_ALTITUDE_INDEX,
+            "m",
+            0.0,
+            5000.0,
+            "trend",
+        ),
+        card(
+            "flight-speed",
+            "Vertical speed",
+            "VEHICLE_SPEED",
+            0,
+            "m/s",
+            -500.0,
+            500.0,
+            "trend",
+        ),
+        card(
+            "flight-accel",
+            "Acceleration (Z)",
+            "ACCEL_DATA",
+            2,
+            "m/s²",
+            -200.0,
+            200.0,
+            "trend",
+        ),
+        card(
+            "flight-gyro-x",
+            "Gyro roll",
+            "GYRO_DATA",
+            0,
+            "deg/s",
+            -1000.0,
+            1000.0,
+            "trend",
+        ),
+        card(
+            "flight-gyro-y",
+            "Gyro pitch",
+            "GYRO_DATA",
+            1,
+            "deg/s",
+            -1000.0,
+            1000.0,
+            "trend",
+        ),
+        card(
+            "flight-gyro-z",
+            "Gyro yaw",
+            "GYRO_DATA",
+            2,
+            "deg/s",
+            -1000.0,
+            1000.0,
+            "trend",
+        ),
+        card(
+            "flight-max-altitude",
+            "Max altitude",
+            "FLIGHT_MAXIMA",
+            0,
+            "m",
+            0.0,
+            1.0,
+            "maxima",
+        ),
+        card(
+            "flight-max-speed",
+            "Max speed",
+            "FLIGHT_MAXIMA",
+            1,
+            "m/s",
+            0.0,
+            1.0,
+            "maxima",
+        ),
+        card(
+            "flight-max-accel",
+            "Max acceleration",
+            "FLIGHT_MAXIMA",
+            2,
+            "m/s²",
+            0.0,
+            1.0,
+            "maxima",
+        ),
         {
-            let mut map = card("flight-mini-map", "Rocket position", "MINI_MAP", 0, "", 0.0, 1.0, "map");
+            let mut map = card(
+                "flight-mini-map",
+                "Rocket position",
+                "MINI_MAP",
+                0,
+                "",
+                0.0,
+                1.0,
+                "map",
+            );
             map.width = "wide".into();
             map
         },
@@ -272,21 +386,40 @@ fn flight_cards() -> Vec<Card> {
 /// sources, chart groups, chart series and summary items).
 fn layout_data_types(layout: &super::layout::DataTabLayout) -> std::collections::BTreeSet<String> {
     let mut types = std::collections::BTreeSet::new();
-    let groups = |types: &mut std::collections::BTreeSet<String>, groups: Option<&Vec<super::layout::DataChartGroup>>| {
+    let groups = |types: &mut std::collections::BTreeSet<String>,
+                  groups: Option<&Vec<super::layout::DataChartGroup>>| {
         for group in groups.into_iter().flatten() {
             types.extend(group.data_type.clone());
-            types.extend(group.chart_series.iter().flatten().map(|series| series.data_type.clone()));
+            types.extend(
+                group
+                    .chart_series
+                    .iter()
+                    .flatten()
+                    .map(|series| series.data_type.clone()),
+            );
         }
     };
     for tab in &layout.tabs {
-        if !tab.channels.is_empty() { types.insert(tab.id.clone()); }
+        if !tab.channels.is_empty() {
+            types.insert(tab.id.clone());
+        }
         groups(&mut types, tab.chart_groups.as_ref());
         for subtab in tab.subtabs.iter().flatten() {
-            if let Some(id) = subtab.data_type.as_deref().or_else(|| (!tab.channels.is_empty()).then_some(tab.id.as_str())) {
+            if let Some(id) = subtab
+                .data_type
+                .as_deref()
+                .or_else(|| (!tab.channels.is_empty()).then_some(tab.id.as_str()))
+            {
                 types.insert(id.to_string());
             }
             groups(&mut types, subtab.chart_groups.as_ref());
-            types.extend(subtab.summary_items.iter().flatten().map(|item| item.data_type.clone()));
+            types.extend(
+                subtab
+                    .summary_items
+                    .iter()
+                    .flatten()
+                    .map(|item| item.data_type.clone()),
+            );
         }
     }
     types.retain(|id| !id.is_empty());
@@ -299,14 +432,25 @@ fn layout_data_types(layout: &super::layout::DataTabLayout) -> std::collections:
 /// ("NormallyOpen"), not what an operator reads.
 pub(super) fn layout_valve_labels(state: &super::layout::StateTabLayout) -> Vec<(usize, String)> {
     let mut out = std::collections::BTreeMap::new();
-    for widget in state.states.iter().flat_map(|s| &s.sections).flat_map(|s| &s.widgets) {
-        if !matches!(widget.kind, super::layout::StateWidgetKind::ValveState) || widget.data_type.as_deref().is_some_and(|t| t != "VALVE_STATE") {
+    for widget in state
+        .states
+        .iter()
+        .flat_map(|s| &s.sections)
+        .flat_map(|s| &s.widgets)
+    {
+        if !matches!(widget.kind, super::layout::StateWidgetKind::ValveState)
+            || widget
+                .data_type
+                .as_deref()
+                .is_some_and(|t| t != "VALVE_STATE")
+        {
             continue;
         }
         for valve in widget.valves.iter().flatten() {
             let label = valve.label.trim();
             if !label.is_empty() {
-                out.entry(valve.index).or_insert_with(|| label.chars().take(120).collect::<String>());
+                out.entry(valve.index)
+                    .or_insert_with(|| label.chars().take(120).collect::<String>());
             }
         }
     }
@@ -314,19 +458,44 @@ pub(super) fn layout_valve_labels(state: &super::layout::StateTabLayout) -> Vec<
 }
 
 /// The unit the data tab's formatter suffix gives a channel (" psig" -> "psig").
-fn layout_channel_unit(layout: &super::layout::DataTabLayout, data_type: &str, index: usize) -> Option<String> {
+fn layout_channel_unit(
+    layout: &super::layout::DataTabLayout,
+    data_type: &str,
+    index: usize,
+) -> Option<String> {
     let unit = |formatter: Option<&super::layout::ValueFormatter>| {
-        formatter.and_then(|f| f.suffix.as_deref()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+        formatter
+            .and_then(|f| f.suffix.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
     };
     for tab in &layout.tabs {
-        if tab.id == data_type && let Some(found) = unit(tab.channel_formatters.as_ref().and_then(|f| f.get(index))) { return Some(found); }
+        if tab.id == data_type
+            && let Some(found) = unit(tab.channel_formatters.as_ref().and_then(|f| f.get(index)))
+        {
+            return Some(found);
+        }
         for subtab in tab.subtabs.iter().flatten() {
             if subtab.data_type.as_deref().unwrap_or(&tab.id) == data_type
-                && let Some(found) = unit(subtab.channel_formatters.as_ref().and_then(|f| f.get(index))) {
+                && let Some(found) = unit(
+                    subtab
+                        .channel_formatters
+                        .as_ref()
+                        .and_then(|f| f.get(index)),
+                )
+            {
                 return Some(found);
             }
-            for item in subtab.summary_items.iter().flatten().filter(|item| item.data_type == data_type && item.index == index) {
-                if let Some(found) = unit(item.formatter.as_ref()) { return Some(found); }
+            for item in subtab
+                .summary_items
+                .iter()
+                .flatten()
+                .filter(|item| item.data_type == data_type && item.index == index)
+            {
+                if let Some(found) = unit(item.formatter.as_ref()) {
+                    return Some(found);
+                }
             }
         }
     }
@@ -340,60 +509,94 @@ fn layout_channel_unit(layout: &super::layout::DataTabLayout, data_type: &str, i
 /// source's full voltage. A layout sharing none of the built-in fill or
 /// avionics types gets one card per data-tab tab instead. Card ids stay those
 /// of the built-in list so phase profiles keep working.
-fn layout_defaults(layout: &super::layout::DataTabLayout, battery: &super::layout::BatteryLayoutConfig, valves: &[(usize, String)]) -> Vec<Card> {
+fn layout_defaults(
+    layout: &super::layout::DataTabLayout,
+    battery: &super::layout::BatteryLayoutConfig,
+    valves: &[(usize, String)],
+) -> Vec<Card> {
     let builtin = defaults();
     if layout.tabs.is_empty() {
         return builtin;
     }
     let types = layout_data_types(layout);
-    let (flight, base): (Vec<Card>, Vec<Card>) = builtin.into_iter().partition(|card| card.section == "Flight");
-    let mut cards = base.into_iter().filter(|card| types.contains(&card.data_type)).map(|mut card| {
-        if let Some(unit) = layout_channel_unit(layout, &card.data_type, card.index) {
-            card.unit = unit;
-        }
-        if let Some(source) = battery.sources.iter().find(|source| source.sender_id == card.sender
-            && (source.input_data_type.is_empty() || source.input_data_type == card.data_type)
-            && card.data_type == "BATTERY_VOLTAGE")
-            && source.full_voltage.is_finite() && source.full_voltage > card.min {
-            card.max = source.full_voltage;
-        }
-        card
-    }).collect::<Vec<_>>();
+    let (flight, base): (Vec<Card>, Vec<Card>) = builtin
+        .into_iter()
+        .partition(|card| card.section == "Flight");
+    let mut cards = base
+        .into_iter()
+        .filter(|card| types.contains(&card.data_type))
+        .map(|mut card| {
+            if let Some(unit) = layout_channel_unit(layout, &card.data_type, card.index) {
+                card.unit = unit;
+            }
+            if let Some(source) = battery.sources.iter().find(|source| {
+                source.sender_id == card.sender
+                    && (source.input_data_type.is_empty()
+                        || source.input_data_type == card.data_type)
+                    && card.data_type == "BATTERY_VOLTAGE"
+            }) && source.full_voltage.is_finite()
+                && source.full_voltage > card.min
+            {
+                card.max = source.full_voltage;
+            }
+            card
+        })
+        .collect::<Vec<_>>();
     // One valve card per valve the layout's state view shows, with its label;
     // the built-in valve cards keep their ids (and phase profiles).
-    if !valves.is_empty() && let Some(at) = cards.iter().position(|card| card.data_type == "VALVE_STATE") {
-        let builtin: Vec<Card> = cards.iter().filter(|card| card.data_type == "VALVE_STATE").cloned().collect();
+    if !valves.is_empty()
+        && let Some(at) = cards
+            .iter()
+            .position(|card| card.data_type == "VALVE_STATE")
+    {
+        let builtin: Vec<Card> = cards
+            .iter()
+            .filter(|card| card.data_type == "VALVE_STATE")
+            .cloned()
+            .collect();
         cards.retain(|card| card.data_type != "VALVE_STATE");
         let section = builtin[0].section.clone();
         let laid_out = valves.iter().map(|(index, label)| {
-            let mut card = builtin.iter().find(|card| card.index == *index).cloned().unwrap_or_else(|| Card {
-                id: default_card_id(&section, label, "VALVE_STATE", *index),
-                index: *index,
-                ..builtin[0].clone()
-            });
+            let mut card = builtin
+                .iter()
+                .find(|card| card.index == *index)
+                .cloned()
+                .unwrap_or_else(|| Card {
+                    id: default_card_id(&section, label, "VALVE_STATE", *index),
+                    index: *index,
+                    ..builtin[0].clone()
+                });
             card.label = label.clone();
             card
         });
         cards.splice(at..at, laid_out);
     }
     if cards.is_empty() {
-        cards = layout.tabs.iter().filter(|tab| !tab.channels.is_empty()).take(16).map(|tab| Card {
-            id: default_card_id("Data", &tab.label, &tab.id, 0),
-            pinned: false,
-            stream_id: String::new(),
-            width: default_width(),
-            precision: default_precision(),
-            label: tab.label.chars().take(120).collect(),
-            section: "Data".into(),
-            data_type: tab.id.clone(),
-            sender: String::new(),
-            index: 0,
-            unit: layout_channel_unit(layout, &tab.id, 0).filter(|unit| unit.len() < 32).unwrap_or_default(),
-            display: "number".into(),
-            min: 0.0,
-            max: 100.0,
-            visible: true,
-        }).collect();
+        cards = layout
+            .tabs
+            .iter()
+            .filter(|tab| !tab.channels.is_empty())
+            .take(16)
+            .map(|tab| Card {
+                id: default_card_id("Data", &tab.label, &tab.id, 0),
+                pinned: false,
+                stream_id: String::new(),
+                width: default_width(),
+                precision: default_precision(),
+                label: tab.label.chars().take(120).collect(),
+                section: "Data".into(),
+                data_type: tab.id.clone(),
+                sender: String::new(),
+                index: 0,
+                unit: layout_channel_unit(layout, &tab.id, 0)
+                    .filter(|unit| unit.len() < 32)
+                    .unwrap_or_default(),
+                display: "number".into(),
+                min: 0.0,
+                max: 100.0,
+                visible: true,
+            })
+            .collect();
     }
     cards.extend(flight);
     if valid(&cards) { cards } else { defaults() }
@@ -401,8 +604,12 @@ fn layout_defaults(layout: &super::layout::DataTabLayout, battery: &super::layou
 
 /// The layout's defaults for an untouched built-in dashboard; `None` when the
 /// operator has customised the dashboard or nothing changes.
-fn untouched_layout_defaults(current: &[Card], layout: &super::layout::DataTabLayout, valves: &[(usize, String)],
-    battery: &super::layout::BatteryLayoutConfig) -> Option<Vec<Card>> {
+fn untouched_layout_defaults(
+    current: &[Card],
+    layout: &super::layout::DataTabLayout,
+    valves: &[(usize, String)],
+    battery: &super::layout::BatteryLayoutConfig,
+) -> Option<Vec<Card>> {
     if current != defaults().as_slice() {
         return None;
     }
@@ -412,8 +619,12 @@ fn untouched_layout_defaults(current: &[Card], layout: &super::layout::DataTabLa
 
 /// Replaces an untouched built-in dashboard with the layout's defaults once
 /// the station layout is known, saving and returning the new cards.
-pub(super) fn adopt_layout_defaults(current: &[Card], layout: &super::layout::DataTabLayout, valves: &[(usize, String)],
-    battery: &super::layout::BatteryLayoutConfig) -> Option<Vec<Card>> {
+pub(super) fn adopt_layout_defaults(
+    current: &[Card],
+    layout: &super::layout::DataTabLayout,
+    valves: &[(usize, String)],
+    battery: &super::layout::BatteryLayoutConfig,
+) -> Option<Vec<Card>> {
     let next = untouched_layout_defaults(current, layout, valves, battery)?;
     save(&next);
     Some(next)
@@ -481,8 +692,13 @@ fn valid(cards: &[Card]) -> bool {
         && !cards.is_empty()
         && cards.len() <= 32
         && cards.iter().all(|c| {
-            !c.section.trim().is_empty() && c.section.len() < 64 && c.precision <= 6
-                && ["number", "bar", "gauge", "trend", "state", "camera", "map", "maxima"].contains(&c.display.as_str())
+            !c.section.trim().is_empty()
+                && c.section.len() < 64
+                && c.precision <= 6
+                && [
+                    "number", "bar", "gauge", "trend", "state", "camera", "map", "maxima",
+                ]
+                .contains(&c.display.as_str())
                 && ["normal", "wide", "full"].contains(&c.width.as_str())
                 && c.stream_id.len() <= 64
                 && (pinnable(c) || !c.pinned)
@@ -506,10 +722,11 @@ pub(super) fn storage_key() -> String {
 }
 fn save(cards: &[Card]) {
     if valid(cards)
-        && let Ok(json) = serde_json::to_string(cards) {
-            persist::set_string(&storage_key(), &json);
-            persist::set_string(&format!("{}_defaults_version", storage_key()), "5");
-        }
+        && let Ok(json) = serde_json::to_string(cards)
+    {
+        persist::set_string(&storage_key(), &json);
+        persist::set_string(&format!("{}_defaults_version", storage_key()), "5");
+    }
 }
 
 fn migrate_default_loadcell_trend(cards: &mut [Card]) {
@@ -528,18 +745,42 @@ fn migrate_default_pressure_cards(cards: &mut Vec<Card>) {
     let default_cards = defaults();
     // A custom dashboard gets no new cards. Recognize the original fill dashboard
     // from its existing named loadcells and tank-pressure source.
-    let legacy_default_layout = ["LOADCELL_50_WEIGHT_KG", "LOADCELL_WEIGHT_KG", "OX_TANK_PRESSURE"]
-        .iter().all(|kind| default_cards.iter().find(|card| card.data_type == *kind).is_some_and(|default| {
-            cards.iter().any(|card| card.data_type == default.data_type
-                && card.label == default.label && card.sender == default.sender
-                && card.section == default.section)
-        }));
-    if legacy_default_layout && cards.len() < 32 && !cards.iter().any(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE") {
-        let chamber = default_cards.iter().find(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE").unwrap().clone();
-        let index = cards.iter().position(|card| card.data_type == "OX_TANK_PRESSURE").unwrap_or(cards.len());
+    let legacy_default_layout = [
+        "LOADCELL_50_WEIGHT_KG",
+        "LOADCELL_WEIGHT_KG",
+        "OX_TANK_PRESSURE",
+    ]
+    .iter()
+    .all(|kind| {
+        default_cards
+            .iter()
+            .find(|card| card.data_type == *kind)
+            .is_some_and(|default| {
+                cards.iter().any(|card| {
+                    card.data_type == default.data_type
+                        && card.label == default.label
+                        && card.sender == default.sender
+                        && card.section == default.section
+                })
+            })
+    });
+    if legacy_default_layout
+        && cards.len() < 32
+        && !cards
+            .iter()
+            .any(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE")
+    {
+        let chamber = default_cards
+            .iter()
+            .find(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE")
+            .unwrap()
+            .clone();
+        let index = cards
+            .iter()
+            .position(|card| card.data_type == "OX_TANK_PRESSURE")
+            .unwrap_or(cards.len());
         cards.insert(index, chamber);
     }
-
 }
 
 /// A dashboard saved before the ox tank PT rename names FUEL_TANK_PRESSURE.
@@ -553,7 +794,10 @@ fn migrate_ox_tank_pressure(cards: &mut [Card]) -> bool {
             continue;
         }
         card.data_type = super::types::OX_TANK_PRESSURE.into();
-        if matches!(card.label.as_str(), "Tank pressure" | "Fuel tank pressure" | "Fuel Tank Pressure") {
+        if matches!(
+            card.label.as_str(),
+            "Tank pressure" | "Fuel tank pressure" | "Fuel Tank Pressure"
+        ) {
             card.label = "Ox tank pressure".into();
         }
         changed = true;
@@ -609,10 +853,18 @@ fn save_profiles(profiles: &super::mission_phase::PhaseProfiles) {
 }
 
 /// Base indices with visibility for the dashboard shown in `phase`.
-fn phase_view(cards: &[Card], profiles: &super::mission_phase::PhaseProfiles, phase: Option<super::mission_phase::Phase>) -> Vec<(usize, bool)> {
+fn phase_view(
+    cards: &[Card],
+    profiles: &super::mission_phase::PhaseProfiles,
+    phase: Option<super::mission_phase::Phase>,
+) -> Vec<(usize, bool)> {
     let ids: Vec<&str> = cards.iter().map(|card| card.id.as_str()).collect();
     let visible: Vec<bool> = cards.iter().map(|card| card.visible).collect();
-    super::mission_phase::profile_order(&ids, &visible, phase.and_then(|phase| profiles.profile(phase)))
+    super::mission_phase::profile_order(
+        &ids,
+        &visible,
+        phase.and_then(|phase| profiles.profile(phase)),
+    )
 }
 
 fn data_type_choices(
@@ -621,111 +873,254 @@ fn data_type_choices(
     observed: impl IntoIterator<Item = String>,
 ) -> Vec<(String, String)> {
     let mut types = std::collections::BTreeMap::<String, String>::new();
-    for id in defaults().into_iter().chain(cards.iter().cloned()).map(|card| card.data_type).chain(observed) {
-        if !id.is_empty() { types.entry(id.clone()).or_insert(id); }
+    for id in defaults()
+        .into_iter()
+        .chain(cards.iter().cloned())
+        .map(|card| card.data_type)
+        .chain(observed)
+    {
+        if !id.is_empty() {
+            types.entry(id.clone()).or_insert(id);
+        }
     }
     let mut insert = |id: &str, label: &str| {
         if !id.is_empty() {
-            let entry = types.entry(id.to_string()).or_insert_with(|| label.to_string());
-            if entry == id { *entry = label.to_string(); }
+            let entry = types
+                .entry(id.to_string())
+                .or_insert_with(|| label.to_string());
+            if entry == id {
+                *entry = label.to_string();
+            }
         }
     };
     for tab in &layout.tabs {
-        if !tab.channels.is_empty() { insert(&tab.id, &tab.label); }
+        if !tab.channels.is_empty() {
+            insert(&tab.id, &tab.label);
+        }
         for group in tab.chart_groups.iter().flatten() {
-            if let Some(id) = &group.data_type { insert(id, group.title.as_deref().unwrap_or(id)); }
-            for series in group.chart_series.iter().flatten() { insert(&series.data_type, series.label.as_deref().unwrap_or(&series.data_type)); }
+            if let Some(id) = &group.data_type {
+                insert(id, group.title.as_deref().unwrap_or(id));
+            }
+            for series in group.chart_series.iter().flatten() {
+                insert(
+                    &series.data_type,
+                    series.label.as_deref().unwrap_or(&series.data_type),
+                );
+            }
         }
         for subtab in tab.subtabs.iter().flatten() {
-            if let Some(id) = subtab.data_type.as_deref().or_else(|| (!tab.channels.is_empty()).then_some(tab.id.as_str())) {
+            if let Some(id) = subtab
+                .data_type
+                .as_deref()
+                .or_else(|| (!tab.channels.is_empty()).then_some(tab.id.as_str()))
+            {
                 insert(id, &subtab.label);
             }
             for group in subtab.chart_groups.iter().flatten() {
-                if let Some(id) = &group.data_type { insert(id, group.title.as_deref().unwrap_or(id)); }
-            for series in group.chart_series.iter().flatten() { insert(&series.data_type, series.label.as_deref().unwrap_or(&series.data_type)); }
+                if let Some(id) = &group.data_type {
+                    insert(id, group.title.as_deref().unwrap_or(id));
+                }
+                for series in group.chart_series.iter().flatten() {
+                    insert(
+                        &series.data_type,
+                        series.label.as_deref().unwrap_or(&series.data_type),
+                    );
+                }
             }
-            for item in subtab.summary_items.iter().flatten() { insert(&item.data_type, &item.label); }
+            for item in subtab.summary_items.iter().flatten() {
+                insert(&item.data_type, &item.label);
+            }
         }
     }
-    types.into_iter().map(|(id, label)| {
-        let text = if id == label { id.clone() } else { format!("{label} ({id})") };
-        (id, text)
-    }).collect()
+    types
+        .into_iter()
+        .map(|(id, label)| {
+            let text = if id == label {
+                id.clone()
+            } else {
+                format!("{label} ({id})")
+            };
+            (id, text)
+        })
+        .collect()
 }
 
 fn choice_strings(values: impl IntoIterator<Item = String>) -> Vec<String> {
-    values.into_iter().collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    values
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn card_ranges(card: &Card) -> Vec<(f32, f32)> {
-    let mut ranges = vec![(0., 1.), (0., 5.), (0., 10.), (0., 20.), (0., 50.),
-        (0., 100.), (0., 500.), (0., 1000.), (0., 5000.), (0., 10000.),
-        (-1., 1.), (-10., 10.), (-50., 50.), (-100., 100.), (-1000., 1000.)];
-    for range in defaults().iter().map(|card| (card.min, card.max)).chain([(card.min, card.max)]) {
-        if !ranges.contains(&range) { ranges.push(range); }
+    let mut ranges = vec![
+        (0., 1.),
+        (0., 5.),
+        (0., 10.),
+        (0., 20.),
+        (0., 50.),
+        (0., 100.),
+        (0., 500.),
+        (0., 1000.),
+        (0., 5000.),
+        (0., 10000.),
+        (-1., 1.),
+        (-10., 10.),
+        (-50., 50.),
+        (-100., 100.),
+        (-1000., 1000.),
+    ];
+    for range in defaults()
+        .iter()
+        .map(|card| (card.min, card.max))
+        .chain([(card.min, card.max)])
+    {
+        if !ranges.contains(&range) {
+            ranges.push(range);
+        }
     }
     ranges
 }
 
-fn card_channels(layout: &super::layout::DataTabLayout, data_type: &str, saved_index: usize,
-    observed_count: usize) -> Vec<(usize, String)> {
+fn card_channels(
+    layout: &super::layout::DataTabLayout,
+    data_type: &str,
+    saved_index: usize,
+    observed_count: usize,
+) -> Vec<(usize, String)> {
     use std::collections::BTreeMap;
     fn labels(map: &mut BTreeMap<usize, String>, names: &[String]) {
-        for (index, name) in names.iter().take(128).enumerate() { map.entry(index).or_insert_with(|| name.clone()); }
+        for (index, name) in names.iter().take(128).enumerate() {
+            map.entry(index).or_insert_with(|| name.clone());
+        }
     }
-    fn group(map: &mut BTreeMap<usize, String>, group: &super::layout::DataChartGroup, inherited: &str, data_type: &str) {
+    fn group(
+        map: &mut BTreeMap<usize, String>,
+        group: &super::layout::DataChartGroup,
+        inherited: &str,
+        data_type: &str,
+    ) {
         if group.data_type.as_deref().unwrap_or(inherited) == data_type {
-            for (position, index) in group.channels.iter().copied().filter(|i| *i < 128).enumerate() {
-                let label = group.labels.as_ref().and_then(|names| names.get(position)).cloned()
+            for (position, index) in group
+                .channels
+                .iter()
+                .copied()
+                .filter(|i| *i < 128)
+                .enumerate()
+            {
+                let label = group
+                    .labels
+                    .as_ref()
+                    .and_then(|names| names.get(position))
+                    .cloned()
                     .unwrap_or_else(|| format!("Channel {index}"));
                 map.entry(index).or_insert(label);
             }
         }
-        for series in group.chart_series.iter().flatten().filter(|s| s.data_type == data_type && s.index < 128) {
-            map.entry(series.index).or_insert_with(|| series.label.clone().unwrap_or_else(|| format!("Channel {}", series.index)));
+        for series in group
+            .chart_series
+            .iter()
+            .flatten()
+            .filter(|s| s.data_type == data_type && s.index < 128)
+        {
+            map.entry(series.index).or_insert_with(|| {
+                series
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| format!("Channel {}", series.index))
+            });
         }
     }
     let mut channels = BTreeMap::new();
     for tab in &layout.tabs {
-        if tab.id == data_type { labels(&mut channels, &tab.channels); }
-        for chart in tab.chart_groups.iter().flatten() { group(&mut channels, chart, &tab.id, data_type); }
+        if tab.id == data_type {
+            labels(&mut channels, &tab.channels);
+        }
+        for chart in tab.chart_groups.iter().flatten() {
+            group(&mut channels, chart, &tab.id, data_type);
+        }
         for subtab in tab.subtabs.iter().flatten() {
             let source = subtab.data_type.as_deref().unwrap_or(&tab.id);
-            if source == data_type { labels(&mut channels, subtab.channels.as_deref().unwrap_or(&tab.channels)); }
-            for chart in subtab.chart_groups.iter().flatten() { group(&mut channels, chart, source, data_type); }
-            for item in subtab.summary_items.iter().flatten().filter(|item| item.data_type == data_type && item.index < 128) {
-                channels.entry(item.index).or_insert_with(|| item.label.clone());
+            if source == data_type {
+                labels(
+                    &mut channels,
+                    subtab.channels.as_deref().unwrap_or(&tab.channels),
+                );
+            }
+            for chart in subtab.chart_groups.iter().flatten() {
+                group(&mut channels, chart, source, data_type);
+            }
+            for item in subtab
+                .summary_items
+                .iter()
+                .flatten()
+                .filter(|item| item.data_type == data_type && item.index < 128)
+            {
+                channels
+                    .entry(item.index)
+                    .or_insert_with(|| item.label.clone());
             }
         }
     }
-    for source in defaults().into_iter().filter(|source| source.data_type == data_type) {
+    for source in defaults()
+        .into_iter()
+        .filter(|source| source.data_type == data_type)
+    {
         channels.entry(source.index).or_insert(source.label);
     }
-    for index in 0..observed_count.min(128) { channels.entry(index).or_insert_with(|| format!("Channel {index}")); }
-    channels.entry(saved_index).or_insert_with(|| format!("Saved channel {saved_index}"));
-    channels.into_iter().map(|(index, label)| (index, format!("{label} [{index}]"))).collect()
+    for index in 0..observed_count.min(128) {
+        channels
+            .entry(index)
+            .or_insert_with(|| format!("Channel {index}"));
+    }
+    channels
+        .entry(saved_index)
+        .or_insert_with(|| format!("Saved channel {saved_index}"));
+    channels
+        .into_iter()
+        .map(|(index, label)| (index, format!("{label} [{index}]")))
+        .collect()
 }
 
 fn card_with_source(mut card: Card, data_type: String) -> Card {
     card.data_type = data_type;
     card.index = 0;
-    if let Some(source) = defaults().into_iter().find(|source| source.data_type == card.data_type) {
-        card.sender = source.sender; card.unit = source.unit; card.min = source.min; card.max = source.max;
+    if let Some(source) = defaults()
+        .into_iter()
+        .find(|source| source.data_type == card.data_type)
+    {
+        card.sender = source.sender;
+        card.unit = source.unit;
+        card.min = source.min;
+        card.max = source.max;
     } else {
-        card.sender.clear(); card.unit.clear(); card.min = 0.; card.max = 100.;
+        card.sender.clear();
+        card.unit.clear();
+        card.min = 0.;
+        card.max = 100.;
     }
     card
 }
 
 fn display_card(mut card: Card, test_fire: bool) -> Card {
     if test_fire && card.data_type == "LOADCELL_WEIGHT_KG" {
-        card.label = "Thrust".into(); card.unit="N".into(); card.max *= 9.80665; card.min *= 9.80665;
+        card.label = "Thrust".into();
+        card.unit = "N".into();
+        card.max *= 9.80665;
+        card.min *= 9.80665;
     }
     card
 }
 
 #[component]
-pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::DataTabLayout, #[props(default)] battery: super::layout::BatteryLayoutConfig, #[props(default)] valve_labels: Vec<(usize, String)>, #[props(default)] test_fire_mode: bool) -> Element {
+pub(super) fn CustomDashboard(
+    theme: ThemeConfig,
+    data_layout: super::layout::DataTabLayout,
+    #[props(default)] battery: super::layout::BatteryLayoutConfig,
+    #[props(default)] valve_labels: Vec<(usize, String)>,
+    #[props(default)] test_fire_mode: bool,
+) -> Element {
     // Launch metadata is installed by the parent's effect into the history
     // store. Refresh availability even when no telemetry or editor is active.
     let _ = *super::HEADER_CLOCK_TICK.read();
@@ -733,7 +1128,11 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
     let _ = (&battery, &valve_labels);
     let cards = use_context::<Signal<Vec<Card>>>();
     let extrema_policies = use_memo(use_reactive((&data_layout,), move |(layout,)| {
-        cards.read().iter().map(|card| card_minmax_policy(&layout, card)).collect::<Vec<_>>()
+        cards
+            .read()
+            .iter()
+            .map(|card| card_minmax_policy(&layout, card))
+            .collect::<Vec<_>>()
     }));
     let mut aggregate = use_signal(|| false);
     // Settings → Layout edits the profiles; reload when it saves.
@@ -746,10 +1145,26 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
     let mut camera_error = use_signal(|| "Loading cameras…".to_string());
     use_future(move || async move {
         loop {
-            if cards.peek().iter().any(|card| card.display == "camera" && card.visible) {
-                match super::http_get_json::<super::live_stream_tab::LiveStreamConfig>("/api/live_streams").await {
-                    Ok(next) => { if *cameras.peek() != next { cameras.set(next); } camera_error.set(String::new()); }
-                    Err(error) => { cameras.set(Default::default()); camera_error.set(format!("Camera service unavailable: {error}")); }
+            if cards
+                .peek()
+                .iter()
+                .any(|card| card.display == "camera" && card.visible)
+            {
+                match super::http_get_json::<super::live_stream_tab::LiveStreamConfig>(
+                    "/api/live_streams",
+                )
+                .await
+                {
+                    Ok(next) => {
+                        if *cameras.peek() != next {
+                            cameras.set(next);
+                        }
+                        camera_error.set(String::new());
+                    }
+                    Err(error) => {
+                        cameras.set(Default::default());
+                        camera_error.set(format!("Camera service unavailable: {error}"));
+                    }
                 }
             }
             #[cfg(target_arch = "wasm32")]
@@ -759,17 +1174,34 @@ pub(super) fn CustomDashboard(theme: ThemeConfig, data_layout: super::layout::Da
         }
     });
     let snapshot = cards.read().clone();
-    let live_phase = super::mission_phase::MISSION_PHASE.read().as_ref().map(|view| view.phase);
+    let live_phase = super::mission_phase::MISSION_PHASE
+        .read()
+        .as_ref()
+        .map(|view| view.phase);
     let profiles_snapshot = profiles.read().clone();
-    let shown_phase = (*preview_phase.read()).or(if profiles_snapshot.auto_switch { live_phase } else { None });
+    let shown_phase = (*preview_phase.read()).or(if profiles_snapshot.auto_switch {
+        live_phase
+    } else {
+        None
+    });
     let view: Vec<(usize, bool)> = phase_view(&snapshot, &profiles_snapshot, shown_phase);
     let mut sections = Vec::new();
-    for (index, visible) in &view { let card = &snapshot[*index]; if *visible && !sections.contains(&card.section) { sections.push(card.section.clone()); } }
+    for (index, visible) in &view {
+        let card = &snapshot[*index];
+        if *visible && !sections.contains(&card.section) {
+            sections.push(card.section.clone());
+        }
+    }
     let phase_key = shown_phase.map(|phase| phase.key()).unwrap_or("base");
     let phase_caption = match (*preview_phase.read(), live_phase) {
         (Some(phase), _) => format!("Previewing the {} dashboard", phase.label()),
-        (None, Some(phase)) if profiles_snapshot.auto_switch => format!("{} dashboard · switches with the state", phase.label()),
-        (None, Some(phase)) => format!("Base dashboard · state {} (automatic switching off)", phase.label()),
+        (None, Some(phase)) if profiles_snapshot.auto_switch => {
+            format!("{} dashboard · switches with the state", phase.label())
+        }
+        (None, Some(phase)) => format!(
+            "Base dashboard · state {} (automatic switching off)",
+            phase.label()
+        ),
         (None, None) => "Base dashboard · waiting for the station state".to_string(),
     };
     rsx! {section {class:"gs26-custom-dashboard","data-phase-profile":phase_key,style:"color:{theme.text_primary};--card-button-bg:{theme.button_background};--card-button-border:{theme.button_border};--card-button-text:{theme.button_text};",
@@ -861,28 +1293,58 @@ pub(super) fn editor_items(cards: &[Card]) -> Vec<super::layout_editor::EditorIt
             ..Default::default()
         })
         .collect();
-    for (id, label) in [("new:telemetry", "New telemetry card"), ("new:camera", "New camera card")] {
-        items.push(super::layout_editor::EditorItem { id: id.into(), label: label.into(), group: "New".into(), icon: None, locked: false,
-            hint: if id == "new:camera" { "wide|Camera".into() } else { "normal|Number".into() }, ..Default::default() });
+    for (id, label) in [
+        ("new:telemetry", "New telemetry card"),
+        ("new:camera", "New camera card"),
+    ] {
+        items.push(super::layout_editor::EditorItem {
+            id: id.into(),
+            label: label.into(),
+            group: "New".into(),
+            icon: None,
+            locked: false,
+            hint: if id == "new:camera" {
+                "wide|Camera".into()
+            } else {
+                "normal|Number".into()
+            },
+            ..Default::default()
+        });
     }
     items
 }
 
 /// The shown cards, in order: the editor's one slot.
 pub(super) fn arrangement(cards: &[Card]) -> super::layout_editor::Arrangement {
-    vec![cards.iter().filter(|card| card.visible).map(|card| card.id.clone()).collect()]
+    vec![
+        cards
+            .iter()
+            .filter(|card| card.visible)
+            .map(|card| card.id.clone())
+            .collect(),
+    ]
 }
 
 /// Cards after an editor save: placed cards shown in the editor's order,
 /// the rest kept but hidden; `new:*` placements become new cards. Defaults
 /// that are not in `cards` (after Reset to defaults) are taken from
 /// `defaults`.
-pub(super) fn apply_arrangement(cards: &[Card], defaults: &[Card], arrangement: &super::layout_editor::Arrangement) -> Vec<Card> {
+pub(super) fn apply_arrangement(
+    cards: &[Card],
+    defaults: &[Card],
+    arrangement: &super::layout_editor::Arrangement,
+) -> Vec<Card> {
     let placed: Vec<String> = arrangement.first().cloned().unwrap_or_default();
     let mut out: Vec<Card> = Vec::new();
     for id in &placed {
-        if let Some(card) = cards.iter().chain(defaults.iter()).find(|card| &card.id == id) {
-            if out.iter().any(|c| c.id == card.id) { continue; }
+        if let Some(card) = cards
+            .iter()
+            .chain(defaults.iter())
+            .find(|card| &card.id == id)
+        {
+            if out.iter().any(|c| c.id == card.id) {
+                continue;
+            }
             let mut card = card.clone();
             card.visible = true;
             out.push(card);
@@ -919,7 +1381,11 @@ fn defaults_template() -> Card {
 }
 
 /// The layout defaults with stable ids, for Reset to defaults.
-pub(super) fn default_cards(layout: &super::layout::DataTabLayout, battery: &super::layout::BatteryLayoutConfig, valves: &[(usize, String)]) -> Vec<Card> {
+pub(super) fn default_cards(
+    layout: &super::layout::DataTabLayout,
+    battery: &super::layout::BatteryLayoutConfig,
+    valves: &[(usize, String)],
+) -> Vec<Card> {
     let mut cards = layout_defaults(layout, battery, valves);
     ensure_ids(&mut cards);
     cards
@@ -936,18 +1402,34 @@ pub(super) fn store_cards(mut target: Signal<Vec<Card>>, next: Vec<Card>) {
 /// Miniature of the dashboard for the editor preview: one tile per card at
 /// its width, grouped by section like the real dashboard.
 #[component]
-pub(super) fn DashboardPreview(items: Vec<super::layout_editor::EditorItem>, ids: Vec<String>) -> Element {
+pub(super) fn DashboardPreview(
+    items: Vec<super::layout_editor::EditorItem>,
+    ids: Vec<String>,
+) -> Element {
     let placed: Vec<super::layout_editor::EditorItem> = ids
         .iter()
         .filter_map(|id| {
             let base = super::layout_editor::template_base(id);
-            items.iter().find(|item| item.id == *id || item.id == base).cloned()
+            items
+                .iter()
+                .find(|item| item.id == *id || item.id == base)
+                .cloned()
         })
         .collect();
     let mut sections: Vec<String> = Vec::new();
     for item in &placed {
-        let section = if item.group == "New" { if item.id.starts_with("new:camera") { "Cameras".to_string() } else { "Fill System".to_string() } } else { item.group.clone() };
-        if !sections.contains(&section) { sections.push(section); }
+        let section = if item.group == "New" {
+            if item.id.starts_with("new:camera") {
+                "Cameras".to_string()
+            } else {
+                "Fill System".to_string()
+            }
+        } else {
+            item.group.clone()
+        };
+        if !sections.contains(&section) {
+            sections.push(section);
+        }
     }
     rsx! {
         div { style: "display:flex;flex-direction:column;gap:8px;font-size:11px;",
@@ -987,7 +1469,10 @@ pub(super) fn CardDetails(card_id: String, data_layout: super::layout::DataTabLa
     let mut cards = use_context::<Signal<Vec<Card>>>();
     let mut cameras = use_signal(Vec::<super::live_stream_tab::LiveStreamSpec>::new);
     use_future(move || async move {
-        if let Ok(config) = super::http_get_json::<super::live_stream_tab::LiveStreamConfig>("/api/live_streams").await {
+        if let Ok(config) =
+            super::http_get_json::<super::live_stream_tab::LiveStreamConfig>("/api/live_streams")
+                .await
+        {
             cameras.set(config.streams);
         }
     });
@@ -996,17 +1481,54 @@ pub(super) fn CardDetails(card_id: String, data_layout: super::layout::DataTabLa
         return rsx! { p { "Save the layout first, then open this card to set its data source." } };
     };
     let card = snapshot[index].clone();
-    let observed = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| {
-        latest.keys().map(|id| super::resolve_telemetry_text(*id).to_string()).collect::<Vec<_>>()
-    }).unwrap_or_default();
+    let observed = super::LATEST_TELEMETRY_BY_TYPE
+        .lock()
+        .map(|latest| {
+            latest
+                .keys()
+                .map(|id| super::resolve_telemetry_text(*id).to_string())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let type_choices = data_type_choices(&data_layout, &snapshot, observed);
-    let section_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.section).chain(["Cameras".into()]));
-    let observed_senders = super::LATEST_TELEMETRY_BY_TYPE.lock().map(|latest| latest.values().map(|row| row.sender_id).collect::<Vec<_>>()).unwrap_or_default();
-    let sender_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.sender)
-        .chain(observed_senders.into_iter().map(|id| super::resolve_telemetry_text(id).to_string()))
-        .chain(["", "GS", "RRLS", "RF", "FC", "PB", "AB", "VB", "GB", "DAQ"].map(str::to_string)));
-    let unit_choices = choice_strings(defaults().into_iter().chain(snapshot.iter().cloned()).map(|card| card.unit)
-        .chain(["", "%", "kg", "N", "psi", "psig", "bar", "kPa", "MPa", "V", "A", "°C", "m", "m/s", "m/s²", "g", "deg", "rad", "s", "ms"].map(str::to_string)));
+    let section_choices = choice_strings(
+        defaults()
+            .into_iter()
+            .chain(snapshot.iter().cloned())
+            .map(|card| card.section)
+            .chain(["Cameras".into()]),
+    );
+    let observed_senders = super::LATEST_TELEMETRY_BY_TYPE
+        .lock()
+        .map(|latest| latest.values().map(|row| row.sender_id).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let sender_choices = choice_strings(
+        defaults()
+            .into_iter()
+            .chain(snapshot.iter().cloned())
+            .map(|card| card.sender)
+            .chain(
+                observed_senders
+                    .into_iter()
+                    .map(|id| super::resolve_telemetry_text(id).to_string()),
+            )
+            .chain(
+                ["", "GS", "RRLS", "RF", "FC", "PB", "AB", "VB", "GB", "DAQ"].map(str::to_string),
+            ),
+    );
+    let unit_choices = choice_strings(
+        defaults()
+            .into_iter()
+            .chain(snapshot.iter().cloned())
+            .map(|card| card.unit)
+            .chain(
+                [
+                    "", "%", "kg", "N", "psi", "psig", "bar", "kPa", "MPa", "V", "A", "°C", "m",
+                    "m/s", "m/s²", "g", "deg", "rad", "s", "ms",
+                ]
+                .map(str::to_string),
+            ),
+    );
     let pinned_count = snapshot.iter().filter(|c| c.pinned).count();
     rsx! {
         div { class: "gs26-card-details", style: "display:grid;gap:8px;",
@@ -1033,7 +1555,10 @@ pub(super) fn PhaseProfilesEditor() -> Element {
     let snapshot = cards.read().clone();
     let profiles_snapshot = profiles.read().clone();
     let edit_phase_value = *edit_phase.read();
-    let edit_profile = profiles_snapshot.profile(edit_phase_value).cloned().unwrap_or_default();
+    let edit_profile = profiles_snapshot
+        .profile(edit_phase_value)
+        .cloned()
+        .unwrap_or_default();
     let mut store = move |next: super::mission_phase::PhaseProfiles| {
         save_profiles(&next);
         profiles.set(next);
@@ -1079,11 +1604,15 @@ pub(super) fn PhaseProfilesEditor() -> Element {
 
 #[component]
 fn MaximaCard(card: Card) -> Element {
-    use super::mission_phase::{format_extreme, MaxQuantity, FLIGHT_MAXIMA};
+    use super::mission_phase::{FLIGHT_MAXIMA, MaxQuantity, format_extreme};
     let quantity = MaxQuantity::from_index(card.index);
     let maxima = FLIGHT_MAXIMA.read().clone();
     let (fc, gs) = maxima.quantity(quantity);
-    let primary_style = if fc.is_some() { "font-size:15px;margin-top:4px;" } else { "font-size:20px;font-weight:600;margin-top:6px;" };
+    let primary_style = if fc.is_some() {
+        "font-size:15px;margin-top:4px;"
+    } else {
+        "font-size:20px;font-weight:600;margin-top:6px;"
+    };
     rsx! {section {class:"gs26-maxima-card","data-quantity":"{card.index}",
         strong {class:"gs26-card-label","{card.label}"}
         if let Some(fc) = fc {
@@ -1132,12 +1661,29 @@ window.gs26MiniMap={
  destroy(id){const st=maps.get(id);if(!st)return;maps.delete(id);st.io&&st.io.disconnect();st.map&&st.map.remove();}};})();"#;
 
 #[derive(Clone, PartialEq, Default, Deserialize)]
-struct StationPoint { latitude: f64, longitude: f64, #[serde(default)] stale: bool }
+struct StationPoint {
+    latitude: f64,
+    longitude: f64,
+    #[serde(default)]
+    stale: bool,
+}
 #[derive(Clone, PartialEq, Default, Deserialize)]
-struct StationPoints { #[serde(default)] ground_station: Option<StationPoint>, #[serde(default)] rrls: Option<StationPoint> }
+struct StationPoints {
+    #[serde(default)]
+    ground_station: Option<StationPoint>,
+    #[serde(default)]
+    rrls: Option<StationPoint>,
+}
 
-fn mini_map_snapshot(rocket: Option<(f64, f64)>, altitude_m: Option<f64>, stations: &StationPoints) -> String {
-    let point = |p: &Option<StationPoint>| p.as_ref().map(|p| serde_json::json!({"lat":p.latitude,"lon":p.longitude,"stale":p.stale}));
+fn mini_map_snapshot(
+    rocket: Option<(f64, f64)>,
+    altitude_m: Option<f64>,
+    stations: &StationPoints,
+) -> String {
+    let point = |p: &Option<StationPoint>| {
+        p.as_ref()
+            .map(|p| serde_json::json!({"lat":p.latitude,"lon":p.longitude,"stale":p.stale}))
+    };
     serde_json::json!({
         "rocket": rocket.map(|(lat, lon)| serde_json::json!({"lat":lat,"lon":lon,"alt":altitude_m})),
         "ground_station": point(&stations.ground_station),
@@ -1151,10 +1697,16 @@ fn MiniMapCard(card: Card, dom_id: String) -> Element {
     let mount_id = dom_id.clone();
     use_effect(move || {
         let tiles = super::map_tiles_url();
-        super::js_eval(&format!("{MINI_MAP_JS};window.gs26MiniMap.mount({mount_id:?},{tiles:?});"));
+        super::js_eval(&format!(
+            "{MINI_MAP_JS};window.gs26MiniMap.mount({mount_id:?},{tiles:?});"
+        ));
     });
     let drop_id = dom_id.clone();
-    use_drop(move || super::js_eval(&format!("window.gs26MiniMap&&window.gs26MiniMap.destroy({drop_id:?});")));
+    use_drop(move || {
+        super::js_eval(&format!(
+            "window.gs26MiniMap&&window.gs26MiniMap.destroy({drop_id:?});"
+        ))
+    });
     let loop_id = dom_id.clone();
     use_future(move || {
         let id = loop_id.clone();
@@ -1165,7 +1717,8 @@ fn MiniMapCard(card: Card, dom_id: String) -> Element {
             loop {
                 if super::dashboard_page_visible() {
                     if tick % 3 == 0
-                        && let Ok(next) = super::http_get_json::<StationPoints>("/api/antenna/status").await
+                        && let Ok(next) =
+                            super::http_get_json::<StationPoints>("/api/antenna/status").await
                     {
                         stations = next;
                     }
@@ -1174,13 +1727,20 @@ fn MiniMapCard(card: Card, dom_id: String) -> Element {
                     let altitude = super::latest_rocket_gps_altitude_m_from_store();
                     let snapshot = mini_map_snapshot(rocket, altitude, &stations);
                     if snapshot != last_sent {
-                        super::js_eval(&format!("window.gs26MiniMap&&window.gs26MiniMap.update({id:?},{snapshot});"));
+                        super::js_eval(&format!(
+                            "window.gs26MiniMap&&window.gs26MiniMap.update({id:?},{snapshot});"
+                        ));
                         last_sent = snapshot;
                         let text = match rocket {
-                            Some((lat, lon)) => format!("Rocket {lat:.5}°, {lon:.5}°{}", altitude.map(|a| format!(" · {a:.0} m")).unwrap_or_default()),
+                            Some((lat, lon)) => format!(
+                                "Rocket {lat:.5}°, {lon:.5}°{}",
+                                altitude.map(|a| format!(" · {a:.0} m")).unwrap_or_default()
+                            ),
                             None => "Waiting for rocket GPS".to_string(),
                         };
-                        if *readout.peek() != text { readout.set(text); }
+                        if *readout.peek() != text {
+                            readout.set(text);
+                        }
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -1200,19 +1760,34 @@ fn MiniMapCard(card: Card, dom_id: String) -> Element {
 /// A camera card plays only a started camera that is sending. Cameras are
 /// opt-in: an off camera shows "Camera off" and, for a stream manager, Start.
 #[component]
-fn CameraCard(card: Card, config: super::live_stream_tab::LiveStreamConfig, error: String) -> Element {
-    use super::live_stream_tab::{camera_state, CameraState};
+fn CameraCard(
+    card: Card,
+    config: super::live_stream_tab::LiveStreamConfig,
+    error: String,
+) -> Element {
+    use super::live_stream_tab::{CameraState, camera_state};
     let feed = config.streams.iter().find(|feed| feed.id == card.stream_id);
     let state = camera_state(feed);
-    let label = feed.map(|feed| feed.label.clone()).unwrap_or_else(|| card.stream_id.clone());
+    let label = feed
+        .map(|feed| feed.label.clone())
+        .unwrap_or_else(|| card.stream_id.clone());
     let mut pending = use_signal(String::new);
     let control = {
         let id = card.stream_id.clone();
         move |start: bool| {
             let path = super::live_stream_tab::camera_control_path(&id, start);
-            pending.set(if start { "Starting camera…".into() } else { "Stopping camera…".into() });
+            pending.set(if start {
+                "Starting camera…".into()
+            } else {
+                "Stopping camera…".into()
+            });
             spawn(async move {
-                match super::http_post_json::<serde_json::Value, super::live_stream_tab::CameraRunning>(&path, &serde_json::json!({})).await {
+                match super::http_post_json::<
+                    serde_json::Value,
+                    super::live_stream_tab::CameraRunning,
+                >(&path, &serde_json::json!({}))
+                .await
+                {
                     Ok(_) => pending.set(String::new()),
                     Err(error) => pending.set(format!("Camera control failed: {error}")),
                 }
@@ -1252,15 +1827,28 @@ fn CameraCard(card: Card, config: super::live_stream_tab::LiveStreamConfig, erro
 }
 
 #[component]
-fn CardEditor(card: Card, data_layout: super::layout::DataTabLayout,
-    section_choices: Vec<String>, sender_choices: Vec<String>, unit_choices: Vec<String>,
-    type_choices: Vec<(String, String)>, cameras: Vec<super::live_stream_tab::LiveStreamSpec>,
-    onchange: EventHandler<Card>) -> Element {
-    let observed_count = latest_telemetry_row(&card.data_type, (!card.sender.is_empty()).then_some(card.sender.as_str()))
-        .map(|row| row.values.len()).unwrap_or(0);
+fn CardEditor(
+    card: Card,
+    data_layout: super::layout::DataTabLayout,
+    section_choices: Vec<String>,
+    sender_choices: Vec<String>,
+    unit_choices: Vec<String>,
+    type_choices: Vec<(String, String)>,
+    cameras: Vec<super::live_stream_tab::LiveStreamSpec>,
+    onchange: EventHandler<Card>,
+) -> Element {
+    let observed_count = latest_telemetry_row(
+        &card.data_type,
+        (!card.sender.is_empty()).then_some(card.sender.as_str()),
+    )
+    .map(|row| row.values.len())
+    .unwrap_or(0);
     let channels = card_channels(&data_layout, &card.data_type, card.index, observed_count);
     let ranges = card_ranges(&card);
-    let selected_range = ranges.iter().position(|range| *range == (card.min, card.max)).unwrap_or(0);
+    let selected_range = ranges
+        .iter()
+        .position(|range| *range == (card.min, card.max))
+        .unwrap_or(0);
     rsx! {div {class:"gs26-card-editor",style:"display:grid;gap:6px;margin-bottom:10px;",
         label {"Title " input {value:card.label.clone(),maxlength:"127",oninput:{let card=card.clone();move |e:Event<FormData>|{let mut c=card.clone();c.label=e.value();onchange.call(c);}}}}
         label {"Section " select {aria_label:"Section",value:card.section.clone(),onchange:{let card=card.clone();move |e:Event<FormData>|{let mut c=card.clone();c.section=e.value();onchange.call(c);}},
@@ -1311,7 +1899,7 @@ fn CardEditor(card: Card, data_layout: super::layout::DataTabLayout,
 /// Draw actual timestamps, breaking across telemetry outages. The launch view
 /// uses the full requested window, so absent portions remain visibly empty.
 #[cfg(test)]
-fn trend_path(samples:&[super::dashboard_history::Sample], window:Option<(i64,i64)>) -> String {
+fn trend_path(samples: &[super::dashboard_history::Sample], window: Option<(i64, i64)>) -> String {
     card_values::trend_geometry(samples, window).path
 }
 
@@ -1320,48 +1908,91 @@ mod trend_tests {
     use super::*;
     #[test]
     fn gaps_are_broken_and_capture_has_fixed_time_axis() {
-        let samples=vec![super::super::dashboard_history::Sample{time:10_000,value:-5.,segment:0},
-            super::super::dashboard_history::Sample{time:10_001,value:100.,segment:0},
-            super::super::dashboard_history::Sample{time:30_000,value:0.,segment:0}];
-        let path=trend_path(&samples,Some((10_000,40_000)));
-        assert_eq!(path.matches('M').count(),2);
+        let samples = vec![
+            super::super::dashboard_history::Sample {
+                time: 10_000,
+                value: -5.,
+                segment: 0,
+            },
+            super::super::dashboard_history::Sample {
+                time: 10_001,
+                value: 100.,
+                segment: 0,
+            },
+            super::super::dashboard_history::Sample {
+                time: 30_000,
+                value: 0.,
+                segment: 0,
+            },
+        ];
+        let path = trend_path(&samples, Some((10_000, 40_000)));
+        assert_eq!(path.matches('M').count(), 2);
         assert!(path.contains("M0.00,"));
         assert!(path.contains("M173.33,"));
     }
     #[test]
     fn short_missing_channel_gap_starts_new_subpath() {
-        let samples=vec![
-            super::super::dashboard_history::Sample {time:1000,value:1.,segment:1},
-            super::super::dashboard_history::Sample {time:1001,value:2.,segment:1},
-            super::super::dashboard_history::Sample {time:1003,value:3.,segment:2},
-            super::super::dashboard_history::Sample {time:1004,value:4.,segment:2},
+        let samples = vec![
+            super::super::dashboard_history::Sample {
+                time: 1000,
+                value: 1.,
+                segment: 1,
+            },
+            super::super::dashboard_history::Sample {
+                time: 1001,
+                value: 2.,
+                segment: 1,
+            },
+            super::super::dashboard_history::Sample {
+                time: 1003,
+                value: 3.,
+                segment: 2,
+            },
+            super::super::dashboard_history::Sample {
+                time: 1004,
+                value: 4.,
+                segment: 2,
+            },
         ];
-        let path=trend_path(&samples,None);
-        assert_eq!(path.matches('M').count(),2);
-        assert_eq!(path.matches('L').count(),2);
+        let path = trend_path(&samples, None);
+        assert_eq!(path.matches('M').count(), 2);
+        assert_eq!(path.matches('L').count(), 2);
     }
-
 }
 
 fn pinned_details(card: &Card, value: Option<f32>, age_ms: Option<i64>) -> String {
-    let value = value.map(|value| format!("{value} {}", card.unit)).unwrap_or_else(|| "No sample".into());
-    let age = age_ms.map(|age| format!("received {age} ms ago")).unwrap_or_else(|| "waiting for telemetry".into());
-    let sender = if card.sender.is_empty() { "any sender" } else { card.sender.as_str() };
-    format!("{}: {value}; {age}; source {} / {sender}", card.label, card.data_type)
+    let value = value
+        .map(|value| format!("{value} {}", card.unit))
+        .unwrap_or_else(|| "No sample".into());
+    let age = age_ms
+        .map(|age| format!("received {age} ms ago"))
+        .unwrap_or_else(|| "waiting for telemetry".into());
+    let sender = if card.sender.is_empty() {
+        "any sender"
+    } else {
+        card.sender.as_str()
+    };
+    format!(
+        "{}: {value}; {age}; source {} / {sender}",
+        card.label, card.data_type
+    )
 }
 #[cfg(test)]
 mod pinned_size_tests {
     use super::*;
     #[test]
     fn compact_details_preserve_value_source_and_exact_age_without_reserved_digits() {
-        let mut card=defaults()[0].clone();card.unit="kg".into();card.sender="DAQ".into();
-        let value=-123_456.79_f32;
-        let details=pinned_details(&card,Some(value),Some(12345));
+        let mut card = defaults()[0].clone();
+        card.unit = "kg".into();
+        card.sender = "DAQ".into();
+        let value = -123_456.79_f32;
+        let details = pinned_details(&card, Some(value), Some(12345));
         assert!(details.contains(&format!("{value} kg")));
         assert!(details.contains("12345 ms"));
         assert!(details.contains("DAQ"));
-        let missing=pinned_details(&card,None,None);
-        assert!(missing.contains("No sample"));assert!(missing.contains("waiting for telemetry"));
+        let missing = pinned_details(&card, None, None);
+        assert!(missing.contains("No sample"));
+        assert!(missing.contains("waiting for telemetry"));
     }
 }
 /// Reuse Data's configured view policy without changing saved dashboard cards.
@@ -1373,47 +2004,76 @@ fn card_minmax_policy(layout: &super::layout::DataTabLayout, card: &Card) -> boo
     let mut policy = None;
     let mut ambiguous = false;
     let matches = |kind: &str, sender: Option<&str>, index: usize| {
-        kind == card.data_type && index == card.index
+        kind == card.data_type
+            && index == card.index
             && sender.is_none_or(|sender| !card.sender.is_empty() && sender == card.sender)
     };
     for tab in &layout.tabs {
         let mut visit = |sub: Option<&super::layout::DataSubtabSpec>| {
-            let inherited = sub.and_then(|sub| sub.show_min_max).or(tab.show_min_max).unwrap_or(true);
+            let inherited = sub
+                .and_then(|sub| sub.show_min_max)
+                .or(tab.show_min_max)
+                .unwrap_or(true);
             let mut admit = |visible: bool| {
                 if policy.is_some_and(|previous| previous != visible) {
                     ambiguous = true;
                 }
                 policy = Some(visible);
             };
-            if let Some(items) = sub.and_then(|sub| sub.summary_items.as_ref()).filter(|items| !items.is_empty()) {
+            if let Some(items) = sub
+                .and_then(|sub| sub.summary_items.as_ref())
+                .filter(|items| !items.is_empty())
+            {
                 for item in items {
                     if matches(&item.data_type, item.sender_id.as_deref(), item.index) {
-                        admit(item.show_min_max.unwrap_or(inherited) && item.boolean_labels.is_none());
+                        admit(
+                            item.show_min_max.unwrap_or(inherited) && item.boolean_labels.is_none(),
+                        );
                     }
                 }
             } else {
-                let kind = sub.and_then(|sub| sub.data_type.as_deref()).unwrap_or(&tab.id);
+                let kind = sub
+                    .and_then(|sub| sub.data_type.as_deref())
+                    .unwrap_or(&tab.id);
                 let sender = sub.and_then(|sub| sub.sender_id.as_deref());
-                let channels = sub.and_then(|sub| sub.channels.as_ref()).unwrap_or(&tab.channels);
+                let channels = sub
+                    .and_then(|sub| sub.channels.as_ref())
+                    .unwrap_or(&tab.channels);
                 if card.index < channels.len() && matches(kind, sender, card.index) {
-                    let boolean = sub.and_then(|sub| sub.boolean_labels.as_ref()).or(tab.boolean_labels.as_ref());
-                    let channel_boolean = sub.and_then(|sub| sub.channel_boolean_labels.as_ref())
-                        .or(tab.channel_boolean_labels.as_ref()).and_then(|labels| labels.get(card.index));
+                    let boolean = sub
+                        .and_then(|sub| sub.boolean_labels.as_ref())
+                        .or(tab.boolean_labels.as_ref());
+                    let channel_boolean = sub
+                        .and_then(|sub| sub.channel_boolean_labels.as_ref())
+                        .or(tab.channel_boolean_labels.as_ref())
+                        .and_then(|labels| labels.get(card.index));
                     admit(inherited && boolean.is_none() && channel_boolean.is_none());
                 }
             }
         };
         if let Some(subtabs) = tab.subtabs.as_ref().filter(|subtabs| !subtabs.is_empty()) {
-            for sub in subtabs { visit(Some(sub)); }
+            for sub in subtabs {
+                visit(Some(sub));
+            }
         } else {
             visit(None);
         }
     }
-    if ambiguous { card.display == "trend" } else { policy.unwrap_or(card.display == "trend") }
+    if ambiguous {
+        card.display == "trend"
+    } else {
+        policy.unwrap_or(card.display == "trend")
+    }
 }
 
 #[component]
-fn TelemetryCard(card: Card, #[props(default)] thrust: bool, #[props(default)] aggregate: bool, #[props(default = false)] compact: bool, #[props(default)] show_min_max: bool) -> Element {
+fn TelemetryCard(
+    card: Card,
+    #[props(default)] thrust: bool,
+    #[props(default)] aggregate: bool,
+    #[props(default = false)] compact: bool,
+    #[props(default)] show_min_max: bool,
+) -> Element {
     // Share Data's ingress-driven render cadence. A per-card200ms sampler
     // delayed live values and discarded intermediate display updates.
     let _ = *super::TELEMETRY_RENDER_EPOCH.read();
@@ -1434,21 +2094,40 @@ fn TelemetryCard(card: Card, #[props(default)] thrust: bool, #[props(default)] a
             .max(0)
     });
     // A live over-range channel shows OVR, never a number (the value is null).
-    let over_range = if aggregate { None } else { row.as_ref().and_then(|r| r.over_range_at(card.index)) };
+    let over_range = if aggregate {
+        None
+    } else {
+        row.as_ref().and_then(|r| r.over_range_at(card.index))
+    };
     let live_value = row
         .as_ref()
         .and_then(|r| r.values.get(card.index).copied().flatten())
-        .filter(|v| v.is_finite()).map(|v|if thrust {v*9.80665}else{v});
+        .filter(|v| v.is_finite())
+        .map(|v| if thrust { v * 9.80665 } else { v });
     let _ = *super::FRONTEND_DATA_CLEAR_EPOCH.read();
     let mut samples = if !compact && (aggregate || card.display == "trend") {
-        super::dashboard_trend_samples(&card.data_type,&card.sender,card.index,aggregate)
-    }else{Vec::new()};
-    if thrust {for sample in &mut samples {sample.value *= 9.80665;}}
-    let window=if aggregate {super::dashboard_launch_window()}else{
-        samples.last().map(|last|(last.time.saturating_sub(60_000),last.time))
+        super::dashboard_trend_samples(&card.data_type, &card.sender, card.index, aggregate)
+    } else {
+        Vec::new()
     };
-    let capture=if aggregate {card_values::capture_stats(&samples,window)}else{None};
-    let value=card_values::display_value(aggregate,live_value,capture);
+    if thrust {
+        for sample in &mut samples {
+            sample.value *= 9.80665;
+        }
+    }
+    let window = if aggregate {
+        super::dashboard_launch_window()
+    } else {
+        samples
+            .last()
+            .map(|last| (last.time.saturating_sub(60_000), last.time))
+    };
+    let capture = if aggregate {
+        card_values::capture_stats(&samples, window)
+    } else {
+        None
+    };
+    let value = card_values::display_value(aggregate, live_value, capture);
     let text = value
         .map(|v| {
             if card.display == "state" {
@@ -1458,32 +2137,61 @@ fn TelemetryCard(card: Card, #[props(default)] thrust: bool, #[props(default)] a
                     "Closed / Off".into()
                 }
             } else {
-                format!("{v:.precision$} {}", card.unit, precision=card.precision)
+                format!("{v:.precision$} {}", card.unit, precision = card.precision)
             }
         })
         .unwrap_or_else(|| "—".into());
     let text = over_range.map_or(text, |state| state.text().to_string());
     // Reserve a stable numeric slot so changing digits do not move adjacent pins.
     // Keep full precision; unusually long values remain horizontally scrollable.
-    let compact_number = value.map(|v| if card.display == "state" { text.clone() }
-        else { format!("{v:.precision$}", precision=card.precision) }).unwrap_or_else(|| "—".into());
+    let compact_number = value
+        .map(|v| {
+            if card.display == "state" {
+                text.clone()
+            } else {
+                format!("{v:.precision$}", precision = card.precision)
+            }
+        })
+        .unwrap_or_else(|| "—".into());
     let compact_number = over_range.map_or(compact_number, |state| state.text().to_string());
     let compact_details = match over_range {
         Some(state) => pinned_details(&card, None, age).replacen("No sample", state.title(), 1),
         None => pinned_details(&card, value, age),
     };
-    let compact_stale = age.is_none_or(|age|age>10000);
+    let compact_stale = age.is_none_or(|age| age > 10000);
     let fraction = value
         .map(|v| ((v - card.min) / (card.max - card.min)).clamp(0.0, 1.0))
         .unwrap_or(0.0);
-    let geometry=if card.display=="trend" {card_values::trend_geometry(&samples,window)}else{card_values::TrendGeometry::default()};
-    let has_trend=!geometry.path.is_empty();
-    let minmax=if !compact && show_min_max {
-        if aggregate {capture.map(|stats|(stats.min,stats.max))}else{
-            super::telemetry_channel_minmax(&card.data_type,if card.sender.is_empty(){None}else{Some(&card.sender)},card.index)
-                .map(|(min,max)|if thrust {(min*9.80665,max*9.80665)}else{(min,max)})
+    let geometry = if card.display == "trend" {
+        card_values::trend_geometry(&samples, window)
+    } else {
+        card_values::TrendGeometry::default()
+    };
+    let has_trend = !geometry.path.is_empty();
+    let minmax = if !compact && show_min_max {
+        if aggregate {
+            capture.map(|stats| (stats.min, stats.max))
+        } else {
+            super::telemetry_channel_minmax(
+                &card.data_type,
+                if card.sender.is_empty() {
+                    None
+                } else {
+                    Some(&card.sender)
+                },
+                card.index,
+            )
+            .map(|(min, max)| {
+                if thrust {
+                    (min * 9.80665, max * 9.80665)
+                } else {
+                    (min, max)
+                }
+            })
         }
-    }else{None};
+    } else {
+        None
+    };
     rsx! {div { title:compact.then_some(compact_details.clone()), aria_label:compact.then_some(compact_details.clone()), tabindex:compact.then_some("0"), style: if compact { "display:inline-flex;flex-wrap:nowrap;align-items:baseline;gap:5px;flex:0 1 auto;min-width:0;max-width:100%;" } else { "" },
         strong {class:"gs26-card-label",style:if compact {"min-width:0;max-width:100%;overflow-wrap:anywhere;"}else{""},"{card.label}"}
         div {class:"gs26-card-value",style:if compact {"font-size:13px;display:inline-flex;flex-wrap:nowrap;align-items:baseline;gap:4px;min-width:0;max-width:100%;"} else {"font-size:24px;font-variant-numeric:tabular-nums;"},
@@ -1531,7 +2239,7 @@ pub(super) fn PinnedTelemetry(#[props(default)] test_fire_mode: bool) -> Element
 pub(super) fn HeaderPinSettings() -> Element {
     let mut cards = use_context::<Signal<Vec<Card>>>();
     let snapshot = cards.read().clone();
-    let count = snapshot.iter().filter(|card|card.pinned).count();
+    let count = snapshot.iter().filter(|card| card.pinned).count();
     rsx! {section {
         h3 {style:"display:flex;align-items:center;gap:2px;font-size:15px;",
             span {"Pin telemetry to the top bar ({count}/8)"}
@@ -1556,52 +2264,109 @@ mod tests {
     #[test]
     fn overview_labels_are_not_offered_as_invented_telemetry_types() {
         let layout:super::super::layout::DataTabLayout=serde_json::from_value(serde_json::json!({"tabs":[{"id":"UI_OVERVIEW","label":"Overview","channels":[],"subtabs":[{"id":"all","label":"All","chart_groups":[{"channels":[0],"chart_series":[{"data_type":"REAL_PRESSURE","index":0,"label":"Pressure"}]}],"summary_items":[{"label":"Mass","data_type":"REAL_MASS","index":0}]}]}]})).unwrap();
-        let choices=data_type_choices(&layout,&[],[]);
-        assert!(!choices.iter().any(|(id,_)|id=="UI_OVERVIEW"));
-        for required in ["REAL_PRESSURE","REAL_MASS"] {assert!(choices.iter().any(|(id,_)|id==required));}
+        let choices = data_type_choices(&layout, &[], []);
+        assert!(!choices.iter().any(|(id, _)| id == "UI_OVERVIEW"));
+        for required in ["REAL_PRESSURE", "REAL_MASS"] {
+            assert!(choices.iter().any(|(id, _)| id == required));
+        }
     }
     #[test]
     fn dropdown_ranges_keep_saved_custom_bounds_and_source_defaults() {
-        let mut card = defaults()[0].clone(); card.min = -12.25; card.max = 97.25;
+        let mut card = defaults()[0].clone();
+        card.min = -12.25;
+        card.max = 97.25;
         let ranges = card_ranges(&card);
-        assert_eq!(ranges.iter().filter(|range| **range == (-12.25,97.25)).count(), 1);
-        assert!(ranges.contains(&(0.,16.8)));
-        assert!(ranges.iter().all(|(min,max)| min.is_finite() && max.is_finite() && max > min));
+        assert_eq!(
+            ranges
+                .iter()
+                .filter(|range| **range == (-12.25, 97.25))
+                .count(),
+            1
+        );
+        assert!(ranges.contains(&(0., 16.8)));
+        assert!(
+            ranges
+                .iter()
+                .all(|(min, max)| min.is_finite() && max.is_finite() && max > min)
+        );
     }
     #[test]
     fn source_change_resets_dependent_choices_without_losing_user_labels_or_pins() {
-        let mut card = defaults()[0].clone();card.label="My pressure".into();card.section="Offline custom".into();card.pinned=true;card.index=7;
-        let next=card_with_source(card,"COMBUSTION_CHAMBER_PRESSURE".into());
-        assert_eq!((next.sender.as_str(),next.index,next.unit.as_str(),next.min,next.max),("DAQ",0,"psig",0.,1000.));
-        assert_eq!((next.label.as_str(),next.section.as_str(),next.pinned),("My pressure","Offline custom",true));
+        let mut card = defaults()[0].clone();
+        card.label = "My pressure".into();
+        card.section = "Offline custom".into();
+        card.pinned = true;
+        card.index = 7;
+        let next = card_with_source(card, "COMBUSTION_CHAMBER_PRESSURE".into());
+        assert_eq!(
+            (
+                next.sender.as_str(),
+                next.index,
+                next.unit.as_str(),
+                next.min,
+                next.max
+            ),
+            ("DAQ", 0, "psig", 0., 1000.)
+        );
+        assert_eq!(
+            (next.label.as_str(), next.section.as_str(), next.pinned),
+            ("My pressure", "Offline custom", true)
+        );
         assert!(valid(&[next]));
     }
     #[test]
     fn channel_choices_use_configured_names_and_preserve_an_offline_saved_channel() {
         let layout:super::super::layout::DataTabLayout=serde_json::from_value(serde_json::json!({"tabs":[{"id":"CUSTOM","label":"Custom","channels":["X","Y"],"chart_groups":[{"data_type":"OTHER","channels":[2],"labels":["Pressure"]}]}]})).unwrap();
-        let channels=card_channels(&layout,"CUSTOM",7,3);
-        assert_eq!(channels.iter().map(|(index,_)|*index).collect::<Vec<_>>(),vec![0,1,2,7]);
-        assert_eq!(channels[0].1,"X [0]");assert_eq!(channels[3].1,"Saved channel 7 [7]");
-        assert_eq!(card_channels(&layout,"OTHER",2,0),vec![(2,"Pressure [2]".into())]);
+        let channels = card_channels(&layout, "CUSTOM", 7, 3);
+        assert_eq!(
+            channels.iter().map(|(index, _)| *index).collect::<Vec<_>>(),
+            vec![0, 1, 2, 7]
+        );
+        assert_eq!(channels[0].1, "X [0]");
+        assert_eq!(channels[3].1, "Saved channel 7 [7]");
+        assert_eq!(
+            card_channels(&layout, "OTHER", 2, 0),
+            vec![(2, "Pressure [2]".into())]
+        );
     }
     #[test]
     fn dropdown_choices_preserve_custom_saved_labels_and_remove_duplicates() {
-        let choices=choice_strings(["Custom unit".into(),"kg".into(),"kg".into(),String::new()]);
-        assert_eq!(choices,vec!["","Custom unit","kg"]);
+        let choices = choice_strings([
+            "Custom unit".into(),
+            "kg".into(),
+            "kg".into(),
+            String::new(),
+        ]);
+        assert_eq!(choices, vec!["", "Custom unit", "kg"]);
     }
     #[test]
     fn type_choices_merge_layout_runtime_defaults_and_offline_saved_types() {
-        let value: serde_json::Value = serde_json::from_str(include_str!("../../docs/api-examples/layout.full.json")).unwrap();
-        let mut layout: super::super::layout::DataTabLayout = serde_json::from_value(value["data_tab"].clone()).unwrap();
+        let value: serde_json::Value =
+            serde_json::from_str(include_str!("../../docs/api-examples/layout.full.json")).unwrap();
+        let mut layout: super::super::layout::DataTabLayout =
+            serde_json::from_value(value["data_tab"].clone()).unwrap();
         layout.tabs[0].id = "SCHEMA_ONLY".into();
         layout.tabs[0].label = "Schema sensor".into();
         let mut cards = defaults();
         cards[0].data_type = "OFFLINE_CUSTOM".into();
-        let choices = data_type_choices(&layout, &cards, ["RUNTIME_ONLY".into(), "RUNTIME_ONLY".into()]);
-        for kind in ["SCHEMA_ONLY", "RUNTIME_ONLY", "OFFLINE_CUSTOM", "LOADCELL_WEIGHT_KG"] {
+        let choices = data_type_choices(
+            &layout,
+            &cards,
+            ["RUNTIME_ONLY".into(), "RUNTIME_ONLY".into()],
+        );
+        for kind in [
+            "SCHEMA_ONLY",
+            "RUNTIME_ONLY",
+            "OFFLINE_CUSTOM",
+            "LOADCELL_WEIGHT_KG",
+        ] {
             assert_eq!(choices.iter().filter(|(id, _)| id == kind).count(), 1);
         }
-        assert!(choices.iter().any(|(id, label)| id == "SCHEMA_ONLY" && label == "Schema sensor (SCHEMA_ONLY)"));
+        assert!(
+            choices
+                .iter()
+                .any(|(id, label)| id == "SCHEMA_ONLY" && label == "Schema sensor (SCHEMA_ONLY)")
+        );
         assert!(choices.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
 
@@ -1626,7 +2391,15 @@ mod tests {
         cards.retain(|card| card.data_type != "COMBUSTION_CHAMBER_PRESSURE");
         migrate_default_pressure_cards(&mut cards);
         migrate_default_pressure_cards(&mut cards);
-        let pressure: Vec<_> = cards.iter().filter(|card| matches!(card.data_type.as_str(), "COMBUSTION_CHAMBER_PRESSURE" | "OX_TANK_PRESSURE")).collect();
+        let pressure: Vec<_> = cards
+            .iter()
+            .filter(|card| {
+                matches!(
+                    card.data_type.as_str(),
+                    "COMBUSTION_CHAMBER_PRESSURE" | "OX_TANK_PRESSURE"
+                )
+            })
+            .collect();
         assert_eq!(pressure.len(), 2);
         assert!(pressure.iter().all(|card| card.display == "gauge"));
         assert!(pressure.iter().any(|card| card.sender == "DAQ" && card.data_type == "COMBUSTION_CHAMBER_PRESSURE"));
@@ -1635,7 +2408,17 @@ mod tests {
         migrate_default_pressure_cards(&mut custom);
         assert!(custom == before);
         let mut full = vec![defaults()[0].clone(); 30];
-        full.extend(cards.iter().filter(|card| matches!(card.data_type.as_str(), "LOADCELL_WEIGHT_KG" | "OX_TANK_PRESSURE")).cloned());
+        full.extend(
+            cards
+                .iter()
+                .filter(|card| {
+                    matches!(
+                        card.data_type.as_str(),
+                        "LOADCELL_WEIGHT_KG" | "OX_TANK_PRESSURE"
+                    )
+                })
+                .cloned(),
+        );
         migrate_default_pressure_cards(&mut full);
         assert_eq!(full.len(), 32);
     }
@@ -1645,7 +2428,10 @@ mod tests {
         // The original default dashboard as saved before the rename.
         let mut saved = defaults();
         saved.retain(|card| card.data_type != "COMBUSTION_CHAMBER_PRESSURE");
-        let ox = saved.iter().position(|card| card.data_type == "OX_TANK_PRESSURE").unwrap();
+        let ox = saved
+            .iter()
+            .position(|card| card.data_type == "OX_TANK_PRESSURE")
+            .unwrap();
         saved[ox].data_type = "FUEL_TANK_PRESSURE".into();
         saved[ox].label = "Tank pressure".into();
         let mut custom = saved[ox].clone();
@@ -1655,18 +2441,37 @@ mod tests {
         let mut cards: Vec<Card> = serde_json::from_str(&raw).unwrap();
         assert!(migrate_ox_tank_pressure(&mut cards));
         assert!(!migrate_ox_tank_pressure(&mut cards));
-        assert!(cards.iter().all(|card| card.data_type != "FUEL_TANK_PRESSURE"));
+        assert!(
+            cards
+                .iter()
+                .all(|card| card.data_type != "FUEL_TANK_PRESSURE")
+        );
         assert_eq!(cards[ox].label, "Ox tank pressure");
-        assert_eq!(cards[ox].id, saved[ox].id, "per-phase profiles keep their card");
-        assert_eq!(cards.last().unwrap().label, "Run tank", "an operator's own label is kept");
+        assert_eq!(
+            cards[ox].id, saved[ox].id,
+            "per-phase profiles keep their card"
+        );
+        assert_eq!(
+            cards.last().unwrap().label,
+            "Run tank",
+            "an operator's own label is kept"
+        );
         // The default-layout migration still recognises the old dashboard.
         migrate_default_pressure_cards(&mut cards);
-        assert!(cards.iter().any(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE"));
+        assert!(
+            cards
+                .iter()
+                .any(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE")
+        );
     }
 
     fn render_camera_card(can_manage: bool, online: bool, running: bool) -> String {
         #[derive(Props, Clone, PartialEq)]
-        struct HarnessProps { can_manage: bool, online: bool, running: bool }
+        struct HarnessProps {
+            can_manage: bool,
+            online: bool,
+            running: bool,
+        }
         #[allow(non_snake_case)]
         fn Harness(props: HarnessProps) -> Element {
             let mut card = defaults()[0].clone();
@@ -1677,17 +2482,30 @@ mod tests {
                 can_manage_stream: props.can_manage,
                 can_preview_live: true,
                 streams: vec![super::super::live_stream_tab::LiveStreamSpec {
-                    id: "pad-wide".into(), label: "Pad wide".into(),
+                    id: "pad-wide".into(),
+                    label: "Pad wide".into(),
                     url: "/api/media-assets/streams/pad-wide?ticket=T".into(),
-                    online: props.online, running: props.running, ..Default::default()
+                    online: props.online,
+                    running: props.running,
+                    ..Default::default()
                 }],
                 ..Default::default()
             };
             rsx! { CameraCard { card, config, error: String::new() } }
         }
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let _runtime = runtime.enter();
-        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { can_manage, online, running });
+        let mut dom = VirtualDom::new_with_props(
+            Harness,
+            HarnessProps {
+                can_manage,
+                online,
+                running,
+            },
+        );
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
     }
@@ -1696,17 +2514,36 @@ mod tests {
     fn camera_cards_never_play_an_off_camera_and_offer_start() {
         // Off: a placeholder and, for a stream manager, Start; no player.
         let off = render_camera_card(true, false, false);
-        assert!(off.contains("Camera off") && off.contains("Start camera"), "{off}");
-        assert!(!off.contains("<iframe") && !off.contains("Stop camera"), "{off}");
+        assert!(
+            off.contains("Camera off") && off.contains("Start camera"),
+            "{off}"
+        );
+        assert!(
+            !off.contains("<iframe") && !off.contains("Stop camera"),
+            "{off}"
+        );
         let viewer = render_camera_card(false, false, false);
-        assert!(viewer.contains("Camera off") && viewer.contains("A stream manager can start it."), "{viewer}");
+        assert!(
+            viewer.contains("Camera off") && viewer.contains("A stream manager can start it."),
+            "{viewer}"
+        );
         assert!(!viewer.contains("Start camera"), "{viewer}");
         // Started and connecting: no player yet, Stop.
         let starting = render_camera_card(true, false, true);
-        assert!(starting.contains("Camera starting") && starting.contains("Stop camera") && !starting.contains("<iframe"), "{starting}");
+        assert!(
+            starting.contains("Camera starting")
+                && starting.contains("Stop camera")
+                && !starting.contains("<iframe"),
+            "{starting}"
+        );
         // Started and sending: the player, and Stop.
         let live = render_camera_card(true, true, true);
-        assert!(live.contains("<iframe") && live.contains("Stop camera") && !live.contains("Camera off"), "{live}");
+        assert!(
+            live.contains("<iframe")
+                && live.contains("Stop camera")
+                && !live.contains("Camera off"),
+            "{live}"
+        );
         assert!(!render_camera_card(false, true, true).contains("Stop camera"));
     }
 
@@ -1717,7 +2554,8 @@ mod tests {
         cards[0].stream_id = "pad-wide".into();
         cards[0].width = "full".into();
         assert!(valid(&cards));
-        let restored: Vec<Card> = serde_json::from_str(&serde_json::to_string(&cards).unwrap()).unwrap();
+        let restored: Vec<Card> =
+            serde_json::from_str(&serde_json::to_string(&cards).unwrap()).unwrap();
         assert!(restored == cards);
         cards[0].pinned = true;
         assert!(!valid(&cards));
@@ -1732,7 +2570,9 @@ mod tests {
     #[test]
     fn pins_are_bounded_and_legacy_cards_keep_their_defaults() {
         let mut cards = defaults();
-        for card in cards.iter_mut().take(8) { card.pinned = true; }
+        for card in cards.iter_mut().take(8) {
+            card.pinned = true;
+        }
         assert!(valid(&cards));
         cards[8].pinned = true;
         assert!(!valid(&cards));
@@ -1749,7 +2589,10 @@ mod tests {
 
     /// The layout a real station exports (`/api/layout` inside a replay export).
     fn station_layout() -> super::super::layout::LayoutConfig {
-        serde_json::from_value(crate::backend_contract::fixture("replay-export/flight")["layout"].clone()).unwrap()
+        serde_json::from_value(
+            crate::backend_contract::fixture("replay-export/flight")["layout"].clone(),
+        )
+        .unwrap()
     }
 
     /// The live path: the layout as `/api/layout` serves it (the SEDS
@@ -1759,51 +2602,150 @@ mod tests {
     fn valve_cards_read_the_layouts_display_labels_on_the_live_path() {
         let labels = |layout: &super::super::layout::LayoutConfig| -> Vec<String> {
             let current = defaults();
-            let cards = untouched_layout_defaults(&current, &layout.data_tab, &layout_valve_labels(&layout.state_tab), &layout.battery).unwrap_or(current);
-            cards.into_iter().filter(|c| c.data_type == "VALVE_STATE").map(|c| c.label).collect()
+            let cards = untouched_layout_defaults(
+                &current,
+                &layout.data_tab,
+                &layout_valve_labels(&layout.state_tab),
+                &layout.battery,
+            )
+            .unwrap_or(current);
+            cards
+                .into_iter()
+                .filter(|c| c.data_type == "VALVE_STATE")
+                .map(|c| c.label)
+                .collect()
         };
-        assert_eq!(labels(&station_layout()), ["Pilot", "Vent", "Dump", "Igniter", "Nitrogen", "Nitrous", "Fill Lines"]);
-        let station = super::super::local_station::LocalStation::new(super::super::local_station::demo::session(0), 0);
-        let demo: super::super::layout::LayoutConfig = serde_json::from_slice(&station.request("GET", "/api/layout", None).body).unwrap();
-        assert_eq!(labels(&demo), ["Main", "Vent", "Dump", "Igniter", "Nitrogen", "Nitrous", "Fill lines"]);
-        assert!(!labels(&station_layout()).iter().any(|l| l == "NormallyOpen"));
+        assert_eq!(
+            labels(&station_layout()),
+            [
+                "Pilot",
+                "Vent",
+                "Dump",
+                "Igniter",
+                "Nitrogen",
+                "Nitrous",
+                "Fill Lines"
+            ]
+        );
+        let station = super::super::local_station::LocalStation::new(
+            super::super::local_station::demo::session(0),
+            0,
+        );
+        let demo: super::super::layout::LayoutConfig =
+            serde_json::from_slice(&station.request("GET", "/api/layout", None).body).unwrap();
+        assert_eq!(
+            labels(&demo),
+            [
+                "Main",
+                "Vent",
+                "Dump",
+                "Igniter",
+                "Nitrogen",
+                "Nitrous",
+                "Fill lines"
+            ]
+        );
+        assert!(
+            !labels(&station_layout())
+                .iter()
+                .any(|l| l == "NormallyOpen")
+        );
     }
 
     #[test]
     fn station_layout_defaults_take_labels_units_and_battery_max_from_the_backend() {
         let layout = station_layout();
-        let cards = layout_defaults(&layout.data_tab, &layout.battery, &layout_valve_labels(&layout.state_tab));
+        let cards = layout_defaults(
+            &layout.data_tab,
+            &layout.battery,
+            &layout_valve_labels(&layout.state_tab),
+        );
         assert!(valid(&cards));
-        let battery = |sender: &str| cards.iter().find(|c| c.data_type == "BATTERY_VOLTAGE" && c.sender == sender).unwrap().max;
+        let battery = |sender: &str| {
+            cards
+                .iter()
+                .find(|c| c.data_type == "BATTERY_VOLTAGE" && c.sender == sender)
+                .unwrap()
+                .max
+        };
         assert_eq!(battery("PB"), 8.4, "AV bay source full_voltage");
         assert_eq!(battery("VB"), 16.85);
         assert_eq!(battery("GB"), 16.85);
-        let valves: Vec<&str> = cards.iter().filter(|c| c.data_type == "VALVE_STATE").map(|c| c.label.as_str()).collect();
-        assert_eq!(valves, ["Pilot", "Vent", "Dump", "Igniter", "Nitrogen", "Nitrous", "Fill Lines"], "the state view's display labels, never the data tab's identifiers");
-        let chamber = cards.iter().find(|c| c.data_type == "COMBUSTION_CHAMBER_PRESSURE").unwrap();
+        let valves: Vec<&str> = cards
+            .iter()
+            .filter(|c| c.data_type == "VALVE_STATE")
+            .map(|c| c.label.as_str())
+            .collect();
+        assert_eq!(
+            valves,
+            [
+                "Pilot",
+                "Vent",
+                "Dump",
+                "Igniter",
+                "Nitrogen",
+                "Nitrous",
+                "Fill Lines"
+            ],
+            "the state view's display labels, never the data tab's identifiers"
+        );
+        let chamber = cards
+            .iter()
+            .find(|c| c.data_type == "COMBUSTION_CHAMBER_PRESSURE")
+            .unwrap();
         assert_eq!(chamber.unit, "psig", "formatter suffix");
         // Built-in cards keep their ids so per-phase profiles still match.
-        let builtin = defaults().into_iter().map(|c| c.id).collect::<std::collections::BTreeSet<_>>();
-        assert!(cards.iter().filter(|c| !(c.data_type == "VALVE_STATE" && [3, 6].contains(&c.index))).all(|c| builtin.contains(&c.id)));
-        for dt in ["LOADCELL_50_WEIGHT_KG", "LOADCELL_WEIGHT_KG", "OX_TANK_PRESSURE", "LOADCELL_FILL_PERCENT"] {
-            assert!(cards.iter().any(|c| c.data_type == dt), "{dt} is in the station layout");
+        let builtin = defaults()
+            .into_iter()
+            .map(|c| c.id)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(
+            cards
+                .iter()
+                .filter(|c| !(c.data_type == "VALVE_STATE" && [3, 6].contains(&c.index)))
+                .all(|c| builtin.contains(&c.id))
+        );
+        for dt in [
+            "LOADCELL_50_WEIGHT_KG",
+            "LOADCELL_WEIGHT_KG",
+            "OX_TANK_PRESSURE",
+            "LOADCELL_FILL_PERCENT",
+        ] {
+            assert!(
+                cards.iter().any(|c| c.data_type == dt),
+                "{dt} is in the station layout"
+            );
         }
     }
 
     #[test]
     fn another_vehicle_gets_its_own_channels_and_no_layout_keeps_the_list() {
         let battery = super::super::layout::BatteryLayoutConfig::default();
-        let empty: super::super::layout::DataTabLayout = serde_json::from_value(serde_json::json!({"tabs":[]})).unwrap();
-        assert!(layout_defaults(&empty, &battery, &[]) == defaults(), "no data tab: the built-in list is the fallback");
+        let empty: super::super::layout::DataTabLayout =
+            serde_json::from_value(serde_json::json!({"tabs":[]})).unwrap();
+        assert!(
+            layout_defaults(&empty, &battery, &[]) == defaults(),
+            "no data tab: the built-in list is the fallback"
+        );
 
         let other: super::super::layout::DataTabLayout = serde_json::from_value(serde_json::json!({"tabs":[
             {"id":"HYBRID_PRESSURE","label":"Hybrid pressure","channels":["P"],"channel_formatters":[{"suffix":" bar"}]},
             {"id":"UI_OVERVIEW","label":"Overview","channels":[]}
         ]})).unwrap();
         let cards = layout_defaults(&other, &battery, &[]);
-        let base = cards.iter().filter(|c| c.section != "Flight").collect::<Vec<_>>();
+        let base = cards
+            .iter()
+            .filter(|c| c.section != "Flight")
+            .collect::<Vec<_>>();
         assert_eq!(base.len(), 1, "no foreign fill or battery cards");
-        assert_eq!((base[0].data_type.as_str(), base[0].label.as_str(), base[0].unit.as_str()), ("HYBRID_PRESSURE", "Hybrid pressure", "bar"));
+        assert_eq!(
+            (
+                base[0].data_type.as_str(),
+                base[0].label.as_str(),
+                base[0].unit.as_str()
+            ),
+            ("HYBRID_PRESSURE", "Hybrid pressure", "bar")
+        );
         assert!(valid(&cards));
     }
 
@@ -1812,10 +2754,33 @@ mod tests {
         let layout = station_layout();
         let mut custom = defaults();
         custom[0].label = "Mine".into();
-        assert!(untouched_layout_defaults(&custom, &layout.data_tab, &[], &layout.battery).is_none());
-        let adopted = untouched_layout_defaults(&defaults(), &layout.data_tab, &layout_valve_labels(&layout.state_tab), &layout.battery).unwrap();
-        assert!(adopted == layout_defaults(&layout.data_tab, &layout.battery, &layout_valve_labels(&layout.state_tab)));
-        assert!(untouched_layout_defaults(&adopted, &layout.data_tab, &layout_valve_labels(&layout.state_tab), &layout.battery).is_none());
+        assert!(
+            untouched_layout_defaults(&custom, &layout.data_tab, &[], &layout.battery).is_none()
+        );
+        let adopted = untouched_layout_defaults(
+            &defaults(),
+            &layout.data_tab,
+            &layout_valve_labels(&layout.state_tab),
+            &layout.battery,
+        )
+        .unwrap();
+        assert!(
+            adopted
+                == layout_defaults(
+                    &layout.data_tab,
+                    &layout.battery,
+                    &layout_valve_labels(&layout.state_tab)
+                )
+        );
+        assert!(
+            untouched_layout_defaults(
+                &adopted,
+                &layout.data_tab,
+                &layout_valve_labels(&layout.state_tab),
+                &layout.battery
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -1823,9 +2788,11 @@ mod tests {
         let cards = defaults();
         assert!(valid(&cards));
         for board in ["GB", "VB", "PB"] {
-            assert!(cards
-                .iter()
-                .any(|c| c.data_type == "BATTERY_VOLTAGE" && c.sender == board));
+            assert!(
+                cards
+                    .iter()
+                    .any(|c| c.data_type == "BATTERY_VOLTAGE" && c.sender == board)
+            );
         }
         for dt in [
             "LOADCELL_50_WEIGHT_KG",
@@ -1834,9 +2801,11 @@ mod tests {
             "LOADCELL_FILL_PERCENT",
             "VALVE_STATE",
         ] {
-            assert!(cards
-                .iter()
-                .any(|c| c.data_type == dt && c.section == "Fill System"));
+            assert!(
+                cards
+                    .iter()
+                    .any(|c| c.data_type == dt && c.section == "Fill System")
+            );
         }
     }
     #[test]
@@ -1863,7 +2832,10 @@ mod phase_tests {
         ids.dedup();
         assert_eq!(ids.len(), cards.len());
         for id in super::super::mission_phase::FLIGHT_CARD_IDS {
-            let card = cards.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id}"));
+            let card = cards
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap_or_else(|| panic!("{id}"));
             assert!(!card.visible && card.section == "Flight", "{id}");
             assert!(!pinnable(card) || card.display == "trend");
         }
@@ -1873,23 +2845,49 @@ mod phase_tests {
     fn in_flight_profile_shows_flight_cards_first_and_fill_profile_keeps_base() {
         let cards = defaults();
         let profiles = super::super::mission_phase::PhaseProfiles::default();
-        let flight = phase_view(&cards, &profiles, Some(super::super::mission_phase::Phase::InFlight));
-        let first: Vec<&str> = flight.iter().take(10).map(|(i, _)| cards[*i].id.as_str()).collect();
+        let flight = phase_view(
+            &cards,
+            &profiles,
+            Some(super::super::mission_phase::Phase::InFlight),
+        );
+        let first: Vec<&str> = flight
+            .iter()
+            .take(10)
+            .map(|(i, _)| cards[*i].id.as_str())
+            .collect();
         assert_eq!(first, super::super::mission_phase::FLIGHT_CARD_IDS);
         assert!(flight.iter().take(10).all(|(_, shown)| *shown));
         // Fill data still follows, visible, below the flight data.
-        assert!(flight.iter().skip(10).any(|(i, shown)| *shown && cards[*i].section == "Fill System"));
-        let fill = phase_view(&cards, &profiles, Some(super::super::mission_phase::Phase::Fill));
+        assert!(
+            flight
+                .iter()
+                .skip(10)
+                .any(|(i, shown)| *shown && cards[*i].section == "Fill System")
+        );
+        let fill = phase_view(
+            &cards,
+            &profiles,
+            Some(super::super::mission_phase::Phase::Fill),
+        );
         assert_eq!(cards[fill[0].0].section, "Fill System");
         assert!(fill.iter().all(|(i, shown)| *shown == cards[*i].visible));
-        let landed = phase_view(&cards, &profiles, Some(super::super::mission_phase::Phase::Landed));
+        let landed = phase_view(
+            &cards,
+            &profiles,
+            Some(super::super::mission_phase::Phase::Landed),
+        );
         assert_eq!(cards[landed[0].0].id, "flight-mini-map");
     }
 
     #[test]
     fn saved_layouts_gain_flight_cards_once_and_get_ids() {
-        let mut saved: Vec<Card> = defaults().into_iter().filter(|c| c.section != "Flight").collect();
-        for card in &mut saved { card.id.clear(); }
+        let mut saved: Vec<Card> = defaults()
+            .into_iter()
+            .filter(|c| c.section != "Flight")
+            .collect();
+        for card in &mut saved {
+            card.id.clear();
+        }
         saved[1] = saved[0].clone();
         ensure_ids(&mut saved);
         let mut ids: Vec<_> = saved.iter().map(|c| c.id.clone()).collect();
@@ -1899,7 +2897,11 @@ mod phase_tests {
         let len = saved.len();
         migrate_flight_cards(&mut saved);
         assert_eq!(saved.len(), len);
-        assert!(saved.iter().any(|c| c.id == "flight-mini-map" && !c.visible));
+        assert!(
+            saved
+                .iter()
+                .any(|c| c.id == "flight-mini-map" && !c.visible)
+        );
         assert!(valid(&saved));
         let mut full = vec![defaults()[0].clone(); 32];
         ensure_ids(&mut full);
@@ -1913,10 +2915,17 @@ mod phase_tests {
         let frame = [123.4_f32, 98_765.0, 21.5];
         let cards = defaults();
         let altitude = cards.iter().find(|c| c.id == "flight-altitude").unwrap();
-        assert_eq!((altitude.data_type.as_str(), altitude.unit.as_str()), ("BAROMETER_DATA", "m"));
+        assert_eq!(
+            (altitude.data_type.as_str(), altitude.unit.as_str()),
+            ("BAROMETER_DATA", "m")
+        );
         assert_eq!(frame[altitude.index], 123.4);
         let mut saved = cards.clone();
-        saved.iter_mut().find(|c| c.id == "flight-altitude").unwrap().index = 2;
+        saved
+            .iter_mut()
+            .find(|c| c.id == "flight-altitude")
+            .unwrap()
+            .index = 2;
         migrate_flight_altitude_index(&mut saved);
         assert!(saved == cards);
         // A user's own card on another barometer element is left alone.
@@ -1937,7 +2946,14 @@ mod phase_tests {
     }
     #[test]
     fn test_fire_formats_thrust_without_hiding_dashboard_cards() {
-        let thrust=display_card(defaults().into_iter().find(|c|c.data_type=="LOADCELL_WEIGHT_KG").unwrap(),true);
-        assert_eq!(thrust.label,"Thrust");assert_eq!(thrust.unit,"N");
+        let thrust = display_card(
+            defaults()
+                .into_iter()
+                .find(|c| c.data_type == "LOADCELL_WEIGHT_KG")
+                .unwrap(),
+            true,
+        );
+        assert_eq!(thrust.label, "Thrust");
+        assert_eq!(thrust.unit, "N");
     }
 }

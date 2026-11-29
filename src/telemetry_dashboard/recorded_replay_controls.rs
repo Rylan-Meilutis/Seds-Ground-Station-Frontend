@@ -1,7 +1,6 @@
 //! Programme control for a selected saved recording, separate from camera clips.
 use super::neutral_request_owner;
 use super::{
-
     live_stream_tab::{BroadcastState, LiveStreamConfig, RecordedReplayPlan},
     vehicle_replay::{Recording, Snapshot},
 };
@@ -53,8 +52,13 @@ fn encoded(value: &str) -> String {
     }
     out
 }
-async fn update(authority: neutral_request_owner::Factory, expected: BroadcastState, action: Action) -> Result<BroadcastState, String> {
-    let current = authority.get::<LiveStreamConfig>("/api/live_streams")
+async fn update(
+    authority: neutral_request_owner::Factory,
+    expected: BroadcastState,
+    action: Action,
+) -> Result<BroadcastState, String> {
+    let current = authority
+        .get::<LiveStreamConfig>("/api/live_streams")
         .await?
         .broadcast;
     if current.revision != expected.revision {
@@ -65,7 +69,11 @@ async fn update(authority: neutral_request_owner::Factory, expected: BroadcastSt
         Action::Select(_) | Action::Refresh => {
             let refresh = matches!(&action, Action::Refresh);
             let prior = if refresh {
-                Some(authority.get::<SceneClock>("/api/media-assets/recorded-vehicle/state").await?)
+                Some(
+                    authority
+                        .get::<SceneClock>("/api/media-assets/recorded-vehicle/state")
+                        .await?,
+                )
             } else {
                 None
             };
@@ -77,11 +85,9 @@ async fn update(authority: neutral_request_owner::Factory, expected: BroadcastSt
                     .map(|p| p.recording_id.clone())
                     .ok_or("Select a recording first")?,
             };
-            let saved = authority.get::<Snapshot>(&format!(
-                "/api/recordings/{}/replay/flight",
-                encoded(&id)
-            ))
-            .await?;
+            let saved = authority
+                .get::<Snapshot>(&format!("/api/recordings/{}/replay/flight", encoded(&id)))
+                .await?;
             let (Some(start), Some(end)) = (saved.start_ms, saved.end_ms) else {
                 return Err("This recording has no saved flight samples yet".into());
             };
@@ -134,8 +140,9 @@ async fn update(authority: neutral_request_owner::Factory, expected: BroadcastSt
             }
         }
         _ => {
-            let clock =
-                authority.get::<SceneClock>("/api/media-assets/recorded-vehicle/state").await?;
+            let clock = authority
+                .get::<SceneClock>("/api/media-assets/recorded-vehicle/state")
+                .await?;
             let plan = next
                 .recorded_replay
                 .as_mut()
@@ -163,11 +170,9 @@ async fn update(authority: neutral_request_owner::Factory, expected: BroadcastSt
             }
         }
     }
-    authority.post::<BroadcastState, BroadcastState>(
-        "/api/media-assets/recorded-vehicle/control",
-        &next,
-    )
-    .await
+    authority
+        .post::<BroadcastState, BroadcastState>("/api/media-assets/recorded-vehicle/control", &next)
+        .await
 }
 fn dispatch(
     authority: neutral_request_owner::Factory,
@@ -176,11 +181,16 @@ fn dispatch(
     mut busy: Signal<bool>,
     mut message: Signal<String>,
 ) {
-    if !authority.current(){return;}
+    if !authority.current() {
+        return;
+    }
     if *busy.read() {
         return;
     }
-    if !authority.current(){return;}busy.set(true);
+    if !authority.current() {
+        return;
+    }
+    busy.set(true);
     let expected = base.read().clone();
     authority.spawn(async move {
         match update(authority, expected, action).await {
@@ -219,35 +229,41 @@ pub(super) fn RecordedReplayControls(broadcast: BroadcastState) -> Element {
     let busy = use_signal(|| false);
     let message = use_signal(String::new);
     let mut seek = use_signal(|| None::<u64>);
-    let recordings =
-        use_resource(move || authority.resource(async move { authority.get::<Vec<Recording>>("/api/recordings").await }));
-    use_effect(move || authority.effect(|| {
-        if broadcast.revision >= base.read().revision && broadcast != *base.read() {
-            base.set(broadcast.clone());
-        }
-    }));
+    let recordings = use_resource(move || {
+        authority.resource(async move { authority.get::<Vec<Recording>>("/api/recordings").await })
+    });
+    use_effect(move || {
+        authority.effect(|| {
+            if broadcast.revision >= base.read().revision && broadcast != *base.read() {
+                base.set(broadcast.clone());
+            }
+        })
+    });
     let mut clock = use_resource(move || {
         let key = base.read().recorded_replay.clone();
         authority.resource(async move {
             if key.is_none() {
                 return Ok(None);
             }
-            authority.get::<SceneClock>("/api/media-assets/recorded-vehicle/state")
+            authority
+                .get::<SceneClock>("/api/media-assets/recorded-vehicle/state")
                 .await
                 .map(Some)
         })
     });
-    use_future(move || authority.run(async move {
-        loop {
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-            if base.read().recorded_replay.is_some() {
-                clock.restart();
+    use_future(move || {
+        authority.run(async move {
+            loop {
+                #[cfg(target_arch = "wasm32")]
+                gloo_timers::future::TimeoutFuture::new(1000).await;
+                #[cfg(not(target_arch = "wasm32"))]
+                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+                if base.read().recorded_replay.is_some() {
+                    clock.restart();
+                }
             }
-        }
-    }));
+        })
+    });
     let current = base.read().clone();
     let plan = current.recorded_replay.clone();
     let position = clock
@@ -267,7 +283,9 @@ pub(super) fn RecordedReplayControls(broadcast: BroadcastState) -> Element {
         .and_then(|v| v.as_ref().ok())
         .cloned()
         .unwrap_or_default();
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {section {class:"gs26-recorded-replay-controls",style:"padding:16px;border:1px solid #344454;border-radius:12px;display:grid;gap:12px;",
         h3 {style:"margin:0;","Recorded flight replay"}
         div {style:"display:flex;align-items:end;gap:10px;flex-wrap:wrap;",

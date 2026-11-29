@@ -153,13 +153,17 @@ impl View {
     pub fn may_show_empty_history(&self, severity: Severity) -> bool {
         match self.snapshot() {
             None => !self.invalid,
-            Some(snapshot) => self.summary(false, false).snapshot_current
-                && !snapshot.records.iter().any(|record| record.severity == severity),
+            Some(snapshot) => {
+                self.summary(false, false).snapshot_current
+                    && !snapshot
+                        .records
+                        .iter()
+                        .any(|record| record.severity == severity)
+            }
         }
     }
     pub fn typed_history_unconfirmed(&self) -> bool {
-        (self.snapshot.is_some() || self.invalid)
-            && !self.summary(false, false).snapshot_current
+        (self.snapshot.is_some() || self.invalid) && !self.summary(false, false).snapshot_current
     }
     pub fn ingest(&mut self, connection: u64, next: Snapshot) -> Ingest {
         if connection != self.connection
@@ -548,7 +552,14 @@ mod tests {
         view.ingest(token, empty);
         assert!(view.may_show_empty_history(Severity::Error));
         assert!(view.may_show_empty_history(Severity::Warning));
-        for (index, state) in [ConditionState::Active, ConditionState::Unknown, ConditionState::Resolved].into_iter().enumerate() {
+        for (index, state) in [
+            ConditionState::Active,
+            ConditionState::Unknown,
+            ConditionState::Resolved,
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut row = snapshot(Some(state));
             row.revision = 3 + index as u64;
             view.ingest(token, row);

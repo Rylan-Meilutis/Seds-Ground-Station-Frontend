@@ -1,8 +1,11 @@
 //! Original gesture identity for press, confirmation, native queues and proxy.
 //! Capture before the first yield. Never recapture a lease on release/dequeue.
+use super::{EpochFence, UrlConfig, auth, station_policy_context};
 use dioxus::prelude::*;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use super::{auth, station_policy_context, EpochFence, UrlConfig};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Clone)]
 enum Authority {
@@ -28,12 +31,24 @@ impl CommandOwner {
         let required = station_policy_context::epoch_fencing_required();
         // Exact ActionPolicy producer bytes at genuine intent creation. A form
         // origin can never substitute for a control's emergency receiver tuple.
-        let control_origin = super::ACTION_POLICY_SIGNAL.read().controls.iter()
-            .find(|c| c.cmd == command).and_then(|c| c.control_origin.clone());
-        if station_policy_context::control_origin_required() && control_origin.as_deref().is_none_or(str::is_empty) {
-            return Err("Control origin is unavailable; obtain current policy and create a new intent.".into());
+        let control_origin = super::ACTION_POLICY_SIGNAL
+            .read()
+            .controls
+            .iter()
+            .find(|c| c.cmd == command)
+            .and_then(|c| c.control_origin.clone());
+        if station_policy_context::control_origin_required()
+            && control_origin.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(
+                "Control origin is unavailable; obtain current policy and create a new intent."
+                    .into(),
+            );
         }
-        let observed_emergency = super::ACTION_POLICY_SIGNAL.read().controls.iter()
+        let observed_emergency = super::ACTION_POLICY_SIGNAL
+            .read()
+            .controls
+            .iter()
             .any(|c| c.cmd == command && c.epoch_fence == EpochFence::EmergencyStop);
         let (authority, epoch) = if required && observed_emergency {
             let lease = station_policy_context::capture_emergency_current()?;
@@ -56,7 +71,9 @@ impl CommandOwner {
             skip_tls: UrlConfig::_skip_tls_verify(),
             mount: super::dashboard_gen(),
             alive: super::dashboard_alive(),
-            authority, epoch, control_origin,
+            authority,
+            epoch,
+            control_origin,
         };
         owner.check()?;
         Ok(owner)
@@ -73,12 +90,18 @@ impl CommandOwner {
         {
             return Err("Command retired: original station, login or connection changed.".into());
         }
-        if station_policy_context::control_origin_required() && self.control_origin.as_deref().is_none_or(str::is_empty) {
+        if station_policy_context::control_origin_required()
+            && self.control_origin.as_deref().is_none_or(str::is_empty)
+        {
             return Err("Original control origin is missing.".into());
         }
         if let Some(original) = &self.control_origin {
-            let current = super::ACTION_POLICY_SIGNAL.read().controls.iter()
-                .find(|c| c.cmd == self.command).and_then(|c| c.control_origin.clone());
+            let current = super::ACTION_POLICY_SIGNAL
+                .read()
+                .controls
+                .iter()
+                .find(|c| c.cmd == self.command)
+                .and_then(|c| c.control_origin.clone());
             if current.as_ref() != Some(original) {
                 return Err("Original control context retired; create a new intent.".into());
             }
@@ -89,30 +112,58 @@ impl CommandOwner {
                 lease.check_current()?;
                 if station_policy_context::epoch_fencing_required()
                     && super::ACTION_POLICY_SIGNAL.read().controls.iter().any(|c| {
-                        c.cmd == self.command && c.epoch_fence == EpochFence::EmergencyStop && c.enabled
+                        c.cmd == self.command
+                            && c.epoch_fence == EpochFence::EmergencyStop
+                            && c.enabled
                     })
-                { Ok(()) } else { Err("Emergency classification is no longer available.".into()) }
+                {
+                    Ok(())
+                } else {
+                    Err("Emergency classification is no longer available.".into())
+                }
             }
             Authority::LegacyEmergency => {
-                if !station_policy_context::epoch_fencing_required() { Ok(()) }
-                else { Err("Legacy command owner retired after policy support was observed.".into()) }
+                if !station_policy_context::epoch_fencing_required() {
+                    Ok(())
+                } else {
+                    Err("Legacy command owner retired after policy support was observed.".into())
+                }
             }
         }
     }
     pub(super) fn is_emergency(&self) -> bool {
-        matches!(self.authority, Authority::ObservedEmergency(_) | Authority::LegacyEmergency)
+        matches!(
+            self.authority,
+            Authority::ObservedEmergency(_) | Authority::LegacyEmergency
+        )
     }
-    pub(super) fn command(&self) -> &str { &self.command }
-    pub(super) fn epoch(&self) -> Option<&str> { self.epoch.as_deref() }
-    pub(super) fn control_origin(&self) -> Option<&str> { self.control_origin.as_deref() }
-    pub(super) fn token(&self) -> Option<&str> { self.identity.token() }
-    pub(super) fn base(&self) -> &str { &self.base }
-    pub(super) fn is_current(&self) -> bool { self.check().is_ok() }
+    pub(super) fn command(&self) -> &str {
+        &self.command
+    }
+    pub(super) fn epoch(&self) -> Option<&str> {
+        self.epoch.as_deref()
+    }
+    pub(super) fn control_origin(&self) -> Option<&str> {
+        self.control_origin.as_deref()
+    }
+    pub(super) fn token(&self) -> Option<&str> {
+        self.identity.token()
+    }
+    pub(super) fn base(&self) -> &str {
+        &self.base
+    }
+    pub(super) fn is_current(&self) -> bool {
+        self.check().is_ok()
+    }
     pub(super) fn wire_message(&self) -> Result<String, String> {
         self.check()?;
         let mut message = serde_json::json!({"cmd":self.command});
-        if let Some(epoch) = self.epoch() { message[station_policy_context::WS_EPOCH_FIELD] = epoch.into(); }
-        if let Some(origin) = self.control_origin() { message["control_origin"] = origin.into(); }
+        if let Some(epoch) = self.epoch() {
+            message[station_policy_context::WS_EPOCH_FIELD] = epoch.into();
+        }
+        if let Some(origin) = self.control_origin() {
+            message["control_origin"] = origin.into();
+        }
         serde_json::to_string(&message).map_err(|e| e.to_string())
     }
 }
@@ -120,14 +171,26 @@ impl CommandOwner {
 /// Input origin is presentation provenance, never server permission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PressOrigin {
-    Pointer { id: i32, touch: bool, button: Option<dioxus::html::input_data::MouseButton> },
-    Touch { id: i32 },
-    Mouse { button: dioxus::html::input_data::MouseButton },
+    Pointer {
+        id: i32,
+        touch: bool,
+        button: Option<dioxus::html::input_data::MouseButton>,
+    },
+    Touch {
+        id: i32,
+    },
+    Mouse {
+        button: dioxus::html::input_data::MouseButton,
+    },
     Keyboard,
     Accessible,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClickOrigin { Pointer, KeyboardOrAccessible, Unknown }
+pub(super) enum ClickOrigin {
+    Pointer,
+    KeyboardOrAccessible,
+    Unknown,
+}
 impl ClickOrigin {
     pub fn from_mouse_detail(detail: Option<i32>) -> Self {
         match detail {
@@ -146,9 +209,14 @@ pub(super) struct KeyboardSources {
 }
 impl KeyboardSources {
     pub fn remember(&mut self, source: &str) {
-        if self.sources.contains(source) { return; }
-        if self.sources.len() >= 64 || source.len() > 256 { self.overflow = true; }
-        else { self.sources.insert(source.into()); }
+        if self.sources.contains(source) {
+            return;
+        }
+        if self.sources.len() >= 64 || source.len() > 256 {
+            self.overflow = true;
+        } else {
+            self.sources.insert(source.into());
+        }
     }
     pub fn blocks_uncorrelated(&self, source: &str) -> bool {
         self.overflow || self.sources.contains(source)
@@ -184,30 +252,60 @@ pub(super) async fn post_primary(owner: &CommandOwner) -> Result<auth::CommandPr
     owner.check()?;
     let base = if owner.base().is_empty() {
         #[cfg(not(target_arch = "wasm32"))]
-        { "http://localhost:3000".to_owned() }
+        {
+            "http://localhost:3000".to_owned()
+        }
         #[cfg(target_arch = "wasm32")]
-        { web_sys::window().ok_or("Window unavailable")?.location().origin().map_err(|_| "Origin unavailable")? }
-    } else { owner.base().trim_end_matches('/').to_owned() };
+        {
+            web_sys::window()
+                .ok_or("Window unavailable")?
+                .location()
+                .origin()
+                .map_err(|_| "Origin unavailable")?
+        }
+    } else {
+        owner.base().trim_end_matches('/').to_owned()
+    };
     let body = serde_json::to_string(owner.command()).map_err(|e| e.to_string())?;
     // A local station acknowledges the command itself; nothing is sent.
-    if let Some(reply) = super::station_link::request("POST", "/api/command", Some(body.as_bytes())) {
-        return Err(format!("HTTP {}: {}", reply.status, reply.text().chars().take(200).collect::<String>()));
+    if let Some(reply) = super::station_link::request("POST", "/api/command", Some(body.as_bytes()))
+    {
+        return Err(format!(
+            "HTTP {}: {}",
+            reply.status,
+            reply.text().chars().take(200).collect::<String>()
+        ));
     }
     #[cfg(not(target_arch = "wasm32"))]
     let (status, text) = {
-        let client = auth::build_native_http_client(owner.skip_tls,
-            std::time::Duration::from_secs(8), std::time::Duration::from_secs(8))?;
-        let mut request = client.post(format!("{base}/api/command"))
-            .header("Content-Type", "application/json").body(body);
-        if let Some(token) = owner.token() { request = request.bearer_auth(token); }
-        if let Some(epoch) = owner.epoch() { request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch); }
-        if let Some(origin) = owner.control_origin() { request = request.header("X-Station-Control-Origin", origin); }
+        let client = auth::build_native_http_client(
+            owner.skip_tls,
+            std::time::Duration::from_secs(8),
+            std::time::Duration::from_secs(8),
+        )?;
+        let mut request = client
+            .post(format!("{base}/api/command"))
+            .header("Content-Type", "application/json")
+            .body(body);
+        if let Some(token) = owner.token() {
+            request = request.bearer_auth(token);
+        }
+        if let Some(epoch) = owner.epoch() {
+            request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch);
+        }
+        if let Some(origin) = owner.control_origin() {
+            request = request.header("X-Station-Control-Origin", origin);
+        }
         owner.check()?;
         let response = super::native_session::await_owned(request.send(), || owner.is_current())
-            .await.ok_or("Original command owner retired")?.map_err(|e| e.to_string())?;
+            .await
+            .ok_or("Original command owner retired")?
+            .map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
         let text = super::native_session::await_owned(response.text(), || owner.is_current())
-            .await.ok_or("Original command owner retired")?.map_err(|e| e.to_string())?;
+            .await
+            .ok_or("Original command owner retired")?
+            .map_err(|e| e.to_string())?;
         (status, text)
     };
     #[cfg(target_arch = "wasm32")]
@@ -216,11 +314,18 @@ pub(super) async fn post_primary(owner: &CommandOwner) -> Result<auth::CommandPr
         let _cancel = super::HttpAbortOnDrop(controller.clone());
         let signal = controller.signal();
         let mut request = gloo_net::http::Request::post(&format!("{base}/api/command"))
-            .abort_signal(Some(&signal)).redirect(web_sys::RequestRedirect::Error)
+            .abort_signal(Some(&signal))
+            .redirect(web_sys::RequestRedirect::Error)
             .header("Content-Type", "application/json");
-        if let Some(token) = owner.token() { request = request.header("Authorization", &format!("Bearer {token}")); }
-        if let Some(epoch) = owner.epoch() { request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch); }
-        if let Some(origin) = owner.control_origin() { request = request.header("X-Station-Control-Origin", origin); }
+        if let Some(token) = owner.token() {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        if let Some(epoch) = owner.epoch() {
+            request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch);
+        }
+        if let Some(origin) = owner.control_origin() {
+            request = request.header("X-Station-Control-Origin", origin);
+        }
         let request = request.body(body).map_err(|e| e.to_string())?;
         owner.check()?;
         let fetch = async {
@@ -229,17 +334,26 @@ pub(super) async fn post_primary(owner: &CommandOwner) -> Result<auth::CommandPr
             let text = response.text().await.map_err(|e| e.to_string())?;
             Ok::<_, String>((status, text))
         };
-        let bounded = futures_util::future::select(Box::pin(fetch),
-            Box::pin(gloo_timers::future::TimeoutFuture::new(15_000)));
-        match super::native_session::await_owned(bounded, || owner.is_current()).await
-            .ok_or("Original command owner retired")? {
+        let bounded = futures_util::future::select(
+            Box::pin(fetch),
+            Box::pin(gloo_timers::future::TimeoutFuture::new(15_000)),
+        );
+        match super::native_session::await_owned(bounded, || owner.is_current())
+            .await
+            .ok_or("Original command owner retired")?
+        {
             futures_util::future::Either::Left((result, _)) => result?,
-            futures_util::future::Either::Right(_) => return Err("Primary command request timed out".into()),
+            futures_util::future::Either::Right(_) => {
+                return Err("Primary command request timed out".into());
+            }
         }
     };
     owner.check()?;
     if !(200..300).contains(&status) {
-        return Err(format!("HTTP {status}: {}", text.chars().take(200).collect::<String>()));
+        return Err(format!(
+            "HTTP {status}: {}",
+            text.chars().take(200).collect::<String>()
+        ));
     }
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
@@ -252,4 +366,6 @@ pub(super) fn isolated_test_child(module: &str, name: &str) -> bool {
     transport_tests::child(module, name)
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
-pub(super) fn legacy_test_dom(base: &str) -> VirtualDom { transport_tests::dom(base) }
+pub(super) fn legacy_test_dom(base: &str) -> VirtualDom {
+    transport_tests::dom(base)
+}

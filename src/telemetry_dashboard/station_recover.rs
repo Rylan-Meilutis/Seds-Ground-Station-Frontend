@@ -28,7 +28,12 @@ pub(super) fn listed(policy: &super::ActionPolicyMsg) -> bool {
 
 /// Why the button is disabled here, or None. Local reasons first, then the
 /// station's own.
-pub(super) fn disabled_reason(server: Option<&str>, rrls: bool, permitted: bool, connected: bool) -> Option<String> {
+pub(super) fn disabled_reason(
+    server: Option<&str>,
+    rrls: bool,
+    permitted: bool,
+    connected: bool,
+) -> Option<String> {
     if rrls {
         Some("Recover station runs on the primary ground station.".into())
     } else if !permitted {
@@ -58,8 +63,12 @@ use super::board_recovery_panel::server_refusal;
 pub(super) fn outcome_message(result: Result<serde_json::Value, String>) -> String {
     match result {
         Ok(value) => {
-            let state = value["flight_state_label"].as_str().unwrap_or("its recovered state");
-            let mut text = format!("Station recovered: its Abort latch is cleared and it is in {state}. No board was reset.");
+            let state = value["flight_state_label"]
+                .as_str()
+                .unwrap_or("its recovered state");
+            let mut text = format!(
+                "Station recovered: its Abort latch is cleared and it is in {state}. No board was reset."
+            );
             if value["published"] == false {
                 text.push_str(" Its new state could not be published or saved; a restart returns it to Aborted.");
             }
@@ -132,7 +141,8 @@ mod tests {
     use crate::telemetry_dashboard::ActionPolicyMsg;
 
     fn policy(value: serde_json::Value) -> ActionPolicyMsg {
-        let mut base = serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,"controls":[]});
+        let mut base =
+            serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,"controls":[]});
         if !value.is_null() {
             base["station_recovery"] = value;
         }
@@ -145,17 +155,37 @@ mod tests {
         let ready = policy(serde_json::json!({"target_state_label":"Startup"}));
         assert!(listed(&ready));
         assert_eq!(ready.station_recovery.unwrap().disabled_reason, None);
-        let blocked = policy(serde_json::json!({"disabled_reason":"VB still reports Abort.","target_state_label":"Startup"}));
-        assert_eq!(blocked.station_recovery.unwrap().disabled_reason.as_deref(), Some("VB still reports Abort."));
+        let blocked = policy(
+            serde_json::json!({"disabled_reason":"VB still reports Abort.","target_state_label":"Startup"}),
+        );
+        assert_eq!(
+            blocked.station_recovery.unwrap().disabled_reason.as_deref(),
+            Some("VB still reports Abort.")
+        );
     }
 
     #[test]
     fn disabled_reason_names_the_local_cause_first_then_the_stations() {
         assert_eq!(disabled_reason(None, false, true, true), None);
-        assert_eq!(disabled_reason(Some("VB still reports Abort."), false, true, true).as_deref(), Some("VB still reports Abort."));
-        assert!(disabled_reason(None, true, true, true).unwrap().contains("primary ground station"));
-        assert!(disabled_reason(Some("x"), false, false, true).unwrap().contains("Not permitted"));
-        assert!(disabled_reason(None, false, true, false).unwrap().contains("Not connected"));
+        assert_eq!(
+            disabled_reason(Some("VB still reports Abort."), false, true, true).as_deref(),
+            Some("VB still reports Abort.")
+        );
+        assert!(
+            disabled_reason(None, true, true, true)
+                .unwrap()
+                .contains("primary ground station")
+        );
+        assert!(
+            disabled_reason(Some("x"), false, false, true)
+                .unwrap()
+                .contains("Not permitted")
+        );
+        assert!(
+            disabled_reason(None, false, true, false)
+                .unwrap()
+                .contains("Not connected")
+        );
     }
 
     #[test]
@@ -169,12 +199,28 @@ mod tests {
 
     #[test]
     fn outcome_shows_the_new_state_or_the_stations_refusal() {
-        let ok = outcome_message(Ok(serde_json::json!({"recovered":true,"flight_state_label":"Startup","published":true})));
-        assert_eq!(ok, "Station recovered: its Abort latch is cleared and it is in Startup. No board was reset.");
-        let unsaved = outcome_message(Ok(serde_json::json!({"recovered":true,"flight_state_label":"Startup","published":false})));
-        assert!(unsaved.contains("restart returns it to Aborted"), "{unsaved}");
-        let refused = outcome_message(Err(r#"HTTP 409: {"error":"recover_station_refused","message":"VB still reports Abort."}"#.into()));
+        let ok = outcome_message(Ok(
+            serde_json::json!({"recovered":true,"flight_state_label":"Startup","published":true}),
+        ));
+        assert_eq!(
+            ok,
+            "Station recovered: its Abort latch is cleared and it is in Startup. No board was reset."
+        );
+        let unsaved = outcome_message(Ok(
+            serde_json::json!({"recovered":true,"flight_state_label":"Startup","published":false}),
+        ));
+        assert!(
+            unsaved.contains("restart returns it to Aborted"),
+            "{unsaved}"
+        );
+        let refused = outcome_message(Err(
+            r#"HTTP 409: {"error":"recover_station_refused","message":"VB still reports Abort."}"#
+                .into(),
+        ));
         assert_eq!(refused, "Station not recovered: VB still reports Abort.");
-        assert_eq!(outcome_message(Err("network down".into())), "Station not recovered: network down");
+        assert_eq!(
+            outcome_message(Err("network down".into())),
+            "Station not recovered: network down"
+        );
     }
 }

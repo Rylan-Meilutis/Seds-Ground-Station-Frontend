@@ -423,7 +423,14 @@ pub fn DetailedTab(
                         super::MISSION_PHASE
                             .read()
                             .as_ref()
-                            .map(|phase| if phase.disconnect_aborts_armed { "Armed" } else { "Not armed" }.to_string())
+                            .map(|phase| {
+                                if phase.disconnect_aborts_armed {
+                                    "Armed"
+                                } else {
+                                    "Not armed"
+                                }
+                                .to_string()
+                            })
                             .unwrap_or_else(|| translate_text("Unavailable")),
                     ),
                     (

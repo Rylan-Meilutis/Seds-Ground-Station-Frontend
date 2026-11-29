@@ -112,8 +112,12 @@ pub(super) struct Seed {
     revision: u64,
 }
 impl Seed {
-    pub(super) fn http_owner(&self) -> std::rc::Rc<recording_download::ExportOwner> { self.http.clone() }
-    pub(super) fn read_context(&self) -> incoming_epoch::ReadContext { self.owner.applied.clone() }
+    pub(super) fn http_owner(&self) -> std::rc::Rc<recording_download::ExportOwner> {
+        self.http.clone()
+    }
+    pub(super) fn read_context(&self) -> incoming_epoch::ReadContext {
+        self.owner.applied.clone()
+    }
     pub(super) fn current(&self) -> bool {
         self.http.is_current()
             && self.owner.current()
@@ -133,7 +137,11 @@ pub(super) fn begin_seed() -> Option<Seed> {
     let revision = state.revision;
     drop(state);
     let http = recording_download::ExportOwner::capture_observer_selected(|| true).ok()?;
-    Some(Seed { http, owner, revision })
+    Some(Seed {
+        http,
+        owner,
+        revision,
+    })
 }
 /// Original HTTP owner fences auth ABA, actual reconnect counters, mount and
 /// clear epochs. The serial additionally rejects delayed obsolete observers.

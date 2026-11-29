@@ -14,7 +14,10 @@ pub(super) fn notice_text(status: &LaunchZeroStatus) -> String {
 }
 
 #[component]
-pub(super) fn LaunchZeroNotice(action_policy: Signal<ActionPolicyMsg>, theme: ThemeConfig) -> Element {
+pub(super) fn LaunchZeroNotice(
+    action_policy: Signal<ActionPolicyMsg>,
+    theme: ThemeConfig,
+) -> Element {
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let Some(status) = action_policy.read().launch_zero.clone() else {
@@ -72,12 +75,16 @@ mod tests {
         let status = policy.launch_zero.unwrap();
         assert_eq!(notice_text(&status), "Zeroing loadcell before Launch, 7 s");
         assert_eq!(
-            notice_text(&LaunchZeroStatus { sending: true, ..status }),
+            notice_text(&LaunchZeroStatus {
+                sending: true,
+                ..status
+            }),
             "Loadcell zero finished; sending Launch."
         );
         // Older stations omit the field: no notice.
         let old: ActionPolicyMsg =
-            serde_json::from_value(serde_json::json!({"key_enabled": true, "controls": []})).unwrap();
+            serde_json::from_value(serde_json::json!({"key_enabled": true, "controls": []}))
+                .unwrap();
         assert!(old.launch_zero.is_none());
     }
 }

@@ -4,9 +4,11 @@
 //! duration, hotkeys and tally. Layouts, scenes and sources are the
 //! station's (`/api/studio`); the station checks stream-manager access on
 //! every request. Preview is this operator's own choice; Program is shared.
-use super::live_stream_tab::{media_url, BroadcastState};
+use super::live_stream_tab::{BroadcastState, media_url};
 use super::neutral_request_owner;
-use super::studio_model::{self as model, Layout, Scene, Slot, Source, StudioView, Tally, Transition, TransitionKind};
+use super::studio_model::{
+    self as model, Layout, Scene, Slot, Source, StudioView, Tally, Transition, TransitionKind,
+};
 use dioxus::prelude::*;
 use std::rc::Rc;
 
@@ -95,13 +97,28 @@ fn live_value(source: &Source, telemetry: &Option<serde_json::Value>) -> Option<
         "stats" | "stats_bar" | "plot" | "lower_third" => {
             let stats = t["stats"].as_array()?;
             let stat = if source.view == "lower_third" {
-                stats.iter().find(|s| s["label"].as_str().is_some_and(|l| l.to_lowercase().contains("altitude"))).or(stats.first())?
+                stats
+                    .iter()
+                    .find(|s| {
+                        s["label"]
+                            .as_str()
+                            .is_some_and(|l| l.to_lowercase().contains("altitude"))
+                    })
+                    .or(stats.first())?
             } else {
                 stats.first()?
             };
             let value = stat["value"].as_f64()?;
             let precision = stat["precision"].as_u64().unwrap_or(1).min(6) as usize;
-            Some(format!("{} {value:.precision$} {}", stat["label"].as_str().unwrap_or(""), stat["unit"].as_str().unwrap_or("")).trim().to_owned())
+            Some(
+                format!(
+                    "{} {value:.precision$} {}",
+                    stat["label"].as_str().unwrap_or(""),
+                    stat["unit"].as_str().unwrap_or("")
+                )
+                .trim()
+                .to_owned(),
+            )
         }
         _ => None,
     }
@@ -123,9 +140,15 @@ fn slot_style(slot: &Slot) -> String {
 }
 
 /// A source drawn small: kind badge, label, state and a live value.
-fn source_chip(source: Option<&Source>, fallback: &str, telemetry: &Option<serde_json::Value>) -> Element {
+fn source_chip(
+    source: Option<&Source>,
+    fallback: &str,
+    telemetry: &Option<serde_json::Value>,
+) -> Element {
     match source {
-        None => rsx! { span { class: "sw-chip sw-chip-missing", span { class: "sw-badge", "?" } span { class: "sw-chip-label", "{fallback}" } } },
+        None => {
+            rsx! { span { class: "sw-chip sw-chip-missing", span { class: "sw-badge", "?" } span { class: "sw-chip-label", "{fallback}" } } }
+        }
         Some(source) => {
             let value = live_value(source, telemetry);
             rsx! {
@@ -141,7 +164,12 @@ fn source_chip(source: Option<&Source>, fallback: &str, telemetry: &Option<serde
 }
 
 /// A scene's thumbnail: its layout's slots with each slot's source.
-fn scene_thumb(layout: Option<&Layout>, scene: &Scene, sources: &[Source], telemetry: &Option<serde_json::Value>) -> Element {
+fn scene_thumb(
+    layout: Option<&Layout>,
+    scene: &Scene,
+    sources: &[Source],
+    telemetry: &Option<serde_json::Value>,
+) -> Element {
     let Some(layout) = layout else {
         return rsx! { div { class: "sw-thumb", p { class: "sw-thumb-missing", "Layout missing" } } };
     };
@@ -221,10 +249,23 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
             transition_loaded.set(true);
         }
         let current = preview.peek().clone();
-        if current.as_ref().is_none_or(|id| !next.scenes.iter().any(|s| &s.id == id)) {
-            preview.set(next.scenes.iter().find(|s| s.id != next.program_scene_id).map(|s| s.id.clone()));
+        if current
+            .as_ref()
+            .is_none_or(|id| !next.scenes.iter().any(|s| &s.id == id))
+        {
+            preview.set(
+                next.scenes
+                    .iter()
+                    .find(|s| s.id != next.program_scene_id)
+                    .map(|s| s.id.clone()),
+            );
         }
-        if editing_layout.peek().as_ref().is_none_or(|id| !next.layouts.iter().any(|l| &l.id == id)) && !*layouts_dirty.peek() {
+        if editing_layout
+            .peek()
+            .as_ref()
+            .is_none_or(|id| !next.layouts.iter().any(|l| &l.id == id))
+            && !*layouts_dirty.peek()
+        {
             editing_layout.set(next.layouts.first().map(|l| l.id.clone()));
         }
         if view.peek().as_ref() != Some(&next) {
@@ -232,23 +273,28 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
         }
     };
 
-    use_future(move || authority.run(async move {
-        loop {
-            match authority.get::<StudioView>("/api/studio").await {
-                Ok(next) => {
-                    apply(next);
-                    if status.peek().starts_with("Studio unavailable") {
-                        status.set(String::new());
+    use_future(move || {
+        authority.run(async move {
+            loop {
+                match authority.get::<StudioView>("/api/studio").await {
+                    Ok(next) => {
+                        apply(next);
+                        if status.peek().starts_with("Studio unavailable") {
+                            status.set(String::new());
+                        }
                     }
+                    Err(error) => status.set(format!("Studio unavailable: {error}")),
                 }
-                Err(error) => status.set(format!("Studio unavailable: {error}")),
+                if let Ok(snapshot) = authority
+                    .get::<serde_json::Value>("/api/dashboard_status")
+                    .await
+                {
+                    telemetry.set(Some(snapshot));
+                }
+                sleep_ms(2000).await;
             }
-            if let Ok(snapshot) = authority.get::<serde_json::Value>("/api/dashboard_status").await {
-                telemetry.set(Some(snapshot));
-            }
-            sleep_ms(2000).await;
-        }
-    }));
+        })
+    });
 
     let mut take = move |kind: TransitionKind| {
         let Some(scene_id) = preview.peek().clone() else {
@@ -267,19 +313,41 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
         if kind == TransitionKind::Cut {
             chosen.duration_ms = 0;
         }
-        let previous = view.peek().as_ref().map(|v| v.program_scene_id.clone()).unwrap_or_default();
+        let previous = view
+            .peek()
+            .as_ref()
+            .map(|v| v.program_scene_id.clone())
+            .unwrap_or_default();
         busy.set(true);
         authority.spawn(async move {
-            let request = model::TakeRequest { scene_id: scene_id.clone(), transition: chosen };
-            match authority.post::<_, StudioView>("/api/studio/take", &request).await {
+            let request = model::TakeRequest {
+                scene_id: scene_id.clone(),
+                transition: chosen,
+            };
+            match authority
+                .post::<_, StudioView>("/api/studio/take", &request)
+                .await
+            {
                 Ok(next) => {
-                    let name = next.scenes.iter().find(|s| s.id == scene_id).map(|s| s.name.clone()).unwrap_or_default();
+                    let name = next
+                        .scenes
+                        .iter()
+                        .find(|s| s.id == scene_id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_default();
                     apply(next);
                     // Program and Preview swap, as on a vision mixer.
                     if !previous.is_empty() && previous != scene_id {
                         preview.set(Some(previous));
                     }
-                    status.set(format!("{name} on Program ({})", if kind == TransitionKind::Cut { "cut" } else { "fade" }));
+                    status.set(format!(
+                        "{name} on Program ({})",
+                        if kind == TransitionKind::Cut {
+                            "cut"
+                        } else {
+                            "fade"
+                        }
+                    ));
                 }
                 Err(error) => status.set(error),
             }
@@ -308,14 +376,22 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
     });
 
     let save_scenes = move |_| {
-        let Some(revision) = view.peek().as_ref().map(|v| v.revision) else { return };
+        let Some(revision) = view.peek().as_ref().map(|v| v.revision) else {
+            return;
+        };
         if !authority.current() {
             return;
         }
         busy.set(true);
-        let request = model::ScenesRequest { revision, scenes: scenes.peek().clone() };
+        let request = model::ScenesRequest {
+            revision,
+            scenes: scenes.peek().clone(),
+        };
         authority.spawn(async move {
-            match authority.post::<_, StudioView>("/api/studio/scenes", &request).await {
+            match authority
+                .post::<_, StudioView>("/api/studio/scenes", &request)
+                .await
+            {
                 Ok(next) => {
                     scenes_dirty.set(false);
                     apply(next);
@@ -327,14 +403,22 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
         });
     };
     let save_layouts = move |_| {
-        let Some(revision) = view.peek().as_ref().map(|v| v.revision) else { return };
+        let Some(revision) = view.peek().as_ref().map(|v| v.revision) else {
+            return;
+        };
         if !authority.current() {
             return;
         }
         busy.set(true);
-        let request = model::LayoutsRequest { revision, layouts: layouts.peek().clone() };
+        let request = model::LayoutsRequest {
+            revision,
+            layouts: layouts.peek().clone(),
+        };
         authority.spawn(async move {
-            match authority.post::<_, StudioView>("/api/studio/layouts", &request).await {
+            match authority
+                .post::<_, StudioView>("/api/studio/layouts", &request)
+                .await
+            {
                 Ok(next) => {
                     layouts_dirty.set(false);
                     apply(next);
@@ -364,15 +448,35 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
     let on_preview = model::scene_sources(&current, preview_id.as_deref());
     let draft_scenes = scenes.read().clone();
     let draft_layouts = layouts.read().clone();
-    let layout_of = |scene: &Scene| draft_layouts.iter().find(|l| l.id == scene.layout_id).cloned();
+    let layout_of = |scene: &Scene| {
+        draft_layouts
+            .iter()
+            .find(|l| l.id == scene.layout_id)
+            .cloned()
+    };
     let telemetry_now = telemetry.read().clone();
     let program_url = current.program_url.clone();
-    let preview_scene = preview_id.as_ref().and_then(|id| draft_scenes.iter().find(|s| &s.id == id)).cloned();
-    let program_name = current.scenes.iter().find(|s| s.id == program_id).map(|s| s.name.clone());
+    let preview_scene = preview_id
+        .as_ref()
+        .and_then(|id| draft_scenes.iter().find(|s| &s.id == id))
+        .cloned();
+    let program_name = current
+        .scenes
+        .iter()
+        .find(|s| s.id == program_id)
+        .map(|s| s.name.clone());
     let chosen = transition.read().clone();
     let selected = selected_source.read().clone();
-    let selected_label = selected.as_ref().and_then(|id| source_by(&current.sources, id)).map(|s| s.label.clone());
-    let groups = [("camera", "Cameras"), ("telemetry", "Telemetry views"), ("overlay", "Overlays"), ("graphic", "Graphics")];
+    let selected_label = selected
+        .as_ref()
+        .and_then(|id| source_by(&current.sources, id))
+        .map(|s| s.label.clone());
+    let groups = [
+        ("camera", "Cameras"),
+        ("telemetry", "Telemetry views"),
+        ("overlay", "Overlays"),
+        ("graphic", "Graphics"),
+    ];
     let busy_now = *busy.read();
     let dirty_scenes = *scenes_dirty.read();
     let dirty_layouts = *layouts_dirty.read();
@@ -825,4 +929,3 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
         }
     }
 }
-

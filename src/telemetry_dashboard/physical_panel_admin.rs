@@ -122,9 +122,16 @@ pub(super) fn PhysicalPanelAdmin() -> Element {
         authority.run(async move {
             loop {
                 if *testing.peek() {
-                    match authority.get::<PressTest>("/api/admin/physical-panel/press-test").await {
+                    match authority
+                        .get::<PressTest>("/api/admin/physical-panel/press-test")
+                        .await
+                    {
                         Ok(value) => press.set(Some(value)),
-                        Err(error) => press.set(Some(PressTest { gpio_available: false, message: Some(error), inputs: Vec::new() })),
+                        Err(error) => press.set(Some(PressTest {
+                            gpio_available: false,
+                            message: Some(error),
+                            inputs: Vec::new(),
+                        })),
                     }
                     super::sequence_progress_host::delay(250).await;
                 } else {
@@ -233,16 +240,31 @@ mod tests {
         for mode in [None, Some(PanelMode::Valves), Some(PanelMode::Sequences)] {
             assert_eq!(parse_choice(choice_value(mode)), mode);
         }
-        assert_eq!(serde_json::to_string(&Update { panel_mode: None }).unwrap(), r#"{"panel_mode":null}"#);
-        assert_eq!(serde_json::to_string(&Update { panel_mode: Some(PanelMode::Valves) }).unwrap(), r#"{"panel_mode":"valves"}"#);
+        assert_eq!(
+            serde_json::to_string(&Update { panel_mode: None }).unwrap(),
+            r#"{"panel_mode":null}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Update {
+                panel_mode: Some(PanelMode::Valves)
+            })
+            .unwrap(),
+            r#"{"panel_mode":"valves"}"#
+        );
     }
     #[test]
     fn blocked_reason_is_shown_inline() {
         let idle = parse(BASE);
         assert_eq!(switch_block(&idle), None);
-        let armed = Status { change_blocked_reason: Some("The station is Armed.".into()), ..idle.clone() };
+        let armed = Status {
+            change_blocked_reason: Some("The station is Armed.".into()),
+            ..idle.clone()
+        };
         assert_eq!(switch_block(&armed), Some("The station is Armed."));
-        let rrls = Status { can_change: false, ..idle };
+        let rrls = Status {
+            can_change: false,
+            ..idle
+        };
         assert!(switch_block(&rrls).is_some_and(|r| r.contains("primary")));
     }
     #[test]

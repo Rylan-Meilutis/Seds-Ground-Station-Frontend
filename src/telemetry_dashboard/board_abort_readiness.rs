@@ -183,8 +183,13 @@ fn interlock_reason(
         return Some("The primary does not offer this control.".into());
     };
     if !control.enabled {
-        return Some(control.disabled_reason.clone().filter(|r| !r.trim().is_empty())
-            .unwrap_or_else(|| "Disabled by the primary.".into()));
+        return Some(
+            control
+                .disabled_reason
+                .clone()
+                .filter(|r| !r.trim().is_empty())
+                .unwrap_or_else(|| "Disabled by the primary.".into()),
+        );
     }
     if !state_known {
         return Some("Waiting for the primary to report this setting.".into());
@@ -203,14 +208,45 @@ mod tests {
             }))
             .unwrap()
         };
-        assert_eq!(interlock_reason(true, true, Some(&control(true, None)), true, true), None);
-        assert_eq!(interlock_reason(true, true, Some(&control(false, Some("Only in HITL."))), true, true).as_deref(), Some("Only in HITL."));
-        assert_eq!(interlock_reason(true, true, Some(&control(false, None)), true, true).as_deref(), Some("Disabled by the primary."));
-        assert_eq!(interlock_reason(true, true, None, true, true).as_deref(), Some("The primary does not offer this control."));
-        assert_eq!(interlock_reason(false, true, Some(&control(true, None)), true, true).as_deref(), Some("Waiting for the primary's mode."));
-        assert_eq!(interlock_reason(true, false, Some(&control(true, None)), true, true).as_deref(), Some("Waiting for the primary to report this setting."));
-        assert_eq!(interlock_reason(true, true, Some(&control(true, None)), false, true).as_deref(), Some("Not permitted by your account."));
-        assert_eq!(interlock_reason(true, true, Some(&control(true, None)), true, false).as_deref(), Some("Station connection is down."));
+        assert_eq!(
+            interlock_reason(true, true, Some(&control(true, None)), true, true),
+            None
+        );
+        assert_eq!(
+            interlock_reason(
+                true,
+                true,
+                Some(&control(false, Some("Only in HITL."))),
+                true,
+                true
+            )
+            .as_deref(),
+            Some("Only in HITL.")
+        );
+        assert_eq!(
+            interlock_reason(true, true, Some(&control(false, None)), true, true).as_deref(),
+            Some("Disabled by the primary.")
+        );
+        assert_eq!(
+            interlock_reason(true, true, None, true, true).as_deref(),
+            Some("The primary does not offer this control.")
+        );
+        assert_eq!(
+            interlock_reason(false, true, Some(&control(true, None)), true, true).as_deref(),
+            Some("Waiting for the primary's mode.")
+        );
+        assert_eq!(
+            interlock_reason(true, false, Some(&control(true, None)), true, true).as_deref(),
+            Some("Waiting for the primary to report this setting.")
+        );
+        assert_eq!(
+            interlock_reason(true, true, Some(&control(true, None)), false, true).as_deref(),
+            Some("Not permitted by your account.")
+        );
+        assert_eq!(
+            interlock_reason(true, true, Some(&control(true, None)), true, false).as_deref(),
+            Some("Station connection is down.")
+        );
     }
     #[test]
     fn countdown_is_presentation_only_and_clock_rollback_never_fabricates_elapsed_time() {
