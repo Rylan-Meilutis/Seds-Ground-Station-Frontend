@@ -141,6 +141,8 @@ pub(crate) const COVERED: &[&str] = &[
     "websocket/alert-ack-state",
     "websocket/fc-estimator",
     "websocket/flight-state-in-flight",
+    "websocket/resource",
+    "websocket/resource-snapshot",
     "websocket/station-mode-changed",
 ];
 
