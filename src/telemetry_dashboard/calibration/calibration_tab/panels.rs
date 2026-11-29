@@ -99,13 +99,13 @@ pub(super) fn ThermalCompensationMetrics(
 
     rsx! {
         if is_loadcell {
-            div { style: "grid-column:1 / -1; display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+            div { class: "gs26-cal-metrics", style: "grid-column:1 / -1; display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                 div { style: "grid-column:1 / -1; color:{theme.text_primary};",
                     div { style: "display:flex; gap:8px; align-items:center; flex-wrap:wrap;",
                         span { style: "padding:5px 10px; border-radius:999px; background:{theme.info_background}; color:{theme.info_text}; font-size:12px; font-weight:700;", "{state}" }
                         span { style: "font-size:12px; color:{theme.text_muted};", if dirty { "Unsaved preview · Save to apply" } else { "Saved settings · before smoothing" } }
+                        super::super::info_modal::InfoButton { title: "Temperature correction".to_string(), body: "ADC die temperature is a proxy, not the loadcell temperature.\n\nCorrected V = V − slope × (temperature − reference).".to_string() }
                     }
-                    p { style: "font-size:12px; color:{theme.text_muted}; margin:8px 0 0;", "ADC die temperature is a proxy, not the loadcell temperature. Corrected V = V − slope × (temperature − reference)." }
                 }
                 {metric_card(&theme, "ADC die temperature (°C)", fmt_fixed(temperature, 0, 2))}
                 {metric_card(&theme, "Reference temperature (°C)", fmt_fixed(thermal.map(|t| t.reference_c), 0, 2))}
@@ -122,9 +122,10 @@ pub(super) fn ThermalCompensationMetrics(
 
 pub(super) fn metric_card(theme: &ThemeConfig, label: &str, value: String) -> Element {
     rsx! {
-        div { style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:12px; background:{theme.panel_background_alt};",
+        div { class: "gs26-cal-metric", style: "padding:10px 12px; border:1px solid {theme.border_soft}; border-radius:12px; background:{theme.panel_background_alt};",
             div { style: "font-size:11px; color:{theme.text_muted}; margin-bottom:4px; text-transform:uppercase; letter-spacing:0.04em;", "{label}" }
             div {
+                class: "gs26-cal-metric-value",
                 style: "font-size:14px; color:{theme.text_primary}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:inline-block; min-width:14ch; text-align:right; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; font-weight:700;",
                 super::super::over_range::ValueText { text: value }
             }
@@ -261,13 +262,16 @@ pub(super) fn ThermalPointCapture(
     let button = thermal_control_style(&theme);
     rsx! {
         div { style: "padding:16px; border:1px solid {theme.border_soft}; border-radius:12px; display:grid; gap:10px;",
-            div { style:"display:flex; justify-content:space-between; gap:12px; align-items:center;",
-                strong { "Settled temperature point" }
+            div { style:"display:flex; justify-content:space-between; gap:4px 12px; align-items:center; flex-wrap:wrap;",
+                span { class: "gs26-cal-heading",
+                    strong { "Settled temperature point" }
+                    super::super::info_modal::InfoButton { title: "Settled temperature point".to_string(), body: "Requires two minutes of stable 10-second means: load range ≤0.05 kg for KG1000 or ≤0.005 kg for KG50, and ADC range ≤0.2 °C. This checks readings; it does not prove thermal equilibrium.\n\nCollect at least six settled points across ≥0.25 °C, including intermediate temperatures. The slope updates only when the fit is consistent. Repeat during cooling.".to_string() }
+                }
                 span { style:"font-size:12px; color:{theme.text_muted};", if ready { "Ready" } else { "Waiting for settling" } }
             }
             p { style:"margin:0; font-size:13px; color:{theme.text_secondary};", "{reason}" }
             progress { max:"120", value:"{progress}", style:"width:100%; height:6px; accent-color:{theme.info_accent};" }
-            p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Requires two minutes of stable 10-second means: load range ≤0.05 kg for KG1000 or ≤0.005 kg for KG50, and ADC range ≤0.2 °C. This checks readings; it does not prove thermal equilibrium. Collect at least six settled points across ≥0.25 °C, including intermediate temperatures. The slope updates only when the fit is consistent. Repeat during cooling." }
+            p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Needs two minutes of stable load and ADC temperature." }
             label { style:"display:flex; align-items:center; gap:8px; font-size:13px;",
                 input { r#type:"checkbox", checked:*confirmed.read(), onchange:move|e|confirmed.set(e.checked()) }
                 "Loadcell is physically unloaded (taring a load does not count)"
@@ -368,7 +372,7 @@ pub(super) fn LongZeroPanel(
                         input { r#type:"checkbox", checked:*known_zero.read(), onchange:move|e|known_zero.set(e.checked()) }
                         "I confirm the loadcell will remain physically unloaded"
                     }
-                    div { style:"display:flex; gap:10px; align-items:end; flex-wrap:wrap;",
+                    div { class: "gs26-cal-row", style:"display:flex; gap:10px; align-items:end; flex-wrap:wrap;",
                         label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Duration (seconds)"
                             input { style:"{control}; width:140px;", r#type:"number", min:"60", max:"86400", value:"{duration}", oninput:move|e|duration.set(e.value()) }
                         }
@@ -391,7 +395,7 @@ pub(super) fn LongZeroPanel(
                             }}, "Stop & analyze"
                         }
                     }
-                    div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+                    div { class: "gs26-cal-metrics", style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                         {metric_card(&theme,"Capture sensor",snapshot["sensor_id"].as_str().unwrap_or("—").into())}
                         {metric_card(&theme,"Elapsed",elapsed)}
                         {metric_card(&theme,"Accepted samples",samples)}
@@ -403,7 +407,10 @@ pub(super) fn LongZeroPanel(
                     }
                     p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {report["settling_message"].as_str().unwrap_or("No settling analysis yet").to_string()} }
                     p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {quality["message"].as_str().unwrap_or("Collect six settled periods across at least 0.25 °C, including intermediate temperatures.").to_string()} }
-                    p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Repeatability margin estimates scatter between settled periods; it does not include systematic errors. Longer captures can qualify with a smaller temperature change, but elapsed time alone does not qualify a fit." }
+                    div { class: "gs26-cal-heading", style:"font-size:12px; color:{theme.text_muted};",
+                        span { "About the fit quality" }
+                        super::super::info_modal::InfoButton { title: "Thermal fit quality".to_string(), body: "Repeatability margin estimates scatter between settled periods; it does not include systematic errors.\n\nLonger captures can qualify with a smaller temperature change, but elapsed time alone does not qualify a fit.".to_string() }
+                    }
                     if report["temperature_time_correlation"].as_f64().is_some_and(|v| v.abs()>0.9) {
                         p { style:"margin:0; font-size:13px; color:{theme.warning_text};", "Temperature closely follows elapsed time. Creep or another time-dependent change could look like temperature drift. Repeat during cooling before relying on this correction." }
                     }
@@ -420,7 +427,7 @@ pub(super) fn LongZeroPanel(
                             input {r#type:"checkbox",checked:*thermal.read(),onchange:move|e|thermal.set(e.checked())}
                             "Apply fitted temperature drift"
                         }
-                        div { style:"display:flex; align-items:end; gap:10px; flex-wrap:wrap;",
+                        div { class: "gs26-cal-row", style:"display:flex; align-items:end; gap:10px; flex-wrap:wrap;",
                             label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Smoothing time constant (ms)"
                                 input { style:"{control}; width:140px;", r#type:"number",min:"0",max:"2000",value:"{tau}",oninput:move|e|tau.set(e.value()) }
                             }
@@ -435,7 +442,10 @@ pub(super) fn LongZeroPanel(
                             }
                         }
                         p { style:"margin:0; font-size:13px; color:{theme.text_secondary};", "{disabled_reason}" }
-                        p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "0 ms disables smoothing. At 100 ms, steps take about 300 ms to reach 95%. Raw recordings remain unfiltered." }
+                        div { class: "gs26-cal-heading", style:"font-size:12px; color:{theme.text_muted};",
+                            span { "0 ms disables smoothing." }
+                            super::super::info_modal::InfoButton { title: "Smoothing time constant".to_string(), body: "0 ms disables smoothing. At 100 ms, steps take about 300 ms to reach 95%.\n\nRaw recordings remain unfiltered.".to_string() }
+                        }
                     }
                     if !message.read().is_empty() { p { role:"status", style:"margin:0; font-size:13px;", "{message}" } }
                 }
@@ -502,8 +512,11 @@ pub(super) fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
         details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
             summary { style:"font-weight:700; cursor:pointer;", "Steel geometry · thermal lag preview" }
             div { style:"display:grid; gap:12px; margin-top:14px;",
-                p { style:"margin:0; font-size:13px; color:{theme.text_secondary};", "Explore how slowly a steel body might follow an ambient temperature change. Defaults approximate a DYLF-102-sized solid cylinder (74 × 34 mm); mass and material properties are assumptions. Adjust them to match your cell." }
-                div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+                div { class: "gs26-cal-heading", style:"font-size:13px; color:{theme.text_secondary};",
+                    span { "Illustration only · edits stay in this preview." }
+                    super::super::info_modal::InfoButton { title: "Thermal lag preview".to_string(), body: "Explore how slowly a steel body might follow an ambient temperature change. Defaults approximate a DYLF-102-sized solid cylinder (74 × 34 mm); mass and material properties are assumptions. Adjust them to match your cell.\n\nAssumes a uniform body temperature and a sudden, constant ambient change. Mount conduction, sunlight, internal cutouts and changing airflow are omitted.\n\nThis does not change telemetry or calibration, determine kg/°C, or prove settling. ADC die temperature is not the ambient input. Use a body-mounted temperature probe to validate the estimate.".to_string() }
+                }
+                div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                     for (i, label) in labels.iter().enumerate() {
                         label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "{label}"
                             input { style:"{control}; width:100%; box-sizing:border-box;", r#type:"number", step:"any", value:"{values.read()[i]}",
@@ -512,7 +525,7 @@ pub(super) fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
                     }
                 }
                 if let Some((tau, settled, temperature)) = result {
-                    div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+                    div { class: "gs26-cal-metrics", style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                         {metric_card(&theme, "63% response time", format!("{tau:.1} min"))}
                         {metric_card(&theme, "95% response time", format!("{settled:.1} min"))}
                         {metric_card(&theme, "Predicted body temperature", format!("{temperature:.2} °C"))}
@@ -520,7 +533,6 @@ pub(super) fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
                 } else {
                     p { role:"status", "Enter positive dimensions, mass, heat capacity and heat transfer, a nonnegative time, and temperatures from −40 to 125 °C." }
                 }
-                p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Illustration only · edits stay in this preview. Assumes a uniform body temperature and a sudden, constant ambient change. Mount conduction, sunlight, internal cutouts and changing airflow are omitted. This does not change telemetry or calibration, determine kg/°C, or prove settling. ADC die temperature is not the ambient input. Use a body-mounted temperature probe to validate the estimate." }
             }
         }
     }
@@ -575,13 +587,29 @@ pub(super) fn ManualLinearCalibration(
     } else {
         ("Slope", "Offset")
     };
+    let (slope_unit, offset_unit) = if load_cell { ("kg/V", "kg") } else { ("", "") };
     rsx! {
         details { style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px;",
             summary { style: "font-weight:700; cursor:pointer;", "Manual slope and offset" }
-            p { style: "font-size:12px; color:{theme.text_muted};", "{help}" }
-            div { style: "display:flex; gap:8px; flex-wrap:wrap;",
-                input { r#type: "number", step: "any", aria_label: "Calibration slope", placeholder: "{slope_placeholder}", value: "{slope}", oninput: move |e| slope.set(e.value()) }
-                input { r#type: "number", step: "any", aria_label: "Calibration offset", placeholder: "{offset_placeholder}", value: "{offset}", oninput: move |e| offset.set(e.value()) }
+            div { class: "gs26-cal-heading", style: "margin:8px 0; font-size:12px; color:{theme.text_muted};",
+                span { "Replaces this sensor's fit; points are kept." }
+                super::super::info_modal::InfoButton { title: "Manual slope and offset".to_string(), body: help.to_string() }
+            }
+            div { class: "gs26-cal-row", style: "display:flex; gap:8px; flex-wrap:wrap; align-items:end;",
+                label { class: "gs26-cal-field",
+                    span { "Slope" }
+                    span { class: "gs26-cal-unit",
+                        input { r#type: "number", step: "any", aria_label: "Calibration slope", placeholder: "{slope_placeholder}", value: "{slope}", oninput: move |e| slope.set(e.value()) }
+                        if !slope_unit.is_empty() { span { "{slope_unit}" } }
+                    }
+                }
+                label { class: "gs26-cal-field",
+                    span { "Offset" }
+                    span { class: "gs26-cal-unit",
+                        input { r#type: "number", step: "any", aria_label: "Calibration offset", placeholder: "{offset_placeholder}", value: "{offset}", oninput: move |e| offset.set(e.value()) }
+                        if !offset_unit.is_empty() { span { "{offset_unit}" } }
+                    }
+                }
                 button { r#type: "button", disabled: cfg.read().is_none(),
                     onclick: move |_| {
                         let (Ok(m), Ok(b)) = (slope.read().parse::<f32>(), offset.read().parse::<f32>()) else {

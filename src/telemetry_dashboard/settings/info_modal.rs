@@ -2,7 +2,7 @@
 //! dialog, so settings and other dense screens stay short.
 use dioxus::prelude::*;
 
-pub(super) const INFO_CSS: &str = r#"
+pub(in crate::telemetry_dashboard) const INFO_CSS: &str = r#"
 button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;justify-content:center;width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;margin:0 0 0 6px;border-radius:50%!important;border:1px solid var(--gs-control-border,#405269);background:transparent!important;color:var(--gs26-text-muted,#94a3b8);font:600 14px/1 Georgia,serif!important;font-style:italic!important;cursor:pointer;vertical-align:middle;flex:none}
 button.gs26-info-button.gs26-info-button:hover{color:var(--gs-control-text,#edf3fa)}
 .gs26-info-backdrop{position:fixed;inset:0;z-index:6000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72)}

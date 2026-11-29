@@ -383,6 +383,13 @@ pub fn CalibrationTab(
         .cloned()
         .or_else(|| sensors.first().cloned());
     let raw_precision = sensor_raw_precision(selected_sensor.as_ref(), 6);
+    // Unit of the known value: the sensor's, else kg (load cells).
+    let expected_unit = selected_sensor
+        .as_ref()
+        .map(|sensor| sensor.expected_label.trim())
+        .filter(|unit| !unit.is_empty())
+        .unwrap_or("kg")
+        .to_string();
     // Load cells are stored in volts; this only chooses V or mV for display/entry.
     let reading_unit = selected_sensor
         .as_ref()
@@ -775,8 +782,9 @@ pub fn CalibrationTab(
             theme.tab_shell_border, theme.panel_background
         );
         return rsx! {
-            div { style: "{shell_style}",
-                div { style: "{section_style}",
+            div { class: "gs26-calibration-workspace", style: "{shell_style}",
+                style { {include_str!("calibration.css")} }
+                div { class: "gs26-cal-section", style: "{section_style}",
                     h2 { style: "margin:0; color:{theme.text_primary}; font-size:20px;", "Calibration" }
                     div { style: "color:{theme.text_muted}; font-size:13px;", "{status.read()}" }
                     if cfg.read().is_some() {
@@ -827,10 +835,22 @@ pub fn CalibrationTab(
                     .gs26-calibration-plot-overlay-mobile { display: none !important; }
                 }
             "#} }
-            div { style: "{section_style}",
+            style { {include_str!("calibration.css")} }
+            style { {super::info_modal::INFO_CSS} }
+            div { class: "gs26-cal-section", style: "{section_style}",
                 div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;",
-                    div {
-                        h2 { style: "margin:0; color:{theme.text_primary}; font-size:20px;", "Calibration" }
+                    div { style: "min-width:0; flex:1 1 16rem;",
+                        div { class: "gs26-cal-heading",
+                            h2 { style: "margin:0; color:{theme.text_primary}; font-size:20px;", "Calibration" }
+                            super::info_modal::InfoButton {
+                                title: "Calibration".to_string(),
+                                body: if can_edit {
+                                    "Select a sensor, capture known loads, review the fit, then save.\n\nSave applies only to the selected sensor. DAQ inputs and station configuration are in Settings → Ground Station.".to_string()
+                                } else {
+                                    "Current calibration data, active regression, and captured points are shown here.".to_string()
+                                },
+                            }
+                        }
                         div { style: "margin-top:4px; color:{theme.text_muted}; font-size:13px;", "Select a sensor, capture known loads, review the fit, then save." }
                         div { role:"status", style:"margin-top:6px;color:{theme.text_secondary};font-size:13px;", "{status.read()}" }
                         if let Some(message) = stale_save.read().clone() {
@@ -846,15 +866,8 @@ pub fn CalibrationTab(
                                 }
                             }
                         }
-                        div { style: "margin-top:6px; color:{theme.text_secondary}; font-size:12px;",
-                            if can_edit {
-                                "Save applies only to the selected sensor. DAQ inputs and station configuration are in Settings → Ground Station."
-                            } else {
-                                "Current calibration data, active regression, and captured points are shown here."
-                            }
-                        }
                     }
-                    div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap;",
+                    div { class: "gs26-cal-header-actions", style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap;",
                         if *dirty.read() {
                             div { style: "padding:8px 10px; border-radius:12px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em;", "Unsaved" }
                         } else if context_epoch.is_some() && !context_loaded() {
@@ -934,7 +947,7 @@ pub fn CalibrationTab(
                     }
                 }
 
-            div { style: "{toolbar_style}",
+            div { class: "gs26-cal-row gs26-cal-chips", style: "{toolbar_style}",
                 span { style: "color:{theme.text_secondary};", "Sensors" }
                 for sensor in sensors.iter().cloned() {
                     button {
@@ -963,7 +976,7 @@ pub fn CalibrationTab(
                 }
             }
 
-            div { style: "display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+            div { class: "gs26-cal-metrics", style: "display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                 CalibrationLiveMetrics {
                     theme: theme.clone(),
                     selected_sensor: selected_sensor.clone(),
@@ -974,17 +987,24 @@ pub fn CalibrationTab(
             }
             }
 
-            div { style: "{section_style}",
+            div { class: "gs26-cal-section", style: "{section_style}",
             div {
-                div { style: "font-size:16px; font-weight:800; color:{theme.text_primary};", "Guided calibration" }
-                div { style: "margin-top:4px; color:{theme.text_muted}; font-size:13px; line-height:1.45;", "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit." }
+                div { class: "gs26-cal-heading",
+                    div { style: "font-size:16px; font-weight:800; color:{theme.text_primary};", "Guided calibration" }
+                    super::info_modal::InfoButton {
+                        title: "Guided calibration".to_string(),
+                        body: "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit.\n\nNew sequence replaces this sensor's points with the first capture. Continue existing adds points to the current sequence; reusing a mass replaces that point.".to_string(),
+                    }
+                }
+                div { style: "margin-top:4px; color:{theme.text_muted}; font-size:13px; line-height:1.45;", "Choose the direction that matches the setup, then capture at least two known loads." }
             }
 
             if can_edit {
-            div { style: "display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px;",
+            div { style: "display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:10px;",
                 button {
                     r#type: "button",
                     key: "calibration-direction-increasing",
+                    class: "gs26-cal-direction",
                     disabled: *sequence_capture_busy.read(),
                     style: if *sequence_direction.read() == CaptureDirection::Increasing { "padding:14px; text-align:left; border-radius:14px; border:2px solid var(--cal-accent, #22d3ee); background:rgba(34,211,238,0.10); color:inherit; cursor:pointer;" } else { "padding:14px; text-align:left; border-radius:14px; border:1px solid currentColor; background:transparent; color:inherit; cursor:pointer; opacity:0.78;" },
                     onclick: {
@@ -994,11 +1014,12 @@ pub fn CalibrationTab(
                         }
                     },
                     div { style: "font-weight:800;", "Low to high" }
-                    div { style: "margin-top:4px; color:{theme.text_muted}; font-size:12px; line-height:1.4;", "Start unloaded at zero, then add known weights in increasing order." }
+                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Start unloaded at zero, then add known weights in increasing order." }
                 }
                 button {
                     r#type: "button",
                     key: "calibration-direction-decreasing",
+                    class: "gs26-cal-direction",
                     disabled: *sequence_capture_busy.read(),
                     style: if *sequence_direction.read() == CaptureDirection::Decreasing { "padding:14px; text-align:left; border-radius:14px; border:2px solid var(--cal-accent, #22d3ee); background:rgba(34,211,238,0.10); color:inherit; cursor:pointer;" } else { "padding:14px; text-align:left; border-radius:14px; border:1px solid currentColor; background:transparent; color:inherit; cursor:pointer; opacity:0.78;" },
                     onclick: {
@@ -1008,7 +1029,7 @@ pub fn CalibrationTab(
                         }
                     },
                     div { style: "font-weight:800;", "High to low" }
-                    div { style: "margin-top:4px; color:{theme.text_muted}; font-size:12px; line-height:1.4;", "Start with the highest known weight, remove weight between points, and finish unloaded at zero." }
+                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Start with the highest known weight, remove weight between points, and finish unloaded at zero." }
                 }
             }
             }
@@ -1021,17 +1042,23 @@ pub fn CalibrationTab(
             }
 
             if can_edit {
-            div { style: "{toolbar_style}",
-                input {
-                    style: "{input_style}",
-                    r#type: "number",
-                    step: "0.01",
-                    placeholder: if *sequence_direction.read() == CaptureDirection::Decreasing { "Current mass — start high (kg)" } else { "Next known mass (kg)" },
-                    value: "{known_kg.read()}",
-                    disabled: !can_edit,
-                    oninput: {
-                        let mut known_kg = known_kg;
-                        move |e| known_kg.set(e.value())
+            div { class: "gs26-cal-row", style: "{toolbar_style}",
+                label { class: "gs26-cal-field",
+                    span { if *sequence_direction.read() == CaptureDirection::Decreasing { "Current mass (start high)" } else { "Next known mass" } }
+                    span { class: "gs26-cal-unit",
+                        input {
+                            style: "{input_style}",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: if *sequence_direction.read() == CaptureDirection::Decreasing { "Current mass — start high (kg)" } else { "Next known mass (kg)" },
+                            value: "{known_kg.read()}",
+                            disabled: !can_edit,
+                            oninput: {
+                                let mut known_kg = known_kg;
+                                move |e| known_kg.set(e.value())
+                            }
+                        }
+                        span { "{expected_unit}" }
                     }
                 }
                 button {
@@ -1135,7 +1162,7 @@ pub fn CalibrationTab(
             details { style: "border:1px solid {theme.border_soft}; border-radius:14px; background:{theme.panel_background_alt};",
             summary { style: "padding:11px 12px; cursor:pointer; color:{theme.text_secondary}; font-size:13px; font-weight:700;", "Advanced fit and manual point tools" }
             div { style: "display:flex; flex-direction:column; gap:10px; padding:0 10px 10px;",
-            div { style: "{toolbar_style}",
+            div { class: "gs26-cal-row", style: "{toolbar_style}",
                 span { style: "color:{theme.text_secondary};", "Regression" }
                 if can_edit {
                     select {
@@ -1192,7 +1219,7 @@ pub fn CalibrationTab(
             }
 
             if can_edit {
-            div { style: "{toolbar_style}",
+            div { class: "gs26-cal-row", style: "{toolbar_style}",
                 label {
                     style: "display:flex; align-items:center; gap:8px; color:{theme.text_secondary}; font-size:13px;",
                     input {
@@ -1214,33 +1241,47 @@ pub fn CalibrationTab(
             }
 
             if can_edit {
-            h3 { style: "margin:8px 0 0; font-size:15px;", "Manual calibration point" }
-            p { style: "margin:0; font-size:12px; color:{theme.text_muted};", {manual_entry_help(reading_unit)} }
-            div { style: "{toolbar_style}",
-                input {
-                    style: "{input_style}",
-                    aria_label: "Known weight or reference value",
-                    r#type: "number",
-                    step: "any",
-                    placeholder: "Known mass (kg)",
-                    value: "{manual_kg.read()}",
-                    disabled: !can_edit,
-                    oninput: {
-                        let mut manual_kg = manual_kg;
-                        move |e| manual_kg.set(e.value())
+            div { class: "gs26-cal-heading", style: "margin-top:8px;",
+                h3 { style: "margin:0; font-size:15px;", "Manual calibration point" }
+                super::info_modal::InfoButton { title: "Manual calibration point".to_string(), body: manual_entry_help(reading_unit) }
+            }
+            div { class: "gs26-cal-row", style: "{toolbar_style}",
+                label { class: "gs26-cal-field",
+                    span { "Known value" }
+                    span { class: "gs26-cal-unit",
+                        input {
+                            style: "{input_style}",
+                            aria_label: "Known weight or reference value",
+                            r#type: "number",
+                            step: "any",
+                            placeholder: "Known mass (kg)",
+                            value: "{manual_kg.read()}",
+                            disabled: !can_edit,
+                            oninput: {
+                                let mut manual_kg = manual_kg;
+                                move |e| manual_kg.set(e.value())
+                            }
+                        }
+                        span { "{expected_unit}" }
                     }
                 }
-                input {
-                    style: "{input_style}",
-                    r#type: "number",
-                    step: "any",
-                    placeholder: "{manual_reading_placeholder(reading_unit)}",
-                    aria_label: "Manual sensor reading ({reading_unit.label()})",
-                    value: "{manual_raw.read()}",
-                    disabled: !can_edit,
-                    oninput: {
-                        let mut manual_raw = manual_raw;
-                        move |e| { manual_temperature.set(None); manual_raw.set(e.value()); }
+                label { class: "gs26-cal-field",
+                    span { "Sensor reading" }
+                    span { class: "gs26-cal-unit",
+                        input {
+                            style: "{input_style}",
+                            r#type: "number",
+                            step: "any",
+                            placeholder: "{manual_reading_placeholder(reading_unit)}",
+                            aria_label: "Manual sensor reading ({reading_unit.label()})",
+                            value: "{manual_raw.read()}",
+                            disabled: !can_edit,
+                            oninput: {
+                                let mut manual_raw = manual_raw;
+                                move |e| { manual_temperature.set(None); manual_raw.set(e.value()); }
+                            }
+                        }
+                        span { "{reading_unit.label()}" }
                     }
                 }
                 button {
@@ -1380,7 +1421,7 @@ pub fn CalibrationTab(
                 // Keep the box while a capture runs so the layout never jumps.
                 if manual_capture_busy() || !manual_capture_progress.read().is_empty() {
                     div { role: "status", "aria-live": "polite",
-                        style: "padding:6px 10px; min-height:20px; display:flex; align-items:center; font-size:12px; color:{theme.info_text}; border:1px solid {theme.info_accent}; border-radius:999px; background:{theme.info_background}; font-variant-numeric:tabular-nums;",
+                        style: "padding:6px 10px; min-height:20px; display:flex; align-items:center; font-size:12px; color:{theme.info_text}; border:1px solid {theme.info_accent}; border-radius:12px; background:{theme.info_background}; font-variant-numeric:tabular-nums;",
                         "{manual_capture_progress.read()}"
                     }
                 }
@@ -1397,7 +1438,7 @@ pub fn CalibrationTab(
                 }
             }
             if can_edit {
-            div { style: "{toolbar_style}",
+            div { class: "gs26-cal-row gs26-cal-chips", style: "{toolbar_style}",
                 button {
                     style: "{error_button_style}",
                     disabled: cfg.read().is_none() || selected_point.read().is_none() || !can_edit,
@@ -1478,13 +1519,14 @@ pub fn CalibrationTab(
             }
             }
 
-            div { style: "{section_style}",
+            div { class: "gs26-cal-section", style: "{section_style}",
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start;",
                 div { style: "display:flex; flex-direction:column; gap:8px;",
                     div { style: "font-size:13px; font-weight:700; color:{theme.text_secondary}; text-transform:uppercase; letter-spacing:0.04em;", "Points" }
                     div { style: "display:grid; grid-template-columns:1fr; gap:6px; border:1px solid {theme.border}; border-radius:12px; padding:10px; background:{theme.panel_background_alt}; max-height:420px; overflow:auto;",
                 for (raw, expected, selection, point_label, raw_label) in point_rows.clone().into_iter() {
                     button {
+                        class: "gs26-cal-point",
                         style: if *selected_point.read() == Some(selection) {
                             format!(
                                 "text-align:left; padding:8px; border-radius:8px; border:1px solid {}; background:{}; color:{}; cursor:pointer;",
@@ -1527,11 +1569,13 @@ pub fn CalibrationTab(
                         "Calibration Fit"
                     }
                     div {
-                        style: "color:{fit_color}; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; white-space:pre-wrap; word-break:break-word; line-height:1.45; min-height:20px;",
+                        class: "gs26-cal-fit-equation",
+                        style: "min-width:0; color:{fit_color}; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; white-space:pre-wrap; word-break:break-word; line-height:1.45; min-height:20px;",
                         "{fit_equation_text}"
                     }
                 }
                 div {
+                    class: "gs26-cal-plot",
                     style: "position:relative; width:100%; height:260px; overflow:visible;",
                     onclick: {
                         let mut inspected_point_idx = inspected_point_idx;
@@ -1546,6 +1590,8 @@ pub fn CalibrationTab(
                     }
                     for (cx, cy, selection) in plotted_points.clone().into_iter() {
                         circle {
+                            class: "gs26-cal-dot",
+                            "data-active": if highlighted_plot_point_idx == Some(selection) { "true" } else { "false" },
                             cx:"{cx}",
                             cy:"{cy}",
                             r: if highlighted_plot_point_idx == Some(selection) { "{GRAPH_POINT_RADIUS_ACTIVE}" } else { "{GRAPH_POINT_RADIUS_IDLE}" },
@@ -1570,6 +1616,7 @@ pub fn CalibrationTab(
                             }
                         }
                         circle {
+                            class: "gs26-cal-hit",
                             cx:"{cx}",
                             cy:"{cy}",
                             r:"{GRAPH_POINT_TOUCH_RADIUS}",
@@ -1593,10 +1640,10 @@ pub fn CalibrationTab(
                             }
                         }
                     }
-                    text { x:"6", y:"14", fill:"{theme.text_muted}", "font-size":"11", {format!("y max {:.3}", y_max)} }
-                    text { x:"6", y:"{plot_h - pad_b + 4.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("y min {:.3}", y_min)} }
-                    text { x:"{pad_l}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x min {}", reading_unit.format(x_min, raw_precision))} }
-                    text { x:"{plot_w - 130.0}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x max {}", reading_unit.format(x_max, raw_precision))} }
+                    text { class: "gs26-cal-plot-axis", x:"6", y:"14", fill:"{theme.text_muted}", "font-size":"11", {format!("y max {:.3}", y_max)} }
+                    text { class: "gs26-cal-plot-axis", x:"6", y:"{plot_h - pad_b + 4.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("y min {:.3}", y_min)} }
+                    text { class: "gs26-cal-plot-axis", x:"{pad_l}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x min {}", reading_unit.format(x_min, raw_precision))} }
+                    text { class: "gs26-cal-plot-axis", x:"{plot_w - 130.0}", y:"{plot_h - 6.0}", fill:"{theme.text_muted}", "font-size":"11", {format!("x max {}", reading_unit.format(x_max, raw_precision))} }
                 }
                 if let (Some((raw, expected)), Some(panel_horizontal_style), Some(panel_top)) = (active_plot_point, point_overlay_horizontal_style.clone(), point_overlay_top.clone()) {
                     div {
@@ -1615,6 +1662,12 @@ pub fn CalibrationTab(
                         }
                     }
                 }
+                }
+                div { class: "gs26-cal-plot-ranges", "aria-hidden": "true",
+                    span { {format!("y min {:.3}", y_min)} }
+                    span { {format!("y max {:.3}", y_max)} }
+                    span { {format!("x min {}", reading_unit.format(x_min, raw_precision))} }
+                    span { {format!("x max {}", reading_unit.format(x_max, raw_precision))} }
                 }
                 div {
                     class: "gs26-calibration-plot-overlay-mobile",
@@ -1643,7 +1696,7 @@ pub fn CalibrationTab(
                 }
             }
             if let Some(sensor) = selected_sensor.as_ref().filter(|s| matches!(s.data_type.as_str(), "KG1000" | "KG50")) {
-                details { class: "gs26-calibration-temperature", style: "{section_style}",
+                details { class: "gs26-calibration-temperature gs26-cal-section", style: "{section_style}",
                     summary { style: "cursor:pointer;font-weight:700;", "Temperature calibration and diagnostics — {sensor.label}" }
                     ThermalGeometryPreview { theme: theme.clone() }
                     ThermalCompensationMetrics {
@@ -1721,25 +1774,34 @@ pub fn CalibrationTab(
                             if *sequence_direction.read() == CaptureDirection::Decreasing { "High to low" } else { "Low to high" }
                             " · Capture the reading at each known mass (kg); the fit is kg vs reading. Prefilled non-zero masses are editable in both sequences; zero captures remain 0 kg."
                         }
-                        div { style: "{toolbar_style}",
-                            input {
-                                style: "{input_style}",
-                                r#type: "number",
-                                step: "0.01",
-                                placeholder: if *sequence_dialog_mode.read() == CaptureMode::SequenceZero { "Sequence zero mass (kg)" } else { "Sequence point mass (kg)" },
-                                value: "{sequence_dialog_weight.read()}",
-                                disabled: *sequence_dialog_mode.read() == CaptureMode::SequenceZero || *sequence_capture_busy.read(),
-                                oninput: {
-                                    let mut sequence_dialog_weight = sequence_dialog_weight;
-                                    move |e| sequence_dialog_weight.set(e.value())
+                        div { class: "gs26-cal-row", style: "{toolbar_style}",
+                            label { class: "gs26-cal-field",
+                                span { if *sequence_dialog_mode.read() == CaptureMode::SequenceZero { "Zero mass" } else { "Known mass" } }
+                                span { class: "gs26-cal-unit",
+                                    input {
+                                        style: "{input_style}",
+                                        r#type: "number",
+                                        step: "0.01",
+                                        placeholder: if *sequence_dialog_mode.read() == CaptureMode::SequenceZero { "Sequence zero mass (kg)" } else { "Sequence point mass (kg)" },
+                                        value: "{sequence_dialog_weight.read()}",
+                                        disabled: *sequence_dialog_mode.read() == CaptureMode::SequenceZero || *sequence_capture_busy.read(),
+                                        oninput: {
+                                            let mut sequence_dialog_weight = sequence_dialog_weight;
+                                            move |e| sequence_dialog_weight.set(e.value())
+                                        }
+                                    }
+                                    span { "{expected_unit}" }
                                 }
                             }
-                            input {
-                                style: "{input_style}",
-                                r#type: "text",
-                                readonly: true,
-                                placeholder: "Captured reading appears here",
-                                value: "{sequence_dialog_captured_raw.read()}",
+                            label { class: "gs26-cal-field",
+                                span { "Captured reading" }
+                                input {
+                                    style: "{input_style}",
+                                    r#type: "text",
+                                    readonly: true,
+                                    placeholder: "Appears after capture",
+                                    value: "{sequence_dialog_captured_raw.read()}",
+                                }
                             }
                             button {
                                 r#type: "button",
@@ -1926,7 +1988,7 @@ pub fn CalibrationTab(
                             div { style: "font-size:12px; font-weight:700; color:{theme.text_secondary}; text-transform:uppercase; letter-spacing:0.04em;", "Current Points" }
                             pre { style: "margin:0; font-size:12px; line-height:1.5; color:{theme.text_primary}; white-space:pre-wrap; word-break:break-word; font-family:var(--gs-font-mono);", "{sequence_points_summary}" }
                         }
-                        div { style: "display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;",
+                        div { class: "gs26-cal-dialog-actions", style: "display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;",
                             button {
                                 style: "{neutral_button_style}",
                                 onclick: {
