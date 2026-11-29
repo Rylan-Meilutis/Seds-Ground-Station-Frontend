@@ -561,8 +561,8 @@ the list is the order on screen.
 
 With `confirm`, the UI shows your title, message and button text and sends
 the command only after the user confirms. A few command names have built-in
-confirmation text that is used instead of yours (`ResetFlightState`,
-`ResetTClock`, `IgtExit`).
+confirmation text that the phone and desktop apps use instead of yours
+(`ResetFlightState`, `ResetTClock`, `IgtExit`); the watch shows yours.
 
 Choose your own command names freely, but know that a few names carry
 built-in behaviour from the reference implementation: for example `Nitrogen`
