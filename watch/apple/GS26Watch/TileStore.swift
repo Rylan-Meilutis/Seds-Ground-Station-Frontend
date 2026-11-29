@@ -11,7 +11,7 @@ import WatchCore
 final class TileStore: ObservableObject {
     /// Keys of the cached tiles.
     @Published private(set) var keys: Set<String> = []
-    /// The phone's latest tile set (attribution, cap, set id).
+    /// The phone's latest tile set (attribution, cap, set id, the station's credits).
     @Published private(set) var manifest: MapManifest?
 
     private enum Keys {
@@ -68,6 +68,16 @@ final class TileStore: ObservableObject {
     }
 
     var attribution: String { manifest?.attribution ?? MapTiles.attribution }
+
+    /// The station's credits from the manifest for the settings page; tiles
+    /// fetched directly (no manifest yet) still carry the imagery credit.
+    var credits: [MapCredit] {
+        if let manifest { return manifest.shownCredits }
+        return keys.isEmpty ? [] : MapManifest(set: "", tiles: []).shownCredits
+    }
+
+    /// Whether `credits` came from the station (not the imagery fallback).
+    var creditsFromStation: Bool { !(manifest?.credits.isEmpty ?? true) }
 
     func has(_ key: String) -> Bool {
         lock.lock(); defer { lock.unlock() }

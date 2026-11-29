@@ -9,6 +9,10 @@
 //!
 //! Nothing here talks to a public tile server: the station serves tiles
 //! from its offline bundle.
+//!
+//! The manifest also carries the station's credits (`GET /api/credits`, the
+//! list the About page shows), which the watch lists in its settings
+//! instead of drawing a credit on the map.
 use super::map_tiles::{self, Centre, TileId};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -40,6 +44,10 @@ pub struct Manifest {
     /// `z/x/y`, low zoom first.
     pub tiles: Vec<String>,
     pub attribution: String,
+    /// The station's credits (`GET /api/credits`) in the About page's order,
+    /// for the watch settings. Filled in when the manifest is sent.
+    #[serde(default)]
+    pub credits: Vec<Credit>,
     /// Cache cap the watch should keep (the user's size cap).
     pub cap_bytes: u64,
     /// Deepest zoom in the set.
@@ -52,6 +60,35 @@ pub struct Manifest {
     /// Sizes of the tiles, by key (not sent to the watch).
     #[serde(default, skip_serializing)]
     pub sizes: HashMap<String, u64>,
+}
+
+/// One station credit as the watch shows it (name, text, licence, link).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Credit {
+    pub name: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+}
+
+/// The station's credits for the watch, in the About page's order (map data
+/// first, entries without a name or text skipped); the app adds no names of
+/// its own.
+pub fn credits_from_station(
+    credits: &crate::telemetry_dashboard::version_page::StationCredits,
+) -> Vec<Credit> {
+    credits
+        .ordered()
+        .into_iter()
+        .map(|c| Credit {
+            name: c.name.clone(),
+            text: c.text.clone(),
+            url: c.url.clone(),
+            license: c.license.clone(),
+        })
+        .collect()
 }
 
 /// Content id: FNV-1a over the keys, as 16 hex digits.
@@ -154,6 +191,7 @@ pub fn build_set(
         set: set_id(&tiles),
         tiles,
         attribution: map_tiles::ATTRIBUTION.into(),
+        credits: Vec::new(),
         cap_bytes,
         max_zoom: max_zoom_in_set,
         centres: centres.to_vec(),
@@ -260,6 +298,10 @@ mod runtime {
     static LAST_FAILURE_MS: Mutex<Option<i64>> = Mutex::new(None);
     /// The manifest JSON last handed to the bridge.
     static SENT_MANIFEST: Mutex<Option<String>> = Mutex::new(None);
+    /// The station's credits for the watch, with the station they came from.
+    static CREDITS: Mutex<Option<(String, Vec<Credit>)>> = Mutex::new(None);
+    /// Last failed `GET /api/credits` (older station or a transient error).
+    static CREDITS_FAILURE_MS: Mutex<Option<i64>> = Mutex::new(None);
 
     fn with_state<R>(f: impl FnOnce(&mut SyncState) -> R) -> Option<R> {
         let mut guard = STATE.lock().ok()?;
@@ -367,6 +409,47 @@ mod runtime {
             }
         };
 
+        // The station's credits (the About page's list), once per station;
+        // retried after a failure. The manifest carries them to the watch.
+        let known_credits = CREDITS
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|(b, _)| *b == base);
+        let credits = match known_credits {
+            Some((_, credits)) => credits,
+            None => {
+                let failed_recently = CREDITS_FAILURE_MS
+                    .lock()
+                    .ok()
+                    .and_then(|g| *g)
+                    .is_some_and(|t| now - t < RETRY_AFTER_MS);
+                if failed_recently {
+                    Vec::new()
+                } else {
+                    match crate::telemetry_dashboard::http_get_json::<
+                        crate::telemetry_dashboard::version_page::StationCredits,
+                    >("/api/credits")
+                    .await
+                    {
+                        Ok(station) => {
+                            let credits = credits_from_station(&station);
+                            if let Ok(mut slot) = CREDITS.lock() {
+                                *slot = Some((base.clone(), credits.clone()));
+                            }
+                            credits
+                        }
+                        Err(_) => {
+                            if let Ok(mut f) = CREDITS_FAILURE_MS.lock() {
+                                *f = Some(now);
+                            }
+                            Vec::new()
+                        }
+                    }
+                }
+            }
+        };
+
         let recently_failed = LAST_FAILURE_MS
             .lock()
             .ok()
@@ -431,7 +514,8 @@ mod runtime {
         }) else {
             return;
         };
-        let Some(manifest) = manifest else { return };
+        let Some(mut manifest) = manifest else { return };
+        manifest.credits = credits;
         if let Ok(json) = serde_json::to_string(&manifest) {
             let mut sent = SENT_MANIFEST.lock().ok();
             if let Some(slot) = sent.as_deref_mut()
@@ -588,6 +672,44 @@ mod tests {
         assert!(wire.get("base").is_none() && wire.get("sizes").is_none());
         assert_eq!(wire["type"], "map");
         assert_eq!(wire["attribution"], map_tiles::ATTRIBUTION);
+        assert_eq!(wire["credits"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn the_watch_gets_the_station_credits_in_the_about_page_order() {
+        let station: crate::telemetry_dashboard::version_page::StationCredits =
+            crate::backend_contract::decode("credits/station");
+        let credits = credits_from_station(&station);
+        let about: Vec<_> = station.ordered().iter().map(|c| c.text.clone()).collect();
+        assert_eq!(
+            credits.iter().map(|c| c.text.clone()).collect::<Vec<_>>(),
+            about
+        );
+        assert!(credits[0].url.is_some() && credits[0].license.is_some());
+        let mut m = build_set(
+            &site(),
+            11,
+            1 << 20,
+            0,
+            "b",
+            |_| Ok(Some(vec![1])),
+            |_, _| {},
+        )
+        .unwrap();
+        m.credits = credits.clone();
+        let wire = serde_json::to_value(&m).unwrap();
+        assert_eq!(wire["credits"][0]["text"], credits[0].text.as_str());
+        let back: Manifest = serde_json::from_value(wire).unwrap();
+        assert_eq!(back.credits, credits);
+        // Older persisted manifests without credits still load.
+        let mut old = serde_json::to_value(&m).unwrap();
+        old.as_object_mut().unwrap().remove("credits");
+        assert!(
+            serde_json::from_value::<Manifest>(old)
+                .unwrap()
+                .credits
+                .is_empty()
+        );
     }
 
     #[test]

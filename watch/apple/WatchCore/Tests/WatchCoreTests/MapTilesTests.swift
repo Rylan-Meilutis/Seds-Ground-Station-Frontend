@@ -120,6 +120,16 @@ final class MapTilesTests: XCTestCase {
         XCTAssertEqual(m.tiles, ["11/1/2"])
         XCTAssertEqual(m.capBytes, 5)
         XCTAssertNil(MapManifest.parse(#"{"v":1,"type":"direct"}"#))
+        // Without station credits the settings page shows the imagery attribution alone.
+        XCTAssertEqual(m.shownCredits, [MapCredit(name: MapTiles.imageryCreditName, text: "x")])
+        let credited = try XCTUnwrap(MapManifest.parse(
+            #"{"v":1,"type":"map","set":"ab","tiles":[],"attribution":"x","credits":["#
+                + #"{"id":"imagery","kind":"map_data","name":"Imagery","text":"Imagery: A, B","url":"https://example.com/terms","license":"Terms"},"#
+                + #"{"name":" ","text":"skipped"},{"name":"Software","text":"S"}]}"#))
+        XCTAssertEqual(credited.shownCredits.map(\.text), ["Imagery: A, B", "S"])
+        XCTAssertEqual(credited.shownCredits[0].link, "https://example.com/terms")
+        XCTAssertEqual(credited.shownCredits[0].license, "Terms")
+        XCTAssertNil(MapCredit(name: "n", text: "t", url: "javascript:alert(1)").link)
         let report = try XCTUnwrap(MapTiles.reportJSON(set: "ab", have: ["13/5/6", "11/1/2"]))
         let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(report.utf8)) as? [String: Any])
         XCTAssertEqual(parsed["type"] as? String, "tiles")

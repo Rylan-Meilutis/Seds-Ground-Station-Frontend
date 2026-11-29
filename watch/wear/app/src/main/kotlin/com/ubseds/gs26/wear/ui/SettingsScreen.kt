@@ -1,6 +1,7 @@
 package com.ubseds.gs26.wear.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,8 @@ import androidx.wear.compose.material.Switch
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.ToggleChip
 import com.ubseds.gs26.wear.PhoneLink
+import com.ubseds.gs26.wear.core.MapCredit
+import com.ubseds.gs26.wear.core.MapManifest
 import com.ubseds.gs26.wear.core.VoiceSetting
 import com.ubseds.gs26.wear.core.WatchSettings
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.NORTH_MAGNETIC
@@ -49,6 +52,11 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
     val knownItems = itemLabels.keys
     val targets = catalog?.targets.orEmpty()
     val listState = rememberScalingLazyListState()
+    val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
+    val tileKeys by link.tiles.keys.collectAsStateWithLifecycle()
+    // The station's credits from the map manifest; tiles fetched directly
+    // (no manifest yet) still carry the imagery credit.
+    val credits = (manifest ?: MapManifest().takeIf { tileKeys.isNotEmpty() })?.shownCredits.orEmpty()
 
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         item { ListHeader { Text("Watch settings") } }
@@ -242,6 +250,18 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
                 }
             }
         }
+        if (credits.isNotEmpty()) {
+            item { ListHeader { Text("Credits") } }
+            item {
+                Text(
+                    if (manifest?.credits.isNullOrEmpty()) "Map imagery on the compass" else "Supplied by the ground station",
+                    fontSize = 10.sp, color = Dim, textAlign = TextAlign.Center,
+                )
+            }
+            for ((i, c) in credits.withIndex()) {
+                item(key = "credit-$i") { CreditRow(c) }
+            }
+        }
         item {
             Chip(
                 onClick = onDone,
@@ -250,6 +270,20 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/** One station credit, laid out like the phone's About page: name, text, licence, link. */
+@Composable
+private fun CreditRow(c: MapCredit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(c.name.uppercase(), fontSize = 9.sp, color = Dim, letterSpacing = 0.5.sp, textAlign = TextAlign.Center)
+        Text(c.text, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center)
+        c.license?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 10.sp, color = Dim, textAlign = TextAlign.Center) }
+        c.link?.let { Text(it, fontSize = 9.sp, lineHeight = 12.sp, color = Dim, textAlign = TextAlign.Center) }
     }
 }
 

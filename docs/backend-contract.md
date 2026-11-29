@@ -1485,7 +1485,10 @@ farther than 16 km (9 km on phones) and when the switch is off.
 No permission. `kind` is `map_data` or `software`; `url` (http(s) only is
 linked) and `license` are optional. The About page lists map data first, then
 the station's software, in the station's order; entries without a name or
-text are skipped. When no station answers, the section is not shown.
+text are skipped. When no station answers, the section is not shown. The
+phone relays the same list, in the same order, to the watch apps with the
+map tiles (`docs/watch-companion.md` "Map background"), which show it in
+their settings instead of a credit on the compass map.
 
 ### Flight phases
 

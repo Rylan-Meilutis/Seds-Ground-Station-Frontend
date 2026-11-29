@@ -51,6 +51,40 @@ public struct TileId: Hashable, Comparable {
     }
 }
 
+/// One credit the station supplies (`GET /api/credits`, relayed in the
+/// manifest): shown as given in the watch settings, never on the map.
+public struct MapCredit: Codable, Equatable {
+    public var name: String
+    public var text: String
+    public var url: String?
+    public var license: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name, text, url, license
+    }
+
+    public init(name: String, text: String, url: String? = nil, license: String? = nil) {
+        self.name = name
+        self.text = text
+        self.url = url
+        self.license = license
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.soft(.name, "")
+        text = c.soft(.text, "")
+        url = c.softOptional(.url)
+        license = c.softOptional(.license)
+    }
+
+    /// `url` when it is an http(s) link (as the phone's About page).
+    public var link: String? {
+        guard let url, url.hasPrefix("https://") || url.hasPrefix("http://") else { return nil }
+        return url
+    }
+}
+
 /// The phone's tile-set manifest (`type: map`).
 public struct MapManifest: Codable, Equatable {
     public var set: String
@@ -58,18 +92,22 @@ public struct MapManifest: Codable, Equatable {
     public var attribution: String
     public var capBytes: Int64
     public var maxZoom: Int
+    /// The station's credits in its order (map data first), as the phone's
+    /// About page lists them.
+    public var credits: [MapCredit]
 
     enum CodingKeys: String, CodingKey {
-        case set, tiles, attribution, capBytes = "cap_bytes", maxZoom = "max_zoom"
+        case set, tiles, attribution, capBytes = "cap_bytes", maxZoom = "max_zoom", credits
     }
 
     public init(set: String, tiles: [String], attribution: String = MapTiles.attribution,
-                capBytes: Int64 = 3 * 1024 * 1024, maxZoom: Int = 15) {
+                capBytes: Int64 = 3 * 1024 * 1024, maxZoom: Int = 15, credits: [MapCredit] = []) {
         self.set = set
         self.tiles = tiles
         self.attribution = attribution
         self.capBytes = capBytes
         self.maxZoom = maxZoom
+        self.credits = credits
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +117,20 @@ public struct MapManifest: Codable, Equatable {
         attribution = c.soft(.attribution, MapTiles.attribution)
         capBytes = c.soft(.capBytes, 3 * 1024 * 1024)
         maxZoom = c.soft(.maxZoom, 15)
+        credits = c.lossyArray(.credits)
+    }
+
+    /// Credits for the settings page: the station's (entries without a name
+    /// or text skipped), or the imagery `attribution` alone when the station
+    /// sent none.
+    public var shownCredits: [MapCredit] {
+        let given = credits.filter {
+            !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if !given.isEmpty { return given }
+        if attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
+        return [MapCredit(name: MapTiles.imageryCreditName, text: attribution)]
     }
 
     /// Parses the phone's message; nil for another version or type.
@@ -132,6 +184,8 @@ public enum MapTiles {
     public static let maxKeyZoom = 22
     public static let mercatorCircumferenceM = 2.0 * Double.pi * 6_378_137.0
     public static let attribution = "Imagery © Esri, Maxar, Earthstar Geographics"
+    /// Heading of the manifest's `attribution` when the station sent no credits.
+    public static let imageryCreditName = "Map imagery"
     /// Zoom range of the compass map (the crown zooms within it).
     public static let minViewZoom = 10.0
     public static let maxViewZoom = 17.0
