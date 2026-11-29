@@ -1,12 +1,13 @@
-//! Shared administrator-saved locations. Two explicit ways to fill a row:
-//! the station's own live GPS (the same `/api/antenna/status` fix the map
-//! shows) or the location of the device running this page. Either only fills
-//! the draft. Nothing is stored until Save.
+//! Shared administrator-saved locations: the two stations, the pad (the
+//! proximity lock's geofence centre) and a manual rocket position with the
+//! station's rocket mode (when the station serves it instead of GPS). Two
+//! explicit ways to fill a row: the live GPS the station reports for it (the
+//! same `/api/antenna/status` fix the map shows) or the location of the device
+//! running this page. Either only fills the draft. Nothing is stored until
+//! Save.
 use super::gps::LocationFailure;
 use super::http_get_json;
-use super::station_fix::{
-    STATUS_PATH, Snapshot as StationSnapshot, StationFix, format_age as fix_age,
-};
+use super::station_fix::{STATUS_PATH, StationFix, format_age as fix_age};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -22,7 +23,32 @@ const STATION_POLL_MS: u64 = 3_000;
 const RECENT_DEVICE_FIX_MS: u64 = 120_000;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 const NATIVE_LOCATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
-const STATIONS: [&str; 2] = ["GroundStation", "RRLS"];
+/// The saved rows, in the order the station document lists them.
+const STATIONS: [&str; ROWS] = ["GroundStation", "RRLS", "Pad", "Rocket"];
+const ROWS: usize = 4;
+const PAD: usize = 2;
+const ROCKET: usize = 3;
+/// The station's rocket modes (`rocket_mode`), with what each serves.
+const ROCKET_MODES: [(&str, &str); 3] = [
+    (
+        "auto",
+        "Auto: live GPS when it has a fix, else the manual position",
+    ),
+    ("manual", "Manual position only"),
+    ("gps", "Live GPS only"),
+];
+
+/// The live positions `/api/antenna/status` reports for the rows that have
+/// one: the stations and the rocket (the pad is only ever saved).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct StationSnapshot {
+    #[serde(default)]
+    ground_station: Option<StationFix>,
+    #[serde(default)]
+    rrls: Option<StationFix>,
+    #[serde(default)]
+    rocket: Option<StationFix>,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct Coordinate {
@@ -32,26 +58,61 @@ struct Coordinate {
     accuracy_m: Option<f64>,
     source: String,
 }
+fn default_rocket_mode() -> String {
+    "auto".into()
+}
 #[derive(Clone, Default, Deserialize)]
 struct Document {
     revision: u64,
     ground_station: Option<Coordinate>,
     rrls: Option<Coordinate>,
     #[serde(default)]
+    pad: Option<Coordinate>,
+    #[serde(default)]
+    rocket: Option<Coordinate>,
+    #[serde(default = "default_rocket_mode")]
+    rocket_mode: String,
+    #[serde(default)]
     updated_at_ms: Option<i64>,
     #[serde(default)]
     updated_by: Option<String>,
 }
 impl Document {
-    fn rows(&self) -> [Option<Coordinate>; 2] {
-        [self.ground_station.clone(), self.rrls.clone()]
+    fn rows(&self) -> [Option<Coordinate>; ROWS] {
+        [
+            self.ground_station.clone(),
+            self.rrls.clone(),
+            self.pad.clone(),
+            self.rocket.clone(),
+        ]
     }
 }
+/// The whole document: every row is sent, so an omitted row would clear.
 #[derive(Serialize)]
 struct Update {
     expected_revision: u64,
     ground_station: Option<Coordinate>,
     rrls: Option<Coordinate>,
+    pad: Option<Coordinate>,
+    rocket: Option<Coordinate>,
+    rocket_mode: String,
+}
+impl Update {
+    fn from_rows(
+        expected_revision: u64,
+        rows: [Option<Coordinate>; ROWS],
+        rocket_mode: String,
+    ) -> Self {
+        let [ground_station, rrls, pad, rocket] = rows;
+        Self {
+            expected_revision,
+            ground_station,
+            rrls,
+            pad,
+            rocket,
+            rocket_mode,
+        }
+    }
 }
 #[derive(Default, Deserialize)]
 struct LocationResult {
@@ -384,11 +445,34 @@ fn apply_station_fix(form: &mut Form, fix: &StationFix) {
         "station_gps",
     );
 }
+/// The live fix a row can copy: the station's own, or the rocket's. The pad
+/// has none.
 fn station_row(snapshot: &StationSnapshot, index: usize) -> Option<&StationFix> {
-    if index == 0 {
-        snapshot.ground_station.as_ref()
-    } else {
-        snapshot.rrls.as_ref()
+    match index {
+        0 => snapshot.ground_station.as_ref(),
+        1 => snapshot.rrls.as_ref(),
+        ROCKET => snapshot.rocket.as_ref(),
+        _ => None,
+    }
+}
+/// What the station serves as the rocket position now, and from where.
+fn rocket_source_label(fix: Option<&StationFix>) -> String {
+    match fix {
+        None => {
+            "Rocket position served now: none (no GPS fix and no manual position for this mode)."
+                .into()
+        }
+        Some(f) if f.manual => {
+            "Rocket position served now: the manual position (no rocket GPS fix).".into()
+        }
+        Some(f) if f.stale => format!(
+            "Rocket position served now: last rocket GPS fix, {} old (stale).",
+            fix_age(f.age_ms)
+        ),
+        Some(f) => format!(
+            "Rocket position served now: live rocket GPS, {} old.",
+            fix_age(f.age_ms)
+        ),
     }
 }
 fn device_copied_message(station: &str, age_ms: Option<u64>) -> String {
@@ -402,12 +486,12 @@ fn device_copied_message(station: &str, age_ms: Option<u64>) -> String {
 /// edited rows keep their draft. Returns the edited stations whose saved value
 /// also changed, so the operator knows they would replace someone else's edit.
 fn merge_after_conflict(
-    forms: &mut [Form; 2],
-    base: &[Option<Coordinate>; 2],
-    latest: &[Option<Coordinate>; 2],
+    forms: &mut [Form],
+    base: &[Option<Coordinate>],
+    latest: &[Option<Coordinate>],
 ) -> Vec<&'static str> {
     let mut contested = Vec::new();
-    for index in 0..2 {
+    for index in 0..forms.len().min(base.len()).min(latest.len()) {
         if !forms[index].dirty {
             forms[index] = Form::from_coordinate(latest[index].clone());
         } else if base[index] != latest[index] {
@@ -415,6 +499,15 @@ fn merge_after_conflict(
         }
     }
     contested
+}
+
+/// Every row's coordinate, or the first row's problem.
+fn collect_rows(forms: &[Form; ROWS]) -> Result<[Option<Coordinate>; ROWS], String> {
+    let mut rows: [Option<Coordinate>; ROWS] = std::array::from_fn(|_| None);
+    for (index, form) in forms.iter().enumerate() {
+        rows[index] = form.coordinate(STATIONS[index])?;
+    }
+    Ok(rows)
 }
 
 #[component]
@@ -425,8 +518,9 @@ pub(super) fn StationPositionsAdmin() -> Element {
 #[component]
 fn StationPositionsEditor() -> Element {
     let requests = super::station_settings_request::use_factory();
-    let mut forms = use_signal(|| [Form::default(), Form::default()]);
-    let mut base = use_signal(|| [None::<Coordinate>, None::<Coordinate>]);
+    let mut forms = use_signal(|| std::array::from_fn::<Form, ROWS, _>(|_| Form::default()));
+    let mut base = use_signal(|| std::array::from_fn::<Option<Coordinate>, ROWS, _>(|_| None));
+    let mut rocket_mode = use_signal(default_rocket_mode);
     let mut revision = use_signal(|| 0u64);
     let mut saved_meta = use_signal(|| None::<(i64, String)>);
     let mut loaded = use_signal(|| false);
@@ -447,11 +541,9 @@ fn StationPositionsEditor() -> Element {
         }
     });
     let mut apply_document = move |d: Document| {
-        forms.set([
-            Form::from_coordinate(d.ground_station.clone()),
-            Form::from_coordinate(d.rrls.clone()),
-        ]);
+        forms.set(d.rows().map(Form::from_coordinate));
         base.set(d.rows());
+        rocket_mode.set(d.rocket_mode.clone());
         revision.set(d.revision);
         saved_meta.set(
             d.updated_at_ms
@@ -477,23 +569,39 @@ fn StationPositionsEditor() -> Element {
         style {{include_str!("station_positions_admin.css")}}
         section {class:"station-positions-admin","aria-label":"Station locations",
             h2 {"Station locations"}
-            p {class:"station-location-hint","Saved fallbacks for maps and antenna alignment. Fresh station GPS takes precedence. “Use live station GPS” copies the station’s own fix (the one on the map); “Use this device’s location” asks the phone or computer showing this page."}
+            p {class:"station-location-hint","Saved fallbacks for maps and antenna alignment. Fresh station GPS takes precedence. The pad is the proximity lock’s geofence centre. The rocket position is used when the rocket mode says so (by default when there is no rocket GPS fix); it is shown on maps and used for aiming, never for flight decisions. “Use live … GPS” copies the fix the station reports (the one on the map); “Use this device’s location” asks the phone or computer showing this page."}
             if let Some(text) = saved_text { p {class:"station-location-hint","{text}"} }
             div {class:"station-location-grid",
-                for index in 0..2usize {
-                    fieldset {disabled:*busy.read()||!*loaded.read(),
+                for index in 0..ROWS {
+                    fieldset {disabled:*busy.read()||!*loaded.read(),"data-position-row":"{STATIONS[index]}",
                         legend {{STATIONS[index]}}
+                        if index == PAD {
+                            p {class:"station-location-hint","data-pad-hint":"","The proximity lock measures distance to this point. While it is not set and the lock is on, the station refuses the gated commands."}
+                        }
                         label {"Latitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].latitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].latitude=e.value();f[index].edited();}}}
                         label {"Longitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].longitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].longitude=e.value();f[index].edited();}}}
                         label {"Altitude (m, optional)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].altitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].altitude=e.value();f[index].edited();}}}
                         p {class:"station-location-source","data-station":"{STATIONS[index]}",{forms.read()[index].describe()}}
-                        {
-                            let live=live_station_fix(station_row(&stations.read(),index),STATIONS[index]);
-                            let status=match &live {Ok(fix)=>format!("Live station GPS: {}",station_fix_summary(fix)),Err(reason)=>format!("Live station GPS unavailable: {reason}")};
-                            rsx!{p {class:"station-location-live","data-station":"{STATIONS[index]}","{status}"}}
+                        if index == ROCKET {
+                            p {class:"station-location-live","data-rocket-source":"",{rocket_source_label(stations.read().rocket.as_ref())}}
+                            label {"Rocket mode"
+                                select {"data-rocket-mode":"",value:"{rocket_mode}",onchange:move|e|rocket_mode.set(e.value()),
+                                    for (value, text) in ROCKET_MODES {
+                                        option {value:"{value}",selected:*rocket_mode.read()==value,"{text}"}
+                                    }
+                                }
+                            }
+                        }
+                        if index != PAD {
+                            {
+                                let live=live_station_fix(station_row(&stations.read(),index),STATIONS[index]);
+                                let what=if index == ROCKET {"rocket"} else {"station"};
+                                let status=match &live {Ok(fix)=>format!("Live {what} GPS: {}",station_fix_summary(fix)),Err(reason)=>format!("Live {what} GPS unavailable: {reason}")};
+                                rsx!{p {class:"station-location-live","data-station":"{STATIONS[index]}","{status}"}}
+                            }
                         }
                         div {class:"station-location-actions",
-                            button {disabled:live_station_fix(station_row(&stations.read(),index),STATIONS[index]).is_err(),onclick:move |_|{
+                            if index != PAD { button {disabled:live_station_fix(station_row(&stations.read(),index),STATIONS[index]).is_err(),onclick:move |_|{
                                 busy.set(true);
                                 spawn(async move {
                                     // Re-read so the copied fix is the current one, not the last poll.
@@ -508,7 +616,7 @@ fn StationPositionsEditor() -> Element {
                                     });
                                     busy.set(false);
                                 });
-                            },"Use live station GPS"}
+                            },if index == ROCKET {"Use live rocket GPS"} else {"Use live station GPS"}} }
                             button {onclick:move |_|{
                                 busy.set(true);locating.set(Some(index));
                                 message.set(format!("Requesting this device’s location for {}…",STATIONS[index]));
@@ -536,9 +644,9 @@ fn StationPositionsEditor() -> Element {
                     Ok(d)=>{apply_document(d);message.set("Saved positions loaded.".into())},Err(e)=>message.set(e)}busy.set(false);});},"Reload"}
                 button {disabled:*busy.read()||!*loaded.read(),onclick:move |_|{
                     let current=forms.read().clone();
-                    let positions=current[0].coordinate(STATIONS[0]).and_then(|g|current[1].coordinate(STATIONS[1]).map(|r|(g,r)));
-                    let (g,r)=match positions{Ok(p)=>p,Err(e)=>{message.set(e);return;}};
-                    let request=Update{expected_revision:*revision.read(),ground_station:g,rrls:r};busy.set(true);spawn(async move{
+                    let rows=collect_rows(&current);
+                    let rows=match rows{Ok(rows)=>rows,Err(e)=>{message.set(e);return;}};
+                    let request=Update::from_rows(*revision.read(),rows,rocket_mode.read().clone());busy.set(true);spawn(async move{
                         let result=requests.post::<Update,Document>("/api/station_positions",&request).await;
                         if !requests.current(){return;}
                         match result {
@@ -546,7 +654,7 @@ fn StationPositionsEditor() -> Element {
                             Err(e) if e.starts_with("HTTP 409")=>{
                                 match http_get_json::<Document>("/api/station_positions").await {
                                     Ok(latest)=>{
-                                        let contested={let mut f=forms.write();merge_after_conflict(&mut f,&base.read(),&latest.rows())};
+                                        let contested={let mut f=forms.write();merge_after_conflict(&mut f[..],&base.read()[..],&latest.rows())};
                                         base.set(latest.rows());revision.set(latest.revision);
                                         saved_meta.set(latest.updated_at_ms.map(|at|(at,latest.updated_by.clone().unwrap_or_default())));
                                         message.set(if contested.is_empty(){
@@ -577,6 +685,63 @@ mod tests {
             accuracy_m: None,
             source: "manual".into(),
         }
+    }
+    #[test]
+    fn the_pad_and_manual_rocket_are_saved_with_the_rocket_mode() {
+        let document: Document = serde_json::from_str(
+            r#"{"version":1,"revision":3,"ground_station":null,"rrls":null,"pad":{"latitude":31.05,"longitude":-102.02,"altitude_m":null,"accuracy_m":null,"source":"manual"},"rocket":null,"rocket_mode":"manual","updated_at_ms":null,"updated_by":null}"#,
+        )
+        .unwrap();
+        assert_eq!(document.rows()[PAD].as_ref().unwrap().latitude, 31.05);
+        assert_eq!(document.rocket_mode, "manual");
+        // A document from before the pad existed: no pad, auto mode.
+        let old: Document =
+            serde_json::from_str(r#"{"revision":1,"ground_station":null,"rrls":null}"#).unwrap();
+        assert!(old.rows()[PAD].is_none() && old.rows()[ROCKET].is_none());
+        assert_eq!(old.rocket_mode, "auto");
+        // Every row is sent with the mode.
+        let mut forms: [Form; ROWS] = std::array::from_fn(|_| Form::default());
+        forms[PAD] = Form::from_coordinate(Some(coordinate(31.05, -102.02)));
+        forms[ROCKET].latitude = "31.06".into();
+        forms[ROCKET].longitude = "-102.02".into();
+        forms[ROCKET].edited();
+        let rows = collect_rows(&forms).unwrap();
+        let body = serde_json::to_value(Update::from_rows(3, rows, "auto".into())).unwrap();
+        assert_eq!(body["pad"]["latitude"], 31.05);
+        assert_eq!(body["rocket"]["latitude"], 31.06);
+        assert_eq!(body["rocket"]["source"], "manual");
+        assert_eq!(body["rocket_mode"], "auto");
+        assert!(body["ground_station"].is_null() && body["rrls"].is_null());
+        // A bad row names itself.
+        forms[PAD].longitude = "200".into();
+        assert!(collect_rows(&forms).unwrap_err().starts_with("Pad:"));
+        // The modes offered are the station's three.
+        let values: Vec<&str> = ROCKET_MODES.iter().map(|(v, _)| *v).collect();
+        assert_eq!(values, ["auto", "manual", "gps"]);
+    }
+    #[test]
+    fn the_rocket_row_says_where_the_served_position_comes_from() {
+        let snapshot: StationSnapshot = serde_json::from_str(
+            r#"{"rocket":{"latitude":31.0,"longitude":-102.0,"age_ms":0,"stale":false,"source":"Saved rocket (manual)","manual":true},"ground_station":null,"rrls":null,"pad":{"latitude":31.05,"longitude":-102.02,"age_ms":0,"stale":false,"source":"Saved Pad (manual)","manual":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            rocket_source_label(snapshot.rocket.as_ref()),
+            "Rocket position served now: the manual position (no rocket GPS fix)."
+        );
+        // The manual position is never offered as live GPS to copy, and the
+        // pad row has no live source.
+        assert!(live_station_fix(station_row(&snapshot, ROCKET), STATIONS[ROCKET]).is_err());
+        assert!(station_row(&snapshot, PAD).is_none());
+        let gps = StationFix {
+            manual: false,
+            ..live(2_000)
+        };
+        assert_eq!(
+            rocket_source_label(Some(&gps)),
+            "Rocket position served now: live rocket GPS, 2 s old."
+        );
+        assert!(rocket_source_label(None).contains("none"));
     }
     #[test]
     fn coordinates_require_a_complete_valid_pair_and_clear_explicitly() {
