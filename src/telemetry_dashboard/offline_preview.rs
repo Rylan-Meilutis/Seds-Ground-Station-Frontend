@@ -203,6 +203,10 @@ pub fn OfflinePreview(
         loop {
             // The header's T clock moves on every local-station tick (100 ms); the bar keeps pace.
             sleep_ms(100).await;
+            // Hidden, nobody sees the bar; it catches up on the first visible tick.
+            if !super::dashboard_page_visible() {
+                continue;
+            }
             let next = station.peek().as_ref().map(|s| s.playback(super::current_wallclock_ms()));
             if *playback.peek() != next {
                 playback.set(next);

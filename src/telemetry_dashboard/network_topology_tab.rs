@@ -172,6 +172,10 @@ pub fn NetworkTopologyTab(
             gloo_timers::future::TimeoutFuture::new(1_000).await;
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            // Hidden, the labels wait for the first visible second.
+            if !super::dashboard_page_visible() {
+                continue;
+            }
             let next = age_tick.peek().wrapping_add(1);
             age_tick.set(next);
         }
