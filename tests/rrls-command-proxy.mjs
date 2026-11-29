@@ -192,14 +192,11 @@ try {
  // No WS event: the local authoritative getter poll must expire the old display.
  await page.waitForFunction(()=>[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Pilot safety fixture'))?.disabled===true);
  assert(await pilot.getByText('Unconfirmed',{exact:true}).isVisible());
- await page.getByRole('combobox',{name:'Primary execution command'}).selectOption('Pilot');
- await page.getByRole('button',{name:'Request execution if primary permits',exact:true}).click();
- await page.getByText('Pilot: queued at RRLS; waiting for the primary.',{exact:false}).waitFor();
- assert.deepEqual(proxyRequests,['Pilot','Pilot'],'explicit request works without treating stale policy as current');
+ // RRLS buttons follow the primary's mirrored policy; there is no separate
+ // request panel to bypass it, so the disabled button sends nothing.
+ await pilot.click({force:true});await page.waitForTimeout(100);
+ assert.deepEqual(proxyRequests,['Pilot'],'a stale or disabled policy sends no request');
  assert(await pilot.isDisabled());assert(await pilot.getByText('Unconfirmed',{exact:true}).isVisible());
- proxyStatus.last={...proxyStatus.pending,phase:'unknown',error:'No primary result'};proxyStatus.pending=null;
- await page.getByText('Pilot: outcome unknown.',{exact:false}).waitFor();
- assert.deepEqual(proxyRequests,['Pilot','Pilot']);
  // Network UTC lives in Settings › Ground Station › Network & clocks.
  await page.getByRole('link',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Ground Station',exact:true}).click();await page.getByRole('button',{name:'Network & clocks',exact:true}).click();
  await page.getByRole('button',{name:'Use client time',exact:true}).click();
@@ -230,5 +227,5 @@ try {
  gseUnavailable=true;
  await page.getByText('Pilot: UNKNOWN',{exact:true}).waitFor();
  assert.deepEqual(errors,[]);
- console.log('PASS: explicit primary execution request with stale display, independent local recording, networkUTC202 honesty, GSE503 clears prior confirmed valves, realWasm RRLS HTTP202/pending/accepted/rejected/unknown; only board policy changes illumination; disconnect and legacy404 stay disabled');
+ console.log('PASS: no request under a stale disabled policy, independent local recording, networkUTC202 honesty, GSE503 clears prior confirmed valves, realWasm RRLS HTTP202/pending/accepted/rejected/unknown; only board policy changes illumination; disconnect and legacy404 stay disabled');
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
