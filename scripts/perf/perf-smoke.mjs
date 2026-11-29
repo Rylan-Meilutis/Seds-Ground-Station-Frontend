@@ -4,6 +4,7 @@
 //        [--runs N] [--rate ROWS_PER_S] [--out FILE] [--check] [--update-baseline]
 //        [--baseline FILE]
 //        [--tolerance F] [--gate-time] [--trace] [--timers] [--mutations]
+//        [--cpu-throttle N]
 //
 // Drives the release web bundle (default target/dx/.../release/web/public)
 // against a synthetic station (scripts/perf/station.mjs) and measures each
@@ -20,7 +21,8 @@
 // --trace it also counts paints from a DevTools timeline trace; --timers
 // prints the timer callbacks of each window by delay (t250 = a 250 ms
 // setTimeout), which tells the app's polling loops apart; --mutations prints
-// where each window's DOM mutations land.
+// where each window's DOM mutations land. --cpu-throttle N slows the page's
+// CPU N times (Chrome's CPU throttling), roughly a CI runner or a phone.
 //
 // --check compares the medians with scripts/perf/baseline.json (see
 // budget.mjs) and exits 1 on a regression; --update-baseline rewrites it.
@@ -47,6 +49,7 @@ const tolerance = Number(opt('tolerance', 0.5));
 const baselinePath = path.resolve(opt('baseline', path.join(here, 'baseline.json')));
 const trace = flag('trace');
 if (flag('check') && !fs.existsSync(baselinePath)) { console.error(`No baseline at ${baselinePath}`); process.exit(2); }
+const cpuThrottle = Number(opt('cpu-throttle', 1));
 if (!fs.existsSync(path.join(bundle, 'index.html'))) { console.error(`No web bundle at ${bundle}; build it with: dx build --platform web --release`); process.exit(2); }
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {openLayoutEditor} = await import(pathToFileURL(path.join(ui, 'tests/layout-editor-helpers.mjs')).href);
@@ -69,6 +72,7 @@ async function openApp(browser, station, {storage = {}, path: route = '/dashboar
   page.on('pageerror', e => errors.push(e.message));
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable', {timeDomain: 'threadTicks'});
+  if (cpuThrottle > 1) await cdp.send('Emulation.setCPUThrottlingRate', {rate: cpuThrottle});
   await page.goto(station.origin + route);
   await page.locator('.gs26-dashboard-card, nav').first().waitFor({timeout: 60000});
   for (let i = 0; i < 200 && !station.sockets.size; i++) await sleep(50);
@@ -189,6 +193,7 @@ async function openPreview(browser, tab) {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable', {timeDomain: 'threadTicks'});
+  if (cpuThrottle > 1) await cdp.send('Emulation.setCPUThrottlingRate', {rate: cpuThrottle});
   const preview = await startStation({bundle});
   await page.goto(preview.origin + '/preview');
   await page.getByText('Demo mode — no station connected', {exact: true}).waitFor({timeout: 60000});
