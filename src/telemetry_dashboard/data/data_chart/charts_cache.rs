@@ -94,16 +94,6 @@ impl ChartsCache {
         }
     }
 
-    pub(super) fn _clear(&mut self) {
-        self.charts.clear();
-        self.raw_rows.clear();
-        self.source_generation.clear();
-        self.interested_until_generation.clear();
-        self.generation = 0;
-        self.newest_ts = 0;
-        self.placement.clear();
-    }
-
     pub(super) fn ingest_row(&mut self, r: &TelemetryRow) {
         self.ingest_rows(std::slice::from_ref(r));
     }

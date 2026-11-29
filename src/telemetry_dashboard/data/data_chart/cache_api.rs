@@ -13,16 +13,6 @@ pub fn charts_cache_clear_active() {
     });
 }
 
-pub fn _charts_cache_is_dirty(data_type: &str) -> bool {
-    CHARTS_CACHE.with(|c| {
-        let c = c.borrow();
-        c.charts
-            .get(&ChartSeriesKey::from_query(data_type))
-            .map(|ch| ch.dirty)
-            .unwrap_or(false)
-    })
-}
-
 pub fn charts_cache_begin_reseed_build() {
     RESEED_CACHE.with(|c| {
         *c.borrow_mut() = Some(ChartsCache::new());
