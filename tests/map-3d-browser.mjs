@@ -112,7 +112,7 @@ try{
  checks.buildingsHiddenFarOut=await wait(()=>view.buildings.group.visible===false&&host.dataset.buildingsShown==='0',3000).catch(()=>false);
  view.fitCamera();view.invalidate();
  // Nothing but the legend, labels and controls on the map: no status or coverage text.
- checks.noStatusText=!host.querySelector('.gs26-map3d-info')&&!/No rocket track|Offline coverage|DEM \d|imagery \d|Terrain:/.test(host.textContent)&&host.dataset.terrainZoom==='12';
+ checks.noStatusText=!host.querySelector('.gs26-map3d-info')&&!/No rocket track|Offline coverage|DEM \d|imagery \d|Terrain:/.test(host.textContent)&&host.dataset.terrainZoom===String((${heightmap}).zoom);
  // Controls like the 2D map's: zoom, locate, compass (hidden while north is up).
  const btn=c=>host.querySelector('.gs26-map3d-controls .'+c);
  checks.controls=['gs26-map3d-zoom-in','gs26-map3d-zoom-out','gs26-map3d-locate','gs26-map3d-north'].every(c=>btn(c))&&btn('gs26-map3d-north').parentElement.hidden===true&&btn('gs26-map3d-locate').getAttribute('aria-label')==='Center On Me';
