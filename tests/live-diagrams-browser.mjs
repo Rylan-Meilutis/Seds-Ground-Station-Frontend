@@ -2,7 +2,8 @@
 // chosen from the mode (demo flight, a test-fire replay, a ground-test replay,
 // an older bundle from the per-system set), full screen with the Fullscreen
 // API and as a viewport overlay where it is missing (iPhone), Esc and the
-// button leave, at desktop and phone widths. No station and zero network.
+// button leave, at desktop and phone widths; values update in place, and a
+// hidden page stops the updates and holds the demo still. No station and zero network.
 //
 //   GS_PREVIEW_URL=http://127.0.0.1:19096 node tests/live-diagrams-browser.mjs
 //   (GS_UI_ARTIFACTS=dir saves a screenshot of each mode, normal and full screen)
@@ -72,7 +73,11 @@ const watch=page=>{
 };
 const panel=page=>page.locator('#gs26-pid-panel');
 async function openTab(page){
- await page.locator('nav[aria-label="Mission navigation"] a[aria-label="System overview"]').click();
+ const nav=page.locator('nav[aria-label="Mission navigation"]'),link=nav.locator('a[aria-label="System overview"]');
+ await link.waitFor({state:'attached',timeout:30000});
+ // A specialist page sits under More, which starts closed.
+ if(!(await link.isVisible()))await nav.getByRole('button',{name:/^More/}).first().click();
+ await link.click();
  await panel(page).waitFor({timeout:30000});
 }
 async function expectView(page,id,title){
@@ -127,11 +132,40 @@ try {
  const tank=panel(page).locator('[data-reading="tank_pt"]');
  const t0=await tank.textContent();
  await page.waitForFunction(t=>document.querySelector('[data-reading="tank_pt"]')?.textContent!==t,t0,{timeout:30000});
+ // Built once, updated in place: values change, the SVG and its elements stay.
+ await panel(page).evaluate(el=>{el.querySelector('svg.gs26-pid').__kept=1;el.querySelector('[data-reading="tank_pt"]').__kept=1;});
+ const edits=await panel(page).evaluate(el=>new Promise(done=>{const n={childList:0,characterData:0,attributes:0};
+  const o=new MutationObserver(list=>{for(const r of list)n[r.type]++;});o.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});
+  setTimeout(()=>{o.disconnect();done(n);},1500);}));
+ assert(edits.characterData>0,'values update as text edits '+JSON.stringify(edits));
+ assert(edits.childList<=edits.characterData,'no rebuilt subtrees '+JSON.stringify(edits));
+ assert(await panel(page).evaluate(el=>el.querySelector('svg.gs26-pid').__kept===1&&el.querySelector('[data-reading="tank_pt"]').__kept===1),'the same SVG elements, not re-created');
+ // Hidden page: no diagram updates, the flow animation pauses and the demo
+ // holds still; when it shows, the demo carries on from there and the values move again.
+ await page.getByLabel('Speed').selectOption('1').catch(()=>{});
+ const hide=hidden=>page.evaluate(hidden=>{if(hidden)Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});else delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'));},hidden);
+ const position=()=>page.getByLabel('Position').evaluate(el=>Number(el.value));
+ await hide(true);
+ await page.locator('svg.gs26-pid[data-paused=true]').waitFor({state:'attached',timeout:5000});
+ const heldAt=await position();
+ const quiet=await panel(page).evaluate(el=>new Promise(done=>{let n=0;const o=new MutationObserver(list=>{n+=list.length;});
+  o.observe(el,{subtree:true,childList:true,characterData:true,attributes:true});setTimeout(()=>{o.disconnect();done(n);},2500);}));
+ assert.equal(quiet,0,'nothing in the diagram changes while the page is hidden');
+ const t1=await tank.textContent();
+ await hide(false);
+ await page.locator('svg.gs26-pid[data-paused=false]').waitFor({state:'attached',timeout:5000});
+ const moved=(await position())-heldAt;
+ assert(moved>=0&&moved<1500,'the demo held still while hidden (moved '+moved+' ms in 2.5 s hidden)');
+ await page.getByLabel('Speed').selectOption('50').catch(()=>{});
+ await page.waitForFunction(t=>document.querySelector('[data-reading="tank_pt"]')?.textContent!==t,t1,{timeout:30000});
  if(shots)await page.screenshot({path:`${shots}/flight-normal.png`});
  await fullScreen(page,'flight',{native:true,shot:'flight'});
  // Another view by hand, then back to the mode's.
  await page.locator('[role=toolbar][aria-label=Diagram] button[data-view="network"]').click();
  await page.locator('#gs26-pid-panel[data-diagram-panel="network"]').waitFor();
+ // The new view is drawn whole (its own elements, nothing kept from the last one).
+ await panel(page).getByText('Pico-Fi').first().waitFor({state:'attached'});
+ assert(await panel(page).locator('[data-edge]').count()>=10,'every network link is drawn');
  await fullScreen(page,'network',{native:true,shot:'network'});
  await page.locator('[role=toolbar][aria-label=Diagram] button[data-view="flight"]').click();
  await expectView(page,'flight','Flight: fill system and vehicle on the pad');
