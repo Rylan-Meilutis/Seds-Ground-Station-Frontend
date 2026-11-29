@@ -8,6 +8,7 @@
 //! only the elements whose shown value changed are updated, in an animation
 //! frame, and nothing runs while the page is hidden (`pace`). Each view can be
 //! shown full screen.
+use crate::telemetry_dashboard::sleep_ms;
 pub(crate) mod derive;
 pub(crate) mod pace;
 pub(crate) mod render;
@@ -42,13 +43,6 @@ pub(crate) const PROGRAM_SCENES: &[(&str, &str)] = &[
     ("diagram-network", "System overview: network"),
 ];
 const PROGRAM_KEY: &str = "gs26_live_diagram_program_v1";
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-}
 
 /// `GET /api/diagrams`: the station's editable topologies.
 #[derive(Deserialize, Default)]

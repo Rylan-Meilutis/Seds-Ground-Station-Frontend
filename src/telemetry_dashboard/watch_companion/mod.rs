@@ -1,5 +1,6 @@
 //! Apple Watch / Wear OS companion: settings, account sync, the phone-side
 //! publisher and the direct-link provisioning. See docs/watch-companion.md.
+use crate::telemetry_dashboard::sleep_ms;
 pub(crate) mod account_sync;
 pub(crate) mod actions;
 pub(crate) mod bridge;
@@ -552,13 +553,6 @@ pub(crate) async fn revoke_direct_link() {
         state.last_failure_ms = Some(super::current_wallclock_ms());
         send_provision(None, &mut state);
     }
-}
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
 }
 
 #[cfg(test)]

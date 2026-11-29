@@ -17,6 +17,7 @@ use super::{
     local_station::{self, LocalStation, demo, replay_file},
     station_link,
 };
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use std::cell::RefCell;
@@ -51,13 +52,6 @@ pub(crate) fn open_bytes(name: &str, bytes: &[u8]) -> Result<local_station::Sess
             .map_err(|_| "The file is neither a .gsreplay bundle nor UTF-8 JSON.".to_string())?;
         replay_file::open(name, text)
     }
-}
-
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
 }
 
 /// Time into the session as the bar shows it beside the T clock (`mm:ss.s`).

@@ -9,15 +9,9 @@ use super::neutral_request_owner;
 use super::studio_model::{
     self as model, Layout, Scene, Slot, Source, StudioView, Tally, Transition, TransitionKind,
 };
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use std::rc::Rc;
-
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
-}
 
 /// Keys reach Rust only outside text fields and without modifiers; Enter and
 /// Space on a focused button keep their normal meaning.

@@ -13,6 +13,7 @@
 //! gathers the inputs on the dashboard and hands JSON to [`native`].
 use super::LaunchClockMsg;
 use super::mission_phase::Phase;
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde::Serialize;
 
@@ -450,13 +451,6 @@ pub(in crate::telemetry_dashboard) fn use_live_activity(
             sleep_ms(LOOP_MS).await;
         }
     });
-}
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 //! shown once and can only read the feed.
 use super::layout::ThemeConfig;
 use crate::auth;
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -218,13 +219,6 @@ fn age_text(now_ms: i64, at: Option<i64>) -> String {
         }
         None => "—".into(),
     }
-}
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
 }
 
 const CSS: &str = r#"
