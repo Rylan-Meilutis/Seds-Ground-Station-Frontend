@@ -22,6 +22,10 @@ jobs:
         python-version: '3.11'
     - run: python -m pip install PyYAML==6.0.3
     - run: python -W error -m unittest discover -s tests -p 'test_ci*.py' -v
+    - run: python -W error -m unittest tests.test_source_layout -v
+    # Formatting is checked with the toolchain the builds pin (frontend.py RUST).
+    - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt
+    - run: cargo +1.99.0 fmt --check
   build:
     needs: contracts
     runs-on: ${{ matrix.runner }}
