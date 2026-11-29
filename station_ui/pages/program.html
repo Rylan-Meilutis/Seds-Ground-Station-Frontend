@@ -182,9 +182,24 @@ async function poll(){
  }catch(e){if(stopped||epoch!==pollEpoch)return;status.textContent='Program unavailable — delayed feed paused';lastPoll=0;window.gsProgramAudioState={enabled:false,fresh:false};window.dispatchEvent(new CustomEvent("gs-program-audio-state",{detail:window.gsProgramAudioState}));}
  if(!stopped&&epoch===pollEpoch)pollTimer=setTimeout(poll,500);
 }
+// Mission Live in the dashboard covers the viewport with the System overview
+// while no camera plays (docs/media-and-dashboard.md). An embedded page tells
+// its parent whether it shows that no-camera fallback and how tall the viewport
+// is (on change, else every 2 s); while the parent covers it (`covered`), the
+// page leaves the fallback artwork undrawn and keeps only the bar.
+const embedded=window.parent!==window&&!cleanFeed,viewportBox=document.querySelector('#viewport');
+let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0;
+if(embedded)addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='gs26-program-covered')coveredByParent=e.data.covered===true;});
+function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent),tile);}
 function render(){
+ noCamera=false;renderScene();if(!embedded||stopped)return;
+ const height=Math.round(viewportBox.getBoundingClientRect().height),key=noCamera+'|'+height+'|'+coveredByParent;
+ if(key===lastFallback&&performance.now()-lastFallbackAt<2000)return;lastFallback=key;lastFallbackAt=performance.now();
+ window.parent.postMessage({type:'gs26-program-fallback',fallback:noCamera,viewport_height:height,covered:coveredByParent},'*');
+}
+function renderScene(){
  if(stopped)return;
- if(!programmeFresh()){if(state?.studio)window.gsProgramStudio?.render(studioLayer,state.studio,studioContext(false));if(banner.dataset.programmeFresh!=='false')drawBanner();updateMap(state?.telemetry?.positions||{},false);for(const p of players.values()){p.video.pause();p.video.style.opacity=0;}graphicDisplay(false);return;}
+ if(!programmeFresh()){if(state?.studio)window.gsProgramStudio?.render(studioLayer,state.studio,studioContext(false));if(banner.dataset.programmeFresh!=='false')drawBanner();updateMap(state?.telemetry?.positions||{},false);for(const p of players.values()){p.video.pause();p.video.style.opacity=0;}noCameraArt(false);return;}
  const replay=state.broadcast.replay;
  const layout=replay?(state.broadcast.tiles?.length?"tiles":state.streams.length>1?"grid":"hero"):scene();
  for(const p of players.values())sound(p.video);
@@ -227,19 +242,19 @@ function render(){
  }else if(layout==='interview'){
   const interview=state.broadcast.interview||{};let ready=0;
   for(const [id,p]of players){const pip=id===interview.pip_stream_id;Object.assign(p.tile.style,{zIndex:pip?'4':'2',width:pip?'28%':'100%',height:pip?'28%':'100%',left:pip?'70%':'0',top:pip?'3%':'0',borderRadius:pip?'10px':'0',border:pip?'2px solid #cbd5e1':'0',boxShadow:pip?'0 6px 24px #000a':'none'});p.video.style.opacity=p.ready?'1':'0';if(p.ready)ready++;}
-  displayed=players.get(interview.main_stream_id)?.ready?interview.main_stream_id:'';status.textContent=displayed?'Interview': 'Interview feed unavailable';graphicDisplay(ready>0);
+  displayed=players.get(interview.main_stream_id)?.ready?interview.main_stream_id:'';status.textContent=displayed?'Interview': 'Interview feed unavailable';noCameraArt(ready>0);
  }else if(layout==='tiles'){
   let ready=0;for(const [id,p]of players){const tile=state.broadcast.tiles?.find(t=>t.stream_id===id);if(!tile){p.video.style.opacity=0;continue;}Object.assign(p.tile.style,{left:tile.x+'%',top:tile.y+'%',width:tile.width+'%',height:tile.height+'%',border:'0',borderRadius:'0',zIndex:'1'});p.video.style.opacity=p.ready?'1':'0';if(p.ready)ready++;}
-  status.textContent=ready?'':'Buffering';graphicDisplay(ready>0);
+  status.textContent=ready?'':'Buffering';noCameraArt(ready>0);
  }else if(['grid','grid-model'].includes(layout)){
   const entries=state.streams.map(s=>[s.id,players.get(s.id)]).filter(([,p])=>p),withModel=layout==='grid-model',count=entries.length+(withModel?1:0),columns=stage.clientWidth<500?1:count<=1?1:count<=4?2:3,rows=Math.max(1,Math.ceil(count/columns));let ready=0;
   entries.forEach(([id,p],i)=>{p.tile.style.border='0';p.tile.style.borderRadius='0';p.tile.style.boxShadow='none';p.tile.style.zIndex='1';p.tile.style.width=100/columns+'%';p.tile.style.height=100/rows+'%';p.tile.style.left=(i%columns)*100/columns+'%';p.tile.style.top=Math.floor(i/columns)*100/rows+'%';p.video.style.opacity=p.ready?'1':'0';if(p.ready)ready++;});
-  status.textContent=!supportsVideo?unsupportedVideo:ready?'':state.streams.length?(lastVideoError||'Buffering'):'No active camera';displayed='';graphicDisplay(ready>0,withModel?{left:(entries.length%columns)*100/columns+'%',top:Math.floor(entries.length/columns)*100/rows+'%',width:100/columns+'%',height:100/rows+'%'}:null);
+  status.textContent=!supportsVideo?unsupportedVideo:ready?'':state.streams.length?(lastVideoError||'Buffering'):'No active camera';displayed='';noCameraArt(ready>0,withModel?{left:(entries.length%columns)*100/columns+'%',top:Math.floor(entries.length/columns)*100/rows+'%',width:100/columns+'%',height:100/rows+'%'}:null);
  }else{
   for(const p of players.values()){p.tile.style.border='0';p.tile.style.borderRadius='0';p.tile.style.boxShadow='none';p.tile.style.width='100%';p.tile.style.height='100%';p.tile.style.left='0';p.tile.style.top='0';}
   displayed=players.get(preferred)?.ready?preferred:'';
   for(const [id,p]of players){p.tile.style.zIndex=id===displayed?'2':'1';p.video.style.opacity=id===displayed&&p.ready?'1':'0';}
-  status.textContent=!supportsVideo?unsupportedVideo:players.get(displayed)?.ready?'':state.streams.length?(lastVideoError||'Buffering'):'No active camera';graphicDisplay(!!players.get(displayed)?.ready);
+  status.textContent=!supportsVideo?unsupportedVideo:players.get(displayed)?.ready?'':state.streams.length?(lastVideoError||'Buffering'):'No active camera';noCameraArt(!!players.get(displayed)?.ready);
  }
 }
 let mapController=null,mapLoading=false,specialActive=null,lastMapInput=null,lastMapFresh=null,mapRetryAt=0;

@@ -226,6 +226,10 @@ pub(crate) fn LiveStreamTab(
     #[props(default = false)] manager_mode: bool,
     #[props(default = false)] program_only: bool,
     #[props(default = false)] dedicated: bool,
+    /// Mission Live in the dashboard: the System overview covers the
+    /// programme's video area while no camera plays (`program_overview`).
+    #[props(default)]
+    system_overview: Option<super::live_diagrams::OverviewSources>,
 ) -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut config = use_signal(|| None::<LiveStreamConfig>);
@@ -282,15 +286,16 @@ pub(crate) fn LiveStreamTab(
             .gs26-program-workspace > p {align-self:center;justify-self:center;padding:20px;color:#a9b7c4;font-size:14px;}
 
             .gs26-program-shell[data-program-only=true] {padding:0;overflow:hidden;}
-            .gs26-program-shell[data-program-only=true] .gs26-program-player {min-height:0;flex:1;}
+            .gs26-program-shell[data-program-only=true] .gs26-program-stage {min-height:0;flex:1;}
 
-            .gs26-program-player { width:100%; flex:1 0 420px; min-height:420px; border:0; background:#080d15; }
+            .gs26-program-stage { position:relative; display:flex; flex-direction:column; width:100%; flex:1 0 420px; min-height:420px; }
+            .gs26-program-player { width:100%; flex:1 1 auto; min-height:0; border:0; background:#080d15; }
             .gs26-program-editor { padding:10px 0; }
             .gs26-program-workspace {display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;}
             .gs26-program-workspace[data-manager=true] {gap:12px;}
             .gs26-program-workspace[data-manager=true] > .gs26-program-editor {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start;padding:0;}
 
-            @media(max-width:500px) { .gs26-program-player { flex-basis:560px; min-height:560px; } }
+            @media(max-width:500px) { .gs26-program-stage { flex-basis:560px; min-height:560px; } }
         "#} }
         div { class:"gs26-program-shell", "data-program-only":program_only.to_string(), style:"color:{theme.text_primary};background:{theme.tab_shell_background};",
             if manager_mode && !program_only {
@@ -324,7 +329,14 @@ pub(crate) fn LiveStreamTab(
                 super::stream_switcher::StreamSwitcher { broadcast:cfg.broadcast.clone() }
             }
             else if cfg.program_url.is_empty() {p {"Waiting for the delayed broadcast program…"}}
-            else {iframe {class:"gs26-program-player",src:url,title:"Mission broadcast — delayed video, audio and telemetry",allow:"autoplay; fullscreen; screen-wake-lock"}}
+            else {
+                div {class:"gs26-program-stage",
+                    iframe {id:super::program_overview::PROGRAM_FRAME_ID,class:"gs26-program-player",src:url,title:"Mission broadcast — delayed video, audio and telemetry",allow:"autoplay; fullscreen; screen-wake-lock"}
+                    if let Some(sources) = system_overview.clone() {
+                        super::program_overview::ProgramOverview { theme: theme.clone(), sources }
+                    }
+                }
+            }
             // Broadcast settings, audio, rundown, instant replay and roles.
             if manager_mode && cfg.can_manage_stream && *edit_mode.read() && !program_only {
                 div {class:"gs26-program-editor",

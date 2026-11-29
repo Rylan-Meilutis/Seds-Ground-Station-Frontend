@@ -392,6 +392,10 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--pid-text); padding-top:6px; }
 .gs26-pid-legend-item { display:inline-flex; align-items:center; gap:6px; }
 .gs26-pid-dot { display:inline-block; width:12px; height:12px; border-radius:3px; box-sizing:border-box; }
+.gs26-pid-page[data-embedded=true] { overflow:hidden; padding:8px; }
+.gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:1 1 auto; min-height:0; }
+.gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }
+.gs26-pid-page[data-embedded=true] .gs26-pid-desc { display:none; }
 @media (max-width:640px) { .gs26-pid-page { padding:6px; } .gs26-pid-desc { display:none; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; } }
 "#;
 
@@ -595,40 +599,30 @@ fn live_view(
     }
 }
 
-#[component]
-pub(crate) fn LiveDiagramsTab(
-    theme: ThemeConfig,
-    board_status: Signal<Vec<BoardStatusEntry>>,
-    network_topology: Signal<NetworkTopologyMsg>,
-    flight_state: Signal<String>,
-    /// The layout's `live_diagram` (the station's view for its mode).
-    #[props(default)]
-    layout_view: Option<String>,
-    #[props(default)] test_fire_mode: bool,
-) -> Element {
-    super::vehicle_geometry::use_station_geometry();
-    let mut topologies = use_signal(topology::bundled);
-    // Bumped with every topology list, so a station copy of a view remounts it.
+/// The station's topologies (`GET /api/diagrams`) over the bundled copies.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct StationTopologies {
+    pub list: Signal<Vec<Topology>>,
+    /// Bumped with every topology list, so a station copy of a view remounts it.
+    pub generation: Signal<u32>,
+    pub note: Signal<String>,
+    /// `None` until the station answers; then whether it serves at least
+    /// one valid topology of its own.
+    pub served: Signal<Option<bool>>,
+}
+
+/// Fetches the station's topologies once per mount.
+pub(crate) fn use_station_topologies() -> StationTopologies {
+    let mut list = use_signal(topology::bundled);
     let mut generation = use_signal(|| 0u32);
-    let mut source_note = use_signal(|| "Client copy".to_string());
-    // The operator's pick, with the mode view it was made in: a change of
-    // station mode returns to the new mode's view.
-    let mut chosen = use_signal(|| None::<(String, String)>);
-    let fullscreen = Fullscreen {
-        on: use_signal(|| false),
-    };
-    let mode = mode_view(
-        layout_view.as_deref(),
-        test_fire_mode,
-        super::igt::current_active(),
-    );
-    let mut program = use_signal(|| persist_get(PROGRAM_KEY).as_deref() == Some("1"));
-    let mut rssi = use_signal(|| None::<String>);
+    let mut note = use_signal(|| "Client copy".to_string());
+    let mut served = use_signal(|| None::<bool>);
     use_future(move || async move {
         match super::http_get_json::<DiagramsReply>("/api/diagrams").await {
             Ok(reply) => {
+                let offered = reply.diagrams.len();
                 let (merged, problems) = merge_station(topology::bundled(), reply);
-                source_note.set(if problems.is_empty() {
+                note.set(if problems.is_empty() {
                     "Station topology".into()
                 } else {
                     format!(
@@ -636,12 +630,27 @@ pub(crate) fn LiveDiagramsTab(
                         problems.len()
                     )
                 });
-                topologies.set(merged);
+                list.set(merged);
                 generation += 1;
+                served.set(Some(offered > problems.len()));
             }
-            Err(_) => source_note.set("Client copy (station serves no topology)".into()),
+            Err(_) => {
+                note.set("Client copy (station serves no topology)".into());
+                served.set(Some(false));
+            }
         }
     });
+    StationTopologies {
+        list,
+        generation,
+        note,
+        served,
+    }
+}
+
+/// The antenna's RSSI text, polled every 2 s while the page shows.
+fn use_rssi() -> Signal<Option<String>> {
+    let mut rssi = use_signal(|| None::<String>);
     use_future(move || async move {
         loop {
             pace::until_visible().await;
@@ -660,7 +669,36 @@ pub(crate) fn LiveDiagramsTab(
             sleep_ms(2_000).await;
         }
     });
-    let list = ordered(&topologies.read(), &mode);
+    rssi
+}
+
+#[component]
+pub(crate) fn LiveDiagramsTab(
+    theme: ThemeConfig,
+    board_status: Signal<Vec<BoardStatusEntry>>,
+    network_topology: Signal<NetworkTopologyMsg>,
+    flight_state: Signal<String>,
+    /// The layout's `live_diagram` (the station's view for its mode).
+    #[props(default)]
+    layout_view: Option<String>,
+    #[props(default)] test_fire_mode: bool,
+) -> Element {
+    super::vehicle_geometry::use_station_geometry();
+    let station = use_station_topologies();
+    // The operator's pick, with the mode view it was made in: a change of
+    // station mode returns to the new mode's view.
+    let mut chosen = use_signal(|| None::<(String, String)>);
+    let fullscreen = Fullscreen {
+        on: use_signal(|| false),
+    };
+    let mode = mode_view(
+        layout_view.as_deref(),
+        test_fire_mode,
+        super::igt::current_active(),
+    );
+    let mut program = use_signal(|| persist_get(PROGRAM_KEY).as_deref() == Some("1"));
+    let rssi = use_rssi();
+    let list = ordered(&station.list.read(), &mode);
     let pick_now = chosen
         .read()
         .as_ref()
@@ -677,7 +715,8 @@ pub(crate) fn LiveDiagramsTab(
     };
     let vars = render::theme_vars(&theme);
     let is_program = *program.read();
-    let key = format!("{}-{}", current.id, generation.read());
+    let key = format!("{}-{}", current.id, station.generation.read());
+    let source_note = station.note.read().clone();
     rsx! {
         style { {render::CSS} {PAGE_CSS} }
         div { class: "gs26-pid-page", style: "{vars}color:{theme.text_primary};",
@@ -698,6 +737,56 @@ pub(crate) fn LiveDiagramsTab(
                 span { class: "gs26-pid-note", "{source_note} · updates 10×/s" }
             }
             {live_view(key, current.id == mode, current, sources, is_program, fullscreen)}
+        }
+    }
+}
+
+/// What the station mode's System overview reads, for a view outside the
+/// tab (Mission Live's no-camera fallback).
+#[derive(Clone, PartialEq)]
+pub(crate) struct OverviewSources {
+    pub board_status: Signal<Vec<BoardStatusEntry>>,
+    pub network_topology: Signal<NetworkTopologyMsg>,
+    pub flight_state: Signal<String>,
+    pub layout_view: Option<String>,
+    pub test_fire_mode: bool,
+}
+
+/// The station mode's System overview view alone (no view picker), filling
+/// its container: the same live diagram as the tab, built once and updated
+/// in place, idle while the page is hidden. `station` comes from the caller,
+/// which decides from it whether the station has a diagram at all.
+#[component]
+pub(crate) fn EmbeddedOverview(
+    theme: ThemeConfig,
+    sources: OverviewSources,
+    station: StationTopologies,
+) -> Element {
+    super::vehicle_geometry::use_station_geometry();
+    let fullscreen = Fullscreen {
+        on: use_signal(|| false),
+    };
+    let rssi = use_rssi();
+    let mode = mode_view(
+        sources.layout_view.as_deref(),
+        sources.test_fire_mode,
+        super::igt::current_active(),
+    );
+    let Some(current) = pick(&station.list.read(), None, &mode).cloned() else {
+        return rsx! {};
+    };
+    let live = LiveSources {
+        board_status: sources.board_status,
+        network_topology: sources.network_topology,
+        flight_state: sources.flight_state,
+        rssi,
+    };
+    let vars = render::theme_vars(&theme);
+    let key = format!("{}-{}", current.id, station.generation.read());
+    rsx! {
+        style { {render::CSS} {PAGE_CSS} }
+        div { class: "gs26-pid-page", "data-embedded": "true", style: "{vars}color:{theme.text_primary};",
+            {live_view(key, true, current, live, false, fullscreen)}
         }
     }
 }
