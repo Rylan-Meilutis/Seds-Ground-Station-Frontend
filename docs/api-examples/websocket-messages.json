@@ -169,5 +169,24 @@
     "data": {
       "timestamp_ms": 1750000003500
     }
+  },
+  {
+    "ty": "ResourceSnapshot",
+    "data": {
+      "version": 1,
+      "paths": ["/api/gse/status", "/api/station_mode"],
+      "resources": [
+        {"path": "/api/gse/status", "status": 503, "body": "Fresh primary GSE observations are unavailable; valve states are unknown."},
+        {"path": "/api/station_mode", "status": 200, "body": {"effective_mode": "normal", "synchronized": true}}
+      ]
+    }
+  },
+  {
+    "ty": "Resource",
+    "data": {
+      "path": "/api/station_mode",
+      "status": 200,
+      "body": {"effective_mode": "hitl", "synchronized": true}
+    }
   }
 ]

@@ -294,6 +294,8 @@ Inbound (backend to UI), every variant the UI handles:
 | `NetworkTime` | same as `GET /api/network_time` | Network clock offset |
 | `StationModeChanged` | `{mode?, label?, policy_epoch?, layout_revision?}` | Re-read `/api/layout` and mode status; keep session |
 | `DashboardReset`, `CalibrationChanged` | none | Clear chart history and reseed from `/api/recent` |
+| `ResourceSnapshot` | `{version: 1, paths: string[], resources: Resource[]}` | First frame of a connection to a current station: the status routes it pushes to this session (capability flag) and their current replies. Those routes stop being polled (section 4.1.1) |
+| `Resource` | `{path, status, body}` | One pushed route's new reply: `status` is the HTTP status the route would answer, `body` its JSON (a refusal's text as a JSON string) |
 
 Outbound (UI to backend): commands only, as text frames
 `{"cmd":"<CommandName>", "policy_epoch"?: "<epoch>", "control_origin"?: "<origin>"}`
@@ -313,6 +315,44 @@ Reconnect and idle behaviour:
   the seed list in section 2 step 6.
 - Frames from a superseded connection, station or sign-in are dropped
   (`incoming_epoch.rs`).
+
+### 4.1.1 Pushed status routes (optional)
+
+A station may push status routes over `/ws` instead of having them polled.
+Handled in `src/telemetry_dashboard/status_push.rs`; the station side is
+GroundStation26 `backend/src/resource_push.rs` (`docs/frontend/api.md`,
+"Pushed status routes"). Fixtures: `websocket/resource-snapshot`,
+`websocket/resource`.
+
+- **Capability.** The first frame of a connection is `ResourceSnapshot`
+  (`version` 1). Its `paths` are the routes this session is pushed, with the
+  current reply of each in `resources`. Frames from older stations never
+  carry it, so nothing changes for them: every panel polls as before.
+- **Reads.** Every HTTP GET helper asks `station_link::request` first, which
+  answers a pushed path from the last `Resource`/snapshot reply (status and
+  body as HTTP would have returned them). Panels keep their decode and
+  staleness code; only their timer becomes `status_push::wait(path, poll_ms)`,
+  which returns as soon as the route changes and otherwise wakes every 3 s
+  without a request.
+- **Freshness.** A pushed value is only vouched for while the socket is live:
+  after a disconnect, or 3 s without any frame (the station sends
+  `NetworkTime` every second), pushed paths answer HTTP 503 "Live connection
+  is reconnecting" from the cache, so panels apply their existing outage
+  rules while the socket's own reconnect restores a fresh snapshot. No polls
+  start during that time. If the socket has not delivered a new snapshot
+  within 5 s, panels poll over HTTP at their old intervals until it does.
+- **Scope.** The capability is per connection epoch and sign-in: another
+  station, a reconnect after sign-in or sign-out, or a snapshot with another
+  `version` drops it. A path not listed is read over HTTP as before.
+- **Hidden pages.** In the browser, `Resource` frames update the store
+  directly from the socket callback, so the data stays current while a
+  hidden page's runtime pump is throttled; panels render on their next wake.
+
+The routes GroundStation26 pushes: `/api/gse/status`, `/api/station_mode`,
+`/api/station-modes`, `/api/rrls/control`, `/api/recovery`,
+`/api/radio/reject-test`, `/api/rrls/status`, `/api/igt`, `/api/proximity`,
+`/api/board-config/status`, `/api/radio/modem`, `/api/antenna/status`,
+`/api/flight_phases`, `/api/firmware-sim`, `/api/los_prediction`.
 
 ### 4.2 Raw stream feed
 
