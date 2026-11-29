@@ -22,7 +22,8 @@ fixture+=`try {
  assert.equal(requests.length,0,'mount/poll sends no commands');
  await turbo.click();await page.waitForFunction(()=>document.querySelector('button[data-dispatch-command="Turbocharge"]')!==null);await page.waitForTimeout(250);assert.deepEqual(requests,['Turbocharge'],'one activation sends original command exactly once');
  actionPolicy.controls[0].enabled=false;await page.waitForFunction(()=>document.querySelector('button[data-dispatch-command="Turbocharge"]')?.disabled);assert.equal(requests.length,1,'backend policy refusal sends nothing');
- actionPolicy.controls=[];await page.getByText('Command missing from backend policy',{exact:true}).first().waitFor();assert(await turbo.isDisabled());
+ // A layout without Turbocharge gains it only while the station's policy lists it: missing from the policy, there is no control to press.
+ actionPolicy.controls=[];await turbo.waitFor({state:'detached'});assert.equal(requests.length,1,'missing policy sends nothing');
  for(const width of [320,390,844,1280]){await page.setViewportSize({width,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Actions fit '+width);}
  // The station may advertise the action while this account lacks its specific permission.
  actionPolicy.controls=[{cmd:'Turbocharge',enabled:true,blink:'none',actuated:null}];session.allowed_commands=['Abort'];
