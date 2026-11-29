@@ -30,6 +30,12 @@ object Voice {
     /** Any talk stops after this long, so a stuck button cannot hold the channel. */
     const val MAX_TALK_MS = 60_000L
     const val PING_MS = 10_000L
+    /**
+     * A joined connection the station has been silent on this long (it
+     * answers every ping) is treated as lost and redialled, like the Apple
+     * Watch, instead of going quiet.
+     */
+    const val SILENCE_MS = 12_000L
     const val WS_PATH = "/api/voice/ws"
     /** Speaker id of audio from the RRLS recovery radio. */
     const val RADIO_SPEAKER = 0xffff_fffeL
