@@ -470,6 +470,17 @@ pub fn DataTab(
     };
     let current_tab_snapshot = current_tab.cloned();
     let selected_subtab_snapshot = selected_subtab.clone();
+    // The rocket's and the stations' positions: on the GPS category (a data type of the layout's
+    // `gps` binding, or a built-in GPS type), else on the first category.
+    let gps_types = super::vehicle_bindings::gps_types();
+    let positions_tab = types
+        .iter()
+        .find(|t| {
+            gps_types.iter().any(|g| *g == t.id)
+                || super::vehicle_bindings::BUILT_IN_GPS_TYPES.contains(&t.id.as_str())
+        })
+        .or_else(|| types.first());
+    let show_positions = positions_tab.is_some_and(|t| t.id == current);
 
     rsx! {
         style {
@@ -478,6 +489,9 @@ pub fn DataTab(
         div {
             style: "padding:8px 0 8px 0; height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:auto; display:flex; flex-direction:column; gap:8px; --gs26-data-toggle-background:{theme.tab_shell_background}; --gs26-data-toggle-border:{theme.tab_shell_border}; --gs26-data-toggle-text:{theme.button_text};",
 
+            if show_positions {
+                super::positions_card::PositionsCard { theme: theme.clone() }
+            }
             if current == "IGNITER_SENSE_SIGNAL" {
                 super::igniter_sense_panel::IgniterSensePanel {theme:theme.clone()}
             }

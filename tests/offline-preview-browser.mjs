@@ -117,9 +117,15 @@ try {
  await page.getByLabel('Open replay file').setInputFiles({name:'stations.gsreplay',mimeType:'application/octet-stream',buffer:bundleWithStations()});
  await page.getByText('Replay: stations.gsreplay',{exact:true}).waitFor();
  await open('Map');
- await page.locator('.gs26-map-stations [data-station="GS"]').waitFor({timeout:20000});
- assert.match(await page.locator('.gs26-map-stations').innerText(),/RRLS 31\.75520, -102\.04180 · saved, manual entry/);
+ await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});
  assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations),[{role:'gs',lat:31.7535,lon:-102.0505,live:true},{role:'rrls',lat:31.7552,lon:-102.0418,live:false}]);
+ // The coordinates are listed on the Data tab (the layout's GPS category), not over the map.
+ assert.equal(await page.locator('.gs26-map-stations, .gs26-positions-card').count(),0,'no coordinates on the map tab');
+ await open('Data');
+ await page.locator('[aria-label="Data categories"] button').filter({hasText:/GPS/}).first().dispatchEvent('click');
+ await page.locator('.gs26-positions-card [data-position="GS"]').waitFor({timeout:20000});
+ const positions=await page.locator('.gs26-positions-card').innerText();
+ assert.match(positions,/RRLS\s+31\.75520, -102\.04180 · saved, manual entry/);assert.match(positions,/Rocket\s+31\.76000, -102\.04000/);
  await open('3D replay');
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  const recordingPicker=page.locator(`select:has(option[value="${stationsRecording}"])`).first();

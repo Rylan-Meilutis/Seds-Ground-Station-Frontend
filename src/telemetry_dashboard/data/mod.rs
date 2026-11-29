@@ -10,4 +10,5 @@ pub(super) mod data_groups;
 pub mod data_tab;
 pub(super) mod detailed_tab;
 pub(crate) mod over_range;
+pub(super) mod positions_card;
 pub(super) mod raw_streams_tab;

@@ -53,7 +53,6 @@ use location::gps_apple;
 use location::gps_linux;
 #[cfg(target_os = "windows")]
 use location::gps_windows;
-#[cfg(test)]
 use map::map_3d;
 pub use map::map_tab;
 use map::{antenna_aiming, map_overlays, replay_terrain, station_fix};

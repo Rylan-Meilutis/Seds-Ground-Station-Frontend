@@ -435,11 +435,11 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/tiles/{z}/{x}/{y}.jpg` | JPEG tile ([detail](backend-api.md#get-tileszxyjpg)) | map (browser direct; native via local `gs26://` / `gs26.localhost` proxy in `main.rs`), watch direct | none: the browser loads tiles as images without a token, so tiles must not require sign-in (like `/terrain`); watch direct sends its watch token | blank tile (204 or 404 for a missing tile) |
 | GET | `/terrain/{z}/{x}/{y}.png` | cached Terrarium DEM tile, 404 when not cached ([section 12](#12-terrain-and-the-3d-map)) | tools; the UI reads the decoded grid below | none (like `/tiles`) | — |
 | GET | `/api/terrain/heightmap` | query `lat`, `lon`, `extent_m` (200–60,000, default 12,000), `size` (2–257, default 129) → `gs26.heightmap` grid or `{available:false, reason}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab 3D view | view_data | flat ground at pad altitude, then the plain reference ground |
-| GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check}` coverage | Map tab 3D view (coverage line) | view_data | no coverage line |
+| GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check, buildings?, download_hint?}` coverage | Map tab 3D view (the fallback centre when there is no track); About page "Offline map data on the ground station" | view_data | no About section |
 | GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab: the rocket track coloured by phase (2D and 3D), polled every 2 s | view_data | no track |
 | GET | `/api/station_positions` | → `{ground_station, rrls, ...}` document | Admin → Station positions | admin | M |
 | POST | `/api/station_positions` | `Update` → document | Admin → Station positions | admin | M |
-| GET | `/api/antenna/status` | → `{ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers, antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
+| GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers (2D and 3D), Data tab "Positions" card (rocket, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
 | GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Fill & launch → Launch site | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` request → any | same | send_commands | M |
 
@@ -858,8 +858,8 @@ location ever leaves the device):
   under the same opt-in and running search, and stops when either ends
   ([proximity-lock.md](proximity-lock.md), "Recovery search in the
   background"). Background fixes take the same outbox and upload.
-- "Draw my track on this map only (never sent)" records the device's own
-  track for its own map. It is never uploaded.
+- "Draw my track on this map only" records the device's own track for its
+  own map. It is never uploaded.
 - The station keeps the tracks only for the session. An administrator can
   clear them.
 
@@ -1402,14 +1402,36 @@ check that nothing stays selected or alive.
 
 ## 12. Terrain and the 3D map
 
-The map tab has a **2D / 3D** switch under its header (2D is the default and the
-fallback; the choice is remembered on the device). The 3D view
-(`station_ui/rendering/three/map-3d.js`, served at `/assets/three/map-3d.js`)
-drapes the map imagery over the station's terrain with
+The map tab has a **2D / 3D** button floating over the map, top right, like a
+navigation app's (it reads "3D" in 2D and "2D" in 3D; 2D is the default and the
+fallback; the choice is remembered on the device). The same floating group holds
+**Buildings** (3D only) and **Full screen**; nothing about the map sits in a row
+above it. The distance (and, when enabled, altitudes) is a chip at the top left.
+The 3D view (`station_ui/rendering/three/map-3d.js`, served at
+`/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
 `station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
-uses) and draws the rocket track coloured by flight phase, overlays, stations
-and the pad. Orbit by dragging, pan with two fingers / right-drag / shift-drag,
-zoom by pinching or scrolling; arrow keys orbit, `+`/`-` zoom, `R` refits.
+uses) and draws the rocket track coloured by flight phase, overlays, stations,
+the pad, the rocket and the viewer. Orbit by dragging (dragging right raises the
+bearing, as MapLibre's rotate: the ground follows the finger), pan with two
+fingers / right-drag / shift-drag, zoom by pinching or scrolling; arrow keys
+orbit, `+`/`-` zoom, `R` refits.
+
+Both views have the same on-map controls, top right below the view buttons
+(`--gs26-map-ctrl-top`): zoom in/out, **locate** (off → follow me → follow me
+with the map turned to the device heading → off; dragging the map ends
+following) and the **compass** (shown when the map is turned; resets north up).
+The viewer is a blue dot with a heading fan, the rocket a glyph pointing along
+its last movement (upright while it has not moved), drawn the same in 2D and 3D
+(`GS26_ROCKET_PATH` / `ROCKET_PATH`). The heading comes from the native compass
+(`setGroundMapUserHeading`) or the browser's device orientation; iOS asks for
+permission on the first locate tap (`DeviceOrientationEvent.requestPermission`
+needs a user gesture). The 2D runtime hands the heading to the 3D view as
+`window.__gs26_user_heading_deg` with a `gs26-user-heading` event, and the app
+hands both positions as `window.__gs26_user_lat/lon`, `__gs26_rocket_lat/lon`
+with a `gs26-map-markers` event.
+
+No status text is drawn on either map: the GS, RRLS and rocket coordinates are
+on the Data tab (Positions), the offline coverage on the About page.
 
 ### Sources, attribution and licence
 
@@ -1425,8 +1447,15 @@ that list in its "Credits supplied by the ground station" section, separate
 from the app's own packages; the UI holds no source names of its own. Neither the station
 nor the UI fetches imagery or terrain from the internet in flight: both are
 prefetched for a region before the trip (GroundStation26
-`docs/backend/terrain.md`), and the 3D view's status line shows the offline
-coverage around the pad (`GET /api/terrain/status`).
+`docs/backend/terrain.md`), and the About page shows the offline coverage around
+the pad ("Offline map data on the ground station", `GET /api/terrain/status`).
+
+The terrain is drawn at true scale (no vertical exaggeration). Around a flat
+launch site it looks flat because it is: the reference site's 12 km DEM square
+(31.758, -102.046) spans 806–878 m, about 70 m of relief over 12 km. When the
+station has no DEM for the area the view says nothing on the map; the
+`data-terrain-source` attribute of the view (`dem`, `flat-imagery`, `generic`)
+tells which ground is shown.
 
 ### `GET /api/terrain/heightmap`
 
@@ -1444,7 +1473,7 @@ Sample `i` (row-major, row 0 north, column 0 west, evenly spaced over
 
 ### 3D buildings: `GET /api/buildings`
 
-The map tab's switch bar has a **Buildings** button in 3D (on by default,
+The map's floating view buttons have a **Buildings** button in 3D (on by default,
 remembered on the device as `gs26_map_buildings_v1`). While it is on, the app
 requests `GET /api/buildings?lat=&lon=&radius_m=6000&max_buildings=40000`
 (15,000 on phones) around the pad when 3D opens or the pad moves, with its own
