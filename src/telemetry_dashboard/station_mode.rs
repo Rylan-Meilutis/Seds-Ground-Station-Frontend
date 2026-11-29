@@ -38,13 +38,6 @@ fn after_failed_poll(mut value: Value, last_ok_ms: Option<f64>, now_ms: f64) -> 
     }
     value
 }
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms))).await;
-}
-
 fn is_simulated_primary(mode: &Value) -> bool {
     mode["execution_mode"].as_str() == Some("simulated_primary")
         && mode["output_domain"].as_str() == Some("simulated")
@@ -174,7 +167,7 @@ pub(super) fn OperatingModeNotice(#[props(default = true)] visible: bool) -> Ele
                     MODE_RETRY_MS
                 }
             };
-            sleep_ms(delay).await;
+            super::status_push::wait("/api/station_mode", delay).await;
         }
     });
     let mode = current_snapshot();

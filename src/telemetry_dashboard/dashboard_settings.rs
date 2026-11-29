@@ -1484,7 +1484,7 @@ fn LaunchClockBadge(
             let pending = response.ok().is_some_and(|status| status["launch_queued"].as_bool() == Some(true));
             queued_owner.set(owner.as_ref().ok().cloned());
             queued.set(pending);
-            gse_panel::delay().await;
+            status_push::wait("/api/gse/status", 500).await;
         }
     }});
     {

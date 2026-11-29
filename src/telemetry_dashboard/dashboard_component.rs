@@ -186,24 +186,31 @@ fn TelemetryDashboardInner() -> Element {
                 let next = http_get_json::<auth::CommandProxyStatus>("/api/rrls/control")
                     .await
                     .ok();
-                let policy = http_get_json::<ActionPolicyMsg>("/api/action_policy")
-                    .await
-                    .unwrap_or_else(|_| ActionPolicyMsg::default_locked());
+                // A station that pushes its status routes also streams
+                // `ActionPolicy` on change; only an older one is read here.
+                let policy = if status_push::pushed("/api/rrls/control") {
+                    None
+                } else {
+                    Some(
+                        http_get_json::<ActionPolicyMsg>("/api/action_policy")
+                            .await
+                            .unwrap_or_else(|_| ActionPolicyMsg::default_locked()),
+                    )
+                };
                 if UrlConfig::base_http() == base
                     && auth::current_token() == token
                     && auth::current_status().station_role.as_deref() == Some("rrls")
                 {
                     auth::update_command_proxy(next.clone());
                     *COMMAND_PROXY_STATUS.write() = next;
-                    set_signal_if_changed(&mut action_policy, policy);
+                    if let Some(policy) = policy {
+                        set_signal_if_changed(&mut action_policy, policy);
+                    }
                 }
             } else {
                 *COMMAND_PROXY_STATUS.write() = None;
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            status_push::wait("/api/rrls/control", 1000).await;
         }
     });
     let recording_status = use_signal(RecordingStatusMsg::idle);

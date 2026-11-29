@@ -258,6 +258,16 @@ pub(super) fn StationModeObserver() -> Element {
                 // The next poll in 2 s, or at once on a refresh request
                 // (one timer instead of twenty 100 ms checks).
                 let refresh = *REFRESH.peek();
+                if super::status_push::pushed("/api/station-modes") {
+                    // Pushed over /ws: the station sends the new status on
+                    // change (a mode switch samples it at once).
+                    futures_util::future::select(
+                        Box::pin(super::status_push::wait("/api/station-modes", 2_000)),
+                        Box::pin(refresh_requested(refresh)),
+                    )
+                    .await;
+                    continue;
+                }
                 let pause = Box::pin(async {
                     #[cfg(target_arch = "wasm32")]
                     gloo_timers::future::TimeoutFuture::new(2_000).await;

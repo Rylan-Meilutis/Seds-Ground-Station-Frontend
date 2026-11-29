@@ -482,7 +482,8 @@ pub(super) fn GsePanel(
                     message.set(format!("GSE status unavailable: {err}"));
                 }
             }
-            delay().await;
+            // Pushed over /ws by a current station: wakes on change.
+            super::status_push::wait("/api/gse/status", 500).await;
         }
     }});
     let snapshot = status.read().clone();
