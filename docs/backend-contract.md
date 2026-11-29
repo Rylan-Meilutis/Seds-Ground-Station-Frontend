@@ -1056,7 +1056,7 @@ for another vehicle should only need to supply different data on these routes.
 | What | Source |
 | --- | --- |
 | Tabs, tab order, tab labels, app name, dashboard title, theme and theme presets | `/api/layout`: `main_tabs`, `branding.{app_name, dashboard_title, tab_labels}`, `theme` |
-| Which offered tabs are in the top bar, under More or off | Not backend data: a per-viewer choice in Settings → Layout. The UI's defaults are generic (Dashboard, Actions, Data and Map in the top bar; specialist views such as raw streams, network topology, system overview, 3D replay, sequence history and data export off); `main_tabs` still decides which tabs exist |
+| Which offered tabs are shown and in what order | Not backend data: a per-viewer choice in Settings → Layout. Every offered tab starts on; `main_tabs` still decides which tabs exist |
 | Data tab: tabs, subtabs, channels (`data_type`, `sender_id`, index), labels, units, formatters, chart grouping, sender split | `/api/layout` `data_tab` |
 | Connection/network tabs, board labels | `/api/layout` `connection_tab`, `network_tab`; `/api/boards` `board_label`; `/api/network_topology` |
 | Actions: buttons, commands, labels, groups, colours | `/api/layout` `actions_tab`; enable/blink/reason from `/api/action_policy` |

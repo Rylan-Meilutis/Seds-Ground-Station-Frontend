@@ -1,7 +1,7 @@
 //! The visual layout editor (Settings → Layout).
 //!
 //! The editor knows nothing about pages or cards. A [`LayoutTarget`] brings
-//! its slots (ordered lists such as "Top bar" and "More"), a catalog of items
+//! its slots (ordered lists such as "Tabs" or "Dashboard cards"), a catalog of items
 //! that can be placed, the current and default arrangement, a preview frame
 //! and a save callback. The editor provides drag and drop (mouse, and
 //! long-press on touch screens), a (+) picker, removal, move up/down buttons

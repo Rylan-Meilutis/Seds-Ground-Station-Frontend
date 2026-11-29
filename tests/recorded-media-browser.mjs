@@ -12,7 +12,7 @@ const fixture=name=>fileURLToPath(new URL(`./fixtures/backend-contract/${name}`,
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
 const shots=process.env.GS_UI_ARTIFACTS;
 try {
- const page=await browser.newPage({viewport:{width:1280,height:860}});await page.addInitScript(()=>localStorage.setItem('navigation-more-open','true'));const errors=[],requests=[];
+ const page=await browser.newPage({viewport:{width:1280,height:860}});const errors=[],requests=[];
  page.on('pageerror',e=>errors.push(e.message));
  page.on('request',r=>{const u=new URL(r.url());if(u.protocol==='blob:'||u.protocol==='data:')return;
   if(['document','script','stylesheet','font','image'].includes(r.resourceType())&&u.origin===new URL(base).origin&&!u.pathname.startsWith('/api'))return;

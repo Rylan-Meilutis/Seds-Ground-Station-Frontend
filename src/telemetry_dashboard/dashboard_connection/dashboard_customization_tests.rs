@@ -29,50 +29,44 @@ fn media_tabs_roundtrip_and_customization_hides_optional_tools() {
 }
 
 #[test]
-fn fresh_layouts_start_small_and_saved_layouts_keep_their_pages() {
+fn every_page_starts_on_and_old_layout_fields_are_ignored() {
     let fresh = DashboardCustomization::default();
     for tab in [
         MainTab::State,
         MainTab::Actions,
         MainTab::Data,
         MainTab::Map,
-    ] {
-        assert!(fresh.is_primary(tab) && !fresh.is_hidden(tab));
-    }
-    for tab in [MainTab::Checklists, MainTab::Warnings, MainTab::Mission] {
-        assert!(
-            !fresh.is_primary(tab) && !fresh.is_hidden(tab),
-            "{} is under More",
-            main_tab_to_str(tab)
-        );
-    }
-    for tab in [
+        MainTab::Checklists,
+        MainTab::Warnings,
+        MainTab::Mission,
         MainTab::RawStreams,
         MainTab::NetworkTopology,
         MainTab::Detailed,
         MainTab::LiveDiagrams,
+        MainTab::FlightReview,
     ] {
-        assert!(fresh.is_hidden(tab), "{} starts off", main_tab_to_str(tab));
+        assert!(!fresh.is_hidden(tab), "{} starts on", main_tab_to_str(tab));
     }
-    // A layout saved before this change has no version: nothing new is hidden.
-    let legacy: DashboardCustomization =
-        serde_json::from_str(r#"{"order":["map","state"],"hidden":["errors"]}"#).unwrap();
-    assert_eq!(legacy.version, 0);
-    assert!(!legacy.is_hidden(MainTab::RawStreams) && !legacy.is_hidden(MainTab::NetworkTopology));
-    assert!(legacy.is_hidden(MainTab::Errors));
-    assert!(legacy.is_primary(MainTab::Map) && !legacy.is_primary(MainTab::Checklists));
-    // Turning an off-by-default page on sticks.
-    let mut next = fresh.clone();
-    next.show(MainTab::RawStreams);
-    assert!(!next.is_hidden(MainTab::RawStreams));
+    // A layout saved by a build with the More menu: its top-bar list,
+    // off-by-default list and version are ignored; only `hidden` hides.
+    let saved: DashboardCustomization = serde_json::from_str(
+        r#"{"order":["map","state"],"hidden":["errors"],"primary":["state","map"],"shown":["raw-streams"],"version":1}"#,
+    )
+    .unwrap();
+    assert_eq!(saved.order, ["map", "state"]);
+    assert!(saved.is_hidden(MainTab::Errors));
+    assert!(!saved.is_hidden(MainTab::NetworkTopology) && !saved.is_hidden(MainTab::Checklists));
+    // Turning a page back on sticks.
+    let mut next = saved.clone();
+    next.show(MainTab::Errors);
+    assert!(!next.is_hidden(MainTab::Errors));
     let roundtrip: DashboardCustomization =
         serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
     assert_eq!(roundtrip, next);
-    // The dashboard can never be hidden or leave the top bar.
+    // The dashboard can never be hidden.
     let odd = DashboardCustomization {
         hidden: vec!["state".into()],
-        primary: vec!["map".into()],
         ..Default::default()
     };
-    assert!(!odd.is_hidden(MainTab::State) && odd.is_primary(MainTab::State));
+    assert!(!odd.is_hidden(MainTab::State));
 }

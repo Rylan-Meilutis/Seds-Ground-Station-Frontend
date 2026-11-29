@@ -3616,13 +3616,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         style {{include_str!("page_layout/navigation_rail.css")}}
                         style {{include_str!("header.css")}}
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
-                            {
-                            let (primary_tabs, more_tabs) = primary_and_more_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read());
-                            let nav_item = |tab: MainTab| navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)};
-                            rsx! {
                             navigation_rail::NavigationRail {
-                                items:primary_tabs.into_iter().map(nav_item).collect(),
-                                more:more_tabs.into_iter().map(nav_item).collect(),
+                                items:configured_main_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read()).into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
                                 collapsed:*rail_collapsed.read(),
                                 on_toggle:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next {"true"}else{"false"});},
                                 warning_alert:active_warning_alert,
@@ -3631,8 +3626,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 title:navigation_title(layout.branding.app_name.as_deref(),auth::station_name),
                                 on_navigate:move|id:String|{active_main_tab.set(main_tab_from_str(&id));tabs_expanded.set(false);navigation_rail::close_after_mobile_selection(rail_collapsed);},
                                 on_settings:move |_|{let mut overlay=show_settings_overlay;overlay.set(true);navigation_rail::close_after_mobile_selection(rail_collapsed);},
-                            }
-                            }
                             }
                         }
                         station_mode::OperatingModeNotice {visible:false}
@@ -3996,9 +3989,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     div {
                                         id: "dashboard-tab-picker-panel",
                                         style:"position:absolute;top:0;left:0;width:min(820px,100%);max-height:70vh;overflow:auto;box-sizing:border-box;padding:10px;border:1px solid {theme.tab_shell_border};border-radius:10px;background:{theme.tab_shell_background};box-shadow:0 12px 32px rgba(0,0,0,0.45);",
-                                    {
-                                        let (primary_tabs, more_tabs) = primary_and_more_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
-                                        let tab_button = |tab: MainTab| rsx! {
+                                    nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
+                                        style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
+                                        for tab in configured_main_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read()) {
                                             button {
                                                 key: "main-tab-{main_tab_to_str(tab)}",
                                                 "data-alert":if tab==MainTab::Warnings && active_warning_alert {"warning"}else if tab==MainTab::Errors && active_error_alert {"error"}else{"none"},
@@ -4009,27 +4002,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 if tab == MainTab::Warnings { span { style:"{warnings_tab_icon_style}", " ⚠" } }
                                                 if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", " ⛔" } }
                                                 if tab == MainTab::Notifications { span { style:"{notifications_tab_icon_style}", " ●" } }
-                                            }
-                                        };
-                                        rsx! {
-                                            nav { id: "dashboard-tab-picker", "aria-label": "Dashboard tabs",
-                                            div {
-                                                style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
-                                                for tab in primary_tabs { {tab_button(tab)} }
-                                            }
-                                            if !more_tabs.is_empty() {
-                                                h3 { style:"margin:14px 2px 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:{theme.text_muted};", "More" }
-                                                for category in navigation_rail::GROUPS {
-                                                    if more_tabs.iter().any(|tab| navigation_rail::group(main_tab_to_str(*tab)) == category) {
-                                                        div { key: "more-{category}", style:"margin-top:8px;",
-                                                            p { style:"margin:0 2px 6px;font-size:11px;color:{theme.text_muted};", "{category}" }
-                                                            div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
-                                                                for tab in more_tabs.iter().copied().filter(|tab| navigation_rail::group(main_tab_to_str(*tab)) == category) { {tab_button(tab)} }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
                                             }
                                         }
                                     }

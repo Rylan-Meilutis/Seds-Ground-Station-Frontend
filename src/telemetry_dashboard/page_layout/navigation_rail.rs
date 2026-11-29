@@ -21,7 +21,7 @@ pub(in crate::telemetry_dashboard) fn close_after_mobile_selection(mut collapsed
     });
 }
 
-/// The More menu's sections, in display order.
+/// The sidebar's sections, in display order.
 pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
     "Mission",
     "Telemetry",
@@ -29,15 +29,6 @@ pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
     "Activity",
     "Management",
 ];
-/// Whether More is open in the sidebar (remembered on this device). Closed
-/// until the viewer opens it, so the sidebar starts with the top-bar pages.
-pub(super) static MORE_OPEN: GlobalSignal<bool> = Signal::global(|| {
-    super::persist::get_string("navigation-more-open").as_deref() == Some("true")
-});
-fn set_more_open(open: bool) {
-    super::persist::set_string("navigation-more-open", if open { "true" } else { "false" });
-    *MORE_OPEN.write() = open;
-}
 pub(in crate::telemetry_dashboard) fn group(id: &str) -> &'static str {
     match id {
         "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" => "Mission",
@@ -85,7 +76,6 @@ pub(super) fn icon(id: &str) -> &'static str {
 #[component]
 pub(in crate::telemetry_dashboard) fn NavigationRail(
     items: Vec<NavigationItem>,
-    more: Vec<NavigationItem>,
     active: String,
     title: String,
     on_navigate: EventHandler<String>,
@@ -101,34 +91,11 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:if collapsed {"M9 5l7 7-7 7"}else{"M15 5l-7 7 7 7"}}}
       }
       nav {"aria-label":"Mission navigation",
-       div {class:"gs26-navigation-group gs26-navigation-primary",
-        for item in items.iter() { NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert} }
-       }
-       if !more.is_empty() {
-        {
-         let more_has_active = more.iter().any(|item| item.id == active);
-         let open = *MORE_OPEN.read() || more_has_active;
-         let more_alert = (warning_alert && more.iter().any(|item| item.id == "warnings")) || (error_alert && more.iter().any(|item| item.id == "errors"));
-         rsx! {
-          button {r#type:"button",class:"gs26-navigation-more","aria-expanded":open.to_string(),"aria-controls":"gs26-navigation-more-list",title:"More pages",
-           "data-alert":if more_alert && !open { if error_alert { "error" } else { "warning" } } else { "none" },
-           onclick:move |_| set_more_open(!open),
-           svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M5 12h.01 M12 12h.01 M19 12h.01"}}
-           span {"More"}
-           i {"aria-hidden":"true", if open {"▴"} else {"▾"}}
-          }
-          // Kept in the page while closed (hidden), so links to these pages
-          // still exist for deep links and scripts.
-          div {id:"gs26-navigation-more-list",hidden:!open,
-           for category in GROUPS {
-            if more.iter().any(|item|group(&item.id)==category) {
-             div {class:"gs26-navigation-group",p {"{category}"}
-              for item in more.iter().filter(|item|group(&item.id)==category) {
-               NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
-              }
-             }
-            }
-           }
+       for category in GROUPS {
+        if items.iter().any(|item|group(&item.id)==category) {
+         div {class:"gs26-navigation-group",p {"{category}"}
+          for item in items.iter().filter(|item|group(&item.id)==category) {
+           NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
           }
          }
         }

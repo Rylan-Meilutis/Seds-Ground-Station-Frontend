@@ -74,9 +74,7 @@ const watch=page=>{
 const panel=page=>page.locator('#gs26-pid-panel');
 async function openTab(page){
  const nav=page.locator('nav[aria-label="Mission navigation"]'),link=nav.locator('a[aria-label="System overview"]');
- await link.waitFor({state:'attached',timeout:30000});
- // A specialist page sits under More, which starts closed.
- if(!(await link.isVisible()))await nav.getByRole('button',{name:/^More/}).first().click();
+ await link.waitFor({timeout:30000});
  await link.click();
  await panel(page).waitFor({timeout:30000});
 }
@@ -118,8 +116,6 @@ async function fullScreen(page,id,{native,shot}){
 try {
  // Desktop: demo (flight), the views by hand, then replays recorded in each mode.
  const context=await browser.newContext({viewport:{width:1440,height:900}});
- /* every page on (as saved before page defaults): these tests visit specialist pages */
- await context.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');localStorage.setItem('navigation-more-open','true');});
  const page=await context.newPage();watch(page);
  await page.goto(base+'/preview');
  await page.getByText('Demo mode — no station connected',{exact:true}).waitFor();
@@ -222,8 +218,6 @@ try {
 
  // Phone width, iPhone-like: no element Fullscreen API, so the overlay.
  const phone=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
- /* every page on (as saved before page defaults): these tests visit specialist pages */
- await phone.addInitScript(()=>{const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');localStorage.setItem('navigation-more-open','true');});
  await phone.addInitScript(()=>{for(const k of ['requestFullscreen','webkitRequestFullscreen'])delete Element.prototype[k];});
  const mobile=await phone.newPage();watch(mobile);
  await mobile.goto(base+'/preview');

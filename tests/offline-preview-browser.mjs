@@ -39,8 +39,6 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const shots=process.env.GS_UI_ARTIFACTS;
 try {
  const context=await browser.newContext({acceptDownloads:true,viewport:{width:1280,height:860}});
- /* every page on (as saved before page defaults): these tests visit specialist pages */
- await context.addInitScript(()=>{localStorage.setItem('navigation-more-open','true');const k='gs26_dashboard_customization_v1_local_station___this_device';if(!localStorage.getItem(k))localStorage.setItem(k,'{}');});
  const page=await context.newPage();const errors=[],requests=[],ws=[];
  page.on('pageerror',e=>errors.push(e.message));
  // Everything but the page's own bundle (document, scripts, styles, wasm, fonts, images, models).
