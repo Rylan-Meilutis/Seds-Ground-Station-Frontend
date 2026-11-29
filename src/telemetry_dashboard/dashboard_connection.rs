@@ -139,25 +139,6 @@ pub(super) fn _main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
         .unwrap_or_else(|| _default_main_tab_label(tab))
 }
 
-/// Resolves the title shown at the top of the dashboard.
-pub(super) fn _dashboard_title(layout: &LayoutConfig) -> String {
-    layout
-        .branding
-        .dashboard_title
-        .clone()
-        .or_else(|| layout.branding.app_name.clone())
-        .map(|title| translate_text(&title))
-        .unwrap_or_else(|| {
-            let lang = current_language();
-            localized_copy(
-                &lang,
-                "Telemetry Dashboard",
-                "Panel de Telemetria",
-                "Tableau Telemetrie",
-            )
-        })
-}
-
 /// Converts a persisted tab id back into the corresponding enum.
 pub(super) fn _main_tab_from_str(s: &str) -> MainTab {
     match s {
@@ -620,12 +601,6 @@ impl UrlConfig {
         persist::get_string(&key)
             .map(|v| v == "true")
             .unwrap_or(false)
-    }
-
-    /// Persists the TLS validation override for the currently selected backend base URL.
-    pub fn _set_skip_tls_verify(value: bool) {
-        let base = UrlConfig::base_http();
-        UrlConfig::_set_skip_tls_verify_for_base(&base, value);
     }
 
     /// Returns whether TLS validation is disabled for the currently selected backend base URL.

@@ -90,13 +90,6 @@ pub(super) struct DashboardLife {
 }
 
 impl DashboardLife {
-    /// Creates a dashboard lifetime marker that is already considered torn down.
-    pub(super) fn _new_dead() -> Self {
-        Self {
-            alive: Arc::new(AtomicBool::new(false)),
-            r#gen: 0,
-        }
-    }
     /// Creates a dashboard lifetime marker for a freshly mounted dashboard.
     pub(super) fn new_alive() -> Self {
         Self {
