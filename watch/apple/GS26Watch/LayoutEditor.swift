@@ -2,7 +2,7 @@ import SwiftUI
 import WatchKit
 import WatchCore
 
-// Watch layout editing (docs/watch-companion.md "Apple Watch tabs"): the
+// Watch layout editing (docs/watch-companion.md "Watch tabs"): the
 // dashboard's highlighted data and actions, and the Data tab's cards and
 // their rows. Rows are moved by touching and holding, then dragging; the
 // red minus removes; "+" adds from a list; Done asks before saving. The

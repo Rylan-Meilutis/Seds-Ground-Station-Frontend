@@ -1,0 +1,133 @@
+"""Wear OS parity with the Apple Watch tabs, Actions tab, layout editor and
+link robustness (docs/watch-companion.md "Watch tabs", "Wear OS tabs").
+
+The Kotlin itself is compiled and unit-tested by Gradle (watch/wear); these
+checks pin the safety- and parity-relevant wiring next to the Swift checks
+in test_watch_actions_layout.py.
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEAR = ROOT / "watch/wear"
+APP = WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear"
+CORE = WEAR / "core/src/main/kotlin/com/ubseds/gs26/wear/core"
+CORE_TESTS = WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core"
+SWIFT_CORE = ROOT / "watch/apple/WatchCore/Sources/WatchCore"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+class Core(unittest.TestCase):
+    def test_dashboard_and_actions_pages_are_shown(self):
+        self.assertNotIn("APPLE_ONLY", read(CORE / "Protocol.kt"))
+        self.assertNotIn("APPLE_ONLY", read(CORE / "WatchState.kt"))
+        self.assertIn("val KNOWN = setOf(ITEMS, CYCLE, COMPASS, VOICE, DASHBOARD, ACTIONS)", read(CORE / "Protocol.kt"))
+
+    def test_action_layout_mirrors_watchcore(self):
+        kotlin = read(CORE / "ActionLayout.kt")
+        swift = read(SWIFT_CORE / "ActionLayout.swift")
+        self.assertIn("public let actionsPerGridPage = 6", swift)
+        self.assertIn("const val PER_GRID_PAGE = 6", kotlin)
+        self.assertIn("confirmTimeoutMs: Int64 = 6_000", swift)
+        self.assertIn("CONFIRM_TIMEOUT_MS = 6_000L", kotlin)
+        self.assertIn("resultShowMs: Int64 = 4_000", swift)
+        self.assertIn("RESULT_SHOW_MS = 4_000L", kotlin)
+        # Abort's Confirm is live at once; everything else waits out a double tap.
+        self.assertIn("abort ? 0 : 500", swift)
+        self.assertIn("if (abort) 0L else 500L", kotlin)
+        settings = read(CORE / "Settings.kt")
+        for limit in ["MAX_DASHBOARD_ACTIONS = 6", "MAX_ACTIONS_PAGE_ACTIONS = 64", "MAX_PAGE_ACTIONS = 2"]:
+            self.assertIn(limit, settings)
+        for helper in ["fun setPageItems(", "fun setDashboardActions(", "fun arrangePages("]:
+            self.assertIn(helper, settings)
+
+    def test_core_tests_use_the_swift_vectors(self):
+        tests = read(CORE_TESTS / "ActionLayoutTest.kt")
+        for vector in ['"Safety / Abort", "Fill system 1/2", "Fill system 2/2", "Flight computer"',
+                       '"Stop the filter?", "The FC stops its Kalman filter.", "Stop filter"',
+                       '"dashboard", "health", "flight", "actions", "propulsion", "compass"']:
+            self.assertIn(vector, tests)
+
+
+class Actions(unittest.TestCase):
+    def test_only_confirm_sends_and_abort_is_never_slowed(self):
+        source = read(APP / "ui/Actions.kt")
+        # One sender: the confirm step's send, guarded by the arm delay.
+        self.assertEqual(source.count("ctx.link.direct.send("), 1)
+        self.assertIn("if (!armed || sending || result != null || open?.cmd != action.cmd) return@send", source)
+        self.assertIn("ActionLayout.confirmArmDelayMs(action.abort)", source)
+        self.assertIn("ConfirmText.of(", source)
+        self.assertIn("enabled = armed && state.enabled && !sending", source)
+        # Haptics on send and on the answer; auto-collapse.
+        for needle in ["Haptics.Kind.CLICK", "Haptics.Kind.SUCCESS", "Haptics.Kind.FAILURE", "Haptics.Kind.RETRY",
+                       "ActionLayout.CONFIRM_TIMEOUT_MS", "ActionLayout.RESULT_SHOW_MS"]:
+            self.assertIn(needle, source)
+        # Six per screen, paged vertically, never scrolling.
+        self.assertIn("VerticalPager", source)
+        self.assertIn("fixedRows = ActionLayout.PER_GRID_PAGE / GRID_COLUMNS", source)
+
+    def test_no_hold_to_confirm_or_separate_confirm_screen_left(self):
+        source = read(APP / "ui/Actions.kt") + read(APP / "ui/WatchApp.kt")
+        self.assertNotIn("HoldToConfirm", source)
+        self.assertNotIn("ActionConfirmScreen", source)
+
+
+class Editor(unittest.TestCase):
+    def test_editor_has_no_checkboxes_or_order_numbers(self):
+        source = read(APP / "ui/LayoutEditor.kt")
+        for banned in ["ToggleChip", "Checkbox", "Switch(", "withIndex()", "forEachIndexed"]:
+            self.assertNotIn(banned, source)
+        for needle in ["moved(ids, id, steps)", "addableEntries(", "Save $what?", "Discard changes", "Keep editing",
+                       "setPageItems(", "setDashboardActions(", "arrangePages("]:
+            self.assertIn(needle, source)
+        settings = read(APP / "ui/SettingsScreen.kt")
+        self.assertNotIn("togglePage(", settings)
+        self.assertNotIn("movePage(", settings)
+
+
+class Link(unittest.TestCase):
+    def test_link_is_kept_up_on_screen_ambient_and_in_background_work(self):
+        activity = read(APP / "MainActivity.kt")
+        self.assertIn("AmbientLifecycleObserver", activity)
+        self.assertIn("link.onScreen(true)", activity)
+        manifest = read(WEAR / "app/src/main/AndroidManifest.xml")
+        self.assertIn("android.permission.WAKE_LOCK", manifest)
+        link = read(APP / "PhoneLink.kt")
+        self.assertIn("sendActivity(foreground = true)", link)
+        self.assertIn("ACTIVITY_PERIOD_MS = 15_000L", link)
+        for service in ["voice/VoiceService.kt", "SearchTrackService.kt"]:
+            source = read(APP / service)
+            self.assertIn("PhoneLink.get(this).start()", source.replace("link.start()", "PhoneLink.get(this).start()"))
+            self.assertIn("Ongoing.notification(", source)
+        self.assertIn("OngoingActivity.Builder", read(APP / "Ongoing.kt"))
+
+    def test_resume_says_updating_for_ten_seconds(self):
+        status = read(CORE / "Status.kt")
+        self.assertIn("GRACE_MS = 10_000L", status)
+        self.assertIn('"Updating · last data ${Format.age(ageMs.coerceAtLeast(0))} ago"', status)
+        self.assertIn("Resume.status(", read(APP / "ui/WatchApp.kt"))
+
+    def test_voice_redials_after_twelve_seconds_and_rebuilds_audio(self):
+        self.assertIn("SILENCE_MS = 12_000L", read(CORE / "Voice.kt"))
+        engine = read(APP / "voice/VoiceEngine.kt")
+        self.assertIn("now - lastHeard > Voice.SILENCE_MS", engine)
+        self.assertIn("registerAudioDeviceCallback", engine)
+        self.assertIn("AudioFocusRequest", engine)
+        self.assertIn("sessionLock.withLock", engine)
+        self.assertIn("never keep a second socket", engine)
+
+
+class Generic(unittest.TestCase):
+    def test_no_crew_in_user_visible_wear_text(self):
+        for path in sorted(APP.rglob("*.kt")):
+            for literal in re.findall(r'"([^"\\]*(?:\\.[^"\\]*)*)"', read(path)):
+                self.assertNotRegex(literal.lower(), r"\bcrew\b(?!_radio)", f"{path.name}: {literal}")
+
+
+if __name__ == "__main__":
+    unittest.main()
