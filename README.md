@@ -518,6 +518,25 @@ MediaMTX, synthetic AAC cameras, `serve_synthetic_media`, a debugging Chrome and
 a recording clip) for the broadcast, model and voice chat tests; without it those
 are reported as skipped. See GroundStation26 `docs/backend/broadcast-studio.md`.
 
+Run the performance and battery smoke (the release bundle against a synthetic
+station streaming at flight rates):
+
+```bash
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright/index.mjs CHROME_BINARY=/path/to/chrome \
+  scripts/run-perf-smoke.sh [--skip-build] [--scenarios dashboard,map-3d] [--timers] [--mutations]
+```
+
+Each scenario (dashboard with live graphs, Telemetry charts, 2D map, 3D map,
+network topology, layout editor, live diagrams) is measured live, idle and with
+the page hidden. It counts what the page asks the browser to do (animation
+frames, timer callbacks, DOM mutations, WebGL and canvas draws, layouts, style
+recalcs) rather than wall time, so a busy machine does not fail it, and compares
+them with `scripts/perf/baseline.json`; idle and hidden pages also have absolute
+ceilings. `--timers` and `--mutations` show which loops and elements the work
+comes from. The `perf-smoke` CI job runs it on the web release build.
+`cargo test alloc_budget -- --nocapture` prints the allocation counts of the
+hot telemetry decode and trend paths, which have budgets of their own.
+
 Backend contract tests decode real GroundStation26 replies and websocket frames
 (copied into `tests/fixtures/backend-contract/`) with the UI's own types:
 
