@@ -36,7 +36,7 @@ and broadcast size alike).
 - Browsers, WebView2, WebKitGTK and Android: the Fullscreen API on the diagram panel (prefixed on Safari).
 - iPhone, or a webview that refuses the API: the panel covers the whole viewport (`data-full`, fixed, above everything, inside the safe areas).
 - **Esc**, the platform's own exit and **Exit full screen** leave.
-- The SVG fills the screen at its aspect ratio, so it stays crisp, and keeps updating at 10 Hz.
+- The SVG fills the screen at its aspect ratio, so it stays crisp, and keeps updating (sampled at 10 Hz).
 
 The AV-bay and IGT views draw the station's vehicle true to scale from
 `GET /api/vehicle/geometry` (a frame's `vehicle` box); see [vehicle geometry](vehicle-geometry.md).
@@ -49,16 +49,38 @@ larger text, for a wall display or OBS window capture.
 - Code:
   - `src/telemetry_dashboard/live_diagrams/topology.rs`: schema and validation.
   - `derive.rs`: pure rules, unit-tested.
+  - `shown.rs`: what each element shows, and its signal.
   - `render.rs`: SVG.
-  - `mod.rs`: the tab and its live inputs.
+  - `pace.rs`: page visibility and animation frames.
+  - `mod.rs`: the tab, its live inputs and the update loop.
 - Bundled fallback topologies: `live_diagrams/topologies/*.json`. Keep them identical to GroundStation `backend/layout/diagrams/`. The station's copies replace them at load.
 
 ### Rendering
 
-- **10 Hz.** One timer, paused while the page is hidden. Inputs are read from the existing latest-row store, the action policy and board status, without subscribing.
-- **Low DOM churn.**
-  - The element tree is fixed by the topology (keyed), so an update changes only classes and text.
-  - Flow is a CSS stroke-dash animation with no JavaScript per frame. It stops under `prefers-reduced-motion`.
+- **Built once, updated in place.** The SVG is built once per topology (a
+  station copy or another view mounts a new one). The inputs (the latest-row
+  store, the action policy, board status) are sampled every 100 ms without
+  subscribing, derived (`derive.rs`) and turned into what each element shows
+  (`shown.rs`: class, text, colour; ages at the seconds the labels show). Each
+  element reads its own signal, and only signals whose shown value changed are
+  written, so only those elements re-render and the DOM gets a few text and
+  attribute edits. A sample that changes nothing shown requests no frame.
+- **One write per frame.** Changes are applied in the next animation frame.
+  Labels keep their size and position; nothing is created or removed per
+  update.
+- **Hidden page.** Nothing runs while the page is hidden (no timer; a
+  `visibilitychange` wakes it), the flow animations pause, and the stores keep
+  receiving data, so the view is current as soon as it shows. The station's
+  RSSI is not polled while hidden. In demo mode and replays the playback holds
+  still while hidden ([offline-preview.md](offline-preview.md#demo-mode)).
+- **Flow animation.** A CSS stroke-dash animation with no JavaScript per
+  frame, in steps of one view-box unit, which looks the same as a smooth
+  animation and repaints a fraction of the frames. It stops under
+  `prefers-reduced-motion`.
+- Tests: `render_tests.rs` (a value change is one text edit; an unchanged
+  sample writes nothing; another view mounts whole; a hidden page pauses the
+  animation) and `tests/live-diagrams-browser.mjs` (in-place updates, nothing
+  updates and the demo holds still while hidden).
 - **Theme.**
   - Colours come from the dashboard theme.
   - Fluid colours are the first three categorical slots of the validated palette, with light and dark steps chosen from the theme's background.
