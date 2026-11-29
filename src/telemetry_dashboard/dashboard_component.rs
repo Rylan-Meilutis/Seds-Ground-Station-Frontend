@@ -1258,6 +1258,7 @@ fn TelemetryDashboardInner() -> Element {
         use_effect(move || {
             let user_radius = clamp_prefetch_radius_m(*map_prefetch_user_radius_m.read());
             let rocket_radius = clamp_prefetch_radius_m(*map_prefetch_rocket_radius_m.read());
+            let force = prefetch_radii_changed(user_radius, rocket_radius);
             persist::set_string(
                 MAP_PREFETCH_USER_RADIUS_STORAGE_KEY,
                 &user_radius.to_string(),
@@ -1272,7 +1273,7 @@ fn TelemetryDashboardInner() -> Element {
                   try {{
                     window.__gs26_prefetch_user_radius_m = {user_radius};
                     window.__gs26_prefetch_rocket_radius_m = {rocket_radius};
-                    if (typeof window.scheduleHighResTilePrefetch === "function") {{
+                    if ({force} && typeof window.scheduleHighResTilePrefetch === "function") {{
                       window.scheduleHighResTilePrefetch({{ force: true }});
                     }}
                   }} catch (e) {{

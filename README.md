@@ -553,6 +553,7 @@ See [`docs/backend-contract-tests.md`](docs/backend-contract-tests.md).
 ## Reference Files
 
 - Acceleration graph screening and peak preservation: [`docs/acceleration-display.md`](docs/acceleration-display.md)
+- Map tile pre-cache (what is cached before the map is opened, and its limits): [`docs/map-tile-precache.md`](docs/map-tile-precache.md)
 - API reference: [`docs/backend-api.md`](docs/backend-api.md)
 - Backend contract tests: [`docs/backend-contract-tests.md`](docs/backend-contract-tests.md)
 - Streaming notes: [`docs/backend-recent-streaming.md`](docs/backend-recent-streaming.md)
