@@ -165,13 +165,45 @@ fn parse_contributors() -> Vec<String> {
         .collect()
 }
 
+/// The About page's offline map rows: what the station has cached around its checked point.
+fn offline_map_rows(status: &super::map_3d::TerrainStatus) -> Vec<(&'static str, String)> {
+    let (dem, imagery) = status.coverage_percent();
+    let km = status.check.radius_m / 1000.0;
+    let mut rows = vec![
+        ("Terrain (DEM)", format!("{dem} % within {km:.0} km")),
+        ("Imagery", format!("{imagery} % within {km:.0} km")),
+    ];
+    if status.buildings.available {
+        rows.push((
+            "3D buildings",
+            format!("{} cached", status.buildings.buildings),
+        ));
+    }
+    if let Some(hint) = status
+        .download_hint
+        .as_ref()
+        .filter(|h| !h.trim().is_empty())
+    {
+        rows.push(("Download", hint.clone()));
+    }
+    rows
+}
+
 #[component]
 pub fn VersionTab(theme: ThemeConfig) -> Element {
     let info = &*VERSION_INFO;
     let mut station_credits = use_signal(|| None::<StationCredits>);
+    let mut offline_map = use_signal(|| None::<super::map_3d::TerrainStatus>);
     use_future(move || async move {
         if let Ok(credits) = super::http_get_json::<StationCredits>("/api/credits").await {
             station_credits.set(Some(credits));
+        }
+    });
+    use_future(move || async move {
+        if let Ok(status) =
+            super::http_get_json::<super::map_3d::TerrainStatus>("/api/terrain/status").await
+        {
+            offline_map.set(Some(status));
         }
     });
     let build_rows = vec![("Version", info.app_version.clone())];
@@ -234,6 +266,13 @@ pub fn VersionTab(theme: ThemeConfig) -> Element {
                 }
             }
 
+            // The station's offline map data around its checked point (diagnostics; never on the map).
+            if let Some(rows) = offline_map.read().as_ref().map(offline_map_rows) {
+                div { class: "gs26-offline-map-status", style: "margin-top:12px;",
+                    SectionCard { theme: theme.clone(), title: "Offline map data on the ground station", rows }
+                }
+            }
+
             // Credits the connected ground station supplies (map imagery, terrain, buildings and
             // its own libraries), separate from the app's own packages above.
             if let Some(credits) = station_credits.read().as_ref().filter(|c| !c.ordered().is_empty()) {
@@ -284,6 +323,32 @@ fn SectionCard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_map_coverage_is_listed_on_the_about_page() {
+        let status: super::super::map_3d::TerrainStatus = serde_json::from_value(serde_json::json!({
+            "dem": {"available": true}, "imagery": {"available": true},
+            "check": {"lat_deg": 31.758, "lon_deg": -102.046, "radius_m": 6000.0,
+                "dem": [{"z": 12, "present": 6, "checked": 6}], "imagery": [{"z": 17, "present": 128, "checked": 256}]},
+            "buildings": {"available": true, "buildings": 100897},
+            "download_hint": "python3 download_map.py downloads imagery, the DEM and 3D buildings"
+        }))
+        .unwrap();
+        let rows = offline_map_rows(&status);
+        assert_eq!(rows[0], ("Terrain (DEM)", "100 % within 6 km".to_string()));
+        assert_eq!(rows[1], ("Imagery", "50 % within 6 km".to_string()));
+        assert_eq!(rows[2], ("3D buildings", "100897 cached".to_string()));
+        assert!(rows[3].1.starts_with("python3 download_map.py"));
+        let empty: super::super::map_3d::TerrainStatus =
+            crate::backend_contract::decode("terrain/status-empty");
+        let rows = offline_map_rows(&empty);
+        assert_eq!(rows[0].1, "0 % within 1 km");
+        assert_eq!(
+            rows.iter().map(|r| r.0).collect::<Vec<_>>(),
+            ["Terrain (DEM)", "Imagery", "Download"],
+            "no buildings row without buildings"
+        );
+    }
 
     #[test]
     fn station_credits_decode_and_list_map_data_first() {

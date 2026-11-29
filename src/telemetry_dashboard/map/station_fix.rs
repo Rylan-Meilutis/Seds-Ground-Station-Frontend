@@ -25,10 +25,13 @@ pub(crate) struct StationFix {
     #[serde(default)]
     pub manual: bool,
 }
-/// The station half of `/api/antenna/status`. The backend already maps its
-/// local and peer GPS to these roles, on a GroundStation and on an RRLS alike.
+/// The positions in `/api/antenna/status`. The backend already maps its
+/// local and peer GPS to these roles, on a GroundStation and on an RRLS alike;
+/// `rocket` is the rocket's last fix (absent from older stations).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(crate) struct Snapshot {
+    #[serde(default)]
+    pub rocket: Option<StationFix>,
     pub ground_station: Option<StationFix>,
     pub rrls: Option<StationFix>,
 }

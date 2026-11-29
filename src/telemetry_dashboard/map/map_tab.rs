@@ -73,14 +73,6 @@ pub fn MapTab(
     let initial_map_config = load_cached_map_config().unwrap_or_default();
     let map_config = use_signal(|| initial_map_config.clone());
     let theme = theme.unwrap_or_default();
-    let warning_button_style = format!(
-        "padding:6px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-size:0.85rem; cursor:pointer;",
-        theme.warning_border, theme.warning_background, theme.warning_text
-    );
-    let neutral_button_style = format!(
-        "padding:6px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-size:0.85rem; cursor:pointer;",
-        theme.button_border, theme.button_background, theme.button_text
-    );
     let resolved_title = if title.as_deref().unwrap_or_default().trim().is_empty() {
         map_config.read().map_title.clone()
     } else {
@@ -487,106 +479,88 @@ pub fn MapTab(
         }
     };
 
+    let three_d = super::map_3d::view_is_3d();
+    let buildings_on = super::map_3d::buildings_enabled();
+    let fullscreen = *is_fullscreen.read();
+    let control_offset = map_control_offset_px(if three_d { 3 } else { 2 });
+    let meta_chip = map_meta_chip(
+        if show_header_distance {
+            distance_text
+        } else {
+            None
+        },
+        &rocket_elevation_text,
+        &user_elevation_text,
+        rocket_altitude_value,
+        user_altitude_value,
+        show_header_distance,
+        show_header_altitude,
+    );
+    let show_compass_chip = cfg!(target_os = "ios") && *show_enable_compass.read();
+    let outer_style = if fullscreen {
+        format!(
+            "position:fixed; inset:0; z-index:9999; padding:10px; background:{}; display:flex; flex-direction:column; gap:8px;",
+            theme.app_background
+        )
+    } else {
+        format!(
+            "display:flex; flex:1 1 auto; flex-direction:column; gap:8px; padding-top:8px; width:100%; height:100%; max-height:100%; min-height:0; \
+             border-radius:12px; background:{}; border:1px solid {}; \
+             box-shadow:0 10px 25px rgba(0,0,0,0.45); box-sizing:border-box; overflow:hidden;",
+            theme.tab_shell_background, theme.border_strong
+        )
+    };
+    let notice_margin = if fullscreen { "0" } else { "0 8px" };
+
     rsx! {
-        style { "{MAP_HEADER_CSS}" }
-        if *is_fullscreen.read() {
-            div { style: "position:fixed; inset:0; z-index:9999; padding:10px; background:{theme.app_background}; display:flex; flex-direction:column; gap:8px;",
-                {map_header_row(
-                    &theme,
-                    &resolved_title,
-                    if show_header_distance { distance_text.clone() } else { None },
-                    &rocket_elevation_text,
-                    &user_elevation_text,
-                    rocket_altitude_value,
-                    user_altitude_value,
-                    show_header_distance,
-                    show_header_altitude,
-                    cfg!(target_os = "ios") && *show_enable_compass.read(),
-                    Some((warning_button_style.clone(), EventHandler::new(on_enable_compass))),
-                    (neutral_button_style.clone(), EventHandler::new(on_toggle_fullscreen)),
-                    true,
-                )}
-                if let Some(warning_text) = diagnostics_warning.clone() {
-                    div { style: "padding:6px 8px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.82rem; font-weight:700; line-height:1.15;",
-                        "{warning_text}"
-                    }
-                }
-                if let Some(map_error_text) = visible_map_runtime_error.clone() {
-                    div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; font-size:0.82rem; font-weight:700; line-height:1.2;",
-                        span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{map_error_text}" }
-                        button {
-                            style: "padding:0.2rem 0.55rem; border-radius:999px; border:1px solid {theme.button_border}; background:{theme.button_background}; color:{theme.button_text}; font-size:0.75rem; font-family:var(--gs-font); cursor:pointer; flex:0 0 auto;",
-                            onclick: {
-                                let mut dismissed_map_runtime_error_token = dismissed_map_runtime_error_token;
-                                let token = map_runtime_error_token.read().clone();
-                                move |_| dismissed_map_runtime_error_token.set(token.clone())
-                            },
-                            "{translate_text(\"Dismiss\")}"
-                        }
-                    }
-                }
-                super::map_stations::MapStations { theme: theme.clone() }
-                super::igt_view::IgtMapTrack { theme: theme.clone() }
-                super::flight_plans_view::PlanMapLegend { theme: theme.clone() }
-                super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
-                super::map_3d::Map3dPanel { theme: theme.clone() }
-                super::recovery_search_view::RecoverySearchPanel { theme: theme.clone() }
-                div { style: "flex:1; min-height:0; width:100%; position:relative;",
-                    {map_canvas(&theme)}
-                    {super::map_3d::map3d_layer()}
+        style { "{MAP_CHROME_CSS}" }
+        div {
+            id: if fullscreen { "map-card-fullscreen" } else { "map-card" },
+            style: "{outer_style}",
+            if let Some(warning_text) = diagnostics_warning {
+                div { style: "margin:{notice_margin}; padding:6px 8px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.82rem; font-weight:700; line-height:1.15;",
+                    "{warning_text}"
                 }
             }
-        } else {
-            div {
-                id: "map-card",
-                style: "display:flex; flex:1 1 auto; flex-direction:column; gap:8px; width:100%; height:100%; max-height:100%; min-height:0; \
-                        border-radius:12px; background:{theme.tab_shell_background}; border:1px solid {theme.border_strong}; \
-                        box-shadow:0 10px 25px rgba(0,0,0,0.45); box-sizing:border-box; overflow:hidden;",
-                {map_header_row(
-                    &theme,
-                    &resolved_title,
-                    if show_header_distance { distance_text } else { None },
-                    &rocket_elevation_text,
-                    &user_elevation_text,
-                    rocket_altitude_value,
-                    user_altitude_value,
-                    show_header_distance,
-                    show_header_altitude,
-                    cfg!(target_os = "ios") && *show_enable_compass.read(),
-                    Some((warning_button_style.clone(), EventHandler::new(on_enable_compass))),
-                    (neutral_button_style.clone(), EventHandler::new(on_toggle_fullscreen)),
-                    false,
-                )}
-                if let Some(warning_text) = diagnostics_warning {
-                    div { style: "margin:0 8px; padding:6px 8px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.82rem; font-weight:700; line-height:1.15;",
-                        "{warning_text}"
+            if let Some(map_error_text) = visible_map_runtime_error {
+                div { style: "margin:{notice_margin}; display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; font-size:0.82rem; font-weight:700; line-height:1.2;",
+                    span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{map_error_text}" }
+                    button {
+                        style: "padding:0.2rem 0.55rem; border-radius:999px; border:1px solid {theme.button_border}; background:{theme.button_background}; color:{theme.button_text}; font-size:0.75rem; font-family:var(--gs-font); cursor:pointer; flex:0 0 auto;",
+                        onclick: {
+                            let mut dismissed_map_runtime_error_token = dismissed_map_runtime_error_token;
+                            let token = map_runtime_error_token.read().clone();
+                            move |_| dismissed_map_runtime_error_token.set(token.clone())
+                        },
+                        "{translate_text(\"Dismiss\")}"
                     }
                 }
-                if let Some(map_error_text) = visible_map_runtime_error {
-                    div { style: "margin:0 8px; display:flex; align-items:flex-start; justify-content:space-between; gap:8px; padding:8px 10px; border-radius:10px; border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; font-size:0.82rem; font-weight:700; line-height:1.2;",
-                        span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{map_error_text}" }
-                        button {
-                            style: "padding:0.2rem 0.55rem; border-radius:999px; border:1px solid {theme.button_border}; background:{theme.button_background}; color:{theme.button_text}; font-size:0.75rem; font-family:var(--gs-font); cursor:pointer; flex:0 0 auto;",
-                            onclick: {
-                                let mut dismissed_map_runtime_error_token = dismissed_map_runtime_error_token;
-                                let token = map_runtime_error_token.read().clone();
-                                move |_| dismissed_map_runtime_error_token.set(token.clone())
-                            },
-                            "{translate_text(\"Dismiss\")}"
+            }
+            // Feeds only (no rows): station markers and the flight track/terrain for both views.
+            super::map_stations::MapStations {}
+            super::map_3d::Map3dPanel {}
+            super::igt_view::IgtMapTrack { theme: theme.clone() }
+            super::flight_plans_view::PlanMapLegend { theme: theme.clone() }
+            super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
+            super::recovery_search_view::RecoverySearchPanel { theme: theme.clone() }
+            div { class: "gs26-map-stage", role: "region", "aria-label": "{resolved_title}",
+                style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative; --gs26-map-ctrl-top:{control_offset}px;",
+                {map_canvas(&theme)}
+                {super::map_3d::map3d_layer()}
+                if meta_chip.is_some() || show_compass_chip {
+                    div { class: "gs26-map-chips",
+                        if let Some(text) = meta_chip.clone() {
+                            span { class: "gs26-map-chip", "data-map-distance": "", "{text}" }
+                        }
+                        if show_compass_chip {
+                            button { r#type: "button", class: "gs26-map-chip", style: "color:{theme.warning_text}; border-color:{theme.warning_border}; background:{theme.warning_background};",
+                                onclick: on_enable_compass,
+                                "{translate_text(\"Enable Compass\")}"
+                            }
                         }
                     }
                 }
-
-                super::map_stations::MapStations { theme: theme.clone() }
-                super::igt_view::IgtMapTrack { theme: theme.clone() }
-                super::flight_plans_view::PlanMapLegend { theme: theme.clone() }
-                super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
-                super::map_3d::Map3dPanel { theme: theme.clone() }
-                super::recovery_search_view::RecoverySearchPanel { theme: theme.clone() }
-                div { style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative;",
-                    {map_canvas(&theme)}
-                    {super::map_3d::map3d_layer()}
-                }
+                {map_view_buttons(three_d, buildings_on, fullscreen, EventHandler::new(on_toggle_fullscreen))}
             }
         }
     }

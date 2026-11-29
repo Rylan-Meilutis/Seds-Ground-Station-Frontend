@@ -1,8 +1,8 @@
 //! GroundStation and RRLS markers for the map. Positions come from the
 //! backend's antenna snapshot: fresh station GPS first, then the administrator's
-//! saved fallback, then the last stale fix, each labelled with where it came from.
-use super::station_fix::{STATUS_PATH, Snapshot, StationFix};
-use super::{http_get_json, js_eval, layout::ThemeConfig};
+//! saved fallback, then the last stale fix.
+use super::station_fix::{STATUS_PATH, Snapshot};
+use super::{http_get_json, js_eval};
 use dioxus::prelude::*;
 
 const POLL_MS: u32 = 3_000;
@@ -24,46 +24,27 @@ fn stations_js(snapshot: &Snapshot) -> String {
     )
 }
 
-/// Polls station positions while the map is mounted, places the markers and
-/// shows a one-line legend per station.
+/// Polls station positions while the map is mounted and places the markers on both views.
+/// The coordinates themselves are listed on the Data tab (`PositionsCard`), not over the map.
 #[component]
-pub(super) fn MapStations(theme: ThemeConfig) -> Element {
-    let mut snapshot = use_signal(Snapshot::default);
+pub(super) fn MapStations() -> Element {
     use_future(move || async move {
         loop {
+            // Every poll, so a re-created 2D map gets them again.
             if super::dashboard_page_visible()
                 && let Ok(next) = http_get_json::<Snapshot>(STATUS_PATH).await
             {
                 js_eval(&stations_js(&next));
-                if *snapshot.peek() != next {
-                    snapshot.set(next);
-                }
             }
             super::status_push::wait(STATUS_PATH, POLL_MS).await;
         }
     });
-    let current = snapshot.read().clone();
-    let rows: Vec<(&str, StationFix)> = [("GS", current.ground_station), ("RRLS", current.rrls)]
-        .into_iter()
-        .filter_map(|(name, fix)| fix.filter(|f| f.usable()).map(|f| (name, f)))
-        .collect();
-    if rows.is_empty() {
-        return rsx! {};
-    }
-    rsx! {
-        div {class:"gs26-map-stations",style:"display:flex; flex-wrap:wrap; gap:4px 12px; padding:0 10px; color:{theme.text_muted}; font-size:0.74rem; line-height:1.2; min-width:0;",
-            for (name, fix) in rows {
-                span {key:"{name}",style:"min-width:0; overflow-wrap:anywhere;","data-station":"{name}",
-                    strong {style:"color:{theme.text_secondary};","{name}"}
-                    {format!(" {:.5}, {:.5} · {}", fix.latitude, fix.longitude, fix.provenance())}
-                }
-            }
-        }
-    }
+    rsx! {}
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::station_fix::StationFix;
     use super::*;
     fn fix() -> StationFix {
         StationFix {
@@ -111,6 +92,7 @@ mod tests {
     #[test]
     fn markers_carry_only_usable_positions_and_whether_they_are_live() {
         let snapshot = Snapshot {
+            rocket: None,
             ground_station: Some(StationFix {
                 manual: true,
                 ..fix()
@@ -125,6 +107,7 @@ mod tests {
             serde_json::json!([{"role": "gs", "lat": 43.02, "lon": -78.82, "live": false}])
         );
         let live = Snapshot {
+            rocket: None,
             ground_station: None,
             rrls: Some(fix()),
         };

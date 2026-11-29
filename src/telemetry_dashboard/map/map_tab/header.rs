@@ -1,190 +1,112 @@
-//! Map header and metadata rows.
+//! The map's on-map chrome: the view buttons (2D/3D, buildings, full screen) floating over the
+//! map like a navigation app's, the distance/altitude chip and the map canvas. Nothing sits in a
+//! row above the map, so the map keeps the height.
 use super::*;
 
-pub(super) const MAP_HEADER_CSS: &str = r#"
-    .gs26-map-header-shell {
-      display:flex;
-      flex-direction:column;
-      gap:4px;
-      min-width:0;
+/// Height of one floating button and the gap MapLibre leaves between control groups.
+const MAP_BUTTON_PX: u32 = 44;
+const MAP_CONTROL_GAP_PX: u32 = 10;
+
+/// Styled like the 2D map's MapLibre control groups (static/ground_map/06_controls_and_sources.js)
+/// and the 3D map's (station_ui/rendering/three/map-3d.js), so every floating control matches.
+pub(super) const MAP_CHROME_CSS: &str = r#"
+    .gs26-map-stage #ground-map .maplibregl-ctrl-top-right {
+      top: var(--gs26-map-ctrl-top, 0px);
     }
-    .gs26-map-header-row {
-      display:grid;
-      grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr);
-      align-items:center;
-      gap:6px 8px;
-      box-sizing:border-box;
-      min-width:0;
+    .gs26-map-view-buttons {
+      position:absolute; right:10px; top:10px; z-index:4;
+      display:flex; flex-direction:column;
+      background:var(--gs26-panel-background, #142033);
+      border:1px solid var(--gs26-border, #46566e);
+      border-radius:10px; overflow:hidden; box-shadow:0 3px 12px #0003;
     }
-    .gs26-map-header-title-wrap {
-      display:flex;
-      align-items:center;
-      grid-column:1;
-      min-width:0;
+    .gs26-map-view-buttons button {
+      display:grid; place-items:center; box-sizing:border-box;
+      width:44px; min-width:44px; height:44px; min-height:44px;
+      padding:0; margin:0; border:0; border-radius:0;
+      background:var(--gs26-button-background, #1e293b);
+      color:var(--gs26-button-text, #e2e8f0);
+      font:800 15px/1 system-ui, sans-serif; letter-spacing:0.02em;
+      cursor:pointer; touch-action:manipulation;
     }
-    .gs26-map-header-main {
-      display:flex;
-      align-items:center;
-      gap:8px;
-      flex:1 1 auto;
-      min-width:0;
-      min-height:28px;
+    .gs26-map-view-buttons button + button { border-top:1px solid var(--gs26-border, #46566e); }
+    .gs26-map-view-buttons button:hover { filter:brightness(1.15); }
+    .gs26-map-view-buttons button:focus-visible { outline:2px solid #60a5fa; outline-offset:-3px; }
+    .gs26-map-view-buttons button[aria-pressed="true"] { color:#60a5fa; }
+    .gs26-map-view-buttons svg { width:20px; height:20px; display:block; }
+    .gs26-map-chips {
+      position:absolute; left:10px; top:10px; z-index:4; max-width:calc(100% - 84px);
+      display:flex; flex-direction:column; align-items:flex-start; gap:6px; pointer-events:none;
     }
-    .gs26-map-header-inline-meta {
-      display:none;
-      grid-column:2;
-      align-items:center;
-      justify-content:center;
-      min-width:0;
-      max-width:100%;
+    .gs26-map-chip {
+      pointer-events:auto; max-width:100%; box-sizing:border-box;
+      padding:5px 9px; border-radius:999px;
+      background:var(--gs26-panel-background, #142033); border:1px solid var(--gs26-border, #46566e);
+      box-shadow:0 3px 12px #0003; color:var(--gs26-app-text, #e2e8f0);
+      font:700 0.76rem/1.1 system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
-    .gs26-map-header-actions {
-      display:flex;
-      align-items:center;
-      gap:6px;
-      grid-column:3;
-      justify-self:end;
-      flex-wrap:nowrap;
-      min-height:28px;
-    }
-    .gs26-map-header-meta-shell {
-      display:flex;
-      justify-content:center;
-      align-items:center;
-      min-width:0;
-    }
-    .gs26-map-header-shell.gs26-map-header-inline-compact .gs26-map-header-inline-meta {
-      display:flex;
-    }
-    .gs26-map-header-shell.gs26-map-header-inline-compact .gs26-map-header-stacked-meta {
-      display:none;
-    }
-    @media (min-width: 980px) {
-      .gs26-map-header-shell.gs26-map-header-inline-wide {
-        gap:0;
-      }
-      .gs26-map-header-shell.gs26-map-header-inline-wide .gs26-map-header-row {
-        align-items:center;
-        gap:8px;
-      }
-      .gs26-map-header-shell.gs26-map-header-inline-wide .gs26-map-header-main {
-        flex:0 1 auto;
-        min-width:100px;
-      }
-      .gs26-map-header-shell.gs26-map-header-inline-wide .gs26-map-header-inline-meta {
-        display:flex;
-        min-width:280px;
-        max-width:min(52vw, 720px);
-      }
-      .gs26-map-header-shell.gs26-map-header-inline-wide .gs26-map-header-stacked-meta {
-        display:none;
-      }
-    }
+    button.gs26-map-chip { cursor:pointer; }
 "#;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn map_header_row(
-    theme: &ThemeConfig,
-    resolved_title: &str,
-    distance_text: Option<String>,
-    rocket_elevation_text: &str,
-    user_elevation_text: &str,
-    rocket_altitude_value: Option<f64>,
-    user_altitude_value: Option<f64>,
-    show_header_distance: bool,
-    show_header_altitude: bool,
-    show_enable_compass: bool,
-    compass_button: Option<(String, EventHandler<MouseEvent>)>,
-    fullscreen_button: (String, EventHandler<MouseEvent>),
-    fullscreen_mode: bool,
-) -> Element {
-    let shell_padding = if fullscreen_mode {
-        "0 2px"
-    } else {
-        "6px 8px 0 8px"
-    };
-    let title_size = if fullscreen_mode { "1rem" } else { "0.98rem" };
-    let distance_available = show_header_distance && distance_text.is_some();
-    let rocket_altitude_available = rocket_altitude_value.is_some();
-    let user_altitude_available = user_altitude_value.is_some();
-    let altitude_available =
-        show_header_altitude && (rocket_altitude_available || user_altitude_available);
-    let show_header_metadata = distance_available || altitude_available;
-    let distance_only = distance_available && !altitude_available;
-    let altitude_only = altitude_available && !distance_available;
-    let compact_inline = distance_only || altitude_only;
-    let shell_class = if compact_inline {
-        "gs26-map-header-shell gs26-map-header-inline-compact"
-    } else if show_header_metadata {
-        "gs26-map-header-shell gs26-map-header-inline-wide"
-    } else {
-        "gs26-map-header-shell"
-    };
+/// Where the map's own control stack starts below the view buttons (`--gs26-map-ctrl-top`).
+pub(super) fn map_control_offset_px(buttons: u32) -> u32 {
+    MAP_CONTROL_GAP_PX + buttons * (MAP_BUTTON_PX + 1) + 1
+}
 
+const ICON_ENTER_FULLSCREEN: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
+const ICON_EXIT_FULLSCREEN: &str = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
+const ICON_BUILDINGS: &str = "M3 21h18M5 21V9l5-3v15M10 21V4l9 4v13M13 10h3M13 14h3M7 12h1M7 16h1";
+
+fn icon(path: &'static str) -> Element {
     rsx! {
-        div { class: "{shell_class}", style: "padding:{shell_padding};",
-            div { class: "gs26-map-header-row",
-                div { class: "gs26-map-header-title-wrap",
-                    div { class: "gs26-map-header-main",
-                        h2 { style: "margin:0; color:{theme.text_primary}; font-size:{title_size}; line-height:1; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;", "{resolved_title}" }
-                    }
-                }
-                if show_header_metadata {
-                    div { class: "gs26-map-header-inline-meta",
-                        {map_meta_row(
-                            theme,
-                            distance_text.clone(),
-                            rocket_elevation_text,
-                            user_elevation_text,
-                            rocket_altitude_value,
-                            user_altitude_value,
-                            distance_available,
-                            altitude_available,
-                        )}
-                    }
-                }
-                div { class: "gs26-map-header-actions",
-                    if show_enable_compass {
-                        if let Some((style, onclick)) = compass_button {
-                            button {
-                                style: "{compact_button_style(&style)}",
-                                onclick,
-                                "{translate_text(\"Enable Compass\")}"
-                            }
-                        }
-                    }
-                    button {
-                        style: "{compact_button_style(&fullscreen_button.0)}",
-                        onclick: fullscreen_button.1,
-                        if fullscreen_mode {
-                            "{translate_text(\"Exit Fullscreen\")}"
-                        } else {
-                            "{translate_text(\"Fullscreen\")}"
-                        }
-                    }
+        svg { view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round", "aria-hidden": "true",
+            path { d: "{path}" }
+        }
+    }
+}
+
+/// The floating view buttons, top right over both views: 2D/3D (labelled with the view it
+/// switches to, like a navigation app's), the 3D buildings and full screen.
+pub(super) fn map_view_buttons(
+    three_d: bool,
+    buildings_on: bool,
+    fullscreen: bool,
+    on_fullscreen: EventHandler<MouseEvent>,
+) -> Element {
+    let (target, label) = if three_d {
+        ("2d", "Show the 2D map")
+    } else {
+        ("3d", "Show the 3D map")
+    };
+    let fullscreen_label = if fullscreen {
+        translate_text("Exit Fullscreen")
+    } else {
+        translate_text("Fullscreen")
+    };
+    rsx! {
+        div { class: "gs26-map-view-buttons", role: "group", "aria-label": "Map view",
+            button { r#type: "button", "data-map-view": "{target}", title: "{label}", "aria-label": "{label}",
+                onclick: move |_| super::super::map_3d::set_view_mode(!three_d),
+                if three_d { "2D" } else { "3D" }
+            }
+            if three_d {
+                button { r#type: "button", "data-map-buildings": "{buildings_on}", "aria-pressed": "{buildings_on}",
+                    title: "Show the station's offline 3D buildings (high-detail regions only)", "aria-label": "Buildings",
+                    onclick: move |_| super::super::map_3d::set_buildings_enabled(!buildings_on),
+                    {icon(ICON_BUILDINGS)}
                 }
             }
-            if show_header_metadata {
-                div { class: "gs26-map-header-meta-shell gs26-map-header-stacked-meta",
-                    {map_meta_row(
-                        theme,
-                        distance_text,
-                        rocket_elevation_text,
-                        user_elevation_text,
-                        rocket_altitude_value,
-                        user_altitude_value,
-                        distance_available,
-                        altitude_available,
-                    )}
-                }
+            button { r#type: "button", "data-map-fullscreen": "{fullscreen}", title: "{fullscreen_label}", "aria-label": "{fullscreen_label}",
+                onclick: on_fullscreen,
+                {icon(if fullscreen { ICON_EXIT_FULLSCREEN } else { ICON_ENTER_FULLSCREEN })}
             }
         }
     }
 }
 
+/// The distance and altitude chip, top left over the map (only when there is something to show).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn map_meta_row(
-    theme: &ThemeConfig,
+pub(super) fn map_meta_chip(
     distance_text: Option<String>,
     rocket_elevation_text: &str,
     user_elevation_text: &str,
@@ -192,41 +114,20 @@ pub(super) fn map_meta_row(
     user_altitude_value: Option<f64>,
     show_distance: bool,
     show_altitude: bool,
-) -> Element {
-    let distance_label = "Dist";
-    let rocket_label = "🚀 Alt";
-    let user_label = "🧍 Alt";
-    let rocket_altitude_available = rocket_altitude_value.is_some();
-    let user_altitude_available = user_altitude_value.is_some();
-    let any_altitude_available = rocket_altitude_available || user_altitude_available;
-
-    rsx! {
-        div { style: "display:flex; align-items:center; justify-content:center; gap:4px; min-width:0; overflow:hidden; white-space:nowrap;",
-            if show_distance {
-                if let Some(distance_value) = distance_text {
-                    span { style: "color:{theme.text_secondary}; font-size:0.76rem; font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1;", "{distance_label}: {distance_value}" }
-                }
-            }
-            if show_distance && show_altitude && any_altitude_available {
-                span { style: "color:{theme.border_soft}; font-size:0.7rem; font-weight:700; line-height:1; flex:0 0 auto;", "|" }
-            }
-            if show_altitude {
-                if rocket_altitude_available {
-                    span { style: "color:{theme.text_muted}; font-size:0.72rem; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1;", "{rocket_label}: {rocket_elevation_text}" }
-                }
-                if rocket_altitude_available && user_altitude_available {
-                    span { style: "color:{theme.border_soft}; font-size:0.7rem; font-weight:700; line-height:1; flex:0 0 auto;", "|" }
-                }
-                if user_altitude_available {
-                    span { style: "color:{theme.text_muted}; font-size:0.72rem; font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; line-height:1;", "{user_label}: {user_elevation_text}" }
-                }
-            }
+) -> Option<String> {
+    let mut parts = Vec::new();
+    if show_distance && let Some(distance) = distance_text {
+        parts.push(format!("Dist {distance}"));
+    }
+    if show_altitude {
+        if rocket_altitude_value.is_some() {
+            parts.push(format!("Rocket alt {rocket_elevation_text}"));
+        }
+        if user_altitude_value.is_some() {
+            parts.push(format!("My alt {user_elevation_text}"));
         }
     }
-}
-
-pub(super) fn compact_button_style(base: &str) -> String {
-    format!("{base} padding:4px 9px; font-size:0.78rem; line-height:1;")
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 pub(super) fn map_canvas(theme: &ThemeConfig) -> Element {
@@ -235,5 +136,46 @@ pub(super) fn map_canvas(theme: &ThemeConfig) -> Element {
             id: "ground-map",
             style: "width:100%; height:100%; box-sizing:border-box; border-radius:12px; overflow:hidden; background:{theme.panel_background}; border:1px solid {theme.border_strong}; overscroll-behavior:contain;",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_stack_starts_below_the_view_buttons() {
+        // Two buttons (2D/3D, full screen): 10 + 2 x 45 + 1.
+        assert_eq!(map_control_offset_px(2), 101);
+        assert_eq!(map_control_offset_px(3), 146);
+    }
+
+    #[test]
+    fn chip_shows_only_what_is_enabled_and_known() {
+        assert_eq!(
+            map_meta_chip(
+                Some("0.4 mi".into()),
+                "1 ft",
+                "2 ft",
+                None,
+                None,
+                true,
+                true
+            ),
+            Some("Dist 0.4 mi".into())
+        );
+        assert_eq!(
+            map_meta_chip(
+                Some("0.4 mi".into()),
+                "100 ft",
+                "2 ft",
+                Some(30.0),
+                None,
+                false,
+                true
+            ),
+            Some("Rocket alt 100 ft".into())
+        );
+        assert_eq!(map_meta_chip(None, "", "", None, None, true, true), None);
     }
 }

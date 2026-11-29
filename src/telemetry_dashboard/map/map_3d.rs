@@ -1,4 +1,5 @@
-//! The map tab's 2D/3D switch and its data feeds.
+//! The map tab's 2D/3D switch and its data feeds. The switch itself is a floating button on the
+//! map (map_tab/header.rs `map_view_buttons`), not a row above it.
 //!
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
@@ -6,15 +7,16 @@
 //! - In 3D the station's offline terrain (`GET /api/terrain/heightmap`) and coverage
 //!   (`GET /api/terrain/status`) are fetched here, with the app's credentials, and handed to
 //!   the view; imagery comes through the 2D map's own tile source. 2D stays the default and
-//!   the fallback (no WebGL: the view says so and the 2D map stays visible).
+//!   the fallback (no WebGL: the view says so and the 2D map stays visible). Nothing about the
+//!   coverage is written on the map: the About page shows it (version_page.rs).
 //! - The station's offline 3D buildings around the pad (`GET /api/buildings`, OpenStreetMap
 //!   footprints for its high-detail regions only) are fetched here too and handed to the view
-//!   (station_ui/rendering/three/buildings.js); the "Buildings" switch (on by default) hides
+//!   (station_ui/rendering/three/buildings.js); the buildings button (on by default) hides
 //!   them and skips the fetch. No attribution is drawn on the map: the station's credits
 //!   (`GET /api/credits`) are on the About page.
 //!
 //! Every value is the station's; nothing here derives phases or terrain.
-use super::{UrlConfig, http_get_json, js_eval, layout::ThemeConfig};
+use super::{UrlConfig, http_get_json, js_eval};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -167,6 +169,9 @@ pub struct TerrainStatus {
     pub check: CoverageCheck,
     #[serde(default)]
     pub buildings: BuildingsStatus,
+    /// How to download more (shown on the About page).
+    #[serde(default)]
+    pub download_hint: Option<String>,
 }
 
 /// `GET /api/buildings` (only the fields the app checks; the view decodes the tiles).
@@ -277,10 +282,20 @@ fn low_power_device() -> bool {
     cfg!(any(target_os = "ios", target_os = "android"))
 }
 
-/// Polls the live flight track while the map is mounted and hands it to both views; shows the
-/// 2D/3D switch and, in 3D, the terrain coverage line.
+/// Whether the map shows the 3D view (read in a render, it subscribes).
+pub(super) fn view_is_3d() -> bool {
+    *MAP_VIEW_3D.read()
+}
+
+/// Whether the 3D view shows the station's buildings.
+pub(super) fn buildings_enabled() -> bool {
+    *MAP_BUILDINGS.read()
+}
+
+/// Polls the live flight track while the map is mounted and hands it to both views, and feeds
+/// the 3D view its terrain and buildings. Draws nothing itself.
 #[component]
-pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
+pub(super) fn Map3dPanel() -> Element {
     let mut track = use_signal(FlightTrack::default);
     let mut status = use_signal(|| None::<TerrainStatus>);
     use_future(move || async move {
@@ -377,55 +392,15 @@ pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
     });
     // Leaving the map (or switching to fullscreen, which remounts it) frees the 3D view's GPU context.
     use_drop(|| js_eval(DISPOSE_JS));
-    let three_d = *MAP_VIEW_3D.read();
-    let buildings_on = *MAP_BUILDINGS.read();
-    let button = |active: bool| {
-        format!(
-            "padding:3px 10px; border:1px solid {}; background:{}; color:{}; font-size:0.78rem; cursor:pointer; min-height:28px;",
-            theme.button_border,
-            if active {
-                theme.button_text.clone()
-            } else {
-                theme.button_background.clone()
-            },
-            if active {
-                theme.button_background.clone()
-            } else {
-                theme.button_text.clone()
-            }
-        )
-    };
-    let coverage = status.read().as_ref().map(|s| {
-        let (dem, imagery) = s.coverage_percent();
-        format!(
-            "Offline within {:.0} km: DEM {dem} %, imagery {imagery} %",
-            s.check.radius_m / 1000.0
-        )
-    });
-    rsx! {
-        div { class: "gs26-map-view-switch", style: "display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:0 10px; color:{theme.text_muted}; font-size:0.74rem; min-width:0;",
-            div { role: "group", "aria-label": "Map view", style: "display:inline-flex; border-radius:999px; overflow:hidden;",
-                button { style: "{button(!three_d)} border-radius:999px 0 0 999px;", "aria-pressed": "{!three_d}", "data-map-view": "2d",
-                    onclick: move |_| set_view_mode(false), "2D" }
-                button { style: "{button(three_d)} border-radius:0 999px 999px 0;", "aria-pressed": "{three_d}", "data-map-view": "3d",
-                    onclick: move |_| set_view_mode(true), "3D" }
-            }
-            if three_d {
-                button { style: "{button(buildings_on)} border-radius:999px;", "aria-pressed": "{buildings_on}", "data-map-buildings": "{buildings_on}",
-                    title: "Show the station's offline 3D buildings (high-detail regions only)",
-                    onclick: move |_| set_buildings_enabled(!buildings_on), "Buildings" }
-            }
-            if three_d && let Some(text) = coverage { span { "{text}" } }
-        }
-    }
+    rsx! {}
 }
 
-fn set_buildings_enabled(on: bool) {
+pub(super) fn set_buildings_enabled(on: bool) {
     *MAP_BUILDINGS.write() = on;
     super::persist::set_string(BUILDINGS_STORAGE_KEY, if on { "on" } else { "off" });
 }
 
-fn set_view_mode(three_d: bool) {
+pub(super) fn set_view_mode(three_d: bool) {
     *MAP_VIEW_3D.write() = three_d;
     super::persist::set_string(VIEW_STORAGE_KEY, if three_d { "3d" } else { "2d" });
 }

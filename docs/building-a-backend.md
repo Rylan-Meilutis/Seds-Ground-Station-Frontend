@@ -755,12 +755,12 @@ The same binding feeds the 3D view, replays and the watch.
 
 ### 3D terrain, buildings and credits (optional)
 
-The Map tab has a 2D/3D switch. For real ground in 3D, serve:
+The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
 
 - `GET /api/terrain/heightmap?lat=&lon=&extent_m=&size=`: an elevation grid,
   or `{"available": false, "reason": "..."}` (HTTP 200) when you have none.
   The UI then draws flat ground.
-- `GET /api/terrain/status`: coverage for the status line.
+- `GET /api/terrain/status`: coverage, shown on the About page.
 - `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=`: building
   footprints with heights, or `{"available": false, ...}`. Which areas get
   buildings is up to you; the reference implementation only covers a few
