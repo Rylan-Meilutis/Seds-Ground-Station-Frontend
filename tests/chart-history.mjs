@@ -11,6 +11,8 @@ const session={...example('auth-session.anonymous'),authenticated:true,anonymous
 let recentRows=[]; let recentHits=0; let holdRecent=false; let heldResponse; const sockets=new Set(); let cameraOnline=true;
 let fillSource='kg50';
 const dashboardLayout=example('layout.full');
+// The 50 kg loadcell card is a station default only where the layout carries its data type.
+dashboardLayout.data_tab.tabs.push({id:'LOADCELL_50_WEIGHT_KG',label:'50 kg loadcell',channels:['Weight'],chart:{enabled:true},chart_groups:[],summary_items:[]});
 for(const id of ['LOADCELL','DAQ']) dashboardLayout.data_tab.tabs.push({id,label:id,channels:[],subtabs:[
   {id:'large',label:'1000 kg',data_type:'KG1000',channels:['Raw'],chart:{enabled:true},chart_groups:[{title:'Fill %',data_type:'LOADCELL_FILL_PERCENT',channels:[0]}],summary_items:[{label:'Fill %',data_type:'LOADCELL_FILL_PERCENT',index:0}]},
   {id:'small',label:'50 kg',data_type:'KG50',channels:['Raw'],chart:{enabled:true},chart_groups:[],summary_items:[]}
