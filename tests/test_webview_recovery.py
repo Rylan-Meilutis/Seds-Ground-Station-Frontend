@@ -193,7 +193,27 @@ class ReloadPath(unittest.TestCase):
         webview = (self.vendor / "webview.rs").read_text()
         self.assertIn("crate::recovery::allow_app_document_navigation(", webview)
         reload = body_of(webview, "pub(crate) fn reload_document(", "\n    }\n")
-        self.assertLess(reload.index("app_reload_armed"), reload.index("webview.reload()"))
+        self.assertLess(reload.index("app_reload_armed"), reload.index("webview.load_url(protocol::BASE_URI)"))
+
+    def test_reload_never_asks_webkit_for_the_url_of_a_dead_page(self):
+        # wry 0.53 `url()` unwraps WKWebView.URL, which is nil once the content
+        # process has ended: the build-41 abort (panic at wkwebview/mod.rs:1245).
+        for path in self.vendor.rglob("*.rs"):
+            self.assertNotIn("webview.url()", path.read_text(), path)
+        webview = (self.vendor / "webview.rs").read_text()
+        reload = body_of(webview, "pub(crate) fn reload_document(", "\n    }\n")
+        self.assertIn("catch_unwind", reload)
+        self.assertNotIn(".reload()", reload)
+
+    def test_recovery_waits_for_the_app_to_be_active(self):
+        launch = (self.vendor / "launch.rs").read_text()
+        self.assertIn("Event::Resumed => app.set_app_active(true)", launch)
+        self.assertIn("Event::Suspended => app.set_app_active(false)", launch)
+        self.assertIn("UserWindowEvent::RecoverWebview { id, reason } => app.recover_webviews(id, &reason)", launch)
+        app = (self.vendor / "app.rs").read_text()
+        recover = body_of(app, "pub fn recover_webviews(", "\n    }\n")
+        self.assertIn("self.recovery.request(", recover)
+        self.assertNotIn("reload_document", recover.split("reload_documents")[0])
 
     def test_each_served_document_restarts_the_edit_stream(self):
         protocol = (self.vendor / "protocol.rs").read_text()

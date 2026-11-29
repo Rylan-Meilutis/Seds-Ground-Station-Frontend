@@ -35,6 +35,8 @@ pub(crate) struct App {
     pub(crate) exit_on_last_window_close: bool,
     pub(crate) disable_dma_buf_on_wayland: bool,
     pub(crate) webviews: HashMap<WindowId, WebviewInstance>,
+    /// Content-process recovery waits for the app to be active (see `RecoveryGate`).
+    pub(crate) recovery: crate::recovery::RecoveryGate<std::time::Instant>,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub(crate) float_all: bool,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -70,6 +72,7 @@ impl App {
             disable_dma_buf_on_wayland: cfg.disable_dma_buf_on_wayland,
             is_visible_before_start: true,
             webviews: HashMap::new(),
+            recovery: Default::default(),
             control_flow: ControlFlow::Wait,
             unmounted_dom: Cell::new(Some(virtual_dom)),
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
@@ -324,11 +327,33 @@ impl App {
         _ = self.shared.proxy.send_event(UserWindowEvent::Poll(id));
     }
 
-    /// Reload the app document of `id`, or of every window.
+    /// Reload the app document of `id`, or of every window: now when the app
+    /// is active, else when it next becomes active.
     pub fn recover_webviews(&mut self, id: Option<WindowId>, reason: &str) {
+        match self.recovery.request(id, reason, std::time::Instant::now()) {
+            Some(reload) => self.reload_documents(reload),
+            None if self.recovery.is_deferred() => {
+                let line = crate::recovery::deferred_log_line(reason);
+                if let Some(view) = self.webviews.values().next() {
+                    view.log_recovery(&line);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// tao `Resumed` (`true`) and `Suspended` (`false`): on iOS the scene
+    /// became active or resigned active.
+    pub fn set_app_active(&mut self, active: bool) {
+        if let Some(reload) = self.recovery.set_active(active, std::time::Instant::now()) {
+            self.reload_documents(reload);
+        }
+    }
+
+    fn reload_documents(&self, reload: crate::recovery::PendingReload) {
         for (window_id, view) in self.webviews.iter() {
-            if id.is_none_or(|id| id == *window_id) {
-                view.reload_document(reason);
+            if reload.window.is_none_or(|id| id == *window_id) {
+                view.reload_document(&reload.reason);
             }
         }
     }

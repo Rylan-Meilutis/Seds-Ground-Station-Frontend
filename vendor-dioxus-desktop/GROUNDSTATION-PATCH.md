@@ -39,3 +39,9 @@ pending acknowledgement), rendering pauses until the page initializes, and the
 main window then gets a fresh virtual dom from the launch recipe on the route
 the old one showed. The edit server also publishes its new location before
 waking webviews after iOS reclaims its socket (upstream notified first).
+A recovery requested while the app is inactive (tao `Suspended`, e.g. the
+termination callback arriving in the background) waits for the next `Resumed`;
+requests within 2 s of a reload join it (`recovery::RecoveryGate`). The reload
+always loads the app root and never reads the webview URL: wry 0.53's
+`url()` unwraps WKWebView's URL, which is nil after the content process ends
+(the panic that aborted TestFlight 0.4.0 build 41 in the background).
