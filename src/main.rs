@@ -1,4 +1,6 @@
 mod app;
+#[cfg(not(target_arch = "wasm32"))]
+mod app_visibility;
 mod native_assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_media;

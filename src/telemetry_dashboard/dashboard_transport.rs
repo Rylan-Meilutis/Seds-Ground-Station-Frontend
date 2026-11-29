@@ -2090,6 +2090,8 @@ fn try_handle_ws_telemetry_message_fast(
 
             if page_visible {
                 mark_live_dashboard_data_dirty();
+            } else {
+                schedule_hidden_telemetry_ingest();
             }
         }
         WsTelemetryIngressMsg::TelemetryBatch(batch) => {
@@ -2126,6 +2128,8 @@ fn try_handle_ws_telemetry_message_fast(
 
             if page_visible {
                 mark_live_dashboard_data_dirty();
+            } else {
+                schedule_hidden_telemetry_ingest();
             }
         }
     }
@@ -2300,6 +2304,8 @@ fn handle_ws_message(
 
             if page_visible {
                 mark_live_dashboard_data_dirty();
+            } else {
+                schedule_hidden_telemetry_ingest();
             }
         }
 
@@ -2337,6 +2343,8 @@ fn handle_ws_message(
 
             if page_visible {
                 mark_live_dashboard_data_dirty();
+            } else {
+                schedule_hidden_telemetry_ingest();
             }
         }
 
