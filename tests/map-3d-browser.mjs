@@ -97,7 +97,7 @@ try{
  checks.legend=JSON.stringify(legend)===JSON.stringify(['pad','boost','coast','apogee','drogue','landed','flight_plan','los_prediction','search_coverage']);
  checks.overlays=host.dataset.overlayCount==='3'&&view.overlayGroup.children.some(c=>c.userData.dashed&&c.material.opacity===.55)&&view.overlayGroup.children.some(c=>c.name==='overlay-area-position_uncertainty'&&c.material.color.getHexString()==='f472b6');
  checks.stations=!!view.stationGroup.getObjectByName('station-gs')&&!!view.stationGroup.getObjectByName('pad-marker');
- const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(pad.position.y-20-view.heightAt(0,0))<1e-6;
+ const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(pad.position.y-1.5-view.heightAt(0,0))<1e-6&&pad.geometry.type==='RingGeometry';
  checks.noAttributionOnMap=!host.querySelector('.gs26-map3d-attribution')&&!host.textContent.includes('Terrain: synthetic')&&!host.textContent.includes('Buildings: synthetic');
  checks.buildingsLoaded=host.dataset.buildings==='${buildings.buildings}'&&host.dataset.buildingTiles==='${buildings.tiles.length}';
  view.distance=1800;view.invalidate();
@@ -105,14 +105,49 @@ try{
  const meshes=view.buildings.group.children.filter(c=>c.isMesh);
  // Bases sit on the lowest ground under each footprint: never buried deep, never floating.
  checks.buildingsOnTerrain=meshes.length>0&&meshes.every(m=>{const p=m.geometry.getAttribute('position');let low=Infinity;for(let i=0;i<p.count;i++){const d=p.getY(i)-view.heightAt(p.getX(i),p.getZ(i));if(d<-12)return false;low=Math.min(low,d);}return low<=0;});
- checks.buildingsInfo=host.querySelector('.gs26-map3d-info').textContent.includes('Buildings: ${buildings.buildings.toLocaleString('en-US')}');
  view.setBuildingsEnabled(false);
  checks.buildingsToggle=await wait(()=>view.buildings.group.visible===false&&host.dataset.buildingsShown==='0',3000).catch(()=>false);
  view.setBuildingsEnabled(true);await wait(()=>Number(host.dataset.buildingsShown)>0,3000).catch(()=>false);
  view.distance=200000;view.invalidate();
  checks.buildingsHiddenFarOut=await wait(()=>view.buildings.group.visible===false&&host.dataset.buildingsShown==='0',3000).catch(()=>false);
  view.fitCamera();view.invalidate();
- checks.coverageInfo=host.querySelector('.gs26-map3d-info').textContent.includes('DEM 100 %');
+ // Nothing but the legend, labels and controls on the map: no status or coverage text.
+ checks.noStatusText=!host.querySelector('.gs26-map3d-info')&&!/No rocket track|Offline coverage|DEM \d|imagery \d|Terrain:/.test(host.textContent)&&host.dataset.terrainZoom==='12';
+ // Controls like the 2D map's: zoom, locate, compass (hidden while north is up).
+ const btn=c=>host.querySelector('.gs26-map3d-controls .'+c);
+ checks.controls=['gs26-map3d-zoom-in','gs26-map3d-zoom-out','gs26-map3d-locate','gs26-map3d-north'].every(c=>btn(c))&&btn('gs26-map3d-north').parentElement.hidden===true&&btn('gs26-map3d-locate').getAttribute('aria-label')==='Center On Me';
+ const d0=view.distance;btn('gs26-map3d-zoom-in').click();const d1=view.distance;btn('gs26-map3d-zoom-out').click();
+ checks.zoomButtons=d1<d0&&Math.abs(view.distance-d0)<1e-6;
+ // The viewer: same dot and heading fan as the 2D map, from the window and its events.
+ checks.noUserYet=host.dataset.user==='false'&&getComputedStyle(host.querySelector('.gs26-map3d-user')).display==='none';
+ window.__gs26_user_lat=${lat - .003};window.__gs26_user_lon=${lon - .002};window.__gs26_rocket_lat=${lat + .002};window.__gs26_rocket_lon=${lon + .003};
+ window.dispatchEvent(new CustomEvent('gs26-map-markers'));
+ view.target.set(0,view.heightAt(0,0),0);view.distance=4000;view.invalidate();
+ await wait(()=>host.querySelector('.gs26-map3d-user').style.display==='block');
+ checks.userMarker=host.dataset.user==='true'&&!!host.querySelector('.gs26-map3d-user circle[fill="${'#2563eb'}"]')&&!!view.world.getObjectByName('guide-line');
+ window.__gs26_user_heading_deg=90;window.dispatchEvent(new CustomEvent('gs26-user-heading'));
+ await wait(()=>host.querySelector('.gs26-map3d-user').dataset.heading!=='');
+ // North up, heading east: the fan points right on screen.
+ checks.userHeadingFan=Math.abs(Number(host.querySelector('.gs26-map3d-user').dataset.heading)-90)<25;
+ // The rocket glyph (the shared path), not a grey cone.
+ const rocket=host.querySelector('.gs26-map3d-rocket');
+ checks.rocketGlyph=rocket.style.display==='block'&&rocket.querySelector('path').getAttribute('d')===m.ROCKET_PATH&&rocket.querySelector('path[fill="${'#f97316'}"]')!==null&&!view.trackGroup.getObjectByName('rocket-marker');
+ // Follow me, then heading up, then off; dragging ends following.
+ const locate=btn('gs26-map3d-locate');
+ locate.click();await wait(()=>Number(host.dataset.rendered)>0);
+ const u=view.userPosition();
+ await wait(()=>Math.hypot(view.target.x-u[0],view.target.z-u[2])<1);
+ checks.followMe=host.dataset.follow==='follow'&&locate.dataset.mode==='follow'&&locate.getAttribute('aria-label')==='Auto Center Enabled';
+ locate.click();
+ await wait(()=>Math.abs(view.bearing-90)<0.5);
+ checks.headingUp=host.dataset.follow==='user-up'&&locate.dataset.mode==='user-up';
+ window.__gs26_user_heading_deg=200;window.dispatchEvent(new CustomEvent('gs26-user-heading'));
+ checks.headingUpTurns=await wait(()=>Math.abs(view.bearing-200)<0.5,3000).then(()=>true).catch(()=>false);
+ checks.compassShownWhenRotated=await wait(()=>!btn('gs26-map3d-north').parentElement.hidden,3000).then(()=>true).catch(()=>false);
+ locate.click();checks.followOff=host.dataset.follow==='idle';
+ btn('gs26-map3d-north').click();
+ checks.northReset=await wait(()=>Math.abs(view.bearing)<0.01||Math.abs(view.bearing-360)<0.01,3000).then(()=>btn('gs26-map3d-north').parentElement.hidden).catch(()=>false);
+ locate.click();await wait(()=>host.dataset.follow==='follow');
  checks.noOverflow=document.documentElement.scrollWidth<=innerWidth;
  window.__view=view;finish();
 }catch(e){checks.error=String(e&&e.stack||e);document.body.dataset.pass='false';document.querySelector('#result').textContent=JSON.stringify(checks,null,1);}
@@ -165,11 +200,20 @@ try {
       const shot = await call('Page.captureScreenshot', {format: 'png'});
       fs.writeFileSync(path.join(process.env.GS_MAP3D_SCREENSHOT_DIR, `map-3d-${process.env.GS_MAP3D_HEIGHTMAP ? 'dem' : 'synthetic'}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
-    const theta = await value('window.__view.theta');
+    // One-finger (mouse) drag to the right turns the map with the finger: the bearing rises (as
+    // MapLibre's rotate) and the ground between the camera and the centre moves right.
+    // A ground point between the camera and the centre, a little to the left of the middle.
+    const near = '(()=>{const v=window.__view;v.camera.updateMatrixWorld();return window.__near.clone().project(v.camera).x;})()';
+    await value('(()=>{const v=window.__view;v.setFollowMode("follow");v.bearing=0;v.phi=1.0;v.render();const T=v.camera.position.clone().sub(v.target);T.y=0;T.setLength(v.distance*0.25);const p=v.target.clone().add(T);p.x-=v.distance*0.05;p.y=v.heightAt(p.x,p.z);window.__near=p;return true;})()');
+    const before = JSON.parse(await value(`JSON.stringify({x:${near},bearing:window.__view.bearing})`));
     await call('Input.dispatchMouseEvent', {type: 'mousePressed', x: 300, y: 300, button: 'left', clickCount: 1});
-    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 360, y: 320, button: 'left', buttons: 1});
-    await call('Input.dispatchMouseEvent', {type: 'mouseReleased', x: 360, y: 320, button: 'left', clickCount: 1});
-    assert.notEqual(await value('window.__view.theta'), theta, 'a pointer drag orbits');
+    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 360, y: 300, button: 'left', buttons: 1});
+    await call('Input.dispatchMouseEvent', {type: 'mouseReleased', x: 360, y: 300, button: 'left', clickCount: 1});
+    await value('(()=>{window.__view.render();return true;})()');
+    const after = JSON.parse(await value(`JSON.stringify({x:${near},bearing:window.__view.bearing,follow:window.__view.follow})`));
+    assert(after.bearing > before.bearing && after.bearing < 90, `dragging right raises the bearing (${before.bearing} -> ${after.bearing})`);
+    assert(after.x > before.x, `the ground under the finger moves right (${before.x} -> ${after.x})`);
+    assert.equal(after.follow, 'idle', 'dragging the map ends following');
     if (width < 500) {
       const distance = await value('window.__view.distance');
       await call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 120, y: 300, id: 1}, {x: 260, y: 300, id: 2}]});
@@ -182,6 +226,6 @@ try {
     const detached = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');const v=m.setMapViewMode(el,'3d',{map2d:document.getElementById('ground-map')});el.remove();m.disposeDetached();return v.disposed===true&&!el.__gs26Map3d;})`);
     assert.equal(detached, true, 'a view whose map left the page is disposed');
   }
-  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution) and touch at desktop and phone widths');
+  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution or status text), the 2D map\'s controls (zoom, locate: follow me / heading up / off, compass reset), the viewer with heading, the rocket glyph, one-finger orbit direction and touch at desktop and phone widths');
 } catch (error) {console.log('Chrome log:', stderr.slice(-2000));throw error;}
 finally {ws?.close();chrome.kill('SIGTERM');await new Promise(r => server.close(r));await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(3000)]);fs.rmSync(profile, {recursive: true, force: true});}

@@ -197,11 +197,23 @@ function applyMapOrientation(options = {}) {
     }
 }
 
+/** Hands the heading to the 3D map (whole-degree changes only). */
+function publishUserHeading(target) {
+    try {
+        const previous = Number(window.__gs26_user_heading_deg);
+        window.__gs26_user_heading_deg = target;
+        if (Number.isFinite(previous) && Math.abs(shortestAngleDiff(previous, target)) < 1.0) return;
+        window.dispatchEvent(new CustomEvent("gs26-user-heading"));
+    } catch (e) {
+    }
+}
+
 function applyFusedHeading() {
     const target = fusedHeadingTarget();
     if (!Number.isFinite(target)) return;
 
     userHeadingDegRaw = target;
+    publishUserHeading(target);
 
     if (!Number.isFinite(userHeadingDeg)) {
         userHeadingDeg = target;
@@ -248,15 +260,33 @@ function scheduleBrowserHeadingSyncLoop() {
     applyFusedHeading();
 }
 
-function handleOrientation(event) {
+/**
+ * The compass heading of the top of the screen from a device orientation event: iOS gives it
+ * (webkitCompassHeading); elsewhere alpha turns counter-clockwise from north, so the heading is
+ * 360 - alpha. The screen's own rotation (landscape) is added. Null without one.
+ */
+function compassHeadingFromOrientation(event, screenAngleDeg) {
     let heading = null;
-    if (typeof event.webkitCompassHeading === "number") {
-        heading = normalizeAngle(event.webkitCompassHeading);
-    } else if (event.absolute === true && typeof event.alpha === "number") {
-        heading = normalizeAngle(event.alpha);
-    } else if (typeof event.alpha === "number") {
-        heading = normalizeAngle(360 - event.alpha);
+    if (typeof event.webkitCompassHeading === "number" && Number.isFinite(event.webkitCompassHeading)) {
+        heading = event.webkitCompassHeading;
+    } else if (typeof event.alpha === "number" && Number.isFinite(event.alpha)) {
+        heading = 360 - event.alpha;
     }
+    if (heading == null) return null;
+    return normalizeAngle(heading + (Number(screenAngleDeg) || 0));
+}
+
+function screenRotationDeg() {
+    try {
+        if (window.screen && window.screen.orientation && Number.isFinite(window.screen.orientation.angle)) return window.screen.orientation.angle;
+        if (Number.isFinite(window.orientation)) return Number(window.orientation);
+    } catch (e) {
+    }
+    return 0;
+}
+
+function handleOrientation(event) {
+    const heading = compassHeadingFromOrientation(event, screenRotationDeg());
     if (heading == null) return;
     deviceHeadingDeg = heading;
     applyFusedHeading();
@@ -303,8 +333,23 @@ function initCompassOnce() {
             });
     } else {
         compassInitialized = true;
-        window.addEventListener("deviceorientation", safeMapCallback("device orientation", handleOrientation));
+        // Chrome on Android gives a compass heading only through the absolute event.
+        const eventName = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+        window.addEventListener(eventName, safeMapCallback("device orientation", handleOrientation));
     }
+}
+
+/** Whether a compass can answer here (now, or after the permission prompt a tap can show). */
+function compassPossible() {
+    if (hasUsableUserHeading()) return true;
+    if (window.__gs26_disable_compass === true || !window.DeviceOrientationEvent) return false;
+    return typeof DeviceOrientationEvent.requestPermission === "function" || (navigator.maxTouchPoints || 0) > 0;
+}
+
+/** From a tap: lets iOS ask for the compass (it only asks inside a user gesture). */
+function requestCompassFromGesture() {
+    window.__gs26_compass_permission_request_allowed = true;
+    initCompassOnce();
 }
 
 function applyPendingCenterIfPossible() {
@@ -607,13 +652,14 @@ function centerOnUserNow() {
 }
 
 function activateLocateControl() {
+    requestCompassFromGesture();
     if (!followUserEnabled) {
         setGroundMapFollowUser(true);
         centerOnUserNow();
         return;
     }
 
-    if (orientationMode !== "user" && hasUsableUserHeading()) {
+    if (orientationMode !== "user" && compassPossible()) {
         setGroundMapOrientationMode("user");
         centerOnUserNow();
         return;

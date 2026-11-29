@@ -185,7 +185,7 @@ function simTrackDataKey(track) {
     return `${track.length}:${pointDataKey(track[0])}:${pointDataKey(track[track.length - 1])}`;
 }
 
-function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations, simTrackPoints) {
+function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations, simTrackPoints, rocketCourse = NaN) {
     const features = [];
     const track = Array.isArray(simTrackPoints) ? simTrackPoints : [];
     if (track.length >= 2) {
@@ -218,7 +218,8 @@ function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations
             geometry: {
                 type: "Point", coordinates: [rocketLatLng[1], rocketLatLng[0]],
             },
-            properties: {role: OVERLAY_ROLE_ROCKET},
+            // Along its course on the map when it has one, else upright on screen.
+            properties: {role: OVERLAY_ROLE_ROCKET, course: Number.isFinite(rocketCourse), bearing: Number.isFinite(rocketCourse) ? normalizeAngle(rocketCourse) : 0},
         });
     }
     if (Array.isArray(userLatLng)) {
@@ -286,46 +287,89 @@ function createMarkerCanvas(size, draw) {
     return ctx.getImageData(0, 0, size, size);
 }
 
+// The rocket and viewer markers, shared with the 3D map (station_ui/rendering/three/map-3d.js draws
+// the same path and colours; tests/map-3d.test.mjs checks they stay identical).
+const GS26_ROCKET_PATH = "M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15.2 20.6H8.8L5.2 22.5V19L8 16.4V11.2C8 7.2 9.3 3.7 12 1.5Z";
+const GS26_ROCKET_FILL = "#f97316", GS26_ROCKET_STROKE = "#0f172a", GS26_ROCKET_WINDOW = "#f8fafc";
+const GS26_USER_DOT_FILL = "#2563eb", GS26_USER_DOT_RING = "#f8fafc", GS26_USER_HEADING_FILL = "#3b82f6";
+
 function createUserIconImage() {
+    // A blue dot in a white ring (the heading fan is its own rotated image).
     return createMarkerCanvas(48, (ctx, size) => {
         ctx.clearRect(0, 0, size, size);
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "20px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.strokeStyle = "#000000";
-        ctx.lineWidth = 3;
-        ctx.strokeText("🧍", size * 0.5, size * 0.53);
-        ctx.fillText("🧍", size * 0.5, size * 0.53);
+        const c = size * 0.5;
+        ctx.fillStyle = GS26_USER_DOT_RING;
+        ctx.beginPath();
+        ctx.arc(c, c, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = GS26_USER_DOT_FILL;
+        ctx.beginPath();
+        ctx.arc(c, c, 6.8, 0, Math.PI * 2);
+        ctx.fill();
     });
 }
 
 function createRocketIconImage() {
+    // The rocket glyph pointing up (north at bearing 0), 24-unit path drawn at 2x.
     return createMarkerCanvas(48, (ctx, size) => {
         ctx.clearRect(0, 0, size, size);
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "32px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.strokeStyle = "#000000";
-        ctx.lineWidth = 3;
-        ctx.strokeText("🚀", size * 0.5, size * 0.52);
-        ctx.fillText("🚀", size * 0.5, size * 0.52);
+        if (typeof Path2D !== "function") {
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.font = "32px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+            ctx.fillText("🚀", size * 0.5, size * 0.52);
+            return;
+        }
+        const body = new Path2D(GS26_ROCKET_PATH);
+        ctx.save();
+        ctx.scale(size / 24, size / 24);
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = GS26_ROCKET_WINDOW;
+        ctx.lineWidth = 3.2;
+        ctx.stroke(body);
+        ctx.fillStyle = GS26_ROCKET_FILL;
+        ctx.fill(body);
+        ctx.strokeStyle = GS26_ROCKET_STROKE;
+        ctx.lineWidth = 1.4;
+        ctx.stroke(body);
+        ctx.beginPath();
+        ctx.arc(12, 9.6, 1.9, 0, Math.PI * 2);
+        ctx.fillStyle = GS26_ROCKET_WINDOW;
+        ctx.fill();
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.restore();
     });
 }
 
 function createHeadingArrowImage() {
+    // The heading fan: from the dot's centre towards the heading (up at bearing 0).
     return createMarkerCanvas(64, (ctx, size) => {
         ctx.clearRect(0, 0, size, size);
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "18px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.fillStyle = "#f8fafc";
-        ctx.strokeStyle = "#000000";
-        ctx.lineWidth = 3;
-        // Keep the arrow visually above the user anchor while leaving the symbol
-        // itself centered on the shared animation/follow point.
-        ctx.strokeText("▲", size * 0.5, size * 0.12);
-        ctx.fillText("▲", size * 0.5, size * 0.12);
+        const c = size * 0.5;
+        ctx.fillStyle = GS26_USER_HEADING_FILL;
+        ctx.globalAlpha = 0.38;
+        ctx.beginPath();
+        ctx.moveTo(c, c);
+        ctx.lineTo(c - 10.4, 2.8);
+        ctx.arc(c, c, 31, -Math.PI / 2 - 0.34, -Math.PI / 2 + 0.34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
     });
+}
+
+/** Course (degrees from north) of the rocket's last movement of at least minM metres, or NaN. */
+function rocketCourseDeg(points, minM = 5) {
+    if (!Array.isArray(points) || points.length < 2) return NaN;
+    const last = points[points.length - 1];
+    for (let i = points.length - 2; i >= Math.max(0, points.length - 64); i--) {
+        const offset = latLngOffsetMeters(points[i], last);
+        if (offset && Math.hypot(offset.north, offset.east) >= minM) {
+            return normalizeAngle(Math.atan2(offset.east, offset.north) * 180 / Math.PI);
+        }
+    }
+    return NaN;
 }
 
 // Live station GPS: solid badge. Saved fallback: dashed amber outline.

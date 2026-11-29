@@ -45,7 +45,7 @@ function ensureMarkerStylesOnce() {
       width: 17px;
       height: 17px;
       transform: translate(-50%, -50%);
-      border: 2px solid #0f172a;
+      border: 2px solid currentColor;
       border-radius: 999px;
       box-sizing: border-box;
       transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
@@ -55,7 +55,7 @@ function ensureMarkerStylesOnce() {
     .gs26-map-center-control-icon::after {
       content: "";
       position: absolute;
-      background: #0f172a;
+      background: currentColor;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
@@ -71,8 +71,13 @@ function ensureMarkerStylesOnce() {
       height: 2px;
     }
 
+    .gs26-map-center-control[data-mode="follow"],
+    .gs26-map-center-control[data-mode="user-up"] {
+      color: #60a5fa;
+    }
+
     .gs26-map-center-control[data-mode="follow"] .gs26-map-center-control-icon {
-      background: rgba(15, 23, 42, 0.16);
+      background: rgba(96, 165, 250, 0.2);
     }
 
     .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon {
@@ -80,7 +85,7 @@ function ensureMarkerStylesOnce() {
       height: 0;
       border-left: 8px solid transparent;
       border-right: 8px solid transparent;
-      border-bottom: 16px solid #0f172a;
+      border-bottom: 16px solid currentColor;
       border-top: 0;
       border-radius: 0;
       background: transparent;
@@ -138,7 +143,7 @@ function ensureMarkerStylesOnce() {
       font-size: 8px;
       font-weight: 800;
       line-height: 1;
-      color: #0f172a;
+      color: currentColor;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     }
   `;
@@ -175,7 +180,8 @@ function updateUserMarkerRotationThrottled(force = false) {
 }
 
 function centerControlMode() {
-    if (followUserEnabled && orientationMode === "user" && hasUsableUserHeading()) return "user-up";
+    // Heading up is shown as soon as it is chosen; the map turns once the compass answers.
+    if (followUserEnabled && orientationMode === "user") return "user-up";
     if (followUserEnabled) return "follow";
     return "idle";
 }
@@ -384,8 +390,11 @@ function syncOverlaySourcesNow() {
         : (Number.isFinite(userHeadingIndicatorDeg)
             ? userHeadingIndicatorDeg
             : (Number.isFinite(userHeadingDisplayDeg) ? userHeadingDisplayDeg : userHeadingDeg));
+    // The rocket glyph follows its course on the track; without one it stays upright on screen.
+    const rocketCourse = rocketCourseDeg(flightTrackLatLngs());
     const overlaySyncKey = [
         pointDataKey(lastRocketLatLng),
+        Number.isFinite(rocketCourse) ? Math.round(rocketCourse) : "-",
         pointDataKey(userLatLng),
         headingDataKey(userLatLng, displayHeadingDeg),
         guideLineDataKey(lastRocketLatLng, userLatLng),
@@ -403,6 +412,7 @@ function syncOverlaySourcesNow() {
             hasUsableUserHeading() ? displayHeadingDeg : NaN,
             stationMarkers,
             simTrack,
+            rocketCourse,
         ),
     );
     // Overlay labels keep clear of the stations and the rocket.
@@ -483,11 +493,18 @@ function syncGroundMapFlightTrack() {
 }
 
 /** The current flight's track with the station's phase segmentation (null clears it). */
+/** The track's recent fixes as [lat, lon] (the rocket glyph's course). */
+function flightTrackLatLngs() {
+    const points = flightTrackDoc && Array.isArray(flightTrackDoc.points) ? flightTrackDoc.points.slice(-64) : [];
+    return points.filter(p => p && isUsableLatLng(p.latitude, p.longitude)).map(p => [p.latitude, p.longitude]);
+}
+
 function setGroundMapFlightTrack(doc) {
     flightTrackDoc = doc && typeof doc === "object" ? doc : null;
     window.__gs26_flight_track = flightTrackDoc;
     flightTrackSyncKey = flightTrackDoc ? flightTrackSyncKey : "";
     syncGroundMapFlightTrack();
+    scheduleOverlaySourceSync();
     try {
         window.dispatchEvent(new CustomEvent("gs26-flight-track"));
     } catch (e) {
