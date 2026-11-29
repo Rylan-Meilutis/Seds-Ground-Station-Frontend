@@ -15,7 +15,7 @@ const server=http.createServer((req,res)=>{
   let body='';req.on('data',b=>{body+=b});req.on('end',()=>{
    const draft=JSON.parse(body);posts++;
    if(draft.expected_revision!==saved.revision){res.statusCode=409;res.end('Positions changed elsewhere; reload before saving');return;}
-   saved={version:1,revision:saved.revision+1,ground_station:draft.ground_station,rrls:draft.rrls,updated_at_ms:Date.now(),updated_by:'admin'};res.end(JSON.stringify(saved));
+   saved={version:1,revision:saved.revision+1,ground_station:draft.ground_station,rrls:draft.rrls,pad:draft.pad,rocket:draft.rocket,rocket_mode:draft.rocket_mode,updated_at_ms:Date.now(),updated_by:'admin'};res.end(JSON.stringify(saved));
   });return;
  }
  const name=req.url==='/'?'index.html':req.url.slice(1),file=path.resolve(bundle,name);
@@ -160,5 +160,31 @@ try{
   assert.deepEqual(errors,[]);await context.close();
  }
  assert.equal(saved.rrls,null);
- console.log('PASS: bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear and four responsive widths');
+ // The pad (the proximity lock's centre) and the manual rocket position with its mode.
+ {
+  antenna={...antenna,rocket:{latitude:31.0,longitude:-102.0,altitude_m:null,altitude_reference:'unknown',accuracy_m:null,geoid_separation_m:null,age_ms:0,stale:false,source:'Saved rocket (manual)',manual:true}};
+  const context=await browser.newContext();await context.addInitScript(mockGeolocation,'silent');
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);
+  const pad=page.getByRole('group',{name:'Pad',exact:true}),rocket=page.getByRole('group',{name:'Rocket',exact:true});
+  await page.getByRole('button',button('Save positions')).waitFor();
+  await pad.getByText(/proximity lock measures distance to this point/).waitFor();
+  assert.equal(await pad.getByRole('button',button('Use live station GPS')).count(),0,'the pad has no live source');
+  await rocket.getByText('Rocket position served now: the manual position (no rocket GPS fix).',{exact:true}).waitFor();
+  assert(await rocket.getByRole('button',button('Use live rocket GPS')).isDisabled(),'a manual rocket position is not live GPS');
+  await pad.getByLabel('Latitude (°)').fill('31.05');await pad.getByLabel('Longitude (°)').fill('-102.02');
+  await rocket.getByLabel('Latitude (°)').fill('31.06');await rocket.getByLabel('Longitude (°)').fill('-102.02');
+  await rocket.getByLabel('Rocket mode').selectOption('manual');
+  await page.getByRole('button',button('Save positions')).click();await page.getByText('Station positions saved.',{exact:true}).waitFor();
+  assert.equal(saved.pad.latitude,31.05);assert.equal(saved.pad.source,'manual');
+  assert.equal(saved.rocket.latitude,31.06);assert.equal(saved.rocket_mode,'manual');
+  await page.reload();await page.getByRole('button',button('Save positions')).waitFor();
+  assert.equal(await pad.getByLabel('Latitude (°)').inputValue(),'31.05');
+  assert.equal(await rocket.getByLabel('Rocket mode').inputValue(),'manual');
+  for(const width of [320,1280]){
+   await page.setViewportSize({width,height:844});
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no page overflow '+width);
+  }
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ console.log('PASS: bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear, the pad and manual rocket rows with the rocket mode, and four responsive widths');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
