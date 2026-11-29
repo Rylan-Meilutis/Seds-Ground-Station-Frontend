@@ -12,9 +12,12 @@ val gsApplicationId = (findProperty("gs26.applicationId") as String?) ?: "com.UB
 
 // Release signing with the phone app's key (scripts/build_targets.py passes
 // these as ORG_GRADLE_PROJECT_* environment, never on the command line). A
-// signingConfig is what signs a bundle: android.injected.signing.* only
-// applies to APKs.
-val gsSigningStore = findProperty("gs26.signing.storeFile") as String?
+// signingConfig is what signs a bundle (and the APK). The names have no dots
+// on purpose: gradlew is a /bin/sh script, and dash (Ubuntu's /bin/sh, the CI
+// runners') drops environment variables whose names are not shell
+// identifiers, so ORG_GRADLE_PROJECT_gs26.signing.* never reached Gradle there
+// and the Play bundle came out unsigned.
+val gsSigningStore = findProperty("gs26SigningStoreFile") as String?
 
 android {
     namespace = "com.ubseds.gs26.wear"
@@ -35,10 +38,10 @@ android {
         if (gsSigningStore != null) {
             create("gs26Release") {
                 storeFile = file(gsSigningStore)
-                storePassword = findProperty("gs26.signing.storePassword") as String?
-                keyAlias = findProperty("gs26.signing.keyAlias") as String?
-                keyPassword = findProperty("gs26.signing.keyPassword") as String?
-                (findProperty("gs26.signing.storeType") as String?)?.let { storeType = it }
+                storePassword = findProperty("gs26SigningStorePassword") as String?
+                keyAlias = findProperty("gs26SigningKeyAlias") as String?
+                keyPassword = findProperty("gs26SigningKeyPassword") as String?
+                (findProperty("gs26SigningStoreType") as String?)?.let { storeType = it }
             }
         }
     }
