@@ -1,11 +1,17 @@
-//! Live P&ID-style diagrams (docs/live-diagrams.md): one combined view per
-//! station mode (flight, test fire, integrated ground test), chosen from the
-//! station's layout (`live_diagram`), plus the system overview. Topologies are
-//! declarative JSON (`topology.rs`), state is derived by pure rules
-//! (`derive.rs`) and drawn as one SVG per diagram (`render.rs`) at 10 Hz. Each
-//! view can be shown full screen.
+//! The System overview tab (id `live-diagrams`; docs/live-diagrams.md):
+//! P&ID-style diagrams, one combined view per station mode (flight, test
+//! fire, integrated ground test), chosen from the station's layout
+//! (`live_diagram`), plus the network view. Topologies are declarative JSON
+//! (`topology.rs`), state is derived by pure rules (`derive.rs`), turned into
+//! what each element shows (`shown.rs`) and drawn as one SVG per diagram
+//! (`render.rs`). The SVG is built once; the inputs are sampled at 10 Hz and
+//! only the elements whose shown value changed are updated, in an animation
+//! frame, and nothing runs while the page is hidden (`pace`). Each view can be
+//! shown full screen.
 pub(crate) mod derive;
+pub(crate) mod pace;
 pub(crate) mod render;
+pub(crate) mod shown;
 pub(crate) mod topology;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod render_tests;
@@ -15,6 +21,8 @@ use super::types::{BoardStatusEntry, NetworkTopologyMsg, NetworkTopologyStatus};
 use derive::{ControlView, Inputs, Observed, Value};
 use dioxus::prelude::*;
 use serde::Deserialize;
+use shown::{LiveStore, Shown};
+use std::rc::Rc;
 use topology::Topology;
 
 const RENDER_INTERVAL_MS: u64 = 100;
@@ -65,7 +73,7 @@ fn merge_station(bundled: Vec<Topology>, reply: DiagramsReply) -> (Vec<Topology>
     (out, problems)
 }
 
-/// The live stores, read without subscribing (the 10 Hz tick drives renders).
+/// The live stores, read without subscribing (the 10 Hz sampling drives updates).
 pub(crate) struct LiveInputs {
     pub boards: Vec<BoardStatusEntry>,
     pub topology: NetworkTopologyMsg,
@@ -375,18 +383,25 @@ impl Fullscreen {
     }
 }
 
+#[component]
+fn ProvenanceBadge(provenance: Signal<String>) -> Element {
+    let provenance = provenance.read();
+    let simulated = provenance.as_str() != "Live";
+    rsx! { span { class: "gs26-pid-badge", "data-sim": simulated.to_string(), "{provenance}" } }
+}
+
 /// The diagram with its title, provenance badge, full-screen button and
-/// legend; shared by the dashboard tab and the broadcast-size view.
+/// legend; shared by the dashboard tab and the broadcast-size view. Renders
+/// once per topology, size or full-screen change; the live values reach the
+/// elements through `store` without re-rendering it.
 #[component]
 pub(crate) fn DiagramPanel(
     topology: Topology,
-    state: derive::DiagramState,
+    store: LiveStore,
     program: bool,
-    provenance: String,
     #[props(default)] fullscreen: Option<Fullscreen>,
     #[props(default)] mode_view: bool,
 ) -> Element {
-    let simulated = provenance != "Live";
     let full = fullscreen.is_some_and(|f| *f.on.read());
     rsx! {
         div { class: "gs26-pid-wrap", id: PANEL_ID, tabindex: "-1", "data-program": program.to_string(), "data-full": full.to_string(),
@@ -398,7 +413,7 @@ pub(crate) fn DiagramPanel(
             div { class: "gs26-pid-title",
                 strong { "{topology.title}" }
                 if mode_view { span { class: "gs26-pid-tag", "station mode view" } }
-                span { class: "gs26-pid-badge", "data-sim": simulated.to_string(), "{provenance}" }
+                ProvenanceBadge { provenance: store.provenance() }
                 if let Some(f) = fullscreen {
                     if full {
                         button { class: "gs26-pid-full-btn", r#type: "button", "data-fullscreen": "exit",
@@ -410,8 +425,80 @@ pub(crate) fn DiagramPanel(
                 }
             }
             if !program { p { class: "gs26-pid-desc", "{topology.description}" } }
-            div { class: "gs26-pid-svg", render::DiagramSvg { topology: topology.clone(), state } }
+            div { class: "gs26-pid-svg", render::DiagramSvg { topology: topology.clone(), store: store.clone() } }
             render::Legend { topology: topology.clone() }
+        }
+    }
+}
+
+/// The live stores the diagram reads (props of [`LiveDiagram`]).
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct LiveSources {
+    pub board_status: Signal<Vec<BoardStatusEntry>>,
+    pub network_topology: Signal<NetworkTopologyMsg>,
+    pub flight_state: Signal<String>,
+    pub rssi: Signal<Option<String>>,
+}
+
+impl LiveSources {
+    fn shown(&self, topology: &Topology) -> Shown {
+        let inputs = LiveInputs {
+            boards: self.board_status.peek().clone(),
+            topology: self.network_topology.peek().clone(),
+            flight_state: self.flight_state.peek().clone(),
+            rssi: self.rssi.peek().clone(),
+            now_wall_ms: super::current_wallclock_ms(),
+            now_mono_ms: super::monotonic_now_ms() as i64,
+        };
+        Shown::new(topology, &derive::derive(topology, &inputs))
+    }
+}
+
+/// One topology, live. Mounted per topology (the caller keys it), it owns
+/// the element signals and the update loop: every 100 ms it derives the
+/// state and, only if something shown changed, writes just that in the next
+/// animation frame. While the page is hidden it waits for it to show (no
+/// timer, no work) and the flow animations pause; the stores it reads stay
+/// current meanwhile.
+#[component]
+fn LiveDiagram(topology: Topology, sources: LiveSources, program: bool, fullscreen: Fullscreen, mode_view: bool) -> Element {
+    let fixed = use_hook(|| Rc::new(topology.clone()));
+    let store = use_hook(|| LiveStore::new(sources.shown(&fixed), provenance_text()));
+    use_future({
+        let (fixed, store) = (fixed.clone(), store.clone());
+        move || {
+            let (fixed, store) = (fixed.clone(), store.clone());
+            async move {
+                loop {
+                    if !pace::page_visible() {
+                        store.set_paused(true);
+                        pace::until_visible().await;
+                        store.set_paused(false);
+                    }
+                    sleep_ms(RENDER_INTERVAL_MS).await;
+                    if !pace::page_visible() {
+                        continue;
+                    }
+                    let (shown, provenance) = (sources.shown(&fixed), provenance_text());
+                    // Unchanged: no frame is requested and nothing is written.
+                    if store.differs(&shown, &provenance) {
+                        pace::next_frame().await;
+                        store.apply(shown, provenance);
+                    }
+                }
+            }
+        }
+    });
+    rsx! { DiagramPanel { mode_view, topology, store, program, fullscreen } }
+}
+
+/// The live diagram under `key`: a new key (another view, or a new copy of
+/// the topology) mounts a new [`LiveDiagram`] with its own signals and loop.
+/// Keys only count in a list, hence the one-item loop.
+fn live_view(key: String, mode_view: bool, topology: Topology, sources: LiveSources, program: bool, fullscreen: Fullscreen) -> Element {
+    rsx! {
+        for (key, topology) in std::iter::once((key, topology)) {
+            LiveDiagram { key: "{key}", mode_view, topology, sources, program, fullscreen }
         }
     }
 }
@@ -430,6 +517,8 @@ pub(crate) fn LiveDiagramsTab(
 ) -> Element {
     super::vehicle_geometry::use_station_geometry();
     let mut topologies = use_signal(topology::bundled);
+    // Bumped with every topology list, so a station copy of a view remounts it.
+    let mut generation = use_signal(|| 0u32);
     let mut source_note = use_signal(|| "Client copy".to_string());
     // The operator's pick, with the mode view it was made in: a change of
     // station mode returns to the new mode's view.
@@ -437,7 +526,6 @@ pub(crate) fn LiveDiagramsTab(
     let fullscreen = Fullscreen { on: use_signal(|| false) };
     let mode = mode_view(layout_view.as_deref(), test_fire_mode, super::igt::current_active());
     let mut program = use_signal(|| persist_get(PROGRAM_KEY).as_deref() == Some("1"));
-    let mut tick = use_signal(|| 0u64);
     let mut rssi = use_signal(|| None::<String>);
     use_future(move || async move {
         match super::http_get_json::<DiagramsReply>("/api/diagrams").await {
@@ -449,46 +537,34 @@ pub(crate) fn LiveDiagramsTab(
                     format!("Station topology ({} invalid file(s) ignored)", problems.len())
                 });
                 topologies.set(merged);
+                generation += 1;
             }
             Err(_) => source_note.set("Client copy (station serves no topology)".into()),
         }
     });
     use_future(move || async move {
         loop {
-            sleep_ms(RENDER_INTERVAL_MS).await;
-            if super::dashboard_page_visible() {
-                let next = tick.peek().wrapping_add(1);
-                tick.set(next);
-            }
-        }
-    });
-    use_future(move || async move {
-        loop {
+            pace::until_visible().await;
             if let Ok(reply) = super::http_get_json::<AntennaRssi>("/api/antenna/status").await {
-                rssi.set(reply.rssi.map(|r| {
+                let next = reply.rssi.map(|r| {
                     if r.source.is_empty() { format!("{:.1} {}", r.value, r.unit) } else { format!("{:.1} {} ({})", r.value, r.unit, r.source) }
-                }));
+                });
+                if *rssi.peek() != next {
+                    rssi.set(next);
+                }
             }
             sleep_ms(2_000).await;
         }
     });
-    let _ = *tick.read();
     let list = ordered(&topologies.read(), &mode);
     let pick_now = chosen.read().as_ref().filter(|(m, _)| *m == mode).map(|(_, id)| id.clone());
     let Some(current) = pick(&list, pick_now.as_deref(), &mode).cloned() else {
         return rsx! { p { role: "status", "No diagram topology is available." } };
     };
-    let inputs = LiveInputs {
-        boards: board_status.peek().clone(),
-        topology: network_topology.peek().clone(),
-        flight_state: flight_state.peek().clone(),
-        rssi: rssi.peek().clone(),
-        now_wall_ms: super::current_wallclock_ms(),
-        now_mono_ms: super::monotonic_now_ms() as i64,
-    };
-    let state = derive::derive(&current, &inputs);
+    let sources = LiveSources { board_status, network_topology, flight_state, rssi };
     let vars = render::theme_vars(&theme);
     let is_program = *program.read();
+    let key = format!("{}-{}", current.id, generation.read());
     rsx! {
         style { {render::CSS} {PAGE_CSS} }
         div { class: "gs26-pid-page", style: "{vars}color:{theme.text_primary};",
@@ -508,7 +584,7 @@ pub(crate) fn LiveDiagramsTab(
                 }
                 span { class: "gs26-pid-note", "{source_note} · updates 10×/s" }
             }
-            DiagramPanel { mode_view: current.id == mode, topology: current, state, program: is_program, provenance: provenance_text(), fullscreen }
+            {live_view(key, current.id == mode, current, sources, is_program, fullscreen)}
         }
     }
 }

@@ -1,8 +1,11 @@
 //! SVG rendering of a topology and its derived state. The element tree is
-//! fixed by the topology (stable keys), so a 10 Hz update only changes
-//! attributes and text; flow animation is a CSS dash animation, not a JS
-//! loop, and stops under `prefers-reduced-motion`.
-use super::derive::{DiagramState, EdgeState, Flow, Link, ValveState, format_age, visible};
+//! built once per topology; each element reads its own signal
+//! (`shown.rs`), so an update re-renders only the elements whose shown value
+//! changed and touches only their text and attributes. Flow animation is a
+//! CSS dash animation, not a JS loop; it pauses while the page is hidden and
+//! stops under `prefers-reduced-motion`.
+use super::derive::{EdgeState, Flow, Link, ValveState, format_age, visible};
+use super::shown::{EdgeShown, LiveStore, NodeShown, ReadingShown, ValveShown};
 use super::topology::{Anchor, Edge, EdgeKind, FrameVehicle, Node, NodeKind, Reading, Topology, Valve, ValveKind};
 use crate::telemetry_dashboard::vehicle_geometry::{Geometry, current, vertical};
 use crate::telemetry_dashboard::layout::ThemeConfig;
@@ -32,7 +35,9 @@ pub(crate) const CSS: &str = r#"
 .gs26-pid .pid-edge.flow-unknown { stroke:var(--pid-muted) !important; stroke-dasharray:3 9; opacity:.7; }
 .gs26-pid .pid-edge.dashed { stroke-dasharray:12 6; }
 .gs26-pid .pid-flow { fill:none; stroke-width:3; stroke-linecap:round; stroke:var(--pid-surface); stroke-dasharray:4 18; opacity:0; }
-.gs26-pid .pid-flow.on { opacity:.95; animation:gs26-pid-flow 0.9s linear infinite; }
+.gs26-pid .pid-flow.on { opacity:.95; animation:gs26-pid-flow 0.9s steps(22) infinite; }
+/* steps(22): one view-box unit per step (24 and 16 steps a second), which
+   looks the same as linear but repaints a fraction of the frames. */
 @keyframes gs26-pid-flow { to { stroke-dashoffset:-22; } }
 .gs26-pid .pid-link { fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
 .gs26-pid .pid-link.link-up { stroke:var(--pid-text); }
@@ -42,13 +47,13 @@ pub(crate) const CSS: &str = r#"
 .gs26-pid .pid-link.kind-radio.link-up { stroke-dasharray:14 6; }
 .gs26-pid .pid-link.kind-mechanical { stroke:var(--pid-muted); stroke-width:8; stroke-dasharray:none; opacity:.55; }
 .gs26-pid .pid-link-flow { fill:none; stroke-width:3; stroke:var(--pid-good); stroke-dasharray:3 21; opacity:0; }
-.gs26-pid .pid-link-flow.on { opacity:.9; animation:gs26-pid-flow 1.4s linear infinite; }
+.gs26-pid .pid-link-flow.on { opacity:.9; animation:gs26-pid-flow 1.4s steps(22) infinite; }
 .gs26-pid .pid-edge-label { font-size:11px; fill:var(--pid-muted); }
 .gs26-pid .pid-node rect, .gs26-pid .pid-node ellipse, .gs26-pid .pid-node path, .gs26-pid .pid-node circle { fill:var(--pid-surface-alt); stroke:var(--pid-border-strong); stroke-width:2; }
 .gs26-pid .pid-node.online-up > .pid-shape { stroke:var(--pid-good); }
 .gs26-pid .pid-node.online-down > .pid-shape { stroke:var(--pid-critical); stroke-dasharray:6 4; }
 .gs26-pid .pid-node.online-unknown > .pid-shape { stroke:var(--pid-muted); stroke-dasharray:3 5; }
-.gs26-pid .pid-node .pid-level { fill:var(--pid-fluid-1); stroke:none; opacity:.55; transition:height .4s, y .4s; }
+.gs26-pid .pid-node .pid-level { fill:var(--pid-fluid-1); stroke:none; opacity:.55; }
 .gs26-pid .pid-node.kind-bus .pid-shape { fill:var(--pid-text); stroke:none; }
 .gs26-pid .pid-node.kind-atmosphere .pid-shape { fill:none; stroke-dasharray:4 4; }
 .gs26-pid .pid-node.kind-junction .pid-shape { fill:var(--pid-text); stroke:none; }
@@ -75,6 +80,8 @@ pub(crate) const CSS: &str = r#"
 .gs26-pid .pid-reading.over-range .pid-reading-value { fill:var(--pid-critical); font-weight:800; }
 .gs26-pid-wrap[data-program=true] .gs26-pid .pid-reading-value { font-size:21px; }
 .gs26-pid-wrap[data-program=true] .gs26-pid .pid-node-label { font-size:16px; }
+/* Hidden page: nothing animates (the browser would still restyle every frame). */
+.gs26-pid[data-paused=true] * { animation-play-state:paused !important; }
 @media (prefers-reduced-motion: reduce) {
   .gs26-pid .pid-flow.on, .gs26-pid .pid-link-flow.on, .gs26-pid .pid-valve.state-pending .pid-body { animation:none; }
 }
@@ -138,10 +145,6 @@ fn label_point(edge: &Edge) -> (f32, f32) {
         .unwrap_or((0.0, 0.0))
 }
 
-fn fluid_slot(topology: &Topology, id: &str) -> Option<(u8, bool)> {
-    topology.fluids.iter().find(|f| f.id == id).map(|f| (f.slot, f.dashed))
-}
-
 fn fluid_label(topology: &Topology, id: &str) -> String {
     topology.fluids.iter().find(|f| f.id == id).map(|f| f.label.clone()).unwrap_or_else(|| id.to_string())
 }
@@ -169,54 +172,40 @@ pub(crate) fn edge_title(topology: &Topology, edge: &Edge, state: Option<&EdgeSt
     }
 }
 
+/// An edge: its geometry is fixed; only classes, colours and the title follow `shown`.
 #[component]
-fn EdgeView(topology: Topology, edge: Edge, state: Option<EdgeState>) -> Element {
-    let title = edge_title(&topology, &edge, state.as_ref());
+fn EdgeView(edge: Edge, shown: Signal<EdgeShown>) -> Element {
     let pts = points(&edge);
-    let (lx, ly) = label_point(&edge);
-    if edge.kind != EdgeKind::Pipe {
-        let link = state.as_ref().and_then(|s| s.link).unwrap_or(Link::Unknown);
-        let link_css = match link {
-            Link::Up => "link-up",
-            Link::Down => "link-down",
-            Link::Unknown => "link-unknown",
-        };
-        let kind = format!("{:?}", edge.kind).to_lowercase();
-        // Data links show traffic; power and mechanical paths never animate
-        // (an animated pyro line would read as firing).
-        let animate = link == Link::Up && matches!(edge.kind, EdgeKind::Can | EdgeKind::Radio | EdgeKind::Uart | EdgeKind::Ethernet);
-        return rsx! {
-            g { class: "pid-edge-group", "data-edge": edge.id.clone(),
-                title { "{title}" }
-                polyline { class: "pid-link kind-{kind} {link_css}", points: pts.clone() }
-                polyline { class: if animate { "pid-link-flow on" } else { "pid-link-flow" }, points: pts }
-                if let Some(label) = edge.label.clone() {
-                    text { class: "pid-edge-label", x: "{lx + 6.0}", y: "{ly - 6.0}", "{label}" }
+    match &*shown.read() {
+        EdgeShown::Link { css, animate, title } => {
+            let (lx, ly) = label_point(&edge);
+            let kind = format!("{:?}", edge.kind).to_lowercase();
+            rsx! {
+                g { class: "pid-edge-group", "data-edge": edge.id.clone(),
+                    title { "{title}" }
+                    polyline { class: "pid-link kind-{kind} {css}", points: pts.clone() }
+                    polyline { class: if *animate { "pid-link-flow on" } else { "pid-link-flow" }, points: pts }
+                    if let Some(label) = edge.label.clone() {
+                        text { class: "pid-edge-label", x: "{lx + 6.0}", y: "{ly - 6.0}", "{label}" }
+                    }
                 }
             }
-        };
-    }
-    let flow = state.as_ref().map(|s| s.flow).unwrap_or(Flow::Unknown);
-    let carried: Vec<String> = state.as_ref().map(|s| s.fluids.clone()).unwrap_or_default();
-    // A blocked line keeps its declared fluid colour, faded.
-    let primary = carried.first().cloned().or_else(|| edge.fluid.clone().filter(|f| f != "inherit"));
-    let (slot, dashed) = primary.as_deref().and_then(|f| fluid_slot(&topology, f)).unwrap_or((0, false));
-    let stroke = if slot == 0 { "var(--pid-muted)".to_string() } else { format!("var(--pid-fluid-{slot})") };
-    let second = carried.get(1).and_then(|f| fluid_slot(&topology, f)).map(|(s, _)| format!("var(--pid-fluid-{s})"));
-    rsx! {
-        g { class: "pid-edge-group", "data-edge": edge.id.clone(), "data-flow": flow.css(),
-            title { "{title}" }
-            polyline {
-                class: format!("pid-edge flow-{}{}", flow.css(), if dashed { " dashed" } else { "" }),
-                style: "stroke:{stroke};",
-                points: pts.clone(),
-                marker_end: "url(#pid-arrow)",
-            }
-            if let Some(second) = second {
-                polyline { class: "pid-edge dashed", style: "stroke:{second};stroke-width:3;", points: pts.clone() }
-            }
-            polyline { class: if flow == Flow::Flowing { "pid-flow on" } else { "pid-flow" }, points: pts }
         }
+        EdgeShown::Pipe { flow, stroke, dashed, second, title } => rsx! {
+            g { class: "pid-edge-group", "data-edge": edge.id.clone(), "data-flow": flow.css(),
+                title { "{title}" }
+                polyline {
+                    class: format!("pid-edge flow-{}{}", flow.css(), if *dashed { " dashed" } else { "" }),
+                    style: "stroke:{stroke};",
+                    points: pts.clone(),
+                    marker_end: "url(#pid-arrow)",
+                }
+                if let Some(second) = second {
+                    polyline { class: "pid-edge dashed", style: "stroke:{second};stroke-width:3;", points: pts.clone() }
+                }
+                polyline { class: if *flow == Flow::Flowing { "pid-flow on" } else { "pid-flow" }, points: pts }
+            }
+        },
     }
 }
 
@@ -245,17 +234,10 @@ fn node_shape(node: &Node) -> Element {
 }
 
 #[component]
-fn NodeView(node: Node, state: Option<super::derive::NodeState>) -> Element {
-    let online = state.as_ref().and_then(|s| s.online);
-    let online_css = match online {
-        Some(Link::Up) => " online-up",
-        Some(Link::Down) => " online-down",
-        Some(Link::Unknown) => " online-unknown",
-        None => "",
-    };
+fn NodeView(node: Node, shown: Signal<NodeShown>) -> Element {
+    let shown = shown.read();
     let kind = format!("{:?}", node.kind).to_lowercase();
-    let level = state.as_ref().and_then(|s| s.level_pct);
-    let age = state.as_ref().and_then(|s| s.age_ms);
+    let level = shown.level_tenths.map(|t| t as f32 / 10.0);
     let (x, y, w, h) = (node.x, node.y, node.w, node.h);
     let inside = !matches!(node.kind, NodeKind::Bus | NodeKind::Junction);
     let label_y = match node.kind {
@@ -264,18 +246,9 @@ fn NodeView(node: Node, state: Option<super::derive::NodeState>) -> Element {
         _ if node.sublabel.is_empty() => y + h / 2.0 + 5.0,
         _ => y + h / 2.0 - 2.0,
     };
-    let status_text = match (online, age) {
-        (Some(Link::Down), Some(age)) => Some(format!("not heard for {}", format_age(age))),
-        (Some(Link::Down), None) | (Some(Link::Unknown), _) => Some("no report".to_string()),
-        _ => None,
-    };
-    let title = match (online, age) {
-        (Some(Link::Up), Some(age)) => format!("{}: online, heard {} ago", node.label, format_age(age)),
-        _ => node.label.clone(),
-    };
     rsx! {
-        g { class: "pid-node kind-{kind}{online_css}", "data-node": node.id.clone(),
-            title { "{title}" }
+        g { class: "pid-node kind-{kind}{shown.online_css}", "data-node": node.id.clone(),
+            title { "{shown.title}" }
             {node_shape(&node)}
             if let Some(level) = level {
                 rect { class: "pid-level", x: "{x + 4.0}", y: "{y + h - 4.0 - (h - 8.0) * level / 100.0}", width: "{w - 8.0}",
@@ -286,7 +259,7 @@ fn NodeView(node: Node, state: Option<super::derive::NodeState>) -> Element {
                 if !node.sublabel.is_empty() {
                     text { class: "pid-node-sub", x: "{x + w / 2.0}", y: "{label_y + 15.0}", text_anchor: "middle", "{node.sublabel}" }
                 }
-                if let Some(status) = status_text {
+                if let Some(status) = shown.status.clone() {
                     text { class: "pid-node-age", x: "{x + w / 2.0}", y: "{y + h + 14.0}", text_anchor: "middle", "{status}" }
                 }
             } else if node.kind == NodeKind::Bus {
@@ -312,7 +285,8 @@ pub(crate) fn valve_state_text(valve: &Valve, state: ValveState) -> String {
 }
 
 #[component]
-fn ValveView(valve: Valve, state: ValveState) -> Element {
+fn ValveView(valve: Valve, shown: Signal<ValveShown>) -> Element {
+    let shown = shown.read();
     let (x, y) = (valve.x, valve.y);
     let s = 13.0_f32;
     // Bow-tie: two triangles meeting at the centre, along the pipe.
@@ -327,9 +301,9 @@ fn ValveView(valve: Valve, state: ValveState) -> Element {
         ValveKind::Qd => "QD",
         ValveKind::Manual => "H",
     };
-    let text = valve_state_text(&valve, state);
+    let text = &shown.text;
     rsx! {
-        g { class: "pid-valve state-{state.css()}", "data-valve": valve.id.clone(), role: "img",
+        g { class: "pid-valve state-{shown.css}", "data-valve": valve.id.clone(), role: "img",
             "aria-label": format!("{}: {text}", valve.label),
             title { "{valve.label}: {text}" }
             path { class: "pid-body", d: body }
@@ -341,28 +315,19 @@ fn ValveView(valve: Valve, state: ValveState) -> Element {
 }
 
 #[component]
-fn ReadingView(reading: Reading, state: super::derive::ReadingState) -> Element {
+fn ReadingView(reading: Reading, shown: Signal<Option<ReadingShown>>) -> Element {
+    let shown = shown.read();
+    let Some(shown) = shown.as_ref() else { return rsx! {} };
     let anchor = match reading.anchor {
         Anchor::Start => "start",
         Anchor::Middle => "middle",
         Anchor::End => "end",
     };
-    let mut class = String::from("pid-reading");
-    for (on, name) in [(state.stale, " stale"), (state.missing, " missing"), (state.warn, " warn"), (state.assumed, " assumed"), (state.over_range, " over-range")] {
-        if on {
-            class.push_str(name);
-        }
-    }
-    let suffix = match (state.stale, state.age_ms) {
-        (true, Some(age)) => format!(" · {} ago", format_age(age)),
-        _ => String::new(),
-    };
-    let warn = if state.warn { " ▲" } else { "" };
     rsx! {
-        g { class: class, "data-reading": reading.id.clone(),
+        g { class: shown.class.clone(), "data-reading": reading.id.clone(),
             text { class: "pid-reading-label", x: "{reading.x}", y: "{reading.y + 11.0}", text_anchor: anchor, "{reading.label}" }
-            text { class: "pid-reading-value", x: "{reading.x}", y: "{reading.y + 30.0}", text_anchor: anchor, "{state.text}{warn}{suffix}"
-                if let Some(over) = crate::telemetry_dashboard::over_range::OverRange::from_text(&state.text).filter(|_| state.over_range) { title { "{over.title()}" } }
+            text { class: "pid-reading-value", x: "{reading.x}", y: "{reading.y + 30.0}", text_anchor: anchor, "{shown.value}"
+                if let Some(over) = shown.over_title { title { "{over}" } }
             }
         }
     }
@@ -392,16 +357,20 @@ fn VehicleView(frame: String, vehicle: FrameVehicle, geometry: Geometry) -> Elem
     }
 }
 
-/// One diagram. The caller derives `state` at its own cadence.
+/// One diagram, built once per topology: every element reads its own signal
+/// in `store`, so a change re-renders only that element. Only a change of the
+/// IGT flag (which elements exist) re-renders this component.
 /// `vehicle` overrides the station geometry (tests); `None` reads it.
 #[component]
-pub(crate) fn DiagramSvg(topology: Topology, state: DiagramState, #[props(default)] vehicle: Option<Geometry>) -> Element {
+pub(crate) fn DiagramSvg(topology: Topology, store: LiveStore, #[props(default)] vehicle: Option<Geometry>) -> Element {
     let [min_x, min_y, width, height] = topology.view_box;
-    let igt = state.igt;
+    let igt = *store.igt().read();
+    let paused = *store.paused().read();
     let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) { Some(vehicle.unwrap_or_else(current)) } else { None };
     rsx! {
         svg { class: "gs26-pid", "data-diagram": topology.id.clone(), view_box: "{min_x} {min_y} {width} {height}",
             preserve_aspect_ratio: "xMidYMid meet", role: "img", "aria-label": "{topology.title}",
+            "data-paused": paused.to_string(),
             defs {
                 marker { id: "pid-arrow", view_box: "0 0 10 10", ref_x: "8", ref_y: "5", marker_width: "4", marker_height: "4", orient: "auto-start-reverse",
                     path { d: "M0 0 L10 5 L0 10 z", style: "fill:var(--pid-muted);" }
@@ -416,19 +385,17 @@ pub(crate) fn DiagramSvg(topology: Topology, state: DiagramState, #[props(defaul
                     }
                 }
             }
-            for edge in topology.edges.iter().filter(|e| visible(e.when, igt)) {
-                EdgeView { key: "edge-{edge.id}", topology: topology.clone(), edge: edge.clone(), state: state.edges.get(&edge.id).cloned() }
+            for (edge, shown) in topology.edges.iter().filter(|e| visible(e.when, igt)).filter_map(|e| Some((e, store.edge(&e.id)?))) {
+                EdgeView { key: "edge-{edge.id}", edge: edge.clone(), shown }
             }
-            for node in topology.nodes.iter().filter(|n| visible(n.when, igt)) {
-                NodeView { key: "node-{node.id}", node: node.clone(), state: state.nodes.get(&node.id).cloned() }
+            for (node, shown) in topology.nodes.iter().filter(|n| visible(n.when, igt)).filter_map(|n| Some((n, store.node(&n.id)?))) {
+                NodeView { key: "node-{node.id}", node: node.clone(), shown }
             }
-            for valve in topology.valves.iter().filter(|v| visible(v.when, igt)) {
-                ValveView { key: "valve-{valve.id}", valve: valve.clone(), state: state.valves.get(&valve.id).copied().unwrap_or(ValveState::Unknown) }
+            for (valve, shown) in topology.valves.iter().filter(|v| visible(v.when, igt)).filter_map(|v| Some((v, store.valve(&v.id)?))) {
+                ValveView { key: "valve-{valve.id}", valve: valve.clone(), shown }
             }
-            for reading in topology.readings.iter().filter(|r| visible(r.when, igt)) {
-                if let Some(reading_state) = state.readings.get(&reading.id).cloned() {
-                    ReadingView { key: "reading-{reading.id}", reading: reading.clone(), state: reading_state }
-                }
+            for (reading, shown) in topology.readings.iter().filter(|r| visible(r.when, igt)).filter_map(|r| Some((r, store.reading(&r.id)?))) {
+                ReadingView { key: "reading-{reading.id}", reading: reading.clone(), shown }
             }
         }
     }

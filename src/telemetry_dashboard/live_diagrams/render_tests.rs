@@ -7,20 +7,34 @@ use super::topology::{self, Topology};
 use super::*;
 use crate::telemetry_dashboard::layout::ThemeConfig;
 
+/// Hands the harness's store to the test (equal only to itself).
+#[derive(Clone, Default)]
+struct Slot(std::rc::Rc<std::cell::RefCell<Option<shown::LiveStore>>>);
+
+impl PartialEq for Slot {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Props, Clone, PartialEq)]
 struct HarnessProps {
     topology: Topology,
     state: derive::DiagramState,
     #[props(default)]
     theme: ThemeConfig,
+    #[props(default)]
+    slot: Slot,
 }
 
 #[allow(non_snake_case)]
 fn Harness(props: HarnessProps) -> Element {
     let vars = render::theme_vars(&props.theme);
+    let store = shown::use_static_store(&props.topology, &props.state, "Live");
+    *props.slot.0.borrow_mut() = Some(store.clone());
     rsx! {
         div { style: "{vars}",
-            DiagramPanel { topology: props.topology, state: props.state, program: false, provenance: "Live".to_string() }
+            DiagramPanel { topology: props.topology, store, program: false }
         }
     }
 }
@@ -31,7 +45,7 @@ fn view(id: &str) -> Topology {
 
 fn render(topology: Topology, fake: &Fake) -> String {
     let state = derive(&topology, fake);
-    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: ThemeConfig::default() });
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: ThemeConfig::default(), slot: Slot::default() });
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
 }
@@ -98,7 +112,8 @@ struct SvgProps {
 
 #[allow(non_snake_case)]
 fn SvgHarness(props: SvgProps) -> Element {
-    rsx! { render::DiagramSvg { topology: props.topology, state: props.state, vehicle: props.vehicle } }
+    let store = shown::use_static_store(&props.topology, &props.state, "Live");
+    rsx! { render::DiagramSvg { topology: props.topology, store, vehicle: props.vehicle } }
 }
 
 fn render_with_vehicle(topology: Topology, fake: &Fake, vehicle: Option<crate::telemetry_dashboard::vehicle_geometry::Geometry>) -> String {
@@ -185,7 +200,7 @@ fn dump_diagrams_for_screenshots() {
             let topology = topology::parse(text).unwrap();
             fake.igt = *id == "ground_test";
             let state = derive(&topology, &fake);
-            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: theme.clone() });
+            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: theme.clone(), slot: Slot::default() });
             dom.rebuild_in_place();
             let body = dioxus::ssr::render(&dom);
             let vars = render::theme_vars(&theme);
@@ -322,7 +337,8 @@ struct FullProps {
 #[allow(non_snake_case)]
 fn FullHarness(props: FullProps) -> Element {
     let fullscreen = Fullscreen { on: use_signal(|| props.on) };
-    rsx! { DiagramPanel { topology: props.topology, state: props.state, program: true, provenance: "Live".to_string(), fullscreen, mode_view: true } }
+    let store = shown::use_static_store(&props.topology, &props.state, "Live");
+    rsx! { DiagramPanel { topology: props.topology, store, program: true, fullscreen, mode_view: true } }
 }
 
 /// Every view has a full-screen button; full screen covers the viewport,
@@ -354,4 +370,133 @@ fn full_screen_button_and_overlay() {
     let topology = view("network");
     let html = render(topology, &Fake::default());
     assert!(!html.contains("data-fullscreen="));
+}
+
+fn mounted(topology: Topology, fake: &Fake) -> (VirtualDom, shown::LiveStore) {
+    let state = derive(&topology, fake);
+    let slot = Slot::default();
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: ThemeConfig::default(), slot: slot.clone() });
+    dom.rebuild_in_place();
+    let store = slot.0.borrow().clone().expect("the harness hands over its store");
+    (dom, store)
+}
+
+/// Applies a new derived state; returns the signals written and the DOM edits.
+fn update(dom: &mut VirtualDom, store: &shown::LiveStore, topology: &Topology, fake: &Fake) -> (usize, Vec<dioxus::dioxus_core::Mutation>) {
+    let written = dom.in_runtime(|| store.apply(shown::Shown::new(topology, &derive(topology, fake)), "Live".into()));
+    dom.process_events();
+    (written, dom.render_immediate_to_vec().edits)
+}
+
+/// The SVG is built once: a new value re-renders only the element showing it
+/// and reaches the DOM as one text edit. Nothing is written when what is shown
+/// does not change (the same value, or a fresh value's age moving on).
+#[test]
+fn a_value_change_updates_only_its_element() {
+    use dioxus::dioxus_core::Mutation;
+    let topology = view("flight");
+    let mut fake = Fake::default();
+    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120).set("DAQ_ADC_TEMPERATURE", 0, 28.4, 100).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 40);
+    let (mut dom, store) = mounted(topology.clone(), &fake);
+    let html = dioxus::ssr::render(&dom);
+    assert!(html.contains("28.4 °C"));
+
+    let same = shown::Shown::new(&topology, &derive(&topology, &fake));
+    assert!(!dom.in_runtime(|| store.differs(&same, "Live")), "unchanged: no frame is requested");
+    fake.set("DAQ_ADC_TEMPERATURE", 0, 31.0, 100);
+    let next = shown::Shown::new(&topology, &derive(&topology, &fake));
+    assert!(dom.in_runtime(|| store.differs(&next, "Live")));
+    let (written, edits) = update(&mut dom, &store, &topology, &fake);
+    assert_eq!(written, 1, "one element's shown value changed");
+    assert_eq!(edits.len(), 1, "one DOM edit: {edits:?}");
+    assert!(matches!(&edits[0], Mutation::SetText { value, .. } if value == "31.0 °C"), "{edits:?}");
+    assert!(element(&dioxus::ssr::render(&dom), "data-reading=\"daq_temp\"").contains("data-reading"));
+    assert!(dioxus::ssr::render(&dom).contains("31.0 °C"));
+
+    // The same state again, and the same values a little older: nothing.
+    let (written, edits) = update(&mut dom, &store, &topology, &fake);
+    assert_eq!((written, edits.len()), (0, 0));
+    fake.set("DAQ_ADC_TEMPERATURE", 0, 31.0, 900).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 800);
+    let (written, edits) = update(&mut dom, &store, &topology, &fake);
+    assert_eq!((written, edits.len()), (0, 0), "an age under the stale limit is not shown: {edits:?}");
+
+    // The vent closing: its class and state text, and the lines it feeds; nothing rebuilt.
+    fake.valves([0., 0., 0., 0., 0., 1., 0.], 120);
+    let (written, edits) = update(&mut dom, &store, &topology, &fake);
+    assert!(written >= 1);
+    assert!(
+        edits.iter().all(|m| matches!(m, Mutation::SetText { .. } | Mutation::SetAttribute { .. })),
+        "only text and attribute edits, no element created or replaced: {edits:?}"
+    );
+    assert!(element(&dioxus::ssr::render(&dom), "data-valve=\"vent\"").contains("state-closed"));
+}
+
+/// Hidden page: the flow animations pause (and only that attribute changes).
+#[test]
+fn a_hidden_page_pauses_the_animations() {
+    use dioxus::dioxus_core::Mutation;
+    let topology = view("flight");
+    let mut fake = Fake::default();
+    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 40);
+    let (mut dom, store) = mounted(topology, &fake);
+    assert!(dioxus::ssr::render(&dom).contains("pid-flow on"));
+    dom.in_runtime(|| store.set_paused(true));
+    dom.process_events();
+    let edits = dom.render_immediate_to_vec().edits;
+    assert!(matches!(edits.as_slice(), [Mutation::SetAttribute { name: "data-paused", .. }]), "{edits:?}");
+    assert!(dioxus::ssr::render(&dom).contains("data-paused=\"true\""));
+    assert!(render::CSS.contains(".gs26-pid[data-paused=true] * { animation-play-state:paused !important; }"));
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct SwitchProps {
+    first: String,
+    out: ViewSlot,
+}
+
+#[derive(Clone, Default)]
+struct ViewSlot(std::rc::Rc<std::cell::Cell<Option<Signal<String>>>>);
+
+impl PartialEq for ViewSlot {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[allow(non_snake_case)]
+fn SwitchHarness(props: SwitchProps) -> Element {
+    let view_id = use_signal(|| props.first.clone());
+    let sources = LiveSources {
+        board_status: use_signal(Vec::new),
+        network_topology: use_signal(Default::default),
+        flight_state: use_signal(String::new),
+        rssi: use_signal(|| None),
+    };
+    let fullscreen = Fullscreen { on: use_signal(|| false) };
+    let topology = view(&view_id.read());
+    props.out.0.set(Some(view_id));
+    live_view(view_id.read().clone(), false, topology, sources, false, fullscreen)
+}
+
+/// Another view mounts its own diagram: every element of the new topology is
+/// drawn (none borrowed from, or missing because of, the previous one).
+#[test]
+fn switching_views_mounts_the_new_topology_whole() {
+    // The update loop's timer needs a runtime to be polled in.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let _entered = runtime.enter();
+    let out = ViewSlot::default();
+    let mut dom = VirtualDom::new_with_props(SwitchHarness, SwitchProps { first: "flight".into(), out: out.clone() });
+    dom.rebuild_in_place();
+    let count = |html: &str, attr: &str| html.matches(attr).count();
+    let html = dioxus::ssr::render(&dom);
+    assert!(html.contains("data-diagram=\"flight\""));
+    let network = view("network");
+    let mut view_id = out.0.get().expect("the harness hands over its view");
+    dom.in_runtime(|| view_id.set("network".into()));
+    dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+    let html = dioxus::ssr::render(&dom);
+    assert!(html.contains("data-diagram=\"network\""));
+    assert_eq!(count(&html, "data-edge="), network.edges.iter().filter(|e| e.when.is_none()).count(), "every network edge");
+    assert_eq!(count(&html, "data-node="), network.nodes.iter().filter(|n| n.when.is_none()).count(), "every network node");
 }
