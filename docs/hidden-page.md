@@ -39,10 +39,11 @@ that changes. So the same code pauses everywhere:
 - translation polling (slower, not stopped).
 
 So a hidden dashboard leaves the DOM alone: the perf smoke's hidden ceilings
-allow about one DOM mutation per second (`scripts/perf/baseline.json`). What
-still reaches the page while hidden is state that arrives as its own message
-(flight state, aborts, warnings and errors, notifications, the action policy,
-the T-clock): it is applied at once, so the views showing it update too.
+allow about one DOM mutation per second (`scripts/perf/baseline.json`, the
+same in the CI runner's `baseline-ci.json`). What still reaches the page while
+hidden is state that arrives as its own message (flight state, aborts, warnings
+and errors, notifications, the action policy, the T-clock): it is applied at
+once, so the views showing it update too.
 
 ## What keeps running
 

@@ -1,0 +1,639 @@
+{
+ "meta": {
+  "seconds": 5,
+  "rate": 400,
+  "results": 7,
+  "runs": [
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   3
+  ],
+  "from": [
+   "2026-11-29T09:30:10.702Z",
+   "2026-11-29T10:20:00.562Z",
+   "2026-11-29T16:34:26.696Z",
+   "2026-11-29T17:35:51.076Z",
+   "2026-11-29T17:57:58.733Z",
+   "2026-11-29T21:13:47.323Z",
+   "2026-11-29T22:36:33.363Z"
+  ],
+  "note": "medians of 7 CI perf-smoke results (ubuntu-24.04, the runner's Google Chrome, software WebGL); ceilings copied from baseline.json; refresh with node scripts/perf/update-ci-baseline.mjs <downloaded perf-smoke artifacts>"
+ },
+ "ceilings": {
+  "idle": {
+   "raf": 2,
+   "gl": 40,
+   "canvas2d": 10,
+   "timers": 50,
+   "mutations": 25
+  },
+  "hidden": {
+   "raf": 0.5,
+   "gl": 2,
+   "canvas2d": 2,
+   "timers": 75,
+   "mutations": 1
+  },
+  "hidden-idle": {
+   "raf": 0.5,
+   "gl": 2,
+   "canvas2d": 2,
+   "timers": 40,
+   "mutations": 1
+  }
+ },
+ "scenarios": {
+  "dashboard": {
+   "windows": {
+    "live": {
+     "raf": 0,
+     "timers": 53.83,
+     "mutations": 328,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 20.08,
+     "styles": 44.55,
+     "longTasks": 0,
+     "taskMs": 90.23,
+     "scriptMs": 49.59,
+     "layoutMs": 9.77,
+     "styleMs": 4.28,
+     "heapGrowthMB": 0.01,
+     "nodes": 931,
+     "msPerFrame": 0
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 34.86,
+     "mutations": 13.99,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1.6,
+     "styles": 10.19,
+     "longTasks": 0,
+     "taskMs": 24.8,
+     "scriptMs": 16.73,
+     "layoutMs": 0.81,
+     "styleMs": 0.94,
+     "heapGrowthMB": 0,
+     "nodes": 931,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 32.28,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 7.79,
+     "longTasks": 0,
+     "taskMs": 29.2,
+     "scriptMs": 20.51,
+     "layoutMs": 0.1,
+     "styleMs": 0.71,
+     "heapGrowthMB": -0.01,
+     "nodes": 931,
+     "msPerFrame": 0
+    },
+    "hidden-idle": {
+     "raf": 0,
+     "timers": 28.98,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 7.4,
+     "longTasks": 0,
+     "taskMs": 17.43,
+     "scriptMs": 11.74,
+     "layoutMs": 0.11,
+     "styleMs": 0.71,
+     "heapGrowthMB": 0,
+     "nodes": 931,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "data-charts": {
+   "windows": {
+    "live": {
+     "raf": 40.16,
+     "timers": 72.85,
+     "mutations": 49.57,
+     "gl": 0,
+     "canvas2d": 201,
+     "layouts": 22.17,
+     "styles": 46.76,
+     "longTasks": 0,
+     "taskMs": 117,
+     "scriptMs": 68.51,
+     "layoutMs": 6.58,
+     "styleMs": 3.46,
+     "heapGrowthMB": 0.08,
+     "nodes": 1059,
+     "msPerFrame": 2.9
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 32.86,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1,
+     "styles": 2.1,
+     "longTasks": 0,
+     "taskMs": 19.18,
+     "scriptMs": 13.47,
+     "layoutMs": 0.26,
+     "styleMs": 0.14,
+     "heapGrowthMB": 0,
+     "nodes": 1059,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 33.77,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 28.57,
+     "scriptMs": 21.65,
+     "layoutMs": 0.05,
+     "styleMs": 0.03,
+     "heapGrowthMB": 0,
+     "nodes": 1059,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "map-2d": {
+   "windows": {
+    "live": {
+     "raf": 27.15,
+     "timers": 50.91,
+     "mutations": 1,
+     "gl": 1957,
+     "canvas2d": 0,
+     "layouts": 1,
+     "styles": 18.67,
+     "longTasks": 0,
+     "taskMs": 105,
+     "scriptMs": 51.45,
+     "layoutMs": 0.29,
+     "styleMs": 2.06,
+     "heapGrowthMB": 0.18,
+     "nodes": 973,
+     "msPerFrame": 3.88
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 41.03,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1,
+     "styles": 2.3,
+     "longTasks": 0,
+     "taskMs": 22.98,
+     "scriptMs": 17.05,
+     "layoutMs": 0.31,
+     "styleMs": 0.15,
+     "heapGrowthMB": 0.01,
+     "nodes": 973,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 41.24,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 32.71,
+     "scriptMs": 25.71,
+     "layoutMs": 0.04,
+     "styleMs": 0.02,
+     "heapGrowthMB": 0,
+     "nodes": 973,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "map-3d": {
+   "windows": {
+    "live": {
+     "raf": 1.12,
+     "timers": 49.67,
+     "mutations": 6.67,
+     "gl": 96.51,
+     "canvas2d": 0,
+     "layouts": 1.8,
+     "styles": 3.39,
+     "longTasks": 0.4,
+     "taskMs": 52.6,
+     "scriptMs": 39.13,
+     "layoutMs": 0.45,
+     "styleMs": 0.3,
+     "heapGrowthMB": 0.3,
+     "nodes": 1014,
+     "msPerFrame": 38.81
+    },
+    "idle": {
+     "raf": 0.6,
+     "timers": 35.55,
+     "mutations": 6.38,
+     "gl": 29.32,
+     "canvas2d": 0,
+     "layouts": 2,
+     "styles": 3.2,
+     "longTasks": 0.6,
+     "taskMs": 24.36,
+     "scriptMs": 18.33,
+     "layoutMs": 0.45,
+     "styleMs": 0.26,
+     "heapGrowthMB": 0.05,
+     "nodes": 1016,
+     "msPerFrame": 0
+    },
+    "orbit": {
+     "raf": 5.19,
+     "timers": 34.98,
+     "mutations": 41.14,
+     "gl": 260,
+     "canvas2d": 0,
+     "layouts": 6.63,
+     "styles": 17.87,
+     "longTasks": 0.56,
+     "taskMs": 49.99,
+     "scriptMs": 31.35,
+     "layoutMs": 1.39,
+     "styleMs": 1.69,
+     "heapGrowthMB": 0.51,
+     "nodes": 1115,
+     "msPerFrame": 10.52
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 38.85,
+     "mutations": 0.6,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.4,
+     "styles": 0.7,
+     "longTasks": 0,
+     "taskMs": 31.18,
+     "scriptMs": 23.49,
+     "layoutMs": 0.09,
+     "styleMs": 0.07,
+     "heapGrowthMB": -0.02,
+     "nodes": 1033,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "network-topology": {
+   "windows": {
+    "live": {
+     "raf": 0,
+     "timers": 57.46,
+     "mutations": 11.79,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 10.19,
+     "styles": 18.99,
+     "longTasks": 0,
+     "taskMs": 39.15,
+     "scriptMs": 17.11,
+     "layoutMs": 2.22,
+     "styleMs": 6.57,
+     "heapGrowthMB": 0.01,
+     "nodes": 1511,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 28.47,
+     "mutations": 0.3,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.3,
+     "styles": 13.89,
+     "longTasks": 0,
+     "taskMs": 22.53,
+     "scriptMs": 6.32,
+     "layoutMs": 0.08,
+     "styleMs": 4.79,
+     "heapGrowthMB": 0.01,
+     "nodes": 1508,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "layout-editor": {
+   "windows": {
+    "live": {
+     "raf": 0,
+     "timers": 53.96,
+     "mutations": 139,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 19.88,
+     "styles": 40.86,
+     "longTasks": 0,
+     "taskMs": 77.48,
+     "scriptMs": 42.55,
+     "layoutMs": 7.64,
+     "styleMs": 4.26,
+     "heapGrowthMB": 0.03,
+     "nodes": 2272,
+     "msPerFrame": 0
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 34.66,
+     "mutations": 8.99,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 2,
+     "styles": 3,
+     "longTasks": 0,
+     "taskMs": 22.74,
+     "scriptMs": 15.73,
+     "layoutMs": 0.72,
+     "styleMs": 0.23,
+     "heapGrowthMB": 0,
+     "nodes": 2272,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "dashboard-precache": {
+   "windows": {
+    "idle": {
+     "raf": 0,
+     "timers": 36.27,
+     "mutations": 1.4,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1,
+     "styles": 12.59,
+     "longTasks": 0,
+     "taskMs": 30.01,
+     "scriptMs": 18.15,
+     "layoutMs": 0.31,
+     "styleMs": 1.14,
+     "heapGrowthMB": 0.02,
+     "nodes": 972,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 33.19,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 6.9,
+     "longTasks": 0,
+     "taskMs": 29.7,
+     "scriptMs": 21.59,
+     "layoutMs": 0.12,
+     "styleMs": 0.62,
+     "heapGrowthMB": -0.15,
+     "nodes": 946,
+     "msPerFrame": 0
+    },
+    "hidden-idle": {
+     "raf": 0,
+     "timers": 29.56,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 7.6,
+     "longTasks": 0,
+     "taskMs": 17.89,
+     "scriptMs": 11.7,
+     "layoutMs": 0.12,
+     "styleMs": 0.71,
+     "heapGrowthMB": 0,
+     "nodes": 946,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "data-charts-precache": {
+   "windows": {
+    "idle": {
+     "raf": 0,
+     "timers": 37.67,
+     "mutations": 1.4,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1.2,
+     "styles": 2.2,
+     "longTasks": 0,
+     "taskMs": 26.38,
+     "scriptMs": 14.13,
+     "layoutMs": 0.36,
+     "styleMs": 0.17,
+     "heapGrowthMB": 0.01,
+     "nodes": 1110,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 31.48,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 28.05,
+     "scriptMs": 21.35,
+     "layoutMs": 0.04,
+     "styleMs": 0.02,
+     "heapGrowthMB": -0.1,
+     "nodes": 1117,
+     "msPerFrame": 0
+    },
+    "hidden-idle": {
+     "raf": 0,
+     "timers": 28.39,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 16.32,
+     "scriptMs": 11.34,
+     "layoutMs": 0.05,
+     "styleMs": 0.02,
+     "heapGrowthMB": 0,
+     "nodes": 1116,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "layout-editor-precache": {
+   "windows": {
+    "idle": {
+     "raf": 0,
+     "timers": 38.38,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1,
+     "styles": 2,
+     "longTasks": 0,
+     "taskMs": 27.15,
+     "scriptMs": 15.45,
+     "layoutMs": 0.31,
+     "styleMs": 0.14,
+     "heapGrowthMB": 0.01,
+     "nodes": 2314,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 31.98,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.6,
+     "longTasks": 0,
+     "taskMs": 27.01,
+     "scriptMs": 20.11,
+     "layoutMs": 0.09,
+     "styleMs": 0.04,
+     "heapGrowthMB": -0.23,
+     "nodes": 2309,
+     "msPerFrame": 0
+    },
+    "hidden-idle": {
+     "raf": 0,
+     "timers": 29.29,
+     "mutations": 1,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.6,
+     "longTasks": 0,
+     "taskMs": 16.65,
+     "scriptMs": 11.54,
+     "layoutMs": 0.09,
+     "styleMs": 0.03,
+     "heapGrowthMB": 0,
+     "nodes": 2309,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "overview-station": {
+   "windows": {
+    "live": {
+     "raf": 8.68,
+     "timers": 42.27,
+     "mutations": 97.65,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 9.5,
+     "styles": 22.79,
+     "longTasks": 0,
+     "taskMs": 85.55,
+     "scriptMs": 35.81,
+     "layoutMs": 4.62,
+     "styleMs": 2.81,
+     "heapGrowthMB": 0.01,
+     "nodes": 2357,
+     "msPerFrame": 10.21
+    },
+    "idle": {
+     "raf": 0.7,
+     "timers": 43.37,
+     "mutations": 7.89,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 1.7,
+     "styles": 3.5,
+     "longTasks": 0,
+     "taskMs": 25.88,
+     "scriptMs": 18.12,
+     "layoutMs": 0.55,
+     "styleMs": 0.31,
+     "heapGrowthMB": 0.01,
+     "nodes": 2357,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 33.27,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 25.6,
+     "scriptMs": 19.08,
+     "layoutMs": 0.05,
+     "styleMs": 0.02,
+     "heapGrowthMB": 0,
+     "nodes": 2377,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "live-diagrams": {
+   "windows": {
+    "live": {
+     "raf": 6.09,
+     "timers": 67.3,
+     "mutations": 55.84,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 16.19,
+     "styles": 71,
+     "longTasks": 0,
+     "taskMs": 85.91,
+     "scriptMs": 22.75,
+     "layoutMs": 4.68,
+     "styleMs": 9.33,
+     "heapGrowthMB": 0.02,
+     "nodes": 2075,
+     "msPerFrame": 14.29
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 26.38,
+     "mutations": 0.2,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0.2,
+     "styles": 0.4,
+     "longTasks": 0,
+     "taskMs": 6.9,
+     "scriptMs": 5.1,
+     "layoutMs": 0.05,
+     "styleMs": 0.02,
+     "heapGrowthMB": 0,
+     "nodes": 2076,
+     "msPerFrame": 0
+    }
+   }
+  }
+ }
+}
