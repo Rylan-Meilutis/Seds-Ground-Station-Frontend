@@ -132,6 +132,8 @@
     if (Array.isArray(window.__gs26_pending_sim_track)) {
         api.setGroundMapSimTrack(window.__gs26_pending_sim_track);
     }
+    // The map tab mounted before this script loaded.
+    if (window.__gs26_ground_map_runtime_active === true) setPrecacheMapTabShowing(true);
     window.__gs26_ground_station_loaded = true;
     try {
         window.dispatchEvent(new CustomEvent("gs26-ground-map-ready"));

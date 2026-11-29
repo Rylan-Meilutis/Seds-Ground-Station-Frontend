@@ -314,11 +314,13 @@ function ensureTrackingTilePrefetchLoop() {
 function scheduleTrackingTilePrefetch(options = {}) {
     const force = options.force === true;
     const tilesUrl = effectivePrefetchTilesUrl();
-    // Around the user while the map is on screen; off screen the pre-cache
-    // covers the first view. The visibility check reads the map's size (a
-    // style recalculation each GPS fix), so it comes after the cheap checks.
+    // Around the user while the 2D map is on screen; off screen the pre-cache
+    // covers the area. The visibility check reads the map's size (a style
+    // recalculation on every marker update), so it comes after the cheap
+    // checks, and never while the 2D map is not running (the 3D view covers
+    // it, or the map tab is closed).
     if (!shouldRunBrowserMapPrefetch() || !tilesUrl || !mapPrefetchEnabled() || !tileFetchAllowedForUrl(tilesUrl)
-        || !tilePrefetchSupported() || !isGroundMapVisibleForPrefetch()) {
+        || !tilePrefetchSupported() || !mapRuntimeActive || !isGroundMapVisibleForPrefetch()) {
         stopTrackingTilePrefetch();
         refreshTilePrefetchEstimate();
         return;
@@ -540,6 +542,10 @@ let precacheBatteryRequested = false;
 // The map was opened in this page load: it loads (and caches) what it shows,
 // so the opening-view phase is not needed again.
 let precacheMapOpened = false;
+// The map tab is on screen (2D or 3D), from the tab's own mount and unmount
+// (setGroundMapRuntimeActive), so no layout has to be read to know it.
+let precacheMapTabShowing = false;
+let precacheMapTabWaiters = [];
 // The last known rocket/pad and user fixes. Telemetry going stale clears the
 // live fixes, but the map still shows those places.
 let precacheLastRocketLatLng = null;
@@ -890,6 +896,26 @@ function waitForVisiblePage() {
     });
 }
 
+/** The map tab was shown (true) or left (false). */
+function setPrecacheMapTabShowing(showing) {
+    precacheMapTabShowing = showing === true;
+    if (precacheMapTabShowing) return;
+    const waiters = precacheMapTabWaiters;
+    precacheMapTabWaiters = [];
+    for (const resolve of waiters) {
+        try {
+            resolve();
+        } catch (e) {
+        }
+    }
+}
+
+/** Resolves when the map tab is left; no timers while it waits. */
+function waitForMapTabClosed() {
+    if (!precacheMapTabShowing) return Promise.resolve();
+    return new Promise((resolve) => precacheMapTabWaiters.push(resolve));
+}
+
 /** Tiles go through the native app, which keeps its own disk cache. */
 function nativeTileProxyUrl(url) {
     return /^gs26:\/\//i.test(String(url || "")) || /^https?:\/\/gs26\.local(host)?\//i.test(String(url || ""));
@@ -1022,10 +1048,21 @@ async function runPrecacheBatch(run) {
         cancelPrecache();
         return;
     }
-    if (run.phase === "opening" && isGroundMapVisibleForPrefetch()) {
-        // The operator is looking at the map: it loads its own view.
+    if (precacheMapTabShowing) {
         precacheMapOpened = true;
-        advancePrecache(run, "the map is open");
+        if (run.phase === "opening") {
+            // The operator is looking at the map: it loads its own view.
+            advancePrecache(run, "the map is open");
+            return;
+        }
+        // The area waits while the map is on screen: the map loads (and
+        // caches) what it shows and the tracking prefetch what is around the
+        // viewer, and the map keeps its frames and the station's bandwidth.
+        // It continues when the operator leaves the map, without timers.
+        savePrecacheAreaProgress(run);
+        setPrecacheState(run, "paused", "the map is open");
+        await waitForMapTabClosed();
+        queuePrecacheBatch(run);
         return;
     }
     if (pageHiddenForPrefetch()) {
@@ -1169,7 +1206,7 @@ function schedulePrecache() {
         idle("idle");
         return;
     }
-    if (!precacheMapOpened && isGroundMapVisibleForPrefetch()) precacheMapOpened = true;
+    if (precacheMapTabShowing) precacheMapOpened = true;
     const {openingKey, areaKey, anyPlan} = precacheNeeds();
     const run = precacheRun;
     if (run) {
