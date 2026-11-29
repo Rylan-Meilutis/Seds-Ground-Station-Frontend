@@ -11,6 +11,7 @@ const base = {scenarios: {dashboard: {windows: {live: {raf: 10, timers: 20, task
 
 test('counts within tolerance plus slack pass, beyond fail', () => {
   assert.equal(limitFor('raf', 10, 0.5), 18);
+  assert.equal(limitFor('heapGrowthMB', -6, 0.5), 8, 'a shrinking heap still allows the slack');
   const ok = compare(base, {scenarios: {dashboard: {windows: {live: {raf: 18, timers: 33, taskMs: 500, nodes: 1700}}}}});
   assert.deepEqual(ok.failures, []);
   const bad = compare(base, {scenarios: {dashboard: {windows: {live: {raf: 19, timers: 20, taskMs: 50, nodes: 1000}}}}});
