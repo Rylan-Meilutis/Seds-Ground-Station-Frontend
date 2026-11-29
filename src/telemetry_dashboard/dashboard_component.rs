@@ -705,6 +705,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         });
     }
     {
+        // The phone's GPS for the watch map while the watch has no fix of
+        // its own; never a manual position.
+        let user_location_manual = user_location_manual;
+        use_effect(move || {
+            let fix = if *user_location_manual.read() {
+                None
+            } else {
+                *user_gps.read()
+            };
+            watch_companion::note_phone_location(fix);
+        });
+    }
+    {
         let user_heading_manual = user_heading_manual;
         let manual_user_heading = manual_user_heading;
         use_effect(move || {
