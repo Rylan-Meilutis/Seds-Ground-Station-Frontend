@@ -33,7 +33,13 @@ pub(in crate::telemetry_dashboard) static DASHBOARD_PREVIEW_PHASE: GlobalSignal<
 > = Signal::global(|| None);
 
 fn aggregate_caption() -> &'static str {
-    match super::dashboard_launch_window() {
+    window_caption(super::dashboard_launch_window())
+}
+
+const PRESSED: &str = "border-color:#38bdf8;background:#16354a;color:#b8e4f3;";
+
+fn window_caption(window: Option<(i64, i64)>) -> &'static str {
+    match window {
         None => "Launch aggregate unavailable · admitted action time unknown",
         Some((start, end)) if end - start == 30_000 => {
             "30s after Launch admission · retained for this launch session"
@@ -46,7 +52,20 @@ fn aggregate_caption() -> &'static str {
 /// launch aggregate or live 60 s, and which state's dashboard to show.
 #[component]
 pub(in crate::telemetry_dashboard) fn DashboardViewSettings() -> Element {
-    let _ = *super::HEADER_CLOCK_TICK.read();
+    // Memos: Settings re-renders only when what it shows changes, not on
+    // every clock tick or mission update.
+    let window = use_memo(|| {
+        let _ = *super::HEADER_CLOCK_TICK.read();
+        super::dashboard_launch_window()
+    });
+    let live_phase = use_memo(|| {
+        super::mission_phase::MISSION_PHASE
+            .read()
+            .as_ref()
+            .map(|view| view.phase)
+    });
+    let window = *window.read();
+    let live_phase = *live_phase.read();
     let aggregate = *DASHBOARD_AGGREGATE.read();
     let preview = *DASHBOARD_PREVIEW_PHASE.read();
     let profiles = use_memo(move || {
@@ -54,30 +73,27 @@ pub(in crate::telemetry_dashboard) fn DashboardViewSettings() -> Element {
         load_profiles()
     });
     let auto_switch = profiles.read().auto_switch;
-    let live_phase = super::mission_phase::MISSION_PHASE
-        .read()
-        .as_ref()
-        .map(|view| view.phase);
-    let unavailable = super::dashboard_launch_window().is_none();
+    let unavailable = window.is_none();
     rsx! {
         div { class: "gs26-dashboard-view-settings", style: "display:grid;gap:8px;margin:8px 0;",
             div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
                 button { r#type: "button", disabled: unavailable, onclick: move |_| { *DASHBOARD_AGGREGATE.write() = !aggregate; },
                     if aggregate { "Show live 60s" } else { "Show launch aggregate" }
                 }
-                small { if unavailable || aggregate { "{aggregate_caption()}" } else { "Live · last 60 seconds" } }
+                small { if unavailable || aggregate { "{window_caption(window)}" } else { "Live · last 60 seconds" } }
             }
-            label { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
-                "Show "
-                select { aria_label: "Dashboard phase profile", style: "width:auto;",
-                    onchange: move |e: Event<FormData>| { *DASHBOARD_PREVIEW_PHASE.write() = super::mission_phase::Phase::from_key(&e.value()); },
-                    option { value: "auto", selected: preview.is_none(), "Automatic" }
-                    for phase in super::mission_phase::Phase::ALL {
-                        option { value: phase.key(), selected: preview == Some(phase), "{phase.label()}" }
-                    }
+            // Buttons, not a <select>: a select in the open Settings made
+            // the hidden page restyle on every timer tick.
+            div { role: "group", "aria-label": "Dashboard phase profile", style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
+                span { "Show" }
+                button { r#type: "button", "aria-pressed": preview.is_none().to_string(),
+                    style: if preview.is_none() { PRESSED } else { "" }, onclick: move |_| { *DASHBOARD_PREVIEW_PHASE.write() = None; }, "Automatic" }
+                for phase in super::mission_phase::Phase::ALL {
+                    button { key: "{phase.key()}", r#type: "button", "aria-pressed": (preview == Some(phase)).to_string(),
+                        style: if preview == Some(phase) { PRESSED } else { "" }, onclick: move |_| { *DASHBOARD_PREVIEW_PHASE.write() = Some(phase); }, "{phase.label()}" }
                 }
-                small { class: "gs26-phase-profile-caption", "{phase_caption(preview, live_phase, auto_switch)}" }
             }
+            small { class: "gs26-phase-profile-caption", "{phase_caption(preview, live_phase, auto_switch)}" }
         }
     }
 }
