@@ -467,97 +467,6 @@ async fn test_routes_host_only(base: &str, skip_tls_verify: bool) -> Vec<RouteCh
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
-    #[cfg(target_os = "windows")]
-    {
-        let connector = native_tls::TlsConnector::builder()
-            .danger_accept_invalid_certs(true)
-            .danger_accept_invalid_hostnames(true)
-            .build()
-            .map_err(|e| format!("native-tls connector build failed: {e}"))?;
-        return Ok(tokio_tungstenite::Connector::NativeTls(connector));
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        #[derive(Debug)]
-        struct NoCertificateVerification(std::sync::Arc<rustls::crypto::CryptoProvider>);
-
-        impl rustls::client::danger::ServerCertVerifier for NoCertificateVerification {
-            fn verify_server_cert(
-                &self,
-                _end_entity: &rustls::pki_types::CertificateDer<'_>,
-                _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-                _server_name: &rustls::pki_types::ServerName<'_>,
-                _ocsp_response: &[u8],
-                _now: rustls::pki_types::UnixTime,
-            ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-                Ok(rustls::client::danger::ServerCertVerified::assertion())
-            }
-
-            fn verify_tls12_signature(
-                &self,
-                message: &[u8],
-                cert: &rustls::pki_types::CertificateDer<'_>,
-                dss: &rustls::DigitallySignedStruct,
-            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error>
-            {
-                rustls::crypto::verify_tls12_signature(
-                    message,
-                    cert,
-                    dss,
-                    &self.0.signature_verification_algorithms,
-                )
-            }
-
-            fn verify_tls13_signature(
-                &self,
-                message: &[u8],
-                cert: &rustls::pki_types::CertificateDer<'_>,
-                dss: &rustls::DigitallySignedStruct,
-            ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error>
-            {
-                rustls::crypto::verify_tls13_signature(
-                    message,
-                    cert,
-                    dss,
-                    &self.0.signature_verification_algorithms,
-                )
-            }
-
-            fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-                self.0.signature_verification_algorithms.supported_schemes()
-            }
-        }
-
-        let provider = rustls::crypto::CryptoProvider::get_default()
-            .cloned()
-            .ok_or_else(|| "rustls default crypto provider is not set".to_string())?;
-
-        let config = rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(std::sync::Arc::new(NoCertificateVerification(
-                provider,
-            )))
-            .with_no_client_auth();
-
-        Ok(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
-            config,
-        )))
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
-fn platform_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
-    use rustls_platform_verifier::ConfigVerifierExt;
-    let tls_config = rustls::ClientConfig::with_platform_verifier()
-        .map_err(|e| format!("platform TLS verifier setup failed: {e}"))?;
-    Ok(tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(
-        tls_config,
-    )))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 /// Performs a real WebSocket handshake with a hard timeout for the connection test UI.
 async fn ws_connect_probe(parsed: &ParsedBaseUrl, skip_tls_verify: bool) -> Result<String, String> {
     use tokio::time::timeout;
@@ -568,7 +477,7 @@ async fn ws_connect_probe(parsed: &ParsedBaseUrl, skip_tls_verify: bool) -> Resu
     // Real websocket handshake, but time-bounded so it can't hang forever.
     let res = timeout(std::time::Duration::from_millis(_WS_TIMEOUT_MS), async {
         if skip_tls_verify && ws_url.starts_with("wss://") {
-            let tls = insecure_rustls_connector()
+            let tls = crate::telemetry_dashboard::insecure_rustls_connector()
                 .map_err(|e| format!("rustls connector build failed: {e}"))?;
             tokio_tungstenite::connect_async_tls_with_config(ws_url.clone(), None, false, Some(tls))
                 .await
@@ -576,7 +485,7 @@ async fn ws_connect_probe(parsed: &ParsedBaseUrl, skip_tls_verify: bool) -> Resu
         } else if ws_url.starts_with("wss://") {
             #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
             {
-                let tls = platform_rustls_connector()
+                let tls = crate::telemetry_dashboard::platform_rustls_connector()
                     .map_err(|e| format!("platform rustls connector build failed: {e}"))?;
                 tokio_tungstenite::connect_async_tls_with_config(
                     ws_url.clone(),

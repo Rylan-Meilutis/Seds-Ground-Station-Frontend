@@ -14,7 +14,7 @@ pub(in crate::telemetry_dashboard) use ws_connect::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod ws_native;
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::telemetry_dashboard) use ws_native::*;
+pub(crate) use ws_native::*;
 mod ws_messages;
 pub(in crate::telemetry_dashboard) use ws_messages::*;
 
