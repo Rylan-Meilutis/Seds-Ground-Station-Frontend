@@ -277,7 +277,7 @@ Inbound (backend to UI), every variant the UI handles:
 | `FlightMaxima` | `FlightMaximaView` | Max altitude/velocity readouts |
 | `FcEstimator` | `FcEstimatorView` | Estimator notice |
 | `IgtStatus` | `igt::IgtStatus` (same as `GET /api/igt`) | Ground-test ticket panel |
-| `ProximityLock` | `proximity_lock::Status` (same as `GET /api/proximity`) | Proximity lock banner |
+| `ProximityLock` | `proximity_lock::Status` (same as `GET /api/proximity`) | One-shot proximity warnings, Actions → Safety details |
 | `LaunchClock` | same as `GET /api/launch_clock` | T-clock |
 | `Warning`, `Error` | `{timestamp_ms, message, condition?}` (`condition` flattened `ConditionLink`) | Alert lists, badges |
 | `AlertAckState` | `{warning_ack_timestamp_ms, error_ack_timestamp_ms, history_cleared_through_ms?}` | Shared acknowledgements |
@@ -437,9 +437,9 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/terrain/heightmap` | query `lat`, `lon`, `extent_m` (200–60,000, default 12,000), `size` (2–257, default 129) → `gs26.heightmap` grid or `{available:false, reason}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab 3D view | view_data | flat ground at pad altitude, then the plain reference ground |
 | GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check, buildings?, download_hint?}` coverage | Map tab 3D view (the fallback centre when there is no track); About page "Offline map data on the ground station" | view_data | no About section |
 | GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab: the rocket track coloured by phase (2D and 3D), polled every 2 s | view_data | no track |
-| GET | `/api/station_positions` | → `{ground_station, rrls, ...}` document | Admin → Station positions | admin | M |
-| POST | `/api/station_positions` | `Update` → document | Admin → Station positions | admin | M |
-| GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers (2D and 3D), Data tab "Positions" card (rocket, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
+| GET | `/api/station_positions` | → `{revision, ground_station, rrls, pad, rocket, rocket_mode, updated_at_ms, updated_by}` document; `rocket_mode` is `auto` (GPS, else the manual rocket position), `manual` or `gps` | Admin → Station positions | admin | M |
+| POST | `/api/station_positions` | `Update` = `{expected_revision, ground_station, rrls, pad, rocket, rocket_mode}` (every row; an omitted row clears) → document | Admin → Station positions | admin | M |
+| GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers, antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
 | GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Fill & launch → Launch site | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` request → any | same | send_commands | M |
 
@@ -810,12 +810,26 @@ GroundStation26 detail: `docs/backend/station-modes.md`,
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/proximity` | → `Status` (also WS `ProximityLock`) | proximity banner | view_data | C |
-| POST | `/api/proximity/report` | device report → `Status` | device participation | session | retried next report |
-| PUT | `/api/proximity/settings` | settings → `Status` | Settings → Safety | admin per backend | M |
-| POST | `/api/proximity/override` | override request → `Status` | proximity banner | send_commands | M |
+| GET | `/api/proximity` | → `Status` (also WS `ProximityLock`) | one-shot warnings, Actions → Safety | view_data | C |
+| POST | `/api/proximity/report` | device report → `Status` (`reference` is only `"pad"`) | device participation | session | retried next report |
+| PUT | `/api/proximity/settings` | settings → `Status` (incl. `exempt_commands`, `auto_pause_fill`) | Settings → Safety | admin per backend | M |
+| POST | `/api/proximity/override` | `{minutes, reason, confirm}` → `Status` | Actions → Safety | admin (backend) | M |
 | POST | `/api/proximity/override/end` | `{}` → `Status` | same | send_commands | M |
-| POST | `/api/proximity/dismiss` | `{id}` → `Status` | same | session | M |
+| POST | `/api/proximity/dismiss` | `{id}` → `Status` | Settings → Safety | admin (backend) | M |
+| POST | `/api/proximity/ignore` | `{id, minutes, reason, confirm}` → `Status` (one stuck/crashed device stops counting until it expires) | Actions → Safety | admin (backend) | M |
+| POST | `/api/proximity/ignore/end` | `{id}` → `Status` | same | send_commands | M |
+
+The station decides which commands the lock gates: `Status.blocked_commands`
+(refused while `active`), `allowed_commands` (always run: the station's
+never-gated safing commands plus `settings.exempt_commands`) and
+`gateable_commands` (what an administrator may exempt). The UI holds no
+command names for the lock and renders only these lists; the station enforces
+them on every command path. The geofence centre is `Status.pad`, the saved pad
+station position; while the lock is on and `pad` is absent the station
+refuses the gated commands (`reason`). Devices carry `ignored` (`{by, reason,
+expires_ms, remaining_s}`) while an operator ignores them; `counts.ignored`
+counts them. Fixtures: `proximity/status-active`, `proximity/ignore`,
+`proximity/status-no-pad`.
 
 Detail: [proximity-lock.md](proximity-lock.md).
 
@@ -1840,6 +1854,8 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `POST /api/proximity/override`
 - `POST /api/proximity/override/end`
 - `POST /api/proximity/dismiss`
+- `POST /api/proximity/ignore`
+- `POST /api/proximity/ignore/end`
 - `GET /api/recovery_search`
 - `POST /api/recovery_search/start`
 - `POST /api/recovery_search/stop`

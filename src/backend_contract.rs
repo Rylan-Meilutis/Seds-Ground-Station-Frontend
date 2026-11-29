@@ -75,6 +75,9 @@ pub(crate) const COVERED: &[&str] = &[
     "flight-phases/live",
     "network-diagnostics/fc-health-card",
     "network-diagnostics/radio-tx-budget",
+    "proximity/ignore",
+    "proximity/status-active",
+    "proximity/status-no-pad",
     "radio/modem",
     // Opened with no station in offline_preview/tests.rs and local_station/tests.rs.
     "replay-export/flight",

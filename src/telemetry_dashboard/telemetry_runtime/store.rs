@@ -322,15 +322,6 @@ impl UiTelemetryStore {
         self.gps_positions.last_key_value().map(|(_, value)| *value)
     }
 
-    /// The newest rocket fix with its receive time (ms, the UI bucket start).
-    pub(in crate::telemetry_dashboard) fn latest_rocket_gps_with_time(
-        &self,
-    ) -> Option<((f64, f64), i64)> {
-        self.gps_positions
-            .last_key_value()
-            .map(|(key, value)| (*value, key.bucket.saturating_mul(UI_ROW_BUCKET_MS)))
-    }
-
     /// Returns the newest rocket GPS altitude currently present in the compacted store.
     pub(in crate::telemetry_dashboard) fn latest_rocket_gps_altitude_m(&self) -> Option<f64> {
         self.gps_altitudes.last_key_value().map(|(_, value)| *value)

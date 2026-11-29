@@ -615,3 +615,34 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
         );
     }
 }
+
+/// The proximity lock status, on real backend replies: the gated / allowed
+/// lists come from the station, an ignored device carries who and why, and
+/// without a pad the lock is active with that reason.
+#[test]
+fn proximity_status_decodes_with_the_stations_lists() {
+    use super::proximity_lock::{DeviceState, Participation, ProblemKey, Status, problems};
+    let active: Status = serde_json::from_value(fixture("proximity/status-active"))
+        .expect("the UI decodes the proximity status");
+    assert!(active.active && active.pad.is_some());
+    assert!(!active.blocked_commands.is_empty());
+    assert!(!active.allowed_commands.is_empty());
+    assert!(!active.gateable_commands.is_empty());
+    for allowed in &active.allowed_commands {
+        assert!(!active.blocked_commands.contains(allowed), "{allowed}");
+    }
+    assert_eq!(active.counts.in_range, 1);
+    let ignored: Status = serde_json::from_value(fixture("proximity/ignore")).unwrap();
+    assert!(!ignored.active, "the only device in range is ignored");
+    let device = ignored
+        .devices
+        .iter()
+        .find(|d| d.ignored.is_some())
+        .expect("an ignored device");
+    assert_eq!(device.state, DeviceState::InRange);
+    assert_eq!(ignored.counts.ignored, 1);
+    let no_pad: Status = serde_json::from_value(fixture("proximity/status-no-pad")).unwrap();
+    assert!(no_pad.active && no_pad.pad.is_none());
+    let found = problems(Some(&no_pad), Participation::OptedOut, None, None);
+    assert!(found.iter().any(|(k, _, _)| *k == ProblemKey::PadNotSet));
+}

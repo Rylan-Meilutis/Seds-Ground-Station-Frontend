@@ -1,5 +1,12 @@
 //! Proximity lock presentation and the device reporter
 //! (docs/proximity-lock.md). See `proximity_lock` for the model.
+//!
+//! No permanent badge: a problem (no pad set, no GPS fix, permission off,
+//! reports not arriving, inside the geofence, lock active or overridden) is a
+//! one-shot toast when it starts, from the reporter loop (which runs whether
+//! or not anything renders). The details and the override live in the
+//! Actions tab's Safety section; a blocked control says why itself (the
+//! station's disabled reason).
 use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::proximity_lock::{self as model, *};
@@ -36,6 +43,46 @@ pub(crate) static OWN: GlobalSignal<OwnView> = Signal::global(OwnView::default);
 
 /// The fix and permission from the browser or desktop location (non-mobile).
 static FOREGROUND_FIX: Mutex<Option<OwnFix>> = Mutex::new(None);
+
+/// A one-shot proximity warning on screen.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Toast {
+    pub key: ProblemKey,
+    pub text: String,
+    pub shown_ms: i64,
+}
+
+/// One-shot warnings currently shown (newest last).
+pub(crate) static TOASTS: GlobalSignal<Vec<Toast>> = Signal::global(Vec::new);
+/// A toast hides by itself after this long (the problem may persist; it is
+/// not shown again until it clears and recurs).
+pub(crate) const TOAST_MS: i64 = 30_000;
+
+/// Applies one evaluation of the one-shot warnings to the shown list: new
+/// warnings are added, cleared or expired ones removed. Returns the next list
+/// when it changed.
+pub(crate) fn next_toasts(
+    shown: &[Toast],
+    one_shot: &mut OneShot,
+    current: &[(ProblemKey, String, i64)],
+    now_ms: i64,
+) -> Option<Vec<Toast>> {
+    let (show, cleared) = one_shot.update(current, now_ms);
+    let mut next: Vec<Toast> = shown
+        .iter()
+        .filter(|t| !cleared.contains(&t.key) && now_ms.saturating_sub(t.shown_ms) < TOAST_MS)
+        .cloned()
+        .collect();
+    for (key, text) in show {
+        next.retain(|t| t.key != key);
+        next.push(Toast {
+            key,
+            text,
+            shown_ms: now_ms,
+        });
+    }
+    (next != shown).then_some(next)
+}
 static FOREGROUND_PERMISSION: Mutex<Permission> = Mutex::new(Permission::NotDetermined);
 
 #[cfg(not(target_os = "android"))]
@@ -223,12 +270,26 @@ fn ForegroundLocation() -> Element {
     rsx! {}
 }
 
+/// Applies the one-shot warnings to [`TOASTS`]. The read is released
+/// before the write: holding both is a borrow panic.
+pub(crate) fn publish_toasts(
+    one_shot: &mut OneShot,
+    current: &[(ProblemKey, String, i64)],
+    now_ms: i64,
+) {
+    let shown = TOASTS.peek().clone();
+    if let Some(next) = next_toasts(&shown, one_shot, current, now_ms) {
+        *TOASTS.write() = next;
+    }
+}
+
 struct Reporter {
     previous: Option<bool>,
     last_sent: Option<(Report, i64)>,
     seq: u64,
     background: Background,
     retry_after_ms: i64,
+    one_shot: OneShot,
 }
 
 /// The reporting loop: evaluates every second (and at once on a geofence
@@ -240,6 +301,7 @@ async fn reporter() {
         seq: 0,
         background: Background::Off,
         retry_after_ms: 0,
+        one_shot: OneShot::default(),
     };
     loop {
         tick(&mut r).await;
@@ -263,7 +325,10 @@ async fn reporter() {
 async fn tick(r: &mut Reporter) {
     let now = super::current_wallclock_ms();
     let status = PROXIMITY_STATUS.peek().clone();
-    let settings = status.as_ref().map(|s| s.settings).unwrap_or_default();
+    let settings = status
+        .as_ref()
+        .map(|s| s.settings.clone())
+        .unwrap_or_default();
     let account = account_key();
     let prefs = account
         .as_ref()
@@ -276,8 +341,7 @@ async fn tick(r: &mut Reporter) {
         prefs.opted_out,
         permission,
     );
-    let rocket = super::latest_rocket_gps_fix_from_store();
-    let reference = choose_reference(rocket, status.as_ref().and_then(|s| s.pad), now);
+    let reference = choose_reference(status.as_ref().and_then(|s| s.pad));
     let fix = participation.participating().then(current_fix).flatten();
     let geofence = Geofence::of(&settings);
     let result = participation
@@ -347,6 +411,8 @@ async fn tick(r: &mut Reporter) {
         r.last_sent = None;
         error = None;
     }
+    let current = problems(status.as_ref(), participation, result, error.as_deref());
+    publish_toasts(&mut r.one_shot, &current, now);
     let view = OwnView {
         participation,
         permission,
@@ -403,51 +469,53 @@ fn report_due_every(
 // Banners
 
 const CSS: &str = r#"
-.gs26-prox{margin:6px 8px;padding:8px 12px;border-radius:10px;border:1px solid;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px;line-height:1.35}
-.gs26-prox strong{letter-spacing:.02em}
-.gs26-prox[data-level=active]{border-color:var(--gs-danger-line,#b91c1c);background:var(--gs-danger-bg,#450a0a);color:var(--gs-danger-text,#fecaca)}
-.gs26-prox[data-level=override]{border-color:#a855f7;background:#2e1065;color:#f3e8ff}
-.gs26-prox[data-level=warning]{border-color:var(--gs-warn-line,#b45309);background:var(--gs-warn-bg,#451a03);color:var(--gs-warn-text,#fde68a)}
-.gs26-prox[data-level=indicator]{border-color:transparent;background:transparent;padding:2px 12px;font-size:12px;opacity:.8}
 .gs26-prox-ask{margin:6px 8px;padding:10px 12px;border-radius:10px;border:1px solid var(--gs-info-line,#2563eb);display:grid;gap:8px}
 "#;
 
-/// The status banner on every view: red while it refuses, purple while
-/// overridden, amber for unknown devices, otherwise a quiet indicator; and
-/// this device's permission request while it is pending.
+/// Formerly the always-visible badge. Now only this device's location
+/// request while its answer is pending (it must explain what is sent before
+/// the prompt); everything else is a one-shot toast ([`ProximityToasts`]).
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityBanner() -> Element {
-    let status = PROXIMITY_STATUS.read().clone();
     let own = OWN.read().clone();
-    let banner = model::banner(status.as_ref());
     rsx! {
-        style { {CSS} }
-        match banner {
-            None => rsx! {},
-            Some(Banner::Active(text)) => rsx! {
-                aside { class: "gs26-prox", "data-level": "active", "data-proximity-banner": "active", role: "alert",
-                    strong { "PROXIMITY LOCK" }
-                    span { "{text}. Arming and pressurizing commands are refused; safing is not." }
-                }
-            },
-            Some(Banner::Overridden { text, by, reason, expires_ms }) => rsx! {
-                aside { class: "gs26-prox", "data-level": "override", "data-proximity-banner": "override", role: "alert",
-                    strong { "PROXIMITY LOCK OVERRIDDEN" }
-                    span { "by {by} ({remaining_text(expires_ms, super::current_wallclock_ms())} left): {reason}. {text}." }
-                }
-            },
-            Some(Banner::Warning(text)) => rsx! {
-                aside { class: "gs26-prox", "data-level": "warning", "data-proximity-banner": "warning", role: "status",
-                    strong { "Proximity lock" }
-                    span { "{text}." }
-                }
-            },
-            Some(Banner::Indicator(text)) => rsx! {
-                p { class: "gs26-prox", "data-level": "indicator", "data-proximity-banner": "indicator", role: "status", "{text}" }
-            },
-        }
         if show_ask(&own, explained()) {
+            style { {CSS} }
             PermissionAsk { own }
+        }
+    }
+}
+
+/// The one-shot warnings, in the dashboard's toast dock (the notification
+/// card style). Each can be dismissed; it hides by itself after 30 s.
+#[component]
+pub(in crate::telemetry_dashboard) fn ProximityToasts(
+    border: String,
+    background: String,
+    text: String,
+    font: String,
+) -> Element {
+    let toasts = TOASTS.read().clone();
+    rsx! {
+        for toast in toasts {
+            aside {
+                key: "{toast.key:?}",
+                role: "alert",
+                class: "gs26-message-card",
+                "data-proximity-toast": "{toast.key:?}",
+                style: "display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid {border}; border-radius:10px; background:{background}; color:{text}; min-width:0; box-shadow:0 16px 40px rgba(0,0,0,0.35); pointer-events:auto; font-family:{font};",
+                span { class: "gs26-message-body", style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{toast.text}" }
+                button {
+                    r#type: "button",
+                    "aria-label": "Dismiss proximity warning",
+                    style: "font-family:inherit;",
+                    onclick: {
+                        let key = toast.key;
+                        move |_| TOASTS.write().retain(|t| t.key != key)
+                    },
+                    "×"
+                }
+            }
         }
     }
 }
@@ -503,7 +571,7 @@ fn PermissionAsk(own: OwnView) -> Element {
         section { class: "gs26-prox-ask", "data-proximity-ask": "", role: "dialog", "aria-label": "Proximity lock location request",
             strong { "This station uses a personnel proximity lock" }
             p { style: "margin:0;",
-                "While someone is within {radius} m of the rocket, the station refuses arming and filling. "
+                "While someone is within {radius} m of the pad, the station refuses arming and filling. "
                 "This device works out on the device whether you are within that distance and sends the station only "
                 "\"in range\" or \"out of range\". Your location never leaves this device."
             }
@@ -526,8 +594,11 @@ fn PermissionAsk(own: OwnView) -> Element {
     }
 }
 
-/// The Actions tab's Safety section: who is in range or unknown, and the
-/// override (administrators start it, anyone with command access ends it).
+/// The Actions tab's Safety section: who is in range, unknown or ignored,
+/// what the station refuses and always allows (its lists), the override
+/// (administrators start it, anyone with command access ends it) and the
+/// per-device ignore for a stuck or crashed device. Nothing while the lock is
+/// off or there is nothing to say.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityActionsNotice() -> Element {
     let status = PROXIMITY_STATUS.read().clone();
@@ -538,22 +609,162 @@ pub(in crate::telemetry_dashboard) fn ProximityActionsNotice() -> Element {
     let unknown = status.names(DeviceState::Unknown);
     let admin = crate::auth::is_admin();
     let can_end = crate::auth::current_status().permissions.send_commands;
+    let ignorable: Vec<DeviceView> = status
+        .devices
+        .iter()
+        .filter(|d| {
+            d.ignored.is_none() && matches!(d.state, DeviceState::InRange | DeviceState::Unknown)
+        })
+        .cloned()
+        .collect();
+    let ignored: Vec<DeviceView> = status
+        .devices
+        .iter()
+        .filter(|d| d.ignored.is_some())
+        .cloned()
+        .collect();
+    let quiet = !status.condition
+        && status.warning.is_none()
+        && ignored.is_empty()
+        && status.override_view.is_none();
+    if quiet {
+        return rsx! {};
+    }
     rsx! {
         section { "aria-label": "Proximity lock", "data-proximity-actions": "", style: "display:grid;gap:6px;",
-            ProximityBanner {}
+            if status.active {
+                p { style: "margin:0;", "data-proximity-state": "active", role: "status", strong { "{status.reason.clone().unwrap_or_else(|| \"Proximity lock active\".into())}." } }
+            } else if let Some(o) = status.override_view.as_ref() {
+                p { style: "margin:0;", "data-proximity-state": "override", role: "status",
+                    strong { "Proximity lock overridden " } "by {o.by} ({remaining_text(o.expires_ms, super::current_wallclock_ms())} left): {o.reason}."
+                }
+            } else if let Some(warning) = status.warning.as_ref() {
+                p { style: "margin:0;", "data-proximity-state": "warning", role: "status", "{warning}." }
+            }
             if !in_range.is_empty() {
                 p { style: "margin:0;", "data-proximity-in-range": "", strong { "In range: " } "{in_range.join(\", \")}" }
             }
             if !unknown.is_empty() {
                 p { style: "margin:0;", "data-proximity-unknown": "", strong { "Unknown (not reporting): " } "{unknown.join(\", \")}" }
             }
-            if !status.blocked_commands.is_empty() && (status.active || status.override_view.is_some()) {
-                p { style: "margin:0;font-size:13px;opacity:.85;", "Refused while active: {status.blocked_commands.join(\", \")}. Never refused: Abort, Stop, vent, dump, supply close, pause/cancel, reset and recover." }
+            for device in ignored {
+                IgnoredDevice { device, can_end }
+            }
+            if status.active || status.override_view.is_some() {
+                for line in command_lists_text(&status) {
+                    p { style: "margin:0;font-size:13px;opacity:.85;", "data-proximity-commands": "", "{line}" }
+                }
             }
             if status.override_view.is_some() && can_end {
                 EndOverride {}
             } else if admin && status.condition {
                 StartOverride {}
+            }
+            if admin && !ignorable.is_empty() {
+                IgnoreDevice { devices: ignorable }
+            }
+        }
+    }
+}
+
+/// One ignored device: who ignored it, why, the time left, and End.
+#[component]
+fn IgnoredDevice(device: DeviceView, can_end: bool) -> Element {
+    let mut busy = use_signal(|| false);
+    let mut message = use_signal(|| None::<String>);
+    let Some(ignore) = device.ignored.clone() else {
+        return rsx! {};
+    };
+    let id = device.id.clone();
+    rsx! {
+        div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;", "data-proximity-ignored": "{device.name}",
+            span { strong { "Ignored: " } "{device.name} by {ignore.by} ({remaining_text(ignore.expires_ms, super::current_wallclock_ms())} left): {ignore.reason}" }
+            if can_end {
+                button { r#type: "button", class: "gs-btn", disabled: busy(), "data-proximity-end-ignore": "",
+                    onclick: move |_| {
+                        let id = id.clone();
+                        busy.set(true);
+                        spawn(async move {
+                            let reply = super::http_post_json::<_, Status>(IGNORE_END_PATH, &serde_json::json!({"id": id})).await;
+                            busy.set(false);
+                            match reply {
+                                Ok(status) => model::apply_status(status),
+                                Err(e) => message.set(Some(format!("Not ended: {}", super::igt::refusal(&e)))),
+                            }
+                        });
+                    },
+                    "Count it again"
+                }
+            }
+        }
+        if let Some(text) = message() { p { role: "status", style: "margin:0;", "{text}" } }
+    }
+}
+
+/// Ignore one stuck, crashed or forgotten device for a while (administrator,
+/// confirmed, logged, shown to everyone, ends by itself).
+#[component]
+fn IgnoreDevice(devices: Vec<DeviceView>) -> Element {
+    let mut chosen = use_signal(|| devices.first().map(|d| d.id.clone()).unwrap_or_default());
+    let mut minutes = use_signal(|| "10".to_string());
+    let mut reason = use_signal(String::new);
+    let mut open = use_signal(|| false);
+    let mut busy = use_signal(|| false);
+    let mut message = use_signal(|| None::<String>);
+    // The chosen device, or the first one when it left the list.
+    let picked = devices
+        .iter()
+        .find(|d| d.id == *chosen.read())
+        .or_else(|| devices.first())
+        .map(|d| (d.id.clone(), d.name.clone()))
+        .unwrap_or_default();
+    let parsed = minutes
+        .read()
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| "Minutes must be a number.".to_string())
+        .and_then(|m| validate_ignore(&picked.0, m, &reason.read()));
+    let name = picked.1.clone();
+    rsx! {
+        div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;", "data-proximity-ignore": "",
+            label { style: "display:grid;gap:2px;", "Device"
+                select { value: "{picked.0}", onchange: move |e| chosen.set(e.value()),
+                    for device in devices.iter() {
+                        option { value: "{device.id}", selected: device.id == picked.0, "{device.name}" }
+                    }
+                }
+            }
+            label { style: "display:grid;gap:2px;", "Minutes (1–30)"
+                input { r#type: "number", min: "1", max: "30", value: "{minutes}", style: "width:6ch;", oninput: move |e| minutes.set(e.value()) }
+            }
+            label { style: "display:grid;gap:2px;flex:1;min-width:16ch;", "Reason"
+                input { r#type: "text", value: "{reason}", placeholder: "phone crashed in the trailer", oninput: move |e| reason.set(e.value()) }
+            }
+            button { r#type: "button", class: "gs-btn", "data-proximity-ignore-start": "", disabled: parsed.is_err() || busy(),
+                onclick: move |_| open.set(true), "Ignore this device…" }
+        }
+        if let Some(text) = message() { p { role: "status", style: "margin:0;", "{text}" } }
+        if open() && let Ok(request) = parsed.clone() {
+            ConfirmDialog { id: "gs26-proximity-ignore", title: format!("Ignore {name}?"),
+                lines: vec![
+                    format!("For {} minutes the station ignores {name}: it does not block or warn whatever it reports. Every other device still counts.", request.minutes),
+                    "Use it for a device that is stuck, crashed or left near the pad, after checking that nobody is there. It is logged with your name and reason, shown to everyone, and ends by itself.".to_string(),
+                ],
+                confirm_label: "Ignore".to_string(), busy: busy(),
+                on_cancel: move |_| open.set(false),
+                on_confirm: move |_| {
+                    let request = request.clone();
+                    busy.set(true);
+                    spawn(async move {
+                        let reply = super::http_post_json::<_, Status>(IGNORE_PATH, &request).await;
+                        busy.set(false);
+                        open.set(false);
+                        match reply {
+                            Ok(status) => { model::apply_status(status); message.set(Some("Device ignored.".into())); }
+                            Err(e) => message.set(Some(format!("Not ignored: {}", super::igt::refusal(&e)))),
+                        }
+                    });
+                },
             }
         }
     }
@@ -670,7 +881,7 @@ pub(in crate::telemetry_dashboard) fn ProximityUserSettings(theme: ThemeConfig) 
         section { "data-proximity-user": "", style: "display:grid;gap:10px;min-width:0;",
             h3 { style: "margin:0;", "Proximity lock (this device)" }
             p { style: "margin:0;color:{theme.text_muted};",
-                "When the station turns the lock on, this device takes part unless you opt out here. It works out on the device whether you are within the lockout radius of the rocket and sends the station only in range / out of range. Your location is never sent."
+                "When the station turns the lock on, this device takes part unless you opt out here. It works out on the device whether you are within the lockout radius of the pad and sends the station only in range / out of range. Your location is never sent."
             }
             if !enabled {
                 p { role: "status", class: "gs-notice", style: "margin:0;", "The station has the proximity lock off. Nothing is sent." }
@@ -735,13 +946,20 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
     let factory = super::station_settings_request::use_factory();
     let status = PROXIMITY_STATUS.read().clone();
     let admin = crate::auth::is_admin();
-    let current = status.as_ref().map(|s| s.settings).unwrap_or_default();
-    let mut draft = use_signal(|| current);
-    let mut seen = use_signal(|| current);
+    let current = status
+        .as_ref()
+        .map(|s| s.settings.clone())
+        .unwrap_or_default();
+    let gateable = status
+        .as_ref()
+        .map(|s| s.gateable_commands.clone())
+        .unwrap_or_default();
+    let mut draft = use_signal(|| current.clone());
+    let mut seen = use_signal(|| current.clone());
     if *seen.peek() != current {
         // The station changed (another admin, or our save): follow it.
-        seen.set(current);
-        draft.set(current);
+        seen.set(current.clone());
+        draft.set(current.clone());
     }
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
@@ -758,7 +976,7 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
         section { "data-proximity-admin": "", style: "display:grid;gap:10px;min-width:0;",
             h3 { style: "margin:0;", "Personnel proximity lock" }
             p { style: "margin:0;color:{theme.text_muted};",
-                "Optional. When on, devices that take part tell the station only whether they are within the radius of the rocket; while one is, the station refuses new arming and pressurizing commands. Safing is never refused. Users may opt out on their own devices."
+                "Optional. When on, devices that take part tell the station only whether they are within the radius of the pad (set in Station positions); while one is, the station refuses the gated commands. The station decides which commands are gated and which always run. Users may opt out on their own devices."
             }
             if let Some(s) = status.as_ref().filter(|s| s.settings.enabled) {
                 p { role: "status", "data-proximity-summary": "", style: "margin:0;", "{s.summary}" }
@@ -785,11 +1003,40 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 }
                 div { role: "group", "aria-label": "Blocked actions", style: "display:flex;flex-wrap:wrap;gap:12px;",
                     span { style: "font-weight:700;", "Block:" }
-                    label { input { r#type: "checkbox", checked: next.blocks.arming, onchange: move |e| draft.with_mut(|d| d.blocks.arming = e.checked()) } " Arming (Postinit, Advance, automatic Armed, LIVE PYRO)" }
-                    label { input { r#type: "checkbox", checked: next.blocks.fill, onchange: move |e| draft.with_mut(|d| d.blocks.fill = e.checked()) } " Fill sequences (fill, nitrogen test, turbocharge)" }
-                    label { input { r#type: "checkbox", checked: next.blocks.launch, onchange: move |e| draft.with_mut(|d| d.blocks.launch = e.checked()) } " Launch sequences and ignition" }
-                    label { input { r#type: "checkbox", checked: next.blocks.manual_valves, onchange: move |e| draft.with_mut(|d| d.blocks.manual_valves = e.checked()) } " Single manual valve opens (Nitrogen, Nitrous, PILOT)" }
-                    small { style: "flex-basis:100%;opacity:0.8;", "The valve self-test and safing (Abort, vent, dump, closes) are never blocked." }
+                    label { input { r#type: "checkbox", checked: next.blocks.arming, onchange: move |e| draft.with_mut(|d| d.blocks.arming = e.checked()) } " Arming" }
+                    label { input { r#type: "checkbox", checked: next.blocks.fill, onchange: move |e| draft.with_mut(|d| d.blocks.fill = e.checked()) } " Fill sequences" }
+                    label { input { r#type: "checkbox", checked: next.blocks.launch, onchange: move |e| draft.with_mut(|d| d.blocks.launch = e.checked()) } " Launch and ignition" }
+                    label { input { r#type: "checkbox", checked: next.blocks.manual_valves, onchange: move |e| draft.with_mut(|d| d.blocks.manual_valves = e.checked()) } " Single manual valve opens" }
+                    if let Some(s) = status.as_ref().filter(|s| s.settings.enabled) {
+                        for line in command_lists_text(s) {
+                            small { style: "flex-basis:100%;opacity:0.8;", "data-proximity-commands": "", "{line}" }
+                        }
+                    }
+                }
+                if !gateable.is_empty() {
+                    div { role: "group", "aria-label": "Exempt commands", "data-proximity-exempt": "", style: "display:flex;flex-wrap:wrap;gap:12px;",
+                        span { style: "font-weight:700;", "Always allow (exempt):" }
+                        for name in gateable.clone() {
+                            label { key: "{name}",
+                                input { r#type: "checkbox", "data-exempt": "{name}", checked: next.exempt_commands.contains(&name),
+                                    onchange: {
+                                        let name = name.clone();
+                                        move |e: Event<FormData>| {
+                                            let on = e.checked();
+                                            let name = name.clone();
+                                            draft.with_mut(|d| set_exempt(&mut d.exempt_commands, &name, on));
+                                        }
+                                    }
+                                }
+                                " {name}"
+                            }
+                        }
+                        small { style: "flex-basis:100%;opacity:0.8;", "The station's safing commands always run and are not listed." }
+                    }
+                }
+                label { style: "display:flex;gap:8px;align-items:center;",
+                    input { r#type: "checkbox", "data-proximity-auto-pause": "", checked: next.auto_pause_fill, onchange: move |e| draft.with_mut(|d| d.auto_pause_fill = e.checked()) }
+                    "Pause a running fill or turbocharge automatically when a device reports it is in range (never resumes by itself)"
                 }
                 div { role: "radiogroup", "aria-label": "Devices that stop reporting", style: "display:grid;gap:4px;",
                     span { style: "font-weight:700;", "A participating device that stops reporting:" }
@@ -807,7 +1054,8 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                     div { style: "display:flex;gap:8px;",
                         button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: update.is_empty() || valid.is_err() || busy(),
                             onclick: move |_| { result.set(None); confirming.set(true); }, "Save…" }
-                        button { r#type: "button", class: "gs-btn", disabled: update.is_empty() || busy(), onclick: move |_| draft.set(current), "Discard" }
+                        button { r#type: "button", class: "gs-btn", disabled: update.is_empty() || busy(),
+                            onclick: { let current = current.clone(); move |_| draft.set(current.clone()) }, "Discard" }
                     }
                 }
             }
@@ -823,7 +1071,7 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 lines: settings_confirm_lines(&current, &next), confirm_label: "Save".to_string(), busy: busy(),
                 on_cancel: move |_| confirming.set(false),
                 on_confirm: move |_| {
-                    let body = SettingsUpdate::between(&current, &draft.peek());
+                    let body = SettingsUpdate::between(&seen.peek(), &draft.peek());
                     let owner = factory.capture();
                     busy.set(true);
                     spawn(async move {
@@ -845,7 +1093,7 @@ pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec
     let mut lines = Vec::new();
     if current.enabled != next.enabled {
         lines.push(if next.enabled {
-            format!("Turn the lock ON: devices within {} m of the rocket refuse new arming and pressurizing commands. Every signed-in device takes part unless its user opts out.", next.radius_m)
+            format!("Turn the lock ON: while a device is within {} m of the pad, the station refuses the gated commands. Every signed-in device takes part unless its user opts out.", next.radius_m)
         } else {
             "Turn the lock OFF: nothing is refused for proximity, device states are forgotten and any override ends.".into()
         });
@@ -885,6 +1133,20 @@ pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec
             "Heartbeat timeout {} s -> {} s.",
             current.heartbeat_timeout_s, next.heartbeat_timeout_s
         ));
+    }
+    if current.exempt_commands != next.exempt_commands {
+        lines.push(if next.exempt_commands.is_empty() {
+            "No exemptions: every gateable command is refused while the lock is active.".into()
+        } else {
+            format!("Always allowed: {}.", next.exempt_commands.join(", "))
+        });
+    }
+    if current.auto_pause_fill != next.auto_pause_fill {
+        lines.push(if next.auto_pause_fill {
+            "A device in range pauses a running fill or turbocharge automatically.".into()
+        } else {
+            "A device in range no longer pauses a running fill automatically (it is only warned about).".into()
+        });
     }
     lines.push("The change is logged with your name.".into());
     lines
@@ -939,6 +1201,17 @@ fn DeviceTable(devices: Vec<DeviceView>, admin: bool) -> Element {
             }
         }
         if let Some(text) = message() { p { role: "alert", style: "margin:0;", "{text}" } }
+    }
+}
+
+/// Adds or removes one exemption, keeping the station's order otherwise.
+pub(crate) fn set_exempt(list: &mut Vec<String>, name: &str, on: bool) {
+    if on {
+        if !list.iter().any(|n| n == name) {
+            list.push(name.to_owned());
+        }
+    } else {
+        list.retain(|n| n != name);
     }
 }
 

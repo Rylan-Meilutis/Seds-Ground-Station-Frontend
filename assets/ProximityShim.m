@@ -7,12 +7,15 @@
 //  * while the user takes part: standard location updates that continue in
 //    the background (UIBackgroundModes "location", the blue indicator shown),
 //    significant-change monitoring, and a CLCircularRegion around the
-//    reference point (the rocket's fix or the launch site) whose entry/exit
+//    reference point (the station's pad position) whose entry/exit
 //    wakes the app even when it was suspended. Location runs even with no
 //    reference (start with a NaN centre): it keeps the app and the Rust
-//    reporter running in the background, and the fix is ready the moment a
-//    rocket fix or launch site appears. Before, nothing ran without a
+//    reporter running in the background, and the fix is ready the moment the
+//    pad is set. Before, nothing ran without a
 //    reference, iOS suspended the app, and the station saw "cannot tell";
+//  * battery: far from the pad (beyond 1 km past the fence) it asks for
+//    ~100 m accuracy and a 50 m distance filter; near it, ~10 m and 5 m. The
+//    decision near the fence edge is what needs precision;
 //  * keeps the latest fix for Rust, which decides in range / out of range
 //    and sends only that flag. Nothing here sends a location anywhere.
 //
@@ -37,6 +40,9 @@ static NSObject *g_fix_lock;
 @property(nonatomic, strong) CLLocationManager *mgr;
 @property(nonatomic, assign) BOOL running;
 @property(nonatomic, assign) BOOL wantAlways;
+@property(nonatomic, assign) CLLocationCoordinate2D centre;
+@property(nonatomic, assign) double fenceRadius;
+@property(nonatomic, assign) BOOL hasCentre;
 @end
 
 @implementation GS26ProximityShim
@@ -111,11 +117,16 @@ static NSObject *g_fix_lock;
     self.running = YES;
   }
   BOOL hasCentre = !isnan(lat) && !isnan(lon) && CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat, lon));
+  self.hasCentre = hasCentre;
   if (!hasCentre) {
     // No reference: location only; drop a region left from an old reference.
     [self stopRegion];
+    [self adaptAccuracy:nil];
     return;
   }
+  self.centre = CLLocationCoordinate2DMake(lat, lon);
+  self.fenceRadius = radius;
+  [self adaptAccuracy:m.location];
   // Region monitoring needs "Always"; it is a wake-up, the decision is Rust's.
   if (atomic_load(&g_auth) == kCLAuthorizationStatusAuthorizedAlways &&
       [CLLocationManager isMonitoringAvailableForClass:[CLCircularRegion class]] &&
@@ -129,6 +140,26 @@ static NSObject *g_fix_lock;
     region.notifyOnExit = YES;
     [m startMonitoringForRegion:region];  // replaces the one with the same id
     [m requestStateForRegion:region];
+  }
+}
+
+// Coarse and sparse while far from the pad, fine near it (see the header).
+- (void)adaptAccuracy:(CLLocation *)loc {
+  BOOL far = YES;
+  if (self.hasCentre && loc && loc.horizontalAccuracy >= 0) {
+    CLLocation *centre = [[CLLocation alloc] initWithLatitude:self.centre.latitude
+                                                   longitude:self.centre.longitude];
+    far = [loc distanceFromLocation:centre] - loc.horizontalAccuracy > self.fenceRadius + 1000.0;
+  } else if (self.hasCentre) {
+    far = NO;  // no fix yet: be precise until one says otherwise
+  }
+  CLLocationAccuracy accuracy = far ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters;
+  CLLocationDistance filter = far ? 50.0 : 5.0;
+  if (self.mgr.desiredAccuracy != accuracy) {
+    self.mgr.desiredAccuracy = accuracy;
+  }
+  if (self.mgr.distanceFilter != filter) {
+    self.mgr.distanceFilter = filter;
   }
 }
 
@@ -170,6 +201,7 @@ static NSObject *g_fix_lock;
     g_acc = loc.horizontalAccuracy;
     g_unix_s = loc.timestamp.timeIntervalSince1970;
   }
+  [self adaptAccuracy:loc];
 }
 
 - (void)wake {

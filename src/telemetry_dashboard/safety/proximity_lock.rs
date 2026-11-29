@@ -4,16 +4,19 @@
 //! The station opts in (admin). Each signed-in device then participates by
 //! default unless its user opts out here, or the operating system's location
 //! permission is denied (which counts as opting out). A participating device
-//! measures its own distance to the rocket's GPS fix (or the station's
-//! configured launch site when there is no fresh fix) ON THE DEVICE and sends
+//! measures its own distance to the pad (the station's saved pad position;
+//! never the rocket's live or manual position) ON THE DEVICE and sends
 //! the station only [`Report`]: participating, in range / out of range /
 //! cannot tell, an accuracy class and a heartbeat. No latitude, longitude,
 //! distance or bearing ever leaves the device.
 //!
 //! This module is the pure part: wire types, the geofence with hysteresis and
-//! the accuracy-conservative rule, the reference choice, the participation
-//! state, and the report. `proximity_lock_view` runs it; `proximity_native`
-//! keeps it running in the background on iOS and Android.
+//! the accuracy-conservative rule, the reference (the pad), the participation
+//! state, the report, and the one-shot warnings. Which commands the lock gates
+//! or allows is the station's (`blocked_commands`, `allowed_commands`,
+//! `gateable_commands`): nothing here names a command. `proximity_lock_view`
+//! runs it; `proximity_native` keeps it running in the background on iOS and
+//! Android.
 use super::watch_companion::geodesy::{LatLon, distance_m};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -24,9 +27,8 @@ pub(crate) const SETTINGS_PATH: &str = "/api/proximity/settings";
 pub(crate) const OVERRIDE_PATH: &str = "/api/proximity/override";
 pub(crate) const OVERRIDE_END_PATH: &str = "/api/proximity/override/end";
 pub(crate) const DISMISS_PATH: &str = "/api/proximity/dismiss";
-
-/// The station's rocket fix counts as the reference while this fresh.
-pub(crate) const ROCKET_FIX_FRESH_MS: i64 = 120_000;
+pub(crate) const IGNORE_PATH: &str = "/api/proximity/ignore";
+pub(crate) const IGNORE_END_PATH: &str = "/api/proximity/ignore/end";
 /// An accuracy the device did not report is taken as this (metres): wide,
 /// so an unknown accuracy errs towards "in range".
 pub(crate) const UNKNOWN_ACCURACY_M: f64 = 100.0;
@@ -68,7 +70,7 @@ impl Default for Blocks {
     }
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct Settings {
     pub enabled: bool,
@@ -77,6 +79,10 @@ pub(crate) struct Settings {
     pub blocks: Blocks,
     pub stale_policy: StalePolicy,
     pub heartbeat_timeout_s: u32,
+    /// The station's exemptions (commands that run whatever the lock says).
+    pub exempt_commands: Vec<String>,
+    /// A confirmed in-range report pauses a running fill or turbocharge.
+    pub auto_pause_fill: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +94,8 @@ impl Default for Settings {
             blocks: Blocks::default(),
             stale_policy: StalePolicy::Warn,
             heartbeat_timeout_s: 60,
+            exempt_commands: Vec::new(),
+            auto_pause_fill: true,
         }
     }
 }
@@ -112,7 +120,7 @@ pub(crate) enum Accuracy {
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Reference {
-    Rocket,
+    /// The station's saved pad position: the only geofence centre.
     Pad,
 }
 
@@ -165,6 +173,9 @@ pub(crate) struct DeviceView {
     /// Unknown: the station's reason in words, shown as given.
     #[serde(default)]
     pub unknown_reason: Option<String>,
+    /// Ignored by an operator until it expires (a stuck or crashed device).
+    #[serde(default)]
+    pub ignored: Option<OverrideView>,
     #[serde(default)]
     pub last_report_ms: i64,
 }
@@ -176,6 +187,7 @@ pub(crate) struct Counts {
     pub in_range: usize,
     pub unknown: usize,
     pub opted_out: usize,
+    pub ignored: usize,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -208,7 +220,12 @@ pub(crate) struct Status {
     #[serde(rename = "override")]
     pub override_view: Option<OverrideView>,
     pub pad: Option<Pad>,
+    /// Refused while the lock is active (the station's list).
     pub blocked_commands: Vec<String>,
+    /// Always allowed under the lock (the station's list).
+    pub allowed_commands: Vec<String>,
+    /// What the station lets an administrator exempt.
+    pub gateable_commands: Vec<String>,
 }
 
 impl Status {
@@ -315,10 +332,9 @@ impl Geofence {
     }
 }
 
-/// What the device measures against.
+/// What the device measures against: the pad, or nothing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ReferencePoint {
-    Rocket(LatLon),
     Pad(LatLon),
     None,
 }
@@ -326,44 +342,26 @@ pub(crate) enum ReferencePoint {
 impl ReferencePoint {
     pub(crate) fn point(self) -> Option<LatLon> {
         match self {
-            ReferencePoint::Rocket(p) | ReferencePoint::Pad(p) => Some(p),
+            ReferencePoint::Pad(p) => Some(p),
             ReferencePoint::None => None,
         }
     }
     pub(crate) fn kind(self) -> Option<Reference> {
         match self {
-            ReferencePoint::Rocket(_) => Some(Reference::Rocket),
             ReferencePoint::Pad(_) => Some(Reference::Pad),
             ReferencePoint::None => None,
         }
     }
 }
 
-/// The rocket's fix while fresh, else the station's configured launch site,
-/// else nothing (the device then cannot tell). A null-island or out-of-range
-/// point is ignored.
-pub(crate) fn choose_reference(
-    rocket: Option<((f64, f64), i64)>,
-    pad: Option<Pad>,
-    now_ms: i64,
-) -> ReferencePoint {
+/// The station's pad, or nothing (the device then cannot tell, and the
+/// station refuses the gated commands). A null-island or out-of-range point
+/// is ignored. The rocket's position is never used.
+pub(crate) fn choose_reference(pad: Option<Pad>) -> ReferencePoint {
     let usable = |p: LatLon| p.valid() && !(p.lat.abs() < 1e-6 && p.lon.abs() < 1e-6);
-    if let Some(((lat, lon), at_ms)) = rocket {
-        let p = LatLon::new(lat, lon);
-        if usable(p)
-            && now_ms.saturating_sub(at_ms) <= ROCKET_FIX_FRESH_MS
-            && at_ms <= now_ms + 5_000
-        {
-            return ReferencePoint::Rocket(p);
-        }
-    }
-    if let Some(pad) = pad {
-        let p = LatLon::new(pad.lat_deg, pad.lon_deg);
-        if usable(p) {
-            return ReferencePoint::Pad(p);
-        }
-    }
-    ReferencePoint::None
+    pad.map(|pad| LatLon::new(pad.lat_deg, pad.lon_deg))
+        .filter(|p| usable(*p))
+        .map_or(ReferencePoint::None, ReferencePoint::Pad)
 }
 
 /// Why the device cannot tell.
@@ -558,17 +556,13 @@ pub(crate) fn own_state_text(
             "Participating, waiting for location permission: the station sees \"cannot tell\".".into()
         }
         Participation::Participating => {
-            let against = match reference {
-                ReferencePoint::Rocket(_) => "the rocket's GPS fix",
-                ReferencePoint::Pad(_) => "the configured launch site (no fresh rocket fix)",
-                ReferencePoint::None => "nothing",
-            };
+            let _ = reference;
             match result {
-                Some(Ok(true)) => format!("In range (measured against {against})."),
-                Some(Ok(false)) => format!("Out of range (measured against {against})."),
+                Some(Ok(true)) => "In range of the pad.".into(),
+                Some(Ok(false)) => "Out of range of the pad.".into(),
                 Some(Err(Unknown::NoFix)) | None => "Cannot tell: no recent location fix on this device.".into(),
                 Some(Err(Unknown::NoReference)) => {
-                    "Cannot tell: no fresh rocket fix and no launch site configured at the station.".into()
+                    "Cannot tell: the station has no pad location set.".into()
                 }
             }
         }
@@ -678,6 +672,10 @@ pub(crate) struct SettingsUpdate {
     pub stale_policy: Option<StalePolicy>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heartbeat_timeout_s: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exempt_commands: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_pause_fill: Option<bool>,
 }
 
 impl SettingsUpdate {
@@ -693,6 +691,9 @@ impl SettingsUpdate {
             blocks: (current.blocks != next.blocks).then_some(next.blocks),
             stale_policy: (current.stale_policy != next.stale_policy).then_some(next.stale_policy),
             heartbeat_timeout_s: pick(current.heartbeat_timeout_s, next.heartbeat_timeout_s),
+            exempt_commands: (current.exempt_commands != next.exempt_commands)
+                .then(|| next.exempt_commands.clone()),
+            auto_pause_fill: pick(current.auto_pause_fill, next.auto_pause_fill),
         }
     }
     pub(crate) fn is_empty(&self) -> bool {
@@ -740,49 +741,191 @@ pub(crate) fn validate_override(minutes: u32, reason: &str) -> Result<OverrideRe
     })
 }
 
-/// The status banner, by severity: what blocks, what is overridden, what is
-/// only a warning, or the quiet indicator.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Banner {
-    Active(String),
-    Overridden {
-        text: String,
-        by: String,
-        reason: String,
-        expires_ms: i64,
-    },
-    Warning(String),
-    Indicator(String),
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct IgnoreRequest {
+    pub id: String,
+    pub minutes: u32,
+    pub reason: String,
+    pub confirm: bool,
 }
 
-pub(crate) fn banner(status: Option<&Status>) -> Option<Banner> {
-    let status = status?;
-    if !status.settings.enabled {
-        return None;
-    }
-    if status.active {
-        return Some(Banner::Active(
-            status
-                .reason
-                .clone()
-                .unwrap_or_else(|| "Proximity lock active".into()),
+pub(crate) fn validate_ignore(
+    id: &str,
+    minutes: u32,
+    reason: &str,
+) -> Result<IgnoreRequest, String> {
+    let OverrideRequest {
+        minutes, reason, ..
+    } = validate_override(minutes, reason)?;
+    Ok(IgnoreRequest {
+        id: id.to_owned(),
+        minutes,
+        reason,
+        confirm: true,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// One-shot warnings (no permanent badge)
+
+/// A distinct proximity problem. Each is shown once when it starts, and
+/// again only after it cleared and came back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ProblemKey {
+    /// The station has the lock on and no pad position.
+    PadNotSet,
+    /// This device's location permission is denied (it does not take part).
+    PermissionOff,
+    /// This device has no location at all.
+    NoLocation,
+    /// This device has no recent fix, so the station sees "cannot tell".
+    NoFix,
+    /// This device's reports do not reach the station.
+    NotReporting,
+    /// This device is inside the lockout radius.
+    InsideGeofence,
+    /// The lock refuses the gated commands (someone in range, unknown
+    /// devices under "block", or no pad).
+    LockActive,
+    /// The lock is overridden.
+    Overridden,
+}
+
+/// How long a device-side condition must hold before it is worth a warning
+/// (a fix or a report normally arrives within seconds of starting).
+pub(crate) const DEVICE_PROBLEM_GRACE_MS: i64 = 20_000;
+
+/// The problems now, with their text and how long each must hold first.
+pub(crate) fn problems(
+    status: Option<&Status>,
+    participation: Participation,
+    result: Option<Result<bool, Unknown>>,
+    last_error: Option<&str>,
+) -> Vec<(ProblemKey, String, i64)> {
+    let Some(status) = status.filter(|s| s.settings.enabled) else {
+        return Vec::new();
+    };
+    let radius = status.settings.radius_m;
+    let mut out = Vec::new();
+    if status.pad.is_none() {
+        out.push((
+            ProblemKey::PadNotSet,
+            "Proximity lock: the station has no pad location set, so no device can measure its distance and the gated commands are refused. An administrator sets it in Station positions.".to_owned(),
+            0,
         ));
     }
-    if let Some(o) = &status.override_view {
-        return Some(Banner::Overridden {
-            text: status
+    match participation {
+        Participation::PermissionDenied => out.push((
+            ProblemKey::PermissionOff,
+            "Proximity lock: location permission is off for this app, so this device does not take part. Allow location in the system settings to take part.".to_owned(),
+            0,
+        )),
+        Participation::Unsupported => out.push((
+            ProblemKey::NoLocation,
+            "Proximity lock: this device has no location, so it does not take part.".to_owned(),
+            0,
+        )),
+        Participation::Participating => match result {
+            Some(Err(Unknown::NoFix)) | None => out.push((
+                ProblemKey::NoFix,
+                "Proximity lock: this device has no GPS fix, so the station sees it as \"cannot tell\".".to_owned(),
+                DEVICE_PROBLEM_GRACE_MS,
+            )),
+            Some(Ok(true)) => out.push((
+                ProblemKey::InsideGeofence,
+                format!("Proximity lock: this device is within {radius} m of the pad. While it is, the station refuses the gated commands."),
+                0,
+            )),
+            _ => {}
+        },
+        _ => {}
+    }
+    if participation.reports()
+        && let Some(error) = last_error
+    {
+        out.push((
+            ProblemKey::NotReporting,
+            format!("Proximity lock: this device's reports are not reaching the station ({error}). After {} s it counts as not reporting.", status.settings.heartbeat_timeout_s),
+            DEVICE_PROBLEM_GRACE_MS,
+        ));
+    }
+    // Without a pad the lock is active for that reason alone: the pad
+    // warning already says so.
+    if status.active {
+        if status.pad.is_some() {
+            let reason = status
                 .reason
                 .clone()
-                .unwrap_or_else(|| status.summary.clone()),
-            by: o.by.clone(),
-            reason: o.reason.clone(),
-            expires_ms: o.expires_ms,
-        });
+                .unwrap_or_else(|| "Proximity lock active".into());
+            out.push((
+                ProblemKey::LockActive,
+                format!("{reason}. The commands the station always allows still run."),
+                0,
+            ));
+        }
+    } else if let Some(o) = &status.override_view {
+        out.push((
+            ProblemKey::Overridden,
+            format!("Proximity lock overridden by {}: {}.", o.by, o.reason),
+            0,
+        ));
     }
-    if let Some(warning) = &status.warning {
-        return Some(Banner::Warning(warning.clone()));
+    out
+}
+
+/// Shows each problem once: when it has held for its grace time, and again
+/// only after it cleared and recurred.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct OneShot {
+    /// Problems present now: first seen at, and whether already shown.
+    seen: std::collections::BTreeMap<ProblemKey, (i64, bool)>,
+}
+
+impl OneShot {
+    /// The warnings to show now (each at most once per occurrence), and the
+    /// keys that cleared (their warnings can be withdrawn).
+    pub(crate) fn update(
+        &mut self,
+        current: &[(ProblemKey, String, i64)],
+        now_ms: i64,
+    ) -> (Vec<(ProblemKey, String)>, Vec<ProblemKey>) {
+        let cleared: Vec<ProblemKey> = self
+            .seen
+            .keys()
+            .filter(|key| !current.iter().any(|(k, _, _)| k == *key))
+            .copied()
+            .collect();
+        for key in &cleared {
+            self.seen.remove(key);
+        }
+        let mut show = Vec::new();
+        for (key, text, grace) in current {
+            let entry = self.seen.entry(*key).or_insert((now_ms, false));
+            if !entry.1 && now_ms.saturating_sub(entry.0) >= *grace {
+                entry.1 = true;
+                show.push((*key, text.clone()));
+            }
+        }
+        (show, cleared)
     }
-    Some(Banner::Indicator(status.summary.clone()))
+}
+
+/// "Refused while active: …" and "Always allowed: …", from the station.
+pub(crate) fn command_lists_text(status: &Status) -> Vec<String> {
+    let mut out = Vec::new();
+    if !status.blocked_commands.is_empty() {
+        out.push(format!(
+            "Refused while active: {}.",
+            status.blocked_commands.join(", ")
+        ));
+    }
+    if !status.allowed_commands.is_empty() {
+        out.push(format!(
+            "Always allowed: {}.",
+            status.allowed_commands.join(", ")
+        ));
+    }
+    out
 }
 
 pub(crate) fn remaining_text(expires_ms: i64, now_ms: i64) -> String {
