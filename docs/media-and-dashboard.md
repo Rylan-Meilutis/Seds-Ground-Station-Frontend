@@ -27,7 +27,15 @@ when a slot frees. The roster lists people as *On air*, *Waiting to talk* or
 longest, and someone on air who stays quiet for 1.5 s gives the slot to the
 next person waiting; either way the page says why.
 
-**Mission Live** displays only the broadcast stream. Logged-in users with command permission can open **Checklist** beside the tab selector from any tab. Checkmarks are saved per user and station and do not bypass interlocks.
+**Mission Live** displays only the broadcast stream (the delayed programme).
+While the programme shows no camera (none is set up, none is started, or a
+started one has not reached the programme yet), Mission Live covers the
+programme's video area with the station mode's
+[System overview](live-diagrams.md#mission-live) instead of the programme's
+artwork and valve panel; the programme bar (clock, phase, stats, sound) stays
+below it. A camera that plays takes the area back. A station that serves no
+diagram of its own keeps the programme's artwork and valve panel. Streamer
+mode and stream viewers see the programme only. Logged-in users with command permission can open **Checklist** beside the tab selector from any tab. Checkmarks are saved per user and station and do not bypass interlocks.
 
 **Stream Manager** is available to users with stream-management access
 (`stream_master`, `stream_admin`, or the existing `StreamControl` grant, subject
@@ -204,6 +212,15 @@ from their parent window. The frontend uses the configured backend origin as
 `postMessage`'s target origin; bearer tokens never enter iframe URLs or storage.
 The message contains `token` and `visible`. Session changes clear the old media
 resources; repeated messages with the same token retain them.
+
+The Mission Live programme frame (`#gs26-program-frame`) and its parent exchange
+two messages, no credentials. The page posts `gs26-program-fallback`
+(`fallback`: no camera on the programme, `viewport_height`: the video area's
+height in CSS pixels, `covered`) to its parent on change and every 2 s; the
+parent accepts it only from that frame and answers `gs26-program-covered`
+(`covered`), sent to the frame's origin, while its System overview covers the
+area. The page accepts that only from its parent and then leaves the fallback
+artwork undrawn. Clean feeds and monitors post nothing.
 
 Camera publishing uses authenticated, same-origin endpoints:
 

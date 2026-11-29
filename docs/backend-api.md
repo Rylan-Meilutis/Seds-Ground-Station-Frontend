@@ -1131,10 +1131,13 @@ does not insert a model. Dashboard live-camera cards use the scoped preview URLs
 and `can_preview_live`, and persist only camera IDs and presentation settings.
 
 `kind` may be `video` (browser-supported media/HLS), `iframe` or `webrtc` (backend-hosted player),
-or `mjpeg`. Multiple online streams become selectable camera angles. When none are online, the
-Mission Live program shows the 3D vehicle. The Dashboard itself has no model.
+or `mjpeg`. Multiple online streams become selectable camera angles. When none plays, the
+program shows its vehicle artwork and valve panel. The Dashboard itself has no model.
 Mission Live and Settings → Streamer embed `program_url`, a delayed HLS program with matching delayed telemetry, banner and camera
-layout. They buffer rather than falling back to live data. Scoped expiring URLs support media
+layout. The program buffers rather than falling back to live data. Only Mission Live, for an
+operator, covers the program's video area with the live System overview while the program shows no
+camera, when the station serves a diagram (`GET /api/diagrams`; see
+[media-and-dashboard.md](media-and-dashboard.md)); the program itself is unchanged. Scoped expiring URLs support media
 elements without bearer headers. The T−/T+ clock appears in the dashboard status bar and Mission
 data banner. The streamer program receives `telemetry.t_clock`, formatted at the delayed snapshot
 time, and shows an unknown value while buffering; it must not substitute the live launch clock.

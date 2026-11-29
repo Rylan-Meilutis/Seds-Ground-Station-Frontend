@@ -3090,6 +3090,22 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             let managing = !viewer_only
                 && !*streamer_mode.read()
                 && *active_main_tab.read() == MainTab::StreamManager;
+            // Mission Live for an operator: the live System overview where the
+            // camera would be while none plays. Not on a stream-only surface
+            // (streamer mode, stream viewers): the audience sees only the delayed programme.
+            let mission_overview = (!viewer_only
+                && !*streamer_mode.read()
+                && *active_main_tab.read() == MainTab::Mission)
+                .then(|| {
+                    let layout = layout_config.read();
+                    live_diagrams::OverviewSources {
+                        board_status,
+                        network_topology,
+                        flight_state,
+                        layout_view: layout.as_ref().and_then(|l| l.live_diagram.clone()),
+                        test_fire_mode: layout.as_ref().is_some_and(|l| l.test_fire_mode),
+                    }
+                });
             return rsx! {
                 div {style:"height:var(--gs26-app-height,100dvh);font-family:system-ui,sans-serif;display:flex;flex-direction:column;background:{theme.tab_shell_background};color:{theme.text_primary};",
                     igt_view::IgtBanner {}
@@ -3106,6 +3122,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             div {id:"gs26-media-slot",style:"height:calc(100% - 44px);min-height:0;"}
                         } else {
                             LiveStreamTab {manager_mode:managing,program_only:!managing,dedicated:true,theme:theme.clone(),
+                                system_overview:mission_overview.clone(),
                                 on_open_voice:move |_|{},on_open_media:move |_|stream_camera_tool.set(true),
                                 // Saved data and the flight replay, for replaying a landed flight to the stream.
                                 on_open_saved_data:move |_|open_dashboard_tool(MainTab::DataExport, active_main_tab, dashboard_customization),

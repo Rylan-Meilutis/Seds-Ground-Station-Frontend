@@ -109,6 +109,20 @@ dashboard's rules (including OVR, the per-binding staleness and full screen).
 `tests/live-diagrams-browser.mjs` drives the tab in demo mode and a test-fire
 replay: each mode's view, full-screen enter and exit, and a phone width.
 
+### Mission Live
+
+While the delayed programme shows no camera, Mission Live covers the
+programme's video area with the station mode's view (no view picker), sized
+to that area, with its full-screen button; the programme bar stays below
+([media-and-dashboard.md](media-and-dashboard.md)). It is the same live
+diagram as the tab (built once, updated in place, idle while hidden) and
+mounts only while it shows. It needs a station that serves at least one valid
+topology of its own (`GET /api/diagrams`); otherwise the programme keeps its
+artwork and valve panel. Not shown in streamer mode or to stream viewers, who
+see the delayed programme only. `tests/mission-live-overview-browser.mjs`
+checks the fit at desktop and phone widths, in-place updates, a hidden page,
+a camera taking the area back and a station without a diagram.
+
 ## Raw streams tab
 
 **Raw streams** (`raw-streams`) lists every telemetry stream the station
