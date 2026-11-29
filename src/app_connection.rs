@@ -36,10 +36,7 @@ mod objc_poke {
 /// Recover only an installation-paired station after an unreachable saved
 /// address. Public discovery hints are never used to send stored credentials.
 #[cfg(not(target_arch = "wasm32"))]
-async fn recover_paired_station(
-    original_base: &str,
-    skip_tls: bool,
-) -> Option<AuthSessionStatus> {
+async fn recover_paired_station(original_base: &str, skip_tls: bool) -> Option<AuthSessionStatus> {
     let mut session = auth::current_session()?;
     let (base, status) = crate::native_station::find(&session, skip_tls).await?;
     // Do not override a station the user selected while discovery was running.

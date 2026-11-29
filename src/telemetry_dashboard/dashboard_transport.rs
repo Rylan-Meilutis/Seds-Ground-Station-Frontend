@@ -44,7 +44,10 @@ fn websocket_idle_deadline_allows_jitter_but_recovers_stalls() {
 pub(crate) fn http_get_json<T: serde::de::DeserializeOwned + 'static>(
     path: &str,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
-    http_get_json_captured(path, recording_download::ExportOwner::capture_observer_selected(|| true))
+    http_get_json_captured(
+        path,
+        recording_download::ExportOwner::capture_observer_selected(|| true),
+    )
 }
 
 /// Same existing GET algorithm with an immutable caller-owned auth/base context.
@@ -53,8 +56,15 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
     path: &str,
     owner: Result<std::rc::Rc<recording_download::ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
-    let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
-    let request = owner.as_ref().map(|owner| recording_download::saved_json::<T>(&path, owner.clone())).map_err(Clone::clone);
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
+    let request = owner
+        .as_ref()
+        .map(|owner| recording_download::saved_json::<T>(&path, owner.clone()))
+        .map_err(Clone::clone);
     async move {
         let owner = owner?;
         let request = request?;
@@ -63,9 +73,18 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
         let result = request.await;
         #[cfg(target_arch = "wasm32")]
         let result = {
-            let timeout = if path == "/api/recent" || path.starts_with("/api/recordings/report?") { 300_000 } else { 15_000 };
+            let timeout = if path == "/api/recent" || path.starts_with("/api/recordings/report?") {
+                300_000
+            } else {
+                15_000
+            };
             let fetch = Box::pin(request);
-            match futures_util::future::select(fetch, Box::pin(gloo_timers::future::TimeoutFuture::new(timeout))).await {
+            match futures_util::future::select(
+                fetch,
+                Box::pin(gloo_timers::future::TimeoutFuture::new(timeout)),
+            )
+            .await
+            {
                 futures_util::future::Either::Left((result, _)) => result,
                 futures_util::future::Either::Right(_) => Err(format!("HTTP GET {path} timed out")),
             }
@@ -109,16 +128,22 @@ fn native_ws_connect_timeout() -> std::time::Duration {
 // Live rows use the client's receipt clock, while /api/recent uses the
 // backend's wall clock. Align historical receipt times before merging or a
 // Pi with a skewed clock loses its entire history at the first live packet.
-async fn fetch_recent_rows_for_reseed(seed: &telemetry_reseed_continuity::Seed) -> Result<Vec<TelemetryRow>, String> {
+async fn fetch_recent_rows_for_reseed(
+    seed: &telemetry_reseed_continuity::Seed,
+) -> Result<Vec<TelemetryRow>, String> {
     #[derive(Deserialize)]
     struct HistoryClock {
         utc_ms: i64,
     }
-    if !seed.current() { return Err("Original reseed owner retired before request".into()); }
+    if !seed.current() {
+        return Err("Original reseed owner retired before request".into());
+    }
     let before = current_wallclock_ms();
     let clock = http_get_json::<HistoryClock>("/api/system/time").await;
     let after = current_wallclock_ms();
-    if !seed.current() { return Err("Original reseed owner retired during clock read".into()); }
+    if !seed.current() {
+        return Err("Original reseed owner retired during clock read".into());
+    }
     let mut rows = fetch_recent_rows_raw(seed).await?;
     rows.retain(|row| graph_row_allowed(row.timestamp_ms));
     match clock {
@@ -154,7 +179,9 @@ mod history_clock_tests {
 
     #[test]
     fn old_future_display_seed_is_excluded_without_rewriting_raw_timestamps() {
-        let row = |timestamp_ms| TelemetryRow { over_range: 0, over_range_low: 0,
+        let row = |timestamp_ms| TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
             source_timestamp_ms: None,
             timestamp_ms,
             received_timestamp_ms: timestamp_ms,
@@ -177,7 +204,9 @@ mod history_clock_tests {
         let server_now = 1_700_000_000_000i64;
         let client_now = server_now + 86_400_000;
         let mut rows: Vec<TelemetryRow> = (0..=600)
-            .map(|second| TelemetryRow { over_range: 0, over_range_low: 0,
+            .map(|second| TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
                 source_timestamp_ms: None,
                 timestamp_ms: server_now - 600_000 + second * 1000,
                 received_timestamp_ms: 0,
@@ -202,26 +231,40 @@ mod history_clock_tests {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Result<Vec<TelemetryRow>, String> {
-    let mut rows =
-        recording_download::saved_json_in_context::<Vec<TelemetryRow>>("/api/recent?display=true&max_rows=12000", seed.http_owner(), seed.read_context()).await?;
+async fn fetch_recent_rows_raw(
+    seed: &telemetry_reseed_continuity::Seed,
+) -> Result<Vec<TelemetryRow>, String> {
+    let mut rows = recording_download::saved_json_in_context::<Vec<TelemetryRow>>(
+        "/api/recent?display=true&max_rows=12000",
+        seed.http_owner(),
+        seed.read_context(),
+    )
+    .await?;
     normalize_telemetry_rows_for_runtime(&mut rows);
     Ok(rows)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Result<Vec<TelemetryRow>, String> {
+async fn fetch_recent_rows_raw(
+    seed: &telemetry_reseed_continuity::Seed,
+) -> Result<Vec<TelemetryRow>, String> {
     use futures_util::StreamExt;
 
     let owner = seed.http_owner();
     let context = seed.read_context();
-    owner.check()?; context.check_current()?;
+    owner.check()?;
+    context.check_current()?;
     let path = "/api/recent?display=true&max_rows=12000".to_string();
     if let Some(reply) = station_link::request("GET", &path, None) {
         if !reply.ok() {
-            return Err(format!("HTTP {}: {}", reply.status, reply.text().chars().take(200).collect::<String>()));
+            return Err(format!(
+                "HTTP {}: {}",
+                reply.status,
+                reply.text().chars().take(200).collect::<String>()
+            ));
         }
-        let mut rows = serde_json::from_slice::<Vec<TelemetryRow>>(&reply.body).map_err(|e| format!("invalid JSON ({e})"))?;
+        let mut rows = serde_json::from_slice::<Vec<TelemetryRow>>(&reply.body)
+            .map_err(|e| format!("invalid JSON ({e})"))?;
         normalize_telemetry_rows_for_runtime(&mut rows);
         return Ok(rows);
     }
@@ -232,15 +275,16 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
         format!("{base}{path}")
     };
     let (connect_timeout, timeout) = native_http_timeouts(&path);
-    let client =
-        auth::build_native_http_client(owner.skip_tls(), connect_timeout, timeout)?;
+    let client = auth::build_native_http_client(owner.skip_tls(), connect_timeout, timeout)?;
     let skip_tls = owner.skip_tls();
 
     let mut request = client.get(url);
     if let Some(token) = owner.token() {
         request = request.bearer_auth(token);
     }
-    if let Some(epoch) = context.epoch() { request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch); }
+    if let Some(epoch) = context.epoch() {
+        request = request.header(station_policy_context::HTTP_EPOCH_HEADER, epoch);
+    }
     let response = context.wait(&owner, request.send()).await?.map_err(|e| {
         format!(
             "request send failed: {e:?} (base={} skip_tls={skip_tls} path={path})",
@@ -248,7 +292,8 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
         )
     })?;
 
-    owner.check()?; context.check_current()?;
+    owner.check()?;
+    context.check_current()?;
     let status = response.status();
     let content_type = response
         .headers()
@@ -277,7 +322,8 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
                 UrlConfig::base_http()
             )
         })?;
-        owner.check()?; context.check_current()?;
+        owner.check()?;
+        context.check_current()?;
         let mut rows = serde_json::from_str::<Vec<TelemetryRow>>(&body).map_err(|e| {
             let snippet: String = body.chars().take(200).collect();
             format!("invalid JSON ({e}): {}", snippet.trim())
@@ -290,7 +336,8 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
     let mut buffered = Vec::<u8>::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = context.wait(&owner, stream.next()).await? {
-        owner.check()?; context.check_current()?;
+        owner.check()?;
+        context.check_current()?;
         let chunk = chunk.map_err(|e| format!("stream read failed: {e}"))?;
         buffered.extend_from_slice(&chunk);
         while let Some(newline_idx) = buffered.iter().position(|b| *b == b'\n') {
@@ -313,7 +360,8 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
             rows.push(row);
         }
     }
-    owner.check()?; context.check_current()?;
+    owner.check()?;
+    context.check_current()?;
     let tail = String::from_utf8_lossy(&buffered);
     let trimmed = tail.trim();
     if !trimmed.is_empty() {
@@ -333,9 +381,14 @@ async fn fetch_recent_rows_raw(seed: &telemetry_reseed_continuity::Seed) -> Resu
 }
 
 pub(crate) fn http_post_json<B: Serialize, T: serde::de::DeserializeOwned + 'static>(
-    path: &str, body: &B,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
-    let path = if path.starts_with('/') { path.to_owned() } else { format!("/{path}") };
+    path: &str,
+    body: &B,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
     let owner = recording_download::ExportOwner::capture_observer_selected(|| true);
     station_settings_request::post_captured_independent(&path, body, owner)
 }
@@ -347,58 +400,129 @@ struct AlertAckRequest {
 }
 
 fn post_remote_alert_ack(
-    warning_timestamp_ms: i64, error_timestamp_ms: i64,
+    warning_timestamp_ms: i64,
+    error_timestamp_ms: i64,
     owner: std::rc::Rc<recording_download::ExportOwner>,
-) -> impl std::future::Future<Output=Result<(),String>> + 'static + use<> {
-    let request=station_settings_request::post_captured::<_,AlertAckStateMsg>(
-        "/api/alerts/ack", &AlertAckRequest {warning_timestamp_ms,error_timestamp_ms}, Ok(owner));
-    async move { let _ = request.await?; Ok(()) }
-}
-
-fn http_post_empty(path: &str) -> impl std::future::Future<Output=Result<(),String>> + 'static + use<> {
-    let path=if path.starts_with('/') {path.to_owned()} else {format!("/{path}")};
-    let owner=recording_download::ExportOwner::capture_observer_selected(||true);
+) -> impl std::future::Future<Output = Result<(), String>> + 'static + use<> {
+    let request = station_settings_request::post_captured::<_, AlertAckStateMsg>(
+        "/api/alerts/ack",
+        &AlertAckRequest {
+            warning_timestamp_ms,
+            error_timestamp_ms,
+        },
+        Ok(owner),
+    );
     async move {
-        let owner=owner?;
-        owner.check()?;
-        if let Some(reply)=station_link::request("POST",&path,None) {
-            if !reply.ok(){return Err(format!("HTTP {}: {}",reply.status,reply.text().chars().take(200).collect::<String>()));}
-            return Ok(());
-        }
-        let base=if owner.base().is_empty() {
-            #[cfg(not(target_arch="wasm32"))] {"http://localhost:3000".to_owned()}
-            #[cfg(target_arch="wasm32")] {web_sys::window().ok_or("Window unavailable")?.location().origin().map_err(|_|"Origin unavailable")?}
-        }else{owner.base().trim_end_matches('/').to_owned()};
-        #[cfg(not(target_arch="wasm32"))]
-        let (status,text)={
-            let client=auth::build_native_http_client(owner.skip_tls(),std::time::Duration::from_secs(8),std::time::Duration::from_secs(8))?;
-            let mut request=client.post(format!("{base}{path}"));
-            if let Some(token)=owner.token(){request=request.bearer_auth(token);}
-            owner.check()?;
-            let response=owner.wait(request.send()).await?.map_err(|e|e.to_string())?;
-            let status=response.status().as_u16();
-            let text=owner.wait(response.text()).await?.map_err(|e|e.to_string())?;
-            (status,text)
-        };
-        #[cfg(target_arch="wasm32")]
-        let(status,text)={
-            let controller=web_sys::AbortController::new().map_err(|_|"Cancellation unavailable")?;
-            let _cancel=HttpAbortOnDrop(controller.clone());let signal=controller.signal();
-            let mut request=gloo_net::http::Request::post(&format!("{base}{path}"))
-                .abort_signal(Some(&signal)).redirect(web_sys::RequestRedirect::Error);
-            if let Some(token)=owner.token(){request=request.header("Authorization",&format!("Bearer {token}"));}
-            let send=async{let response=request.send().await.map_err(|e|e.to_string())?;let status=response.status();let text=response.text().await.map_err(|e|e.to_string())?;Ok::<_,String>((status,text))};
-            match owner.wait(futures_util::future::select(Box::pin(send),Box::pin(gloo_timers::future::TimeoutFuture::new(8000)))).await? {
-                futures_util::future::Either::Left((result,_))=>result?,
-                futures_util::future::Either::Right(_)=>return Err("Notification request timed out".into()),
-            }
-        };
-        owner.check()?;
-        if !(200..300).contains(&status){return Err(format!("HTTP {status}: {}",text.chars().take(200).collect::<String>()));}
+        let _ = request.await?;
         Ok(())
     }
 }
-fn dismiss_notification_remote(id:u64)->impl std::future::Future<Output=Result<(),String>>+'static + use<> {
+
+fn http_post_empty(
+    path: &str,
+) -> impl std::future::Future<Output = Result<(), String>> + 'static + use<> {
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
+    let owner = recording_download::ExportOwner::capture_observer_selected(|| true);
+    async move {
+        let owner = owner?;
+        owner.check()?;
+        if let Some(reply) = station_link::request("POST", &path, None) {
+            if !reply.ok() {
+                return Err(format!(
+                    "HTTP {}: {}",
+                    reply.status,
+                    reply.text().chars().take(200).collect::<String>()
+                ));
+            }
+            return Ok(());
+        }
+        let base = if owner.base().is_empty() {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                "http://localhost:3000".to_owned()
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                web_sys::window()
+                    .ok_or("Window unavailable")?
+                    .location()
+                    .origin()
+                    .map_err(|_| "Origin unavailable")?
+            }
+        } else {
+            owner.base().trim_end_matches('/').to_owned()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let (status, text) = {
+            let client = auth::build_native_http_client(
+                owner.skip_tls(),
+                std::time::Duration::from_secs(8),
+                std::time::Duration::from_secs(8),
+            )?;
+            let mut request = client.post(format!("{base}{path}"));
+            if let Some(token) = owner.token() {
+                request = request.bearer_auth(token);
+            }
+            owner.check()?;
+            let response = owner
+                .wait(request.send())
+                .await?
+                .map_err(|e| e.to_string())?;
+            let status = response.status().as_u16();
+            let text = owner
+                .wait(response.text())
+                .await?
+                .map_err(|e| e.to_string())?;
+            (status, text)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (status, text) = {
+            let controller =
+                web_sys::AbortController::new().map_err(|_| "Cancellation unavailable")?;
+            let _cancel = HttpAbortOnDrop(controller.clone());
+            let signal = controller.signal();
+            let mut request = gloo_net::http::Request::post(&format!("{base}{path}"))
+                .abort_signal(Some(&signal))
+                .redirect(web_sys::RequestRedirect::Error);
+            if let Some(token) = owner.token() {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            let send = async {
+                let response = request.send().await.map_err(|e| e.to_string())?;
+                let status = response.status();
+                let text = response.text().await.map_err(|e| e.to_string())?;
+                Ok::<_, String>((status, text))
+            };
+            match owner
+                .wait(futures_util::future::select(
+                    Box::pin(send),
+                    Box::pin(gloo_timers::future::TimeoutFuture::new(8000)),
+                ))
+                .await?
+            {
+                futures_util::future::Either::Left((result, _)) => result?,
+                futures_util::future::Either::Right(_) => {
+                    return Err("Notification request timed out".into());
+                }
+            }
+        };
+        owner.check()?;
+        if !(200..300).contains(&status) {
+            return Err(format!(
+                "HTTP {status}: {}",
+                text.chars().take(200).collect::<String>()
+            ));
+        }
+        Ok(())
+    }
+}
+fn dismiss_notification_remote(
+    id: u64,
+) -> impl std::future::Future<Output = Result<(), String>> + 'static + use<> {
     http_post_empty(&format!("/api/notifications/{id}/dismiss"))
 }
 
@@ -514,8 +638,10 @@ fn clear_all_notifications_local_and_remote(
     notification_history.set(Vec::new());
     // Clearing the center is explicit; hiding/expiring a popup is only local.
     for notice in history {
-        let request=dismiss_notification_remote(notice.id);
-        spawn_detached(async move { let _=request.await; });
+        let request = dismiss_notification_remote(notice.id);
+        spawn_detached(async move {
+            let _ = request.await;
+        });
     }
 }
 
@@ -671,7 +797,8 @@ mod notification_owner_tests {
         });
         popups
     }
-    const PAST_AUTO_DISMISS: Duration = Duration::from_millis(NOTIFICATION_AUTO_DISMISS_MS as u64 + 700);
+    const PAST_AUTO_DISMISS: Duration =
+        Duration::from_millis(NOTIFICATION_AUTO_DISMISS_MS as u64 + 700);
 
     #[tokio::test(flavor = "current_thread")]
     async fn auto_dismiss_ends_with_the_dashboard_that_shows_the_popup() {
@@ -696,7 +823,10 @@ mod notification_owner_tests {
             shown.set(false);
         });
         run_for(&mut dom, PAST_AUTO_DISMISS).await;
-        assert!(popups.active.try_peek().is_err(), "the dashboard's signals were dropped");
+        assert!(
+            popups.active.try_peek().is_err(),
+            "the dashboard's signals were dropped"
+        );
     }
 }
 
@@ -921,7 +1051,11 @@ async fn seed_from_db(
 
     let queue_snapshot = || -> Vec<TelemetryRow> {
         if let Ok(q) = TELEMETRY_QUEUE.lock() {
-            if q.current() { q.iter().cloned().collect() } else { Vec::new() }
+            if q.current() {
+                q.iter().cloned().collect()
+            } else {
+                Vec::new()
+            }
         } else {
             Vec::new()
         }
@@ -932,8 +1066,11 @@ async fn seed_from_db(
     }
 
     // ---- Telemetry history (/api/recent) ----
-    let existing_rows_before_seed = UI_TELEMETRY_STORE.lock().ok()
-        .map(|store| store.rows.len()).unwrap_or(0);
+    let existing_rows_before_seed = UI_TELEMETRY_STORE
+        .lock()
+        .ok()
+        .map(|store| store.rows.len())
+        .unwrap_or(0);
     if let Ok(mut rows) = RESEED_HISTORY_BRIDGE.lock() {
         rows.clear();
     }
@@ -958,8 +1095,11 @@ async fn seed_from_db(
             list = compact_rows_for_ui(list);
             // Only actual local ingress in the original local domain can be
             // a floor; restored offline/database rows never gain provenance.
-            let local_rows = UI_TELEMETRY_STORE.lock().ok()
-                .map(|store| store.live_snapshot()).unwrap_or_default();
+            let local_rows = UI_TELEMETRY_STORE
+                .lock()
+                .ok()
+                .map(|store| store.live_snapshot())
+                .unwrap_or_default();
             list = merge_reseed_with_local_rows(list, local_rows);
             log!("[seed] /api/recent ok compacted_rows={}", list.len());
 
@@ -981,7 +1121,8 @@ async fn seed_from_db(
                 data_chart::charts_cache_reseed_ingest_rows(chunk);
                 cooperative_yield().await;
                 if graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
-                    || !continuity.current() {
+                    || !continuity.current()
+                {
                     return Ok(());
                 }
             }
@@ -1011,7 +1152,8 @@ async fn seed_from_db(
             // Atomically swap the prepared reseed cache in. Empty /api/recent
             // means empty history and should clear stale offline data.
             if graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
-                || !continuity.current() {
+                || !continuity.current()
+            {
                 return Ok(());
             }
             charts_cache_finish_reseed_build();
@@ -1071,12 +1213,12 @@ async fn seed_from_db(
                 "warning" => w.push(AlertMsg {
                     timestamp_ms: a.timestamp_ms,
                     message: a.message,
-                    condition:a.condition,
+                    condition: a.condition,
                 }),
                 "error" => e.push(AlertMsg {
                     timestamp_ms: a.timestamp_ms,
                     message: a.message,
-                    condition:a.condition,
+                    condition: a.condition,
                 }),
                 _ => {}
             }
@@ -1110,7 +1252,9 @@ async fn seed_from_db(
         && alive.load(Ordering::Relaxed)
     {
         clear_command_feedback_latches();
-        BOARD_ABORT_SIGNAL.read().constrain_launch_policy(&mut policy);
+        BOARD_ABORT_SIGNAL
+            .read()
+            .constrain_launch_policy(&mut policy);
         action_policy.set(policy);
     }
 
@@ -1213,12 +1357,40 @@ async fn connect_ws_supervisor(
     // station's socket, unchanged.
     if let Some(station) = station_link::local() {
         return connect_local_station(
-            epoch, station, warnings, errors, ack_warning_ts, ack_error_ts, remote_alert_acks_enabled,
-            notifications, notification_history, message_history, dismissed_notifications, unread_notification_ids,
-            action_policy, recording_status, fill_targets, network_time, launch_clock, network_topology,
-            warning_event_counter, error_event_counter, flight_state, board_status, rocket_gps, rocket_gps_altitude_m,
-            user_gps, user_gps_altitude_m, layout_config, layout_loading, layout_error, layout_error_dismissed,
-            layout_request_base, calibration_has_sensors, calibration_request_base, alive,
+            epoch,
+            station,
+            warnings,
+            errors,
+            ack_warning_ts,
+            ack_error_ts,
+            remote_alert_acks_enabled,
+            notifications,
+            notification_history,
+            message_history,
+            dismissed_notifications,
+            unread_notification_ids,
+            action_policy,
+            recording_status,
+            fill_targets,
+            network_time,
+            launch_clock,
+            network_topology,
+            warning_event_counter,
+            error_event_counter,
+            flight_state,
+            board_status,
+            rocket_gps,
+            rocket_gps_altitude_m,
+            user_gps,
+            user_gps_altitude_m,
+            layout_config,
+            layout_loading,
+            layout_error,
+            layout_error_dismissed,
+            layout_request_base,
+            calibration_has_sensors,
+            calibration_request_base,
+            alive,
         )
         .await;
     }
@@ -1369,7 +1541,6 @@ async fn connect_ws_supervisor(
     Ok(())
 }
 
-
 /// The live connection to a local station (demo, replay file): its frames go
 /// through the same handlers as a station socket's, commands go to the local
 /// station, which answers them itself. Runs until the dashboard reconnects
@@ -1417,7 +1588,10 @@ async fn connect_local_station(
     let (tx, mut commands) = futures_channel::mpsc::unbounded::<QueuedCommand>();
     #[cfg(target_arch = "wasm32")]
     {
-        *WS_SENDER.write() = Some(WsSender { ws: None, local: Some(tx) });
+        *WS_SENDER.write() = Some(WsSender {
+            ws: None,
+            local: Some(tx),
+        });
         queue_ws_open_event(epoch, ws_url.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -1432,31 +1606,85 @@ async fn connect_local_station(
                 }
             }
         });
-        let (mut popups, mut history, mut unread) = (notifications, notification_history, unread_notification_ids);
-        note_ws_connected_and_restore_data_flow(ws_url.clone(), epoch, &mut popups, &mut history, &mut unread);
+        let (mut popups, mut history, mut unread) =
+            (notifications, notification_history, unread_notification_ids);
+        note_ws_connected_and_restore_data_flow(
+            ws_url.clone(),
+            epoch,
+            &mut popups,
+            &mut history,
+            &mut unread,
+        );
         refresh_flight_state_after_ws_reconnect(flight_state, epoch);
         refresh_layout_after_ws_reconnect(
-            layout_config, layout_loading, layout_error, layout_error_dismissed, layout_request_base,
-            calibration_has_sensors, calibration_request_base, action_policy,
+            layout_config,
+            layout_loading,
+            layout_error,
+            layout_error_dismissed,
+            layout_request_base,
+            calibration_has_sensors,
+            calibration_request_base,
+            action_policy,
         );
     }
     #[cfg(target_arch = "wasm32")]
-    let _ = (notifications, notification_history, unread_notification_ids, flight_state);
+    let _ = (
+        notifications,
+        notification_history,
+        unread_notification_ids,
+        flight_state,
+    );
     #[cfg(target_arch = "wasm32")]
-    let _ = (warnings, errors, ack_warning_ts, ack_error_ts, remote_alert_acks_enabled, message_history, dismissed_notifications,
-        recording_status, fill_targets, network_time, launch_clock, network_topology, warning_event_counter, error_event_counter,
-        board_status, rocket_gps, rocket_gps_altitude_m, user_gps, user_gps_altitude_m, layout_config, layout_loading,
-        layout_error, layout_error_dismissed, layout_request_base, calibration_has_sensors, calibration_request_base, action_policy);
+    let _ = (
+        warnings,
+        errors,
+        ack_warning_ts,
+        ack_error_ts,
+        remote_alert_acks_enabled,
+        message_history,
+        dismissed_notifications,
+        recording_status,
+        fill_targets,
+        network_time,
+        launch_clock,
+        network_topology,
+        warning_event_counter,
+        error_event_counter,
+        board_status,
+        rocket_gps,
+        rocket_gps_altitude_m,
+        user_gps,
+        user_gps_altitude_m,
+        layout_config,
+        layout_loading,
+        layout_error,
+        layout_error_dismissed,
+        layout_request_base,
+        calibration_has_sensors,
+        calibration_request_base,
+        action_policy,
+    );
     station.connected();
     log!("[WS] local station connected (epoch={epoch})");
-    while alive.load(Ordering::Relaxed) && *WS_EPOCH.peek() == epoch && station_link::local().is_some_and(|s| std::rc::Rc::ptr_eq(&s, &station)) {
+    while alive.load(Ordering::Relaxed)
+        && *WS_EPOCH.peek() == epoch
+        && station_link::local().is_some_and(|s| std::rc::Rc::ptr_eq(&s, &station))
+    {
         // Hidden page: the demo or replay holds still (no simulation, no
         // frames, no timer) until it shows, then carries on from there.
         if !crate::telemetry_dashboard::live_diagrams::pace::page_visible() {
             let held = station.hold_hidden(current_wallclock_ms());
-            let woke = futures_util::future::select(Box::pin(crate::telemetry_dashboard::live_diagrams::pace::until_visible()), commands.next()).await;
+            let woke = futures_util::future::select(
+                Box::pin(crate::telemetry_dashboard::live_diagrams::pace::until_visible()),
+                commands.next(),
+            )
+            .await;
             match woke {
-                futures_util::future::Either::Right((Some(queued), _)) if queued.owner.is_current() => station.command(&queued.wire),
+                futures_util::future::Either::Right((Some(queued), _))
+                    if queued.owner.is_current() =>
+                {
+                    station.command(&queued.wire)
+                }
                 futures_util::future::Either::Right((None, waiting)) => waiting.await,
                 _ => {}
             }
@@ -1478,11 +1706,32 @@ async fn connect_local_station(
             }
             #[cfg(not(target_arch = "wasm32"))]
             handle_ws_message(
-                &frame, condition_connection, warnings, errors, ack_warning_ts, ack_error_ts, remote_alert_acks_enabled,
-                notifications, notification_history, message_history, dismissed_notifications, unread_notification_ids,
-                action_policy, recording_status, fill_targets, network_time, launch_clock, network_topology,
-                warning_event_counter, error_event_counter, flight_state, board_status, rocket_gps, rocket_gps_altitude_m,
-                user_gps, user_gps_altitude_m,
+                &frame,
+                condition_connection,
+                warnings,
+                errors,
+                ack_warning_ts,
+                ack_error_ts,
+                remote_alert_acks_enabled,
+                notifications,
+                notification_history,
+                message_history,
+                dismissed_notifications,
+                unread_notification_ids,
+                action_policy,
+                recording_status,
+                fill_targets,
+                network_time,
+                launch_clock,
+                network_topology,
+                warning_event_counter,
+                error_event_counter,
+                flight_state,
+                board_status,
+                rocket_gps,
+                rocket_gps_altitude_m,
+                user_gps,
+                user_gps_altitude_m,
             );
         }
         let tick = futures_util::future::select(
@@ -1504,7 +1753,9 @@ async fn connect_local_station(
     if *WS_EPOCH.peek() == epoch {
         *WS_SENDER.write() = None;
     }
-    ALERT_CONDITION_VIEW.write().disconnect(condition_connection);
+    ALERT_CONDITION_VIEW
+        .write()
+        .disconnect(condition_connection);
     Ok(())
 }
 
@@ -1556,7 +1807,7 @@ async fn connect_ws_once_wasm(
         return Ok(());
     }
 
-    let condition_connection=ALERT_CONDITION_VIEW.write().begin_connection();
+    let condition_connection = ALERT_CONDITION_VIEW.write().begin_connection();
     let base_ws = UrlConfig::base_ws();
     let ws_url = auth_ws_url(&base_ws);
 
@@ -1569,7 +1820,10 @@ async fn connect_ws_once_wasm(
     let last_activity_ms = std::rc::Rc::new(std::cell::Cell::new(monotonic_now_ms()));
 
     *WS_RAW.write() = Some(ws.clone());
-    *WS_SENDER.write() = Some(WsSender { ws: Some(ws.clone()), local: None });
+    *WS_SENDER.write() = Some(WsSender {
+        ws: Some(ws.clone()),
+        local: None,
+    });
 
     let (closed_tx, closed_rx) = oneshot::channel::<()>();
     let closed_tx = std::rc::Rc::new(std::cell::RefCell::new(Some(closed_tx)));
@@ -1703,7 +1957,9 @@ async fn connect_ws_once_wasm(
         *WS_RAW.write() = None;
     }
 
-    ALERT_CONDITION_VIEW.write().disconnect(condition_connection);
+    ALERT_CONDITION_VIEW
+        .write()
+        .disconnect(condition_connection);
     Err("websocket closed".to_string())
 }
 
@@ -1846,15 +2102,17 @@ async fn connect_ws_once_native(
         return Ok(());
     }
 
-    let condition_connection=ALERT_CONDITION_VIEW.write().begin_connection();
+    let condition_connection = ALERT_CONDITION_VIEW.write().begin_connection();
     let base_ws = UrlConfig::base_ws();
     let owner = native_session::Owner::new(epoch, base_ws.clone(), auth::current_token());
-    let owns_session = || owner.is_current(
-        alive.load(Ordering::Relaxed),
-        *WS_EPOCH.peek(),
-        &UrlConfig::base_ws(),
-        auth::current_token().as_deref(),
-    );
+    let owns_session = || {
+        owner.is_current(
+            alive.load(Ordering::Relaxed),
+            *WS_EPOCH.peek(),
+            &UrlConfig::base_ws(),
+            auth::current_token().as_deref(),
+        )
+    };
     let ws_url = auth_ws_url(&base_ws);
 
     log!(
@@ -1865,23 +2123,11 @@ async fn connect_ws_once_native(
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<QueuedCommand>();
     *WS_SENDER.write() = Some(WsSender { tx });
     let connect_timeout = native_ws_connect_timeout();
-    let connect_result = native_session::await_owned(timeout(connect_timeout, async {
-        if UrlConfig::_skip_tls_verify() && ws_url.starts_with("wss://") {
-            let tls = insecure_rustls_connector()
-                .map_err(|e| format!("[WS] rustls connector build failed: {e}"))?;
-            tokio_tungstenite::connect_async_tls_with_config(
-                ws_url.as_str(),
-                None,
-                false,
-                Some(tls),
-            )
-            .await
-            .map_err(|e| format!("[WS] connect failed: {e}"))
-        } else if ws_url.starts_with("wss://") {
-            #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
-            {
-                let tls = platform_rustls_connector()
-                    .map_err(|e| format!("[WS] platform rustls connector build failed: {e}"))?;
+    let connect_result = native_session::await_owned(
+        timeout(connect_timeout, async {
+            if UrlConfig::_skip_tls_verify() && ws_url.starts_with("wss://") {
+                let tls = insecure_rustls_connector()
+                    .map_err(|e| format!("[WS] rustls connector build failed: {e}"))?;
                 tokio_tungstenite::connect_async_tls_with_config(
                     ws_url.as_str(),
                     None,
@@ -1890,21 +2136,38 @@ async fn connect_ws_once_native(
                 )
                 .await
                 .map_err(|e| format!("[WS] connect failed: {e}"))
-            }
-            #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
-            {
+            } else if ws_url.starts_with("wss://") {
+                #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
+                {
+                    let tls = platform_rustls_connector()
+                        .map_err(|e| format!("[WS] platform rustls connector build failed: {e}"))?;
+                    tokio_tungstenite::connect_async_tls_with_config(
+                        ws_url.as_str(),
+                        None,
+                        false,
+                        Some(tls),
+                    )
+                    .await
+                    .map_err(|e| format!("[WS] connect failed: {e}"))
+                }
+                #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
+                {
+                    tokio_tungstenite::connect_async(ws_url.as_str())
+                        .await
+                        .map_err(|e| format!("[WS] connect failed: {e}"))
+                }
+            } else {
                 tokio_tungstenite::connect_async(ws_url.as_str())
                     .await
                     .map_err(|e| format!("[WS] connect failed: {e}"))
             }
-        } else {
-            tokio_tungstenite::connect_async(ws_url.as_str())
-                .await
-                .map_err(|e| format!("[WS] connect failed: {e}"))
-        }
-    }), &owns_session)
+        }),
+        &owns_session,
+    )
     .await;
-    let Some(connect_result) = connect_result else { return Ok(()); };
+    let Some(connect_result) = connect_result else {
+        return Ok(());
+    };
 
     let mut ws_stream = match connect_result {
         Ok(Ok((stream, _response))) => stream,
@@ -1962,18 +2225,25 @@ async fn connect_ws_once_native(
             log!("[WS] activity timeout; reconnecting and reseeding");
             break;
         }
-        let event = native_session::await_owned(timeout(Duration::from_millis(250), async {
-            tokio::select! {
-                outgoing = rx.recv() => NativeWsEvent::Outgoing(outgoing.map(Box::new)),
-                incoming = ws_stream.next() => NativeWsEvent::Incoming(incoming),
-            }
-        }), &owns_session)
+        let event = native_session::await_owned(
+            timeout(Duration::from_millis(250), async {
+                tokio::select! {
+                    outgoing = rx.recv() => NativeWsEvent::Outgoing(outgoing.map(Box::new)),
+                    incoming = ws_stream.next() => NativeWsEvent::Incoming(incoming),
+                }
+            }),
+            &owns_session,
+        )
         .await;
 
         // The selected frame/command belongs to the captured session, never
         // whichever station or authentication happens to be current now.
-        if !owns_session() { break; }
-        let Some(event) = event else { break; };
+        if !owns_session() {
+            break;
+        }
+        let Some(event) = event else {
+            break;
+        };
         let Ok(next_event) = event else {
             continue;
         };
@@ -1984,13 +2254,18 @@ async fn connect_ws_once_native(
 
         match next_event {
             NativeWsEvent::Outgoing(Some(queued)) => {
-                if !queued.owner.is_current() { continue; }
+                if !queued.owner.is_current() {
+                    continue;
+                }
                 let QueuedCommand { owner, wire } = *queued;
                 if !matches!(
-                    native_session::await_owned(timeout(
-                        Duration::from_secs(5),
-                        ws_stream.send(Message::Text(wire.into()))
-                    ), || owns_session() && owner.is_current())
+                    native_session::await_owned(
+                        timeout(
+                            Duration::from_secs(5),
+                            ws_stream.send(Message::Text(wire.into()))
+                        ),
+                        || owns_session() && owner.is_current()
+                    )
                     .await,
                     Some(Ok(Ok(())))
                 ) {
@@ -2031,10 +2306,13 @@ async fn connect_ws_once_native(
             }
             NativeWsEvent::Incoming(Some(Ok(Message::Ping(payload)))) => {
                 if !matches!(
-                    native_session::await_owned(timeout(
-                        Duration::from_secs(5),
-                        ws_stream.send(Message::Pong(payload))
-                    ), &owns_session)
+                    native_session::await_owned(
+                        timeout(
+                            Duration::from_secs(5),
+                            ws_stream.send(Message::Pong(payload))
+                        ),
+                        &owns_session
+                    )
                     .await,
                     Some(Ok(Ok(())))
                 ) {
@@ -2054,11 +2332,15 @@ async fn connect_ws_once_native(
 
     // Retired work must neither clear a replacement sender nor report a
     // connection failure against the newly selected station/authentication.
-    if !owns_session() { return Ok(()); }
+    if !owns_session() {
+        return Ok(());
+    }
     note_ws_connection_state(false, ws_url, Some("websocket closed".to_string()), epoch);
     *WS_SENDER.write() = None;
 
-    ALERT_CONDITION_VIEW.write().disconnect(condition_connection);
+    ALERT_CONDITION_VIEW
+        .write()
+        .disconnect(condition_connection);
     Err("websocket closed".to_string())
 }
 
@@ -2073,7 +2355,9 @@ fn try_handle_ws_telemetry_message_fast(
         return false;
     };
 
-    let Ok(permit) = incoming_epoch::PacketPermit::capture(s) else { return true; };
+    let Ok(permit) = incoming_epoch::PacketPermit::capture(s) else {
+        return true;
+    };
 
     note_ws_connected_from_live_message(
         *WS_EPOCH.read(),
@@ -2101,7 +2385,9 @@ fn try_handle_ws_telemetry_message_fast(
             }
 
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return true; }
+                if !q.bind(&permit) {
+                    return true;
+                }
                 q.push_back(row);
                 trim_telemetry_queue_to_live_window(&mut q);
             }
@@ -2131,7 +2417,9 @@ fn try_handle_ws_telemetry_message_fast(
                 None
             };
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return true; }
+                if !q.bind(&permit) {
+                    return true;
+                }
                 if let Some(v) = reseed_live.as_mut() {
                     q.reserve(batch.len());
                     for row in batch {
@@ -2183,13 +2471,25 @@ mod cleared_history_tests {
     use super::*;
     #[test]
     fn a_history_clear_drops_only_events_at_or_before_the_cutoff() {
-        let alert = |timestamp_ms| AlertMsg { timestamp_ms, message: "fixture".into(), condition: None };
+        let alert = |timestamp_ms| AlertMsg {
+            timestamp_ms,
+            message: "fixture".into(),
+            condition: None,
+        };
         let mut alerts = vec![alert(90), alert(100), alert(101)];
         assert!(retain_alerts_after(&mut alerts, 100));
-        assert_eq!(alerts.iter().map(|a| a.timestamp_ms).collect::<Vec<_>>(), vec![101]);
+        assert_eq!(
+            alerts.iter().map(|a| a.timestamp_ms).collect::<Vec<_>>(),
+            vec![101]
+        );
         assert!(!retain_alerts_after(&mut alerts, 100));
-        let ack: AlertAckStateMsg = serde_json::from_str(r#"{"warning_ack_timestamp_ms":1,"error_ack_timestamp_ms":2}"#).unwrap();
-        assert_eq!(ack.history_cleared_through_ms, 0, "older stations omit the clear field");
+        let ack: AlertAckStateMsg =
+            serde_json::from_str(r#"{"warning_ack_timestamp_ms":1,"error_ack_timestamp_ms":2}"#)
+                .unwrap();
+        assert_eq!(
+            ack.history_cleared_through_ms, 0,
+            "older stations omit the clear field"
+        );
     }
 }
 
@@ -2209,12 +2509,16 @@ fn first_alert_ack_state_on(connection: u64) -> bool {
 /// came back behind it, would otherwise hide a new occurrence. Later states on
 /// the same connection only move acknowledgements forward.
 fn merge_remote_alert_ack(local_ms: i64, station_ms: i64, first_on_connection: bool) -> i64 {
-    if first_on_connection { station_ms } else { local_ms.max(station_ms) }
+    if first_on_connection {
+        station_ms
+    } else {
+        local_ms.max(station_ms)
+    }
 }
 
 fn handle_ws_message(
     s: &str,
-    condition_connection:u64,
+    condition_connection: u64,
     warnings: Signal<Vec<AlertMsg>>,
     errors: Signal<Vec<AlertMsg>>,
     ack_warning_ts: Signal<i64>,
@@ -2240,8 +2544,12 @@ fn handle_ws_message(
     user_gps: Signal<Option<(f64, f64)>>,
     _user_gps_altitude_m: Signal<Option<f64>>,
 ) {
-    let Ok(permit) = incoming_epoch::PacketPermit::capture(s) else { return; };
-    if permit.check_current().is_err() { return; }
+    let Ok(permit) = incoming_epoch::PacketPermit::capture(s) else {
+        return;
+    };
+    if permit.check_current().is_err() {
+        return;
+    }
 
     if try_handle_ws_telemetry_message_fast(
         s,
@@ -2287,8 +2595,19 @@ fn handle_ws_message(
     let _user_gps = user_gps;
 
     let Ok(msg) = serde_json::from_str::<WsInMsg>(s) else {
-        if serde_json::from_str::<serde_json::Value>(s).ok().and_then(|value|value.get("ty").and_then(|kind|kind.as_str()).map(|kind|kind=="AlertConditions")).unwrap_or(false) {
-            ALERT_CONDITION_VIEW.write().invalidate(condition_connection);
+        if serde_json::from_str::<serde_json::Value>(s)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("ty")
+                    .and_then(|kind| kind.as_str())
+                    .map(|kind| kind == "AlertConditions")
+            })
+            .unwrap_or(false)
+        {
+            ALERT_CONDITION_VIEW
+                .write()
+                .invalidate(condition_connection);
         }
         return;
     };
@@ -2318,7 +2637,9 @@ fn handle_ws_message(
 
             // Queue telemetry for UI batch flush
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return; }
+                if !q.bind(&permit) {
+                    return;
+                }
                 q.push_back(row);
                 trim_telemetry_queue_to_live_window(&mut q);
             }
@@ -2349,7 +2670,9 @@ fn handle_ws_message(
                 None
             };
             if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
-                if !q.bind(&permit) { return; }
+                if !q.bind(&permit) {
+                    return;
+                }
                 if let Some(v) = reseed_live.as_mut() {
                     q.reserve(batch.len());
                     for row in batch {
@@ -2430,7 +2753,11 @@ fn handle_ws_message(
             }
         }
 
-        WsInMsg::AlertConditions(snapshot)=>{ALERT_CONDITION_VIEW.write().ingest(condition_connection,snapshot);}
+        WsInMsg::AlertConditions(snapshot) => {
+            ALERT_CONDITION_VIEW
+                .write()
+                .ingest(condition_connection, snapshot);
+        }
         WsInMsg::AlertAckState(ack_state) => {
             // A station-wide history clear applies to every viewer, acks or not.
             drop_cleared_alert_history(warnings, errors, ack_state.history_cleared_through_ms);
@@ -2444,8 +2771,11 @@ fn handle_ws_message(
                 if next_warning_ack != *ack_warning_ts.read() {
                     ack_warning_ts.set(next_warning_ack);
                 }
-                let next_error_ack =
-                    merge_remote_alert_ack(*ack_error_ts.read(), ack_state.error_ack_timestamp_ms, first);
+                let next_error_ack = merge_remote_alert_ack(
+                    *ack_error_ts.read(),
+                    ack_state.error_ack_timestamp_ms,
+                    first,
+                );
                 if next_error_ack != *ack_error_ts.read() {
                     ack_error_ts.set(next_error_ack);
                 }

@@ -42,7 +42,10 @@ fn media_tabs_are_selected_without_platform_gates() {
     ] {
         assert_ungated(&body(connection, signature), signature);
     }
-    let available = body(connection, "fn _available_main_tabs(");
+    let available = body(connection, "fn _available_main_tabs(")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(
         available.contains("MainTab::VoiceChat, MainTab::Media"),
         "voice and media are always offered"

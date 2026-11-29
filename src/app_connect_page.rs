@@ -514,7 +514,9 @@ pub fn Connect() -> Element {
 // Uses the same URL normalization as manual entry. Selection never changes TLS
 // policy itself; the click handler restores only this origin's saved preference.
 #[cfg(not(target_arch = "wasm32"))]
-fn discovered_station_fields(station: &crate::native_station::StationHint) -> (&'static str, String) {
+fn discovered_station_fields(
+    station: &crate::native_station::StationHint,
+) -> (&'static str, String) {
     split_base_url_for_connect(&station.base)
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -525,10 +527,15 @@ mod discovery_selection_tests {
         for (base, expected) in [
             ("https://192.0.2.8:8443", ("https://", "192.0.2.8:8443")),
             ("http://192.0.2.9:3000", ("http://", "192.0.2.9:3000")),
-            ("https://[2001:db8::1]:443", ("https://", "[2001:db8::1]:443")),
+            (
+                "https://[2001:db8::1]:443",
+                ("https://", "[2001:db8::1]:443"),
+            ),
         ] {
             let station = crate::native_station::StationHint {
-                name: "Example".into(), role: "rrls".into(), base: base.into(),
+                name: "Example".into(),
+                role: "rrls".into(),
+                base: base.into(),
             };
             let (scheme, host) = discovered_station_fields(&station);
             assert_eq!((scheme, host.as_str()), expected);

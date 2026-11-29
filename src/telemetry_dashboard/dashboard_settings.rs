@@ -865,7 +865,9 @@ mod native_settings_mount_tests {
         // The Connect route supplies no dashboard Card context. Mount the same
         // native Settings component directly, without a dashboard or WebView.
         let mut dom = VirtualDom::new(NativeSettingsPage);
-        dom.in_scope(ScopeId::ROOT, || persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout"));
+        dom.in_scope(ScopeId::ROOT, || {
+            persist::set_string(super::layout_settings_tab::SETTINGS_SECTION_KEY, "layout")
+        });
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
         eprintln!("DISCONNECTED_NATIVE_SETTINGS_RENDER {html}");
@@ -1466,27 +1468,50 @@ fn LaunchClockBadge(
     let mut queued = use_signal(|| false);
     let mut queued_owner = use_signal(|| None::<std::rc::Rc<recording_download::ExportOwner>>);
     let queued_alive = recording_download::use_export_lifetime();
-    use_future(move || {let alive = queued_alive.clone(); async move {
-        loop {
-            if !alive.load(std::sync::atomic::Ordering::Acquire) {return;}
-            if queued_owner.peek().as_ref().is_some_and(|owner| !owner.is_current()) {
-                queued_owner.set(None);
-                queued.set(false);
+    use_future(move || {
+        let alive = queued_alive.clone();
+        async move {
+            loop {
+                if !alive.load(std::sync::atomic::Ordering::Acquire) {
+                    return;
+                }
+                if queued_owner
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|owner| !owner.is_current())
+                {
+                    queued_owner.set(None);
+                    queued.set(false);
+                }
+                let request_alive = alive.clone();
+                let owner = recording_download::ExportOwner::capture_selected(move || {
+                    request_alive.load(std::sync::atomic::Ordering::Acquire)
+                });
+                let response = match &owner {
+                    Ok(owner) => {
+                        recording_download::saved_json::<serde_json::Value>(
+                            "/api/gse/status",
+                            owner.clone(),
+                        )
+                        .await
+                    }
+                    Err(error) => Err(error.clone()),
+                };
+                if !alive.load(std::sync::atomic::Ordering::Acquire) {
+                    return;
+                }
+                if owner.as_ref().is_ok_and(|owner| !owner.is_current()) {
+                    continue;
+                }
+                let pending = response
+                    .ok()
+                    .is_some_and(|status| status["launch_queued"].as_bool() == Some(true));
+                queued_owner.set(owner.as_ref().ok().cloned());
+                queued.set(pending);
+                status_push::wait("/api/gse/status", 500).await;
             }
-            let request_alive = alive.clone();
-            let owner = recording_download::ExportOwner::capture_selected(move || request_alive.load(std::sync::atomic::Ordering::Acquire));
-            let response = match &owner {
-                Ok(owner) => recording_download::saved_json::<serde_json::Value>("/api/gse/status", owner.clone()).await,
-                Err(error) => Err(error.clone()),
-            };
-            if !alive.load(std::sync::atomic::Ordering::Acquire) {return;}
-            if owner.as_ref().is_ok_and(|owner| !owner.is_current()) {continue;}
-            let pending = response.ok().is_some_and(|status| status["launch_queued"].as_bool() == Some(true));
-            queued_owner.set(owner.as_ref().ok().cloned());
-            queued.set(pending);
-            status_push::wait("/api/gse/status", 500).await;
         }
-    }});
+    });
     {
         let launch_clock = launch_clock;
         let network_time = network_time;
@@ -1581,10 +1606,14 @@ fn LaunchClockBadge(
                 .duration_ms
                 .and_then(|_| monotonic_tminus_display_ms(clock, None))
                 .map(format_launch_clock_delta)
-                .unwrap_or_else(|| crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()),
+                .unwrap_or_else(|| {
+                    crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
+                }),
             LaunchClockKind::TPlus => launch_clock_tplus_elapsed_ms(clock, None, None)
                 .map(format_launch_clock_delta)
-                .unwrap_or_else(|| crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()),
+                .unwrap_or_else(|| {
+                    crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
+                }),
             LaunchClockKind::Idle => format_launch_clock_delta(
                 clock
                     .duration_ms

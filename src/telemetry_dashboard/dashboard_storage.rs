@@ -472,11 +472,15 @@ fn clear_data_caches_and_reseed() {
 }
 
 fn graph_history_key() -> String {
-    format!("graph_history_floor_v1:{}", normalize_base_url(UrlConfig::base_http()))
+    format!(
+        "graph_history_floor_v1:{}",
+        normalize_base_url(UrlConfig::base_http())
+    )
 }
 fn load_graph_history_floor() {
     let floor = persist::get_string(&graph_history_key())
-        .and_then(|s| serde_json::from_str::<(i64, i64)>(&s).ok()).unwrap_or((0, 0));
+        .and_then(|s| serde_json::from_str::<(i64, i64)>(&s).ok())
+        .unwrap_or((0, 0));
     GRAPH_SERVER_FLOOR_MS.store(floor.0, Ordering::Relaxed);
     GRAPH_CLIENT_FLOOR_MS.store(floor.1, Ordering::Relaxed);
 }
@@ -489,7 +493,10 @@ fn clear_current_dashboard_data_without_reseed() {
     let server_now = client_now.saturating_sub(GRAPH_CLOCK_OFFSET_MS.load(Ordering::Relaxed));
     GRAPH_SERVER_FLOOR_MS.store(server_now, Ordering::Relaxed);
     GRAPH_CLIENT_FLOOR_MS.store(client_now, Ordering::Relaxed);
-    persist::set_string(&graph_history_key(), &serde_json::to_string(&(server_now, client_now)).unwrap());
+    persist::set_string(
+        &graph_history_key(),
+        &serde_json::to_string(&(server_now, client_now)).unwrap(),
+    );
     GRAPH_HISTORY_GENERATION.fetch_add(1, Ordering::Relaxed);
     charts_cache_cancel_reseed_build();
     persist::_remove(TELEMETRY_CACHE_STORAGE_KEY);
@@ -547,7 +554,11 @@ fn display_clock_moved_back(previous_ms: i64, now_ms: i64, clear_floor_ms: i64) 
 
 fn observe_display_wall_clock(now_ms: i64) {
     let previous_ms = LAST_DISPLAY_WALL_MS.swap(now_ms, Ordering::Relaxed);
-    if display_clock_moved_back(previous_ms, now_ms, GRAPH_CLIENT_FLOOR_MS.load(Ordering::Relaxed)) {
+    if display_clock_moved_back(
+        previous_ms,
+        now_ms,
+        GRAPH_CLIENT_FLOOR_MS.load(Ordering::Relaxed),
+    ) {
         // Invalidate a previous clear cutoff before checking the incoming row.
         GRAPH_SERVER_FLOOR_MS.store(0, Ordering::Relaxed);
         GRAPH_CLIENT_FLOOR_MS.store(0, Ordering::Relaxed);
@@ -556,8 +567,10 @@ fn observe_display_wall_clock(now_ms: i64) {
 }
 
 fn apply_pending_display_clock_reset() {
-    if !DISPLAY_CLOCK_RESET_PENDING.swap(false, Ordering::Relaxed) { return; }
-    if let Ok(mut store)=UI_TELEMETRY_STORE.lock() {
+    if !DISPLAY_CLOCK_RESET_PENDING.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.dashboard_history.reset_display_epoch();
     }
     persist::_remove(&graph_history_key());
@@ -591,8 +604,14 @@ mod prefetch_radii_tests {
 
     #[test]
     fn only_an_operator_change_restarts_the_full_download() {
-        assert!(!prefetch_radii_changed(1609, 1609), "first mount applies the stored radii");
-        assert!(!prefetch_radii_changed(1609, 1609), "Settings mounting with the same radii");
+        assert!(
+            !prefetch_radii_changed(1609, 1609),
+            "first mount applies the stored radii"
+        );
+        assert!(
+            !prefetch_radii_changed(1609, 1609),
+            "Settings mounting with the same radii"
+        );
         assert!(prefetch_radii_changed(3000, 1609), "a changed user radius");
         assert!(!prefetch_radii_changed(3000, 1609));
         assert!(prefetch_radii_changed(3000, 500), "a changed rocket radius");
