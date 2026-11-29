@@ -66,6 +66,40 @@ class MacosDmgPackaging(unittest.TestCase):
             self.assertFalse(staged[0].exists())
             self.assertEqual(binary.read_bytes(), b"debug executable including original symbols")
 
+    def test_busy_hdiutil_create_is_retried_then_succeeds(self):
+        # macos-15-intel CI: "hdiutil: create failed - Resource busy".
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "out.dmg"
+            attempts = []
+            def tool(argv, **kwargs):
+                attempts.append(argv)
+                if len(attempts) < 3:
+                    target.write_bytes(b"partial")
+                    raise subprocess.CalledProcessError(1, argv)
+                target.write_bytes(b"image")
+            with patch.object(build, "run", side_effect=tool), patch.object(build, "_macos_major_version", return_value=15), \
+                 patch.object(build.time, "sleep") as sleep, contextlib.redirect_stdout(io.StringIO()):
+                build._create_macos_dmg(root, root, target, 100)
+            self.assertEqual(len(attempts), 3)
+            self.assertTrue(all(a[:2] == ["hdiutil", "create"] for a in attempts))
+            self.assertEqual(target.read_bytes(), b"image")
+            self.assertEqual(sleep.call_count, 2)
+
+    def test_persistent_dmg_failure_still_fails_after_the_last_attempt(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def tool(argv, **kwargs):
+                raise subprocess.CalledProcessError(1, argv)
+            with patch.object(build, "run", side_effect=tool) as run, \
+                 patch.object(build, "_macos_major_version", return_value=15), \
+                 patch.object(build.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build._create_macos_dmg(root, root, root / "out.dmg", 100)
+            self.assertEqual(run.call_count, build.DMG_CREATE_ATTEMPTS)
+
     def test_macos_27_uses_diskutil_image_without_deprecated_hdiutil_calls(self):
         # macOS 27 prints a deprecation WARNING (fatal in CI) for hdiutil create and
         # imageinfo; CI run 45768623479 on the xcode-27 image.
