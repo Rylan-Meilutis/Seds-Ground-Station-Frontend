@@ -192,8 +192,11 @@ function ensureMapProtocolOnce() {
                 scheduleMissingTileRefresh();
                 return {data: await transparentTileArrayBuffer()};
             }
-            const cacheLookupOptions = mapFirstPaintGateActive ? {timeoutMs: STARTUP_TILE_CACHE_LOOKUP_BUDGET_MS} : undefined;
-            const cached = await readCachedTileArrayBuffer(cacheName, url, cacheLookupOptions);
+            // Cache first, always (also in the first seconds after start-up and
+            // while the station is reachable): a cached tile paints at once and
+            // costs the station nothing. Only a miss goes to the station; the
+            // pre-cache refreshes old tiles in the background.
+            const cached = await readCachedTileArrayBuffer(cacheName, url, {allowPersistent: true});
             if (cached) {
                 logMapInitTiming("first-tile", {source: "cache", url});
                 maybeFinishMapFirstPaintFromTile(coords);
@@ -205,7 +208,7 @@ function ensureMapProtocolOnce() {
             return {data};
         } catch (primaryError) {
             try {
-                const cached = await readCachedTileArrayBuffer(cacheName, url);
+                const cached = await readCachedTileArrayBuffer(cacheName, url, {allowPersistent: true});
                 if (cached) {
                     logMapInitTiming("first-tile", {source: "cache-after-error", url});
                     maybeFinishMapFirstPaintFromTile(coords);
@@ -326,7 +329,7 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
             writeTileMemoryCache(cacheName, url, data);
             forgetMissingTile(cacheName, url);
             if (data.byteLength <= TILE_CACHE_MAX_TILE_BYTES) {
-                const headers = new Headers(response.headers);
+                const headers = stampedTileHeaders(response);
                 const cacheResponse = new Response(cloneTileArrayBuffer(data), {
                     status: response.status, statusText: response.statusText, headers,
                 });
@@ -392,7 +395,7 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
         writeTileMemoryCache(cacheName, url, data);
         forgetMissingTile(cacheName, url);
         if (data.byteLength <= TILE_CACHE_MAX_TILE_BYTES) {
-            const headers = new Headers(response.headers);
+            const headers = stampedTileHeaders(response);
             const cacheResponse = new Response(cloneTileArrayBuffer(data), {
                 status: response.status, statusText: response.statusText, headers,
             });
@@ -416,22 +419,33 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
 async function prefetchTileToPersistentCache(cacheName, url) {
     if (!url) throw new Error("tile url missing");
     if (!tileFetchAllowedForUrl(url)) throw new Error(`unsupported tile url: ${url}`);
-    if (!tileCacheEnabled() || !tileCacheSupported()) return;
+    if (!tileCacheEnabled()) return;
     if (isKnownMissingTile(cacheName, url)) return;
-    if (hasTileMemoryCache(cacheName, url)) return;
+    if (!tileCacheSupported()) {
+        // No Cache API in this WebView: the native app's tile handler keeps
+        // what it fetches on disk, so fetching the tile caches it. Its disk
+        // copy says how old it is; an old one is fetched again from the station.
+        if (!nativeTileProxyUrl(url)) return;
+        const response = await fetchRasterTile(cacheName, url);
+        if (tileIsStale(response) && !stationLinkDown()) await fetchRasterTile(cacheName, url, tileRefreshUrl(url));
+        return;
+    }
 
     const cache = await runBrowserTileCacheOp(async () => await openTileCache(cacheName));
     if (!cache) return;
     const cacheKey = tileCacheRequestKey(url);
     const cached = await runBrowserTileCacheOp(async () => await cache.match(cacheKey, {ignoreVary: true}));
+    const stale = !!cached && tileIsStale(cached);
     if (await readValidatedCachedTile(cacheName, url, cached)) {
         forgetMissingTile(cacheName, url);
-        return;
+        // Fresh, or old but the station is away: keep the cached copy.
+        if (!stale || stationLinkDown()) return;
     }
 
     await runInflightTileFetch(cacheName, url, async () => {
         await yieldBrowserTileWork();
-        const response = await fetchRasterTile(cacheName, url);
+        // A refresh skips the native handler's disk copy too.
+        const response = await fetchRasterTile(cacheName, url, stale ? tileRefreshUrl(url) : url);
         if (!response.ok) {
             if (response.status === 404 || response.status === 410) {
                 rememberMissingTile(cacheName, url, response.status);
@@ -446,9 +460,13 @@ async function prefetchTileToPersistentCache(cacheName, url) {
             return;
         }
         try {
+            const data = await response.arrayBuffer();
+            const stamped = new Response(data, {status: response.status, statusText: response.statusText, headers: stampedTileHeaders(response)});
             await runBrowserTileCacheOp(async () => {
-                await cache.put(cacheKey, response);
+                await cache.put(cacheKey, stamped);
             });
+            // A refreshed tile replaces the copy the map holds in memory.
+            if (stale) writeTileMemoryCache(cacheName, url, data);
             forgetMissingTile(cacheName, url);
             if (Number.isFinite(contentLength) && contentLength >= 0) {
                 bumpStoredTileCacheUsageBytes(contentLength);

@@ -335,8 +335,46 @@ function isRasterTileData(data) {
         || (b.length >= 12 && b[0] === 82 && b[1] === 73 && b[2] === 70 && b[3] === 70 && b[8] === 87 && b[9] === 69 && b[10] === 66 && b[11] === 80);
 }
 
-async function fetchRasterTile(cacheName, url) {
-    const response = await fetch(url);
+// A cached tile older than this is fetched again by the pre-cache (while the
+// station is reachable); the map keeps showing the cached copy meanwhile.
+const TILE_REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const TILE_CACHED_AT_HEADER = "x-gs26-cached-at";
+
+/** When a tile was fetched from the station: the app's stamp (the native tile
+ *  handler sends its disk copy's age the same way), else the HTTP date. */
+function tileFetchedAtMs(response) {
+    try {
+        const headers = response && response.headers;
+        if (!headers) return NaN;
+        const stamped = Number(headers.get(TILE_CACHED_AT_HEADER));
+        if (Number.isFinite(stamped) && stamped > 0) return stamped;
+        const date = Date.parse(String(headers.get("date") || ""));
+        return Number.isFinite(date) ? date : NaN;
+    } catch (e) {
+        return NaN;
+    }
+}
+
+function tileIsStale(response) {
+    const at = tileFetchedAtMs(response);
+    return Number.isFinite(at) && Date.now() - at > TILE_REFRESH_AFTER_MS;
+}
+
+/** Headers to cache a fetched tile with: stamped with its fetch time. */
+function stampedTileHeaders(response) {
+    const headers = new Headers(response.headers);
+    if (!Number(headers.get(TILE_CACHED_AT_HEADER))) headers.set(TILE_CACHED_AT_HEADER, String(Date.now()));
+    return headers;
+}
+
+/** The URL that makes the native tile handler skip its disk copy. */
+function tileRefreshUrl(url) {
+    if (!nativeTileProxyUrl(url)) return url;
+    return `${url}${String(url).includes("?") ? "&" : "?"}refresh=1`;
+}
+
+async function fetchRasterTile(cacheName, url, fetchUrl = url) {
+    const response = await fetch(fetchUrl);
     if (response.status === 204 || !response.ok) {
         if ([204, 404, 410].includes(response.status)) rememberMissingTile(cacheName, url, response.status);
         throw new Error(`tile fetch failed: ${response.status}`);
@@ -507,6 +545,8 @@ function clearTileRuntimeCaches(options = {}) {
     }
     suppressHighResPrefetch(500);
     stopTrackingTilePrefetch();
+    cancelPrecache();
+    precacheSkippedKeys.clear();
     currentPrefetchKey = null;
     autoHighResPrefetchCompleted = false;
     setTilePrefetchState({
@@ -540,6 +580,8 @@ async function clearPersistentTileCaches(options = {}) {
 
 async function clearAllGroundMapTileCaches() {
     clearTileRuntimeCaches({clearZoomMetadata: true});
+    // Also when only the native disk cache holds tiles (no Cache API).
+    forgetPrecacheDone();
     tilePersistentClearPromise = clearPersistentTileCaches()
         .finally(() => {
             tilePersistentClearPromise = null;

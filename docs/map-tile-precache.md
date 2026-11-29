@@ -1,16 +1,22 @@
 # Map tile pre-cache
 
-The map's imagery comes from the station as tiles. So that the map paints at
-once (and offline) the first time the operator opens it, the app caches the
-tiles of that first view in the background beforehand. The job is short and
-bounded; once the map is on screen, the map's own tile loading takes over.
+The map's imagery comes from the station as tiles. The app caches the
+station's tiles on the device in the background after it starts, and the map
+always takes a tile from that cache first, whether or not the station is
+reachable: the map paints at once, the station serves each tile once instead
+of on every view, and the map keeps working when the station can no longer be
+reached. The background job runs once per station and area: later starts with
+the same station, pad and radius do nothing.
 
 The code is in `static/ground_map/05_prefetch.js` (`schedulePrecache` and the
 functions after it); the Map Tile Prefetch switch in Settings turns it off.
 
 ## What it caches
 
-The tiles the map shows when it opens, and one zoom level either side:
+The job has two phases.
+
+**1. The opening view.** The tiles the map shows when it opens, and one zoom
+level either side, around:
 
 1. the view the map was left at (saved per device);
 2. the station's default view (`/api/map_config` centre and zoom), once the
@@ -18,52 +24,115 @@ The tiles the map shows when it opens, and one zoom level either side:
 3. the last known pad/rocket position (kept when telemetry goes stale);
 4. the operator's last known position.
 
-With none of these yet (first launch, no fix) it waits for one.
-
 Each is a viewport around the point (the map's size, or the window's while
 the map is hidden, enlarged so a rotated map is covered). The opening zoom
-comes first for every point, then one level in, then one level out.
+comes first for every point, then one level in, then one level out. Once the
+map has been on screen in this page load this phase is skipped: the map loads,
+and caches, what it shows.
+
+**2. The area.** Everything within the User Prefetch Radius of the operator
+and the Rocket Prefetch Radius of the pad/rocket (last known positions), at
+every zoom from the station's lowest to its highest, with the same 5-tile
+margin as **Prefetch Map Tiles**. These are the tiles that button downloads.
+Coarse zooms come first, so an interrupted run still leaves the whole area
+usable at low zoom.
+
+With no position yet (first launch, no fix, no telemetry) it waits for one.
 
 ## Limits
 
-| Limit | Value |
-| --- | --- |
-| Tiles | 240, and no more than 24 MB at the running tile-size estimate |
-| Time | 60 s of active caching, not counting pauses |
-| Pace | 2 tiles at a time, then a 250 ms gap and an idle moment of the page (at most about 8 tiles a second) |
-| Start | after the map's startup delay (2.5 s phones, 12 s web, 20 s desktop) |
+| Limit | Opening view | Area |
+| --- | --- | --- |
+| Tiles | 240, and no more than 24 MB at the running tile-size estimate | the whole radius; not started when its estimate exceeds the Cache Storage Limit (shown as "budget low" until the next start) |
+| Time | 60 s of active caching, not counting pauses | none; it continues on the next start if interrupted |
+| Pace | 2 tiles at a time, then a 250 ms gap and an idle moment of the page (at most about 8 tiles a second) | the same |
+| Start | after the map's startup delay (2.5 s phones, 12 s web, 20 s desktop) | right after the opening view |
+
+At the default radius (1 mile) and a station with zooms 5 to 12, the area is
+about 1,150 tiles per position, a few minutes of background caching. Tiles
+already in the cache (and less than 7 days old) are skipped without a request.
 
 There are no zero-delay timer loops: with the map off screen, cache calls do
 not yield through timers, and between batches the job waits a real gap.
 
+## Cache first, refreshed in the background
+
+- The map asks the cache before the station, always: also while the station
+  is up and in the first seconds after the map starts. Only a tile that is not
+  cached is fetched from the station, then shown and cached (stamped with its
+  fetch time, `x-gs26-cached-at`).
+- The native tile handler does the same with its disk copy, and tells the page
+  how old that copy is (`x-gs26-cached-at`).
+- Tiles are kept fresh by the pre-cache, not by the map waiting on the
+  network: when it goes over the area (on the first start, a changed plan, or
+  once its 7-day record expires) a cached tile older than 7 days is fetched
+  again, paced like the rest, while the station is connected and the page is
+  visible; newer ones are skipped without a request. A refresh asks the native
+  handler to skip its disk copy (`?refresh=1`). The map keeps showing the old
+  copy until the new one is cached. With the station away an old tile is kept.
+
 ## When it runs and when it does not
 
-- It runs only while the page is visible and the map is not. While the page is
-  hidden (tab in the background, app in the background, window minimized; see
+- It runs only while the page is visible. While the page is hidden (tab in the
+  background, app in the background, window minimized; see
   [hidden-page.md](hidden-page.md)) it waits without timers and resumes when
   the page shows.
-- When the map comes on screen it stops: the map loads, and caches, what it
-  shows.
+- It runs only while the station is connected. The app reports the station
+  link (`setGroundMapStationLink`, from the dashboard's WebSocket state); while
+  it is down the job waits without timers and resumes on reconnect. If every
+  request of three batches in a row fails while the link still reports up, the
+  job waits 30 s (or until a reconnect) before trying again; those tiles are
+  retried, not counted.
 - It does not start when the browser reports data saver or a 2G connection,
-  when the battery is at 20 % or less and not charging, or when the app sets
-  `window.__gs26_power_saver`. It tries again on the next page load.
-- When it finishes (or reaches its time limit) it remembers that for this
-  tile source and plan (station tiles URL, zoom range and the tile of each
-  point at the opening zoom) for 7 days, in local storage
-  (`gs26_map_precache_v1:<source>`). Later page loads with the same station
-  and view do nothing, without re-checking the cache. A new station, a moved
-  pad or a different saved view plans again. If most requests failed (station
-  unreachable) it is not remembered. Clearing the map caches forgets it.
+  or when the app sets `window.__gs26_power_saver`; it tries again on the next
+  page load. With the battery at 20 % or less and not charging (where the
+  browser reports the battery: Chrome, Android, Windows) it waits, without
+  timers, until the battery starts charging or its level changes.
+- The area phase also runs while the map is on screen, paced the same way and
+  yielding to the map's frames.
+- When a phase finishes it is remembered for 7 days, per tile source, in local
+  storage: `gs26_map_precache_v1:<source>` for the opening view and
+  `gs26_map_area_v1:<source>` for the area (its last 4 finished plans). A plan
+  is the station tiles URL and station address, the highest zoom, the radii
+  and the tile of each position (for the area, 2 zoom levels below the
+  highest, so GPS jitter and walking around the pad do not plan it again). A
+  new station, a moved pad or operator, a changed radius or a different saved
+  view plans again. If most requests failed (tiles the station does not have
+  are not failures) it is not remembered and the area starts over next time.
+- An interrupted area run (app closed, page hidden, station lost) saves where
+  it was, at most every 15 s and whenever it pauses, and continues there on the
+  next start.
+- Clearing the map caches forgets all of this. A finished **Prefetch Map
+  Tiles** download also counts as the area being cached.
 - A local station (demo, replay bundle) serves its own tiles; nothing is
   cached.
 
+## Where tiles are kept
+
+| Platform | Cache | Survives a restart |
+| --- | --- | --- |
+| Web | the browser's Cache API (`gs26-tiles-v2:<source>`), persistent storage requested | yes, until the browser evicts it or site data is cleared. The page itself comes from the station, so the cache serves an open page that lost the station, not a reload while it is away. Browsers offer the Cache API only to HTTPS (and localhost) pages: a station opened over plain HTTP gets no tile cache and no pre-cache, only what the browser's HTTP cache keeps; use the apps there. |
+| Android | the app's tile handler (`https://gs26.local/tiles/...`) keeps tiles in the app's cache directory; the WebView's Cache API keeps a second copy | yes, until Android clears the app cache for space |
+| iOS, macOS | the app's tile handler (`gs26://`) keeps tiles in `Library/Caches/gs26/tile-cache`; the WebView's Cache API, where it has one, keeps a copy | yes, until the OS clears caches for space |
+| Windows | the tile handler's `%LOCALAPPDATA%\gs26\tile-cache`, and the WebView2 Cache API | yes |
+| Linux (Pi) | the tile handler's `~/.cache/gs26/tile-cache` (`$XDG_CACHE_HOME`), and the WebKit Cache API where available | yes |
+
+Earlier builds kept the native tiles in the temporary directory, which many
+systems empty on reboot; clearing the map caches removes that folder too.
+The native handler answers from its disk cache before contacting the station
+(unless the pre-cache asks for a refresh), and keeps tiles per station address. Where the WebView has no Cache API the
+job still requests each tile, so the native handler stores it.
+
+When the station is unreachable the map takes tiles from the cache the same
+way (cache first), and a tile request that fails still falls back to the
+cache.
+
 ## Related tile work
 
-- **Prefetch Map Tiles** (Settings) still caches the whole configured radius around
-  the operator and the rocket at every zoom (User and Rocket Prefetch Radius). The
-  operator starts it, and changing a radius starts it again; opening the
-  dashboard or Settings no longer does. It is paced the same way and waits
-  while the page is hidden.
+- **Prefetch Map Tiles** (Settings) starts the whole-radius download at once,
+  faster (no gaps between tiles), and changing a radius starts it again.
+  Opening the dashboard or Settings does not; the automatic area phase covers
+  that. It waits while the page is hidden.
 - **Tracking prefetch** caches around the operator's position while the map is
   on screen (at most 800 tiles per plan). It does not run while the map is off
   screen.

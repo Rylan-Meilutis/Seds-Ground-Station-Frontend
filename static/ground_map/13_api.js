@@ -11,6 +11,7 @@
     api.scheduleHighResTilePrefetch = safeMapCallback("api scheduleHighResTilePrefetch", scheduleHighResTilePrefetch);
     api.prefetchGroundMapTiles = safeMapCallback("api prefetchGroundMapTiles", prefetchGroundMapTilesNow);
     api.setGroundMapPrefetchContext = safeMapCallback("api setGroundMapPrefetchContext", setGroundMapPrefetchContext);
+    api.setGroundMapStationLink = safeMapCallback("api setGroundMapStationLink", setGroundMapStationLink);
     api.setGroundMapFollowUser = safeMapCallback("api setGroundMapFollowUser", setGroundMapFollowUser);
     api.setGroundMapOrientationMode = safeMapCallback("api setGroundMapOrientationMode", setGroundMapOrientationMode);
     api.disableFollowUserFromMapInteraction = safeMapCallback("api disableFollowUserFromMapInteraction", disableFollowUserFromMapInteraction);
@@ -104,6 +105,7 @@
     window.centerGroundMapOn = api.centerGroundMapOn;
     window.getLastUserLatLng = api.getLastUserLatLng;
     window.setGroundMapPrefetchContext = api.setGroundMapPrefetchContext;
+    window.setGroundMapStationLink = api.setGroundMapStationLink;
     window.initCompassOnce = api.initCompassOnce;
     window.setGroundMapUserHeading = api.setGroundMapUserHeading;
     window.setGroundMapFollowUser = api.setGroundMapFollowUser;
