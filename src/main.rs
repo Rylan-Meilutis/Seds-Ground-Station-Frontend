@@ -89,7 +89,7 @@ fn init_rustls_crypto_provider() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn tile_cache_root() -> PathBuf {
-    std::env::temp_dir().join("gs26-tile-cache")
+    native_storage::tile_cache_root()
 }
 
 /// Desktop only: `--fullscreen` on the command line.
@@ -122,6 +122,21 @@ fn tile_cache_path(base: &str, z: u32, x: u32, y: u32) -> PathBuf {
 fn read_cached_tile(base: &str, z: u32, x: u32, y: u32) -> Option<Vec<u8>> {
     let path = tile_cache_path(base, z, x, y);
     fs::read(path).ok()
+}
+
+/// When the cached tile was stored, in Unix milliseconds.
+#[cfg(not(target_arch = "wasm32"))]
+fn cached_tile_stored_ms(base: &str, z: u32, x: u32, y: u32) -> Option<u128> {
+    let modified = fs::metadata(tile_cache_path(base, z, x, y))
+        .ok()?
+        .modified()
+        .ok()?;
+    Some(
+        modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis(),
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -455,6 +470,7 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
             .header("Access-Control-Allow-Origin", "*")
             .header("Access-Control-Allow-Methods", "GET, OPTIONS")
             .header("Access-Control-Allow-Headers", "*")
+            .header("Access-Control-Expose-Headers", "x-gs26-cached-at")
             .header("Cross-Origin-Resource-Policy", "cross-origin");
         if let Some(ct) = content_type {
             builder = builder.header("Content-Type", ct);
@@ -553,9 +569,22 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
         base, skip_tls, tile_url
     ));
 
-    if let Some(cached) = read_cached_tile(&base, z, x, y) {
+    // Cache first: the station is asked only on a miss, or when the page's
+    // pre-cache refreshes an old tile (`?refresh=1`). The page reads the
+    // copy's age from `x-gs26-cached-at`.
+    let refresh = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.split('&').any(|pair| pair == "refresh=1"));
+    if !refresh && let Some(cached) = read_cached_tile(&base, z, x, y) {
         debug_log::append("[protocol] cache hit, serving tile without upstream fetch");
-        return build_response(200, Some("image/jpeg"), cached);
+        let mut response = build_response(200, Some("image/jpeg"), cached);
+        if let Some(stored) = cached_tile_stored_ms(&base, z, x, y)
+            && let Ok(value) = stored.to_string().parse()
+        {
+            response.headers_mut().insert("x-gs26-cached-at", value);
+        }
+        return response;
     }
 
     let client = match reqwest::blocking::Client::builder()

@@ -401,7 +401,7 @@ pub(super) fn native_tile_cache_stats() -> (u64, u64) {
         (bytes, files)
     }
 
-    let (bytes, files) = walk(&std::env::temp_dir().join("gs26-tile-cache"));
+    let (bytes, files) = walk(&crate::native_storage::tile_cache_root());
     if let Ok(mut cache) = TILE_CACHE_STATS_CACHE.lock() {
         *cache = (now, bytes, files);
     }
@@ -456,8 +456,8 @@ pub(super) fn clear_browser_tile_and_data_caches() {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn clear_native_tile_cache() {
-    let path = std::env::temp_dir().join("gs26-tile-cache");
-    let _ = std::fs::remove_dir_all(path);
+    let _ = std::fs::remove_dir_all(crate::native_storage::tile_cache_root());
+    let _ = std::fs::remove_dir_all(crate::native_storage::legacy_tile_cache_root());
 }
 
 pub(super) fn clear_frontend_data_caches() {
