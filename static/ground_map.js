@@ -3042,16 +3042,13 @@ function ensureTrackingTilePrefetchLoop() {
 }
 
 function scheduleTrackingTilePrefetch(options = {}) {
-    // Around the user while the map is on screen; off screen the pre-cache
-    // covers the first view.
-    if (!shouldRunBrowserMapPrefetch() || !isGroundMapVisibleForPrefetch()) {
-        stopTrackingTilePrefetch();
-        refreshTilePrefetchEstimate();
-        return;
-    }
     const force = options.force === true;
     const tilesUrl = effectivePrefetchTilesUrl();
-    if (!tilesUrl || !mapPrefetchEnabled() || !tileFetchAllowedForUrl(tilesUrl) || !tilePrefetchSupported()) {
+    // Around the user while the map is on screen; off screen the pre-cache
+    // covers the first view. The visibility check reads the map's size (a
+    // style recalculation each GPS fix), so it comes after the cheap checks.
+    if (!shouldRunBrowserMapPrefetch() || !tilesUrl || !mapPrefetchEnabled() || !tileFetchAllowedForUrl(tilesUrl)
+        || !tilePrefetchSupported() || !isGroundMapVisibleForPrefetch()) {
         stopTrackingTilePrefetch();
         refreshTilePrefetchEstimate();
         return;
