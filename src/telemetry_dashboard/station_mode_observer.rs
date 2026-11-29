@@ -204,9 +204,32 @@ pub(super) fn admit_owned_response(
     true
 }
 
+thread_local! {
+    /// The poll loop's waker while it waits for a refresh request.
+    static REFRESH_WAKER: std::cell::RefCell<Option<std::task::Waker>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Resolves once `REFRESH` differs from `seen`; the observer's effect wakes it.
+async fn refresh_requested(seen: u64) {
+    std::future::poll_fn(|cx| {
+        if *REFRESH.peek() != seen {
+            return std::task::Poll::Ready(());
+        }
+        REFRESH_WAKER.with(|waker| *waker.borrow_mut() = Some(cx.waker().clone()));
+        std::task::Poll::Pending
+    })
+    .await
+}
+
 #[component]
 pub(super) fn StationModeObserver() -> Element {
     let alive = super::recording_download::use_export_lifetime();
+    use_effect(|| {
+        let _requested = *REFRESH.read();
+        if let Some(waker) = REFRESH_WAKER.with(|waker| waker.borrow_mut().take()) {
+            waker.wake();
+        }
+    });
     let poll_alive = alive.clone();
     use_future(move || {
         let alive = poll_alive.clone();
@@ -232,19 +255,16 @@ pub(super) fn StationModeObserver() -> Element {
                     }
                     // A stale completion writes nothing, including no invalidation.
                 }
+                // The next poll in 2 s, or at once on a refresh request
+                // (one timer instead of twenty 100 ms checks).
                 let refresh = *REFRESH.peek();
-                for _ in 0..20 {
-                    if !alive.load(Ordering::Acquire) {
-                        return;
-                    }
+                let pause = Box::pin(async {
                     #[cfg(target_arch = "wasm32")]
-                    gloo_timers::future::TimeoutFuture::new(100).await;
+                    gloo_timers::future::TimeoutFuture::new(2_000).await;
                     #[cfg(not(target_arch = "wasm32"))]
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                    if *REFRESH.peek() != refresh {
-                        break;
-                    }
-                }
+                    tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
+                });
+                futures_util::future::select(pause, Box::pin(refresh_requested(refresh))).await;
             }
         }
     });
@@ -259,7 +279,11 @@ pub(super) fn StationModeObserver() -> Element {
                 retire_applied_owner_if_needed();
                 let _ = super::station_policy_context::tick(now);
                 super::synchronize_mode_ingress_context();
-                *CLOCK.write() = now;
+                // CLOCK only redraws the mode banner and notices; a hidden page
+                // skips that and catches up on its first visible tick.
+                if super::dashboard_page_visible() {
+                    *CLOCK.write() = now;
+                }
                 // Retire accepted display based on current ownership, independently of
                 // any late response. Retain same-owner expired observations as last known.
                 let retired = OBSERVED
