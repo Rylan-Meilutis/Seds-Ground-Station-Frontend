@@ -133,6 +133,8 @@ pub struct Inputs<'a> {
     pub catalog: &'a super::actions::ActionCatalog,
     /// Live action policy for the page actions' enable state.
     pub policy: Option<&'a crate::telemetry_dashboard::ActionPolicyMsg>,
+    /// The phone's own GPS fix, for the watch map while the watch has none.
+    pub phone_fix: Option<PhoneFix>,
 }
 
 pub const LINK_TIMEOUT_S: u64 = 15;
@@ -406,6 +408,7 @@ pub fn build(input: &Inputs<'_>) -> Snapshot {
         catalog: catalog(input.catalog),
         actions,
         link_timeout_s: LINK_TIMEOUT_S,
+        phone_fix: input.phone_fix.clone(),
     }
 }
 
@@ -455,6 +458,7 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
         settings,
         catalog: &super::actions::NO_ACTIONS,
         policy: None,
+        phone_fix: None,
     };
     let mut snapshot = build(&input);
     let offsets = [
@@ -526,6 +530,7 @@ mod tests {
             settings,
             catalog: &super::super::actions::NO_ACTIONS,
             policy: None,
+            phone_fix: None,
         }
     }
 
@@ -694,6 +699,25 @@ mod tests {
         assert_eq!(json["mode"], "live");
         assert_eq!(json["targets"][1]["fallback"], true);
         assert!(json["targets"][0].get("demo_offset").is_none());
+    }
+
+    #[test]
+    fn phone_fix_is_relayed_only_when_known() {
+        let none = |_: &str, _: Option<&str>, _: usize| None;
+        let settings = WatchSettings::default();
+        let mut i = input(&settings, &none, None);
+        let json = serde_json::to_value(build(&i)).unwrap();
+        assert!(json.get("phone_fix").is_none());
+        i.phone_fix = Some(PhoneFix {
+            lat: 32.99,
+            lon: -106.97,
+            age_ms: 1_500,
+        });
+        let json = serde_json::to_value(build(&i)).unwrap();
+        assert_eq!(
+            json["phone_fix"],
+            serde_json::json!({"lat": 32.99, "lon": -106.97, "age_ms": 1500})
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub(crate) mod snapshot;
 pub(crate) mod voice_relay;
 
 pub(crate) use phone_status::{PhonePhase, set_phone_phase};
+pub(crate) use publisher::note_phone_location;
 pub(super) use publisher::use_live_publisher;
 pub(crate) use publisher::use_status_publisher;
 pub(super) use settings_section::{WatchLinkDiagnostics, WatchSettingsSection};

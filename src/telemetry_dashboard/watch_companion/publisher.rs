@@ -35,6 +35,34 @@ static LAST_ANTENNA: Mutex<Option<(AntennaStatus, f64)>> = Mutex::new(None);
 /// next to the antenna status so the phone can relay the station's
 /// predicted rocket position (`rocket_predicted`) like `/api/watch/status`.
 static LAST_LOS: Mutex<Option<(LosPrediction, f64)>> = Mutex::new(None);
+/// The phone's latest GPS fix `(lat, lon, monotonic ms)` for the watch map.
+static LAST_PHONE_FIX: Mutex<Option<(f64, f64, f64)>> = Mutex::new(None);
+/// A phone fix older than this is not sent (the watch drops it at 2 min).
+const PHONE_FIX_MAX_AGE_MS: f64 = 120_000.0;
+
+/// Notes the phone's GPS position (None: no fix, or a manual position)
+/// for the watch's compass map while the watch has no fix of its own.
+pub(crate) fn note_phone_location(fix: Option<(f64, f64)>) {
+    let valid = fix.filter(|(lat, lon)| {
+        lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0
+    });
+    if let Ok(mut slot) = LAST_PHONE_FIX.lock() {
+        *slot = valid.map(|(lat, lon)| (lat, lon, monotonic_now_ms()));
+    }
+}
+
+fn phone_fix(now: f64) -> Option<super::protocol::PhoneFix> {
+    let (lat, lon, at) = (*LAST_PHONE_FIX.lock().ok()?)?;
+    phone_fix_at(lat, lon, now - at)
+}
+
+fn phone_fix_at(lat: f64, lon: f64, age_ms: f64) -> Option<super::protocol::PhoneFix> {
+    (age_ms <= PHONE_FIX_MAX_AGE_MS).then(|| super::protocol::PhoneFix {
+        lat,
+        lon,
+        age_ms: age_ms.max(0.0) as i64,
+    })
+}
 /// A prediction older than this is dropped rather than shown frozen.
 const PREDICTION_MAX_AGE_MS: f64 = 30_000.0;
 /// After this many 404s in a row (a station without the route) the
@@ -303,6 +331,7 @@ fn no_station_snapshot(
         settings,
         catalog,
         policy: None,
+        phone_fix: phone_fix(now),
     };
     snapshot::build(&input)
 }
@@ -558,6 +587,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                         settings: &settings,
                         catalog: &catalog,
                         policy: Some(&policy),
+                        phone_fix: phone_fix(monotonic_now_ms()),
                     };
                     let snapshot = snapshot::build(&input);
                     super::map_sync::note_targets(&snapshot.targets);
@@ -658,6 +688,14 @@ mod tests {
             LOS_MISSING_INTERVAL_MS
         );
         assert_eq!(los_interval(60_000.0, LOS_MISSING_AFTER), 60_000.0);
+    }
+
+    #[test]
+    fn phone_fix_ages_out() {
+        let fix = phone_fix_at(32.99, -106.97, 1_500.4).unwrap();
+        assert_eq!((fix.lat, fix.lon, fix.age_ms), (32.99, -106.97, 1_500));
+        assert!(phone_fix_at(32.99, -106.97, PHONE_FIX_MAX_AGE_MS).is_some());
+        assert!(phone_fix_at(32.99, -106.97, PHONE_FIX_MAX_AGE_MS + 1.0).is_none());
     }
 
     #[test]

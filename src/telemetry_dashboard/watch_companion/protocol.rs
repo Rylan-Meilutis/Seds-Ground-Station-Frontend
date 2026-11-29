@@ -68,6 +68,16 @@ pub struct ItemValue {
     pub clock: Option<Clock>,
 }
 
+/// The phone's own location, relayed for the watch's compass map while the
+/// watch has no GPS fix of its own (the watch labels it "Phone GPS").
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PhoneFix {
+    pub lat: f64,
+    pub lon: f64,
+    /// How old the fix was when the snapshot was built.
+    pub age_ms: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DemoOffset {
     pub north_m: f64,
@@ -200,6 +210,10 @@ pub struct Snapshot {
     pub actions: BTreeMap<String, ActionState>,
     /// Seconds after which the watch should treat the phone link as lost.
     pub link_timeout_s: u64,
+    /// The phone's location (its GPS, not a manual position), absent
+    /// without a recent one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_fix: Option<PhoneFix>,
 }
 
 fn shorten(text: &mut String, max_chars: usize) {
