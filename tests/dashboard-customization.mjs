@@ -109,7 +109,7 @@ const origin=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY || (process.platform==='darwin' && fs.existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome') ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined)});
 try{
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
-  await context.addInitScript(({session,origin})=>{const pagesKey='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pagesKey))localStorage.setItem(pagesKey,'{}');if(!localStorage.getItem('navigation-style'))localStorage.setItem('navigation-style','tabs');if(!localStorage.getItem('auth_session_v1'))localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+  await context.addInitScript(({session,origin})=>{if(!localStorage.getItem('navigation-style'))localStorage.setItem('navigation-style','tabs');if(!localStorage.getItem('auth_session_v1'))localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin);
   await page.waitForTimeout(1000);

@@ -241,9 +241,8 @@ try {
   const tabs=mobile.getByRole('navigation',{name:'Mission navigation'});
   if(!await tabs.isVisible())await mobile.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
   await tabs.waitFor({state:'visible'});
-  // Pages beyond the top bar are under More.
-  const more=tabs.getByRole('button',{name:'More',exact:true});
-  if(await more.getAttribute('aria-expanded')==='false')await more.click();
+  // Every enabled page is listed directly: no More toggle.
+  assert.equal(await tabs.getByRole('button',{name:/^More/}).count(),0,'no More section in the sidebar');
   assert(await tabs.getByRole('link').count()>5,'sidebar retains page navigation');
   assert.equal(await tabs.getByRole('link',{name:'Voice Chat',exact:true}).count(),entry.name==='voice'?1:0);
   assert.equal(await tabs.getByRole('link',{name:'Cameras & Recordings',exact:true}).count(),entry.name==='manager'?1:0);

@@ -1049,7 +1049,7 @@ pub fn SettingsPage(
                     if station_connected {
                     div { style: "{card_style}",
                         div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Pages" }
-                            super::info_modal::InfoButton { title: "Pages".to_string(), body: "A few pages stay in the top bar; the rest are grouped under More. Pages you take off are hidden until you add them back. Specialist pages (raw streams, network map, detailed info, diagrams, 3D replay, history and export) start off.\n\nSaved for your account and this station on this device.".to_string() } }
+                            super::info_modal::InfoButton { title: "Pages".to_string(), body: "Choose which pages appear as tabs in the sidebar and the tab menu, and their order. Every page starts on; pages you take off are hidden until you add them back.\n\nSaved for your account and this station on this device.".to_string() } }
                         button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::PAGES_TARGET.to_string()), "Arrange pages" }
                     }
                     div { style: "{card_style}",

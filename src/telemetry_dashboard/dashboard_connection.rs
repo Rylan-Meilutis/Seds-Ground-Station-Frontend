@@ -164,7 +164,7 @@ pub(super) fn main_tab_from_str(s: &str) -> MainTab {
         "data" => MainTab::Data,
         "data-export" => MainTab::DataExport,
         "sequence-history" => MainTab::SequenceHistory,
-        "live-diagrams" => MainTab::LiveDiagrams,
+        "live-diagrams" | "system-overview" => MainTab::LiveDiagrams,
         "raw-streams" => MainTab::RawStreams,
         "flight-review" => MainTab::FlightReview,
         _ => MainTab::State,
@@ -193,97 +193,27 @@ pub(super) fn calibration_tab_visible(calibration_has_sensors: Option<bool>) -> 
     auth::can_view_calibration() && calibration_has_sensors.unwrap_or(true)
 }
 
-/// The viewer's page layout for one station: order, which pages are in the
-/// top bar and which are switched off. Version 0 is a layout saved before
-/// pages had defaults: everything it does not hide stays on.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// The viewer's page layout for one station: page order and which pages are
+/// switched off. Every page is on unless it is listed in `hidden`. Fields a
+/// layout saved by an older build may carry (`primary`, `shown`, `version`)
+/// are ignored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub(super) struct DashboardCustomization {
     #[serde(default)]
     pub(super) order: Vec<String>,
     #[serde(default)]
     pub(super) hidden: Vec<String>,
-    /// Pages in the top bar (the rest are under More). Empty: the defaults.
-    #[serde(default)]
-    pub(super) primary: Vec<String>,
-    /// Pages switched on that are off by default.
-    #[serde(default)]
-    pub(super) shown: Vec<String>,
-    #[serde(default)]
-    pub(super) version: u32,
-}
-
-pub(super) const DASHBOARD_CUSTOMIZATION_VERSION: u32 = 1;
-
-impl Default for DashboardCustomization {
-    fn default() -> Self {
-        Self {
-            order: Vec::new(),
-            hidden: Vec::new(),
-            primary: Vec::new(),
-            shown: Vec::new(),
-            version: DASHBOARD_CUSTOMIZATION_VERSION,
-        }
-    }
-}
-
-/// Pages in the top bar by default: the state dashboard, commands, live data
-/// and the map. Everything else that is on sits under More.
-pub(super) fn default_primary_tab(tab: MainTab) -> bool {
-    matches!(
-        tab,
-        MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map
-    )
-}
-
-/// Specialist and review pages start switched off; Settings → Layout turns
-/// them on. Operational pages and alerts start on.
-pub(super) fn default_enabled_tab(tab: MainTab) -> bool {
-    !matches!(
-        tab,
-        MainTab::Detailed
-            | MainTab::NetworkTopology
-            | MainTab::Vehicle
-            | MainTab::DataExport
-            | MainTab::SequenceHistory
-            | MainTab::LiveDiagrams
-            | MainTab::RawStreams
-            | MainTab::FlightReview
-    )
 }
 
 impl DashboardCustomization {
     pub(super) fn is_hidden(&self, tab: MainTab) -> bool {
-        let id = main_tab_to_str(tab);
-        if tab == MainTab::State {
-            return false;
-        }
-        if self.hidden.iter().any(|h| h == id) {
-            return true;
-        }
-        if self.shown.iter().any(|h| h == id) || self.version == 0 {
-            return false;
-        }
-        !default_enabled_tab(tab)
+        tab != MainTab::State && self.hidden.iter().any(|h| h == main_tab_to_str(tab))
     }
 
-    pub(super) fn is_primary(&self, tab: MainTab) -> bool {
-        if tab == MainTab::State {
-            return true;
-        }
-        if self.primary.is_empty() {
-            default_primary_tab(tab)
-        } else {
-            self.primary.iter().any(|id| id == main_tab_to_str(tab))
-        }
-    }
-
-    /// Turn a page on (and keep it on when its default is off).
+    /// Turn a page on.
     pub(super) fn show(&mut self, tab: MainTab) {
-        let id = main_tab_to_str(tab).to_string();
-        self.hidden.retain(|h| *h != id);
-        if !default_enabled_tab(tab) && !self.shown.contains(&id) {
-            self.shown.push(id);
-        }
+        let id = main_tab_to_str(tab);
+        self.hidden.retain(|h| h != id);
     }
 }
 
@@ -473,24 +403,6 @@ pub(super) fn configured_main_tabs(
     });
     tabs.insert(0, MainTab::State);
     tabs
-}
-
-/// The enabled pages split into the top bar and the More menu, each in the
-/// viewer's order.
-pub(super) fn primary_and_more_tabs(
-    layout: &LayoutConfig,
-    abort_only_mode: bool,
-    calibration_has_sensors: Option<bool>,
-    customization: &DashboardCustomization,
-) -> (Vec<MainTab>, Vec<MainTab>) {
-    configured_main_tabs(
-        layout,
-        abort_only_mode,
-        calibration_has_sensors,
-        customization,
-    )
-    .into_iter()
-    .partition(|tab| customization.is_primary(*tab))
 }
 
 // ---------- Base URL config ----------

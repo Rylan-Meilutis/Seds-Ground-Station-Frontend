@@ -119,15 +119,14 @@ permissions. CSV viewing does not grant permission to operate valves.
 ## Dashboard
 
 Dashboard opens on a customizable telemetry and live-camera card layout. Layout
-is edited only from **Settings → Layout**: **Arrange pages** chooses the few pages
-in the top bar (Dashboard, Actions, Data and Map by default) and which others sit,
-grouped, under **More**; pages taken off are switched off (specialist pages such as
-raw streams, network topology, system overview, 3D replay, sequence history and data
-export start off). **Arrange dashboard** adds cards, picks data/camera
+is edited only from **Settings → Layout**: **Arrange pages** chooses which pages
+appear as tabs and their order. Every page starts on; the sidebar lists them
+grouped by section and the tab menu lists them in your order. Pages taken off are
+hidden until added back. **Arrange dashboard** adds cards, picks data/camera
 sources, resizes cards and changes their order and visibility. The editor shows a
 live preview, lists the changes before saving, and has a short guide on first use
-(the **?** button shows it again). Layouts are saved per user and station; layouts
-saved before this change keep every page they showed. Telemetry values can be
+(the **?** button shows it again). Layouts are saved per user and station.
+Telemetry values can be
 pinned to the centered status bar. The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.

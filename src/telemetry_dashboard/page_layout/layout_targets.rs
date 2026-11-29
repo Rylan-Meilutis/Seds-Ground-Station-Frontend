@@ -14,14 +14,13 @@ use super::layout_editor::{
 };
 use super::navigation_rail;
 use super::{
-    DashboardCustomization, MainTab, available_main_tabs, main_tab_from_str, main_tab_label,
-    main_tab_to_str, primary_and_more_tabs, save_dashboard_customization,
+    DashboardCustomization, MainTab, available_main_tabs, configured_main_tabs, main_tab_from_str,
+    main_tab_label, main_tab_to_str, save_dashboard_customization,
 };
 use dioxus::prelude::*;
 
-const TOP_BAR_MAX: usize = 6;
-
-/// Pages: the top bar and the More menu. Pages not placed are switched off.
+/// Pages: the tabs listed in the sidebar and the tab menu, in order. Pages
+/// not placed are switched off.
 pub(in crate::telemetry_dashboard) fn pages_target(
     layout: &LayoutConfig,
     abort_only_mode: bool,
@@ -50,8 +49,8 @@ pub(in crate::telemetry_dashboard) fn pages_target(
             .collect::<Vec<_>>()
     };
     let current = customization.read().clone();
-    let (primary, more) = primary_and_more_tabs(layout, abort_only_mode, calibration, &current);
-    let (default_primary, default_more) = primary_and_more_tabs(
+    let shown = configured_main_tabs(layout, abort_only_mode, calibration, &current);
+    let defaults = configured_main_tabs(
         layout,
         abort_only_mode,
         calibration,
@@ -62,22 +61,15 @@ pub(in crate::telemetry_dashboard) fn pages_target(
         model: LayoutModel {
             id: PAGES_TARGET.to_string(),
             title: "Pages".to_string(),
-            slots: vec![
-                EditorSlot {
-                    title: "Top bar".to_string(),
-                    hint: format!("Always in view · up to {TOP_BAR_MAX}"),
-                    max: Some(TOP_BAR_MAX),
-                    ..Default::default()
-                },
-                EditorSlot {
-                    title: "More".to_string(),
-                    hint: "Grouped under More".to_string(),
-                    ..Default::default()
-                },
-            ],
+            slots: vec![EditorSlot {
+                title: "Tabs".to_string(),
+                hint: "In this order in the tab menu; the sidebar groups them by section"
+                    .to_string(),
+                ..Default::default()
+            }],
             catalog,
-            initial: vec![ids(primary), ids(more)],
-            defaults: vec![ids(default_primary), ids(default_more)],
+            initial: vec![ids(shown)],
+            defaults: vec![ids(defaults)],
         },
         preview: Callback::new(
             move |arrangement: Arrangement| rsx! { PagesPreview { items: labels.clone(), arrangement } },
@@ -98,46 +90,26 @@ pub(super) fn customization_from(
     previous: &DashboardCustomization,
     arrangement: &Arrangement,
 ) -> DashboardCustomization {
-    let primary: Vec<String> = arrangement.first().cloned().unwrap_or_default();
-    let more: Vec<String> = arrangement.get(1).cloned().unwrap_or_default();
+    let placed: Vec<String> = arrangement.first().cloned().unwrap_or_default();
     let mut next = DashboardCustomization {
-        order: Vec::new(),
+        order: placed.clone(),
         hidden: Vec::new(),
-        primary: Vec::new(),
-        shown: Vec::new(),
-        ..Default::default()
     };
-    next.order = primary.iter().chain(more.iter()).cloned().collect();
     for id in &previous.order {
         if !next.order.contains(id) {
             next.order.push(id.clone());
         }
     }
-    next.primary = primary.clone();
-    if !next.primary.iter().any(|id| id == "state") {
-        next.primary.insert(0, "state".to_string());
-    }
     for tab in available {
         let id = main_tab_to_str(*tab).to_string();
-        if *tab == MainTab::State {
-            continue;
-        }
-        if primary.contains(&id) || more.contains(&id) {
-            next.show(*tab);
-        } else {
+        if *tab != MainTab::State && !placed.contains(&id) {
             next.hidden.push(id);
         }
     }
     // Pages this session cannot see keep their previous setting.
-    for id in previous.hidden.iter().chain(previous.shown.iter()) {
-        let tab = main_tab_from_str(id);
-        if !available.contains(&tab) {
-            if previous.hidden.contains(id) && !next.hidden.contains(id) {
-                next.hidden.push(id.clone());
-            }
-            if previous.shown.contains(id) && !next.shown.contains(id) {
-                next.shown.push(id.clone());
-            }
+    for id in &previous.hidden {
+        if !available.contains(&main_tab_from_str(id)) && !next.hidden.contains(id) {
+            next.hidden.push(id.clone());
         }
     }
     next
@@ -146,32 +118,20 @@ pub(super) fn customization_from(
 #[component]
 fn PagesPreview(items: Vec<EditorItem>, arrangement: Arrangement) -> Element {
     let find = |id: &String| items.iter().find(|item| &item.id == id).cloned();
-    let primary: Vec<EditorItem> = arrangement
+    let tabs: Vec<EditorItem> = arrangement
         .first()
         .map(|ids| ids.iter().filter_map(find).collect())
         .unwrap_or_default();
-    let more: Vec<EditorItem> = arrangement
-        .get(1)
-        .map(|ids| ids.iter().filter_map(find).collect())
-        .unwrap_or_default();
     rsx! {
-        div { style: "display:flex;flex-direction:column;gap:6px;font-size:12px;",
-            for item in primary.iter() {
-                div { key: "p-{item.id}", style: "display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;background:#16354a;color:#b8e4f3;",
-                    if let Some(icon) = item.icon { svg { view_box: "0 0 24 24", style: "width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;", path { d: icon } } }
-                    span { "{item.label}" }
-                }
-            }
-            if !more.is_empty() {
-                div { style: "padding:7px 8px;border:1px dashed #334155;border-radius:8px;color:#cbd5e1;font-weight:600;", "··· More ▾" }
-                div { style: "padding-left:10px;display:flex;flex-direction:column;gap:2px;",
-                    for group in navigation_rail::GROUPS {
-                        if more.iter().any(|item| item.group == group) {
-                            div { key: "g-{group}",
-                                div { style: "margin:4px 0 2px;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;", "{group}" }
-                                for item in more.iter().filter(|item| item.group == group) {
-                                    div { key: "m-{item.id}", style: "padding:3px 6px;color:#94a3b8;", "{item.label}" }
-                                }
+        div { style: "display:flex;flex-direction:column;gap:2px;font-size:12px;",
+            for group in navigation_rail::GROUPS {
+                if tabs.iter().any(|item| item.group == group) {
+                    div { key: "g-{group}",
+                        div { style: "margin:4px 0 2px;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;", "{group}" }
+                        for item in tabs.iter().filter(|item| item.group == group) {
+                            div { key: "t-{item.id}", style: "display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;color:#cbd5e1;",
+                                if let Some(icon) = item.icon { svg { view_box: "0 0 24 24", style: "width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;", path { d: icon } } }
+                                span { "{item.label}" }
                             }
                         }
                     }
@@ -236,7 +196,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saving_pages_turns_unplaced_pages_off_and_keeps_the_dashboard_first() {
+    fn saving_pages_turns_unplaced_pages_off_and_keeps_the_dashboard_on() {
         let available = [
             MainTab::State,
             MainTab::Map,
@@ -245,17 +205,10 @@ mod tests {
             MainTab::Checklists,
         ];
         let previous = DashboardCustomization::default();
-        let arrangement = vec![vec!["map".to_string()], vec!["raw-streams".to_string()]];
+        let arrangement = vec![vec!["map".to_string(), "raw-streams".to_string()]];
         let next = customization_from(&available, &previous, &arrangement);
-        assert!(
-            next.is_primary(MainTab::State)
-                && next.is_primary(MainTab::Map)
-                && !next.is_primary(MainTab::Data)
-        );
-        assert!(
-            !next.is_hidden(MainTab::RawStreams),
-            "an off-by-default page placed in More is on"
-        );
+        assert!(!next.is_hidden(MainTab::State) && !next.is_hidden(MainTab::Map));
+        assert!(!next.is_hidden(MainTab::RawStreams));
         assert!(next.is_hidden(MainTab::Data) && next.is_hidden(MainTab::Checklists));
         assert_eq!(
             next.order[..2],

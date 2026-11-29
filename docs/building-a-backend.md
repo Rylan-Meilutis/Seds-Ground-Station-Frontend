@@ -311,8 +311,8 @@ A few things are decided by the UI, not by `main_tabs`:
 - Some views (for example Data Export and System overview) are added
   automatically and show "unavailable" if you do not serve their routes. The
   voice and camera tabs appear when the session has those permissions.
-- Each viewer can still choose which offered tabs sit in the top bar
-  (Settings → Layout). You decide which tabs exist; they decide where they go.
+- Each viewer can still hide offered tabs and change their order
+  (Settings → Layout). You decide which tabs exist; they decide which they see.
 
 ### Data tabs and channels
 

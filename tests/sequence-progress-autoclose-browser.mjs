@@ -16,7 +16,7 @@ fixture+=`try {
  await context.route('**/*',async route=>{const u=new URL(route.request().url());if(['http:','https:'].includes(u.protocol)&&u.origin!==origin){blocked.push(u.origin);return route.abort();}return route.continue();});
  await context.routeWebSocket(u=>u.pathname==='/_dioxus',()=>{});
  await context.routeWebSocket(u=>u.pathname==='/ws',socket=>{sockets.add(socket);socket.onClose(()=>sockets.delete(socket));socket.onMessage(()=>commandRequests.push({method:'WS',path:'/ws'}));});
- await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-more-open','true');if(!URL.parse)URL.parse=(x,b)=>{try{return new URL(x,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+ await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(x,b)=>{try{return new URL(x,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/dashboard');
  const rail=page.getByRole('navigation',{name:'Mission navigation'});await rail.waitFor();await rail.getByRole('link',{name:'Actions',exact:true}).click();
  const rows=[];
