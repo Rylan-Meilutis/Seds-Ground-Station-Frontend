@@ -92,8 +92,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
         .or_else(|| validated_launch_window(&fill, launch_window_supported).err());
     rsx! {
         section { class: "gs26-station-gse-settings", style: "display:grid;gap:12px;min-width:0;",
-            h3 { "GSE limits and plumbing" }
-            p { class: "gs-section-note", style: "margin:0;color:var(--gs-text-muted);font-size:var(--gs-text-sm);", "Changes apply to the next operation; permissions and interlocks still apply." }
+            super::super::info_modal::InfoHeading { title: "GSE limits and plumbing", info: "Changes apply to the next operation; permissions and interlocks still apply." }
             super::super::plumbing_drive::PlumbingDriveSelector { theme: theme.clone() }
                     details {
                     summary {style:"cursor:pointer;color:{theme.text_muted};font-size:13px;","Nitrogen test settings"}

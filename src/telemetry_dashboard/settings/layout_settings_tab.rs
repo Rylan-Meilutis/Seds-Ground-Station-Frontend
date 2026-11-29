@@ -2120,9 +2120,11 @@ pub fn SettingsPage(
             }
 
             } else {
-                section { class: "gs26-ground-station-settings", style: "display:grid;gap:20px;min-width:0;",
-                    h3 { style: "margin:0;", "Ground Station settings" }
-                    p { style: "margin:0;color:{theme.text_muted};", "Shared configuration for the connected station. Changes require the existing station permissions and interlocks." }
+                section { class: "gs26-ground-station-settings", "aria-label": "Ground Station settings", style: "display:grid;gap:12px;min-width:0;",
+                    p { style: "color:{theme.text_muted};margin:0;font-size:13px;display:flex;align-items:center;gap:2px;",
+                        "Shared by every client of this station."
+                        super::info_modal::InfoButton { title: "Ground Station settings".to_string(), body: "These settings are saved on the connected ground station and apply to every client.\n\nChanging them needs the matching station permission, and the station's interlocks still apply.".to_string() }
+                    }
                     if let Some(content) = station_settings.clone() {
                     {content}
                     } else { p { "Connect to a station and open its dashboard to configure shared settings." } }

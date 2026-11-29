@@ -99,9 +99,10 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
     let fill_targets_editable = !abort_only_mode
         && (!layout.fill_targets_require_actions_enabled || software_buttons_enabled);
     rsx! {
-        section { class: "gs26-station-mission-settings", style: "display:grid;gap:16px;min-width:0;",
-            h3 { style: "margin:0;", "Fill and launch" }
-            p { "Saved on the connected ground station and shared by its clients." }
+        section { class: "gs26-station-mission-settings", style: "display:grid;gap:12px;min-width:0;",
+            div { class: "gs-card gs26-station-card",
+            h3 { "Loadcell zero" }
+            div { class: "gs26-check-row",
             label {
                 input { r#type: "checkbox", checked: auto_zero().unwrap_or(false),
                     disabled: auto_zero().is_none() || auto_zero_busy() || abort_only_mode || !auth::can_edit_calibration(),
@@ -124,10 +125,9 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                 }
                 " Auto-zero before fill and launch"
             }
-            super::super::gse_panel::ControlHelp {title:"automatic zero",paragraphs:vec![
-                "Fill uses 200 recent samples when stable within ±0.8 kg. Otherwise it captures 200 fresh samples and ignores isolated outliers.".into(),
-                "Turning this off preserves the existing tare. Offsets beyond ±0.8 kg require inspection and manual tare.".into()
-            ]}
+            super::super::info_modal::InfoButton {title:"Automatic zero",body:"Fill uses 200 recent samples when stable within ±0.8 kg. Otherwise it captures 200 fresh samples and ignores isolated outliers.\n\nTurning this off preserves the existing tare. Offsets beyond ±0.8 kg require inspection and manual tare."}
+            }
+            div { class: "gs26-check-row",
             label {
                 input { r#type: "checkbox", checked: zero_before_launch().unwrap_or(false),
                     disabled: zero_before_launch().is_none() || auto_zero_busy() || abort_only_mode || !auth::can_edit_calibration(),
@@ -150,11 +150,10 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                 }
                 " Zero loadcell before Launch"
             }
-            super::super::gse_panel::ControlHelp {title:"zero before Launch",paragraphs:vec![
-                "Off by default. When on, pressing Launch first zeroes the 1000 kg loadcell (at least 100 samples, up to 10 seconds, same ±0.8 kg check) and sends the tare to the DAQ. Launch, T-10 and the DAQ launch file start only after that, so the launch file uses the new zero.".into(),
-                "Cancel, Stop or Abort during the zero cancels the Launch. If the zero fails, Launch is still sent and warns that the previous calibration is in use. When on, it replaces the zero that otherwise runs during the countdown.".into()
-            ]}
-            if !auto_zero_message().is_empty() { p { "{auto_zero_message}" } }
+            super::super::info_modal::InfoButton {title:"Zero before Launch",body:"Off by default. When on, pressing Launch first zeroes the 1000 kg loadcell (at least 100 samples, up to 10 seconds, same ±0.8 kg check) and sends the tare to the DAQ. Launch, T-10 and the DAQ launch file start only after that, so the launch file uses the new zero.\n\nCancel, Stop or Abort during the zero cancels the Launch. If the zero fails, Launch is still sent and warns that the previous calibration is in use. When on, it replaces the zero that otherwise runs during the countdown."}
+            }
+            if !auto_zero_message().is_empty() { p { class: "gs26-station-note", "{auto_zero_message}" } }
+            }
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
                 if layout.show_flight_setup {
                     div { style: "{setup_panel_style(&theme)}",
@@ -239,7 +238,9 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                     div { style: "font-size:12px; color:{theme.text_muted};", "{flight_setup_status.read().clone()}" }
                                 }
                             }
-                            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap:10px; min-width:0;",
+                            details { class: "gs26-profile-values", style: "min-width:0;",
+                                summary { style: "cursor:pointer;min-height:36px;display:flex;align-items:center;color:{theme.text_muted};font-size:13px;", "Profile values" }
+                            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap:8px; min-width:0;",
                                 if let Some(profile) = selected_profile(&cfg) {
                                     {flight_setup_metric("Profile", profile.label.clone(), &theme)}
                                     {flight_setup_metric("Wind", format!("{}", profile.wind_level), &theme)}
@@ -250,6 +251,7 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                     {flight_setup_metric("GPS Alt R", format!("{:.3}", profile.kalman.gps_altitude_variance), &theme)}
                                     {flight_setup_metric("GPS Vel R", format!("{:.3}", profile.kalman.gps_velocity_variance), &theme)}
                                 }
+                            }
                             }
                         }
                     } else {

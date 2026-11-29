@@ -146,7 +146,7 @@ Command uplink:
 
 ## Optional backend-defined modes
 
-Settings → Ground Station → Mission uses `GET /api/station-modes` and explicit
+Settings → Ground Station → Mode uses `GET /api/station-modes` and explicit
 `POST /api/station-modes/prepare` / `POST /api/station-modes/confirm` operations.
 The independent [mode integration contract](station-modes.md) supports arbitrary
 backend-defined IDs and labels without SEDS board-recovery routes. Missing,

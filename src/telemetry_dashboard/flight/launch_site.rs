@@ -222,8 +222,7 @@ pub(super) fn LaunchSiteView(
     });
     rsx! {
         section { class: "gs26-launch-site", "data-launch-site": "", style: "display:grid;gap:10px;min-width:0;",
-            h3 { style: "margin:0;", "Launch site" }
-            p { style: "margin:0;color:{theme.text_muted};", "The FC's launch site: the centre of its GPS acceptance window and altitude window, and the reference for the ground-test replay." }
+            super::info_modal::InfoHeading { title: "Launch site", info: "The FC's launch site: the centre of its GPS acceptance window and altitude window, and the reference for the ground-test replay." }
             match status() {
                 None => rsx! { p { role: "status", "Reading the launch site…" } },
                 Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the launch site: {super::igt::refusal(&e)}" } },
@@ -259,7 +258,8 @@ pub(super) fn LaunchSiteView(
                         }
                     }
                 }
-                if let Err(problem) = parsed.as_ref() {
+                // Nothing typed yet: the disabled Set button is enough.
+                if let Err(problem) = parsed.as_ref() && !(lat.read().trim().is_empty() && lon.read().trim().is_empty() && alt.read().trim().is_empty()) {
                     p { role: "status", class: "gs-notice gs-notice--warn", "data-launch-site-invalid": "", style: "margin:0;", "{problem}" }
                 }
                 div { style: "display:flex;flex-wrap:wrap;gap:8px;",

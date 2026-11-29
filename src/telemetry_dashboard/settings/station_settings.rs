@@ -17,21 +17,52 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     on_manage_users: EventHandler<()>,
 ) -> Element {
     let mut revision = use_signal(|| 0_u64);
+    let admin = current_account_is_admin();
+    let section = visible_section(admin);
     // A key replaces a scope through Dioxus's keyed-iterator diff. A single
     // component key alone memoizes the same body and retains its old Factory.
-    // Ordinary policy retirement refreshes only ordinary drafts. The separately
-    // owned mode control survives closure so explicit backend repair stays reachable.
+    // Ordinary policy retirement refreshes only ordinary drafts. The section
+    // chips and the separately owned mode control live outside that body, so
+    // explicit backend repair stays reachable while it is closed.
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
-        // A mode change is station configuration with its own server checks
-        // and typed confirmation, not an output action: Actions Disabled does
-        // not lock it.
-        super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
-        super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
+        style {{STATION_SETTINGS_CSS}}
+        nav {class:"gs26-station-sections",aria_label:"Ground Station settings sections",
+            for item in StationSection::ALL {
+                if item!=StationSection::Administration||admin {
+                    button {key:"{item.key()}",r#type:"button",aria_pressed:section==item,onclick:move |_|settings_navigation::select_section(item),"{item.label()}"}
+                }
+            }
+        }
+        if section==StationSection::Mode {
+            // A mode change is station configuration with its own server
+            // checks and typed confirmation, not an output action: Actions
+            // Disabled does not lock it.
+            super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
+            super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
+        }
         for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
         StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),on_manage_users,
             on_reload:move |_|revision.set(revision().saturating_add(1)),
         }
     }}
+}
+
+fn current_account_is_admin() -> bool {
+    crate::auth::current_status()
+        .roles
+        .iter()
+        .any(|role| role == "admin")
+}
+
+/// The remembered section, except that Administration falls back to the
+/// first section for accounts that cannot open it.
+fn visible_section(admin: bool) -> StationSection {
+    let requested = *settings_navigation::SECTION.read();
+    if requested == StationSection::Administration && !admin {
+        StationSection::Mission
+    } else {
+        requested
+    }
 }
 
 #[component]
@@ -68,78 +99,83 @@ fn StationSettingsBody(
             button {r#type:"button",onclick:move |_|on_reload.call(()),"Reload settings"}
         }};
     }
-    let admin = crate::auth::current_status()
-        .roles
-        .iter()
-        .any(|role| role == "admin");
-    let requested = *settings_navigation::SECTION.read();
-    let section = if requested == StationSection::Administration && !admin {
-        StationSection::Mission
-    } else {
-        requested
-    };
-    let selected_style = format!(
-        "padding:10px 14px;border-radius:9px;border:1px solid {};background:{};color:{};font:inherit;",
-        theme.info_accent, theme.button_background, theme.text_primary
-    );
-    let idle_style = format!(
-        "padding:10px 14px;border-radius:9px;border:1px solid {};background:transparent;color:{};font:inherit;",
-        theme.border, theme.text_primary
-    );
+    let section = visible_section(current_account_is_admin());
     rsx! {
-        nav {aria_label:"Ground Station settings sections",style:"display:flex;gap:8px;flex-wrap:wrap;",
-            for item in [StationSection::Mission,StationSection::Loadcells,StationSection::Sequences,StationSection::Network,StationSection::Safety,StationSection::Administration] {
-                if item!=StationSection::Administration||admin {
-                    button {r#type:"button",aria_pressed:section==item,style:if section==item{selected_style.clone()}else{idle_style.clone()},onclick:move |_|settings_navigation::select_section(item),"{item.label()}"}
-                }
-            }
-        }
         match section {
             StationSection::Mission=>rsx! {
                 super::actions_tab::MissionSettings {layout,action_policy,backend_fill_targets:fill_targets,abort_only_mode,theme:theme.clone()}
-                super::launch_site::LaunchSiteSettings {theme:theme.clone()}
-                super::apogee_planner::ApogeePlannerSettings {theme:theme.clone()}
-                super::flight_plans_view::FlightSimSettings {theme:theme.clone()}
-                super::los_prediction::LosSettingsPanel {theme:theme.clone()}
-                super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}
+                div {class:"gs-card gs26-station-card",super::launch_site::LaunchSiteSettings {theme:theme.clone()}}
+            },
+            StationSection::Flight=>rsx! {
+                div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone()}}
+                div {class:"gs-card gs26-station-card",super::flight_plans_view::FlightSimSettings {theme:theme.clone()}}
+                div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}
+                div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}
             },
             StationSection::Loadcells=>rsx! {
-                section {style:"display:grid;gap:14px;min-width:0;",
-                    h3 {style:"margin:0;","Loadcells"}
-                    p {style:"margin:0;color:{theme.text_muted};","Choose the DAQ input and the load cell used for fill cutoff here. Each input retains its own calibration."}
-                    super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
-                    McpVrefSetting {theme:theme.clone(),disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}
-                    FillSourceSetting {theme:theme.clone(),fill_targets,disabled:abort_only_mode||!crate::auth::can_view_actions()}
-                    p {style:"color:{theme.text_muted};", "Temperature correction follows the sensor’s saved drift calibration. This backend has no independent on/off preference; fitted coefficients are preserved."}
+                super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
+                FillSourceSetting {fill_targets,disabled:abort_only_mode||!crate::auth::can_view_actions()}
+                McpVrefSetting {theme:theme.clone(),disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}
+                section {class:"gs-card gs26-station-card",
+                    super::info_modal::InfoHeading {title:"Sensor calibration",info:"Capture samples, adjust fits and save calibration on the Calibration page. Each DAQ input keeps its own calibration.\n\nTemperature correction follows the sensor's saved drift calibration. This backend has no independent on/off preference; fitted coefficients are preserved."}
                     if crate::auth::can_view_calibration() {
-                        button {r#type:"button",style:idle_style.clone(),disabled:input_status.pending(),onclick:move |_|settings_navigation::open_calibration(),"Open Calibration page"}
-                        p {style:"color:{theme.text_muted};","Capture samples, adjust fits and save calibration on the Calibration page."}
-                    } else {p {"Calibration access is required to view sensor calibration."}}
+                        button {r#type:"button",class:"gs-btn gs26-station-start",disabled:input_status.pending(),onclick:move |_|settings_navigation::open_calibration(),"Open Calibration page"}
+                    } else {p {class:"gs26-station-note","Calibration access is required to view sensor calibration."}}
                 }
             },
-            StationSection::Sequences=>rsx! {super::gse_panel::GseConfiguration {abort_only_mode,theme:theme.clone()}},
+            StationSection::Sequences=>rsx! {div {class:"gs-card gs26-station-card",super::gse_panel::GseConfiguration {abort_only_mode,theme:theme.clone()}}},
             StationSection::Network=>rsx! {
-                section {style:"display:grid;gap:8px;min-width:0;",h3 {"Station pairing"}
-                    p {style:"margin:0;color:{theme.text_muted};","Pair the RRLS with the primary for authenticated primary commands and relay control."}
+                section {class:"gs-card gs26-station-card",
+                    super::info_modal::InfoHeading {title:"Station pairing",info:"Pair the RRLS with the primary for authenticated primary commands and relay control. Pairing is done by an administrator in Administration."}
                     settings_navigation::StationPairingShortcut {}
                 }
                 if crate::auth::can_view_data() {super::paired_settings::PairedSettings {theme:theme.clone()}}
-                section {style:"display:grid;gap:12px;min-width:0;",h3 {"Station clocks"}
+                section {class:"gs-card gs26-station-card",h3 {"Station clocks"}
                     super::actions_tab::NetworkUtcControls {}
                     style {{include_str!("system_clock_settings.css")}}
                     super::recording_download::SystemClockSettings {}
                 }
             },
             StationSection::Safety=>rsx! {
-                super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}
-                super::about_safety::AboutSafety {}
+                div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}}
+                div {class:"gs-card gs26-station-card",super::about_safety::AboutSafety {}}
             },
-            StationSection::Administration=>rsx! {section {h3 {"Administration"}button {r#type:"button",onclick:move |_|on_manage_users.call(()),"Open administration console"}
-                p {style:"color:{theme.text_muted};","The administration console holds station locations (GS and RRLS positions for the map and antenna aiming), station pairing (RRLS and primary), users and access, and sequence and panel permissions."}
-                settings_navigation::StationPairingShortcut {}}},
+            // Rendered outside this body (see GroundStationSettings).
+            StationSection::Mode=>rsx! {},
+            StationSection::Administration=>rsx! {section {class:"gs-card gs26-station-card",
+                super::info_modal::InfoHeading {title:"Administration console",info:"The administration console holds station locations (GS and RRLS positions for the map and antenna aiming), station pairing (RRLS and primary), users and access, and sequence and panel permissions."}
+                div {class:"gs26-station-actions",
+                    button {r#type:"button",class:"gs-btn",onclick:move |_|on_manage_users.call(()),"Open administration console"}
+                    settings_navigation::StationPairingShortcut {}
+                }
+            }},
         }
     }
 }
+
+/// Layout shared by the station settings sections: compact section chips,
+/// one card per block, buttons sized to their label.
+const STATION_SETTINGS_CSS: &str = r#"
+.gs26-station-sections{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.gs26-settings .gs26-station-sections button{min-height:40px!important;height:auto!important;padding:6px 11px!important;border-radius:999px!important;border:1px solid var(--gs-control-border,#405269)!important;background:transparent!important;color:var(--gs-control-text,#edf3fa)!important;font:600 13px/1.2 var(--gs-font)!important;width:auto!important}
+.gs26-settings .gs26-station-sections button[aria-pressed=true]{border-color:var(--gs-accent)!important;background:var(--gs-info-bg)!important}
+.gs26-station-card{gap:10px}
+.gs26-station-card h3{margin:0;font-size:15px;line-height:1.3}
+.gs26-station-card>section,.gs26-station-card>div>section{min-width:0}
+.gs26-station-start,.gs26-station-card .gs26-station-pairing-link{justify-self:start;width:auto}
+.gs26-station-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.gs26-station-note{margin:0;color:var(--gs-text-muted);font-size:13px}
+.gs26-station-label{font-weight:700;font-size:15px}
+.gs26-check-row{display:flex;align-items:center;gap:2px;min-width:0}
+.gs26-check-row>label{flex:0 1 auto;min-width:0}
+.gs26-station-card fieldset{margin:0;padding:10px 12px;border:1px solid var(--gs-line);border-radius:10px;min-width:0;box-sizing:border-box}
+.gs26-station-card legend{padding:0 6px;font-size:13px;font-weight:600;color:var(--gs-text-muted)}
+.gs26-station-card details>summary{cursor:pointer;min-height:36px}
+.gs26-station-card .system-clock-settings h3{font-size:14px}
+.gs26-ground-station-settings .gs26-paired-settings{max-width:none;margin:0;border-radius:14px}
+.gs26-ground-station-settings h3{font-size:15px}
+.gs26-ground-station-settings .gs26-paired-settings p{font-size:13px}
+"#;
 
 fn input_disabled_reason(abort_only_mode: bool, calibration_locked: bool) -> Option<String> {
     if !crate::auth::can_edit_calibration() {
@@ -158,7 +194,6 @@ fn input_disabled_reason(abort_only_mode: bool, calibration_locked: bool) -> Opt
 
 #[component]
 fn FillSourceSetting(
-    theme: ThemeConfig,
     mut fill_targets: Signal<Option<FillTargetsConfig>>,
     disabled: bool,
 ) -> Element {
@@ -195,8 +230,8 @@ fn FillSourceSetting(
             }
         });
     });
-    rsx! {section {style:"display:grid;gap:8px;padding:12px;border:1px solid {theme.border_soft};border-radius:10px;",
-        label {r#for:"fill-cutoff-loadcell","Fill cutoff loadcell"}
+    rsx! {section {class:"gs-card gs26-station-card",
+        label {r#for:"fill-cutoff-loadcell",class:"gs26-station-label","Fill cutoff loadcell"}
         select {id:"fill-cutoff-loadcell",value:value.read().as_ref().map(|cfg|cfg.fill_source.clone()).unwrap_or_default(),disabled:disabled||busy()||!supported()||value.read().is_none(),
             onchange:move|event|{
                 if disabled||busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
@@ -211,7 +246,7 @@ fn FillSourceSetting(
             option {value:"kg50","50 kg loadcell (signed calibrated value)"}
             option {value:"kg1000_absolute","1000 kg loadcell (absolute calibrated value)"}
         }
-        if !message().is_empty(){p {role:"status","{message}"}}
+        if !message().is_empty(){p {role:"status",class:"gs26-station-note","{message}"}}
     }}
 }
 
@@ -224,6 +259,8 @@ pub(in crate::telemetry_dashboard) static STATION_MCP_VREF_V: GlobalSignal<Optio
 /// field is `mcp_vref_v` (GET /api/calibration).
 pub(super) const MCP_VREF_PATH: &str = "/api/calibration/mcp_vref";
 pub(super) const MCP_VREF_MIN_V: f32 = 1.9;
+/// How to measure the reference; shown behind the field's (i) button.
+const MCP_VREF_HELP: &str = "Measure with a DMM between P7/P8 pin 6 (+VREF) and GND. Nominal 2.400 V.\n\nChanging it rescales every MCP3564R volt reading, and the stored load-cell calibrations are converted automatically.";
 pub(super) const MCP_VREF_MAX_V: f32 = 2.6;
 
 /// An operator-entered reference: 1.9–2.6 V, kept to 3 decimals.
@@ -317,8 +354,11 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
             busy.set(false);
         });
     };
-    rsx! {section {"data-mcp-vref":"",style:"display:grid;gap:8px;padding:12px;border:1px solid {theme.border_soft};border-radius:10px;",
-        label {r#for:"mcp-vref","MCP3564R reference (V)"}
+    rsx! {section {"data-mcp-vref":"",class:"gs-card gs26-station-card",
+        div {class:"gs26-info-heading",
+            label {r#for:"mcp-vref",class:"gs26-station-label","MCP3564R reference (V)"}
+            super::info_modal::InfoButton {title:"MCP3564R reference",body:MCP_VREF_HELP}
+        }
         div {style:"display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
             input {id:"mcp-vref",r#type:"number",min:"1.900",max:"2.600",step:"0.001",inputmode:"decimal",value:"{text}",
                 disabled:disabled||busy()||unavailable,
@@ -327,10 +367,7 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
             }
             button {r#type:"button",class:"gs-btn",disabled:disabled||busy()||unavailable,onclick:save,"Save reference"}
         }
-        p {style:"margin:0;font-size:12px;color:{theme.text_muted};",
-            "Measure with a DMM between P7/P8 pin 6 (+VREF) and GND. Changing it rescales every MCP3564R volt reading, and the stored load-cell calibrations are converted automatically. Nominal 2.400 V."
-        }
-        if !message().is_empty() {p {role:"status",style:"margin:0;","{message}"}}
+        if !message().is_empty() {p {role:"status",class:"gs26-station-note","{message}"}}
     }}
 }
 
@@ -376,8 +413,12 @@ mod mcp_vref_tests {
                 && html.contains("max=\"2.600\"")
                 && html.contains("step=\"0.001\"")
         );
-        assert!(html.contains("P7/P8 pin 6 (+VREF) and GND"));
-        assert!(html.contains("converted automatically"));
+        assert!(
+            html.contains("About MCP3564R reference"),
+            "help sits behind (i)"
+        );
+        assert!(MCP_VREF_HELP.contains("P7/P8 pin 6 (+VREF) and GND"));
+        assert!(MCP_VREF_HELP.contains("converted automatically"));
         // Nothing to edit until the station reports its setting.
         assert!(html.contains("disabled"));
     }

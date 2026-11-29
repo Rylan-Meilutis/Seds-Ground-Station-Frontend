@@ -190,15 +190,15 @@ sweep; "owned elsewhere" routes are handled by other work.
 | `/api/i18n/catalog` | every page | silent 404 | bundle `config/station/i18n_catalog_en.json` (English); otherwise an empty catalog (the UI's own wording) |
 | `/api/vehicle_visualization` | 3D replay | silent 404 (demo) | bundle entry; else the replay document's `view_config` |
 | `/api/map_config` | Map | silent 404 (demo) | demo map around its launch site; bundle entry |
-| `/api/fill_targets`, `/api/flight_setup`, `/api/auto_zero`, `/api/calibration/kg50_input`, `/api/gse/config`, `/api/fc/launch-site`, `/api/safety/about` | Settings → Ground Station (Mission, Loadcells, Sequences & limits, About safety) | "… unavailable: Export request failed (404): Not available offline…" | bundle `config/station/*` (station settings at export, read-only); demo: "Demo mode has no station settings; connect to a Ground Station to see them." |
-| `/api/apogee_planner` | Settings → Mission | 404 error (demo) | bundle entry; demo: the settings sentence |
+| `/api/fill_targets`, `/api/flight_setup`, `/api/auto_zero`, `/api/calibration/kg50_input`, `/api/gse/config`, `/api/fc/launch-site`, `/api/safety/about` | Settings → Ground Station (Fill & launch, Loadcells, Sequences & limits, Safety) | "… unavailable: Export request failed (404): Not available offline…" | bundle `config/station/*` (station settings at export, read-only); demo: "Demo mode has no station settings; connect to a Ground Station to see them." |
+| `/api/apogee_planner` | Settings → Flight | 404 error (demo) | bundle entry; demo: the settings sentence |
 | `/api/calibration_config`, `/api/diagrams`, `/api/vehicle/geometry` | Dashboard, System overview, 3D replay | silent 404 (demo) | bundle entries; demo: built-in defaults (diagrams from the layout, generic rocket) |
 | `/api/live_streams`, `/api/media-assets/*`, `/api/video/*` | Mission Live, media | "Camera service unavailable: Export request failed (404)…" | live only: "Live cameras need a Ground Station." (recorded camera/voice playback: owned elsewhere) |
 | `/api/stream/raw/catalog` | Raw streams | "Raw stream catalog unavailable: Export request failed (404)…" | live only: "The raw packet feed is live only; it needs a Ground Station." |
 | `/api/gse/status` | Dashboard (GSE sequences) | silent 404 | live only: "GSE sequences run on a Ground Station." |
 | `/api/actuator/plumbing/status` | Settings → Sequences & limits | "Actuator configuration unavailable: Export request failed (404)…" | live only: "Actuator status is live only; it needs a Ground Station." |
 | `/api/mission-settings` | Settings → Network & clocks | "Shared settings are unavailable on this station" | live only (inter-station sync), unchanged wording |
-| `/api/firmware-sim` | Settings → Mission | silent 404 | live only: "Firmware simulation runs on a Ground Station." |
+| `/api/firmware-sim` | Settings → Mode | silent 404 | live only: "Firmware simulation runs on a Ground Station." |
 | `/api/igt` | Dashboard | silent 404 | live only: "The integrated ground test runs on a Ground Station." |
 | `/api/proximity` | Dashboard | silent 404 | live only |
 | `/api/recovery` | Dashboard | silent 404 | live only |

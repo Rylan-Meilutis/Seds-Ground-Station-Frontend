@@ -10,6 +10,8 @@ button.gs26-info-button.gs26-info-button:hover{color:var(--gs-control-text,#edf3
 .gs26-info-dialog h2{margin:0 0 10px;font-size:17px}
 .gs26-info-dialog p{margin:0 0 10px;font-size:14px;line-height:1.5;color:var(--gs26-text-secondary,#cbd5e1)}
 .gs26-info-dialog footer{display:flex;justify-content:flex-end}
+.gs26-info-heading{display:flex;align-items:center;gap:2px;min-width:0;flex-wrap:wrap}
+.gs26-info-heading>h3{margin:0;font-size:15px;line-height:1.3}
 "#;
 
 /// The (i) button and, while open, its dialog. Paragraphs are separated by
@@ -32,6 +34,18 @@ pub(in crate::telemetry_dashboard) fn InfoButton(title: String, body: String) ->
         }
         if *open.read() {
             InfoDialog { title: title.clone(), body: body.clone(), on_close: move |_| open.set(false) }
+        }
+    }
+}
+
+/// A settings heading with its explanation behind an (i) button, so the
+/// block itself shows only its controls.
+#[component]
+pub(in crate::telemetry_dashboard) fn InfoHeading(title: String, info: String) -> Element {
+    rsx! {
+        div { class: "gs26-info-heading",
+            h3 { "{title}" }
+            InfoButton { title: title.clone(), body: info }
         }
     }
 }
