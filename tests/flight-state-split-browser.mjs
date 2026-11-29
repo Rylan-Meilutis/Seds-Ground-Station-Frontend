@@ -44,7 +44,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const context=await browser.newContext({viewport:{width:1280,height:900}});
- await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+ await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-more-open','true');if(!URL.parse)URL.parse=(input,base)=>{try{return new URL(input,base)}catch{return null}};localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  const sockets=new Set();await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
  let flight=null;
  await context.routeWebSocket(url=>url.pathname==='/ws',s=>{sockets.add(s);const heartbeat=setInterval(()=>{s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}}));if(flight)s.send(JSON.stringify({ty:'FlightState',data:flight}));},400);s.onClose(()=>{clearInterval(heartbeat);sockets.delete(s);});s.send(JSON.stringify({ty:'NetworkTopology',data:topology()}));});
