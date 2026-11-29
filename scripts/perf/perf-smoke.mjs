@@ -167,7 +167,7 @@ async function openTab(page, label) {
 /** The offline demo workspace (/preview): the local station plays a flight, no station involved. */
 async function openPreview(browser, tab) {
   const context = await browser.newContext({viewport: {width: 1440, height: 900}});
-  // Every page enabled, as the live diagrams test does.
+  // Every page enabled, as the System overview browser test does.
   await context.addInitScript(() => { const k = 'gs26_dashboard_customization_v1_local_station___this_device'; if (!localStorage.getItem(k)) localStorage.setItem(k, '{}'); });
   await context.addInitScript(installProbe);
   const page = await context.newPage();
@@ -292,10 +292,25 @@ const SCENARIOS = {
     await page.locator('canvas[id^="gs26-chart-canvas-"]').first().waitFor({timeout: 20000});
   }),
   'layout-editor-precache': precacheScenario(async page => { await openLayoutEditor(page, 'dashboard'); }),
+  // The System overview tab against the synthetic station's telemetry.
+  async 'overview-station'(browser, station) {
+    const key = 'gs26_dashboard_customization_v1_' + station.origin.replace(/[^a-zA-Z0-9]/g, '_');
+    const app = await openApp(browser, station, {storage: {[key]: '{}'}});
+    station.stream(rate); await sleep(1000);
+    await openTab(app.page, 'System overview');
+    await app.page.locator('#gs26-pid-panel').waitFor({timeout: 30000});
+    await sleep(2000);
+    const windows = {
+      live: await measure(app, station, {stream: rate}),
+      idle: await measure(app, station, {settle: 3000}),
+      hidden: await measure(app, station, {stream: rate, hidden: true}),
+    };
+    return {windows, app};
+  },
   // The offline demo (no station): the local station plays a flight, and the
-  // live diagrams page renders it.
+  // System overview tab (id live-diagrams) renders it.
   async 'live-diagrams'(browser) {
-    const {app, preview} = await openPreview(browser, 'Live diagrams');
+    const {app, preview} = await openPreview(browser, 'System overview');
     await app.page.locator('#gs26-pid-panel').waitFor({timeout: 30000});
     await sleep(2000);
     const windows = {
