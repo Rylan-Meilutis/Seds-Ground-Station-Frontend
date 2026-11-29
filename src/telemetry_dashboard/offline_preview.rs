@@ -202,6 +202,8 @@ pub fn OfflinePreview(
     use_future(move || async move {
         loop {
             // The header's T clock moves on every local-station tick (100 ms); the bar keeps pace.
+            // Hidden: playback holds still (dashboard_transport), so the bar waits for the page.
+            super::live_diagrams::pace::until_visible().await;
             sleep_ms(100).await;
             // Hidden, nobody sees the bar; it catches up on the first visible tick.
             if !super::dashboard_page_visible() {

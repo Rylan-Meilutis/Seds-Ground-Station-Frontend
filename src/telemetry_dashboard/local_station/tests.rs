@@ -87,6 +87,29 @@ fn the_clock_pushes_station_frames_in_order() {
     assert!(recent.iter().any(|r| r.timestamp_ms > EPOCH - 1_000));
 }
 
+/// A hidden page holds the demo still: no rows are simulated or pushed while
+/// it is hidden, and on return it carries on from where it stopped (no
+/// burst of the hidden time's rows). An operator's pause stays a pause.
+#[test]
+fn a_hidden_page_holds_playback_still() {
+    let station = LocalStation::new(demo::session(0), EPOCH);
+    frames(&station, EPOCH + 1_000);
+    let at_hide = station.playback(EPOCH + 1_000).position;
+    assert!(station.hold_hidden(EPOCH + 1_000));
+    // Ten minutes hidden.
+    assert_eq!(station.playback(EPOCH + 601_000).position, at_hide, "the clock stood still");
+    assert!(frames(&station, EPOCH + 601_000).iter().all(|f| !matches!(f, WsInMsg::TelemetryBatch(_))), "nothing simulated while hidden");
+    station.resume_shown(EPOCH + 601_000);
+    let shown = frames(&station, EPOCH + 602_000);
+    let rows: usize = shown.iter().map(|f| match f { WsInMsg::TelemetryBatch(rows) => rows.len(), _ => 0 }).sum();
+    assert!(rows > 0 && rows < 200, "one second of rows after showing, not ten minutes: {rows}");
+    assert_eq!(station.playback(EPOCH + 602_000).position, at_hide + 1_000);
+    // Paused by the operator: hiding and showing leaves it paused.
+    station.set_speed(1.0, true, EPOCH + 602_000);
+    assert!(!station.hold_hidden(EPOCH + 603_000));
+    assert!(station.playback(EPOCH + 700_000).paused);
+}
+
 #[test]
 fn commands_and_writes_are_answered_here_and_never_sent() {
     let station = LocalStation::new(demo::session(0), EPOCH);
