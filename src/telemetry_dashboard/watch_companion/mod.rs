@@ -442,7 +442,6 @@ async fn direct_tick(eligible: bool) {
                 Err(error) => {
                     state.last_failure_ms = Some(now);
                     let line = format!("[watch] direct link token: {error}");
-                    eprintln!("{line}");
                     crate::debug_log::append(&line);
                     if account_sync::is_unsupported(&error) {
                         // Station without watch tokens: the watch stays phone-only.

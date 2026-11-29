@@ -271,8 +271,16 @@ pub(crate) fn append(message: &str) {
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
             let _ = file.write_all(line.as_bytes());
         }
-        println!("{message}");
+        echo_to_console(&mut std::io::stdout().lock(), message);
     }
+}
+
+/// Copies a log line to the console when there is one. Never `println!`: on iOS
+/// stdout can fail (EIO with no console attached), `println!` then panics, and
+/// from a task polled in Tao's run-loop observer that panic aborts the app.
+#[cfg(not(target_arch = "wasm32"))]
+fn echo_to_console(console: &mut impl std::io::Write, message: &str) {
+    let _ = writeln!(console, "{message}");
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -440,4 +448,24 @@ pub(crate) fn export_log_artifact_for_user(id: &str) -> Result<(), String> {
         "#
     ));
     Ok(())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod console_tests {
+    #[test]
+    fn a_console_that_fails_does_not_panic_the_logger() {
+        struct Gone;
+        impl std::io::Write for Gone {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::from_raw_os_error(5))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::Error::from_raw_os_error(5))
+            }
+        }
+        super::echo_to_console(&mut Gone, "[test] console gone");
+        let mut kept = Vec::new();
+        super::echo_to_console(&mut kept, "[test] line");
+        assert_eq!(kept, b"[test] line\n");
+    }
 }

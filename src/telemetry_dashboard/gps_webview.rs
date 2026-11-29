@@ -73,7 +73,7 @@ pub async fn run(mut user_gps: Signal<Option<(f64, f64)>>) {
         } else if let Some(message) = read_window_string("__gs26_geo_error").await
             && !message.is_empty()
         {
-            eprintln!("GPS watch error: {message}");
+            crate::debug_log::append(&format!("GPS watch error: {message}"));
         }
 
         sleep_poll_interval().await;
