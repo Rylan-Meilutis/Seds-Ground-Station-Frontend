@@ -3638,7 +3638,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         station_mode::OperatingModeNotice {visible:false}
                         igt_view::IgtStatusPoller {}
                         igt_view::IgtBanner {}
-                        proximity_lock_view::ProximityRuntime {}
                         recovery_search_view::RecoverySearchRuntime {user_gps, user_location_manual}
                         proximity_lock_view::ProximityBanner {}
                         recovery_marker::RecoveryRuntime {}
@@ -4389,6 +4388,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     }
                     // Bottom-right, never over the status header and its T clock.
                     div { class:"gs26-toast-dock", style:"position:fixed; bottom:16px; right:16px; z-index:2200; width:min(420px, calc(100vw - 32px)); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:none;",
+                        proximity_lock_view::ProximityToasts {border:theme.notification_border.clone(),background:theme.notification_background.clone(),text:theme.notification_text.clone(),font:dashboard_font_stack.to_string()}
                         if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
                             aside {role:"alert",class:"gs26-warning-toast gs26-message-card",style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;border-radius:10px;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
                                 div {class:"gs26-message-body",style:"flex:1;min-width:0;overflow-wrap:anywhere;",strong {"Warning"} if let Some(warning)=warnings.read().iter().max_by_key(|w|w.timestamp_ms) {p {style:"margin:4px 0;","{warning.message}"}}}
@@ -4472,6 +4472,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         style {{include_str!("modals.css")}}
         media_tool_tab::MediaSurface {media_visible,voice_visible,stream_visible:surface_stream,{view}}
         command_confirmation::CommandConfirmation {}
+        // Mounted outside every view (aiming, stream and hidden pages too) so
+        // proximity reports and their one-shot warnings never depend on what
+        // is rendered.
+        proximity_lock_view::ProximityRuntime {}
         style {{include_str!("sequence/sequence_progress.css")}}
         style {{include_str!("page_layout/workspace.css")}}
         if (auth::can_view_data() || auth::can_view_actions()) && !surface_viewer {

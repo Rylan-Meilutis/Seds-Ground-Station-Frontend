@@ -1,19 +1,19 @@
 # Personnel proximity lock (app side)
 
 The station's optional lock that refuses arming and pressurizing while people
-are near the rocket. The station side (what is refused, stale policy,
+are near the pad. The station side (what is refused, stale policy,
 override, RRLS, audit, API) is in GroundStation26 `docs/proximity-lock.md`.
 This page covers what the app does on each device.
 
 ## Privacy model
 
-- The device compares **its own location** with the **rocket's GPS fix** it
-  already receives over telemetry (`GPS_DATA`), or, without a fix received in
-  the last 2 minutes, the station's **configured launch site** (`pad` in the
-  status). With neither it cannot tell.
+- The device compares **its own location** with the **pad**: the station's
+  saved pad position (`pad` in the status; set in Admin → Station locations).
+  The rocket's live or manual position is never the centre. Without a pad it
+  cannot tell, and the station refuses the gated commands.
 - It sends the station only `participating`, `in_range` (true / false /
   null), an accuracy class (`high`/`medium`/`low`), which reference it used
-  (`rocket`/`pad`), whether it reports in the background, why it does not
+  (always `pad`), whether it reports in the background, why it does not
   participate (`user`/`permission_denied`/`unsupported`), why it cannot tell
   when `in_range` is null (`cannot_tell`: `no_fix`/`no_reference`/
   `awaiting_permission`), a heartbeat counter and its clock. The report type (`proximity_lock::Report`) has no field that
@@ -49,19 +49,19 @@ This page covers what the app does on each device.
 - a fix older than 5 minutes, or no reference, reports `in_range: null`
   (the station treats it as unknown) with `cannot_tell` saying which. The
   station names each unknown device with its reason ("no report for over
-  60 s", "cannot tell: no fresh rocket GPS fix and no launch site configured
-  at the station"); the Settings device table shows the station's
+  60 s", "cannot tell: no pad location set at the station"); the Settings device table shows the station's
   `unknown_reason` as given.
 
-The reporter (`proximity_lock_view::ProximityRuntime`, mounted once in the
-dashboard) evaluates every second and at once on an OS geofence wake-up,
+The reporter (`proximity_lock_view::ProximityRuntime`, mounted once at the
+dashboard's root, outside every view, so antenna aiming, stream mode or a
+hidden page never stop it) evaluates every second and at once on an OS geofence wake-up,
 sends on every change and every 15 s (opted-out devices every 5 minutes),
 and backs off 5 s after an error.
 
 ## Taking part
 
 - When the station opts in, every signed-in device takes part by default.
-- Before asking for location the app shows an explanation (banner): what the
+- Before asking for location the app shows an explanation: what the
   lock does, that only "in range"/"out of range" is sent, and that the user
   can opt out. "Allow location" asks the OS; "Opt out on this device" opts
   out. Until the prompt is answered the device reports "cannot tell".
@@ -75,7 +75,7 @@ and backs off 5 s after an error.
 
 | Platform | How | In the background |
 | --- | --- | --- |
-| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: background location updates (`UIBackgroundModes` `location`, blue indicator), significant-change monitoring, and a `CLCircularRegion` (radius + exit margin, at least 100 m) around the reference that wakes the app on entry/exit; the region moves when the rocket fix moves more than 25 m. Location runs while taking part even without a reference (no rocket fix, no launch site): only the region needs one. | Yes with "Always". With "While Using", until iOS suspends or kills the app. Region monitoring can relaunch a killed app in the background, but the reporter runs only if the app finishes launching. |
+| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: background location updates (`UIBackgroundModes` `location`, blue indicator), significant-change monitoring, and a `CLCircularRegion` (radius + exit margin, at least 100 m) around the pad that wakes the app on entry/exit; the region moves when the pad moves more than 25 m. Battery: ~100 m accuracy and a 50 m distance filter while more than 1 km outside the fence, ~10 m and 5 m near it. Location runs while taking part even without a pad: only the region needs one. | Yes with "Always". With "While Using", until iOS suspends or kills the app. Region monitoring can relaunch a killed app in the background, but the reporter runs only if the app finishes launching. |
 | Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, notification "Proximity lock"), `ProximityGeofenceReceiver`: fused location every 10 s into the same Rust fix the map uses, and a Geofencing API fence (needs "Allow all the time"). The service runs while taking part even without a reference; only the fence needs one. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings). | Yes while the service runs ("Allow all the time" for the fence; a service started while the app is open keeps location "while in use"). If Android kills the app, the service stops too. |
 | macOS, Windows, Linux | The desktop location (CoreLocation, Windows location, GeoClue) every 15 s while the app is open. | No: best effort while open. |
 | Web | `navigator.geolocation.watchPosition` while the page is open. | No: browsers throttle or stop hidden pages. |
@@ -91,21 +91,42 @@ on the phone.
 
 ## UI
 
-- **Banner on every view** (`ProximityBanner`): red "PROXIMITY LOCK" with the
-  reason while it refuses; purple "PROXIMITY LOCK OVERRIDDEN by … (m:ss left)";
-  amber for unknown devices; otherwise a one-line indicator ("Proximity lock:
-  4 devices reporting, 1 in range (Alex's iPhone), 2 opted out").
-- **Actions tab, Safety section** (`ProximityActionsNotice`): the banner, who
-  is in range and unknown, what is refused and what never is, "Override
-  proximity lock…" (administrators, minutes and reason, confirm dialog) and
-  "End override now" (anyone who may send commands).
-- **Controls**: the station disables blocked controls with the reason, shown
-  as each control's disabled reason/tooltip.
+- **No permanent badge.** Nothing proximity-related takes vertical space on
+  the views (`ProximityBanner` now renders only the location explanation
+  while its answer is pending).
+- **One-shot warnings** (`ProximityToasts`, in the toast dock, the
+  notification card style): shown once when a distinct problem starts, and
+  again only after it cleared and came back: the station has no pad set; this
+  device's location permission is off; it has no location; it has no GPS fix
+  (after 20 s); its reports are not reaching the station (after 20 s); it is
+  inside the lockout radius; the lock is active (the station's reason);
+  the lock is overridden. Computed in the reporter loop
+  (`proximity_lock::problems`, `OneShot`), not by rendering. A toast hides by
+  itself after 30 s or when its reason clears; × dismisses it. Station-side
+  events (someone entered range, the automatic fill pause, an override or
+  ignore started) arrive as the station's own notifications.
+- **Actions tab, Safety section** (`ProximityActionsNotice`, only while there
+  is something to say): the state and reason, who is in range, unknown or
+  ignored, the station's lists ("Refused while active: …", "Always allowed:
+  …"), "Override proximity lock…" (administrators, confirm dialog), "End
+  override now", "Ignore this device…" for a stuck or crashed device
+  (administrators, confirm dialog) and "Count it again".
+- **Controls**: the station disables gated controls with the reason, shown as
+  each control's disabled reason; the commands it always allows (Abort, Pause
+  and Cancel fill and the other safing commands, the exemptions) stay enabled.
+- **Generic**: the app holds no command names for the lock; which commands
+  are gated, allowed and exemptible come from the station's status
+  (`blocked_commands`, `allowed_commands`, `gateable_commands`). A Python test
+  (`tests/test_proximity_generic.py`) fails if command names appear in the
+  proximity code.
 - **Settings > Safety (station)** (`ProximityAdminSettings`): on/off, radius,
-  exit margin, heartbeat timeout, blocked classes, stale policy (warn
-  recommended / block), the device list (administrators remove unknown
-  devices). Saved with a confirm dialog listing each change; read-only for
-  non-administrators.
+  exit margin, heartbeat timeout, blocked classes, the exemptions (one
+  checkbox per command the station lists as gateable), the automatic fill
+  pause, stale policy (warn recommended / block), the device list
+  (administrators remove unknown devices). Saved with a confirm dialog listing
+  each change; read-only for non-administrators.
+- **Admin → Station locations**: the pad row (typed, or this device's
+  location) and the manual rocket position with the rocket mode.
 - **About safety**: the station's catalog has a "Personnel proximity lock"
   section with the live state.
 
@@ -113,8 +134,10 @@ on the phone.
 
 - Rust: `proximity_lock/tests.rs` (haversine vectors, hysteresis, the
   accuracy rule, the reference choice, participation, the serialized report,
-  banners, settings and override requests, preferences), `proximity_lock_view`
-  (banners, the permission explanation, settings rendering, heartbeats),
+  the one-shot problems and their dedup, settings, override and ignore
+  requests, preferences), `proximity_lock_view` (no badge, the Actions
+  notice, toasts, the permission explanation, settings rendering, heartbeats),
+  `backend_contract_tests` (the station's proximity fixtures),
   `proximity_native` (fence movement tolerance).
 - Kotlin (JVM, offline with the Wear build's cache):
   `watch/wear/gradlew -p platform/android/unit-tests --offline test` runs
@@ -135,12 +158,11 @@ on the phone.
 
 ## Device test checklist
 
-Station: lock on, radius 150 m, a launch site configured; a rocket GPS fix on
-the map (or note "pad").
+Station: lock on, radius 150 m, a pad position saved.
 
 1. iOS and Android, fresh install, signed in: the explanation appears; "Allow
    location" shows the OS prompt; the station lists the device as reporting.
-2. Walk from 300 m to 100 m from the rocket: the station shows "in range"
+2. Walk from 300 m to 100 m from the pad: the station shows "in range"
    within a few seconds; Fill and supply opens are disabled with the device
    name; Abort, vent, dump and supply close stay enabled; a Fill press via
    API answers 409 with the name.
@@ -157,13 +179,15 @@ the map (or note "pad").
    shows the device unknown after 60 s; with "warn" a warning lists it, with
    "block" Fill is refused.
 8. Force-quit the app: unknown after 60 s (same as 7).
-9. Turn the rocket GPS off (or wait 2 minutes): the device reports against the
-   pad ("measured against the configured launch site").
-10. Override as an administrator (5 min, reason): purple banner on every view
-    and the Actions tab; Fill allowed; "End override now" ends it; letting it
-    expire restores the lock; the audit lists each step.
-11. Enter range during a fill: a warning and notification name the device;
-    the fill is not paused or vented; Pause and Cancel still work.
+9. Clear the pad in Station locations: every device shows a one-shot "no pad
+   location set" warning and Fill is refused with that reason; set it again.
+10. Override as an administrator (5 min, reason): a one-shot warning and the
+    Actions tab show it; Fill allowed; "End override now" ends it; letting it
+    expire restores the lock; the audit lists each step. Ignore one device
+    the same way: the others still count.
+11. Enter range during a fill: the fill pauses (as Pause fill), a warning and
+    notification name the device; it does not resume by itself; Abort, Pause
+    and Cancel still work; Fill (resume) is refused until the area is clear.
 12. Web: the browser prompt; reporting stops when the tab is hidden for more
     than the timeout.
 13. RRLS: a device signed in to the RRLS in range: commands sent from the RRLS

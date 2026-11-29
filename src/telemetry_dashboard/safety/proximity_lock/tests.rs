@@ -93,51 +93,36 @@ fn poor_accuracy_counts_as_in_range_when_its_circle_reaches_the_radius() {
 }
 
 #[test]
-fn the_reference_is_a_fresh_rocket_fix_else_the_pad_else_nothing() {
-    let now = 1_000_000_000;
+fn the_reference_is_the_pad_only() {
     let pad = Some(Pad {
         lat_deg: 42.0,
         lon_deg: -78.0,
     });
-    let rocket = Some(((42.0005, -78.0), now - 1_000));
     assert_eq!(
-        choose_reference(rocket, pad, now),
-        ReferencePoint::Rocket(LatLon::new(42.0005, -78.0))
-    );
-    let stale = Some(((42.0005, -78.0), now - ROCKET_FIX_FRESH_MS - 1));
-    assert_eq!(
-        choose_reference(stale, pad, now),
+        choose_reference(pad),
         ReferencePoint::Pad(LatLon::new(42.0, -78.0))
     );
-    assert_eq!(choose_reference(stale, None, now), ReferencePoint::None);
-    let null_island = Some(((0.0, 0.0), now));
-    assert_eq!(
-        choose_reference(null_island, pad, now).kind(),
-        Some(Reference::Pad)
-    );
-    let future = Some(((42.0005, -78.0), now + 60_000));
-    assert_eq!(
-        choose_reference(future, None, now),
-        ReferencePoint::None,
-        "a clock far ahead is not fresh"
-    );
-    assert_eq!(
-        choose_reference(
-            None,
-            Some(Pad {
-                lat_deg: 95.0,
-                lon_deg: 0.0
-            }),
-            now
-        ),
-        ReferencePoint::None
-    );
+    assert_eq!(choose_reference(pad).kind(), Some(Reference::Pad));
+    // No pad: nothing to measure against (never the rocket's position).
+    assert_eq!(choose_reference(None), ReferencePoint::None);
+    for bad in [(0.0, 0.0), (95.0, 0.0)] {
+        assert_eq!(
+            choose_reference(Some(Pad {
+                lat_deg: bad.0,
+                lon_deg: bad.1
+            })),
+            ReferencePoint::None
+        );
+    }
+    // The wire has one reference kind.
+    assert!(serde_json::from_value::<Reference>(json!("rocket")).is_err());
+    assert_eq!(serde_json::to_value(Reference::Pad).unwrap(), json!("pad"));
 }
 
 #[test]
 fn evaluation_needs_a_fresh_fix_and_a_reference() {
     let now = 2_000_000_000;
-    let reference = ReferencePoint::Rocket(LatLon::new(42.0, -78.0));
+    let reference = ReferencePoint::Pad(LatLon::new(42.0, -78.0));
     let near = OwnFix {
         lat: 42.001,
         lon: -78.0,
@@ -213,7 +198,7 @@ fn sample_report(participation: Participation, result: Option<Result<bool, Unkno
         participation,
         result,
         Some(fix),
-        ReferencePoint::Rocket(LatLon::new(42.124, -78.655)),
+        ReferencePoint::Pad(LatLon::new(42.124, -78.655)),
         true,
         7,
         1_700_000_000_500,
@@ -285,7 +270,7 @@ fn the_serialized_report_carries_no_coordinates_distance_or_bearing() {
         value,
         json!({
             "v": 1, "device_id": "prox-1", "device_name": "Alex's iPhone", "platform": "ios",
-            "participating": true, "in_range": true, "accuracy": "high", "reference": "rocket",
+            "participating": true, "in_range": true, "accuracy": "high", "reference": "pad",
             "background": true, "opt_out": null, "seq": 7, "sent_ms": 1_700_000_000_500i64,
         })
     );
@@ -415,13 +400,16 @@ fn status_decodes_the_station_contract() {
         "settings": {"enabled": true, "radius_m": 150, "exit_margin_m": 30,
             "blocks": {"arming": true, "fill": true, "launch": false}, "stale_policy": "block", "heartbeat_timeout_s": 60},
         "heartbeat_interval_s": 15, "active": true, "condition": true,
-        "reason": "Proximity lock: 1 person within 150 m of the rocket (Alex's iPhone)",
+        "reason": "Proximity lock: 1 person within 150 m of the pad (Alex's iPhone)",
         "summary": "Proximity lock: 4 devices reporting, 1 in range (Alex's iPhone), 2 opted out",
         "counts": {"reporting": 4, "in_range": 1, "unknown": 0, "opted_out": 2},
         "devices": [{"id": "abc", "name": "Alex's iPhone", "user": "alex", "platform": "ios", "state": "in_range",
-            "accuracy": "high", "reference": "rocket", "background": true, "last_report_ms": 5}],
+            "accuracy": "high", "reference": "pad", "background": true, "last_report_ms": 5,
+            "ignored": {"by": "admin", "reason": "stuck", "expires_ms": 9, "remaining_s": 60}}],
         "pad": {"lat_deg": 42.0, "lon_deg": -78.0},
-        "blocked_commands": ["StartFill", "Launch"],
+        "blocked_commands": ["G1", "G2"],
+        "allowed_commands": ["A1"],
+        "gateable_commands": ["G1", "G2", "G3"],
         "override": {"by": "admin", "reason": "pad crew", "expires_ms": 99, "remaining_s": 60},
     }))
     .unwrap();
@@ -432,52 +420,153 @@ fn status_decodes_the_station_contract() {
         vec!["Alex's iPhone".to_string()]
     );
     assert_eq!(status.override_view.as_ref().unwrap().by, "admin");
+    assert_eq!(status.devices[0].ignored.as_ref().unwrap().reason, "stuck");
+    assert_eq!(status.allowed_commands, ["A1"]);
+    assert_eq!(status.gateable_commands.len(), 3);
     assert_eq!(
         serde_json::from_value::<Status>(json!({})).unwrap(),
         Status::default()
     );
 }
 
-#[test]
-fn banners_by_severity() {
-    let mut status = Status {
+fn on() -> Status {
+    Status {
         settings: Settings {
             enabled: true,
             ..Settings::default()
         },
+        pad: Some(Pad {
+            lat_deg: 42.0,
+            lon_deg: -78.0,
+        }),
         summary: "Proximity lock: 2 devices reporting, 0 opted out".into(),
         ..Status::default()
-    };
-    assert_eq!(banner(None), None);
-    assert_eq!(banner(Some(&Status::default())), None, "off: nothing shown");
+    }
+}
+
+fn keys(list: &[(ProblemKey, String, i64)]) -> Vec<ProblemKey> {
+    list.iter().map(|(k, _, _)| *k).collect()
+}
+
+#[test]
+fn problems_name_the_reason_and_nothing_shows_while_quiet() {
+    let p = Participation::Participating;
+    // Off, or on with nothing wrong: no warning at all (no permanent badge).
+    assert!(problems(None, p, None, None).is_empty());
+    assert!(problems(Some(&Status::default()), p, Some(Ok(true)), None).is_empty());
+    assert!(problems(Some(&on()), p, Some(Ok(false)), None).is_empty());
+    // Each distinct reason.
+    let mut no_pad = on();
+    no_pad.pad = None;
+    let list = problems(Some(&no_pad), p, Some(Err(Unknown::NoReference)), None);
+    assert_eq!(keys(&list), [ProblemKey::PadNotSet]);
+    assert!(list[0].1.contains("no pad location"), "{}", list[0].1);
+    // The station refuses because of it: still one warning, not two.
+    no_pad.active = true;
+    no_pad.reason = Some("Proximity lock: no pad location is set at the station".into());
     assert_eq!(
-        banner(Some(&status)),
-        Some(Banner::Indicator(status.summary.clone()))
+        keys(&problems(
+            Some(&no_pad),
+            p,
+            Some(Err(Unknown::NoReference)),
+            None
+        )),
+        [ProblemKey::PadNotSet]
     );
-    status.warning = Some("unknown".into());
     assert_eq!(
-        banner(Some(&status)),
-        Some(Banner::Warning("unknown".into()))
+        keys(&problems(
+            Some(&on()),
+            Participation::PermissionDenied,
+            None,
+            None
+        )),
+        [ProblemKey::PermissionOff]
     );
-    status.condition = true;
-    status.reason = Some("Proximity lock: 1 person".into());
-    status.override_view = Some(OverrideView {
+    assert_eq!(
+        keys(&problems(
+            Some(&on()),
+            Participation::Unsupported,
+            None,
+            None
+        )),
+        [ProblemKey::NoLocation]
+    );
+    let no_fix = problems(Some(&on()), p, Some(Err(Unknown::NoFix)), None);
+    assert_eq!(keys(&no_fix), [ProblemKey::NoFix]);
+    assert_eq!(
+        no_fix[0].2, DEVICE_PROBLEM_GRACE_MS,
+        "a first fix gets time"
+    );
+    let inside = problems(Some(&on()), p, Some(Ok(true)), None);
+    assert_eq!(keys(&inside), [ProblemKey::InsideGeofence]);
+    assert!(inside[0].1.contains("within 150 m of the pad"));
+    let failing = problems(Some(&on()), p, Some(Ok(false)), Some("HTTP 503"));
+    assert_eq!(keys(&failing), [ProblemKey::NotReporting]);
+    assert!(failing[0].1.contains("HTTP 503"));
+    let mut active = on();
+    active.active = true;
+    active.reason = Some("Proximity lock: 1 person within 150 m of the pad (Bo)".into());
+    let list = problems(Some(&active), p, Some(Ok(false)), None);
+    assert_eq!(keys(&list), [ProblemKey::LockActive]);
+    assert!(list[0].1.starts_with("Proximity lock: 1 person"));
+    let mut overridden = on();
+    overridden.override_view = Some(OverrideView {
         by: "admin".into(),
-        reason: "crew".into(),
-        expires_ms: 120_000,
-        remaining_s: 0,
+        reason: "pad team".into(),
+        expires_ms: 1,
+        remaining_s: 1,
     });
-    assert!(matches!(
-        banner(Some(&status)),
-        Some(Banner::Overridden { .. })
-    ));
-    status.active = true;
     assert_eq!(
-        banner(Some(&status)),
-        Some(Banner::Active("Proximity lock: 1 person".into()))
+        keys(&problems(Some(&overridden), p, Some(Ok(false)), None)),
+        [ProblemKey::Overridden]
     );
     assert_eq!(remaining_text(125_000, 0), "2:05");
     assert_eq!(remaining_text(0, 10), "0:00");
+}
+
+#[test]
+fn each_reason_is_shown_once_and_again_only_after_it_clears() {
+    let mut one = OneShot::default();
+    let pad = (ProblemKey::PadNotSet, "no pad".to_string(), 0);
+    let fix = (ProblemKey::NoFix, "no fix".to_string(), 20_000);
+    let (show, _) = one.update(&[pad.clone()], 0);
+    assert_eq!(show, [(ProblemKey::PadNotSet, "no pad".into())]);
+    // Still there: not again, however often it is evaluated.
+    for t in 1..50 {
+        assert!(one.update(&[pad.clone()], t * 1000).0.is_empty());
+    }
+    // A grace period: shown only once it held long enough.
+    assert!(one.update(&[pad.clone(), fix.clone()], 60_000).0.is_empty());
+    assert!(one.update(&[pad.clone(), fix.clone()], 70_000).0.is_empty());
+    assert_eq!(
+        one.update(&[pad.clone(), fix.clone()], 80_000).0,
+        [(ProblemKey::NoFix, "no fix".into())]
+    );
+    // A fix that comes back within the grace is never shown.
+    let mut quick = OneShot::default();
+    assert!(quick.update(&[fix.clone()], 0).0.is_empty());
+    assert!(quick.update(&[], 5_000).0.is_empty());
+    assert!(quick.update(&[fix.clone()], 6_000).0.is_empty());
+    // Cleared, then back: shown again.
+    let (show, cleared) = one.update(&[fix.clone()], 81_000);
+    assert!(show.is_empty());
+    assert_eq!(cleared, [ProblemKey::PadNotSet]);
+    assert_eq!(
+        one.update(&[pad.clone(), fix.clone()], 82_000).0,
+        [(ProblemKey::PadNotSet, "no pad".into())]
+    );
+}
+
+#[test]
+fn the_command_lists_come_from_the_station() {
+    let mut status = on();
+    assert!(command_lists_text(&status).is_empty());
+    status.blocked_commands = vec!["G1".into(), "G2".into()];
+    status.allowed_commands = vec!["A1".into()];
+    assert_eq!(
+        command_lists_text(&status),
+        ["Refused while active: G1, G2.", "Always allowed: A1."]
+    );
 }
 
 #[test]
@@ -486,7 +575,7 @@ fn settings_and_override_requests() {
     let next = Settings {
         enabled: true,
         radius_m: 300,
-        ..current
+        ..current.clone()
     };
     let update = SettingsUpdate::between(&current, &next);
     assert_eq!(
@@ -498,19 +587,19 @@ fn settings_and_override_requests() {
     for bad in [
         Settings {
             radius_m: 24,
-            ..next
+            ..next.clone()
         },
         Settings {
             radius_m: 2001,
-            ..next
+            ..next.clone()
         },
         Settings {
             exit_margin_m: 4,
-            ..next
+            ..next.clone()
         },
         Settings {
             heartbeat_timeout_s: 29,
-            ..next
+            ..next.clone()
         },
         Settings {
             blocks: Blocks {
@@ -519,7 +608,7 @@ fn settings_and_override_requests() {
                 launch: false,
                 manual_valves: false,
             },
-            ..next
+            ..next.clone()
         },
     ] {
         assert!(validate_settings(&bad).is_err(), "{bad:?}");
@@ -531,6 +620,23 @@ fn settings_and_override_requests() {
     assert!(validate_override(0, "pad crew").is_err());
     assert!(validate_override(31, "pad crew").is_err());
     assert!(validate_override(5, "ok").is_err());
+    // Exemptions and the automatic pause travel as the station's fields.
+    let exempt = Settings {
+        exempt_commands: vec!["G1".into()],
+        auto_pause_fill: false,
+        ..current.clone()
+    };
+    assert_eq!(
+        serde_json::to_value(SettingsUpdate::between(&current, &exempt)).unwrap(),
+        json!({"exempt_commands": ["G1"], "auto_pause_fill": false})
+    );
+    // Ignoring one device: confirmed, with the same limits as the override.
+    assert_eq!(
+        serde_json::to_value(validate_ignore("abc", 5, " stuck phone ").unwrap()).unwrap(),
+        json!({"id": "abc", "minutes": 5, "reason": "stuck phone", "confirm": true})
+    );
+    assert!(validate_ignore("abc", 31, "stuck phone").is_err());
+    assert!(validate_ignore("abc", 5, "x").is_err());
 }
 
 #[test]
@@ -568,27 +674,25 @@ fn local_preferences_and_names() {
 
 #[test]
 fn own_state_lines() {
-    let rocket = ReferencePoint::Rocket(LatLon::new(1.0, 1.0));
     let pad = ReferencePoint::Pad(LatLon::new(1.0, 1.0));
-    assert!(
-        own_state_text(Participation::Participating, Some(Ok(true)), rocket)
-            .starts_with("In range (measured against the rocket")
+    assert_eq!(
+        own_state_text(Participation::Participating, Some(Ok(true)), pad),
+        "In range of the pad."
+    );
+    assert_eq!(
+        own_state_text(Participation::Participating, Some(Ok(false)), pad),
+        "Out of range of the pad."
     );
     assert!(
-        own_state_text(Participation::Participating, Some(Ok(false)), pad)
-            .contains("configured launch site")
+        own_state_text(Participation::PermissionDenied, None, pad).contains("counts as opting out")
     );
-    assert!(
-        own_state_text(Participation::PermissionDenied, None, rocket)
-            .contains("counts as opting out")
-    );
-    assert!(own_state_text(Participation::OptedOut, None, rocket).starts_with("Not participating"));
+    assert!(own_state_text(Participation::OptedOut, None, pad).starts_with("Not participating"));
     assert!(
         own_state_text(
             Participation::Participating,
             Some(Err(Unknown::NoReference)),
             ReferencePoint::None
         )
-        .contains("no launch site")
+        .contains("no pad location")
     );
 }
