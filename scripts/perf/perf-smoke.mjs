@@ -14,7 +14,8 @@
 // Per window it reports, per second: animation-frame callbacks, timer
 // callbacks, DOM mutations, WebGL and 2D canvas draw calls, layouts and style
 // recalcs (Chrome Performance metrics), main-thread task/script/layout/style
-// milliseconds and long tasks; and JS heap growth and DOM node count. With
+// milliseconds and long tasks; and JS heap growth (after a full garbage
+// collection at each end of the window) and DOM node count. With
 // --trace it also counts paints from a DevTools timeline trace; --timers
 // prints the timer callbacks of each window by delay (t250 = a 250 ms
 // setTimeout), which tells the app's polling loops apart; --mutations prints
@@ -70,6 +71,13 @@ async function openApp(browser, station, {storage = {}, path: route = '/dashboar
   return {context, page, cdp, errors};
 }
 
+/** Live JS heap after a full garbage collection, so heap growth counts what
+ * the page kept, not where the collector happened to be in its cycle. */
+async function retainedHeap(cdp) {
+  await cdp.send('HeapProfiler.collectGarbage');
+  return (await cdp.send('Runtime.getHeapUsage')).usedSize;
+}
+
 async function snapshot(page, cdp) {
   const metrics = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   const counters = await page.evaluate(() => window.__perfProbe.counters());
@@ -96,13 +104,16 @@ async function measure(app, station, {stream = 0, hidden = false, settle = 1500,
   if (stream) station.stream(stream); else station.stop();
   await page.evaluate(h => window.__perfProbe.setHidden(h), hidden);
   await sleep(settle);
-  let paint = null, before, after;
+  let paint = null, before, after, heapBefore, heapAfter;
   const body = async () => {
+    // The collections sit outside the counted window: their cost is not the app's.
+    heapBefore = await retainedHeap(cdp);
     before = await snapshot(page, cdp);
     const end = Date.now() + seconds * 1000;
     if (during) await during(end);
     const left = end - Date.now(); if (left > 0) await sleep(left);
     after = await snapshot(page, cdp);
+    heapAfter = await retainedHeap(cdp);
   };
   if (trace) paint = await collectTrace(cdp, body); else await body();
   const dt = (after.at - before.at) / 1000;
@@ -112,7 +123,7 @@ async function measure(app, station, {stream = 0, hidden = false, settle = 1500,
     raf: c('raf'), timers: c('timers'), mutations: c('mutations'), gl: c('gl'), canvas2d: c('canvas2d'),
     layouts: d('LayoutCount'), styles: d('RecalcStyleCount'), longTasks: c('longTasks'),
     taskMs: d('TaskDuration', 1000), scriptMs: d('ScriptDuration', 1000), layoutMs: d('LayoutDuration', 1000), styleMs: d('RecalcStyleDuration', 1000),
-    heapGrowthMB: (after.metrics.JSHeapUsedSize - before.metrics.JSHeapUsedSize) / 1048576,
+    heapGrowthMB: (heapAfter - heapBefore) / 1048576,
     nodes: after.metrics.Nodes,
   };
   // Main-thread cost of each animation frame the page drew (0 when it drew none).
