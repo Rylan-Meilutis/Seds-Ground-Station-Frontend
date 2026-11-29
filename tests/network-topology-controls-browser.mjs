@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE?pathToFileURL(process.env.PLAYWRIGHT_MODULE).href:'playwright');
-const rust=fs.readFileSync('src/telemetry_dashboard/network/network_topology_tab.rs','utf8');
+const rust=fs.readFileSync('src/telemetry_dashboard/network/network_topology_tab/drag.rs','utf8');
 const start=rust.indexOf('fn install_drag_handlers('),body=rust.slice(start).match(/r#"([\s\S]*?)"#,/)?.[1];
 assert(body,'production graph controller found');
 const script=(width,height,fit)=>{
