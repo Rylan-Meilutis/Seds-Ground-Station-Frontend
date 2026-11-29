@@ -24,11 +24,11 @@ const RENDER_INTERVAL_MS: u64 = 100;
 /// `diagram-mode` follows the station mode's view; the older per-system
 /// scenes (`diagram-fill`, `-av_bay`, `-stand`) still resolve on the station.
 pub(crate) const PROGRAM_SCENES: &[(&str, &str)] = &[
-    ("diagram-mode", "Live diagram: this station mode"),
-    ("diagram-flight", "Live diagram: flight (fill + vehicle)"),
-    ("diagram-test_fire", "Live diagram: test fire stand"),
-    ("diagram-ground_test", "Live diagram: integrated ground test"),
-    ("diagram-network", "Live diagram: system overview"),
+    ("diagram-mode", "System overview: this station mode"),
+    ("diagram-flight", "System overview: flight (fill + vehicle)"),
+    ("diagram-test_fire", "System overview: test fire stand"),
+    ("diagram-ground_test", "System overview: integrated ground test"),
+    ("diagram-network", "System overview: network"),
 ];
 const PROGRAM_KEY: &str = "gs26_live_diagram_program_v1";
 

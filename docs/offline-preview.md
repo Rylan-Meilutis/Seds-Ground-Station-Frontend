@@ -185,7 +185,7 @@ sweep; "owned elsewhere" routes are handled by other work.
 | `/api/map_config` | Map | silent 404 (demo) | demo map around its launch site; bundle entry |
 | `/api/fill_targets`, `/api/flight_setup`, `/api/auto_zero`, `/api/calibration/kg50_input`, `/api/gse/config`, `/api/fc/launch-site`, `/api/safety/about` | Settings → Ground Station (Mission, Loadcells, Sequences & limits, About safety) | "… unavailable: Export request failed (404): Not available offline…" | bundle `config/station/*` (station settings at export, read-only); demo: "Demo mode has no station settings; connect to a Ground Station to see them." |
 | `/api/apogee_planner` | Settings → Mission | 404 error (demo) | bundle entry; demo: the settings sentence |
-| `/api/calibration_config`, `/api/diagrams`, `/api/vehicle/geometry` | Dashboard, Live diagrams, 3D replay | silent 404 (demo) | bundle entries; demo: built-in defaults (diagrams from the layout, generic rocket) |
+| `/api/calibration_config`, `/api/diagrams`, `/api/vehicle/geometry` | Dashboard, System overview, 3D replay | silent 404 (demo) | bundle entries; demo: built-in defaults (diagrams from the layout, generic rocket) |
 | `/api/live_streams`, `/api/media-assets/*`, `/api/video/*` | Mission Live, media | "Camera service unavailable: Export request failed (404)…" | live only: "Live cameras need a Ground Station." (recorded camera/voice playback: owned elsewhere) |
 | `/api/stream/raw/catalog` | Raw streams | "Raw stream catalog unavailable: Export request failed (404)…" | live only: "The raw packet feed is live only; it needs a Ground Station." |
 | `/api/gse/status` | Dashboard (GSE sequences) | silent 404 | live only: "GSE sequences run on a Ground Station." |
@@ -230,7 +230,7 @@ node scripts/serve-static.mjs target/dx/groundstation_frontend/release/web/publi
 node tests/offline-preview-browser.mjs
 ```
 
-The browser test drives the live tabs (Dashboard, Data, Live diagrams,
+The browser test drives the live tabs (Dashboard, Data, System overview,
 Connection Status, Checklists, Data Export, 3D replay, Map, Actions) in demo
 mode, from a bundle and from a portable replay file; checks that the clock
 runs, that commands are acknowledged locally, that the bundle's CSV export

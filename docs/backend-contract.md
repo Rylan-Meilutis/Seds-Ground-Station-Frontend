@@ -389,7 +389,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command. For the commands with built-in confirmation text, `ResetFlightState`, `ResetTClock` and `IgtExit`, the app's own text is shown instead and the layout's is ignored (`command_confirmation.rs`); the watch does the opposite and prefers the layout's text (`watch_companion/protocol.rs`). `IgtEnter` and `IgtLivePyro` never use this dialog: they go through their own ticketed confirmation); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
-| GET | `/api/diagrams` | → `{diagrams:[topology], errors:[{file, error}]}`: one view per station mode (`flight`, `test_fire`, `ground_test`) and `network`; an older station or bundle may serve `fill`, `av_bay`, `stand` (still shown) | Live diagrams tab ([live-diagrams.md](live-diagrams.md)) | view_data | H (bundled copies) |
+| GET | `/api/diagrams` | → `{diagrams:[topology], errors:[{file, error}]}`: one view per station mode (`flight`, `test_fire`, `ground_test`) and `network`; an older station or bundle may serve `fill`, `av_bay`, `stand` (still shown) | System overview tab, id `live-diagrams` ([live-diagrams.md](live-diagrams.md)) | view_data | H (bundled copies) |
 | GET | `/api/vehicle_visualization` | → `VehicleVisualizationConfig` ([detail](backend-api.md#get-apivehicle_visualization), [example](api-examples/vehicle-visualization.json)) | Vehicle tab, replay export | view_data | H |
 | GET | `/api/map_config` | → `{max_native_zoom, max_display_zoom, default_center_lat, default_center_lon, default_zoom, map_title, tracked_asset_label}` ([detail](backend-api.md#get-apimap_config), [example](api-examples/map-config.json)) | Map tab, watch map sync, connect test | view_data | cached config; watch plans z15 |
 | GET | `/tiles/{z}/{x}/{y}.jpg` | JPEG tile ([detail](backend-api.md#get-tileszxyjpg)) | map (browser direct; native via local `gs26://` / `gs26.localhost` proxy in `main.rs`), watch direct | none: the browser loads tiles as images without a token, so tiles must not require sign-in (like `/terrain`); watch direct sends its watch token | blank tile (204 or 404 for a missing tile) |
@@ -399,7 +399,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab: the rocket track coloured by phase (2D and 3D), polled every 2 s | view_data | no track |
 | GET | `/api/station_positions` | → `{ground_station, rrls, ...}` document | Admin → Station positions | admin | M |
 | POST | `/api/station_positions` | `Update` → document | Admin → Station positions | admin | M |
-| GET | `/api/antenna/status` | → `{ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers, antenna aiming, live diagrams, custom dashboard, watch, flight replay ground-station camera | view_data | K |
+| GET | `/api/antenna/status` | → `{ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers, antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
 | GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Mission → Launch site | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` request → any | same | send_commands | M |
 
@@ -1015,7 +1015,7 @@ for another vehicle should only need to supply different data on these routes.
 | What | Source |
 | --- | --- |
 | Tabs, tab order, tab labels, app name, dashboard title, theme and theme presets | `/api/layout`: `main_tabs`, `branding.{app_name, dashboard_title, tab_labels}`, `theme` |
-| Which offered tabs are in the top bar, under More or off | Not backend data: a per-viewer choice in Settings → Layout. The UI's defaults are generic (Dashboard, Actions, Data and Map in the top bar; specialist views such as raw streams, network topology, live diagrams, 3D replay, sequence history and data export off); `main_tabs` still decides which tabs exist |
+| Which offered tabs are in the top bar, under More or off | Not backend data: a per-viewer choice in Settings → Layout. The UI's defaults are generic (Dashboard, Actions, Data and Map in the top bar; specialist views such as raw streams, network topology, system overview, 3D replay, sequence history and data export off); `main_tabs` still decides which tabs exist |
 | Data tab: tabs, subtabs, channels (`data_type`, `sender_id`, index), labels, units, formatters, chart grouping, sender split | `/api/layout` `data_tab` |
 | Connection/network tabs, board labels | `/api/layout` `connection_tab`, `network_tab`; `/api/boards` `board_label`; `/api/network_topology` |
 | Actions: buttons, commands, labels, groups, colours | `/api/layout` `actions_tab`; enable/blink/reason from `/api/action_policy` |
@@ -1030,7 +1030,7 @@ for another vehicle should only need to supply different data on these routes.
 | Board recovery board set, order and reset-all phrase | `/api/board-recovery/status` `boards[].id` (the built-in seven only while it lists none) |
 | Vehicle model, stages, ground systems, animations, telemetry bindings | `/api/vehicle_visualization` |
 | Vehicle geometry | `GET /api/vehicle/geometry`, generated by the station from its OpenRocket design; see GroundStation26 `docs/vehicle-geometry.md` |
-| Live diagrams (topology, nodes, bindings) | `/api/diagrams` |
+| System overview diagrams (topology, nodes, bindings) | `/api/diagrams` |
 | Map centre, zoom limits, titles, tiles | `/api/map_config`, `/tiles/...` |
 | Station modes and labels, simulation pairing | `/api/station-modes`, `/api/station_mode` |
 | Fill targets, flight setup, GSE sequence parameters | `/api/fill_targets`, `/api/flight_setup`, `/api/gse/config`, `/api/gse/status` |
@@ -1244,7 +1244,7 @@ either, or opening it from another app goes straight to its replay at
 **Explore offline** opens demo mode, whose bar also has **Open replay file**.
 The live dashboard then runs against a local station
 serving the file (section 11): its Dashboard (the file's layout
-`state_tab`), Data, Live diagrams, Map, 3D replay, Connection Status and Data
+`state_tab`), Data, System overview, Map, 3D replay, Connection Status and Data
 Export tabs read the file's rows, played from the first row; commands answer
 that a replay is read-only.
 

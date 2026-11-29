@@ -47,7 +47,7 @@ try {
   const text=await page.locator('.gs26-local-dashboard').innerText();
   assert(!/\bNaN\b|undefined/.test(text),label+' renders no NaN/undefined');
   assert(!/Export request failed|HTTP 404/.test(text),label+' renders no HTTP error');};
- await open('Dashboard');await open('Data');await open('Live diagrams');await open('Map');await open('3D replay');
+ await open('Dashboard');await open('Data');await open('System overview');await open('Map');await open('3D replay');
  await open('Firmware Update',['Board firmware does not report its build']);
  await open('Motor & flight');await open('Connection Status',['Replay: flight.gsreplay']);
  if(shots)await page.screenshot({path:`${shots}/open-replay-replay.png`});

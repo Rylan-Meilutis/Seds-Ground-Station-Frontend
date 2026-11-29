@@ -22,7 +22,7 @@ with a different rocket imports its `.ork` at the station; nothing here changes.
   motor (its tank and chamber from the geometry) on the stand with the rocket lying
   apart. Exported offline HTML replays embed the station geometry at export time
   (`vehicle_geometry`); the saved-replay page gets it with its state.
-- **Live diagrams**: a frame with a `vehicle` box draws the side profile nose up, true to
+- **System overview**: a frame with a `vehicle` box draws the side profile nose up, true to
   scale (about 28:1 for a 15 ft by 6 in rocket), highlighting the sections whose roles
   are listed (`src/telemetry_dashboard/live_diagrams/render.rs`, `VehicleView`). The
   ground-test view's rocket frame (IGT only) highlights the AV bay; the flight view

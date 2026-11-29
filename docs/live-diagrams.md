@@ -1,9 +1,12 @@
-# Live diagrams and raw streams
+# System overview and raw streams
 
-## Live diagrams tab
+## System overview tab
 
-**Live diagrams** (`live-diagrams`) draws **one combined view per station
-mode**, opened automatically:
+**System overview** draws **one combined view per station mode**, opened
+automatically. It was called Live diagrams; its id stays `live-diagrams`, so
+saved page layouts, links and a station's `branding.tab_labels` entry for it
+keep working (a station label still replaces the name). The module is still
+`live_diagrams`.
 
 | Station mode | View | Shows |
 | --- | --- | --- |
@@ -66,11 +69,11 @@ larger text, for a wall display or OBS window capture.
 
 The Stream Manager camera layout and the rundown scene lists offer:
 
-- **Live diagram: this station mode** (`diagram-mode`)
-- **Live diagram: flight (fill + vehicle)**
-- **Live diagram: test fire stand**
-- **Live diagram: integrated ground test**
-- **Live diagram: system overview**
+- **System overview: this station mode** (`diagram-mode`)
+- **System overview: flight (fill + vehicle)**
+- **System overview: test fire stand**
+- **System overview: integrated ground test**
+- **System overview: network** (`diagram-network`)
 
 A saved scene of the old set (`diagram-fill`, `-av_bay`, `-stand`) shows its
 successor. The programme page has the same full-screen button, shown only while

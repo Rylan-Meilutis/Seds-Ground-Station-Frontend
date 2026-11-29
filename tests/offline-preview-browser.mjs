@@ -61,7 +61,7 @@ try {
  // The real dashboard's tabs, populated by the demo station.
  await open('Dashboard',['Fill box battery']);
  await open('Data',['Tank pressure','Fill loadcell']);
- await open('Live diagrams',['Flight: fill system and vehicle on the pad']);
+ await open('System overview',['Flight: fill system and vehicle on the pad']);
  await open('Connection Status',['Healthy']);
  await open('Checklists',['Pad checks (demo)']);
  await open('Data Export',['Demo flight (this scenario)']);
@@ -95,7 +95,7 @@ try {
  // That popup's auto-dismiss ends with the replaced dashboard.
  assert(Date.now()-popupShownAt<5000,'the demo popup is still pending when the replay replaces the dashboard');
  await page.waitForTimeout(6000);assert.deepEqual(errors,[],'a replaced dashboard leaves no task behind');
- await open('Dashboard');await open('Data');await open('Live diagrams');await open('Map');await open('3D replay');
+ await open('Dashboard');await open('Data');await open('System overview');await open('Map');await open('3D replay');
  await open('Firmware Update',['Board firmware does not report its build','Flight Computer (FC)']);
  await open('Motor & flight');
  assert(!/Export request failed|Not available offline/.test(await page.locator('.gs26-local-dashboard').innerText()),'the recorded review, not an error');

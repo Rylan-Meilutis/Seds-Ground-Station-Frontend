@@ -122,7 +122,7 @@ Dashboard opens on a customizable telemetry and live-camera card layout. Layout
 is edited only from **Settings → Layout**: **Arrange pages** chooses the few pages
 in the top bar (Dashboard, Actions, Data and Map by default) and which others sit,
 grouped, under **More**; pages taken off are switched off (specialist pages such as
-raw streams, network topology, live diagrams, 3D replay, sequence history and data
+raw streams, network topology, system overview, 3D replay, sequence history and data
 export start off). **Arrange dashboard** adds cards, picks data/camera
 sources, resizes cards and changes their order and visibility. The editor shows a
 live preview, lists the changes before saving, and has a short guide on first use
@@ -220,7 +220,7 @@ The app uses WebSocket for:
 - Launch clock badge and launch clock synchronization from both HTTP and WebSocket updates
 - Sender-aware multi-series charts and per-series scaling for state/data graphs
 - Network topology graph with configurable flow animation and layout direction
-- Live diagrams tab: P&ID-style fill system, AV bay, system overview and test stand views with valve states, flow and stale ages, also selectable as audience programme scenes ([docs/live-diagrams.md](docs/live-diagrams.md))
+- System overview tab (id `live-diagrams`): P&ID-style flight, test fire, integrated ground test and network views with valve states, flow and stale ages, also selectable as audience programme scenes ([docs/live-diagrams.md](docs/live-diagrams.md))
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
 - Built-in version page showing app/build/package runtime information
 - Localized UI support through translation catalog and on-demand translation routes
@@ -454,7 +454,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 ...) carry the bits of their source. Both fields are omitted when zero.
 
 - Every value display (Data tab cards, the personal dashboard, Calibration live
-  metrics, live diagrams) shows **OVR** (**−OVR** when low) in the danger style
+  metrics, system overview) shows **OVR** (**−OVR** when low) in the danger style
   (`.gs-ovr`) with the tooltip "ADC over range: reading is not valid" — never a
   number and never the previous number. A `null` without the bit keeps the
   usual no-data text. Shared helpers: `telemetry_dashboard/over_range.rs`
