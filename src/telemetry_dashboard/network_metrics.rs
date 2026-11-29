@@ -99,6 +99,7 @@ pub(super) fn note_ws_connection_state(
     epoch: u64,
 ) {
     *WS_CONNECTED_SIGNAL.write() = connected;
+    super::status_push::note_connection(connected);
     if connected {
         DASHBOARD_HAS_CONNECTED.store(true, Ordering::Relaxed);
         if let Ok(mut slot) = LAST_WS_CONNECT_WARNING.lock() {
