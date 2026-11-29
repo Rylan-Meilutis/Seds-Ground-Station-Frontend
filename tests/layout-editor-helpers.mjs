@@ -20,7 +20,7 @@ export async function openSettingsSection(page,key){
  await page.locator(`[data-settings-tab="${key}"]`).click();
 }
 export async function closeSettings(page){await page.getByRole('button',{name:'Close',exact:true}).first().click();}
-const ARRANGE={pages:'Arrange pages',dashboard:'Arrange dashboard',watch:'Arrange watch'};
+const ARRANGE={pages:'Arrange pages',dashboard:'Arrange dashboard',data:'Arrange data',watch:'Arrange watch'};
 export async function openLayoutEditor(page,target){
  if(!await page.locator('.gs26-settings').count())await openSettings(page);
  await openSettingsSection(page,'layout');

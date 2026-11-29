@@ -14,6 +14,7 @@ dashboardLayout.data_tab.tabs.unshift({id:'PACKING',label:'Battery packing',chan
 const packingHistory=[1,2,4,5].flatMap(index=>Array.from({length:40},(_,point)=>({timestamp_ms:Date.now()-4000+point*100,data_type:'PACKING_'+index,sender_id:'DAQ',values:[14+Math.sin(point/5)]})));`);
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`  if(pathname==='/api/recent'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(packingHistory));return;}
   if(pathname.startsWith('/api/')){`);
+fixture+=fs.readFileSync('tests/layout-editor-helpers.mjs','utf8').replace(/^export /gm,'');
 fixture+=`
 try {
  const context=await browser.newContext({viewport:{width:1280,height:1000}});
@@ -33,10 +34,18 @@ try {
   assert(await page.locator('.gs26-info-panels').evaluate(n=>n.scrollWidth<=n.clientWidth+1),'panel toolbar fits '+width);
   await page.screenshot({path:'/tmp/info-panel-packing-'+width+'.png'});
  }
- await page.getByRole('button',{name:'Arrange panels',exact:true}).click();await page.getByRole('button',{name:'Move Fill box battery up',exact:true}).click();await page.getByRole('checkbox',{name:/^RF battery/}).uncheck();await page.getByRole('button',{name:'Done arranging',exact:true}).click();
+ // Charts are arranged in Settings → Layout → Arrange data, not on the Data tab.
+ assert.equal(await page.getByRole('button',{name:'Arrange panels',exact:true}).count(),0,'no in-page arranging on the Data tab');
+ await openLayoutEditor(page,'data');
+ const view=layoutEditor(page).getByRole('list',{name:'Battery packing',exact:true});
+ assert.equal(await view.getByRole('listitem').count(),6,'every chart of the view is in the editor');
+ await view.getByRole('button',{name:'Move Fill box battery up',exact:true}).click();await view.getByRole('button',{name:'Remove RF battery',exact:true}).click();
+ await saveLayout(page);await closeSettings(page);
+ await page.getByRole('link',{name:dashboardLayout.branding.tab_labels.data||'Data',exact:true}).click();await page.getByRole('button',{name:'Battery packing',exact:true}).click();
+ await panels.first().waitFor();await page.waitForFunction(n=>document.querySelectorAll('.gs26-info-panel').length===n,5);
  const arranged=await panels.evaluateAll(nodes=>nodes.map(n=>n.dataset.panelId));assert.equal(arranged.length,5);assert.equal(arranged[0],initial[1]);
  await open();assert.deepEqual(await panels.evaluateAll(nodes=>nodes.map(n=>n.dataset.panelId)),arranged,'saved arrangement and hidden cards survive reload');
- assert.equal(commands.length,0,'viewing/arranging does not emit commands');assert.deepEqual(errors,[]);await context.close();console.log('PASS actual Wasm: mixed empty/tall charts pack without row gaps;320/390/844/1280 fit; DOM order stable; saved Arrange/hide survives reload; no commands');
+ assert.equal(commands.length,0,'viewing/arranging does not emit commands');assert.deepEqual(errors,[]);await context.close();console.log('PASS actual Wasm: mixed empty/tall charts pack without row gaps;320/390/844/1280 fit; DOM order stable; Settings → Layout arrangement and hidden charts survive reload; no commands');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 `;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

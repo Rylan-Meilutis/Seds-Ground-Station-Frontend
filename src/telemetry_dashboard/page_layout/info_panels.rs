@@ -2,6 +2,16 @@
 use super::persist;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Bumped when Settings → Layout saves panel preferences, so mounted panel
+/// lists reload them.
+static PREFERENCES_REVISION: GlobalSignal<u64> = Signal::global(|| 0);
+/// The panels each mounted page showed (page → id and title), so Settings →
+/// Layout also offers panels it cannot derive from the station layout.
+pub(in crate::telemetry_dashboard) static SEEN_PANELS: GlobalSignal<
+    BTreeMap<String, Vec<(String, String)>>,
+> = Signal::global(BTreeMap::new);
 
 #[derive(Clone, PartialEq)]
 pub(in crate::telemetry_dashboard) struct InfoPanel {
@@ -20,21 +30,51 @@ impl InfoPanel {
         }
     }
 }
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct Preferences {
+/// A page's saved panel order and the panels taken off.
+#[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
+pub(in crate::telemetry_dashboard) struct Preferences {
     #[serde(default)]
-    order: Vec<String>,
+    pub order: Vec<String>,
     #[serde(default)]
-    hidden: Vec<String>,
+    pub hidden: Vec<String>,
 }
-fn ordered_ids(panels: &[InfoPanel], preferences: &Preferences) -> Vec<String> {
-    let mut ids = Vec::new();
-    for id in preferences.order.iter().chain(panels.iter().map(|p| &p.id)) {
-        if panels.iter().any(|p| &p.id == id) && !ids.contains(id) {
-            ids.push(id.clone());
+fn preferences_key(page: &str) -> String {
+    format!(
+        "{}_panels_v1_{page}",
+        super::personal_dashboard_customization_key()
+    )
+}
+fn load(key: &str) -> Preferences {
+    persist::get_string(key)
+        .and_then(|raw| serde_json::from_str::<Preferences>(&raw).ok())
+        .unwrap_or_default()
+}
+/// The saved preferences of one page of panels.
+pub(in crate::telemetry_dashboard) fn load_preferences(page: &str) -> Preferences {
+    load(&preferences_key(page))
+}
+/// Save one page's preferences (Settings → Layout) and refresh mounted pages.
+pub(in crate::telemetry_dashboard) fn store_preferences(page: &str, value: &Preferences) {
+    save(&preferences_key(page), value);
+    *PREFERENCES_REVISION.write() += 1;
+}
+/// Panel ids in display order: saved order first, then new panels in their
+/// own order.
+pub(in crate::telemetry_dashboard) fn ordered_panel_ids(
+    ids: &[String],
+    preferences: &Preferences,
+) -> Vec<String> {
+    let mut ordered = Vec::new();
+    for id in preferences.order.iter().chain(ids.iter()) {
+        if ids.contains(id) && !ordered.contains(id) {
+            ordered.push(id.clone());
         }
     }
-    ids
+    ordered
+}
+fn ordered_ids(panels: &[InfoPanel], preferences: &Preferences) -> Vec<String> {
+    let ids: Vec<String> = panels.iter().map(|p| p.id.clone()).collect();
+    ordered_panel_ids(&ids, preferences)
 }
 fn save(key: &str, value: &Preferences) {
     if let Ok(raw) = serde_json::to_string(value) {
@@ -46,17 +86,38 @@ pub(in crate::telemetry_dashboard) fn InfoPanels(
     page: String,
     panels: Vec<InfoPanel>,
     #[props(default)] wide: bool,
+    /// Arranged in Settings → Layout instead of in the page (no Arrange
+    /// panels button).
+    #[props(default)]
+    arranged_in_settings: bool,
 ) -> Element {
-    let key = format!(
-        "{}_panels_v1_{page}",
-        super::personal_dashboard_customization_key()
-    );
+    let key = preferences_key(&page);
     let initial = key.clone();
-    let mut preferences = use_signal(move || {
-        persist::get_string(&initial)
-            .and_then(|raw| serde_json::from_str::<Preferences>(&raw).ok())
-            .unwrap_or_default()
+    let mut preferences = use_signal(move || load(&initial));
+    // Settings → Layout saved: reload.
+    let mut seen_revision = use_signal(|| *PREFERENCES_REVISION.peek());
+    use_effect({
+        let key = key.clone();
+        move || {
+            let revision = *PREFERENCES_REVISION.read();
+            if revision != *seen_revision.peek() {
+                seen_revision.set(revision);
+                preferences.set(load(&key));
+            }
+        }
     });
+    if arranged_in_settings {
+        let seen: Vec<(String, String)> = panels
+            .iter()
+            .map(|panel| (panel.id.clone(), panel.title.clone()))
+            .collect();
+        if SEEN_PANELS.peek().get(&page) != Some(&seen) {
+            let page = page.clone();
+            spawn(async move {
+                SEEN_PANELS.write().insert(page, seen);
+            });
+        }
+    }
     let mut editing = use_signal(|| false);
     let mut selected = use_signal(|| "Overview".to_string());
     let mut categories = Vec::new();
@@ -78,9 +139,11 @@ pub(in crate::telemetry_dashboard) fn InfoPanels(
                 nav {"aria-label":"Information categories",if categories.len()>1 {for category in categories {
                     button {"aria-pressed":(active==category).to_string(),onclick:move |_|selected.set(category.clone()),"{category}"}
                 }}}
-                button {"aria-expanded":editing.read().to_string(),onclick:move |_|{let next=!*editing.read();editing.set(next);},if *editing.read(){"Done arranging"}else{"Arrange panels"}}
+                if !arranged_in_settings {
+                    button {"aria-expanded":editing.read().to_string(),onclick:move |_|{let next=!*editing.read();editing.set(next);},if *editing.read(){"Done arranging"}else{"Arrange panels"}}
+                }
             }
-            if *editing.read() {
+            if *editing.read() && !arranged_in_settings {
                 div {class:"gs26-panel-editor",
                     div {class:"gs26-panel-editor-heading",span {"Saved for your account on this device."}
                         button {onclick:{let key=key.clone();move |_|{let next=Preferences::default();save(&key,&next);preferences.set(next);}},"Reset panels"}

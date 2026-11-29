@@ -203,3 +203,36 @@ fn sender_scoped_chart_group_counts_as_live_telemetry() {
 
     reset_latest_telemetry(&[]);
 }
+
+#[test]
+fn settings_arranges_the_same_chart_panels_the_data_tab_draws() {
+    let fixture = serde_json::json!({"tabs": [
+        {"id": "PT", "label": "Pressure", "channels": ["A", "B"],
+         "chart_groups": [{"title": "Tank", "channels": [0]}, {"channels": [1]}]},
+        {"id": "LOADCELL", "label": "Loadcell", "channels": [], "subtabs": [
+            {"id": "large", "label": "1000kg", "data_type": "KG1000",
+             "chart_groups": [{"title": "Calibrated", "data_type": "LOADCELL_WEIGHT_KG", "channels": [0]}]},
+            {"id": "off", "label": "Off", "data_type": "KG50", "chart": {"enabled": false}}
+        ]}
+    ]});
+    let layout: super::DataTabLayout = serde_json::from_value(fixture).unwrap();
+    // Labels are translated through the language signal.
+    use dioxus::prelude::*;
+    let dom = VirtualDom::new(|| rsx! {});
+    let pages = dom.in_runtime(|| super::data_panel_pages(layout.clone(), None));
+    let pt = pages.iter().find(|page| page.page == "data-PT").unwrap();
+    assert_eq!(pt.title, "Pressure");
+    let titles: Vec<&str> = pt.panels.iter().map(|(_, title)| title.as_str()).collect();
+    assert_eq!(titles, ["Tank", "Chart 2"]);
+    let groups = layout.tabs[0].chart_groups.clone().unwrap();
+    assert_eq!(pt.panels[0], super::chart_panel_id(&groups[0], 0, "PT"));
+    let large = pages
+        .iter()
+        .find(|page| page.page == "data-KG1000")
+        .unwrap();
+    assert_eq!(large.title, "Loadcell › 1000kg");
+    assert!(
+        pages.iter().all(|page| page.page != "data-KG50"),
+        "a view with charts off has nothing to arrange"
+    );
+}

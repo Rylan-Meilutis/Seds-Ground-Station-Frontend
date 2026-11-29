@@ -270,6 +270,25 @@ pub(super) fn DataSummarySection(
     }
 }
 
+/// A chart panel's id and title (Settings → Layout arranges them by id).
+pub(super) fn chart_panel_id(
+    group: &DataChartGroup,
+    index: usize,
+    chart_key: &str,
+) -> (String, String) {
+    let title = group
+        .title
+        .clone()
+        .unwrap_or_else(|| format!("Chart {}", index + 1));
+    let id = format!(
+        "{}:{:?}:{}",
+        chart_key_for_group(group, chart_key),
+        group.channels,
+        title
+    );
+    (id, title)
+}
+
 #[component]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn DataGraphPanel(
@@ -338,8 +357,7 @@ pub(super) fn DataGraphPanel(
                     div { style: "width:100%;",
                         div { class:"gs26-data-graph-groups",
             {let panels=chart_groups.iter().enumerate().map(|(index,group)| {
-                let title=group.title.clone().unwrap_or_else(||format!("Chart {}",index+1));
-                let id=format!("{}:{:?}:{}",chart_key_for_group(group,&chart_key),group.channels,title);
+                let (id,title)=chart_panel_id(group,index,&chart_key);
                 super::super::info_panels::InfoPanel::new(&id,&title,"Charts",render_chart_group(
                                 group,
                                 &chart_key,
@@ -358,7 +376,7 @@ pub(super) fn DataGraphPanel(
                                 &theme,
                             ))
             }).collect();
-            rsx! {super::super::info_panels::InfoPanels {key:"data-{chart_key}",page:format!("data-{chart_key}"),panels,wide:true}}}
+            rsx! {super::super::info_panels::InfoPanels {key:"data-{chart_key}",page:format!("data-{chart_key}"),panels,wide:true,arranged_in_settings:true}}}
         }
                     }
                 }
@@ -385,8 +403,7 @@ pub(super) fn DataGraphPanel(
                             style: "flex:1; min-height:0; width:100%; overflow-y:auto;",
                             div { class:"gs26-data-graph-groups-fullscreen",
             {let panels=chart_groups.iter().enumerate().map(|(index,group)| {
-                let title=group.title.clone().unwrap_or_else(||format!("Chart {}",index+1));
-                let id=format!("{}:{:?}:{}",chart_key_for_group(group,&chart_key),group.channels,title);
+                let (id,title)=chart_panel_id(group,index,&chart_key);
                 super::super::info_panels::InfoPanel::new(&id,&title,"Charts",render_chart_group(
                                     group,
                                     &chart_key,
@@ -405,7 +422,7 @@ pub(super) fn DataGraphPanel(
                                     &theme,
                                 ))
             }).collect();
-            rsx! {super::super::info_panels::InfoPanels {key:"data-{chart_key}",page:format!("data-{chart_key}"),panels,wide:true}}}
+            rsx! {super::super::info_panels::InfoPanels {key:"data-{chart_key}",page:format!("data-{chart_key}"),panels,wide:true,arranged_in_settings:true}}}
         }
                         }
                     }
