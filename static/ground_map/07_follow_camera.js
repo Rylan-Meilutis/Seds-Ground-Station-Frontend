@@ -346,6 +346,7 @@ function cancelHeadingAnimation() {
 function setGroundMapRuntimeActive(active) {
     mapRuntimeRequested = active !== false;
     applyGroundMapRuntimeActive();
+    setPrecacheMapTabShowing(mapRuntimeRequested);
 }
 
 function setGroundMapCovered(covered) {

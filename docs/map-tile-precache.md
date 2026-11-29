@@ -88,8 +88,14 @@ not yield through timers, and between batches the job waits a real gap.
   page load. With the battery at 20 % or less and not charging (where the
   browser reports the battery: Chrome, Android, Windows) it waits, without
   timers, until the battery starts charging or its level changes.
-- The area phase also runs while the map is on screen, paced the same way and
-  yielding to the map's frames.
+- While the map tab is open (2D or 3D) the area phase waits, without timers,
+  and continues where it was when the operator leaves the map. The map loads
+  and caches what it shows, and the tracking prefetch caches around the
+  viewer, so the open map keeps its frames and the station's bandwidth: caching
+  alongside it cost the 3D map about ten times its style recalculations. The
+  job knows the tab is open from the tab itself (`setGroundMapRuntimeActive`),
+  without reading the page's layout. So an area run finishes while the operator
+  is on other pages; one who stays on the map has what it showed cached.
 - When a phase finishes it is remembered for 7 days, per tile source, in local
   storage: `gs26_map_precache_v1:<source>` for the opening view and
   `gs26_map_area_v1:<source>` for the area (its last 4 finished plans). A plan
@@ -140,6 +146,8 @@ cache.
 
 ## Measuring
 
-`scripts/run-perf-smoke.sh --scenarios dashboard-precache,data-charts-precache,layout-editor-precache`
+`scripts/run-perf-smoke.sh --scenarios dashboard-precache,data-charts-precache,layout-editor-precache,map-3d-precache`
 measures the timer callbacks and main-thread time of a page with the
-pre-cache on while the page is idle and while it is hidden.
+pre-cache on while the page is idle and while it is hidden, and of the 3D map
+opened while the area was being cached (it should cost what `map-3d` does).
+`--cpu-throttle 4` slows the page roughly to a CI runner or a phone.

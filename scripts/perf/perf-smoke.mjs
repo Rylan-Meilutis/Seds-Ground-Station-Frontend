@@ -234,6 +234,34 @@ function precacheScenario(open) {
   return scenario;
 }
 
+/** The pre-cache was caching the area when the operator opened the 3D map:
+ * it waits while the map is on screen, so the map costs what map-3d does. */
+function map3dPrecacheScenario() {
+  const scenario = async (browser, station) => {
+    const app = await openApp(browser, station, {storage: {gs26_map_view_mode_v1: '3d', gs_map_prefetch_enabled: 'on'}});
+    const state = () => app.page.evaluate(() => ({...(window.__gs26_ground_map_cache_state || {})}));
+    // Telemetry until the pre-cache has a position and is caching the area.
+    station.stream(rate);
+    await app.page.waitForFunction(() => {const s = window.__gs26_ground_map_cache_state || {}; return s.phase === 'area' && s.state === 'warming';}, null, {timeout: 90000, polling: 250}).catch(() => {});
+    const before = await state();
+    if (!(before.phase === 'area' && before.state === 'warming')) throw new Error(`map-3d-precache: the area pre-cache was not running (${JSON.stringify(before)})`);
+    await openTab(app.page, 'Recovery Map');
+    await app.page.locator('#gs26-map-3d canvas').first().waitFor({timeout: 30000}).catch(() => {});
+    await sleep(4000);
+    const open = await state();
+    console.log(`  pre-cache: area ${before.completed} tiles before the map; with it open: ${open.state} ${open.detail || ''}`);
+    const served = station.tilesServed;
+    const windows = {
+      live: await measure(app, station, {stream: rate}),
+      idle: await measure(app, station, {settle: 3000}),
+    };
+    console.log(`  pre-cache with the map open: ${station.tilesServed - served} tiles served during the windows`);
+    return {windows, app};
+  };
+  scenario.station = {tileDelayMs: 60};
+  return scenario;
+}
+
 // Each scenario returns {windows: {name: metrics}}; the page is fresh.
 const SCENARIOS = {
   async dashboard(browser, station) {
@@ -306,6 +334,7 @@ const SCENARIOS = {
     };
     return {windows, app};
   },
+  'map-3d-precache': map3dPrecacheScenario(),
   'dashboard-precache': precacheScenario(async page => { await showTrendCards(page); }),
   'data-charts-precache': precacheScenario(async page => {
     await openTab(page, 'Telemetry');

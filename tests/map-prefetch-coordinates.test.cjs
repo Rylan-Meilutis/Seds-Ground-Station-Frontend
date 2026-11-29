@@ -263,18 +263,46 @@ test('an unreachable station is retried, not counted, and most-failed runs are n
  assert.equal(state(sparse).failed,0);
  assert(sparse.read('precacheAreaDone(precacheAreaAnchors().key)'));
 });
-test('the pre-cache skips on data saver, and with the map open only the area runs',async()=>{
+test('the pre-cache skips on data saver, and waits while the map is open',async()=>{
  const r=runtime();r.context.navigator.connection={saveData:true};call(r,[0,0],null);enable(r);
  await drive(r,()=>state(r).state==='skipped',200);
  assert.equal(state(r).state,'skipped');
  assert.equal(gets(r).length,0);
  assert(![...r.store.keys()].some(k=>k.startsWith('gs26_map_precache_v1:')||k.startsWith('gs26_map_area_v1:')),'tried again next time');
+ // The map tab is on screen: the opening view is left to the map and the
+ // area waits, with no requests, timers or layout reads, until it is left.
  const visible=runtime();call(visible,[0,0],null);enable(visible);
- vm.runInContext('isGroundMapVisibleForPrefetch=()=>true',visible.context);
+ let layoutReads=0;vm.runInContext('isGroundMapVisibleForPrefetch',visible.context);
+ visible.context.__countRead=()=>{layoutReads++;return true};
+ vm.runInContext('isGroundMapVisibleForPrefetch=()=>__countRead();setGroundMapRuntimeActive(true)',visible.context);
+ await drive(visible,()=>state(visible).state==='paused',400);
+ assert.equal(state(visible).detail,'the map is open');
+ assert.equal(state(visible).phase,'area');
+ assert.equal(gets(visible).length,0,'nothing fetched while the map is open');
+ assert.equal(visible.timers.length,0,'nothing scheduled while the map is open');
+ call(visible,[0,0],null);call(visible,[0,0],null);
+ assert.equal(visible.timers.length,0,'new fixes do not restart it');
+ assert.equal(layoutReads,0,'the map tab state needs no layout read');
+ vm.runInContext('setGroundMapRuntimeActive(false)',visible.context);
  await drive(visible,ready(visible));
  assert.equal(state(visible).phase,'area');
- assert.equal(new Set(gets(visible)).size,1152,'the opening view is left to the map; the area is cached');
- assert(![...visible.store.keys()].some(k=>k.startsWith('gs26_map_precache_v1:')));
+ assert.equal(new Set(gets(visible)).size,1152,'the area is cached once the map is left');
+ assert(![...visible.store.keys()].some(k=>k.startsWith('gs26_map_precache_v1:')),'the opening view was left to the map');
+});
+test('opening the map in the middle of the area pauses it; leaving resumes where it was',async()=>{
+ const r=runtime();call(r,[0,0],null);enable(r);
+ await drive(r,()=>state(r).phase==='area'&&state(r).completed>=100,20000,true);
+ vm.runInContext('setGroundMapRuntimeActive(true)',r.context);
+ await drive(r,()=>state(r).state==='paused',200);
+ assert.equal(state(r).detail,'the map is open');
+ const index=r.read('precacheRun.index'),before=gets(r).length;
+ for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(gets(r).length,before);assert.equal(r.timers.length,0);
+ vm.runInContext('setGroundMapRuntimeActive(false)',r.context);
+ await drive(r,ready(r));
+ assert.equal(state(r).state,'ready');
+ assert.equal(r.read('precacheAreaDone(precacheAreaAnchors().key)'),true);
+ assert(index>=100);
 });
 test('low battery pauses until charging; the switch off runs nothing',async()=>{
  const listeners={};

@@ -139,11 +139,14 @@ export async function startStation({bundle, layout = example('layout.full'), til
   const origin = `http://127.0.0.1:${server.address().port}`;
 
   let seq = 0, timer = null, sent = 0;
+  // The track's clock: a point keeps its timestamp, so the track changes only
+  // when telemetry adds points (a real station's does not move while idle).
+  const trackT0 = Date.now();
   // The station's phase-segmented track: the streamed GPS path so far, every 200th row.
   const flightTrack = () => {
     const points = [];
-    for (let i = 0; i <= seq; i += 200) points.push({timestamp_ms: Date.now() - (seq - i) * 2, latitude: PAD.lat + i * 2e-7, longitude: PAD.lon + i * 2e-7, altitude_m: PAD.alt + (i % 4000) / 4, phase: 'coast'});
-    return {points: points.slice(-500), phases: [{phase: 'coast', start_ms: Date.now() - seq * 2, end_ms: null}], events: [], source_sender_id: 'FC', current_phase: 'coast'};
+    for (let i = 0; i <= seq; i += 200) points.push({timestamp_ms: trackT0 + i * 2, latitude: PAD.lat + i * 2e-7, longitude: PAD.lon + i * 2e-7, altitude_m: PAD.alt + (i % 4000) / 4, phase: 'coast'});
+    return {points: points.slice(-500), phases: [{phase: 'coast', start_ms: trackT0, end_ms: null}], events: [], source_sender_id: 'FC', current_phase: 'coast'};
   };
   const batch = (count, now) => {
     const rows = [];
