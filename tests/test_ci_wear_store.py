@@ -32,6 +32,17 @@ WEAR_CODE = "1000400041"
 CERT = "ab" * 32
 
 
+def write_bundle(path, signed):
+    """A minimal AAB-shaped zip, with or without a JAR signature."""
+    import zipfile
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("base/manifest/AndroidManifest.xml", b"manifest")
+        if signed:
+            archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+            archive.writestr("META-INF/UPLOAD.SF", "Signature-Version: 1.0\n")
+            archive.writestr("META-INF/UPLOAD.RSA", b"block")
+
+
 def fixture_root(version="0.4.0", build="41"):
     directory = tempfile.TemporaryDirectory()
     root = Path(directory.name)
@@ -83,7 +94,7 @@ class VersionScheme(unittest.TestCase):
                          root / "watch/wear/app/build/outputs/bundle/release/app-release.aab")
 
     def test_build_py_bundle_is_signed_through_the_environment_and_staged(self):
-        prefix = "ORG_GRADLE_PROJECT_android.injected.signing."
+        prefix = "ORG_GRADLE_PROJECT_gs26Signing"
         local = {"ANDROID_HOME": "/sdk", "ANDROID_KEYSTORE_PATH": "/k/upload.jks", "ANDROID_KEY_ALIAS": "upload",
                  "ANDROID_KEYSTORE_PASSWORD": "fixture-keystore-secret-7f3a"}
         directory, root = fixture_root()
@@ -91,7 +102,7 @@ class VersionScheme(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             product = targets.wearos_product(root, False, "aab")
             product.parent.mkdir(parents=True)
-            product.write_bytes(b"aab")
+            write_bundle(product, signed=True)
             with patch.object(targets.subprocess, "run") as run:
                 targets.handle_target_args(["--target", "wearos", "--release", "--package-type", "aab"],
                                            root, Mock(), Mock())
@@ -99,8 +110,35 @@ class VersionScheme(unittest.TestCase):
             self.assertEqual(command[-1], ":app:bundleRelease")
             # A distinctive value: a short one can match random temp paths.
             self.assertFalse(any("fixture-keystore-secret-7f3a" in part for part in command))
-            self.assertEqual(kwargs["env"][prefix + "store.password"], "fixture-keystore-secret-7f3a")
-            self.assertEqual((root / ci.WEAR_STORE_OUTPUT).read_bytes(), b"aab")
+            self.assertEqual(kwargs["env"][prefix + "StorePassword"], "fixture-keystore-secret-7f3a")
+            self.assertEqual((root / ci.WEAR_STORE_OUTPUT).read_bytes(), product.read_bytes())
+            # An unsigned bundle (the signing never reached Gradle) is refused, not staged.
+            (root / ci.WEAR_STORE_OUTPUT).unlink()
+            write_bundle(product, signed=False)
+            errors = io.StringIO()
+            with patch.object(targets.subprocess, "run"), contextlib.redirect_stdout(errors), \
+                 contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                targets.handle_target_args(["--target", "wearos", "--release", "--package-type", "aab"],
+                                           root, Mock(), Mock())
+            self.assertIn("Wear OS release AAB is unsigned although signing was configured", errors.getvalue())
+            self.assertFalse((root / ci.WEAR_STORE_OUTPUT).exists())
+
+    def test_signing_reaches_gradle_through_a_posix_sh_wrapper(self):
+        # gradlew is a /bin/sh script. dash (Ubuntu's /bin/sh, the CI runners')
+        # drops environment variables whose names are not shell identifiers, so
+        # ORG_GRADLE_PROJECT_gs26.signing.* never reached Gradle and release dry
+        # run 46220119889 built an unsigned Wear bundle (no validateSigningRelease).
+        local = {"ANDROID_KEYSTORE_PATH": "/k/upload.jks", "ANDROID_KEY_ALIAS": "upload",
+                 "ANDROID_KEYSTORE_PASSWORD": "pw", "ANDROID_KEY_PASSWORD": "kpw", "ANDROID_KEYSTORE_TYPE": "PKCS12"}
+        properties = targets.wearos_signing_properties(local)
+        self.assertEqual(len(properties), 5)
+        for key in properties:
+            self.assertRegex(key, r"^[A-Za-z_][A-Za-z0-9_]*$")
+        gradle = (Path(__file__).resolve().parents[1] / "watch/wear/app/build.gradle.kts").read_text(encoding="utf-8")
+        for key in properties:
+            name = key.removeprefix("ORG_GRADLE_PROJECT_")
+            self.assertIn(f'findProperty("{name}")', gradle)
+        self.assertNotIn('findProperty("gs26.signing.', gradle)
 
 
 class WearTrack(unittest.TestCase):
@@ -180,15 +218,11 @@ class WearStoreBuild(unittest.TestCase):
         self.assertFalse([key for key in env if key.startswith("SEDS_GS_CI_ANDROID_")])
         # build_targets signs with exactly these variables.
         properties = targets.wearos_signing_properties(env)
-        self.assertEqual(properties["ORG_GRADLE_PROJECT_android.injected.signing.key.alias"], "release-upload")
-        self.assertEqual(properties["ORG_GRADLE_PROJECT_android.injected.signing.key.password"], "kpw")
-        # The bundle is signed by the app's signingConfig: AGP applies the
-        # injected properties to APKs only (an AAB built with just those is
-        # unsigned, release dry run 46217578325).
-        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.keyAlias"], "release-upload")
-        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.keyPassword"], "kpw")
-        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.storePassword"], "pw")
-        self.assertTrue(properties["ORG_GRADLE_PROJECT_gs26.signing.storeFile"].endswith("upload.jks"))
+        # The app's signingConfig signs the bundle (and the APK).
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26SigningKeyAlias"], "release-upload")
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26SigningKeyPassword"], "kpw")
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26SigningStorePassword"], "pw")
+        self.assertTrue(properties["ORG_GRADLE_PROJECT_gs26SigningStoreFile"].endswith("upload.jks"))
 
     def test_alias_defaults_to_upload_and_stale_bundles_are_refused(self):
         seen, _ = self.run_store_build(alias=False)
@@ -387,7 +421,8 @@ if __name__ == "__main__":
 class WearGradleSigning(unittest.TestCase):
     def test_release_build_type_uses_a_signing_config_from_the_gs26_properties(self):
         gradle = (Path(__file__).resolve().parents[1] / "watch/wear/app/build.gradle.kts").read_text(encoding="utf-8")
-        self.assertIn('findProperty("gs26.signing.storeFile")', gradle)
+        self.assertIn('findProperty("gs26SigningStoreFile")', gradle)
         self.assertIn('signingConfig = signingConfigs.getByName("gs26Release")', gradle)
-        for key in ("storePassword", "keyAlias", "keyPassword"):
-            self.assertIn(f'findProperty("gs26.signing.{key}")', gradle)
+        for key in ("StorePassword", "KeyAlias", "KeyPassword", "StoreType"):
+            self.assertIn(f'findProperty("gs26Signing{key}")', gradle)
+        self.assertNotIn('findProperty("gs26.signing.', gradle)

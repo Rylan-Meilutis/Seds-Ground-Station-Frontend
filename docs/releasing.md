@@ -596,8 +596,14 @@ What the `play` job does with it:
    `build.py --target wearos --release --package-type aab`. Gradle signs it
    with the same job-local upload key (`ANDROID_KEYSTORE_PATH` written by
    `release-android-signing`, `ANDROID_KEYSTORE_PASSWORD`,
-   `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, default `upload`), passed as
-   Gradle's injected signing properties through the environment, never argv.
+   `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, default `upload`), passed
+   through the environment (never argv) as the project properties
+   `gs26SigningStoreFile`, `…StorePassword`, `…KeyAlias`, `…KeyPassword` and
+   optional `…StoreType` of the app's release `signingConfig`. The names are
+   shell identifiers on purpose: `gradlew` runs under `/bin/sh`, and dash
+   (Ubuntu's, on the runners) drops environment variables with dots in their
+   names, which once left the bundle unsigned. `build.py` refuses a release
+   bundle without a JAR signature.
    Warnings are fatal as for every build. Output: `dist/GS26-WearOS.aab`.
 2. `release-store-verify` also checks the Wear OS bundle: signed only by the
    upload certificate (and `ANDROID_EXPECTED_CERT_SHA256`), package

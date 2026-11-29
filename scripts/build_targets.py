@@ -329,6 +329,12 @@ def wear_application_id(root):
     return bundle.get("identifier") or "com.UBSEDS.GS26"
 
 
+# Gradle project properties of the Wear app's release signingConfig
+# (watch/wear/app/build.gradle.kts): gs26SigningStoreFile, ...StorePassword,
+# ...KeyAlias, ...KeyPassword and optional ...StoreType.
+WEAR_SIGNING_PROPERTY_PREFIX = "gs26Signing"
+
+
 def wearos_signing_properties(environ):
     """Release signing for the Wear APK. The Data Layer pairs only apps with
     the phone's signing key: CI uses its job-local development key, local
@@ -347,22 +353,27 @@ def wearos_signing_properties(environ):
     if not (store and alias and password):
         return {}
     # Passed as ORG_GRADLE_PROJECT_* environment, so no password is on argv.
-    # The gs26.signing.* properties feed the app's release signingConfig, which
-    # signs both the APK and the Play bundle (AGP applies the injected
-    # properties to APKs only, so a bundle built with just those is unsigned).
+    # They feed the app's release signingConfig, which signs both the APK and
+    # the Play bundle. Every name must be a shell identifier: gradlew runs
+    # under /bin/sh, and dash (Ubuntu's /bin/sh, the CI runners') silently
+    # drops environment variables with other names (dots), which left the
+    # CI Wear OS bundle unsigned.
     store_file = str(Path(store).expanduser())
-    properties = {"ORG_GRADLE_PROJECT_android.injected.signing.store.file": store_file,
-                  "ORG_GRADLE_PROJECT_android.injected.signing.store.password": password,
-                  "ORG_GRADLE_PROJECT_android.injected.signing.key.alias": alias,
-                  "ORG_GRADLE_PROJECT_android.injected.signing.key.password": key_password,
-                  "ORG_GRADLE_PROJECT_gs26.signing.storeFile": store_file,
-                  "ORG_GRADLE_PROJECT_gs26.signing.storePassword": password,
-                  "ORG_GRADLE_PROJECT_gs26.signing.keyAlias": alias,
-                  "ORG_GRADLE_PROJECT_gs26.signing.keyPassword": key_password}
+    values = {"StoreFile": store_file, "StorePassword": password, "KeyAlias": alias, "KeyPassword": key_password}
     store_type = environ.get("ANDROID_KEYSTORE_TYPE", "").strip()
     if store_type and not environ.get("SEDS_GS_CI_ANDROID_KEYSTORE", ""):
-        properties["ORG_GRADLE_PROJECT_gs26.signing.storeType"] = store_type
+        values["StoreType"] = store_type
+    properties = {f"ORG_GRADLE_PROJECT_{WEAR_SIGNING_PROPERTY_PREFIX}{key}": value for key, value in values.items()}
     return properties
+
+
+def jar_signed(path):
+    """A bundle signed by Gradle's signingConfig carries a JAR signature
+    (META-INF/*.SF plus a .RSA/.EC/.DSA block); an unsigned one has none."""
+    import zipfile
+    with zipfile.ZipFile(path) as archive:
+        names = [name.upper() for name in archive.namelist() if name.upper().startswith("META-INF/")]
+    return any(n.endswith(".SF") for n in names) and any(n.endswith((".RSA", ".EC", ".DSA")) for n in names)
 
 
 def wear_version(root):
@@ -426,6 +437,10 @@ def build_watch(root, name, args, *, package_ios=None):
         product = wearos_product(root, args.debug, package_type)
         kind = "AAB" if package_type == "aab" else "APK"
         if not product.is_file(): raise RuntimeError(f"Wear OS build produced no {kind}: {product}")
+        if signing and package_type == "aab" and not jar_signed(product):
+            # Never hand an unsigned bundle to the store steps: the signing
+            # properties did not reach Gradle's signingConfig.
+            raise RuntimeError(f"Wear OS release AAB is unsigned although signing was configured: {product}")
         output = root / "dist" / (WEAR_AAB_NAME if package_type == "aab" else WEAR_APK_NAME)
         output.parent.mkdir(exist_ok=True)
         shutil.copy2(product, output)
