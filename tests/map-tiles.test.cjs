@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const zlib=require('node:zlib');
-const source=fs.readFileSync(path.join(__dirname,'../static/ground_map.js'),'utf8');
+const source=(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map'));
 function runtime(fetch){
  const context=vm.createContext({window:{addEventListener(){},localStorage:{getItem(){return null;}}},document:{},navigator:{},console,Uint8Array,ArrayBuffer,URL,Headers,Response,fetch,setTimeout,clearTimeout,setInterval,clearInterval,requestAnimationFrame:fn=>fn(),performance});
  vm.runInContext(source,context);return context;

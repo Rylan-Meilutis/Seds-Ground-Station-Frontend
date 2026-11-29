@@ -33,7 +33,7 @@ test('native raster mode initializes tiles and markers without MapLibre or WebGL
         requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
         CustomEvent: class {}, URL, performance: { now: () => 0 },
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/ground_map.js'), 'utf8'), context);
+    vm.runInContext((d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map')), context);
     // Call the implementation directly so its public error guard cannot hide failure.
     vm.runInContext('initGroundMap("gs26://local/tiles/{z}/{x}/{y}.jpg", 42, -78, 10, 15, "Rocket")', context);
     assert.equal(window.__gs26_map_fallback_mode, 'raster');
@@ -99,7 +99,7 @@ test('GroundStation and RRLS markers show live and saved positions on both rende
         requestAnimationFrame() { return 1; }, cancelAnimationFrame() {},
         CustomEvent: class {}, URL, performance: { now: () => 0 },
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/ground_map.js'), 'utf8'), context);
+    vm.runInContext((d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map')), context);
     // Stations pushed before the map script loaded are picked up at load.
     assert.equal(vm.runInContext('stationMarkers.length', context), 1);
     vm.runInContext('initGroundMap("gs26://local/tiles/{z}/{x}/{y}.jpg", 42, -78, 10, 15, "Rocket")', context);

@@ -22,7 +22,7 @@ const INLINE_MAPLIBRE_CSS: &str = include_str!("../static/vendor/maplibre-gl/map
 #[cfg(any(target_arch = "wasm32", not(target_os = "linux")))]
 const INLINE_MAPLIBRE_JS: &str = include_str!("../static/vendor/maplibre-gl/maplibre-gl.js");
 #[cfg(any(target_arch = "wasm32", not(target_os = "linux")))]
-const INLINE_GROUND_MAP_JS: &str = include_str!("../static/ground_map.js");
+const INLINE_GROUND_MAP_JS: &str = crate::ground_map_js::GROUND_MAP_JS;
 
 // -------------------------
 // Native-only keep-awake shims (mobile)

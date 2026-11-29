@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../static/ground_map.js'),'utf8');
+const source=(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map'));
 const rust=fs.readFileSync(path.join(__dirname,'../src/telemetry_dashboard/dashboard_component.rs'),'utf8');
 const start=rust.indexOf('let (rocket_lat, rocket_lon) = coord_js(*rocket_gps.read());');
 assert(start>=0,'actual Dashboard caller seam');

@@ -1,5 +1,5 @@
 // Flight plans and loss-of-signal prediction in a real browser: the real
-// static/ground_map.js and MapLibre draw the mock LOS and flight-plan
+// static/ground_map/ and MapLibre draw the mock LOS and flight-plan
 // overlays beside the rocket's last fix, the viewer and the stations, and the
 // server-rendered Map tab card and flight simulation panel are shown with
 // the app's design CSS. Data: the backend contract fixtures and
@@ -64,7 +64,7 @@ async function mapScene(name,withLos,zoom=null){
  await page.route('http://station.test/**',tileRoute);
  await page.goto(withLos?'http://station.test/map':'http://station.test/plan');
  await page.addScriptTag({path:path.join(ui,'static/vendor/maplibre-gl/maplibre-gl.js')});
- await page.addScriptTag({path:path.join(ui,'static/ground_map.js')});
+ await page.addScriptTag({content:(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(ui,'static/ground_map'))});
  const center=withLos?los.predicted_now:plan.landing;
  await page.evaluate(({center,plan,los,withLos,zoom})=>{
   window.__gs26_tile_cache_enabled=false;window.__gs26_tile_cache_disabled=true;

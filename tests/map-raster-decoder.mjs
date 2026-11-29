@@ -4,7 +4,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY || (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined)});
 try {
  const page=await browser.newPage();
- await page.addScriptTag({content:fs.readFileSync(new URL('../static/ground_map.js',import.meta.url),'utf8')});
+ await page.addScriptTag({content:(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(new URL(f,d),'utf8')).join(''))(new URL('../static/ground_map/',import.meta.url))});
  const image=await page.evaluate(async()=>{
   const bitmap=await createImageBitmap(new Blob([transparentTileFallbackArrayBuffer()],{type:'image/png'}));
   const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);

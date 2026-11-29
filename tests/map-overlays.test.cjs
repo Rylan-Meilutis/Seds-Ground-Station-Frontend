@@ -1,4 +1,4 @@
-// MapOverlay plumbing in static/ground_map.js: normalisation, palette styles,
+// MapOverlay plumbing in static/ground_map/: normalisation, palette styles,
 // the GeoJSON the 2D map draws, provider merging and the published event.
 // Data: tests/fixtures/flight-predict-mock (hand-written mocks of the contract).
 const {test}=require('node:test');
@@ -6,7 +6,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../static/ground_map.js'),'utf8');
+const source=(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map'));
 const mock=name=>JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/flight-predict-mock',name),'utf8'));
 function runtime(){
  const events=[];

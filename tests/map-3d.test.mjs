@@ -1,4 +1,4 @@
-// map-3d.js and the 2D track in ground_map.js: phase lookup at boundaries, phase runs, the
+// map-3d.js and the 2D track in static/ground_map/: phase lookup at boundaries, phase runs, the
 // CONTRACT.md palette and legend, overlay styles with a mock MapOverlay, and the 2D GeoJSON.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -77,8 +77,8 @@ assert.deepEqual([overlayStyle(search, search.tracks[0], 0).color, overlayStyle(
 assert.deepEqual(legendEntries(trajectory, [plan, los, search]).slice(-3).map(r => r.key), ['flight_plan', 'los_prediction', 'search_coverage']);
 console.log('PASS overlay styles and legend rows for a mock overlay');
 
-// ---- the 2D map uses the same palette and segments the same way (ground_map.js, a classic script)
-const source = fs.readFileSync(new URL('../static/ground_map.js', import.meta.url), 'utf8');
+// ---- the 2D map uses the same palette and segments the same way (static/ground_map/, one classic script in parts)
+const source = (d => fs.readdirSync(d).sort().map(f => fs.readFileSync(new URL(f, d), 'utf8')).join(''))(new URL('../static/ground_map/', import.meta.url));
 const start = source.indexOf('const GS26_PHASE_COLORS'), end = source.indexOf('function syncGroundMapFlightTrack');
 const sandbox = {isUsableLatLng: (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0)};
 vm.runInNewContext(source.slice(start, end) + ';this.colors=GS26_PHASE_COLORS;this.fc=flightTrackFeatureCollection;this.at=flightTrackPhaseAt;', sandbox);

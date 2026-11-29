@@ -12,7 +12,7 @@ try {
   });
   await page.goto('http://map.test/');
   await page.addScriptTag({path:ui+'/static/vendor/maplibre-gl/maplibre-gl.js'});
-  await page.addScriptTag({path:ui+'/static/ground_map.js'});
+  await page.addScriptTag({content:(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(d+'/'+f,'utf8')).join(''))(ui+'/static/ground_map')});
   await page.evaluate(validated=>{
    window.errors=[];currentTilesUrl='http://map.test/tiles/{z}/{x}/{y}.jpg';
    if(validated) {if(shouldUseNativeTileTemplate(currentTilesUrl))throw Error('browser bypasses validation');ensureMapProtocolOnce();}
@@ -37,7 +37,7 @@ try {
   });
   await page.goto('http://recovery.test/');
   await page.addScriptTag({path:ui+'/static/vendor/maplibre-gl/maplibre-gl.js'});
-  await page.addScriptTag({path:ui+'/static/ground_map.js'});
+  await page.addScriptTag({content:(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(d+'/'+f,'utf8')).join(''))(ui+'/static/ground_map')});
   await page.evaluate(()=>{
    currentTilesUrl='http://recovery.test/tiles/{z}/{x}/{y}.jpg';ensureMapProtocolOnce();
    groundMap=new maplibregl.Map({container:'ground-map',center:[-80,43],zoom:5,minZoom:5,preserveDrawingBuffer:true,style:makeMapStyle(currentTilesUrl,8)});

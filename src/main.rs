@@ -5,6 +5,7 @@ mod auth;
 #[cfg(test)]
 mod backend_contract;
 mod debug_log;
+mod ground_map_js;
 mod log_redaction;
 mod native_assets;
 #[cfg(not(target_arch = "wasm32"))]
@@ -356,7 +357,7 @@ fn startup_custom_head() -> String {
     head.push_str("</style><script id=\"gs26-maplibre-js\">");
     head.push_str(include_str!("../static/vendor/maplibre-gl/maplibre-gl.js"));
     head.push_str("</script><script id=\"gs26-ground-map-js\">");
-    head.push_str(include_str!("../static/ground_map.js"));
+    head.push_str(ground_map_js::GROUND_MAP_JS);
     head.push_str("</script>");
     head
 }

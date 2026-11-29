@@ -697,7 +697,7 @@ uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
   `landing`, `apogee`, `event`, `predicted_position`, `last_fix`. Area kinds:
   `landing_ellipse`, `position_uncertainty`, `search_swath`, `uncovered`.
 - The UI hands overlays to `window.setGroundMapOverlays(provider, overlays)`
-  (`static/ground_map.js`; providers `flight_plan`, `los`, `los_replay`,
+  (`static/ground_map/12_overlays.js`; providers `flight_plan`, `los`, `los_replay`,
   `search`; `[]` clears one). The merged list is
   `window.__gs26_map_overlays`, announced by the `gs26-map-overlays` window
   event. The 3D replay element takes the same array in `data-overlays`.

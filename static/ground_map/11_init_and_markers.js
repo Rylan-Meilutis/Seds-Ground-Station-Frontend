@@ -1,0 +1,540 @@
+function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, assetTitle) {
+    logMapRuntimeBoundary("initGroundMap:start", {
+        tilesUrl, zoom, maxNativeZoom,
+    });
+    startMapMainThreadWatchdog("initGroundMap");
+    mapInitTrace = [];
+    pushMapTrace("initGroundMap:start");
+    installMapRuntimeGuardsOnce();
+    logMapRuntimeBoundary("initGroundMap:after-runtime-guards");
+    pushMapTrace("initGroundMap:runtime-guards");
+    ensureMarkerStylesOnce();
+    logMapRuntimeBoundary("initGroundMap:after-marker-styles");
+    pushMapTrace("initGroundMap:marker-styles");
+    setTimeout(() => {
+        requestPersistentTileStorage();
+    }, 0);
+    initCompassOnce();
+    logMapRuntimeBoundary("initGroundMap:after-compass");
+    pushMapTrace("initGroundMap:compass");
+    if (window.__gs26_prefer_raster_map !== true && !shouldUseNativeTileTemplate(tilesUrl)) {
+        ensureMapProtocolOnce();
+        logMapRuntimeBoundary("initGroundMap:after-protocol-ready");
+        pushMapTrace("initGroundMap:protocol-ready");
+    }
+    mapInitStartedAtMs = Date.now();
+    if (Number.isFinite(Number(centerLat)) && Number.isFinite(Number(centerLon))) {
+        configuredDefaultMapView = {lat: Number(centerLat), lon: Number(centerLon), zoom: Number(zoom)};
+    }
+    mapInitTimingLogged = false;
+    firstTileTimingLogged = false;
+    logMapInitTiming("init");
+    pushMapTrace("initGroundMap:timing-reset");
+    if (groundMap) {
+        rememberMapView();
+        persistMapState();
+        logMapRuntimeBoundary("initGroundMap:after-persist-existing-map");
+        pushMapTrace("initGroundMap:persist-existing-map");
+    } else {
+        loadPersistedMapState();
+        logMapRuntimeBoundary("initGroundMap:after-load-persisted-state");
+        pushMapTrace("initGroundMap:load-persisted-state");
+    }
+
+    const previousTilesUrl = currentTilesUrl;
+    const nextConfiguredMaxNativeZoom = clampMaxNativeZoom(maxNativeZoom);
+    const nextConfiguredMaxDisplayZoom = clampMaxDisplayZoom(Number(window.__gs26_max_display_zoom), nextConfiguredMaxNativeZoom);
+    let nextMaxNativeZoom = effectiveMaxNativeZoomFor(nextConfiguredMaxNativeZoom, tilesUrl);
+    let nextMaxZoom = Math.max(DEFAULT_SAFE_MIN_ZOOM, nextConfiguredMaxDisplayZoom, nextMaxNativeZoom + DEFAULT_MAX_OVERZOOM_DELTA);
+    trackedAssetLabel = assetTitle || trackedAssetTitle();
+    currentTilesUrl = tilesUrl;
+    configuredMaxNativeZoom = nextConfiguredMaxNativeZoom;
+    configuredMaxDisplayZoom = nextConfiguredMaxDisplayZoom;
+    currentMaxNativeZoom = nextMaxNativeZoom;
+    currentMaxZoom = nextMaxZoom;
+    currentMinZoom = DEFAULT_SAFE_MIN_ZOOM;
+    currentPrefetchKey = null;
+    if (previousTilesUrl && previousTilesUrl !== tilesUrl) {
+        invalidateTileCachesForUrlChange();
+        pushMapTrace("initGroundMap:invalidate-url-caches");
+    }
+
+    const container = document.getElementById("ground-map");
+    if (!container) {
+        logMapRuntimeBoundary("initGroundMap:no-container");
+        pushMapTrace("initGroundMap:no-container");
+        return;
+    }
+    logMapRuntimeBoundary("initGroundMap:container-ready");
+    pushMapTrace("initGroundMap:container-ready");
+
+    const desiredZoom = Number.isFinite(pendingRestoreZoom) ? pendingRestoreZoom : (Number.isFinite(lastMapZoom) ? lastMapZoom : (lastMapView && Number.isFinite(lastMapView.zoom) ? lastMapView.zoom : zoom));
+    usePersistedCachedZoomForStartup(tilesUrl, desiredZoom);
+    promoteNativeZoomForDisplayZoom(desiredZoom, tilesUrl);
+    if (Number.isFinite(desiredZoom) && desiredZoom > currentMaxZoom) {
+        currentMaxZoom = Math.min(MAX_DISPLAY_ZOOM_LIMIT, desiredZoom);
+    }
+    const clampedZoom = Math.min(currentMaxZoom, Math.max(effectiveMinZoom(), desiredZoom));
+    if (Number.isFinite(pendingRestoreZoom) && pendingRestoreZoom <= currentMaxZoom) {
+        pendingRestoreZoom = null;
+        lastMapZoom = clampedZoom;
+    } else if (!Number.isFinite(pendingRestoreZoom)) {
+        lastMapZoom = clampedZoom;
+    }
+    const startCenter = lastMapView ? [lastMapView.lon, lastMapView.lat] : [centerLon, centerLat];
+    const startBearing = orientationMode === "north" ? 0 : mapBearingDeg;
+    logMapRuntimeBoundary("initGroundMap:computed-start-state", {
+        clampedZoom, useNativeTemplate: shouldUseNativeTileTemplate(currentTilesUrl),
+    });
+    pushMapTrace("initGroundMap:computed-start-state", {
+        desiredZoom, clampedZoom, usingNativeTiles: shouldUseNativeTileTemplate(currentTilesUrl),
+    });
+
+    if (window.__gs26_prefer_raster_map === true) {
+        if (groundMap) {
+            try { groundMap.remove(); } catch (_) {}
+            groundMap = null;
+            window.__gs26_ground_map = null;
+        }
+        activateRasterFallback("Native ARM Linux 2D compatibility renderer", startCenter[1], startCenter[0], clampedZoom);
+        finishMapFirstPaintGate("native-raster-renderer");
+        return;
+    }
+
+    if (usingRasterFallback()) {
+        activateRasterFallback(rasterFallbackReason, startCenter[1], startCenter[0], clampedZoom);
+        finishMapFirstPaintGate("raster-fallback-active");
+        return;
+    }
+
+    const needsFullRecreate = !!groundMap && (previousTilesUrl !== tilesUrl);
+    persistMaxNativeZoom(tilesUrl, currentMaxNativeZoom);
+
+    if (!needsFullRecreate && groundMap && groundMap.getContainer && groundMap.getContainer() === container) {
+        logMapRuntimeBoundary("initGroundMap:maplibre-reuse:start");
+        pushMapTrace("initGroundMap:reuse-maplibre");
+        groundMap.resize();
+        groundMap.setMaxZoom(currentMaxZoom);
+        updateZoomControlAppearance();
+        if (!mapCameraAlreadyAt(startCenter, clampedZoom, startBearing)) {
+            markInternalCameraUpdate(250);
+            groundMap.jumpTo({
+                center: startCenter, zoom: clampedZoom, bearing: startBearing,
+            });
+        }
+        rememberMapView();
+        applyMapOrientation();
+        applyPendingCenterIfPossible();
+        applyFollowUserIfPossible();
+        scheduleTileZoomDiscovery();
+        logMapRuntimeBoundary("initGroundMap:maplibre-reuse:complete");
+        pushMapTrace("initGroundMap:reuse-maplibre-complete");
+        return;
+    }
+
+    if (groundMap) {
+        logMapRuntimeBoundary("initGroundMap:remove-existing-map");
+        pushMapTrace("initGroundMap:remove-existing-map");
+        try {
+            groundMap.remove();
+        } catch (e) {
+        }
+        groundMap = null;
+        window.__gs26_ground_map = null;
+    }
+    resetMapObjects({clearTileRuntimeCache: previousTilesUrl && previousTilesUrl !== currentTilesUrl});
+    userAutoCenterDone = false;
+    mapMovedByViewer = false;
+    scheduleCachedZoomDiscoveryAfterStartup(currentTilesUrl);
+    if (!shouldUseNativeTileTemplate(currentTilesUrl)) {
+        logMapRuntimeBoundary("initGroundMap:first-paint-gate:start");
+        pushMapTrace("initGroundMap:first-paint-gate:start");
+        startMapFirstPaintGate(clampedZoom);
+        renderAfterStartupCacheWarm(warmInitialMapTilesFromCache(currentTilesUrl, startCenter, clampedZoom, container));
+    } else {
+        logMapRuntimeBoundary("initGroundMap:first-paint-gate:skip");
+        pushMapTrace("initGroundMap:first-paint-gate:skip");
+        finishMapFirstPaintGate("browser-direct-tiles");
+    }
+
+    let maplibre = null;
+    try {
+        logMapRuntimeBoundary("initGroundMap:maplibre-ctor:pre-get");
+        pushMapTrace("initGroundMap:maplibre-ctor:start");
+        maplibre = getMapLibre();
+        logMapRuntimeBoundary("initGroundMap:maplibre-ctor:pre-new");
+        groundMap = new maplibre.Map({
+            container,
+            style: makeMapStyle(currentTilesUrl, currentMaxNativeZoom),
+            center: startCenter,
+            zoom: clampedZoom,
+            bearing: startBearing,
+            minZoom: effectiveMinZoom(),
+            maxZoom: currentMaxZoom,
+            dragRotate: true,
+            dragPan: true,
+            scrollZoom: true,
+            doubleClickZoom: true,
+            boxZoom: false,
+            touchZoomRotate: true,
+            touchPitch: false,
+            pitchWithRotate: false,
+            maxPitch: 0,
+            attributionControl: false,
+            cooperativeGestures: false,
+            renderWorldCopies: false,
+            fadeDuration: 0,
+            refreshExpiredTiles: false,
+        });
+        logMapRuntimeBoundary("initGroundMap:maplibre-ctor:post-new");
+        pushMapTrace("initGroundMap:maplibre-ctor:done");
+    } catch (error) {
+        logMapRuntimeBoundary("initGroundMap:maplibre-ctor:error", {
+            error: String(error && (error.message || error) || ""),
+        });
+        pushMapTrace("initGroundMap:maplibre-ctor:error", {
+            error: String(error && (error.message || error) || ""),
+        });
+        reportMapRuntimeError("map construction failed", error);
+        finishMapFirstPaintGate("map-construction-error");
+        groundMap = null;
+        window.__gs26_ground_map = null;
+        activateRasterFallback(
+            "MapLibre GL failed to initialize. Switched to raster fallback mode.",
+            startCenter[1],
+            startCenter[0],
+            clampedZoom,
+        );
+        return;
+    }
+    groundMap.invalidateSize = () => {
+        try {
+            groundMap.resize();
+        } catch (e) {
+        }
+    };
+    logMapRuntimeBoundary("initGroundMap:after-maplibre-wrap");
+    if (groundMap.dragPan && !groundMap.dragPan.isEnabled()) {
+        groundMap.dragPan.enable();
+    }
+    if (groundMap.scrollZoom && !groundMap.scrollZoom.isEnabled()) {
+        groundMap.scrollZoom.enable();
+    }
+    if (groundMap.touchZoomRotate && typeof groundMap.touchZoomRotate.enable === "function") {
+        groundMap.touchZoomRotate.enable();
+        if (typeof groundMap.touchZoomRotate.disableRotation === "function") {
+            groundMap.touchZoomRotate.disableRotation();
+        }
+    }
+    if (groundMap.touchPitch && typeof groundMap.touchPitch.disable === "function") {
+        groundMap.touchPitch.disable();
+    }
+    addOverlayControls();
+    logMapRuntimeBoundary("initGroundMap:after-addOverlayControls");
+    pushMapTrace("initGroundMap:add-overlay-controls");
+    updateZoomControlAppearance();
+    installMapHooks();
+    logMapRuntimeBoundary("initGroundMap:after-installMapHooks");
+    pushMapTrace("initGroundMap:install-map-hooks");
+    installCustomGestureHooks();
+    logMapRuntimeBoundary("initGroundMap:after-installCustomGestureHooks");
+    pushMapTrace("initGroundMap:install-gesture-hooks");
+    rememberMapView();
+    window.__gs26_ground_map = groundMap;
+    syncRequestedMapControlState();
+
+    if (Array.isArray(userMarkerDisplayedLatLng)) {
+        userMarkerDisplayedLatLng = [userMarkerDisplayedLatLng[0], userMarkerDisplayedLatLng[1]];
+    } else if (lastUserLatLng) {
+        userMarkerDisplayedLatLng = [lastUserLatLng[0], lastUserLatLng[1]];
+    }
+
+    syncOverlaySourcesNow();
+
+    applyPendingCenterIfPossible();
+    applyFollowUserIfPossible();
+    maybeAutoCenterOnUser();
+    applyMapOrientation();
+    updateCenterControlAppearance();
+    logMapRuntimeBoundary("initGroundMap:complete");
+    pushMapTrace("initGroundMap:complete");
+}
+
+function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
+    if (markerSyncTimer != null) {
+        clearTimeout(markerSyncTimer);
+        markerSyncTimer = null;
+    }
+    markerSyncTimer = null;
+    pendingMarkerSync = null;
+    lastMarkerSyncAtMs = Date.now();
+
+    const hasRocket = isUsableLatLng(rLat, rLon);
+    const hasUser = isUsableLatLng(uLat, uLon);
+
+    if (hasRocket) {
+        lastRocketLatLng = [rLat, rLon];
+        prefetchRocketLatLng = [rLat, rLon];
+    } else {
+        lastRocketLatLng = null;
+        prefetchRocketLatLng = null;
+        rocketGpsStability = null;
+        try {
+            delete window.__gs26_rocket_lat;
+            delete window.__gs26_rocket_lon;
+        } catch (e) {
+            window.__gs26_rocket_lat = NaN;
+            window.__gs26_rocket_lon = NaN;
+        }
+    }
+    if (hasUser) {
+        lastUserLatLng = [uLat, uLon];
+        prefetchUserLatLng = [uLat, uLon];
+        try {
+            window.__gs26_user_lat = uLat;
+            window.__gs26_user_lon = uLon;
+        } catch (e) {
+        }
+    } else {
+        prefetchUserLatLng = null;
+    }
+    publishTilePrefetchContextState();
+    if (usingRasterFallback()) {
+        renderRasterFallbackMap();
+    }
+    if (!groundMap) {
+        if (hasRocket || hasUser) {
+            scheduleTrackingTilePrefetch();
+        }
+        return;
+    }
+
+    if (hasUser) {
+        let userMarkerCreated = false;
+        if (!userMarkerHasLiveFix || !Array.isArray(userMarkerDisplayedLatLng)) {
+            const seedUserLatLng = lastUserLatLng;
+            resetUserMotionSmoothing(seedUserLatLng);
+            userMarkerHasLiveFix = true;
+            userMarkerCreated = true;
+        } else {
+            animateUserMarkerTo(lastUserLatLng);
+        }
+        syncRequestedMapControlState();
+        if (userMarkerCreated && followUserEnabled) {
+            applyFollowUserIfPossible();
+        }
+    }
+
+    scheduleOverlaySourceSync();
+    persistMapStateSoon();
+    applyPendingCenterIfPossible();
+    if (hasUser) {
+        maybeAutoCenterOnUser();
+    }
+    applyMapOrientation();
+    if (hasRocket || hasUser) {
+        scheduleTileZoomDiscovery();
+        scheduleTrackingTilePrefetch();
+    }
+}
+
+function updateGroundMapMarkers(rLat, rLon, uLat, uLon) {
+    const hasRocketInput = isUsableLatLng(rLat, rLon);
+    const nextRocket = hasRocketInput ? stabilizeLatLng("rocket", rLat, rLon) : null;
+    if (!hasRocketInput) {
+        rocketGpsStability = null;
+    }
+    const nextUser = stabilizeLatLng("user", uLat, uLon);
+    prefetchRocketLatLng = nextRocket ? [nextRocket[0], nextRocket[1]] : null;
+    prefetchUserLatLng = nextUser ? [nextUser[0], nextUser[1]] : null;
+    publishTilePrefetchContextState();
+    refreshTilePrefetchEstimate();
+    pendingMarkerSync = [nextRocket ? nextRocket[0] : NaN, nextRocket ? nextRocket[1] : NaN, nextUser ? nextUser[0] : NaN, nextUser ? nextUser[1] : NaN,];
+    if (!hasRocketInput) {
+        const args = pendingMarkerSync;
+        applyGroundMapMarkers(args[0], args[1], args[2], args[3]);
+        return;
+    }
+    const now = Date.now();
+    const delayMs = Math.max(0, MARKER_SYNC_MIN_INTERVAL_MS - (now - lastMarkerSyncAtMs));
+    if (delayMs <= 0) {
+        const args = pendingMarkerSync;
+        applyGroundMapMarkers(args[0], args[1], args[2], args[3]);
+        return;
+    }
+    if (markerSyncTimer != null) return;
+    markerSyncTimer = setTimeout(safeMapCallback("marker sync timer", () => {
+        const args = pendingMarkerSync;
+        if (!args) {
+            markerSyncTimer = null;
+            return;
+        }
+        applyGroundMapMarkers(args[0], args[1], args[2], args[3]);
+    }), delayMs);
+}
+
+/// Lines every "nice" step so about GRATICULE_TARGET_LINES cross the view.
+function graticuleFeatures(west, south, east, north) {
+    const span = Math.max(east - west, north - south);
+    if (!Number.isFinite(span) || span <= 0) return [];
+    let step = GRATICULE_STEPS_DEG[GRATICULE_STEPS_DEG.length - 1];
+    for (const candidate of GRATICULE_STEPS_DEG) {
+        if (span / candidate >= GRATICULE_TARGET_LINES) {
+            step = candidate;
+            break;
+        }
+    }
+    const features = [];
+    const s = Math.max(-85, south - step), n = Math.min(85, north + step);
+    const w = Math.max(-180, west - step), e = Math.min(180, east + step);
+    for (let lon = Math.ceil(w / step) * step; lon <= e && features.length < 200; lon += step) {
+        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[lon, s], [lon, n]]}});
+    }
+    for (let lat = Math.ceil(s / step) * step; lat <= n && features.length < 400; lat += step) {
+        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[w, lat], [e, lat]]}});
+    }
+    return features;
+}
+
+function updateGraticule() {
+    if (!groundMap || typeof groundMap.getSource !== "function") return;
+    try {
+        const source = groundMap.getSource(GRATICULE_SOURCE_ID);
+        if (!source || typeof source.setData !== "function") return;
+        const b = groundMap.getBounds();
+        source.setData({type: "FeatureCollection", features: graticuleFeatures(b.getWest(), b.getSouth(), b.getEast(), b.getNorth())});
+    } catch (e) {
+    }
+}
+
+/// Centre on the viewer's position once when there is nothing else to show:
+/// no tracked target, no follow mode and no gesture since the map opened.
+function maybeAutoCenterOnUser() {
+    if (userAutoCenterDone || mapMovedByViewer || followUserEnabled) return;
+    if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) return;
+    if (!Array.isArray(lastUserLatLng) || !isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1])) return;
+    const [lat, lon] = lastUserLatLng;
+    if (usingRasterFallback()) {
+        userAutoCenterDone = true;
+        centerGroundMapOn(lat, lon);
+        return;
+    }
+    if (!groundMap) return;
+    userAutoCenterDone = true;
+    try {
+        const zoom = Number(groundMap.getZoom());
+        const target = Math.min(Number.isFinite(currentMaxZoom) ? currentMaxZoom : USER_AUTO_CENTER_ZOOM, Math.max(Number.isFinite(zoom) ? zoom : effectiveMinZoom(), USER_AUTO_CENTER_ZOOM));
+        markInternalCameraUpdate(250);
+        groundMap.jumpTo({center: [lon, lat], zoom: target, bearing: mapBearingDeg});
+        rememberMapView();
+        persistMapStateSoon();
+        updateGraticule();
+        scheduleTileZoomDiscovery();
+    } catch (e) {
+    }
+}
+
+function centerGroundMapOn(lat, lon) {
+    if (usingRasterFallback()) {
+        rasterFallbackCenterLat = clampLat(Number(lat));
+        rasterFallbackCenterLon = clampLon(Number(lon));
+        renderRasterFallbackMap();
+        return;
+    }
+    if (!groundMap) return;
+    markInternalCameraUpdate(250);
+    groundMap.jumpTo({
+        center: [lon, lat], bearing: mapBearingDeg,
+    });
+    rememberMapView();
+    scheduleTileZoomDiscovery();
+}
+
+function getLastUserLatLng() {
+    if (!Array.isArray(lastUserLatLng) || !isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1])) {
+        return null;
+    }
+    return {lat: lastUserLatLng[0], lon: lastUserLatLng[1]};
+}
+
+function setGroundMapPrefetchContext(tilesUrl, maxNativeZoom, rocketLat, rocketLon, userLat, userLon) {
+    const nextTilesUrl = String(tilesUrl || "").trim();
+    if (nextTilesUrl) {
+        currentTilesUrl = nextTilesUrl;
+        window.__gs26_tiles_url = nextTilesUrl;
+    }
+
+    const nextMaxNativeZoom = Number(maxNativeZoom);
+    if (Number.isFinite(nextMaxNativeZoom)) {
+        currentMaxNativeZoom = clampMaxNativeZoom(nextMaxNativeZoom);
+        window.__gs26_max_native_zoom = currentMaxNativeZoom;
+        persistMaxNativeZoom(effectivePrefetchTilesUrl(), currentMaxNativeZoom);
+    }
+
+    // This boundary receives numeric fixes or null from the Dashboard. Never
+    // turn absent/non-number values into a fix through Number(null/"") === 0.
+    // Numeric (0, 0) is a real geographic location for either source.
+    const stableRocket = isUsableLatLng(rocketLat, rocketLon)
+        ? stabilizeLatLng("rocket", rocketLat, rocketLon) : null;
+    const stableUser = isUsableUserLatLng(userLat, userLon)
+        ? stabilizeLatLng("user", userLat, userLon) : null;
+    prefetchRocketLatLng = stableRocket ? [stableRocket[0], stableRocket[1]] : null;
+    prefetchUserLatLng = stableUser ? [stableUser[0], stableUser[1]] : null;
+    if (stableRocket) {
+        lastRocketLatLng = [stableRocket[0], stableRocket[1]];
+    }
+    if (stableUser) {
+        lastUserLatLng = [stableUser[0], stableUser[1]];
+    }
+    publishTilePrefetchContextState();
+    refreshTilePrefetchEstimate();
+
+    if (stableUser) {
+        scheduleTrackingTilePrefetch();
+    }
+    if (stableRocket || stableUser) {
+        if (shouldRunAutomaticHighResPrefetch()) {
+            scheduleHighResTilePrefetch();
+        }
+    }
+    if (usingRasterFallback()) {
+        renderRasterFallbackMap();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Map overlays (CONTRACT: MapOverlay). Providers ("flight_plan", "los",
+// "search", ...) each own a list of overlays; the merged list is published as
+// window.__gs26_map_overlays with a "gs26-map-overlays" event so the 3D view
+// can draw the same data. The 2D map draws them from its own GeoJSON source;
+// labels are DOM markers because the style carries no glyphs.
+// ---------------------------------------------------------------------------
+const MAP_OVERLAYS_SOURCE_ID = "gs26-map-overlays-source";
+const MAP_OVERLAYS_AREA_FILL_LAYER_ID = "gs26-map-overlays-area-fill";
+const MAP_OVERLAYS_AREA_LINE_LAYER_ID = "gs26-map-overlays-area-line";
+const MAP_OVERLAYS_AREA_DASH_LAYER_ID = "gs26-map-overlays-area-dash";
+const MAP_OVERLAYS_TRACK_LAYER_ID = "gs26-map-overlays-track";
+const MAP_OVERLAYS_TRACK_DASH_LAYER_ID = "gs26-map-overlays-track-dash";
+const MAP_OVERLAYS_MARKER_LAYER_ID = "gs26-map-overlays-marker";
+const MAP_OVERLAY_ROLE_AREA = "ov-area";
+const MAP_OVERLAY_ROLE_TRACK = "ov-track";
+const MAP_OVERLAY_ROLE_MARKER = "ov-marker";
+const MAP_OVERLAY_MAX_OVERLAYS = 32;
+const MAP_OVERLAY_MAX_TRACKS = 64;
+const MAP_OVERLAY_MAX_POINTS = 5000;
+const MAP_OVERLAY_MAX_MARKERS = 64;
+const MAP_OVERLAY_MAX_AREAS = 32;
+const MAP_OVERLAY_MAX_RING = 512;
+const MAP_OVERLAY_PHASE_COLORS = {
+    pad: "#94a3b8", boost: "#f97316", coast: "#facc15", apogee: "#ffffff",
+    drogue: "#38bdf8", main: "#22c55e", landed: "#a78bfa", unknown: "#64748b",
+};
+const MAP_OVERLAY_LOS_COLOR = "#f472b6";
+const MAP_OVERLAY_PLAN_AREA_COLOR = "#a78bfa";
+const MAP_OVERLAY_SEARCH_COVERED_COLOR = "#22c55e";
+const MAP_OVERLAY_SEARCH_UNCOVERED_COLOR = "#ef4444";
+const MAP_OVERLAY_SEARCHER_COLORS = ["#0ea5e9", "#eab308", "#ec4899", "#14b8a6", "#f97316", "#8b5cf6"];
+const mapOverlayProviders = new Map();
+let mapOverlayLabelMap = null;
+let mapOverlaySyncedKey = "";
+
