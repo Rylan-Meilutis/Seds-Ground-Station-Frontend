@@ -377,8 +377,14 @@ class PhoneLink private constructor(context: Context) :
         if (fromCurrentItem && current.snapshot?.seq == snap.seq) return
         val next = current.onSnapshot(snap, System.currentTimeMillis())
         _state.value = next
+        if (tileKey(current.snapshot) != tileKey(snap)) StatusTileService.requestUpdate(app)
         prefs.edit { putString(KEY_SNAPSHOT, json) }
         persist(next)
+    }
+
+    /** What the status tile shows that a ticking clock does not cover. */
+    private fun tileKey(s: Snapshot?): String? = s?.let {
+        listOf(it.items["flight_state"]?.text, it.items["flight_state"]?.level, it.items["t_clock"]?.clock?.kind, it.items["t_clock"]?.text).joinToString("|")
     }
 
     private fun persist(s: WatchState) = prefs.edit {
