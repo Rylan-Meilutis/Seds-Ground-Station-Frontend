@@ -1,7 +1,8 @@
 """Frontend CI driver.
 
 `bootstrap`/`build` are build-only CI: Android uses ephemeral development
-signing and never production credentials. The `release-*` actions run only in
+signing and never production credentials. `candidate` (main's release rows
+only) keeps the unsigned build a release of that commit signs and publishes. The `release-*` actions run only in
 the tag-triggered release workflow (.github/workflows/release.yml), which is
 the one place production signing material (GitHub secrets) is used, and in
 the manual promote workflow (.github/workflows/promote.yml), which uses only
@@ -159,7 +160,8 @@ del _part
 def main():
     configure_utf8_console()
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["bootstrap", "refetch", "build", "release-version", "release-guard",
+    parser.add_argument("action", choices=["bootstrap", "refetch", "build", "candidate", "release-version", "release-guard",
+                                           "release-source", "release-reuse", "release-store-reuse",
                                            "release-android-signing", "release-macos-signing", "release-ios-signing",
                                            "release-build", "release-verify", "release-stage", "release-checksums",
                                            "release-store-check", "release-store-build", "release-store-symbols",
@@ -171,11 +173,12 @@ def main():
     parser.add_argument("--release-targets", help="release-checksums: comma-separated targets that were built")
     parser.add_argument("--store", choices=sorted(STORES), help="release-store-check: the store (or promotion) to check")
     args = parser.parse_args()
-    if args.action in {"bootstrap", "build", "release-build", "release-verify", "release-stage",
-                       "release-store-build", "release-store-symbols", "release-store-verify",
+    if args.action in {"bootstrap", "build", "candidate", "release-build", "release-reuse", "release-verify",
+                       "release-stage", "release-store-build", "release-store-reuse", "release-store-symbols", "release-store-verify",
                        "release-store-upload", "release-store-promote"} and not args.target:
         parser.error(f"{args.action} needs --target or CI_FRONTEND_TARGET")
-    if args.action in {"release-guard", "release-store-verify", "release-store-upload", "release-store-promote"}:
+    if args.action in {"release-guard", "release-reuse", "release-store-reuse", "release-store-verify",
+                       "release-store-upload", "release-store-promote"}:
         args.tag = args.tag or os.environ.get("RELEASE_TAG")
         if not args.tag:
             parser.error(f"{args.action} needs --tag or RELEASE_TAG")
@@ -189,6 +192,14 @@ def main():
         fetch_application(ci_env(), "application-refetch")
     elif args.action == "build":
         run(args.target, args.profile)
+    elif args.action == "candidate":
+        stage_candidate(args.target)
+    elif args.action == "release-source":
+        release_source(os.environ.get("RELEASE_COMMIT", "").strip())
+    elif args.action == "release-reuse":
+        release_reuse(args.target, args.tag)
+    elif args.action == "release-store-reuse":
+        release_store_reuse(args.target, args.tag)
     elif args.action == "release-version":
         info = release_version(args.tag)
         github_file("GITHUB_OUTPUT", info)

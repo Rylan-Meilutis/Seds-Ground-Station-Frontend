@@ -294,6 +294,21 @@ jobs:
           ci-results/'
         if-no-files-found: error
         retention-days: 7
+    # Build once, release that build: on main, every target the release
+    # publishes keeps the files a tag on this commit signs and publishes
+    # (scripts/ci/frontend_parts/45_release_reuse.py). Unsigned, no secrets;
+    # release.yml checks this run succeeded and the version, build and commit
+    # match before it signs them. Only these are kept long; everything else 7 days.
+    - name: Keep the release candidate (main only)
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.profile == 'release' && contains(fromJSON('["linux","linux-arm64","windows","android","android-armv7","macos","macos-intel"]'), matrix.target)
+      run: python scripts/ci/frontend.py candidate
+    - uses: actions/upload-artifact@v6
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.profile == 'release' && contains(fromJSON('["linux","linux-arm64","windows","android","android-armv7","macos","macos-intel"]'), matrix.target)
+      with:
+        name: candidate-${{ matrix.target }}
+        path: candidate/${{ matrix.target }}/
+        if-no-files-found: error
+        retention-days: 30
   # Install and start the APKs the build job made, on an x86_64 emulator, and
   # fail if the app does not stay up and render (scripts/android_launch_smoke.py).
   # A build that succeeds can still fail to start: a missing or stripped

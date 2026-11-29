@@ -100,7 +100,8 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("needs.android-launch.result == 'success'", self.jobs["play"]["if"])
 
     def test_secrets_only_in_the_signing_steps_of_the_signing_jobs(self):
-        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        # actions: read finds main's platform run and downloads its builds.
+        self.assertEqual(self.workflow["permissions"], {"contents": "read", "actions": "read"})
         for name, job in self.jobs.items():
             allowed = SIGNING_JOBS.get(name, set())
             self.assertLessEqual(secrets_in(job), allowed, name)
@@ -212,6 +213,12 @@ class ReleaseWorkflow(unittest.TestCase):
                 check = next(i for i, s in enumerate(steps) if s.get("id") == "store")
                 self.assertEqual(steps[check]["run"], f"python scripts/ci/frontend.py release-store-check --store {store}")
                 for step in steps[check + 1:-1]:
+                    # Play reuses main's phone AAB when the version job found
+                    # main's build (test_ci_release_reuse); TestFlight never does.
+                    condition = step.get("if")
+                    for reuse in (" && needs.version.outputs.reuse != 'true'", " && needs.version.outputs.reuse == 'true'"):
+                        if name == "play" and isinstance(condition, str) and condition.endswith(reuse):
+                            step = dict(step, **{"if": condition[:-len(reuse)]})
                     upload_step = step.get("run") == "python scripts/ci/frontend.py release-store-upload"
                     # XcodeGen is installed only when the watch app or the
                     # Live Activity will be embedded (once when both are).
@@ -231,6 +238,8 @@ class ReleaseWorkflow(unittest.TestCase):
                 order = ["bootstrap", "release-store-build", "release-store-verify", "release-store-upload"]
                 if name == "testflight":
                     order.insert(2, "release-store-symbols")
+                else:
+                    order.insert(2, "release-store-reuse")
                 indices = [runs.index(f"python scripts/ci/frontend.py {action}") for action in order]
                 self.assertEqual(indices, sorted(indices))
                 # Store jobs publish one workflow artifact, with no signing
