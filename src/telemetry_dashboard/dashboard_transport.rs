@@ -1450,6 +1450,21 @@ async fn connect_local_station(
     station.connected();
     log!("[WS] local station connected (epoch={epoch})");
     while alive.load(Ordering::Relaxed) && *WS_EPOCH.peek() == epoch && station_link::local().is_some_and(|s| std::rc::Rc::ptr_eq(&s, &station)) {
+        // Hidden page: the demo or replay holds still (no simulation, no
+        // frames, no timer) until it shows, then carries on from there.
+        if !crate::telemetry_dashboard::live_diagrams::pace::page_visible() {
+            let held = station.hold_hidden(current_wallclock_ms());
+            let woke = futures_util::future::select(Box::pin(crate::telemetry_dashboard::live_diagrams::pace::until_visible()), commands.next()).await;
+            match woke {
+                futures_util::future::Either::Right((Some(queued), _)) if queued.owner.is_current() => station.command(&queued.wire),
+                futures_util::future::Either::Right((None, waiting)) => waiting.await,
+                _ => {}
+            }
+            if held {
+                station.resume_shown(current_wallclock_ms());
+            }
+            continue;
+        }
         while let Ok(queued) = commands.try_recv() {
             if queued.owner.is_current() {
                 station.command(&queued.wire);

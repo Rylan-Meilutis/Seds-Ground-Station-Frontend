@@ -130,6 +130,13 @@ report and four example warnings fire. Its layout, boards, calibration and
 checklists are data in `local_station/demo.rs` in the station's shapes;
 nothing in the pages names them.
 
+While the page is hidden (a background tab, a minimised window, a locked
+phone) the demo and replays hold still: the local station's clock pauses, so
+nothing is simulated or pushed and the bar does not tick. When the page shows
+again playback carries on from where it stopped, without a burst of the
+hidden time's rows; a pause the operator chose stays paused
+(`LocalStation::hold_hidden`, `dashboard_transport.rs`).
+
 Commands and writes are acknowledged by the demo station: "Demo: “Vent”
 acknowledged. Nothing was sent; no station is connected." (a notification for
 socket commands, HTTP 409 with the same text for writes).

@@ -332,6 +332,25 @@ impl LocalStation {
         self.clock.set(Clock { anchor_wall: wall, anchor_pos: pos, speed: speed.clamp(0.1, 100.0), paused });
     }
 
+    /// The page went hidden: the playback clock stops where it is, so nothing
+    /// is simulated or pushed until [`Self::resume_shown`] and the session
+    /// carries on from there (no burst of rows on return). Returns whether
+    /// it was running (an operator's pause is left alone).
+    pub(crate) fn hold_hidden(&self, wall: i64) -> bool {
+        let clock = self.clock.get();
+        if clock.paused {
+            return false;
+        }
+        self.set_speed(clock.speed, true, wall);
+        true
+    }
+
+    /// The page shows again after [`Self::hold_hidden`] returned true.
+    pub(crate) fn resume_shown(&self, wall: i64) {
+        let clock = self.clock.get();
+        self.set_speed(clock.speed, false, wall);
+    }
+
     /// Moves playback to `position` (session axis). The dashboard reconnects
     /// and reseeds its history up to the new position.
     pub(crate) fn seek(&self, position: i64, wall: i64) {
