@@ -308,7 +308,8 @@ pub fn SequenceProgressHost(
                     cancel_api.set(None);
                     status.set(StatusObservation::default());
                 }
-                delay(1000).await;
+                // Pushed over /ws by a current station: wakes on change.
+                super::status_push::wait("/api/gse/status", 1000).await;
             }
         }
     });
