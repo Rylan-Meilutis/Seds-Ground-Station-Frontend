@@ -1,9 +1,25 @@
 //! The dashboard runtime pump: render epochs, telemetry queue draining and reseed status.
 use super::*;
 
+/// Redraws the views that show live readings. While the page is hidden
+/// nothing is redrawn: the request waits as a dirty flag and the dashboard
+/// pump redraws once the page shows (docs/hidden-page.md). The data itself is
+/// already updated; only the drawing waits.
 pub(super) fn bump_telemetry_render_epoch() {
+    if !redraw_now_or_defer(dashboard_page_visible(), &TELEMETRY_RENDER_DIRTY) {
+        return;
+    }
     let mut render_epoch = TELEMETRY_RENDER_EPOCH.write();
     *render_epoch = render_epoch.wrapping_add(1);
+}
+
+/// Whether a redraw may run now. Hidden, it is left in `dirty` for the pump,
+/// which redraws when the page shows.
+pub(super) fn redraw_now_or_defer(page_visible: bool, dirty: &AtomicBool) -> bool {
+    if !page_visible {
+        dirty.store(true, Ordering::Release);
+    }
+    page_visible
 }
 
 pub(super) fn bump_frontend_data_clear_epoch() {
@@ -213,7 +229,12 @@ where
     }
 }
 
+/// Redraws the charts; while the page is hidden, once it shows (see
+/// [`bump_telemetry_render_epoch`]).
 pub(super) fn bump_chart_render_epoch() {
+    if !redraw_now_or_defer(dashboard_page_visible(), &CHART_RENDER_DIRTY) {
+        return;
+    }
     let mut render_epoch = CHART_RENDER_EPOCH.write();
     *render_epoch = render_epoch.wrapping_add(1);
 }
@@ -561,5 +582,22 @@ pub(crate) fn reseed_note_banner(
         div { style: "{margin} padding:6px 8px; border-radius:8px; border:1px solid {border}; background:{background}; color:{text}; font-size:11px; line-height:1.35;",
             "{translate_text(note)}"
         }
+    }
+}
+
+#[cfg(test)]
+mod hidden_redraw_tests {
+    use super::*;
+
+    #[test]
+    fn redraws_wait_for_the_page_to_show() {
+        let dirty = AtomicBool::new(false);
+        assert!(redraw_now_or_defer(true, &dirty), "visible: redraw at once");
+        assert!(!dirty.load(Ordering::Acquire), "nothing left over");
+        assert!(!redraw_now_or_defer(false, &dirty), "hidden: no redraw");
+        assert!(
+            dirty.load(Ordering::Acquire),
+            "the redraw waits for the pump, which runs when the page shows"
+        );
     }
 }

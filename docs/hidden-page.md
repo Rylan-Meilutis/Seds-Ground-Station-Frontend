@@ -28,11 +28,21 @@ that changes. So the same code pauses everywhere:
 
 - the dashboard's render flushes, trend cards and data charts (redrawn once
   when the page shows, with everything that arrived meanwhile);
-- the shared header clock and data-age labels (5 s instead of 4 Hz);
+- the shared header clock, which drives the cards' values and data-age labels,
+  the network time and T-clock badges and the board recovery panel: it stops
+  ticking (no timer at all on the web) and ticks once the moment the page
+  shows;
+- the network metrics shown under Detailed (read again when the page shows);
 - the 2D and 3D maps, map station markers, LOS prediction, IGT view, raw
   streams and network topology redraws;
 - the map tile pre-cache ([map-tile-precache.md](map-tile-precache.md));
-- network metrics and translation polling (slower, not stopped).
+- translation polling (slower, not stopped).
+
+So a hidden dashboard leaves the DOM alone: the perf smoke's hidden ceilings
+allow about one DOM mutation per second (`scripts/perf/baseline.json`). What
+still reaches the page while hidden is state that arrives as its own message
+(flight state, aborts, warnings and errors, notifications, the action policy,
+the T-clock): it is applied at once, so the views showing it update too.
 
 ## What keeps running
 
@@ -45,7 +55,10 @@ that changes. So the same code pauses everywhere:
   data model, not from page rendering.
 - Reconnects (1.5 s back-off while hidden instead of 250 ms).
 
-When the page shows again the dashboard redraws at once, and when it was
+When the page shows again the dashboard redraws at once (in the browser the
+header clock wakes on `visibilitychange`; in the native apps the visibility
+change itself ticks it and wakes what waits for the page, with a 5 s check
+behind it), and when it was
 hidden for one of the dashboard's 2 s checks or longer it also reseeds recent
 history from the station (the connection may have dropped meanwhile).
 
@@ -53,6 +66,11 @@ history from the station (the connection may have dropped meanwhile).
 
 - `src/app_visibility.rs`: reasons, the events that set them, and what each
   change publishes.
+- `src/telemetry_dashboard/clock.rs`: the header clock does not tick while
+  hidden; only bulk telemetry waits for the slow hidden ingest.
+- `tests/dashboard-live-graphs.mjs`: while hidden and streaming, cards, age
+  labels and the clock make no DOM change, a warning still arrives, and
+  showing the page draws the latest value at once.
 - `tests/native-page-visibility.test.cjs`: the page bridge (reporting the
   webview's state, overriding `visibilityState`, firing `visibilitychange`
   only on real changes).
