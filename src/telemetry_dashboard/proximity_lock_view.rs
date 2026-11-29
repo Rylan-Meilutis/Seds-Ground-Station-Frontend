@@ -237,8 +237,16 @@ async fn reporter() {
     let mut r = Reporter { previous: None, last_sent: None, seq: 0, background: Background::Off, retry_after_ms: 0 };
     loop {
         tick(&mut r).await;
-        for _ in 0..10 {
-            sleep_ms(100).await;
+        // Only iOS and Android have an OS geofence that wakes the reporter
+        // early; elsewhere nothing can, so one timer covers the second
+        // instead of ten 100 ms polls. On the phones (where this runs in the
+        // background too) the wake is checked every 250 ms, not every 100 ms.
+        if !native::NATIVE_MOBILE {
+            sleep_ms(1000).await;
+            continue;
+        }
+        for _ in 0..4 {
+            sleep_ms(250).await;
             if native::take_wake() {
                 break;
             }
