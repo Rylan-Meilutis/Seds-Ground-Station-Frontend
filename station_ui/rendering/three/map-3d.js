@@ -262,13 +262,21 @@ export class Map3dView {
   readPositions() {
     const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;};
     const user = pair('__gs26_user_lat', '__gs26_user_lon'), rocket = pair('__gs26_rocket_lat', '__gs26_rocket_lon');
-    const same = (a, b) => (!a && !b) || (a && b && Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7);
-    const changed = !same(user, this.user) || !same(rocket, this.liveRocket);
-    this.user = user;this.liveRocket = rocket;
-    if (this.host) this.host.dataset.user = user ? 'true' : 'false';
+    // About a metre; the live rocket matters only while there is no track to draw it from.
+    const same = (a, b) => (!a && !b) || (a && b && Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5);
+    const changed = !same(user, this.user) || (!this.trackRocket && !same(rocket, this.liveRocket));
+    if (changed || !same(user, this.user)) this.user = user;
+    if (!same(rocket, this.liveRocket)) this.liveRocket = rocket;
+    const flag = user ? 'true' : 'false';
+    if (this.host && this.host.dataset.user !== flag) this.host.dataset.user = flag;
     return changed;
   }
-  setPositions() {if (this.readPositions()) {this.rebuildGuide();this.invalidate();}}
+  /** Telemetry moves the markers many times a second: redraw at most every 250 ms, and only for a visible change. */
+  setPositions() {
+    if (!this.readPositions() || this.positionsTimer) return;
+    const due = Math.max(0, (this.positionsAt || 0) + 250 - performance.now());
+    this.positionsTimer = setTimeout(() => {this.positionsTimer = null;this.positionsAt = performance.now();if (this.disposed) return;this.rebuildGuide();this.invalidate();}, due);
+  }
   /** Device heading in degrees from north (null clears it). */
   setHeading(deg) {
     const next = Number.isFinite(deg) ? normalizeDeg(deg) : null;
@@ -657,7 +665,7 @@ export class Map3dView {
 
   dispose() {
     if (this.disposed) return;
-    this.disposed = true;VIEWS.delete(this);if (this.frame) cancelAnimationFrame(this.frame);
+    this.disposed = true;VIEWS.delete(this);if (this.frame) cancelAnimationFrame(this.frame);clearTimeout(this.positionsTimer);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
     this.resizeObserver?.disconnect();
