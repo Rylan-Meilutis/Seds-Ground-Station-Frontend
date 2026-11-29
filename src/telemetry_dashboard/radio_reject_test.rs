@@ -197,10 +197,7 @@ pub(super) fn RadioTestRuntime() -> Element {
             if *RADIO_TEST.peek() != next {
                 *RADIO_TEST.write() = next;
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            super::status_push::wait(PATH, 1000).await;
         }
     });
     rsx! {}

@@ -135,7 +135,7 @@ pub(super) fn ProximityRuntime() -> Element {
             if let Ok(status) = super::http_get_json::<Status>(STATUS_PATH).await {
                 model::apply_status(status);
             }
-            sleep_ms(30_000).await;
+            super::status_push::wait(STATUS_PATH, 30_000).await;
         }
     });
     use_future(move || async move { reporter().await });

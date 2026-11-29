@@ -19,13 +19,6 @@ const FAULTS: [(&str, &str); 8] = [
     ("gps_no_fix", "GPS no fix"),
 ];
 
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
-}
-
 /// The operator's edit of the control document.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ControlDraft {
@@ -140,7 +133,7 @@ pub(super) fn FirmwareSimPanel(theme: ThemeConfig) -> Element {
                 }
                 status.set(Some(next));
             }
-            sleep_ms(2000).await;
+            super::status_push::wait("/api/firmware-sim", 2000).await;
         }
     });
     let s = status.read().clone();

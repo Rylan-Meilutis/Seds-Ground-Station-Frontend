@@ -5,7 +5,7 @@ use super::station_fix::{STATUS_PATH, Snapshot, StationFix};
 use super::{http_get_json, js_eval, layout::ThemeConfig};
 use dioxus::prelude::*;
 
-const POLL_MS: u64 = 3_000;
+const POLL_MS: u32 = 3_000;
 
 fn stations_payload(snapshot: &Snapshot) -> serde_json::Value {
     let entries: Vec<serde_json::Value> = [("gs", &snapshot.ground_station), ("rrls", &snapshot.rrls)]
@@ -23,12 +23,6 @@ fn stations_js(snapshot: &Snapshot) -> String {
         "(function(){{try{{window.__gs26_pending_stations={json};if(typeof window.setGroundMapStations===\"function\"){{window.setGroundMapStations(window.__gs26_pending_stations);}}}}catch(e){{console.warn(\"setGroundMapStations threw:\",e);}}}})();"
     )
 }
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-}
 
 /// Polls station positions while the map is mounted, places the markers and
 /// shows a one-line legend per station.
@@ -45,7 +39,7 @@ pub(super) fn MapStations(theme: ThemeConfig) -> Element {
                     snapshot.set(next);
                 }
             }
-            sleep_ms(POLL_MS).await;
+            super::status_push::wait(STATUS_PATH, POLL_MS).await;
         }
     });
     let current = snapshot.read().clone();

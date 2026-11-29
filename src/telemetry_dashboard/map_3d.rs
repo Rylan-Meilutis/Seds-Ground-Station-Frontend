@@ -215,13 +215,6 @@ fn module_url() -> String {
     format!("{}{path}", UrlConfig::base_http())
 }
 
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-}
-
 /// The script that hands the flight track to the 2D map (and, through its event, the 3D view).
 pub(crate) fn track_js(track: &FlightTrack) -> String {
     let json = serde_json::to_string(track).unwrap_or_else(|_| "null".into());
@@ -281,7 +274,7 @@ pub(super) fn Map3dPanel(theme: ThemeConfig) -> Element {
                 js_eval(&track_js(&next));
                 track.set(next);
             }
-            sleep_ms(TRACK_POLL_MS).await;
+            super::status_push::wait("/api/flight_phases", TRACK_POLL_MS as u32).await;
         }
     });
     // Terrain for the 3D view: fetched when 3D opens and when the pad moves.

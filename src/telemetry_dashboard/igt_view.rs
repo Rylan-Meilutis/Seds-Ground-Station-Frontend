@@ -35,7 +35,7 @@ pub(super) fn IgtStatusPoller() -> Element {
                 igt::sim_track::clear();
                 igt::sim_track::set_gps_simulated(None);
             }
-            sleep_ms(POLL_MS).await;
+            super::status_push::wait(igt::STATUS_PATH, POLL_MS).await;
         }
     });
     rsx! {}
