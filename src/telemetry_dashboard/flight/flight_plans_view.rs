@@ -6,6 +6,7 @@
 use super::flight_plans::{self, Form, PlanDoc, PlanList, PlanSummary};
 use super::layout::ThemeConfig;
 use super::map_overlays;
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 
 /// The plan drawn on the map (shared by the map tab legend and this panel).
@@ -37,13 +38,6 @@ pub(crate) fn show_on_map(plan: &PlanDoc) -> Result<(), String> {
 pub(crate) fn hide_from_map() {
     map_overlays::set(map_overlays::PROVIDER_FLIGHT_PLAN, &[]);
     *SHOWN_PLAN.write() = None;
-}
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
 }
 
 /// Why Run/Delete are unavailable, or None.

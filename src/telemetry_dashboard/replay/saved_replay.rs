@@ -12,6 +12,7 @@
 use super::layout::{LayoutConfig, ThemeConfig};
 use super::recording_download::{ExportOwner, saved_json};
 use super::recording_store_view::{duration_label, utc_label};
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
@@ -633,13 +634,6 @@ fn ThrustOverlay(overlay: Value, at_ms: i64) -> Element {
     }
 }
 
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms))).await;
-}
-
 fn encoded(value: &str) -> String {
     value
         .bytes()
@@ -801,7 +795,7 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
     // Playback clock.
     use_future(move || async move {
         loop {
-            sleep_ms(TICK_MS).await;
+            sleep_ms(u64::from(TICK_MS)).await;
             if !*playing.peek() {
                 continue;
             }

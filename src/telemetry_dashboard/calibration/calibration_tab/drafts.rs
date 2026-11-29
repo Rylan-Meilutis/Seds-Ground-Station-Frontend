@@ -268,13 +268,6 @@ pub(super) fn ovr_or(over: Option<super::super::over_range::OverRange>, text: St
     over.map_or(text, |state| state.text().to_string())
 }
 
-pub(super) async fn sleep_ms(millis: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(millis as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
-}
-
 /// Result of a live capture: the robust average plus the spread the operator
 /// should see, and the mean ADC temperature for load cells.
 pub(super) type CaptureResult = (calibration_capture::CaptureSummary, Option<f32>);

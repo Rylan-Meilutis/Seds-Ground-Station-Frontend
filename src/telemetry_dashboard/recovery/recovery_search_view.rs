@@ -5,6 +5,7 @@ use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::recovery_search::{self as model, *};
 use super::recovery_search_native as native;
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde_json::{Value, json};
 use std::sync::Mutex;
@@ -60,13 +61,6 @@ static RUNTIME: Mutex<Runtime> = Mutex::new(Runtime {
 
 /// The browser's own fix (web builds), with its accuracy and time.
 static WEB_FIX: Mutex<Option<(f64, f64, Option<f64>, i64)>> = Mutex::new(None);
-
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-}
 
 fn now_ms() -> i64 {
     super::current_wallclock_ms()

@@ -41,6 +41,7 @@ fn after_failed_poll(mut value: Value, last_ok_ms: Option<f64>, now_ms: f64) -> 
     }
     value
 }
+
 fn is_simulated_primary(mode: &Value) -> bool {
     mode["execution_mode"].as_str() == Some("simulated_primary")
         && mode["output_domain"].as_str() == Some("simulated")

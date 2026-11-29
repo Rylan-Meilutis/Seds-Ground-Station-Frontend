@@ -5,6 +5,7 @@ use super::{
     layout::{ThemeConfig, ValueFormatter},
     persist, translate_text,
 };
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

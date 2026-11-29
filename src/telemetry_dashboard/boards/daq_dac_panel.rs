@@ -15,6 +15,7 @@ use super::daq_dac_preview::{
 };
 use super::data_chart::{SeriesSwatch, series_color};
 use super::layout::ThemeConfig;
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use serde_json::Value;
 
@@ -29,13 +30,6 @@ const COMMAND: &str = "DaqDacControl";
 const PLOT_W: f64 = 640.0;
 const PLOT_H: f64 = 220.0;
 const PLOT_PAD: f64 = 12.0;
-
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
-}
 
 /// Posts with this view's ordinary owner; a response for a retired view is dropped.
 fn post_json(

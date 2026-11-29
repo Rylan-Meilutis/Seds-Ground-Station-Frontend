@@ -2,16 +2,10 @@
 //! the `/api/igt` poller, the ticketed Enter / LIVE PYRO controls and the
 //! replayed GPS track on the map. The rules live in `igt`.
 use super::igt::{self, IGT_STATUS, IgtStatus, Pyro};
+use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 
 const POLL_MS: u32 = 2_000;
-
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(u64::from(ms))).await;
-}
 
 /// Reads `/api/igt`: every 2 s while ground-test presentation applies, and
 /// every 6 s otherwise, since the image notice, the Launch latch and the FC

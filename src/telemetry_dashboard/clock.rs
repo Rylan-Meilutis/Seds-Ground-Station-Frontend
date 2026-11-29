@@ -322,3 +322,11 @@ pub(crate) fn page_visibility_changed(visible: bool) {
         mark_live_dashboard_data_dirty();
     }
 }
+
+/// Waits `ms` milliseconds on the platform's timer (browser timeout or Tokio).
+pub(crate) async fn sleep_ms(ms: u64) {
+    #[cfg(target_arch = "wasm32")]
+    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
+    #[cfg(not(target_arch = "wasm32"))]
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+}
