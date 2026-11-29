@@ -3628,7 +3628,29 @@ def _macos_major_version() -> int:
 DISKUTIL_IMAGE_MIN_MACOS = 27
 
 
+# `hdiutil create` sometimes fails with "Resource busy" while the disk-image
+# service is still releasing a previous image (seen on the macos-15-intel CI
+# runner). The image is written with -ov, so the same command is simply retried.
+DMG_CREATE_ATTEMPTS = 4
+DMG_CREATE_RETRY_SECONDS = 5
+
+
 def _create_macos_dmg(frontend_dir: Path, source: Path, target: Path, image_mib: int) -> None:
+    for attempt in range(1, DMG_CREATE_ATTEMPTS + 1):
+        try:
+            _create_macos_dmg_once(frontend_dir, source, target, image_mib)
+            return
+        except subprocess.CalledProcessError:
+            if attempt == DMG_CREATE_ATTEMPTS:
+                raise
+            print(f"DMG creation failed (attempt {attempt} of {DMG_CREATE_ATTEMPTS}); "
+                  f"retrying in {DMG_CREATE_RETRY_SECONDS * attempt} s")
+            if target.exists() and not target.is_symlink():
+                target.unlink()
+            time.sleep(DMG_CREATE_RETRY_SECONDS * attempt)
+
+
+def _create_macos_dmg_once(frontend_dir: Path, source: Path, target: Path, image_mib: int) -> None:
     if _macos_major_version() >= DISKUTIL_IMAGE_MIN_MACOS:
         # `create from` sizes the image itself and cannot overwrite (the
         # target was removed above). Its default format is ULFO, so UDZO is
