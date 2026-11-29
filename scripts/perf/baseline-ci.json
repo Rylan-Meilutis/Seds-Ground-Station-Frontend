@@ -634,6 +634,44 @@
      "msPerFrame": 0
     }
    }
+  },
+  "map-3d-precache": {
+   "windows": {
+    "live": {
+     "raf": 1.12,
+     "timers": 49.67,
+     "mutations": 6.67,
+     "gl": 96.51,
+     "canvas2d": 0,
+     "layouts": 1.8,
+     "styles": 3.39,
+     "longTasks": 0.4,
+     "taskMs": 52.6,
+     "scriptMs": 39.13,
+     "layoutMs": 0.45,
+     "styleMs": 0.3,
+     "heapGrowthMB": 0.3,
+     "nodes": 1014,
+     "msPerFrame": 38.81
+    },
+    "idle": {
+     "raf": 0.6,
+     "timers": 35.55,
+     "mutations": 6.38,
+     "gl": 29.32,
+     "canvas2d": 0,
+     "layouts": 2,
+     "styles": 3.2,
+     "longTasks": 0.6,
+     "taskMs": 24.36,
+     "scriptMs": 18.33,
+     "layoutMs": 0.45,
+     "styleMs": 0.26,
+     "heapGrowthMB": 0.05,
+     "nodes": 1016,
+     "msPerFrame": 0
+    }
+   }
   }
  }
 }
