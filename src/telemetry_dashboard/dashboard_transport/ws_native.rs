@@ -2,8 +2,7 @@
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::telemetry_dashboard) fn insecure_rustls_connector()
--> Result<tokio_tungstenite::Connector, String> {
+pub(crate) fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
     #[cfg(target_os = "windows")]
     {
         let connector = native_tls::TlsConnector::builder()
@@ -84,8 +83,7 @@ pub(in crate::telemetry_dashboard) fn insecure_rustls_connector()
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
-pub(in crate::telemetry_dashboard) fn platform_rustls_connector()
--> Result<tokio_tungstenite::Connector, String> {
+pub(crate) fn platform_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
     use rustls_platform_verifier::ConfigVerifierExt;
     let tls_config = rustls::ClientConfig::with_platform_verifier()
         .map_err(|e| format!("platform TLS verifier setup failed: {e}"))?;
