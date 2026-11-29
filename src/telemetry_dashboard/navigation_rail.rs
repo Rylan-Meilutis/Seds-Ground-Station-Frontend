@@ -21,11 +21,10 @@ pub(super) fn close_after_mobile_selection(mut collapsed: Signal<bool>) {
 
 /// The More menu's sections, in display order.
 pub(super) const GROUPS: [&str; 5] = ["Mission", "Telemetry", "Collaboration", "Activity", "Management"];
-/// Whether More is open in the sidebar (remembered on this device). Open
-/// until the viewer closes it: the groups keep a long list readable, and on
-/// a phone the whole sidebar is already a menu.
+/// Whether More is open in the sidebar (remembered on this device). Closed
+/// until the viewer opens it, so the sidebar starts with the top-bar pages.
 pub(super) static MORE_OPEN: GlobalSignal<bool> =
-    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() != Some("false"));
+    Signal::global(|| super::persist::get_string("navigation-more-open").as_deref() == Some("true"));
 fn set_more_open(open: bool) {
     super::persist::set_string("navigation-more-open", if open { "true" } else { "false" });
     *MORE_OPEN.write() = open;
@@ -107,14 +106,14 @@ pub(super) fn NavigationRail(
            span {"More"}
            i {"aria-hidden":"true", if open {"▴"} else {"▾"}}
           }
-          if open {
-           div {id:"gs26-navigation-more-list",
-            for category in GROUPS {
-             if more.iter().any(|item|group(&item.id)==category) {
-              div {class:"gs26-navigation-group",p {"{category}"}
-               for item in more.iter().filter(|item|group(&item.id)==category) {
-                NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
-               }
+          // Kept in the page while closed (hidden), so links to these pages
+          // still exist for deep links and scripts.
+          div {id:"gs26-navigation-more-list",hidden:!open,
+           for category in GROUPS {
+            if more.iter().any(|item|group(&item.id)==category) {
+             div {class:"gs26-navigation-group",p {"{category}"}
+              for item in more.iter().filter(|item|group(&item.id)==category) {
+               NavigationLink {item:item.clone(),active:active.clone(),on_navigate,warning_alert,error_alert}
               }
              }
             }

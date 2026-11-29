@@ -9,7 +9,7 @@ let fixture=source.slice(0,boundary).replace("program_url:''","program_url:'/pro
 fixture+=`try {
  session.roles=['stream_master'];
  const context=await browser.newContext({viewport:{width:1280,height:900}});
- await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+ await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-more-open','true');if(!URL.parse)URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
  const page=await context.newPage();const errors=[],popups=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('popup',p=>popups.push(p.url()));page.on('dialog',d=>{dialogs.push(d.type());d.dismiss();});
  await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Stream Manager',exact:true}).click();await page.getByRole('heading',{name:'Broadcast studio',exact:true}).waitFor();

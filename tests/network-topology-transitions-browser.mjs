@@ -10,7 +10,7 @@ const server=http.createServer`).replace("if(pathname==='/api/checklists'",`if(p
   if(pathname==='/api/checklists'`);
 fixture+=`try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
- await context.addInitScript(({session,origin})=>{localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));/* every page on, as saved before page defaults */const pages='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pages))localStorage.setItem(pages,'{}');},{session,origin});
+ await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-more-open','true');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));/* every page on, as saved before page defaults */const pages='gs26_dashboard_customization_v1_'+origin.replace(/[^a-zA-Z0-9]/g,'_');if(!localStorage.getItem(pages))localStorage.setItem(pages,'{}');},{session,origin});
  const sockets=new Set();await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
  await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{sockets.add(socket);socket.onClose(()=>sockets.delete(socket));socket.onMessage(()=>{});socket.send(JSON.stringify({ty:'NetworkTopology',data:topology}));});
  const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));

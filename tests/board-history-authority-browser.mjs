@@ -19,7 +19,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const context=await browser.newContext({viewport:{width:1280,height:1000}});
- await context.addInitScript(({session,origin})=>localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]})),{session,origin});
+ await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-more-open','true');return localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}))},{session,origin});
  const sockets=new Set(),commands=[],errors=[];await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{connections++;sockets.add(socket);socket.onClose(()=>sockets.delete(socket));socket.onMessage(data=>commands.push(data));setTimeout(()=>{socket.send(JSON.stringify({ty:'BoardAbort',data:boardAbort}));socket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy}));},150);});
  const push=(ty,data)=>{for(const socket of sockets)socket.send(JSON.stringify({ty,data}));};
  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/dashboard');const rail=page.getByRole('navigation',{name:'Mission navigation'});await rail.getByRole('link',{name:'Actions',exact:true}).click();
