@@ -81,10 +81,7 @@ pub(super) fn RecoveryRuntime() -> Element {
                     RECOVERY_STATUS.write().recovery_marker_supported = false;
                 }
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            super::status_push::wait("/api/recovery", 1000).await;
         }
     });
     rsx! {}

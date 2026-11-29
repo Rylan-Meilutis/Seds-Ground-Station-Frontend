@@ -96,10 +96,7 @@ pub(super) fn BoardConfigSyncPanel(theme: ThemeConfig) -> Element {
                 }
                 Err(e) => error.set(Some(e)),
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(2_000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
+            super::status_push::wait("/api/board-config/status", 2_000).await;
         }
     });
     let resolve = move |item: String, keep: &'static str| {

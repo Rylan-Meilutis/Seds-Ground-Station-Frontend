@@ -16,10 +16,7 @@ pub(super) fn RecoveryStatus() -> Element {
             if let Ok(next) = super::http_get_json::<Status>("/api/rrls/status").await {
                 status.set(next);
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(1000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            super::status_push::wait("/api/rrls/status", 1000).await;
         }
     });
     let state = status.read();

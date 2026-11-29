@@ -212,10 +212,7 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
             if let Ok(next) = super::http_get_json::<ModemStatus>("/api/radio/modem").await {
                 status.set(next);
             }
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(2000).await;
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            super::status_push::wait("/api/radio/modem", 2000).await;
         }
     });
     let state = status.read().clone();

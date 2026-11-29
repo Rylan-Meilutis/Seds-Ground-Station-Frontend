@@ -19,13 +19,6 @@ pub(super) const INPUTS: [(&str, &str); 9] = [
     ("mcp_ch5", "MCP CH5 (P5 pin 4)"),
 ];
 
-async fn sleep_ms(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await;
-}
-
 /// The patch section for the control document: each DAC output to one input or none.
 /// The links only: the station merges `patch` per key, so the attenuations
 /// set elsewhere (a test tool) are kept rather than reset to 1.
@@ -47,7 +40,7 @@ pub(super) fn DacSimPatch(theme: ThemeConfig) -> Element {
             if let Ok(next) = super::http_get_json::<Value>("/api/firmware-sim").await {
                 status.set(Some(next));
             }
-            sleep_ms(1500).await;
+            super::status_push::wait("/api/firmware-sim", 1500).await;
         }
     });
     let s = status.read().clone();

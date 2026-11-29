@@ -312,13 +312,6 @@ pub(crate) fn viewer_overlays_js(element_id: &str, overlays: &[MapOverlay]) -> S
     format!("(()=>{{const m=document.getElementById({id});if(m)m.setAttribute('data-overlays',{attr});}})();")
 }
 
-async fn sleep_ms(ms: u64) {
-    #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms as u32).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-}
-
 // ------------------------------------------------------------ views
 
 fn card(theme: &ThemeConfig, s: &LosState, viewer: Option<(f64, f64)>, metric: bool) -> Element {
@@ -387,7 +380,7 @@ pub(super) fn LosMapCard(
                     }
                 }
             }
-            sleep_ms(wait).await;
+            super::status_push::wait("/api/los_prediction", wait as u32).await;
         }
     });
     // Seeded states draw once.
