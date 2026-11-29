@@ -14,7 +14,7 @@ pub fn Connect() -> Element {
         .unwrap_or_else(|| "https://your-ground-station-url.com".to_string());
     let (initial_scheme, initial_host) = split_base_url_for_connect(&initial);
     let initial_skip_tls = connect_scheme_supports_skip_tls(initial_scheme)
-        && UrlConfig::_skip_tls_verify_for_base(&initial);
+        && UrlConfig::skip_tls_verify_for_base(&initial);
 
     let mut scheme_edit = use_signal(|| initial_scheme.to_string());
     let mut host_edit = use_signal(|| initial_host);
@@ -144,7 +144,7 @@ pub fn Connect() -> Element {
                                     let (scheme, host) = discovered_station_fields(&station);
                                     scheme_edit.set(scheme.to_string());
                                     host_edit.set(host);
-                                    skip_tls.set(UrlConfig::_skip_tls_verify_for_base(&station.base));
+                                    skip_tls.set(UrlConfig::skip_tls_verify_for_base(&station.base));
                                     test_status.set(String::new());
                                     test_report.set(None);
                                     discovery_status.set("Station selected. Use Connect to continue.".into());
@@ -183,7 +183,7 @@ pub fn Connect() -> Element {
                                     scheme_edit.set(scheme.clone());
                                     let base = compose_base_url_for_connect(&scheme, &host_edit.read());
                                     if connect_scheme_supports_skip_tls(&scheme) {
-                                        skip_tls.set(UrlConfig::_skip_tls_verify_for_base(&base));
+                                        skip_tls.set(UrlConfig::skip_tls_verify_for_base(&base));
                                     } else {
                                         skip_tls.set(false);
                                         if !base.is_empty() {

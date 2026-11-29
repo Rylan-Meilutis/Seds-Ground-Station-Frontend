@@ -249,12 +249,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let show_settings_overlay = use_signal(|| false);
     let show_version_overlay = use_signal(|| false);
 
-    let mut active_main_tab = use_signal(|| _main_tab_from_str(st_main_tab.read().as_str()));
+    let mut active_main_tab = use_signal(|| main_tab_from_str(st_main_tab.read().as_str()));
     let workspace_available = layout_config
         .read()
         .as_ref()
         .map(|layout| {
-            _configured_main_tabs(
+            configured_main_tabs(
                 layout,
                 *abort_only_mode.read(),
                 *calibration_has_sensors.read(),
@@ -347,9 +347,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     use_context_provider(|| sequence_status);
 
     let mut return_main_tab = use_signal(|| {
-        let current = _main_tab_from_str(st_main_tab.read().as_str());
+        let current = main_tab_from_str(st_main_tab.read().as_str());
         if matches!(current, MainTab::Mission | MainTab::StreamManager) {
-            _main_tab_from_str(&persist::get_or(
+            main_tab_from_str(&persist::get_or(
                 &format!("{}-return", scoped_main_tab_key()),
                 "state",
             ))
@@ -363,7 +363,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             return_main_tab.set(current);
             persist::set_string(
                 &format!("{}-return", scoped_main_tab_key()),
-                _main_tab_to_str(current),
+                main_tab_to_str(current),
             );
         }
     });
@@ -384,7 +384,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         use_effect(move || {
             log!(
                 "[UI] active_main_tab={}",
-                _main_tab_to_str(*active_main_tab.read())
+                main_tab_to_str(*active_main_tab.read())
             );
         });
     }
@@ -550,7 +550,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 return;
             };
             let current = *active_main_tab.read();
-            let configured = _configured_main_tabs(
+            let configured = configured_main_tabs(
                 &layout,
                 *abort_only_mode.read(),
                 *calibration_has_sensors.read(),
@@ -999,7 +999,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     {
         let mut st_main_tab = st_main_tab;
         use_effect(move || {
-            let s = _main_tab_to_str(*active_main_tab.read()).to_string();
+            let s = main_tab_to_str(*active_main_tab.read()).to_string();
             st_main_tab.set(s.clone());
             persist::set_string(&scoped_main_tab_key(), &s);
         });
@@ -2430,7 +2430,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         let was_alive = alive_for_click.swap(false, Ordering::Relaxed);
                         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
                         gps::stop_gps_updates();
-                        _set_dashboard_alive(false);
+                        set_dashboard_alive(false);
                         if was_alive {
                             bump_ws_epoch();
                             log!("[UI] CONNECT pressed -> alive=false + bump epoch");
@@ -2546,13 +2546,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         spawn(async move {
                             let _ = auth::logout(&base, skip_tls).await;
                             auth::clear_current_session();
-                            _set_dashboard_alive(false);
+                            set_dashboard_alive(false);
                             bump_ws_epoch();
                             reconnect_and_reseed_after_auth_change();
                             let _ = nav.replace(Route::Login {});
                         });
                     } else {
-                        _set_dashboard_alive(false);
+                        set_dashboard_alive(false);
                         bump_ws_epoch();
                         auth::clear_current_session();
                         let _ = nav.replace(Route::Login {});
@@ -3567,8 +3567,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         style {{include_str!("header.css")}}
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
                             {
-                            let (primary_tabs, more_tabs) = _primary_and_more_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read());
-                            let nav_item = |tab: MainTab| navigation_rail::NavigationItem{id:_main_tab_to_str(tab).into(),label:_main_tab_label(&layout,tab)};
+                            let (primary_tabs, more_tabs) = primary_and_more_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read());
+                            let nav_item = |tab: MainTab| navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)};
                             rsx! {
                             navigation_rail::NavigationRail {
                                 items:primary_tabs.into_iter().map(nav_item).collect(),
@@ -3577,9 +3577,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 on_toggle:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next {"true"}else{"false"});},
                                 warning_alert:active_warning_alert,
                                 error_alert:active_error_alert,
-                                active:_main_tab_to_str(*active_main_tab.read()).to_string(),
+                                active:main_tab_to_str(*active_main_tab.read()).to_string(),
                                 title:navigation_title(layout.branding.app_name.as_deref(),auth::station_name),
-                                on_navigate:move|id:String|{active_main_tab.set(_main_tab_from_str(&id));tabs_expanded.set(false);navigation_rail::close_after_mobile_selection(rail_collapsed);},
+                                on_navigate:move|id:String|{active_main_tab.set(main_tab_from_str(&id));tabs_expanded.set(false);navigation_rail::close_after_mobile_selection(rail_collapsed);},
                                 on_settings:move |_|{let mut overlay=show_settings_overlay;overlay.set(true);navigation_rail::close_after_mobile_selection(rail_collapsed);},
                             }
                             }
@@ -3650,12 +3650,12 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 if *navigation_rail::SIDEBAR_NAVIGATION.read() {
                                     button {class:"gs26-mobile-sidebar-toggle","aria-controls":"gs26-sidebar-navigation",title:if *rail_collapsed.read(){"Show pages"}else{"Hide pages"},"aria-label":if *rail_collapsed.read(){"Show navigation sidebar"}else{"Hide navigation sidebar"},"aria-expanded":(!*rail_collapsed.read()).to_string(),onclick:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next{"true"}else{"false"});},svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:"M3 4h18v16H3z M9 4v16 M5 8h2 M5 12h2 M5 16h2"}}}
                                 }
-                                span {class:"gs26-desktop-tab-title", "{_main_tab_label(&layout, *active_main_tab.read())}"}
+                                span {class:"gs26-desktop-tab-title", "{main_tab_label(&layout, *active_main_tab.read())}"}
                                 button {
                                     class: "gs26-title-tab-toggle gs26-mobile-tab-picker",
                                     "aria-expanded": tabs_expanded.read().to_string(),
                                     "aria-controls": "dashboard-tab-picker-panel",
-                                    "aria-label": if *tabs_expanded.read() { "Close tab picker".to_string() } else { format!("Choose tab · {}", _main_tab_label(&layout, *active_main_tab.read())) },
+                                    "aria-label": if *tabs_expanded.read() { "Close tab picker".to_string() } else { format!("Choose tab · {}", main_tab_label(&layout, *active_main_tab.read())) },
                                     onclick: {
                                         let mut actions = header_actions_expanded;
                                         move |_| {
@@ -3664,13 +3664,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             actions.set(false);
                                         }
                                     },
-                                    span { "{_main_tab_label(&layout, *active_main_tab.read())}" }
+                                    span { "{main_tab_label(&layout, *active_main_tab.read())}" }
                                     span { "aria-hidden": "true", style: "font-size:12px;flex-shrink:0;", if *tabs_expanded.read() { "▴" } else { "▾" } }
                                 }
                             }
 
                             {
-                                let show_disable_actions = _actions_tab_has_visible_actions(&layout, *abort_only_mode.read());
+                                let show_disable_actions = actions_tab_has_visible_actions(&layout, *abort_only_mode.read());
                                 rsx! {
                             div {
                                 class: "gs26-header-actions-shell",
@@ -3947,15 +3947,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         id: "dashboard-tab-picker-panel",
                                         style:"position:absolute;top:0;left:0;width:min(820px,100%);max-height:70vh;overflow:auto;box-sizing:border-box;padding:10px;border:1px solid {theme.tab_shell_border};border-radius:10px;background:{theme.tab_shell_background};box-shadow:0 12px 32px rgba(0,0,0,0.45);",
                                     {
-                                        let (primary_tabs, more_tabs) = _primary_and_more_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
+                                        let (primary_tabs, more_tabs) = primary_and_more_tabs(&layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read());
                                         let tab_button = |tab: MainTab| rsx! {
                                             button {
-                                                key: "main-tab-{_main_tab_to_str(tab)}",
+                                                key: "main-tab-{main_tab_to_str(tab)}",
                                                 "data-alert":if tab==MainTab::Warnings && active_warning_alert {"warning"}else if tab==MainTab::Errors && active_error_alert {"error"}else{"none"},
                                                 "aria-current": if *active_main_tab.read() == tab { "page" } else { "false" },
-                                                style: if *active_main_tab.read() == tab { tab_style_active(&main_tab_accent(_main_tab_to_str(tab), "#38bdf8")) } else { tab_style_inactive.clone() },
+                                                style: if *active_main_tab.read() == tab { tab_style_active(&main_tab_accent(main_tab_to_str(tab), "#38bdf8")) } else { tab_style_inactive.clone() },
                                                 onclick: move |_| { active_main_tab.set(tab); tabs_expanded.set(false); },
-                                                "{_main_tab_label(&layout, tab)}"
+                                                "{main_tab_label(&layout, tab)}"
                                                 if tab == MainTab::Warnings { span { style:"{warnings_tab_icon_style}", " ⚠" } }
                                                 if tab == MainTab::Errors { span { style:"{errors_tab_icon_style}", " ⛔" } }
                                                 if tab == MainTab::Notifications { span { style:"{notifications_tab_icon_style}", " ●" } }
@@ -3970,11 +3970,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             if !more_tabs.is_empty() {
                                                 h3 { style:"margin:14px 2px 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:{theme.text_muted};", "More" }
                                                 for category in navigation_rail::GROUPS {
-                                                    if more_tabs.iter().any(|tab| navigation_rail::group(_main_tab_to_str(*tab)) == category) {
+                                                    if more_tabs.iter().any(|tab| navigation_rail::group(main_tab_to_str(*tab)) == category) {
                                                         div { key: "more-{category}", style:"margin-top:8px;",
                                                             p { style:"margin:0 2px 6px;font-size:11px;color:{theme.text_muted};", "{category}" }
                                                             div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;width:100%;",
-                                                                for tab in more_tabs.iter().copied().filter(|tab| navigation_rail::group(_main_tab_to_str(*tab)) == category) { {tab_button(tab)} }
+                                                                for tab in more_tabs.iter().copied().filter(|tab| navigation_rail::group(main_tab_to_str(*tab)) == category) { {tab_button(tab)} }
                                                             }
                                                         }
                                                     }
@@ -4061,7 +4061,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 workspace::WorkspaceToolbar {
                                     workspace,
                                     available: workspace_available.clone(),
-                                    labels: workspace_available.iter().map(|tab| _main_tab_label(&layout, *tab)).collect::<Vec<_>>(),
+                                    labels: workspace_available.iter().map(|tab| main_tab_label(&layout, *tab)).collect::<Vec<_>>(),
                                 }
                             }
                             div { class: "gs26-workspace", "data-split": (workspace.tabs.read().len() == 2).to_string(),
@@ -4072,8 +4072,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 for (pane_index, pane_tab) in workspace.tabs.read().clone().into_iter().enumerate() {
                                     section { key: "workspace-pane-{pane_index}", class: "gs26-workspace-pane",
                                         "data-workspace-pane": if pane_index == 0 { "primary" } else { "secondary" },
-                                        "data-workspace-tab": _main_tab_to_str(pane_tab),
-                                        "aria-label": _main_tab_label(&layout, pane_tab),
+                                        "data-workspace-tab": main_tab_to_str(pane_tab),
+                                        "aria-label": main_tab_label(&layout, pane_tab),
                             match pane_tab {
                                 MainTab::Checklists => rsx! {for policy_view_key in [station_mode_observer::connection_view_key()] { checklists::ChecklistsTab { key: "{policy_view_key}",theme:theme.clone()} }},
                                 MainTab::State => rsx! {
@@ -4119,7 +4119,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             ws_connected: *WS_CONNECTED_SIGNAL.read(),
                                             expected_boards: layout.network_tab.expected_boards.clone(),
                                             layout: layout.connection_tab.clone(),
-                                            title: _main_tab_label(&layout, MainTab::ConnectionStatus),
+                                            title: main_tab_label(&layout, MainTab::ConnectionStatus),
                                             theme: theme.clone(),
                                         }
                                     }
@@ -4167,7 +4167,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         show_header_altitude: *map_header_altitude_visible.read(),
                                         distance_units_metric: *distance_units_metric.read(),
                                         theme: theme.clone(),
-                                        title: _main_tab_label(&layout, MainTab::Map),
+                                        title: main_tab_label(&layout, MainTab::Map),
                                     }
                                 },
                                 MainTab::Actions => rsx! {
@@ -4232,7 +4232,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 MainTab::VoiceChat | MainTab::Media => rsx! {},
                                 MainTab::Mission | MainTab::StreamManager => rsx! {
                                     LiveStreamTab {
-                                        key: "broadcast-{_main_tab_to_str(*active_main_tab.read())}",
+                                        key: "broadcast-{main_tab_to_str(*active_main_tab.read())}",
                                         manager_mode: *active_main_tab.read() == MainTab::StreamManager,
                                         on_open_voice: move |_| open_dashboard_tool(MainTab::VoiceChat, active_main_tab, dashboard_customization),
                                         on_open_media: move |_| open_dashboard_tool(MainTab::Media, active_main_tab, dashboard_customization),

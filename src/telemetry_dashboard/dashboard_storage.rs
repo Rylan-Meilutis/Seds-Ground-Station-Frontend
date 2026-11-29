@@ -81,7 +81,7 @@ pub(super) const DATA_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab
 
 pub(super) const NOTIFICATION_DISMISSED_STORAGE_KEY: &str = "gs_notification_dismissed_ids_v1";
 
-pub(super) const _SKIP_TLS_VERIFY_KEY_PREFIX: &str = "gs_skip_tls_verify_";
+pub(super) const SKIP_TLS_VERIFY_KEY_PREFIX: &str = "gs_skip_tls_verify_";
 
 pub(super) const TELEMETRY_CACHE_STORAGE_KEY: &str = "gs_telemetry_rows_cache_v1";
 
