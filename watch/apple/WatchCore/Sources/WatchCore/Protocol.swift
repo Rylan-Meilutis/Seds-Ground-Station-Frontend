@@ -127,6 +127,33 @@ public struct ItemValue: Decodable, Equatable {
     }
 }
 
+/// The phone's own location (`phone_fix`), relayed for the compass map
+/// while the watch has no GPS fix of its own.
+public struct PhoneFix: Decodable, Equatable {
+    public var lat: Double
+    public var lon: Double
+    /// Age when the phone sent the snapshot.
+    public var ageMs: Int64
+    public var accM: Double?
+
+    enum CodingKeys: String, CodingKey { case lat, lon, ageMs = "age_ms", accM = "acc_m" }
+
+    public init(lat: Double, lon: Double, ageMs: Int64 = 0, accM: Double? = nil) {
+        self.lat = lat
+        self.lon = lon
+        self.ageMs = ageMs
+        self.accM = accM
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lat = try c.decode(Double.self, forKey: .lat)
+        lon = try c.decode(Double.self, forKey: .lon)
+        ageMs = c.soft(.ageMs, 0)
+        accM = c.softOptional(.accM)
+    }
+}
+
 public struct DemoOffset: Decodable, Equatable {
     public var northM: Double
     public var eastM: Double
@@ -356,9 +383,12 @@ public struct Snapshot: Decodable, Equatable {
     public var linkTimeoutS: Int
     /// Recovery search state for this watch (absent: no search data).
     public var search: SearchInfo?
+    /// The phone's location, for the compass map while the watch has no fix.
+    public var phoneFix: PhoneFix?
 
     enum CodingKeys: String, CodingKey {
         case v, seq, mode, station, account, items, pages, targets, settings, catalog, actions, source, search
+        case phoneFix = "phone_fix"
         case linkTimeoutS = "link_timeout_s"
     }
 
@@ -378,6 +408,7 @@ public struct Snapshot: Decodable, Equatable {
         source = c.soft(.source, "phone")
         linkTimeoutS = max(1, c.soft(.linkTimeoutS, 15))
         search = c.softOptional(.search)
+        phoneFix = c.softOptional(.phoneFix)
     }
 
     public static func parse(_ json: String) -> Snapshot? {

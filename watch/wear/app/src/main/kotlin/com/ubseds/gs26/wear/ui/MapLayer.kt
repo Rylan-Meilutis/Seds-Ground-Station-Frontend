@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.ubseds.gs26.wear.TileCache
 import com.ubseds.gs26.wear.core.Compass
 import com.ubseds.gs26.wear.core.LatLon
+import com.ubseds.gs26.wear.core.MapGeometry
 import com.ubseds.gs26.wear.core.MapTiles
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -46,6 +47,7 @@ data class MapMarker(
  * What the map draws: centre, zoom, rotation (map degrees clockwise from
  * north-up), the watch position and, for the direction cue, the true bearing
  * to the selected target and the watch's true heading (null without one).
+ * [userFromPhone]: the dot is the phone's relayed location (drawn grey).
  */
 data class MapView(
     val center: LatLon,
@@ -54,6 +56,7 @@ data class MapView(
     val user: LatLon?,
     val bearingTrueDeg: Double? = null,
     val headingTrueDeg: Double? = null,
+    val userFromPhone: Boolean = false,
 )
 
 private val MarkerColors = mapOf(
@@ -122,12 +125,8 @@ fun MapLayer(
                 ),
             )
             val toScreen = { pos: LatLon ->
-                val (dx, dy) = MapTiles.project(pos.lat, pos.lon, view.center.lat, view.center.lon, view.zoom)
-                val r = Math.toRadians(view.rotationDeg)
-                Offset(
-                    (c.x + dx * cos(r) - dy * sin(r)).toFloat(),
-                    (c.y + dx * sin(r) + dy * cos(r)).toFloat(),
-                )
+                val p = MapGeometry.screenOffset(pos.lat, pos.lon, view.center.lat, view.center.lon, view.zoom, view.rotationDeg)
+                Offset((c.x + p.x).toFloat(), (c.y + p.y).toFloat())
             }
             val user = view.user?.let(toScreen)
             val chosen = markers.firstOrNull { it.selected }
@@ -138,13 +137,15 @@ fun MapLayer(
             if (user != null) {
                 if (chosen == null) directionCue(user, null, view, null)
                 drawCircle(Color.White, 6.dp.toPx(), user)
-                drawCircle(UserBlue, 4.dp.toPx(), user)
+                drawCircle(if (view.userFromPhone) PhoneGrey else UserBlue, 4.dp.toPx(), user)
             }
         }
     }
 }
 
 private val UserBlue = Color(0xFF4FC3F7)
+/** The dot while it shows the phone's location (the watch has no fix). */
+private val PhoneGrey = Color(0xFF9E9E9E)
 
 private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
     if (m.predicted) {
@@ -165,9 +166,10 @@ private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
 }
 
 /**
- * The wedge (the way the watch faces, only with a heading) and the arrow
- * from the watch dot toward [target] (the selected marker on screen), both
- * at their `Compass.mapCue` screen angles.
+ * The wedge (the way the watch faces, only with a heading, at its
+ * `Compass.mapCue` angle) and the arrow from the watch dot toward [target]
+ * (the selected marker on screen) along the line between them on screen,
+ * so both stay right however the map is turned or panned.
  */
 private fun DrawScope.directionCue(user: Offset, target: Offset?, view: MapView, marker: MapMarker?) {
     val cue = Compass.mapCue(view.bearingTrueDeg, view.headingTrueDeg, view.rotationDeg)
@@ -184,8 +186,8 @@ private fun DrawScope.directionCue(user: Offset, target: Offset?, view: MapView,
         }
         drawPath(wedge, Brush.radialGradient(listOf(UserBlue.copy(alpha = 0.9f), UserBlue.copy(alpha = 0.15f)), user, reach))
     }
-    val deg = cue.arrowDeg ?: return
-    if (target == null || marker == null) return
+    if (cue.arrowDeg == null || target == null || marker == null) return
+    val deg = MapGeometry.screenAngleDeg((target.x - user.x).toDouble(), (target.y - user.y).toDouble())
     val targetPx = hypot((target.x - user.x).toDouble(), (target.y - user.y).toDouble())
     val length = Compass.cueLengthPx(targetPx, face).toFloat()
     val a = Math.toRadians(deg)

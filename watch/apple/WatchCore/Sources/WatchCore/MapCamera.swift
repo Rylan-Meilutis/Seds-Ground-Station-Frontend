@@ -1,0 +1,219 @@
+import Foundation
+
+// Compass map camera (docs/watch-companion.md "Map background"): pan,
+// rotate and zoom on the watch, with the station map's follow and
+// orientation controls. Checked against the `map_view` vectors in
+// watch/test-vectors.json, like the Kotlin core.
+
+/// How the compass map turns, like the station map's orientation control:
+/// north-up, heading-up (the watch's compass heading at the top) or free
+/// (turned by hand).
+public enum MapOrientation: String, Equatable {
+    case north, heading, free
+}
+
+/// Where the watch dot comes from: the watch's own GPS, or the phone's
+/// relayed fix while the watch has none (labelled on the map).
+public enum PositionSource: String, Equatable {
+    case watch, phone
+}
+
+public struct UserPosition: Equatable {
+    public var position: LatLon
+    public var source: PositionSource
+    /// Age of a phone fix (ms), 0 for the watch's own.
+    public var ageMs: Int64
+
+    public init(position: LatLon, source: PositionSource, ageMs: Int64 = 0) {
+        self.position = position
+        self.source = source
+        self.ageMs = ageMs
+    }
+}
+
+/// The compass map's camera state. `follow` keeps the watch in the middle;
+/// panning stops it, the locate button starts it again. `heldRotationDeg`
+/// is the rotation while free, and the rotation kept while heading-up
+/// without follow (panned away). `zoomOffset` is zoom levels from the
+/// zoom fitted to the target (the crown changes it).
+public struct MapCamera: Equatable {
+    public var follow: Bool
+    public var orientation: MapOrientation
+    /// Centre while not following.
+    public var center: LatLon?
+    public var heldRotationDeg: Double
+    public var zoomOffset: Double
+
+    public init(follow: Bool = true, orientation: MapOrientation = .heading, center: LatLon? = nil,
+                heldRotationDeg: Double = 0, zoomOffset: Double = 0) {
+        self.follow = follow
+        self.orientation = orientation
+        self.center = center
+        self.heldRotationDeg = heldRotationDeg
+        self.zoomOffset = zoomOffset
+    }
+
+    /// Rotation drawn, degrees clockwise: 0 north-up, the held angle while
+    /// free, the negated true heading while heading-up and following (0
+    /// without a heading), the held angle while heading-up and panned away.
+    public func rotationDeg(headingTrue: Double?) -> Double {
+        switch orientation {
+        case .north: return 0
+        case .free: return normalizeDeg(heldRotationDeg)
+        case .heading:
+            guard follow else { return normalizeDeg(heldRotationDeg) }
+            return headingTrue.map { normalizeDeg(-$0) } ?? 0
+        }
+    }
+
+    /// The view's centre: `user` (the watch, or the target before a fix)
+    /// while following, else where the map was panned to.
+    public func viewCenter(user: LatLon?) -> LatLon? {
+        follow ? user : (center ?? user)
+    }
+
+    /// Zoom drawn: the fitted zoom plus the crown's offset, within `range`.
+    public func viewZoom(fit: Double, range: ClosedRange<Double>) -> Double {
+        min(max(fit + zoomOffset, range.lowerBound), range.upperBound)
+    }
+
+    /// A drag of (dx, dy) px from the view centre `from` at `zoom`: the map
+    /// moves with the finger and stops following (heading-up keeps the
+    /// rotation it had).
+    public mutating func pan(dx: Double, dy: Double, from: LatLon, zoom: Double, headingTrue: Double?) {
+        let rotation = rotationDeg(headingTrue: headingTrue)
+        if follow {
+            heldRotationDeg = rotation
+            follow = false
+        }
+        center = MapTiles.panned(centerLat: from.lat, centerLon: from.lon, zoom: zoom, rotationDeg: rotation,
+                                 dx: dx, dy: dy)
+    }
+
+    /// Turns the map by `deg` (clockwise, as the fingers turned): free.
+    public mutating func rotate(byDeg deg: Double, headingTrue: Double?) {
+        heldRotationDeg = normalizeDeg(rotationDeg(headingTrue: headingTrue) + deg)
+        orientation = .free
+    }
+
+    /// The orientation button: north-up to heading-up (with a compass; it
+    /// follows the watch again), heading-up or free to north-up.
+    public mutating func tapOrientation(headingAvailable: Bool) {
+        switch orientation {
+        case .north:
+            guard headingAvailable else { return }
+            orientation = .heading
+            follow = true
+            center = nil
+        case .heading, .free:
+            orientation = .north
+        }
+    }
+
+    /// The locate button: back to the watch and following; while already
+    /// following, back to the fitted zoom.
+    public mutating func tapLocate() {
+        if follow {
+            zoomOffset = 0
+        } else {
+            follow = true
+            center = nil
+        }
+    }
+
+    /// Another target: back to its fitted zoom.
+    public mutating func targetChanged() {
+        zoomOffset = 0
+    }
+
+    /// Crown/rotary offset kept so the view zoom stays within `range`.
+    public static func clampedOffset(_ offset: Double, fit: Double, range: ClosedRange<Double>) -> Double {
+        min(max(offset, range.lowerBound - fit), range.upperBound - fit)
+    }
+}
+
+extension MapTiles {
+    /// Screen offset (px, x right, y down) of a point from the view centre
+    /// on a map turned `rotationDeg` clockwise.
+    public static func screenOffset(lat: Double, lon: Double, centerLat: Double, centerLon: Double, zoom: Double,
+                                    rotationDeg: Double) -> (x: Double, y: Double) {
+        let d = project(lat: lat, lon: lon, centerLat: centerLat, centerLon: centerLon, zoom: zoom)
+        let r = radians(rotationDeg)
+        return (d.dx * cos(r) - d.dy * sin(r), d.dx * sin(r) + d.dy * cos(r))
+    }
+
+    /// The point at screen offset (x, y) from the view centre: the inverse
+    /// of `screenOffset` (lat within the Mercator range, lon in [-180, 180)).
+    public static func unproject(x: Double, y: Double, centerLat: Double, centerLon: Double, zoom: Double,
+                                 rotationDeg: Double) -> LatLon {
+        let r = radians(rotationDeg)
+        let dx = x * cos(r) + y * sin(r)
+        let dy = -x * sin(r) + y * cos(r)
+        let c = tileXY(lat: centerLat, lon: centerLon, z: 0)
+        let scale = tilePx * pow(2.0, zoom)
+        let u = c.x + dx / scale
+        let v = min(max(c.y + dy / scale, 0), 1)
+        let lat = degrees(atan(sinh(Double.pi * (1 - 2 * v))))
+        let lon = normalizeDeg(u * 360 - 180 + 180) - 180
+        return LatLon(lat: lat, lon: lon)
+    }
+
+    /// The centre after dragging the finger (dx, dy) px: the map moves with it.
+    public static func panned(centerLat: Double, centerLon: Double, zoom: Double, rotationDeg: Double,
+                              dx: Double, dy: Double) -> LatLon {
+        unproject(x: -dx, y: -dy, centerLat: centerLat, centerLon: centerLon, zoom: zoom, rotationDeg: rotationDeg)
+    }
+
+    /// Angle of a screen offset, degrees clockwise from the top, 0 for none.
+    public static func screenAngleDeg(dx: Double, dy: Double) -> Double {
+        normalizeDeg(degrees(atan2(dx, -dy)))
+    }
+
+    /// Two-finger twist: how far the line between the fingers turned from
+    /// (a1, a2) to (b1, b2), clockwise positive, the short way round. Added
+    /// to the map rotation, the map turns with the fingers.
+    public static func twistDeg(a1: (x: Double, y: Double), a2: (x: Double, y: Double),
+                                b1: (x: Double, y: Double), b2: (x: Double, y: Double)) -> Double {
+        signedDeltaDeg(from: screenAngleDeg(dx: a2.x - a1.x, dy: a2.y - a1.y),
+                       to: screenAngleDeg(dx: b2.x - b1.x, dy: b2.y - b1.y))
+    }
+
+    /// One finger on the rotate control: how far it turned around `pivot`.
+    public static func turnDeg(pivot: (x: Double, y: Double), from: (x: Double, y: Double),
+                               to: (x: Double, y: Double)) -> Double {
+        signedDeltaDeg(from: screenAngleDeg(dx: from.x - pivot.x, dy: from.y - pivot.y),
+                       to: screenAngleDeg(dx: to.x - pivot.x, dy: to.y - pivot.y))
+    }
+
+    /// Crown/rotary zoom range for the cached tile levels: half a level
+    /// below the lowest (still drawn from it) to two above the highest
+    /// (cut from ancestors), within 1–20; 10–17 with nothing cached.
+    public static func viewZoomRange<S: Sequence>(keys: S) -> ClosedRange<Double> where S.Element == String {
+        var lo: Int?
+        var hi: Int?
+        for key in keys {
+            guard let z = TileId.parse(key)?.z else { continue }
+            lo = min(lo ?? z, z)
+            hi = max(hi ?? z, z)
+        }
+        guard let lo, let hi else { return minViewZoom...maxViewZoom }
+        return max(Double(lo) - 0.5, 1)...min(Double(hi) + 2, 20)
+    }
+}
+
+extension Compass {
+    /// Oldest phone fix the map still uses while the watch has none.
+    public static let phoneFixMaxAgeMs: Int64 = 120_000
+
+    /// The watch's own fix, else the phone's relayed one while it is at
+    /// most `phoneFixMaxAgeMs` old (`received` when the snapshot arrived).
+    public static func userPosition(watch: LatLon?, phoneFix: PhoneFix?, receivedAtMs: Int64,
+                                    nowMs: Int64) -> UserPosition? {
+        if let watch { return UserPosition(position: watch, source: .watch) }
+        guard let fix = phoneFix else { return nil }
+        let position = LatLon(lat: fix.lat, lon: fix.lon)
+        let age = max(0, fix.ageMs) + max(0, nowMs - receivedAtMs)
+        guard position.isValid, age <= phoneFixMaxAgeMs else { return nil }
+        return UserPosition(position: position, source: .phone, ageMs: age)
+    }
+}

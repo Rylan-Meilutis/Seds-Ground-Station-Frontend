@@ -314,8 +314,14 @@ Snapshot (phone → watch), abridged:
  "settings":{ "...": "WatchSettings, below" },
  "catalog":{"items":[{"id":"altitude","label":"Altitude","group":"Trajectory"}],"pages":[...all pages...],"targets":[{"id":"rocket","label":"Rocket"}]},
  "actions":{"Abort":{"enabled":true}},
- "link_timeout_s":15}
+ "link_timeout_s":15,
+ "phone_fix":{"lat":32.9871,"lon":-106.9712,"age_ms":1500}}
 ```
+
+* `phone_fix` is the phone's own GPS position (never a manual position;
+  absent without a fix in the last 2 min), for the watch's compass map
+  while the watch has no fix of its own (see "Map background"). A direct
+  status from the station never has it.
 
 * `pages` are the enabled pages in order with the user's rows and the
   permitted actions (`cmd`, `label`, `abort`, `section` label, optional
@@ -635,16 +641,47 @@ for an eligible user (signed in, paired watch with the app installed) with
   becomes reachable the watch sends the `tiles` report.
 * Rendering: the map fills the screen edge to edge (under the time, the
   banners and the page dots; Apple Watch ignores the safe area for the map
-  only). North-up, or heading-up whenever the watch has a heading.
-  Centred on the watch (on the selected target before the first GPS fix);
-  on Apple Watch that point sits in the middle of the safe area, between
-  the text plates, rather than the middle of the screen. Zoom fits the
-  watch and the selected target (`auto_fit`: the target at 70 px from the
-  centre on Wear OS, 36 pt (about 70 px) on Apple Watch, so it stays
-  between the text plates; zoom 11–16). The Digital Crown (Wear: rotary
-  input) zooms 10–17 from the fitted zoom while the compass page is in
-  front; it does not clash with the cycle page, which owns the crown only
-  while it is on screen. Switching target returns to the fitted zoom.
+  only). The view point sits in the middle of the screen (Apple Watch: the
+  middle of the safe area, between the text plates). Zoom fits the watch
+  and the selected target (`auto_fit`: the target at 70 px from the centre
+  on Wear OS, 36 pt (about 70 px) on Apple Watch, so it stays between the
+  text plates; zoom 11–16). Switching target returns to the fitted zoom.
+* Camera (`map_view` vectors, `MapCamera` in both cores), with the station
+  map's follow and orientation semantics:
+  * Follow location (default): the watch stays in the middle (the selected
+    target before the first fix). A drag pans the map with the finger and
+    stops following; heading-up then keeps the rotation it had, like the
+    station map, until following again.
+  * Orientation: heading-up (default; the watch's own compass heading at the
+    top, north-up while there is no heading), north-up, or free (turned by
+    hand). Rotation follows the fingers: Wear OS turns with two fingers
+    (and pinches to zoom); watchOS has no two-finger rotation, so on both
+    platforms dragging the orientation button around the face turns the map
+    with the finger. Turning by hand keeps following.
+  * Two buttons at 9 and 3 o'clock (30 pt/dp, dark, where no text sits):
+    the orientation button shows north on screen (red tip), blue ring while
+    heading-up; tap: north-up → heading-up (with a compass; follows again),
+    heading-up or free → north-up. The locate button is filled blue while
+    following; tap: re-centre and follow, or while following back to the
+    fitted zoom.
+  * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
+    zoom from the fitted zoom, a detent and a haptic tick at every whole
+    level, within the cached tile levels (`zoom_range`: half a level below
+    the lowest to two above the highest, 10–17 with nothing cached). The
+    compass page takes crown focus only while it is on screen, so the other
+    pages keep their crown scrolling and the cycle page its crown.
+  * Paging: a drag that starts within 22 pt (Wear: 26 dp) of the left or
+    right edge still changes page; elsewhere it pans. A tap on the map
+    still selects the next target; without the map the page behaves as
+    before (Wear: a vertical swipe also changes target).
+  * Position: the watch's own GPS and compass (CoreLocation with heading on
+    watchOS; fused location and the rotation-vector sensor on Wear OS), run
+    only while the compass page is on screen and the app is in front (also
+    stopped wrist down), except while the watch shares a search track,
+    which keeps its own background location. While the watch has no fix,
+    the phone's `phone_fix` (at most 2 min old, `user_position`) stands in
+    for the dot, the distance and the bearing: a grey dot and the hint
+    "Phone GPS · no watch fix".
   Missing levels are cut from the nearest cached ancestor (`ancestor`
   vectors), so zooms between and beyond the sent levels still show
   imagery. Markers: rocket orange, ground station green, RRLS blue (dimmed
@@ -652,14 +689,16 @@ for an eligible user (signed in, paired watch with the app installed) with
   rocket position as a hollow dashed pink ring, the watch as a blue dot.
 * Direction cue (`map_cue` vectors, `Compass.mapCue` / `cueLengthPx` in
   both cores): on the watch dot, a blue wedge (±28°) for the way the watch
-  faces, only with a heading (heading-up, so it points to the top), and an
-  arrow from the dot toward the selected target at `bearing + map
-  rotation` (the compass arrow angle while heading-up), up to 10 px short
+  faces at `heading + map rotation` (to the top while heading-up), only with
+  a heading, and an arrow from the dot toward the selected target along the
+  line between them on screen (`screen_bearing`; `bearing + map rotation`
+  for a nearby target), so both stay right however the map is turned or
+  panned, up to 10 px short
   of the marker and 10–20 % of the face long; white with a dark outline,
   dashed pink to a prediction, faded when stale. The map also points at a
   target inside the 30 m "look around" radius. Without a heading the map is
-  north-up, there is no wedge and the hint says "No compass · map north
-  up"; the bearing stays in the text. No north tick and no line to the
+  north-up, there is no wedge and (while heading-up is chosen) the hint
+  says "No compass · map north up"; the bearing stays in the text. No north tick and no line to the
   target.
 * Text: on dark rounded plates (black at 72 %: white text keeps at least
   7:1 on the brightest imagery) over a lightly dimmed map with darker bands

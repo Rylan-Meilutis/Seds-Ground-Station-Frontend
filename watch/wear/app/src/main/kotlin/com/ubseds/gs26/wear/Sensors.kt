@@ -116,3 +116,7 @@ fun declinationAt(loc: Location?): Double {
         loc.latitude.toFloat(), loc.longitude.toFloat(), loc.altitude.toFloat(), System.currentTimeMillis(),
     ).declination.toDouble()
 }
+
+/** The watch has a rotation-vector sensor (a compass heading for heading-up). */
+fun hasHeadingSensor(context: Context): Boolean =
+    (context.getSystemService(Context.SENSOR_SERVICE) as SensorManager).getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null
