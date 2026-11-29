@@ -26,7 +26,7 @@ tag's commit is on `main` or `dev` (section 0).
 | `publish` | ubuntu-24.04 | all of the above, plus `SHA256SUMS` (not in a dry run) |
 | `dry-run` | ubuntu-24.04 | manual dry runs only: checks the signed set, publishes nothing |
 | `testflight` | xcode-27 (Xcode 27.2) | `UBSEDS GS.ipa` (App Store signed) uploaded to App Store Connect / TestFlight, then added to `TESTFLIGHT_GROUPS` if set; not a GitHub asset |
-| `play` | ubuntu-24.04 | `SEDS GS.aab` (arm64-v8a, upload-key signed) uploaded to the `PLAY_TRACK` testing track (default **internal**); not a GitHub asset |
+| `play` | ubuntu-24.04 | `SEDS GS.aab` (arm64-v8a, upload-key signed) uploaded to the `PLAY_TRACK` testing track (default **internal**), and `GS26-WearOS.aab` (the Wear OS app, same upload key) uploaded to the `PLAY_WEAR_TRACK` Wear OS track when that variable is set; not GitHub assets |
 
 The names are the ones GitHub showed for v0.3.1b35 (GitHub turns spaces into
 dots). There are a few differences:
@@ -37,7 +37,9 @@ dots). There are a few differences:
 
 iOS goes only to TestFlight. The Apple Watch app ships inside that IPA once
 its App Store profiles exist (see "The Apple Watch app in the IPA" below);
-there is no separate watchOS asset. Wear OS is not part of the release.
+there is no separate watchOS asset. The Wear OS app goes to Google Play only,
+in the same listing as the phone app, on a Wear OS form-factor track (see
+"The Wear OS app on Google Play" below); there is no Wear OS GitHub asset.
 
 Store minimums the release checks:
 
@@ -558,6 +560,113 @@ Special cases:
   uploaded.
 - If the `versionCode` was used on another track, the job fails. Promote it
   with `promote.yml`, or bump the Dioxus build.
+
+#### The Wear OS app on Google Play
+
+On Android the counterpart of the watch app embedded in the IPA is a second
+bundle in the **same Play listing**: the Wear OS app (`watch/wear`) has the
+phone's package name `com.UBSEDS.GS26` and the phone's upload key (the Wear
+Data Layer pairs only apps with the same id and signing key), and Play
+delivers it to watches from a Wear OS form-factor track. Testers who have the
+phone app from Play then install the watch app from the Play Store on the
+watch (or from the phone's Play Store page, "Available on more devices").
+
+Version scheme (Play needs a `versionCode` unique across every bundle of the
+listing):
+
+| | versionName | versionCode |
+|---|---|---|
+| Phone AAB | `Cargo.toml` version, e.g. `0.4.0` | major·10,000,000 + minor·100,000 + patch·1,000 + Dioxus build, e.g. `400041` for v0.4.0b41 |
+| Wear OS AAB | the same as the phone | 1000000000 + the phone's code, e.g. `1000400041` |
+
+The Wear code is above every possible phone code (the largest is 99.99.99
+build 999 = 999,999,999) and grows with every release. `build.py --target
+wearos --release --package-type aab` passes both to Gradle as
+`-Pgs26.versionCode` / `-Pgs26.versionName`
+(`scripts/build_targets.py` `wear_version`); plain Gradle and APK builds keep
+the defaults in `watch/wear/app/build.gradle.kts` (versionCode 1, versionName
+1.0) for local use.
+
+What the `play` job does with it:
+
+1. `release-store-build`, after the phone AAB, builds the Wear OS bundle with
+   `build.py --target wearos --release --package-type aab`. Gradle signs it
+   with the same job-local upload key (`ANDROID_KEYSTORE_PATH` written by
+   `release-android-signing`, `ANDROID_KEYSTORE_PASSWORD`,
+   `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, default `upload`), passed as
+   Gradle's injected signing properties through the environment, never argv.
+   Warnings are fatal as for every build. Output: `dist/GS26-WearOS.aab`.
+2. `release-store-verify` also checks the Wear OS bundle: signed only by the
+   upload certificate (and `ANDROID_EXPECTED_CERT_SHA256`), package
+   `com.UBSEDS.GS26`, the phone's versionName, the Wear versionCode above,
+   a required `<uses-feature android:name="android.hardware.type.watch">`, and
+   16 KB alignment of any native library. Its summary names the upload target,
+   or says the upload will be skipped.
+3. `release-store-upload`, after the phone's edit is committed, uses a second
+   edit: uploads the Wear bundle, sets the `PLAY_WEAR_TRACK` track to exactly
+   its versionCode (status `completed`, draft while the app was never
+   published; the same release notes as the phone), and commits. The first
+   upload to a new Wear OS track needs no earlier Wear release. The summary
+   says **Wear OS app: uploaded to wear:internal (versionCode N)**, or **Wear OS
+   app: skipped (PLAY_WEAR_TRACK unset)** with a `::warning::`. A rerun with
+   the versionCode already on that track is a no-op.
+4. Dry runs build and verify the Wear bundle but upload nothing.
+
+If Play refuses the Wear bundle or track (the Wear OS form factor not added,
+or the track does not exist), the job fails with the Play Console steps
+below. The phone upload has already been committed at that point; the
+message says so.
+
+`PLAY_WEAR_TRACK` (repository **variable**, read only by the workflow) takes
+a Play Developer API form-factor track id, `wear:` + the track name
+(<https://developers.google.com/android-publisher/tracks>). The tracks the
+API lists for `com.UBSEDS.GS26` are `internal`, `alpha`, `beta`,
+`production`, `wear:internal`, `wear:beta` and `wear:production` (that page's
+example `wear:qa` does not exist: Play answers "Track not found"):
+
+| Value | Track |
+|---|---|
+| `wear:internal` | Wear OS internal testing |
+| `wear:beta` | Wear OS open testing |
+| `wear:<name>` | a Wear OS closed testing track, by its name in Play Console |
+
+`wear:production`, or anything without the `wear:` prefix, fails
+`release-store-check` before any build. Unset: the Wear OS app is built and
+verified, not uploaded.
+
+Once, in Play Console (app `com.UBSEDS.GS26`):
+
+1. **Test and release → Advanced settings → Form factors → Add form factor →
+   Wear OS.** Follow the steps: add the Wear OS store listing assets, then
+   **opt in** to Wear OS and **accept the Wear OS review policy**. Play
+   reviews Wear OS apps separately from the phone app (pending, approved or
+   not approved; a rejection email lists what to fix, then opt in again).
+2. Wear OS listing requirements (Wear OS apps that miss them are rejected):
+   - at least one Wear OS screenshot that shows the current app on a watch:
+     1:1, at least 384 × 384 px, app interface only: no device frame, no
+     transparent background or masking (Android Studio's emulator
+     screenshot of the round Wear OS AVD works); a screenshot of the
+     push-to-talk tile is recommended;
+   - the store listing text mentions "Wear OS" (and the tile);
+   - the app renders correctly on round screens and meets the Wear OS app
+     quality guidelines
+     (<https://developer.android.com/docs/quality-guidelines/wear-app-quality>);
+   - `com.google.android.wearable.standalone` is declared in the Wear
+     manifest (it is).
+3. Set up the Wear OS track to use: internal testing (`wear:internal`) needs the
+   tester list; Google asks for a release on a Wear OS **closed testing**
+   track before the opt-in can be submitted for review and before a
+   production rollout.
+4. Set the variable (Rylan or the Mac agent; the workflow never sets it):
+
+   ```sh
+   gh variable set PLAY_WEAR_TRACK -R "$R" --body wear:internal
+   gh variable delete PLAY_WEAR_TRACK -R "$R"   # stop uploading the Wear OS app
+   ```
+
+The service account needs no extra permission: "Release to testing tracks"
+covers the Wear OS testing tracks. Production for Wear OS, as for the phone,
+is promoted by hand in Play Console.
 
 ### Certificate expiry
 

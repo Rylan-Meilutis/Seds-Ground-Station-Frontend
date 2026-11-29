@@ -301,7 +301,9 @@ class CacheContract(unittest.TestCase):
                     self.assertEqual((path.name, uses), ("release.yml", "actions/cache/restore@v5"))
                     if step["with"]["path"] != ".ci-tools/dx":
                         self.assertEqual(step["with"]["path"].split(), self.PATHS)
-                        self.assertEqual(step["with"]["restore-keys"], "gradle-downloads-android-")
+                        self.assertEqual(step["with"]["restore-keys"],
+                                         "gradle-downloads-wearos-" if step.get("name") == "Cached Wear OS Gradle downloads"
+                                         else "gradle-downloads-android-")
         self.assertNotIn("secrets.", (ROOT / ".github/workflows/platforms.yml").read_text())
 
     def test_release_android_jobs_restore_the_platform_gradle_key(self):
@@ -318,6 +320,16 @@ class CacheContract(unittest.TestCase):
         for name, job in release["jobs"].items():
             if name not in ("android", "android-launch", "play"):
                 self.assertNotIn("Cached Gradle downloads", [s.get("name") for s in job.get("steps", [])], name)
+        # The play job also builds the Wear OS bundle: platform CI's wearos key too.
+        wear = expected.replace("gradle-downloads-android-", "gradle-downloads-wearos-")
+        for name, job in release["jobs"].items():
+            names = [s.get("name") for s in job.get("steps", [])]
+            if name != "play":
+                self.assertNotIn("Cached Wear OS Gradle downloads", names, name)
+                continue
+            step = job["steps"][names.index("Cached Wear OS Gradle downloads")]
+            self.assertEqual(step["with"]["key"], wear)
+            self.assertLess(names.index("Cached Wear OS Gradle downloads"), names.index("Pinned frontend tools, warnings fatal"))
 
     def test_gradle_home_is_the_cached_one_for_every_gradle_target(self):
         for name in ("android", "wearos"):

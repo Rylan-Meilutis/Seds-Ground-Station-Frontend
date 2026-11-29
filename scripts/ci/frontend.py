@@ -922,6 +922,29 @@ IOS_STORE_SYMBOLS_ENV = {"CARGO_PROFILE_RELEASE_DEBUG": "line-tables-only",
                          "CARGO_PROFILE_RELEASE_STRIP": "debuginfo"}
 IOS_STORE_RUST_OUTPUT = Path("target/aarch64-apple-ios/release")
 IOS_STORE_SYMBOLS = Path("dist/symbols")
+# The Wear OS app (watch/wear) is part of the Play release: the store build
+# also builds its bundle, signed by Gradle with the same job-local upload key;
+# the store verify checks it; the store upload sends it to a Wear OS
+# form-factor track of the same Play listing, named by the PLAY_WEAR_TRACK
+# repository variable (unset: skipped with a warning). docs/releasing.md.
+WEAR_STORE_OUTPUT = Path("dist/GS26-WearOS.aab")   # build_targets.WEAR_AAB_NAME
+# Wear versionCode = this + the phone's versionCode (build_targets.wear_version):
+# unique across the listing and still increasing with every release.
+WEAR_VERSION_CODE_OFFSET = 1_000_000_000
+WEAR_FEATURE = "android.hardware.type.watch"
+# Play Developer API form-factor track ids are "<prefix>:<track name>", prefix
+# "wear" for Wear OS (https://developers.google.com/android-publisher/tracks).
+# The app's Wear OS tracks, as the API lists them: wear:internal (internal
+# testing), wear:beta (open testing), wear:production; closed testing tracks
+# keep their custom names. (The page's example "wear:qa" does not exist.)
+PLAY_WEAR_PREFIX = "wear:"
+PLAY_WEAR_INTERNAL = "wear:internal"
+PLAY_WEAR_TRACK_NAME = re.compile(r"[^\x00-\x1f\x7f/]{1,100}")
+PLAY_WEAR_HELP = ("Enable Wear OS for this app in Play Console: Test and release > Advanced settings > Form factors > "
+                  "Add form factor > Wear OS (add the Wear OS screenshots, opt in and accept the Wear OS review "
+                  "policy). Then set the PLAY_WEAR_TRACK repository variable to an existing Wear OS track: "
+                  f"{PLAY_WEAR_INTERNAL} (internal testing), wear:beta (open testing) or wear:<closed track name>. "
+                  "See docs/releasing.md.")
 
 
 def release_version(tag):
@@ -935,8 +958,9 @@ def release_version(tag):
         raise RuntimeError(f"Tag {tag} does not match Cargo.toml version {version} and Dioxus.toml build {build}; "
                            f"expected v{version}b{build}")
     major, minor, patch = map(int, version.split("."))
+    code = major * 10_000_000 + minor * 100_000 + patch * 1_000 + int(build)
     return {"tag": tag, "version": version, "build": build, "name": f"Version {version} Build {build}",
-            "version_code": major * 10_000_000 + minor * 100_000 + patch * 1_000 + int(build)}
+            "version_code": code, "wear_version_code": WEAR_VERSION_CODE_OFFSET + code}
 
 
 def release_command(name):
@@ -1533,7 +1557,36 @@ def testflight_groups(value=None):
     return groups
 
 
+def play_wear_track(value=None):
+    """The Wear OS form-factor track (PLAY_WEAR_TRACK repository variable), or
+    None when unset (the Wear OS upload is then skipped). Only testing tracks:
+    wear:internal, wear:beta, or a closed track wear:<name>. wear:production and any other id are refused."""
+    raw = os.environ.get("PLAY_WEAR_TRACK", "") if value is None else value
+    raw = (raw or "").strip()
+    if not raw:
+        return None
+    if not raw.lower().startswith(PLAY_WEAR_PREFIX):
+        raise RuntimeError(f"PLAY_WEAR_TRACK must be a Wear OS form-factor track id such as {PLAY_WEAR_INTERNAL}, "
+                           f"got {raw!r}")
+    name = raw[len(PLAY_WEAR_PREFIX):]
+    if name.lower() == "production":
+        raise RuntimeError("PLAY_WEAR_TRACK=wear:production is refused: the release workflow only uploads to testing "
+                           "tracks. Promote to production by hand in Play Console.")
+    if name.lower() in {"internal", "beta"}:
+        return PLAY_WEAR_PREFIX + name.lower()
+    if not PLAY_WEAR_TRACK_NAME.fullmatch(name) or name != name.strip():
+        raise RuntimeError(f"PLAY_WEAR_TRACK has an invalid track name {raw!r}")
+    return PLAY_WEAR_PREFIX + name
+
+
+def play_track_path(track):
+    """A track id as one URL path segment ("wear:internal" -> "wear%3Ainternal")."""
+    return urllib.parse.quote(track, safe="")
+
+
 def store_options(store):
+    if store == "play":
+        return {"track": play_track(), "wear_track": play_wear_track() or ""}
     if store.startswith("play"):
         return {"track": play_track()}
     return {"groups": ",".join(testflight_groups())}
@@ -1709,6 +1762,24 @@ def store_command(name, watch=False):
     raise ValueError(f"{name} is not a store target")
 
 
+def wear_store_command():
+    """The Wear OS Play bundle: build.py's wearos target as an AAB, signed by
+    Gradle with the ANDROID_* upload key (build_targets.wearos_signing_properties)
+    and stamped with the phone's versionName and the Wear versionCode."""
+    return [sys.executable, "build.py", "--target", "wearos", "--release", "--package-type", "aab"]
+
+
+def store_build_wear(env):
+    wear_env = dict(env)
+    wear_env["ANDROID_KEY_ALIAS"] = wear_env.get("ANDROID_KEY_ALIAS") or "upload"
+    # Gradle downloads: the cached home and the Maven Central mirror.
+    wear_env["GRADLE_USER_HOME"] = str(ROOT / ".gradle-user-home")
+    checked_gradle_build(wear_store_command(), wear_env, "store-wearos")
+    output = ROOT / WEAR_STORE_OUTPUT
+    if output.is_symlink() or not output.is_file():
+        raise RuntimeError(f"Wear OS store build produced no {WEAR_STORE_OUTPUT}")
+
+
 def store_build(name):
     validate_host(name)
     env = release_env(name)
@@ -1728,6 +1799,8 @@ def store_build(name):
         raise RuntimeError("Embedding the Live Activity needs xcodegen (brew install xcodegen); see CI-RUNNERS.md")
     if (ROOT / "artifacts" / name).exists() or (watch and (ROOT / "artifacts" / "watchos").exists()):
         raise RuntimeError("Refusing stale platform artifact directory; use a fresh checkout")
+    if name == "android" and (ROOT / WEAR_STORE_OUTPUT).exists():
+        raise RuntimeError(f"Refusing stale {WEAR_STORE_OUTPUT}; use a fresh checkout")
     (ROOT / "ci-results").mkdir(exist_ok=True)
     build = checked_gradle_build if name.startswith("android") else checked
     build(store_command(name, watch=watch), env, "store-" + name, dioxus_progress=True,
@@ -1735,6 +1808,8 @@ def store_build(name):
     output = ROOT / STORE_OUTPUTS[name]
     if output.is_symlink() or not output.is_file():
         raise RuntimeError(f"Store build produced no {output.relative_to(ROOT)}")
+    if name == "android":
+        store_build_wear(env)
 
 
 def macho_uuids(path):
@@ -1834,21 +1909,30 @@ def jar_signer_sha256(output):
     return [normalized_digest(d) for d in re.findall(r"^\s*SHA256:\s*([0-9A-Fa-f:]{95})\s*$", output, re.MULTILINE)]
 
 
-def verify_store_android(info):
-    aab = ROOT / STORE_OUTPUTS["android"]
-    env = ci_env()
-    verify_bundletool(env)
+def verify_aab_upload_signer(aab, what="The AAB"):
+    """jarsigner-verified, signed by exactly the job's upload certificate
+    (and the ANDROID_EXPECTED_CERT_SHA256 pin, when set). Returns its SHA-256."""
+    if aab.is_symlink() or not aab.is_file():
+        raise RuntimeError(f"{what} is missing: {aab}")
     jar = subprocess.run(["jarsigner", "-verify", str(aab)], capture_output=True, text=True)
     if jar.returncode or "jar verified." not in jar.stdout or "unsigned entries" in jar.stdout:
-        raise RuntimeError("The AAB is not completely signed:\n" + jar.stdout + jar.stderr)
+        raise RuntimeError(f"{what} is not completely signed:\n" + jar.stdout + jar.stderr)
     certs = subprocess.run(["keytool", "-printcert", "-jarfile", str(aab)], capture_output=True, text=True)
     signers = set(jar_signer_sha256(certs.stdout))
     expected = normalized_digest(os.environ.get("SEDS_GS_RELEASE_ANDROID_CERT_SHA256"))
     if certs.returncode or not expected or signers != {expected}:
-        raise RuntimeError("The AAB is not signed by exactly the upload keystore certificate")
+        raise RuntimeError(f"{what} is not signed by exactly the upload keystore certificate")
     pinned = normalized_digest(os.environ.get("ANDROID_EXPECTED_CERT_SHA256"))
     if pinned and pinned != expected:
         raise RuntimeError("The upload certificate does not match ANDROID_EXPECTED_CERT_SHA256")
+    return expected
+
+
+def verify_store_android(info):
+    aab = ROOT / STORE_OUTPUTS["android"]
+    env = ci_env()
+    verify_bundletool(env)
+    expected = verify_aab_upload_signer(aab)
     android_page_alignment([aab], require_native=True, release=True)
     package = bundletool_value(aab, "/manifest/@package")
     version_code = bundletool_value(aab, "/manifest/@android:versionCode")
@@ -1858,6 +1942,37 @@ def verify_store_android(info):
         raise RuntimeError(f"AAB versionCode is {version_code!r}, expected {info['version_code']} for {info['tag']}")
     job_summary([f"### Play AAB", f"- Package `{package}`, versionCode {version_code}",
                  f"- Upload certificate SHA-256: `{colon_hex(expected)}`"])
+    verify_store_wear(info)
+
+
+def verify_store_wear(info):
+    """The Wear OS bundle: same upload signer, same package as the phone, the
+    phone's versionName, the Wear versionCode, and a required watch feature."""
+    aab = ROOT / WEAR_STORE_OUTPUT
+    expected = verify_aab_upload_signer(aab, "The Wear OS AAB")
+    # Kotlin only: no native code is expected, but any must be 16 KB aligned.
+    android_page_alignment([aab], require_native=False)
+    package = bundletool_value(aab, "/manifest/@package")
+    version_code = bundletool_value(aab, "/manifest/@android:versionCode")
+    version_name = bundletool_value(aab, "/manifest/@android:versionName")
+    features = bundletool_value(aab, "/manifest/uses-feature/@android:name").split()
+    required = bundletool_value(aab, f"/manifest/uses-feature[@android:name='{WEAR_FEATURE}']/@android:required")
+    if package != IOS_BUNDLE_ID:
+        raise RuntimeError(f"Wear OS AAB package is {package!r}, expected {IOS_BUNDLE_ID} (the phone's, so the "
+                           "Wear Data Layer pairs them and Play lists both)")
+    if version_code != str(info["wear_version_code"]):
+        raise RuntimeError(f"Wear OS AAB versionCode is {version_code!r}, expected {info['wear_version_code']} "
+                           f"({WEAR_VERSION_CODE_OFFSET} + {info['version_code']}) for {info['tag']}")
+    if version_name != info["version"]:
+        raise RuntimeError(f"Wear OS AAB versionName is {version_name!r}, expected {info['version']}")
+    if WEAR_FEATURE not in features or required.lower() == "false":
+        raise RuntimeError(f"Wear OS AAB does not require <uses-feature android:name=\"{WEAR_FEATURE}\">; Play "
+                           "would not treat it as a Wear OS app")
+    track = play_wear_track()
+    job_summary(["### Wear OS AAB", f"- Package `{package}`, versionName {version_name}, versionCode {version_code}",
+                 f"- Upload certificate SHA-256: `{colon_hex(expected)}`, requires `{WEAR_FEATURE}`",
+                 f"- Upload target: the **{track}** Wear OS track" if track else
+                 "- Upload target: none, the upload will skip it (PLAY_WEAR_TRACK unset)"])
 
 
 # The oldest iOS SDK App Store Connect takes: 27 (ITMS-90725; a hard error from
@@ -2424,8 +2539,17 @@ def play_call(token, method, url, *, body=None, data=None, content_type="applica
     return json.loads(raw) if raw.strip() else {}
 
 
+def play_testing_track(track):
+    if track in PLAY_TRACKS:
+        return True
+    try:
+        return track.startswith(PLAY_WEAR_PREFIX) and play_wear_track(track) == track
+    except RuntimeError:
+        return False
+
+
 def play_release(version_code, name, status, track=PLAY_TRACK, notes=None):
-    if track not in PLAY_TRACKS:
+    if not play_testing_track(track):
         raise RuntimeError(f"Refusing Play track {track!r}")
     release = {"name": name, "versionCodes": [str(version_code)], "status": status}
     if notes:
@@ -2457,7 +2581,7 @@ def play_set_track(call, token, edit_url, track, info, notes):
     completed, or draft while Play still treats the app as a draft app."""
     status = "completed"
     for attempt in range(2):
-        call(token, "PUT", f"{edit_url}/tracks/{track}",
+        call(token, "PUT", f"{edit_url}/tracks/{play_track_path(track)}",
              body=play_release(info["version_code"], info["name"], status, track, notes))
         try:
             call(token, "POST", f"{edit_url}:commit")
@@ -2487,7 +2611,7 @@ def upload_play(info, call=play_call, track=None):
             uploaded = call(token, "POST", f"{PLAY_UPLOAD_API}/{package}/edits/{edit}/bundles?uploadType=media",
                             data=aab.read_bytes(), content_type="application/octet-stream", timeout=1800)
         except PlayError as error:
-            if not re.search(r"version code .*already been used|apkUpgradeVersionConflict", error.message, re.IGNORECASE):
+            if not PLAY_VERSION_USED.search(error.message):
                 raise
             if str(info["version_code"]) not in play_codes(call(token, "GET", f"{base}/{edit}/tracks/{track}")):
                 raise RuntimeError(f"versionCode {info['version_code']} was already used on Play but is not on the "
@@ -2508,6 +2632,78 @@ def upload_play(info, call=play_call, track=None):
                  f"**{track}** testing track as a {status} release"
                  + (" with release notes." if notes else ".")
                  + (" Roll it out from Play Console (the app has never been published)." if status == "draft" else "")])
+    return "uploaded"
+
+
+PLAY_VERSION_USED = re.compile(r"version code .*already been used|apkUpgradeVersionConflict", re.IGNORECASE)
+
+
+def play_wear_refusal(track, error):
+    """A clear error when Play refuses the Wear OS bundle or track because the
+    form factor (or the named track) is not set up in Play Console."""
+    if error.status == 404 or re.search(r"form.?factor|wear|track", error.message, re.IGNORECASE):
+        return RuntimeError(f"Google Play refused the Wear OS release on {track} (HTTP {error.status}: "
+                            f"{error.message}). {PLAY_WEAR_HELP}")
+    return error
+
+
+def upload_play_wear(info, call=play_call, track=None):
+    """The Wear OS bundle, in its own edit after the phone's: upload it, put
+    exactly its versionCode on the PLAY_WEAR_TRACK form-factor track (creating
+    the track's first release when it has none), commit. Unset: skipped with a
+    warning. A versionCode Play has already seen on that track is a no-op."""
+    track = play_wear_track(track)
+    code = str(info["wear_version_code"])
+    if track is None:
+        message = ("PLAY_WEAR_TRACK is unset, so the Wear OS app was built and verified but NOT uploaded to Google "
+                   "Play. " + PLAY_WEAR_HELP)
+        print(f"::warning title=Wear OS app not uploaded::{message}", flush=True)
+        job_summary(["### Wear OS app", "**Wear OS app: skipped (PLAY_WEAR_TRACK unset).**", message])
+        return "skipped"
+    require_secrets(PLAY_STORE_SECRETS, "Google Play Wear OS upload")
+    aab = ROOT / WEAR_STORE_OUTPUT
+    if aab.is_symlink() or not aab.is_file():
+        raise RuntimeError(f"Wear OS AAB missing: {WEAR_STORE_OUTPUT}; run release-store-build first")
+    token = play_service_token()
+    package = IOS_BUNDLE_ID
+    base = f"{PLAY_API}/{package}/edits"
+    wear = {**info, "version_code": int(code)}
+    edit = call(token, "POST", base, body={})["id"]
+    committed = False
+    try:
+        try:
+            uploaded = call(token, "POST", f"{PLAY_UPLOAD_API}/{package}/edits/{edit}/bundles?uploadType=media",
+                            data=aab.read_bytes(), content_type="application/octet-stream", timeout=1800)
+        except PlayError as error:
+            if not PLAY_VERSION_USED.search(error.message):
+                raise play_wear_refusal(track, error) from None
+            try:
+                current = call(token, "GET", f"{base}/{edit}/tracks/{play_track_path(track)}")
+            except PlayError as lookup:
+                if lookup.status != 404:
+                    raise play_wear_refusal(track, lookup) from None
+                current = {}
+            if code not in play_codes(current):
+                raise RuntimeError(f"Wear OS versionCode {code} was already used on Play but is not on the {track} "
+                                   "track; move it in Play Console, or bump Dioxus.toml build") from None
+            job_summary(["### Wear OS app", f"Wear OS app: already on {track} (versionCode {code})."])
+            return "already-uploaded"
+        if str(uploaded.get("versionCode")) != code:
+            raise RuntimeError(f"Play reports Wear OS versionCode {uploaded.get('versionCode')}, expected {code}")
+        try:
+            status = play_set_track(call, token, f"{base}/{edit}", track, wear,
+                                    release_notes(info["tag"], PLAY_NOTES_LIMIT))
+        except PlayError as error:
+            raise play_wear_refusal(track, error) from None
+        committed = True
+    finally:
+        if not committed:
+            try:
+                call(token, "DELETE", f"{base}/{edit}")
+            except PlayError:
+                pass
+    job_summary(["### Wear OS app", f"**Wear OS app: uploaded to {track} (versionCode {code})** as a {status} release"
+                 + (". Roll it out from Play Console." if status == "draft" else ".")])
     return "uploaded"
 
 
@@ -2552,7 +2748,13 @@ def store_upload(name, tag):
             testflight_distribute(info, groups, AppStoreConnect(*asc_credentials()))
         return outcome
     if name == "android":
-        return upload_play(info)
+        outcome = upload_play(info)
+        try:
+            upload_play_wear(info)
+        except RuntimeError as error:
+            raise RuntimeError(f"The phone app is on Google Play ({outcome}), but the Wear OS upload failed: "
+                               f"{error}") from None
+        return outcome
     raise RuntimeError(f"{name} is not a store target")
 
 
@@ -2605,7 +2807,8 @@ def main():
     elif args.action == "release-version":
         info = release_version(args.tag)
         github_file("GITHUB_OUTPUT", info)
-        job_summary([f"## {info['name']}", f"Tag `{info['tag']}`, Android versionCode {info['version_code']}."])
+        job_summary([f"## {info['name']}", f"Tag `{info['tag']}`, Android versionCode {info['version_code']}, "
+                     f"Wear OS versionCode {info['wear_version_code']}."])
     elif args.action == "release-guard":
         result = release_guard(args.tag)
         github_file("GITHUB_OUTPUT", result)
