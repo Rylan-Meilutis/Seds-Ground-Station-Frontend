@@ -151,7 +151,10 @@ fn TelemetryDashboardInner() -> Element {
     use_effect(move || {
         let layout = layout_config.read();
         command_confirmation::set_backend_confirmations(
-            layout.as_ref().map(|layout| layout.actions_tab.actions.as_slice()).unwrap_or(&[]),
+            layout
+                .as_ref()
+                .map(|layout| layout.actions_tab.actions.as_slice())
+                .unwrap_or(&[]),
         );
     });
     let layout_loading = use_signal(|| true);
@@ -241,25 +244,44 @@ fn TelemetryDashboardInner() -> Element {
     let show_version_overlay = use_signal(|| false);
 
     let mut active_main_tab = use_signal(|| _main_tab_from_str(st_main_tab.read().as_str()));
-    let workspace_available = layout_config.read().as_ref().map(|layout| _configured_main_tabs(
-        layout, *abort_only_mode.read(), *calibration_has_sensors.read(), &dashboard_customization.read(),
-    )).unwrap_or_default();
-    let workspace = workspace::use_workspace(active_main_tab, workspace_available.clone(), *streamer_mode.read());
+    let workspace_available = layout_config
+        .read()
+        .as_ref()
+        .map(|layout| {
+            _configured_main_tabs(
+                layout,
+                *abort_only_mode.read(),
+                *calibration_has_sensors.read(),
+                &dashboard_customization.read(),
+            )
+        })
+        .unwrap_or_default();
+    let workspace = workspace::use_workspace(
+        active_main_tab,
+        workspace_available.clone(),
+        *streamer_mode.read(),
+    );
     {
         // Switch to Map once per landing when the dashboard is open and the
         // user enabled it. Reloading while already Landed is not a landing.
         let mut previous_phase = use_signal(|| None::<mission_phase::Phase>);
         use_effect(move || {
-            let Some(current) = MISSION_PHASE.read().clone() else { return; };
+            let Some(current) = MISSION_PHASE.read().clone() else {
+                return;
+            };
             let previous = *previous_phase.peek();
             if previous != Some(current.phase) {
                 previous_phase.set(Some(current.phase));
             }
             let enabled = persist::get_or(MAP_AFTER_LANDING_STORAGE_KEY, "off") == "on";
-            let switched = persist::get_string(LANDING_MAP_SWITCH_STORAGE_KEY).and_then(|v| v.parse::<i64>().ok());
+            let switched = persist::get_string(LANDING_MAP_SWITCH_STORAGE_KEY)
+                .and_then(|v| v.parse::<i64>().ok());
             let open = workspace.tabs.peek().contains(&MainTab::State);
             if mission_phase::should_switch_to_map(previous, &current, enabled, open, switched) {
-                persist::set_string(LANDING_MAP_SWITCH_STORAGE_KEY, &current.since_ms.to_string());
+                persist::set_string(
+                    LANDING_MAP_SWITCH_STORAGE_KEY,
+                    &current.since_ms.to_string(),
+                );
                 open_dashboard_tool(MainTab::Map, active_main_tab, dashboard_customization);
             }
         });
@@ -434,7 +456,12 @@ fn TelemetryDashboardInner() -> Element {
                 return;
             };
             let current = cards.peek().clone();
-            if let Some(next) = custom_dashboard::adopt_layout_defaults(&current, &layout.data_tab, &custom_dashboard::layout_valve_labels(&layout.state_tab), &layout.battery) {
+            if let Some(next) = custom_dashboard::adopt_layout_defaults(
+                &current,
+                &layout.data_tab,
+                &custom_dashboard::layout_valve_labels(&layout.state_tab),
+                &layout.battery,
+            ) {
                 cards.set(next);
             }
         });
@@ -446,7 +473,7 @@ fn TelemetryDashboardInner() -> Element {
         use_effect(move || {
             reset_frontend_network_metrics_state();
             let alive = alive.clone();
-                let epoch = *WS_EPOCH.read();
+            let epoch = *WS_EPOCH.read();
             spawn(async move {
                 let mut last_snapshot = FrontendNetworkMetrics::default();
                 while alive.load(Ordering::Relaxed) && *WS_EPOCH.read() == epoch {
@@ -532,7 +559,12 @@ fn TelemetryDashboardInner() -> Element {
 
     {
         use_effect(move || {
-            if workspace.tabs.read().iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State)) {
+            if workspace
+                .tabs
+                .read()
+                .iter()
+                .any(|tab| matches!(tab, MainTab::Data | MainTab::State))
+            {
                 bump_chart_render_epoch();
                 if CHART_RENDER_DIRTY.load(Ordering::Acquire) {
                     schedule_dashboard_runtime_pump();
@@ -622,11 +654,24 @@ fn TelemetryDashboardInner() -> Element {
 
     let rocket_gps = use_signal(latest_rocket_gps_from_store);
     let rocket_gps_altitude_m = use_signal(latest_rocket_gps_altitude_m_from_store);
-    use_hook(move || mode_live_view::register(mode_live_view::Mounted {
-        alive: dashboard_alive(), mount: dashboard_gen(), flight_state, launch_clock,
-        board_status, network_topology, action_policy, notifications, sequence_status, sequence_progress, fill_targets, network_time,
-        rocket_gps, rocket_gps_altitude: rocket_gps_altitude_m,
-    }));
+    use_hook(move || {
+        mode_live_view::register(mode_live_view::Mounted {
+            alive: dashboard_alive(),
+            mount: dashboard_gen(),
+            flight_state,
+            launch_clock,
+            board_status,
+            network_topology,
+            action_policy,
+            notifications,
+            sequence_status,
+            sequence_progress,
+            fill_targets,
+            network_time,
+            rocket_gps,
+            rocket_gps_altitude: rocket_gps_altitude_m,
+        })
+    });
     let user_gps = use_signal(|| None::<(f64, f64)>);
     let user_gps_altitude_m = use_signal(|| None::<f64>);
 
@@ -1407,7 +1452,10 @@ fn TelemetryDashboardInner() -> Element {
         });
     }
     use_effect(move || {
-        persist::set_string(ERROR_DISMISS_STORAGE_KEY, &dismissed_error_ts.read().to_string());
+        persist::set_string(
+            ERROR_DISMISS_STORAGE_KEY,
+            &dismissed_error_ts.read().to_string(),
+        );
     });
     {
         use_effect(move || {
@@ -1502,7 +1550,7 @@ fn TelemetryDashboardInner() -> Element {
 
         use_effect(move || {
             let alive = alive.clone();
-                let mut rocket_gps_flush = rocket_gps_flush;
+            let mut rocket_gps_flush = rocket_gps_flush;
             let mut rocket_gps_altitude_flush = rocket_gps_altitude_m;
             let mut notifications_flush = notifications_flush;
             let mut notification_history_flush = notification_history_flush;
@@ -1584,7 +1632,10 @@ fn TelemetryDashboardInner() -> Element {
                             Vec::new()
                         };
                     for (event_epoch, condition_connection, payload, permit) in ws_messages {
-                        if event_epoch != epoch || !permit.matches_installed() || permit.check_current().is_err() {
+                        if event_epoch != epoch
+                            || !permit.matches_installed()
+                            || permit.check_current().is_err()
+                        {
                             continue;
                         }
                         handle_ws_message(
@@ -1637,8 +1688,11 @@ fn TelemetryDashboardInner() -> Element {
                     telemetry_reseed_continuity::synchronize();
                     let drained = drain_telemetry_queue_for_frame();
 
-                    let charts_live_enabled =
-                        workspace.tabs.read().iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State));
+                    let charts_live_enabled = workspace
+                        .tabs
+                        .read()
+                        .iter()
+                        .any(|tab| matches!(tab, MainTab::Data | MainTab::State));
                     if let Some((gps, altitude_m)) =
                         ingest_telemetry_rows_into_runtime_caches_with_chart_mode(
                             drained,
@@ -1657,9 +1711,16 @@ fn TelemetryDashboardInner() -> Element {
                     if TELEMETRY_RENDER_DIRTY.load(Ordering::Acquire)
                         && dashboard_page_visible()
                         && telemetry_render_flush_due(now_ms)
-                        && workspace.tabs.read().iter().any(|tab| matches!(tab,
-                            MainTab::State | MainTab::Data | MainTab::Calibration | MainTab::Mission | MainTab::Vehicle
-                        ))
+                        && workspace.tabs.read().iter().any(|tab| {
+                            matches!(
+                                tab,
+                                MainTab::State
+                                    | MainTab::Data
+                                    | MainTab::Calibration
+                                    | MainTab::Mission
+                                    | MainTab::Vehicle
+                            )
+                        })
                     {
                         TELEMETRY_RENDER_DIRTY.store(false, Ordering::Release);
                         LAST_TELEMETRY_RENDER_FLUSH_MS.store(now_ms, Ordering::Relaxed);
@@ -1670,7 +1731,11 @@ fn TelemetryDashboardInner() -> Element {
                     if CHART_RENDER_DIRTY.load(Ordering::Acquire)
                         && dashboard_page_visible()
                         && chart_render_flush_due(now_ms)
-                        && workspace.tabs.read().iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State))
+                        && workspace
+                            .tabs
+                            .read()
+                            .iter()
+                            .any(|tab| matches!(tab, MainTab::Data | MainTab::State))
                     {
                         CHART_RENDER_DIRTY.store(false, Ordering::Release);
                         LAST_CHART_RENDER_FLUSH_MS.store(now_ms, Ordering::Relaxed);
@@ -1691,9 +1756,16 @@ fn TelemetryDashboardInner() -> Element {
 
                     if TELEMETRY_RENDER_DIRTY.load(Ordering::Acquire)
                         && page_visible
-                        && visible_tabs.iter().any(|tab| matches!(tab,
-                            MainTab::State | MainTab::Data | MainTab::Calibration | MainTab::Mission | MainTab::Vehicle
-                        ))
+                        && visible_tabs.iter().any(|tab| {
+                            matches!(
+                                tab,
+                                MainTab::State
+                                    | MainTab::Data
+                                    | MainTab::Calibration
+                                    | MainTab::Mission
+                                    | MainTab::Vehicle
+                            )
+                        })
                     {
                         let elapsed = now_ms
                             .saturating_sub(LAST_TELEMETRY_RENDER_FLUSH_MS.load(Ordering::Relaxed));
@@ -1703,7 +1775,9 @@ fn TelemetryDashboardInner() -> Element {
 
                     if CHART_RENDER_DIRTY.load(Ordering::Acquire)
                         && page_visible
-                        && visible_tabs.iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State))
+                        && visible_tabs
+                            .iter()
+                            .any(|tab| matches!(tab, MainTab::Data | MainTab::State))
                     {
                         let elapsed = now_ms
                             .saturating_sub(LAST_CHART_RENDER_FLUSH_MS.load(Ordering::Relaxed));
@@ -1760,7 +1834,8 @@ fn TelemetryDashboardInner() -> Element {
                         ACTIVE_LAUNCH_CLOCK_REFRESH_MS
                     } else {
                         let into_second = current_wallclock_ms().rem_euclid(1_000) as u32;
-                        (NETWORK_TIME_BADGE_REFRESH_MS - into_second).clamp(20, WALL_CLOCK_TICK_MS) + 5
+                        (NETWORK_TIME_BADGE_REFRESH_MS - into_second).clamp(20, WALL_CLOCK_TICK_MS)
+                            + 5
                     };
 
                     if dashboard_page_visible() {
@@ -1927,8 +2002,9 @@ fn TelemetryDashboardInner() -> Element {
     // Derived state
     let warn_count = warnings.read().len();
     let err_count = errors.read().len();
-    let active_board_error_count =
-        BOARD_ABORT_SIGNAL.read().active_error_count_visible(&DISMISSED_BOARD_ABORTS.read());
+    let active_board_error_count = BOARD_ABORT_SIGNAL
+        .read()
+        .active_error_count_visible(&DISMISSED_BOARD_ABORTS.read());
     let format_capped_alert_count = |count: usize| {
         if count >= 500 {
             "500+".to_string()
@@ -2018,13 +2094,16 @@ fn TelemetryDashboardInner() -> Element {
                 && BOARD_ABORT_SIGNAL.read().active_errors.iter().any(|error| {
                     error.source == record.key
                         && error.board == record.source
-                        && DISMISSED_BOARD_ABORTS.read().contains(&error.dismissal_key())
+                        && DISMISSED_BOARD_ABORTS
+                            .read()
+                            .contains(&error.dismissal_key())
                 })
         })
         .count();
     let condition_error_count = condition_error_count.saturating_sub(dismissed_abort_conditions);
     let active_error_count =
-        (active_board_error_count + condition_error_count + dismissed_abort_conditions).saturating_sub(board_abort_overlap);
+        (active_board_error_count + condition_error_count + dismissed_abort_conditions)
+            .saturating_sub(board_abort_overlap);
     let warn_count_label = if !condition_status.snapshot_current
         && unacked_warning_count + condition_warning_count == 0
     {
@@ -2143,7 +2222,8 @@ fn TelemetryDashboardInner() -> Element {
                     return;
                 }
 
-                if let Ok(reply) = http_get_json::<mission_phase::FlightStateReply>("/flightstate").await
+                if let Ok(reply) =
+                    http_get_json::<mission_phase::FlightStateReply>("/flightstate").await
                     && alive.load(Ordering::Relaxed)
                     && *WS_EPOCH.read() == epoch
                 {
@@ -2659,8 +2739,18 @@ fn TelemetryDashboardInner() -> Element {
             (Some(start), Some(layout)) if settings_overlay_open => {
                 let valves = custom_dashboard::layout_valve_labels(&layout.state_tab);
                 let mut targets = vec![
-                    layout_targets::pages_target(layout, *abort_only_mode.read(), *calibration_has_sensors.read(), dashboard_customization),
-                    layout_targets::dashboard_target(cards, &layout.data_tab, &layout.battery, &valves),
+                    layout_targets::pages_target(
+                        layout,
+                        *abort_only_mode.read(),
+                        *calibration_has_sensors.read(),
+                        dashboard_customization,
+                    ),
+                    layout_targets::dashboard_target(
+                        cards,
+                        &layout.data_tab,
+                        &layout.battery,
+                        &valves,
+                    ),
                 ];
                 // The watch layout exists only where watch settings do: a
                 // signed-in phone app with a paired watch that has the app.
@@ -4359,7 +4449,9 @@ fn TelemetryDashboardInner() -> Element {
 }
 
 fn send_confirmed_cmd(cmd: &str, owner: CommandOwner) {
-    if owner.command() != cmd || !owner.is_current() { return; }
+    if owner.command() != cmd || !owner.is_current() {
+        return;
+    }
     if !action_policy_control_enabled(&ACTION_POLICY_SIGNAL.read(), cmd)
         || !auth::can_send_command(cmd)
     {
@@ -4379,7 +4471,10 @@ fn send_confirmed_cmd(cmd: &str, owner: CommandOwner) {
         return;
     }
     let sender = WS_SENDER.read().clone();
-    match sender.map_or_else(|| Err("disconnected".into()), |sender| sender.send_owned(owner)) {
+    match sender.map_or_else(
+        || Err("disconnected".into()),
+        |sender| sender.send_owned(owner),
+    ) {
         Ok(()) => {
             *COMMAND_SEND_ERROR.write() = None;
             log!("[CMD] dispatched cmd='{cmd}'");
@@ -4409,11 +4504,17 @@ fn clear_command_feedback_latches() {
 
 fn should_send_command_activation(cmd: &str, owner: &CommandOwner) -> bool {
     let now = monotonic_now_ms();
-    let Ok(mut last) = LAST_COMMAND_ACTIVATION.lock() else { return false; };
+    let Ok(mut last) = LAST_COMMAND_ACTIVATION.lock() else {
+        return false;
+    };
     if let Some((original, last_ts)) = last.as_ref()
-        && original.command() == cmd && original.epoch() == owner.epoch()
-        && original.is_current() && now - *last_ts <= COMMAND_ACTIVATION_DEDUP_MS
-    { return false; }
+        && original.command() == cmd
+        && original.epoch() == owner.epoch()
+        && original.is_current()
+        && now - *last_ts <= COMMAND_ACTIVATION_DEDUP_MS
+    {
+        return false;
+    }
     *last = Some((owner.clone(), now));
     true
 }
@@ -4430,21 +4531,34 @@ fn record_command_press(
 ) {
     use command_owner::PressOrigin;
     if origin == PressOrigin::Keyboard {
-        let Ok(mut sources) = COMMAND_KEYBOARD_SOURCES.lock() else { return; };
+        let Ok(mut sources) = COMMAND_KEYBOARD_SOURCES.lock() else {
+            return;
+        };
         sources.remember(source);
     }
-    let Ok(pending) = PENDING_COMMAND_PRESS.lock() else { return; };
+    let Ok(pending) = PENDING_COMMAND_PRESS.lock() else {
+        return;
+    };
     let companion = pending.as_ref().is_some_and(|old| match origin {
         // A mouse event following any pointer/touch is compatibility, even if
         // its owner retired or a release already consumed that gesture.
-        PressOrigin::Mouse { .. } => matches!(old.origin, PressOrigin::Pointer { .. } | PressOrigin::Touch { .. }),
-        PressOrigin::Touch { .. } => old.source == source && matches!(old.origin, PressOrigin::Pointer { touch: true, .. }),
+        PressOrigin::Mouse { .. } => matches!(
+            old.origin,
+            PressOrigin::Pointer { .. } | PressOrigin::Touch { .. }
+        ),
+        PressOrigin::Touch { .. } => {
+            old.source == source && matches!(old.origin, PressOrigin::Pointer { touch: true, .. })
+        }
         _ => false,
     });
     drop(pending);
-    if companion { return; }
+    if companion {
+        return;
+    }
     let owner = CommandOwner::capture(cmd).ok();
-    if !primary && !owner.as_ref().is_some_and(CommandOwner::is_emergency) { return; }
+    if !primary && !owner.as_ref().is_some_and(CommandOwner::is_emergency) {
+        return;
+    }
     // On the RRLS every ordinary button follows the primary's mirrored action
     // policy and is sent through the primary, which checks it again.
     let via_primary = auth::command_uses_primary_proxy(&auth::current_status(), cmd);
@@ -4455,127 +4569,316 @@ fn record_command_press(
             action_policy_control_enabled(&ACTION_POLICY_SIGNAL.read(), cmd)
         };
     let proxy = proxy || via_primary;
-    let Ok(mut pending) = PENDING_COMMAND_PRESS.lock() else { return; };
+    let Ok(mut pending) = PENDING_COMMAND_PRESS.lock() else {
+        return;
+    };
     *pending = Some(command_owner::PendingCommandPress {
-        source: source.into(), command: cmd.into(), started_ms: monotonic_now_ms(),
-        owner: owner.filter(|_| allowed), origin, proxy, consumed: false, terminal_seen,
+        source: source.into(),
+        command: cmd.into(),
+        started_ms: monotonic_now_ms(),
+        owner: owner.filter(|_| allowed),
+        origin,
+        proxy,
+        consumed: false,
+        terminal_seen,
     });
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn command_pointer_down(source: &str, cmd: &str, id: i32, touch: bool, is_primary: bool, proxy: bool) {
-    record_command_press(source, cmd, command_owner::PressOrigin::Pointer { id, touch, button: Some(dioxus::html::input_data::MouseButton::Primary) }, is_primary, proxy, false);
+pub(crate) fn command_pointer_down(
+    source: &str,
+    cmd: &str,
+    id: i32,
+    touch: bool,
+    is_primary: bool,
+    proxy: bool,
+) {
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Pointer {
+            id,
+            touch,
+            button: Some(dioxus::html::input_data::MouseButton::Primary),
+        },
+        is_primary,
+        proxy,
+        false,
+    );
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_touch_start(source: &str, cmd: &str, single_touch: bool, proxy: bool) {
-    record_command_press(source, cmd, command_owner::PressOrigin::Touch { id: 0 }, single_touch, proxy, false);
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Touch { id: 0 },
+        single_touch,
+        proxy,
+        false,
+    );
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_mouse_down(source: &str, cmd: &str, proxy: bool) {
-    record_command_press(source, cmd, command_owner::PressOrigin::Mouse { button: dioxus::html::input_data::MouseButton::Primary }, true, proxy, false);
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Mouse {
+            button: dioxus::html::input_data::MouseButton::Primary,
+        },
+        true,
+        proxy,
+        false,
+    );
 }
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_key_down(source: &str, cmd: &str, proxy: bool) {
-    record_command_press(source, cmd, command_owner::PressOrigin::Keyboard, true, proxy, true);
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Keyboard,
+        true,
+        proxy,
+        true,
+    );
 }
 // Terminal events never mint or refresh authority. They can only complete or
 // cancel the retained source/origin/ID selected by an earlier genuine down.
-fn command_terminal(source: &str, matches: impl FnOnce(command_owner::PressOrigin)->bool, canceled: bool) {
-    let Ok(mut pending)=PENDING_COMMAND_PRESS.lock() else {return;};
-    let Some(pending)=pending.as_mut() else {return;};
-    if pending.source!=source || pending.consumed || !matches(pending.origin) {return;}
-    if canceled {pending.consumed=true;} else {pending.terminal_seen=true;}
-}
-pub(crate) fn command_pointer_down_event(source:&str,cmd:&str,event:&PointerEvent,proxy:bool) {
-    let touch=event.pointer_type()=="touch";
-    let button=event.trigger_button();
-    let eligible=event.is_primary() && (touch || button==Some(dioxus::html::input_data::MouseButton::Primary));
-    record_command_press(source,cmd,command_owner::PressOrigin::Pointer{id:event.pointer_id(),touch,button},eligible,proxy,false);
-}
-pub(crate) fn command_pointer_up_event(source:&str,event:&PointerEvent) {
-    command_terminal(source,|origin|matches!(origin,command_owner::PressOrigin::Pointer{id,touch,button} if id==event.pointer_id()&&(touch||button==event.trigger_button())),false);
-}
-pub(crate) fn command_pointer_cancel_event(source:&str,event:&PointerEvent) {
-    command_terminal(source,|origin|matches!(origin,command_owner::PressOrigin::Pointer{id,..} if id==event.pointer_id()),true);
-}
-pub(crate) fn command_mouse_down_event(source:&str,cmd:&str,event:&MouseEvent,proxy:bool) {
-    let Some(button)=event.trigger_button() else {return;};
-    record_command_press(source,cmd,command_owner::PressOrigin::Mouse{button},button==dioxus::html::input_data::MouseButton::Primary,proxy,false);
-}
-pub(crate) fn command_mouse_up_event(source:&str,event:&MouseEvent) {
-    let Some(button)=event.trigger_button() else {return;};
-    command_terminal(source,|origin|matches!(origin,command_owner::PressOrigin::Mouse{button:owned} if owned==button),false);
-}
-pub(crate) fn command_key_down_event(source:&str,cmd:&str,event:&KeyboardEvent,proxy:bool) {
-    let key=event.key();
-    if !event.is_auto_repeating() && (key==Key::Enter || key.to_string()==" ") {
-        record_command_press(source,cmd,command_owner::PressOrigin::Keyboard,true,proxy,key==Key::Enter);
-    }
-}
-pub(crate) fn command_key_up_event(source:&str,event:&KeyboardEvent) {
-    if event.key().to_string()==" " {
-        command_terminal(source,|origin|origin==command_owner::PressOrigin::Keyboard,false);
-    }
-}
-struct CommandTouches {active:Vec<i32>,changed:Vec<i32>}
-fn command_touches(event:&TouchEvent)->Option<CommandTouches> {
-    let data=event.data();
-    #[cfg(target_arch="wasm32")]
-    let lists={
-        let raw=data.downcast::<web_sys::TouchEvent>()?;
-        let ids=|list:web_sys::TouchList|->Option<Vec<i32>> {
-            if list.length()>16 {return None;}
-            (0..list.length()).map(|i|list.item(i).map(|point|point.identifier())).collect()
-        };
-        (ids(raw.touches())?,ids(raw.changed_touches())?)
+fn command_terminal(
+    source: &str,
+    matches: impl FnOnce(command_owner::PressOrigin) -> bool,
+    canceled: bool,
+) {
+    let Ok(mut pending) = PENDING_COMMAND_PRESS.lock() else {
+        return;
     };
-    #[cfg(not(target_arch="wasm32"))]
-    let lists={
-        if data.touches().len()>16 || data.touches_changed().len()>16 || data.target_touches().len()>16 {return None;}
+    let Some(pending) = pending.as_mut() else {
+        return;
+    };
+    if pending.source != source || pending.consumed || !matches(pending.origin) {
+        return;
+    }
+    if canceled {
+        pending.consumed = true;
+    } else {
+        pending.terminal_seen = true;
+    }
+}
+pub(crate) fn command_pointer_down_event(
+    source: &str,
+    cmd: &str,
+    event: &PointerEvent,
+    proxy: bool,
+) {
+    let touch = event.pointer_type() == "touch";
+    let button = event.trigger_button();
+    let eligible = event.is_primary()
+        && (touch || button == Some(dioxus::html::input_data::MouseButton::Primary));
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Pointer {
+            id: event.pointer_id(),
+            touch,
+            button,
+        },
+        eligible,
+        proxy,
+        false,
+    );
+}
+pub(crate) fn command_pointer_up_event(source: &str, event: &PointerEvent) {
+    command_terminal(
+        source,
+        |origin| matches!(origin,command_owner::PressOrigin::Pointer{id,touch,button} if id==event.pointer_id()&&(touch||button==event.trigger_button())),
+        false,
+    );
+}
+pub(crate) fn command_pointer_cancel_event(source: &str, event: &PointerEvent) {
+    command_terminal(
+        source,
+        |origin| matches!(origin,command_owner::PressOrigin::Pointer{id,..} if id==event.pointer_id()),
+        true,
+    );
+}
+pub(crate) fn command_mouse_down_event(source: &str, cmd: &str, event: &MouseEvent, proxy: bool) {
+    let Some(button) = event.trigger_button() else {
+        return;
+    };
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Mouse { button },
+        button == dioxus::html::input_data::MouseButton::Primary,
+        proxy,
+        false,
+    );
+}
+pub(crate) fn command_mouse_up_event(source: &str, event: &MouseEvent) {
+    let Some(button) = event.trigger_button() else {
+        return;
+    };
+    command_terminal(
+        source,
+        |origin| matches!(origin,command_owner::PressOrigin::Mouse{button:owned} if owned==button),
+        false,
+    );
+}
+pub(crate) fn command_key_down_event(source: &str, cmd: &str, event: &KeyboardEvent, proxy: bool) {
+    let key = event.key();
+    if !event.is_auto_repeating() && (key == Key::Enter || key.to_string() == " ") {
+        record_command_press(
+            source,
+            cmd,
+            command_owner::PressOrigin::Keyboard,
+            true,
+            proxy,
+            key == Key::Enter,
+        );
+    }
+}
+pub(crate) fn command_key_up_event(source: &str, event: &KeyboardEvent) {
+    if event.key().to_string() == " " {
+        command_terminal(
+            source,
+            |origin| origin == command_owner::PressOrigin::Keyboard,
+            false,
+        );
+    }
+}
+struct CommandTouches {
+    active: Vec<i32>,
+    changed: Vec<i32>,
+}
+fn command_touches(event: &TouchEvent) -> Option<CommandTouches> {
+    let data = event.data();
+    #[cfg(target_arch = "wasm32")]
+    let lists = {
+        let raw = data.downcast::<web_sys::TouchEvent>()?;
+        let ids = |list: web_sys::TouchList| -> Option<Vec<i32>> {
+            if list.length() > 16 {
+                return None;
+            }
+            (0..list.length())
+                .map(|i| list.item(i).map(|point| point.identifier()))
+                .collect()
+        };
+        (ids(raw.touches())?, ids(raw.changed_touches())?)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let lists = {
+        if data.touches().len() > 16
+            || data.touches_changed().len() > 16
+            || data.target_touches().len() > 16
+        {
+            return None;
+        }
         // Desktop's public TouchPoint hides identifier(), but its actual
         // supported serialization preserves the real i32 ID. Never invent one.
-        let value=serde_json::to_value(data.as_ref()).ok()?;
-        let ids=|field:&str|->Option<Vec<i32>> {
-            let values=value.get(field)?.as_array()?;
-            if values.len()>16 {return None;}
-            values.iter().map(|point|i32::try_from(point.get("identifier")?.as_i64()?).ok()).collect()
+        let value = serde_json::to_value(data.as_ref()).ok()?;
+        let ids = |field: &str| -> Option<Vec<i32>> {
+            let values = value.get(field)?.as_array()?;
+            if values.len() > 16 {
+                return None;
+            }
+            values
+                .iter()
+                .map(|point| i32::try_from(point.get("identifier")?.as_i64()?).ok())
+                .collect()
         };
-        (ids("touches")?,ids("changed_touches")?)
+        (ids("touches")?, ids("changed_touches")?)
     };
-    if lists.0.iter().collect::<std::collections::BTreeSet<_>>().len()!=lists.0.len()
-        || lists.1.iter().collect::<std::collections::BTreeSet<_>>().len()!=lists.1.len() {return None;}
-    Some(CommandTouches{active:lists.0,changed:lists.1})
+    if lists
+        .0
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+        != lists.0.len()
+        || lists
+            .1
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != lists.1.len()
+    {
+        return None;
+    }
+    Some(CommandTouches {
+        active: lists.0,
+        changed: lists.1,
+    })
 }
-pub(crate) fn command_touch_start_event(source:&str,cmd:&str,event:&TouchEvent,proxy:bool) {
-    let Some(touches)=command_touches(event) else {return;};
-    let [id]=touches.changed.as_slice() else {return;};
-    if !touches.active.contains(id) {return;}
-    record_command_press(source,cmd,command_owner::PressOrigin::Touch{id:*id},touches.active.len()==1,proxy,false);
+pub(crate) fn command_touch_start_event(source: &str, cmd: &str, event: &TouchEvent, proxy: bool) {
+    let Some(touches) = command_touches(event) else {
+        return;
+    };
+    let [id] = touches.changed.as_slice() else {
+        return;
+    };
+    if !touches.active.contains(id) {
+        return;
+    }
+    record_command_press(
+        source,
+        cmd,
+        command_owner::PressOrigin::Touch { id: *id },
+        touches.active.len() == 1,
+        proxy,
+        false,
+    );
 }
-pub(crate) fn command_touch_end_event(source:&str,event:&TouchEvent) {
-    let Some(touches)=command_touches(event) else {return;};
-    command_terminal(source,|origin|matches!(origin,command_owner::PressOrigin::Touch{id} if touches.changed.contains(&id)&&!touches.active.contains(&id)),false);
+pub(crate) fn command_touch_end_event(source: &str, event: &TouchEvent) {
+    let Some(touches) = command_touches(event) else {
+        return;
+    };
+    command_terminal(
+        source,
+        |origin| matches!(origin,command_owner::PressOrigin::Touch{id} if touches.changed.contains(&id)&&!touches.active.contains(&id)),
+        false,
+    );
 }
-pub(crate) fn command_touch_cancel_event(source:&str,event:&TouchEvent) {
-    let Some(touches)=command_touches(event) else {return;};
-    command_terminal(source,|origin|matches!(origin,command_owner::PressOrigin::Touch{id} if touches.changed.contains(&id)),true);
+pub(crate) fn command_touch_cancel_event(source: &str, event: &TouchEvent) {
+    let Some(touches) = command_touches(event) else {
+        return;
+    };
+    command_terminal(
+        source,
+        |origin| matches!(origin,command_owner::PressOrigin::Touch{id} if touches.changed.contains(&id)),
+        true,
+    );
 }
 fn release_command_press(source: &str) {
     let captured = {
-        let Ok(mut slot) = PENDING_COMMAND_PRESS.lock() else { return; };
-        let Some(pending) = slot.as_mut() else { return; };
+        let Ok(mut slot) = PENDING_COMMAND_PRESS.lock() else {
+            return;
+        };
+        let Some(pending) = slot.as_mut() else {
+            return;
+        };
         // A late release from another control cannot consume a newer Stop.
-        if pending.source != source || pending.consumed { return; }
+        if pending.source != source || pending.consumed {
+            return;
+        }
         pending.consumed = true;
         pending.clone()
     };
     let elapsed = monotonic_now_ms() - captured.started_ms;
-    let Some(owner) = captured.owner else { return; };
-    if !elapsed.is_finite() || !(0. ..=COMMAND_MAX_PRESS_RELEASE_MS).contains(&elapsed)
-        || !owner.is_current() || !auth::can_send_command(&captured.command)
-        || (!captured.proxy && !action_policy_control_enabled(&ACTION_POLICY_SIGNAL.read(), &captured.command))
+    let Some(owner) = captured.owner else {
+        return;
+    };
+    if !elapsed.is_finite()
+        || !(0. ..=COMMAND_MAX_PRESS_RELEASE_MS).contains(&elapsed)
+        || !owner.is_current()
+        || !auth::can_send_command(&captured.command)
+        || (!captured.proxy
+            && !action_policy_control_enabled(&ACTION_POLICY_SIGNAL.read(), &captured.command))
         || !should_send_command_activation(&captured.command, &owner)
-    { return; }
-    let dispatch: fn(&str, CommandOwner) = if captured.proxy { send_primary_request } else { send_confirmed_cmd };
+    {
+        return;
+    }
+    let dispatch: fn(&str, CommandOwner) = if captured.proxy {
+        send_primary_request
+    } else {
+        send_confirmed_cmd
+    };
     command_confirmation::request(&captured.command, owner, dispatch);
 }
 pub(crate) fn command_click(source: &str, cmd: &str, event: &MouseEvent, proxy: bool) {
@@ -4585,20 +4888,43 @@ pub(crate) fn command_click(source: &str, cmd: &str, event: &MouseEvent, proxy: 
         let data = event.data();
         let raw = data.downcast::<web_sys::MouseEvent>();
         let origin = command_owner::ClickOrigin::from_mouse_detail(raw.map(|raw| raw.detail()));
-        (origin, raw.and_then(|raw| raw.dyn_ref::<web_sys::PointerEvent>()).map(|pointer| pointer.pointer_id()))
+        (
+            origin,
+            raw.and_then(|raw| raw.dyn_ref::<web_sys::PointerEvent>())
+                .map(|pointer| pointer.pointer_id()),
+        )
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let (origin, released_pointer) = { let _ = event; (command_owner::ClickOrigin::from_mouse_detail(None), None) };
+    let (origin, released_pointer) = {
+        let _ = event;
+        (command_owner::ClickOrigin::from_mouse_detail(None), None)
+    };
     command_click_with_origin(source, cmd, origin, released_pointer, proxy);
 }
 // This normalized event adapter is also exercised by native control tests. It
 // does not confer permission; the original CommandOwner and server do that.
-fn command_click_with_origin(source: &str, cmd: &str, origin: command_owner::ClickOrigin, released_pointer: Option<i32>, proxy: bool) {
+fn command_click_with_origin(
+    source: &str,
+    cmd: &str,
+    origin: command_owner::ClickOrigin,
+    released_pointer: Option<i32>,
+    proxy: bool,
+) {
     use command_owner::{ClickOrigin, PressOrigin};
-    let blocked = COMMAND_KEYBOARD_SOURCES.lock().map_or(true, |sources| sources.blocks_uncorrelated(source));
-    let Ok(pending) = PENDING_COMMAND_PRESS.lock() else { return; };
-    if pending.as_ref().is_some_and(|old| old.source == source && !old.consumed
-        && origin == ClickOrigin::Unknown && !old.terminal_seen) { return; }
+    let blocked = COMMAND_KEYBOARD_SOURCES
+        .lock()
+        .map_or(true, |sources| sources.blocks_uncorrelated(source));
+    let Ok(pending) = PENDING_COMMAND_PRESS.lock() else {
+        return;
+    };
+    if pending.as_ref().is_some_and(|old| {
+        old.source == source
+            && !old.consumed
+            && origin == ClickOrigin::Unknown
+            && !old.terminal_seen
+    }) {
+        return;
+    }
     if pending.as_ref().is_some_and(|old| old.source == source && !old.consumed && match origin {
         ClickOrigin::KeyboardOrAccessible => matches!(old.origin, PressOrigin::Pointer { .. } | PressOrigin::Touch { .. } | PressOrigin::Mouse { .. }),
         ClickOrigin::Pointer => matches!(old.origin, PressOrigin::Keyboard | PressOrigin::Accessible)
@@ -4608,9 +4934,15 @@ fn command_click_with_origin(source: &str, cmd: &str, origin: command_owner::Cli
     // An old keyboard source never becomes a fresh click-only owner after its
     // pending record was replaced. Unknown/overflow is fail closed for this
     // fallback only; genuine down events and Emergency remain available.
-    let can_activate = !blocked && pending.as_ref().is_none_or(|old| old.consumed && old.origin != PressOrigin::Keyboard);
-    let legacy_click = !blocked && !station_policy_context::epoch_fencing_required()
-        && pending.as_ref().is_none_or(|old| old.consumed && old.origin == PressOrigin::Accessible);
+    let can_activate = !blocked
+        && pending
+            .as_ref()
+            .is_none_or(|old| old.consumed && old.origin != PressOrigin::Keyboard);
+    let legacy_click = !blocked
+        && !station_policy_context::epoch_fencing_required()
+        && pending
+            .as_ref()
+            .is_none_or(|old| old.consumed && old.origin == PressOrigin::Accessible);
     drop(pending);
     if (origin == ClickOrigin::KeyboardOrAccessible && can_activate) || legacy_click {
         record_command_press(source, cmd, PressOrigin::Accessible, true, proxy, true);
@@ -4619,21 +4951,34 @@ fn command_click_with_origin(source: &str, cmd: &str, origin: command_owner::Cli
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn send_cmd_from_press(cmd: &str) { command_key_down(cmd, cmd, false); }
+pub(crate) fn send_cmd_from_press(cmd: &str) {
+    command_key_down(cmd, cmd, false);
+}
 #[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) fn send_cmd_from_click(cmd: &str) { release_command_press(cmd); }
+pub(crate) fn send_cmd_from_click(cmd: &str) {
+    release_command_press(cmd);
+}
 
 pub(crate) fn command_feedback_active(cmd: &str) -> bool {
     let now = monotonic_now_ms();
     let pending_active = PENDING_COMMAND_PRESS.lock().ok().is_some_and(|pending| {
-        pending.as_ref().is_some_and(|press| press.command == cmd && !press.consumed
-            && now - press.started_ms <= COMMAND_MAX_PRESS_RELEASE_MS
-            && press.owner.as_ref().is_some_and(CommandOwner::is_current))
+        pending.as_ref().is_some_and(|press| {
+            press.command == cmd
+                && !press.consumed
+                && now - press.started_ms <= COMMAND_MAX_PRESS_RELEASE_MS
+                && press.owner.as_ref().is_some_and(CommandOwner::is_current)
+        })
     });
-    pending_active || LAST_COMMAND_ACTIVATION.lock().ok()
-        .and_then(|last| last.clone())
-        .is_some_and(|(original, last_ts)| original.command() == cmd && original.is_current()
-            && now - last_ts <= COMMAND_VISUAL_FEEDBACK_MS)
+    pending_active
+        || LAST_COMMAND_ACTIVATION
+            .lock()
+            .ok()
+            .and_then(|last| last.clone())
+            .is_some_and(|(original, last_ts)| {
+                original.command() == cmd
+                    && original.is_current()
+                    && now - last_ts <= COMMAND_VISUAL_FEEDBACK_MS
+            })
 }
 
 /// A GPS row's `(lat, lon)`; the layout names the GPS types and indices
@@ -4665,9 +5010,10 @@ fn log(msg: &str) {
     debug_log::append(msg);
 }
 
-
 fn send_primary_request(cmd: &str, owner: CommandOwner) {
-    if owner.command() != cmd || !owner.is_current() { return; }
+    if owner.command() != cmd || !owner.is_current() {
+        return;
+    }
     if !auth::command_uses_primary_proxy(&auth::current_status(), cmd)
         || !auth::can_send_command(cmd)
     {
@@ -4712,7 +5058,10 @@ mod layout_retry_tests {
     #[test]
     fn layout_retry_backs_off_and_caps() {
         let delays: Vec<u64> = (0..7).map(super::layout_retry_delay_ms).collect();
-        assert_eq!(delays, vec![2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
+        assert_eq!(
+            delays,
+            vec![2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]
+        );
     }
 }
 
@@ -4744,9 +5093,15 @@ impl StationStatus {
     }
     fn style(self) -> &'static str {
         match self {
-            Self::Aborted => "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-error-text,#fecaca); font-weight:600; flex:0 0 auto;",
-            Self::Attention => "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-warning-text,#fde68a); font-weight:600; flex:0 0 auto;",
-            Self::Nominal => "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-success-text,#22c55e); font-weight:600; flex:0 0 auto;",
+            Self::Aborted => {
+                "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-error-text,#fecaca); font-weight:600; flex:0 0 auto;"
+            }
+            Self::Attention => {
+                "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-warning-text,#fde68a); font-weight:600; flex:0 0 auto;"
+            }
+            Self::Nominal => {
+                "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-success-text,#22c55e); font-weight:600; flex:0 0 auto;"
+            }
         }
     }
 }
@@ -4768,7 +5123,11 @@ mod station_status_tests {
 /// The navigation rail title: the layout's `branding.app_name`, else the
 /// session's `station_name` (whose own fallback is the role's default name).
 fn navigation_title(app_name: Option<&str>, station_name: impl FnOnce() -> String) -> String {
-    app_name.map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).unwrap_or_else(station_name)
+    app_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(station_name)
 }
 
 #[cfg(test)]
@@ -4780,10 +5139,23 @@ mod navigation_title_tests {
     fn title_falls_back_to_the_session_station_name() {
         let mut session: SessionStatus = crate::backend_contract::decode("auth/session-operator");
         session.station_name = Some("Pad B".into());
-        assert_eq!(navigation_title(Some("Telemetry Dashboard"), || station_name_of(&session)), "Telemetry Dashboard");
-        assert_eq!(navigation_title(None, || station_name_of(&session)), "Pad B");
-        assert_eq!(navigation_title(Some("  "), || station_name_of(&session)), "Pad B");
+        assert_eq!(
+            navigation_title(Some("Telemetry Dashboard"), || station_name_of(&session)),
+            "Telemetry Dashboard"
+        );
+        assert_eq!(
+            navigation_title(None, || station_name_of(&session)),
+            "Pad B"
+        );
+        assert_eq!(
+            navigation_title(Some("  "), || station_name_of(&session)),
+            "Pad B"
+        );
         session.station_name = None;
-        assert_eq!(navigation_title(None, || station_name_of(&session)), "GroundStation", "the role default stays the last fallback");
+        assert_eq!(
+            navigation_title(None, || station_name_of(&session)),
+            "GroundStation",
+            "the role default stays the last fallback"
+        );
     }
 }

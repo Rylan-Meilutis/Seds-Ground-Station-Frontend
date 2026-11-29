@@ -35,7 +35,12 @@ fn _main_tab_to_str(tab: MainTab) -> &'static str {
 fn _default_main_tab_label(tab: MainTab) -> String {
     let lang = current_language();
     match tab {
-        MainTab::Checklists => localized_copy(&lang, "Checklists", "Listas de verificación", "Listes de contrôle"),
+        MainTab::Checklists => localized_copy(
+            &lang,
+            "Checklists",
+            "Listas de verificación",
+            "Listes de contrôle",
+        ),
         MainTab::State => localized_copy(&lang, "Dashboard", "Panel", "Tableau"),
         MainTab::ConnectionStatus => localized_copy(
             &lang,
@@ -64,9 +69,32 @@ fn _default_main_tab_label(tab: MainTab) -> String {
         MainTab::Mission => {
             localized_copy(&lang, "Mission Live", "Mision en vivo", "Mission en direct")
         }
-        MainTab::StreamManager => localized_copy(&lang, "Stream Manager", "Gestor de transmisión", "Gestion du direct"),
-        MainTab::VoiceChat => localized_copy(&lang, "Voice Chat", "Chat de voz", "Discussion vocale"),
-        MainTab::Media => if auth::can_manage_stream(){localized_copy(&lang, "Cameras & Recordings", "Cámaras y grabaciones", "Caméras et enregistrements")}else{localized_copy(&lang,"Share camera","Compartir cámara","Partager une caméra")},
+        MainTab::StreamManager => localized_copy(
+            &lang,
+            "Stream Manager",
+            "Gestor de transmisión",
+            "Gestion du direct",
+        ),
+        MainTab::VoiceChat => {
+            localized_copy(&lang, "Voice Chat", "Chat de voz", "Discussion vocale")
+        }
+        MainTab::Media => {
+            if auth::can_manage_stream() {
+                localized_copy(
+                    &lang,
+                    "Cameras & Recordings",
+                    "Cámaras y grabaciones",
+                    "Caméras et enregistrements",
+                )
+            } else {
+                localized_copy(
+                    &lang,
+                    "Share camera",
+                    "Compartir cámara",
+                    "Partager une caméra",
+                )
+            }
+        }
         MainTab::Vehicle => localized_copy(&lang, "3D replay", "Repetición 3D", "Relecture 3D"),
         MainTab::Messages => localized_copy(&lang, "Messages", "Mensajes", "Messages"),
         MainTab::Notifications => {
@@ -75,12 +103,28 @@ fn _default_main_tab_label(tab: MainTab) -> String {
         MainTab::Warnings => localized_copy(&lang, "Warnings", "Avisos", "Alertes"),
         MainTab::Errors => localized_copy(&lang, "Errors", "Errores", "Erreurs"),
         MainTab::Data => localized_copy(&lang, "Data", "Datos", "Donnees"),
-        MainTab::DataExport => localized_copy(&lang, "Data Export", "Exportar datos", "Export de donnees"),
-        MainTab::SequenceHistory => localized_copy(&lang, "Sequence history", "Historial de secuencias", "Historique des sequences"),
+        MainTab::DataExport => {
+            localized_copy(&lang, "Data Export", "Exportar datos", "Export de donnees")
+        }
+        MainTab::SequenceHistory => localized_copy(
+            &lang,
+            "Sequence history",
+            "Historial de secuencias",
+            "Historique des sequences",
+        ),
         // Saved layouts, URLs and the station's `tab_labels` keep the id `live-diagrams`.
-        MainTab::LiveDiagrams => localized_copy(&lang, "System overview", "Vista general del sistema", "Vue d'ensemble du système"),
-        MainTab::RawStreams => localized_copy(&lang, "Raw streams", "Flujos sin procesar", "Flux bruts"),
-        MainTab::FlightReview => localized_copy(&lang, "Motor & flight", "Motor y vuelo", "Moteur et vol"),
+        MainTab::LiveDiagrams => localized_copy(
+            &lang,
+            "System overview",
+            "Vista general del sistema",
+            "Vue d'ensemble du système",
+        ),
+        MainTab::RawStreams => {
+            localized_copy(&lang, "Raw streams", "Flujos sin procesar", "Flux bruts")
+        }
+        MainTab::FlightReview => {
+            localized_copy(&lang, "Motor & flight", "Motor y vuelo", "Moteur et vol")
+        }
     }
 }
 
@@ -186,14 +230,23 @@ const DASHBOARD_CUSTOMIZATION_VERSION: u32 = 1;
 
 impl Default for DashboardCustomization {
     fn default() -> Self {
-        Self { order: Vec::new(), hidden: Vec::new(), primary: Vec::new(), shown: Vec::new(), version: DASHBOARD_CUSTOMIZATION_VERSION }
+        Self {
+            order: Vec::new(),
+            hidden: Vec::new(),
+            primary: Vec::new(),
+            shown: Vec::new(),
+            version: DASHBOARD_CUSTOMIZATION_VERSION,
+        }
     }
 }
 
 /// Pages in the top bar by default: the state dashboard, commands, live data
 /// and the map. Everything else that is on sits under More.
 fn _default_primary_tab(tab: MainTab) -> bool {
-    matches!(tab, MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map)
+    matches!(
+        tab,
+        MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map
+    )
 }
 
 /// Specialist and review pages start switched off; Settings → Layout turns
@@ -269,7 +322,9 @@ fn scoped_main_tab_key() -> String {
 }
 
 fn personal_dashboard_customization_key() -> String {
-    let user = auth::current_status().username.unwrap_or_else(|| "anonymous".into());
+    let user = auth::current_status()
+        .username
+        .unwrap_or_else(|| "anonymous".into());
     format!("{}_user_{}", dashboard_customization_key(), user)
 }
 
@@ -294,8 +349,7 @@ fn _available_main_tabs(
     let mut tabs = Vec::new();
     for id in &layout.main_tabs {
         let tab = _main_tab_from_str(id);
-        if !_layout_main_tab_enabled(layout, tab) || tabs.contains(&tab)
-        {
+        if !_layout_main_tab_enabled(layout, tab) || tabs.contains(&tab) {
             continue;
         }
         if tab == MainTab::Actions && !_actions_tab_has_visible_actions(layout, abort_only_mode) {
@@ -315,13 +369,24 @@ fn _available_main_tabs(
     if !tabs.contains(&MainTab::Mission) {
         tabs.insert(0, MainTab::Mission);
     }
-    for tab in [MainTab::VoiceChat, MainTab::Media, MainTab::Vehicle, MainTab::Checklists] {
-        if !tabs.contains(&tab) { tabs.push(tab); }
+    for tab in [
+        MainTab::VoiceChat,
+        MainTab::Media,
+        MainTab::Vehicle,
+        MainTab::Checklists,
+    ] {
+        if !tabs.contains(&tab) {
+            tabs.push(tab);
+        }
     }
-    tabs.retain(|tab| *tab != MainTab::State
-        && (*tab != MainTab::VoiceChat || auth::can_join_voice())
-        && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream())));
-    if auth::can_manage_stream() && !tabs.contains(&MainTab::StreamManager) { tabs.push(MainTab::StreamManager); }
+    tabs.retain(|tab| {
+        *tab != MainTab::State
+            && (*tab != MainTab::VoiceChat || auth::can_join_voice())
+            && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream()))
+    });
+    if auth::can_manage_stream() && !tabs.contains(&MainTab::StreamManager) {
+        tabs.push(MainTab::StreamManager);
+    }
     tabs.retain(|tab| *tab != MainTab::StreamManager || auth::can_manage_stream());
     // Older layouts must expose recording export without a server config migration.
     if !tabs.contains(&MainTab::DataExport) {
@@ -335,17 +400,30 @@ fn _available_main_tabs(
     // the session may already see (docs/live-diagrams.md).
     // The motor and flight summary reads recorded and live telemetry the
     // session may already see (GroundStation26 backend/src/flight_review.rs).
-    for tab in [MainTab::LiveDiagrams, MainTab::RawStreams, MainTab::FlightReview] {
+    for tab in [
+        MainTab::LiveDiagrams,
+        MainTab::RawStreams,
+        MainTab::FlightReview,
+    ] {
         if auth::can_view_data() && !tabs.contains(&tab) {
             tabs.push(tab);
         }
     }
-    tabs.retain(|tab| !matches!(tab, MainTab::LiveDiagrams | MainTab::RawStreams | MainTab::FlightReview) || auth::can_view_data());
+    tabs.retain(|tab| {
+        !matches!(
+            tab,
+            MainTab::LiveDiagrams | MainTab::RawStreams | MainTab::FlightReview
+        ) || auth::can_view_data()
+    });
     tabs.insert(0, MainTab::State);
     tabs
 }
 
-fn open_dashboard_tool(tab: MainTab, mut active: Signal<MainTab>, mut customization: Signal<DashboardCustomization>) {
+fn open_dashboard_tool(
+    tab: MainTab,
+    mut active: Signal<MainTab>,
+    mut customization: Signal<DashboardCustomization>,
+) {
     let mut next = customization.read().clone();
     if next.is_hidden(tab) {
         next.show(tab);
@@ -355,9 +433,23 @@ fn open_dashboard_tool(tab: MainTab, mut active: Signal<MainTab>, mut customizat
     active.set(tab);
 }
 
-fn _ordered_available_main_tabs(layout: &LayoutConfig, abort_only_mode: bool, calibration: Option<bool>, customization: &DashboardCustomization) -> Vec<MainTab> {
+fn _ordered_available_main_tabs(
+    layout: &LayoutConfig,
+    abort_only_mode: bool,
+    calibration: Option<bool>,
+    customization: &DashboardCustomization,
+) -> Vec<MainTab> {
     let mut tabs = _available_main_tabs(layout, abort_only_mode, calibration);
-    tabs.sort_by_key(|tab| (*tab != MainTab::State, customization.order.iter().position(|id| id == _main_tab_to_str(*tab)).unwrap_or(usize::MAX)));
+    tabs.sort_by_key(|tab| {
+        (
+            *tab != MainTab::State,
+            customization
+                .order
+                .iter()
+                .position(|id| id == _main_tab_to_str(*tab))
+                .unwrap_or(usize::MAX),
+        )
+    });
     tabs
 }
 
@@ -388,9 +480,11 @@ fn _configured_main_tabs(
         tabs.insert(notifications_idx, MainTab::Messages);
     }
     // The primary dashboard stays reachable regardless of old tab customization.
-    tabs.retain(|tab| *tab != MainTab::State
-        && (*tab != MainTab::VoiceChat || auth::can_join_voice())
-        && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream())));
+    tabs.retain(|tab| {
+        *tab != MainTab::State
+            && (*tab != MainTab::VoiceChat || auth::can_join_voice())
+            && (*tab != MainTab::Media || (auth::can_publish_camera() || auth::can_manage_stream()))
+    });
     tabs.insert(0, MainTab::State);
     tabs
 }
@@ -403,9 +497,14 @@ fn _primary_and_more_tabs(
     calibration_has_sensors: Option<bool>,
     customization: &DashboardCustomization,
 ) -> (Vec<MainTab>, Vec<MainTab>) {
-    _configured_main_tabs(layout, abort_only_mode, calibration_has_sensors, customization)
-        .into_iter()
-        .partition(|tab| customization.is_primary(*tab))
+    _configured_main_tabs(
+        layout,
+        abort_only_mode,
+        calibration_has_sensors,
+        customization,
+    )
+    .into_iter()
+    .partition(|tab| customization.is_primary(*tab))
 }
 
 // ---------- Base URL config ----------
@@ -704,7 +803,9 @@ impl WsSender {
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(local) = &self.local {
-                return local.unbounded_send(queued).map_err(|_| "ws channel closed".to_string());
+                return local
+                    .unbounded_send(queued)
+                    .map_err(|_| "ws channel closed".to_string());
             }
             let ws = self.ws.as_ref().ok_or("connection is not open")?;
             if ws.ready_state() != web_sys::WebSocket::OPEN {
@@ -726,7 +827,8 @@ impl WsSender {
 }
 
 static WS_SENDER: GlobalSignal<Option<WsSender>> = Signal::global(|| None::<WsSender>);
-pub(super) static COMMAND_PROXY_STATUS: GlobalSignal<Option<auth::CommandProxyStatus>> = Signal::global(|| None);
+pub(super) static COMMAND_PROXY_STATUS: GlobalSignal<Option<auth::CommandProxyStatus>> =
+    Signal::global(|| None);
 pub(super) static COMMAND_PROXY_MESSAGE: GlobalSignal<Option<String>> = Signal::global(|| None);
 pub(super) static COMMAND_SEND_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None);
 
@@ -736,7 +838,9 @@ mod dashboard_customization_tests {
 
     #[test]
     fn media_tabs_roundtrip_and_customization_hides_optional_tools() {
-        let layout: LayoutConfig = serde_json::from_str(include_str!("../../docs/api-examples/layout.minimal.json")).unwrap();
+        let layout: LayoutConfig =
+            serde_json::from_str(include_str!("../../docs/api-examples/layout.minimal.json"))
+                .unwrap();
         for tab in [MainTab::VoiceChat, MainTab::Media, MainTab::StreamManager] {
             assert!(_main_tab_from_str(_main_tab_to_str(tab)) == tab);
         }
@@ -753,35 +857,60 @@ mod dashboard_customization_tests {
         let editor_tabs = _ordered_available_main_tabs(&layout, false, None, &customization);
         assert!(editor_tabs[0] == MainTab::State);
         assert!(editor_tabs[1] == MainTab::Mission);
-        assert!(!editor_tabs.contains(&MainTab::Media),"Customization cannot grant camera permissions");
+        assert!(
+            !editor_tabs.contains(&MainTab::Media),
+            "Customization cannot grant camera permissions"
+        );
     }
 
     #[test]
     fn fresh_layouts_start_small_and_saved_layouts_keep_their_pages() {
         let fresh = DashboardCustomization::default();
-        for tab in [MainTab::State, MainTab::Actions, MainTab::Data, MainTab::Map] {
+        for tab in [
+            MainTab::State,
+            MainTab::Actions,
+            MainTab::Data,
+            MainTab::Map,
+        ] {
             assert!(fresh.is_primary(tab) && !fresh.is_hidden(tab));
         }
         for tab in [MainTab::Checklists, MainTab::Warnings, MainTab::Mission] {
-            assert!(!fresh.is_primary(tab) && !fresh.is_hidden(tab), "{} is under More", _main_tab_to_str(tab));
+            assert!(
+                !fresh.is_primary(tab) && !fresh.is_hidden(tab),
+                "{} is under More",
+                _main_tab_to_str(tab)
+            );
         }
-        for tab in [MainTab::RawStreams, MainTab::NetworkTopology, MainTab::Detailed, MainTab::LiveDiagrams] {
+        for tab in [
+            MainTab::RawStreams,
+            MainTab::NetworkTopology,
+            MainTab::Detailed,
+            MainTab::LiveDiagrams,
+        ] {
             assert!(fresh.is_hidden(tab), "{} starts off", _main_tab_to_str(tab));
         }
         // A layout saved before this change has no version: nothing new is hidden.
-        let legacy: DashboardCustomization = serde_json::from_str(r#"{"order":["map","state"],"hidden":["errors"]}"#).unwrap();
+        let legacy: DashboardCustomization =
+            serde_json::from_str(r#"{"order":["map","state"],"hidden":["errors"]}"#).unwrap();
         assert_eq!(legacy.version, 0);
-        assert!(!legacy.is_hidden(MainTab::RawStreams) && !legacy.is_hidden(MainTab::NetworkTopology));
+        assert!(
+            !legacy.is_hidden(MainTab::RawStreams) && !legacy.is_hidden(MainTab::NetworkTopology)
+        );
         assert!(legacy.is_hidden(MainTab::Errors));
         assert!(legacy.is_primary(MainTab::Map) && !legacy.is_primary(MainTab::Checklists));
         // Turning an off-by-default page on sticks.
         let mut next = fresh.clone();
         next.show(MainTab::RawStreams);
         assert!(!next.is_hidden(MainTab::RawStreams));
-        let roundtrip: DashboardCustomization = serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
+        let roundtrip: DashboardCustomization =
+            serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
         assert_eq!(roundtrip, next);
         // The dashboard can never be hidden or leave the top bar.
-        let odd = DashboardCustomization { hidden: vec!["state".into()], primary: vec!["map".into()], ..Default::default() };
+        let odd = DashboardCustomization {
+            hidden: vec!["state".into()],
+            primary: vec!["map".into()],
+            ..Default::default()
+        };
         assert!(!odd.is_hidden(MainTab::State) && odd.is_primary(MainTab::State));
     }
 }

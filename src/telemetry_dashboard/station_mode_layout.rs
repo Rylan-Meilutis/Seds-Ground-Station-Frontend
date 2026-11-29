@@ -19,8 +19,7 @@ static LAYOUT_GENERATION: GlobalSignal<u64> = Signal::global(|| 0);
 /// Backend-announced in-process mode switches: (sequence, announced epoch).
 /// The websocket `StationModeChanged` frame advances it; the runtime layout
 /// hook re-reads the layout and action policy without waiting for a poll.
-static STATION_MODE_CHANGE: GlobalSignal<(u64, Option<String>)> =
-    Signal::global(|| (0, None));
+static STATION_MODE_CHANGE: GlobalSignal<(u64, Option<String>)> = Signal::global(|| (0, None));
 
 fn next_layout_generation() -> u64 {
     let next = LAYOUT_GENERATION.peek().wrapping_add(1);
@@ -62,16 +61,13 @@ fn use_runtime_mode_layout_refresh(signals: RuntimeLayoutSignals) {
         let observed = station_mode_observer::OBSERVED.read().clone();
         if change != *handled_change.peek() {
             handled_change.set(change);
-            let target = announced.or_else(|| {
-                observed
-                    .as_ref()
-                    .and_then(|o| o.value.policy_epoch.clone())
-            });
+            let target =
+                announced.or_else(|| observed.as_ref().and_then(|o| o.value.policy_epoch.clone()));
             refresh_layout_after_runtime_mode(signals, displayed_epoch, in_flight, target);
             return;
         }
-        let Some(observed) = observed
-            .filter(|o| o.current(monotonic_now_ms()) && o.value.admissions_open)
+        let Some(observed) =
+            observed.filter(|o| o.current(monotonic_now_ms()) && o.value.admissions_open)
         else {
             return;
         };

@@ -62,8 +62,8 @@ struct FlightStateMsg {
 pub struct AlertMsg {
     pub timestamp_ms: i64,
     pub message: String,
-    #[serde(default,flatten)]
-    pub condition:Option<alert_conditions::ConditionLink>,
+    #[serde(default, flatten)]
+    pub condition: Option<alert_conditions::ConditionLink>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Default, PartialEq, Eq)]
@@ -307,7 +307,12 @@ pub(crate) struct CaptureBriefMsg {
 
 impl RecordingStatusMsg {
     pub(crate) fn idle() -> Self {
-        Self { mode: "idle".into(), db_path: None, always_on: false, captures: Vec::new() }
+        Self {
+            mode: "idle".into(),
+            db_path: None,
+            always_on: false,
+            captures: Vec::new(),
+        }
     }
 }
 
@@ -475,8 +480,8 @@ struct AlertDto {
     pub timestamp_ms: i64,
     pub severity: String, // "warning" | "error"
     pub message: String,
-    #[serde(default,flatten)]
-    pub condition:Option<alert_conditions::ConditionLink>,
+    #[serde(default, flatten)]
+    pub condition: Option<alert_conditions::ConditionLink>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -604,10 +609,13 @@ impl BoardAbortSnapshot {
         self.active_errors.iter().any(|error| error.board == board)
     }
     fn launch_blocking_errors(&self) -> impl Iterator<Item = &BoardAbortError> {
-        self.active_errors.iter().filter(|error| error.launch_blocking)
+        self.active_errors
+            .iter()
+            .filter(|error| error.launch_blocking)
     }
     fn launch_blocking_history_error(&self) -> Option<&str> {
-        self.history_error_message().filter(|_| self.history_blocks_launch)
+        self.history_error_message()
+            .filter(|_| self.history_blocks_launch)
     }
     fn reconciled(mut self, previous: &Self, source_epoch: u64) -> Self {
         if previous.source_epoch == Some(source_epoch) && self.version < previous.version {
@@ -638,11 +646,22 @@ impl BoardAbortSnapshot {
         self.active_error_count_visible(&Default::default())
     }
     /// Active errors still shown: dismissed AV-bay aborts are left out.
-    fn visible_active_errors(&self, dismissed: &std::collections::BTreeSet<(String, u64)>) -> Vec<BoardAbortError> {
-        self.active_errors.iter().filter(|error| !dismissed.contains(&error.dismissal_key())).cloned().collect()
+    fn visible_active_errors(
+        &self,
+        dismissed: &std::collections::BTreeSet<(String, u64)>,
+    ) -> Vec<BoardAbortError> {
+        self.active_errors
+            .iter()
+            .filter(|error| !dismissed.contains(&error.dismissal_key()))
+            .cloned()
+            .collect()
     }
-    fn active_error_count_visible(&self, dismissed: &std::collections::BTreeSet<(String, u64)>) -> usize {
-        self.visible_active_errors(dismissed).len() + usize::from(self.history_error_message().is_some())
+    fn active_error_count_visible(
+        &self,
+        dismissed: &std::collections::BTreeSet<(String, u64)>,
+    ) -> usize {
+        self.visible_active_errors(dismissed).len()
+            + usize::from(self.history_error_message().is_some())
     }
     fn missing_required_state(&self) -> &[String] {
         self.missing_required_state.as_deref().unwrap_or_default()
@@ -659,7 +678,14 @@ impl BoardAbortSnapshot {
             return;
         }
         for control in &mut policy.controls {
-            if policy.local_phase_controls && matches!(control.cmd.as_str(),"AdvanceFlightState"|"RewindFlightState") {continue;}
+            if policy.local_phase_controls
+                && matches!(
+                    control.cmd.as_str(),
+                    "AdvanceFlightState" | "RewindFlightState"
+                )
+            {
+                continue;
+            }
             if matches!(
                 control.cmd.as_str(),
                 "Launch" | "GroundStationLaunch" | "AdvanceFlightState" | "RewindFlightState"
@@ -707,18 +733,33 @@ mod board_abort_message_tests {
         assert_eq!(snapshot.visible_active_errors(&dismissed)[0].board, "VB");
         let mut again = snapshot.clone();
         again.active_errors[0].timestamp_ms = 99;
-        assert_eq!(again.active_error_count_visible(&dismissed), 2, "a new Abort shows again");
+        assert_eq!(
+            again.active_error_count_visible(&dismissed),
+            2,
+            "a new Abort shows again"
+        );
     }
     #[test]
     fn absent_board_abort_stays_visible_without_disabling_launch() {
-        let error=|blocking:bool|serde_json::json!({"source":"board_abort:VB","board":"VB","board_label":"Valve Board",
-            "timestamp_ms":1,"message":"m","launch_blocking":blocking});
-        let snapshot=|blocking:bool|serde_json::from_value::<BoardAbortSnapshot>(
-            serde_json::json!({"version":1,"active_errors":[error(blocking)]})).unwrap();
-        let absent=snapshot(false);
-        assert_eq!(absent.active_error_count(),1);
+        let error = |blocking: bool| {
+            serde_json::json!({"source":"board_abort:VB","board":"VB","board_label":"Valve Board",
+            "timestamp_ms":1,"message":"m","launch_blocking":blocking})
+        };
+        let snapshot = |blocking: bool| {
+            serde_json::from_value::<BoardAbortSnapshot>(
+                serde_json::json!({"version":1,"active_errors":[error(blocking)]}),
+            )
+            .unwrap()
+        };
+        let absent = snapshot(false);
+        assert_eq!(absent.active_error_count(), 1);
         assert!(absent.launch_message().is_none());
-        assert!(snapshot(true).launch_message().unwrap().contains("Valve Board"));
+        assert!(
+            snapshot(true)
+                .launch_message()
+                .unwrap()
+                .contains("Valve Board")
+        );
         // A station without the field keeps blocking.
         let legacy:BoardAbortSnapshot=serde_json::from_value(serde_json::json!({"version":1,"active_errors":[
             {"source":"s","board":"VB","board_label":"Valve Board","timestamp_ms":1,"message":"m"}]})).unwrap();
@@ -726,11 +767,19 @@ mod board_abort_message_tests {
     }
     #[test]
     fn hitl_history_error_is_reported_without_disabling_launch() {
-        let report=|blocks:bool|serde_json::from_value::<BoardAbortSnapshot>(serde_json::json!({
-            "version":1,"history_error":"Journal corrupt","history_blocks_launch":blocks})).unwrap();
+        let report = |blocks: bool| {
+            serde_json::from_value::<BoardAbortSnapshot>(serde_json::json!({
+            "version":1,"history_error":"Journal corrupt","history_blocks_launch":blocks}))
+            .unwrap()
+        };
         assert!(report(false).launch_message().is_none());
-        assert_eq!(report(false).active_error_count(),1);
-        assert!(report(true).launch_message().unwrap().contains("Journal corrupt"));
+        assert_eq!(report(false).active_error_count(), 1);
+        assert!(
+            report(true)
+                .launch_message()
+                .unwrap()
+                .contains("Journal corrupt")
+        );
     }
     fn snapshot(value: serde_json::Value) -> BoardAbortSnapshot {
         serde_json::from_value(value).unwrap()
@@ -795,13 +844,14 @@ mod board_abort_message_tests {
             assert!(next.controls[..4].iter().all(|c| !c.enabled));
             assert!(next.controls[4..].iter().all(|c| c.enabled));
             assert!(current.launch_message().is_some());
-            let mut local=policy(); local.local_phase_controls=true;
-            local.controls[3].enabled=false; // server boundary denial stays denied
+            let mut local = policy();
+            local.local_phase_controls = true;
+            local.controls[3].enabled = false; // server boundary denial stays denied
             current.constrain_launch_policy(&mut local);
             assert!(!local.controls[0].enabled && !local.controls[1].enabled);
             assert!(local.controls[2].enabled);
             assert!(!local.controls[3].enabled);
-            assert!(local.controls[4..].iter().all(|c|c.enabled));
+            assert!(local.controls[4..].iter().all(|c| c.enabled));
         }
         // HITL proof enforcement is server-scoped, never inferred from raw history.
         let optional = snapshot(
@@ -872,7 +922,8 @@ mod cosmetic_requested_decode_tests {
     fn requested_field_is_optional_and_does_not_become_actuation() {
         let legacy: super::ActionControl = serde_json::from_str(
             r#"{"cmd":"ToggleAvBayUnderglow","enabled":true,"blink":"none","actuated":true}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(legacy.requested, None);
         let current: super::ActionControl = serde_json::from_str(
             r#"{"cmd":"ToggleAvBayUnderglow","enabled":true,"blink":"none","actuated":null,"requested":false}"#,

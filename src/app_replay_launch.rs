@@ -34,7 +34,10 @@ fn replay_drop_target(status: Signal<String>) -> (impl FnMut(DragEvent), impl Fn
         move |event: DragEvent| event.prevent_default(),
         move |event: DragEvent| {
             event.prevent_default();
-            if let Some(file) = dioxus::html::HasFileData::files(&**event).into_iter().next() {
+            if let Some(file) = dioxus::html::HasFileData::files(&**event)
+                .into_iter()
+                .next()
+            {
                 launch_replay_file(file, status);
             }
         },
@@ -54,7 +57,10 @@ fn OpenReplayFile(status: Signal<String>) -> Element {
     #[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
     let recent: Vec<(String, std::path::PathBuf)> = Vec::new();
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
-    let recent: Vec<(String, std::path::PathBuf)> = recent.into_iter().map(|entry| (entry.name, entry.path)).collect();
+    let recent: Vec<(String, std::path::PathBuf)> = recent
+        .into_iter()
+        .map(|entry| (entry.name, entry.path))
+        .collect();
     rsx! {
         style { {include_str!("open_replay.css")} }
         div { class: "gs26-open-replay",
@@ -115,5 +121,9 @@ fn reopen_recent(_path: std::path::PathBuf, _status: Signal<String>) {}
 /// Where the replay view's leave button goes from a replay opened with no
 /// station: back to connection setup.
 fn replay_exit_label() -> &'static str {
-    if cfg!(target_arch = "wasm32") { "Leave replay" } else { "Back to connection" }
+    if cfg!(target_arch = "wasm32") {
+        "Leave replay"
+    } else {
+        "Back to connection"
+    }
 }

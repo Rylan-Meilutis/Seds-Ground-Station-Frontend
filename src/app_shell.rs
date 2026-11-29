@@ -54,7 +54,6 @@ html, body {
 * { box-sizing: border-box; }
 "#;
 
-
 fn shell_theme() -> ThemeConfig {
     telemetry_dashboard::app_shell_theme()
 }
