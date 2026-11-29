@@ -21,7 +21,7 @@ the button can be pressed again. In-progress, paused and completed observations
 have text labels; loss of status clears the indication. Sending a request does
 not establish sequence completion or a physical valve position.
 
-Operating mode selection belongs in **Settings → Ground Station → Mission**.
+Operating mode selection belongs in **Settings → Ground Station → Mode**.
 Its optional [backend-defined mode API](docs/station-modes.md) accepts custom IDs,
 labels and explicit mode/Simulation pairs without SEDS board names or recovery endpoints.
 Simulation is an independent draft; actual telemetry and actions use the backend-reported domain. A backend

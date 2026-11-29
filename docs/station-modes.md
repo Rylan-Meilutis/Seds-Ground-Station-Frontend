@@ -1,8 +1,9 @@
 # Backend-defined runtime modes and Simulation
 
-Settings → Ground Station presents policy mode and Simulation above its ordinary
-configuration sections. These separately owned controls remain visible while
-ordinary admissions are closed, so explicitly offered backend repair stays reachable.
+Settings → Ground Station → Mode presents policy mode and Simulation. These
+separately owned controls, and the section chips that reach them, stay outside the
+ordinary settings body and remain visible while ordinary admissions are closed, so
+explicitly offered backend repair stays reachable.
 Client settings stay per client/account. Calibration procedures stay in Calibration;
 board recovery, network health and Startup reset stay in Connectivity.
 

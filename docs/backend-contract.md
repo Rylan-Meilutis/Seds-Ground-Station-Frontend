@@ -440,7 +440,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/station_positions` | → `{ground_station, rrls, ...}` document | Admin → Station positions | admin | M |
 | POST | `/api/station_positions` | `Update` → document | Admin → Station positions | admin | M |
 | GET | `/api/antenna/status` | → `{ground_station?: StationFix, rrls?: StationFix, ...rssi}`; `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers, antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
-| GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Mission → Launch site | view_data | M |
+| GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Fill & launch → Launch site | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` request → any | same | send_commands | M |
 
 GroundStation26 detail: `docs/backend/station-positions.md`,
@@ -452,12 +452,12 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | --- | --- | --- | --- | --- | --- |
 | GET | `/flightstate` | → `{state, ...detail}` ([detail](backend-api.md#get-flightstate)) | header, mission phase, connect test | view_data | K |
 | GET | `/api/launch_clock` | → `LaunchClockMsg` ([detail](backend-api.md#get-apilaunch_clock)) | seed | view_data | K |
-| GET | `/api/flight_setup` | → `FlightSetupConfig` ([detail](backend-api.md#get-apiflight_setup)) | Settings → Mission | send_commands | M |
+| GET | `/api/flight_setup` | → `FlightSetupConfig` ([detail](backend-api.md#get-apiflight_setup)) | Settings → Fill & launch | send_commands | M |
 | POST | `/api/flight_setup` | `FlightSetupConfig` → same ([detail](backend-api.md#post-apiflight_setup)) | same | send_commands | M |
 | POST | `/api/flight_setup/apply` | `{}` → `FlightSetupApplyResponse` ([detail](backend-api.md#post-apiflight_setupapply)) | same | send_commands | M |
 | GET | `/api/fill_targets` | → `FillTargetsConfig` ([detail](backend-api.md#get-apifill_targets), [example](api-examples/fill-targets.json)) | seed, Data tab, Loadcells settings | view_data | K |
 | POST | `/api/fill_targets` | `FillTargetsConfig` → same ([detail](backend-api.md#post-apifill_targets)) | Settings | send_commands | M |
-| GET | `/api/auto_zero` | → `{enabled?, before_launch?}` | Settings → Mission | send_commands | option shown off |
+| GET | `/api/auto_zero` | → `{enabled?, before_launch?}` | Settings → Fill & launch | send_commands | option shown off |
 | POST | `/api/auto_zero` | `{enabled}` or `{before_launch}` → same | same | send_commands | M |
 | POST | `/api/auto_zero/launch/cancel` | empty → 2xx | launch zero notice | `Launch` allowed | M |
 | GET | `/api/gse/status` | → GSE status (sequences, pressures, qualification) | GSE panel, sequence progress, settings | view_data | H |
@@ -647,7 +647,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | POST | `/api/apogee_planner/calibrate_flight` | `{actual_apogee_m}` → `Status` | same | send_commands | M |
 | POST | `/api/apogee_planner/ork` | OpenRocket file (octet-stream) → `Status` | same | send_commands | M |
 | DELETE | `/api/apogee_planner/ork` | none → `Status` | same | send_commands | M |
-| GET | `/api/flight_plans` | → `{plans: [PlanSummary], defaults: PlanRequest, limits: {max_samples, max_plans}}` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)) | Settings → Mission → Flight simulation | view_data | M |
+| GET | `/api/flight_plans` | → `{plans: [PlanSummary], defaults: PlanRequest, limits: {max_samples, max_plans}}` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)) | Settings → Flight → Flight simulation | view_data | M |
 | POST | `/api/flight_plans/run` | `PlanRequest` → plan document (any station mode; read-only computation) | same | send_commands | M (station's refusal shown) |
 | GET | `/api/flight_plans/{id}` | → plan document | same; Map tab "Show on map"; 3D replay comparison | view_data | M |
 | DELETE | `/api/flight_plans/{id}` | none → `{deleted: id}` | same | send_commands | M |
@@ -655,7 +655,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/flight_plans/{id}/json` | plan document as attachment `<id>.json` | same → Export JSON | view_data | M |
 | GET | `/api/flight_plans/{id}/bundle` | `.gsreplay` with `manifest.predicted: true` ([replay-bundle.md](replay-bundle.md#predicted-bundles-flight-plans)) | same → Play in replay (offline workspace) | view_data | M |
 | GET | `/api/los_prediction` | → `LosState` ([5.8.1](#581-flight-plans-loss-of-signal-prediction-and-map-overlays)), polled every 2 s on the Map tab | Map tab card and overlay; phone watch relay | view_data | K (no card; 404 polls every 30 s) |
-| PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Mission → Loss-of-signal prediction | admin | M |
+| PUT | `/api/los_prediction/settings` | `{enabled, timeout_s}` (2–60 s) → any | Settings → Flight → Loss-of-signal prediction | admin | M |
 | POST | `/api/los_prediction/simulate` | `{last_fix: {t_ms, lat_deg, lon_deg, alt_msl_m, ve_mps?, vn_mps?, vu_mps?}, phase, elapsed_s, site?}` → `LosState` with `state: "predicting"` | 3D replay → Simulate signal loss here (disabled offline) | view_data | M |
 
 See [recorded-vehicle-replay.md](recorded-vehicle-replay.md) and GroundStation26
@@ -777,7 +777,7 @@ semi_minor_m, major_bearing_deg, confidence, polygon}`, `landing_points`),
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/station_mode` | → mode status (`mode`, `label`, ...) | header mode label (`station_mode.rs`) | view_data | H |
-| GET | `/api/station-modes` | → mode capabilities V2 ([station-modes.md](station-modes.md), [example](api-examples/station-modes.custom.json)) | Settings → Mission | view_data | C |
+| GET | `/api/station-modes` | → mode capabilities V2 ([station-modes.md](station-modes.md), [example](api-examples/station-modes.custom.json)) | Settings → Mode | view_data | C |
 | POST | `/api/station-modes/prepare` | option → challenge | same | admin per backend | M |
 | POST | `/api/station-modes/confirm` | challenge answer → accepted | same | admin per backend | M |
 | GET | `/api/mission-settings` | → paired settings `Status`; the `mission/gse_limits` summary adds "Launch mass window" (`launch_mass_min_kg` to `launch_mass_max_kg`) only when the document has both | Settings → Network (paired settings) | view_data | M |

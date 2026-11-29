@@ -597,10 +597,7 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
     };
     rsx! {
         section { "data-los-settings": "", style: "display:grid;gap:8px;min-width:0;",
-            h3 { style: "margin:0;", "Loss-of-signal prediction" }
-            p { style: "margin:0;color:{theme.text_muted};",
-                "When no rocket packet arrives for the timeout during a flight, the station predicts the rocket's position and landing point from the last fix and the wind, and the Map tab and watches show it as “Predicted: no signal”. It is advisory and never replaces a real fix."
-            }
+            super::info_modal::InfoHeading { title: "Loss-of-signal prediction", info: "When no rocket packet arrives for the timeout during a flight, the station predicts the rocket's position and landing point from the last fix and the wind, and the Map tab and watches show it as “Predicted: no signal”.\n\nIt is advisory and never replaces a real fix." }
             if !admin {
                 p { style: "margin:0;color:{theme.text_muted};", "data-los-settings-read-only": "",
                     {format!("Prediction {}, after {} s without signal. An administrator changes this.", if s.settings.enabled { "on" } else { "off" }, s.settings.timeout_s)}

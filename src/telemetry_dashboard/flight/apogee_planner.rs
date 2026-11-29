@@ -459,10 +459,7 @@ pub(super) fn ApogeePlannerView(
 
     rsx! {
         section { class: "gs26-apogee-planner", "data-apogee-planner": "", style: "display:grid;gap:10px;min-width:0;",
-            h3 { style: "margin:0;", "Apogee planner" }
-            p { style: "margin:0;color:{theme.text_muted};",
-                "Computes the nitrous fill mass and supercharge pressure that reach the target apogee in the given weather. Applying a plan only sets the fill targets; it is allowed before the fill starts, and not in Test fire or Testing mode."
-            }
+            super::info_modal::InfoHeading { title: "Apogee planner", info: "Computes the nitrous fill mass and supercharge pressure that reach the target apogee in the given weather.\n\nApplying a plan only sets the fill targets; it is allowed before the fill starts, and not in Test fire or Testing mode." }
             if !admin {
                 p { role: "status", "data-planner-read-only": "", style: "margin:0;color:{theme.text_muted};", "Read only: an administrator changes the planner settings." }
             }

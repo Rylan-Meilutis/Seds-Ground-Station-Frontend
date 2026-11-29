@@ -348,10 +348,7 @@ pub(super) fn FlightSimView(
 
     rsx! {
         section { class: "gs26-flight-sim", "data-flight-sim": "", style: "display:grid;gap:10px;min-width:0;",
-            h3 { style: "margin:0;", "Flight simulation" }
-            p { style: "margin:0;color:{theme.text_muted};",
-                "Runs a flight or burn simulation on the station from the inputs below and stores it as a plan. It only computes; nothing is actuated, and it is allowed in any station mode."
-            }
+            super::info_modal::InfoHeading { title: "Flight simulation", info: "Runs a flight or burn simulation on the station from the inputs below and stores it as a plan.\n\nIt only computes; nothing is actuated, and it is allowed in any station mode." }
             if let Some(reason) = reason {
                 p { role: "status", "data-flight-sim-read-only": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
             }

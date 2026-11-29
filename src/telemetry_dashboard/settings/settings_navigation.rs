@@ -4,19 +4,35 @@ use dioxus::prelude::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::telemetry_dashboard) enum StationSection {
     Mission,
+    Flight,
     Loadcells,
     Sequences,
     Network,
     Safety,
+    Mode,
     Administration,
 }
 impl StationSection {
+    /// Every section in display order; Administration is shown to
+    /// administrators only.
+    pub(super) const ALL: [Self; 8] = [
+        Self::Mission,
+        Self::Loadcells,
+        Self::Sequences,
+        Self::Flight,
+        Self::Network,
+        Self::Safety,
+        Self::Mode,
+        Self::Administration,
+    ];
     pub(super) fn parse(value: &str) -> Self {
         match value {
+            "flight" => Self::Flight,
             "loadcells" => Self::Loadcells,
             "sequences" => Self::Sequences,
             "network" => Self::Network,
             "safety" => Self::Safety,
+            "mode" => Self::Mode,
             "administration" => Self::Administration,
             _ => Self::Mission,
         }
@@ -24,20 +40,24 @@ impl StationSection {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::Mission => "mission",
+            Self::Flight => "flight",
             Self::Loadcells => "loadcells",
             Self::Sequences => "sequences",
             Self::Network => "network",
             Self::Safety => "safety",
+            Self::Mode => "mode",
             Self::Administration => "administration",
         }
     }
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Mission => "Mission",
+            Self::Mission => "Fill & launch",
+            Self::Flight => "Flight",
             Self::Loadcells => "Loadcells",
             Self::Sequences => "Sequences & limits",
             Self::Network => "Network & clocks",
-            Self::Safety => "About safety",
+            Self::Safety => "Safety",
+            Self::Mode => "Mode",
             Self::Administration => "Administration",
         }
     }
@@ -492,15 +512,16 @@ mod tests {
         assert_eq!(normalize_scope("unknown"), "client");
         assert_eq!(normalize_scope("station"), "station");
         assert_eq!(StationSection::parse("unknown"), StationSection::Mission);
-        for section in [
-            StationSection::Mission,
-            StationSection::Loadcells,
-            StationSection::Sequences,
-            StationSection::Network,
-            StationSection::Administration,
-        ] {
+        for section in StationSection::ALL {
             assert_eq!(StationSection::parse(section.key()), section);
         }
+        let labels: std::collections::HashSet<_> =
+            StationSection::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(
+            labels.len(),
+            StationSection::ALL.len(),
+            "labels are distinct"
+        );
     }
 }
 
