@@ -850,6 +850,8 @@ GroundStation26 `docs/frontend/api.md` ("Firmware OTA endpoints") and
 | --- | --- | --- | --- | --- | --- |
 | GET | `/api/live_streams` | → `LiveStreamConfig` ([detail](backend-api.md#get-apilive_streams), [manager](api-examples/live-streams.json) / [viewer](api-examples/live-streams-viewer.json) examples) | Live stream tab, studio, custom dashboard, recorded replay | view_data | H |
 | POST | `/api/live_streams/control` | `BroadcastState` → `BroadcastState` ([detail](backend-api.md#post-apilive_streamscontrol)) | studio, rundown, live stream tab | `can_manage_stream` | M |
+| POST | `/api/video/streams/{id}/start` | no body → `CameraRunning {id, running: true}` ([fixture](../tests/fixtures/backend-contract/cameras/start.json)); `409` for a `browser-` camera | dashboard camera cards (`custom_dashboard.rs`), `/media` page | `can_manage_stream` | card shows the error |
+| POST | `/api/video/streams/{id}/stop` | no body → `CameraRunning {id, running: false}` ([fixture](../tests/fixtures/backend-contract/cameras/stop.json)); disconnects the camera | same | `can_manage_stream` | card shows the error |
 | GET | `/api/studio` | → `StudioView`: `revision`, `program_url`, `program_scene_id`, `on_air`, `transition {kind: cut\|fade, duration_ms}`, `take_seq`, `layouts[]`, `scenes[]`, `sources[]`, `presets[]`, `limits` ([fixture](../tests/fixtures/backend-contract/studio/view.json), section 5.12.1) | Stream manager (`stream_switcher.rs`), polled every 2 s | `can_manage_stream` | H (status line) |
 | POST | `/api/studio/layouts` | `{revision, layouts}` → `StudioView`; 409 on a stale revision, 400 when a scene still fills a removed layout/slot | Stream manager layout editor | `can_manage_stream` | M (draft kept) |
 | POST | `/api/studio/scenes` | `{revision, scenes}` → `StudioView`; 409 stale, 400 invalid (unknown source, two diagrams, deleting the Program scene) | Stream manager scene editor | `can_manage_stream` | M (draft kept) |
@@ -873,6 +875,21 @@ GroundStation26 `docs/frontend/api.md` ("Firmware OTA endpoints") and
 Native webview allow-list only (no request is made by the UI): `/program`,
 `/player`, `/studio-audio`, `/recorded-vehicle`. See section 5.15.
 
+Cameras are opt-in. No camera sends video until an operator starts it: not
+at station start, not when it is discovered, not when a page or app opens,
+and not when someone views it (the relay has no on-demand sources, and a
+WHEP offer for an off camera answers `409 Camera off`). After a station
+restart every camera is off. `LiveStreamSpec` feeds carry `running` next to
+`online` ([fixture](../tests/fixtures/backend-contract/cameras/live-streams.json));
+an absent `running` (older station) counts as started. The UI shows a player
+only for `running && online`, "Camera starting" for `running && !online`, and
+"Camera off" with **Start camera** (stream managers only) for `!running`. A
+phone's **Share camera** starts only from its own Start sharing button; that
+request is its start, and a stream manager's Stop ends it.
+`GET /api/video/streams` (the `/media` page) returns
+`[{id, name, live, running}]` including off cameras
+([fixture](../tests/fixtures/backend-contract/cameras/streams.json)).
+
 #### 5.12.1 Stream manager: layouts, scenes and sources
 
 Generic: the UI lists whatever the station sends and draws a source by its
@@ -887,7 +904,8 @@ Generic: the UI lists whatever the station sends and draws a source by its
   of a scene; a scene shows at most one live diagram.
 - `Source {id, kind, view, label, state, transparent, stream_id?, hidden?,
   preview_url?}`. `kind` is `camera`, `telemetry`, `overlay` or `graphic`;
-  `state` is `live`, `no_signal`, `stale` or `ready`. Ids: `camera:<stream>`,
+  `state` is `live`, `no_signal`, `stale`, `ready`, or `off` (a camera no
+  operator started). Ids: `camera:<stream>`,
   `camera-auto:<n>` (the n-th visible live camera), `diagram:<id>` (the
   station's `/api/diagrams` views, plus `diagram:mode`, the view of the
   station's mode), `telemetry:{stats,plot,tclock,map,model,recorded-replay}`,
@@ -901,7 +919,8 @@ Generic: the UI lists whatever the station sends and draws a source by its
   `&source=<id>[&transparent=1]` (an OBS browser source). The page's
   `/api/media-assets/program/state` then carries `studio` (the resolved scene:
   `{scene_id, name, program_bar, mode, take_seq, transition, slots[{..., source:
-  {id, kind, view, label, transparent, stream_id}}]}`, [fixture](../tests/fixtures/backend-contract/studio/program-scene.json)).
+  {id, kind, view, label, transparent, stream_id, off?}}]}`; `off: true` marks
+  a stopped camera, which the page draws as "Camera off" and never starts, [fixture](../tests/fixtures/backend-contract/studio/program-scene.json)).
   `scene=` and `source=` require stream-manager access.
 - `POST /api/live_streams/control` never changes `broadcast.studio`; it may
   keep `layout: "studio"` only while the Program scene exists.
@@ -947,7 +966,8 @@ They are not part of the Dioxus app but call the backend themselves:
 `/api/auth/challenge`, `/api/auth/login`, `/api/auth/logout`,
 `/api/video/streams`, `/api/video/streams/{id}/whep` (POST),
 `/api/video/streams/{id}/whep/{session}` (DELETE),
-`/api/video/streams/{id}/name` (POST), `/api/video/recordings` (query
+`/api/video/streams/{id}/name` (POST),
+`/api/video/streams/{id}/start` and `/stop` (POST), `/api/video/recordings` (query
 `offset`, `limit`), `/api/video/publish` (POST, query `name`),
 `/api/stage-models`, `/api/stage-models/{stage}/{name}` (GET/PUT),
 `/api/vehicle_visualization`, `/api/live_streams`, `/api/voice/status`,
@@ -1766,6 +1786,8 @@ section 5. WebSocket upgrades are listed as `GET`.
 
 - `GET /api/live_streams`
 - `POST /api/live_streams/control`
+- `POST /api/video/streams/{id}/start`
+- `POST /api/video/streams/{id}/stop`
 - `GET /api/studio`
 - `POST /api/studio/layouts`
 - `POST /api/studio/scenes`
