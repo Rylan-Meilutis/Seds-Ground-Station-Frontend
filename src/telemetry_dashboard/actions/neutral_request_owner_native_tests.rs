@@ -220,6 +220,7 @@ impl Server {
                         ("GET","/api/system/power")=>serde_json::json!({"station_name":"Ground Station","supported":false,"mechanism":"unsupported","unsupported_reason":"Not supported here","blocker":null,"in_progress":false}),
                         ("GET","/api/station/pairing")=>serde_json::json!({"role":"primary","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":null,"primary_link":null}),
                         ("GET","/api/recordings")=>serde_json::json!([{"id":"record-r","bytes":1,"active":false}]),
+                        ("GET","/api/recordings/flights")=>serde_json::json!({"flights":[],"can_broadcast":true}),
                         ("GET","/api/live_streams")=>serde_json::to_value(dashboard::live_stream_tab::LiveStreamConfig::default()).unwrap(),
                         ("GET","/api/recordings/record-r/replay/flight")=>serde_json::json!({"upper_id":42,"start_ms":100,"end_ms":1000}),
                         ("POST","/api/media-assets/recorded-vehicle/control")=>body.clone(),
@@ -522,7 +523,7 @@ async fn actual_replay_get_to_post_retirement_does_not_borrow_replacement_auth()
     form(&dom, "select", "Recording", "change", "record-r");
     render(&mut dom);
     server.hold("GET", "/api/recordings/record-r/replay/flight", 200);
-    click(&dom, "Show 3D replay");
+    click(&dom, "Play replay on stream");
     let task = last_task();
     assert!(dom.in_scope(ScopeId::ROOT, || task.poll_now()).is_pending());
     until(&mut dom, &server, |_| {

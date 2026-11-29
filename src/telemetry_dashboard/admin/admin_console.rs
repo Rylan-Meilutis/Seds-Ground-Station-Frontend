@@ -153,6 +153,11 @@ fn set_stream_role(account: &mut Account, role: &str) {
     if !role.is_empty() {
         account.roles.push(role.into());
     }
+    // Stream managers review saved data and replay flights to the stream; the
+    // station stores the role with data viewing (never commands).
+    if matches!(role, "stream_master" | "stream_admin") {
+        account.permissions.view_data = true;
+    }
 }
 fn role_label(account: &Account) -> &'static str {
     if is_admin(account) {
@@ -695,6 +700,14 @@ mod tests {
         assert_eq!(a.roles, vec!["stream_viewer"]);
         set_stream_role(&mut a, "");
         assert!(a.roles.is_empty());
+    }
+    #[test]
+    fn a_stream_manager_views_data_but_never_commands() {
+        let mut a = account("producer", &[]);
+        a.permissions = Permissions::default();
+        set_stream_role(&mut a, "stream_master");
+        assert!(a.permissions.view_data);
+        assert!(!a.permissions.send_commands);
     }
     #[test]
     fn filters_match_name_role_and_status() {

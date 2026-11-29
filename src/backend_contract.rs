@@ -93,6 +93,9 @@ pub(crate) const COVERED: &[&str] = &[
     "recovery-search/track-duplicate",
     "replay-bundle/flight.manifest",
     "replay-trajectory/flight",
+    // Saved flights and their best data source
+    // (recorded_replay_controls.rs `station_flight_list_decodes_with_labels`).
+    "replay-flights/list",
     // Recorded camera video and voice chat (`?video=1&voice=1`): the index
     // parses and media.gsreplay opens with every clip (local_station/media.rs).
     "replay-bundle/media.index",

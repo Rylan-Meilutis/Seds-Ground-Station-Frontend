@@ -184,8 +184,17 @@ screenshot uses a copy with one Reefing row added.
 
 ## Audience recorded-flight scene
 
-Stream Studio offers a **Recorded flight replay** panel. Select a saved recording,
-then Show 3D replay. Playback, pause, seek, quarter-to-four-times speed and looping
+Stream Studio offers a **Recorded flight replay** panel. Its recording list
+starts with the station's saved flights (`GET /api/recordings/flights`), newest
+first, each with the best data the station has first: the flight computer's SD
+card merged with the station's recording once the card's file has been pulled
+after landing, else the station's recording; the other sources of the same
+flight follow, then every recording. The latest flight's best source is
+preselected and **Data:** shows the station's label for the selected source.
+**Play replay on stream** puts it on the programme; the panel then shows
+**On the stream: REPLAY · <source>**, and the audience scene shows the same
+label under **RECORDED FLIGHT · REPLAY**. The station picks and names the
+source; the UI only shows it. Playback, pause, seek, quarter-to-four-times speed and looping
 are persisted by the server. Rewind pauses at the beginning. Stop restores the
 ordinary program layout. Automatic saved-data growth does not invalidate an open scene/rundown draft and cannot be rolled back by saving that draft. Explicit replay controls use a separate authenticated control route. A competing operator's newer revision is preserved;
 stale controls require a refresh rather than silently overwriting it.

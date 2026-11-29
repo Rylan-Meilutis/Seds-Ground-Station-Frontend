@@ -90,6 +90,8 @@ pub(super) struct ReplayContext {
     pub compatibility: Value,
     pub board_sd: Vec<Value>,
     pub burn_report: Option<Value>,
+    /// The data this replay reads and the station's label for it.
+    pub data_source: super::vehicle_replay::DataSource,
     pub live_station_mode: String,
 }
 
@@ -548,6 +550,7 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
                     dt { "Recording" } dd { "{ctx.recording} ({ctx.source_kind})" }
                     dt { "Recorded mode" } dd { "{view_label(&ctx.recorded_mode)}" }
                     dt { "Data source" } dd { "{provenance_label(&ctx.provenance)}" }
+                    if !ctx.data_source.label.is_empty() { dt { "Replayed from" } dd { "data-replay-source": "{ctx.data_source.kind}", "{ctx.data_source.label}" } }
                     if let (Some(a), Some(b)) = (ctx.start_ms, ctx.end_ms) { dt { "Span" } dd { "{utc_label(a)} · {duration_label(b - a)}" } }
                     dt { "Live station" } dd { "{view_label(&ctx.live_station_mode)} — unchanged by this replay" }
                     if !ctx.board_sd.is_empty() { dt { "Board SD files" } dd { "{ctx.board_sd.len()} attached (replay with the merged or SD-only source)" } }

@@ -31,8 +31,8 @@ export function savedFrame(rows,config,at,start,gpsSender){
  return {motions,attitude,gps,clip,orbit:config.camera_orbit||'',replay_time_seconds:Math.max(0,at-start)/1000,replay_timestamp_ms:at,phase,phase_value:phaseValue};
 }
 export class SavedReplayPlayer {
- constructor(viewer,{ticket='',fetcher=fetch,status=()=>{},clock=()=>performance.now(),automatic=true}={}){
-  this.viewer=viewer;this.ticket=ticket;this.fetcher=fetcher.bind(globalThis);this.status=status;this.clock=clock;this.stopped=false;this.rows=[];this.generation=0;this.abort=new AbortController();this.dataAbort=new AbortController();
+ constructor(viewer,{ticket='',fetcher=fetch,status=()=>{},onState=()=>{},clock=()=>performance.now(),automatic=true}={}){
+  this.viewer=viewer;this.ticket=ticket;this.fetcher=fetcher.bind(globalThis);this.status=status;this.onState=onState;this.clock=clock;this.stopped=false;this.rows=[];this.generation=0;this.abort=new AbortController();this.dataAbort=new AbortController();
   if(automatic){this.poll();this.pollTimer=setInterval(()=>this.poll(),1000);this.frameTimer=setInterval(()=>this.frame(),50);}
  }
  url(kind,params={}){const q=new URLSearchParams({...params,...(this.ticket?{ticket:this.ticket}:{})});return '/api/media-assets/recorded-vehicle/'+kind+'?'+q;}
@@ -50,7 +50,7 @@ export class SavedReplayPlayer {
    }
    // The station's vehicle geometry (docs/vehicle-geometry.md); none draws the generic rocket.
    const geometry=state.vehicle_geometry&&typeof state.vehicle_geometry==='object'?JSON.stringify(state.vehicle_geometry):'';if((this.geometryText||'')!==geometry){this.geometryText=geometry;this.viewer.setAttribute('data-geometry',geometry);}
-   this.state=state;this.receivedAt=this.clock();this.failed=false;if(this.trackNeedsRefresh&&this.clock()>=(this.nextTrackRetry||0))this.loadTrack(this.generation);this.frame();
+   this.state=state;this.receivedAt=this.clock();this.failed=false;this.onState(state);if(this.trackNeedsRefresh&&this.clock()>=(this.nextTrackRetry||0))this.loadTrack(this.generation);this.frame();
   }catch(e){if(!this.stopped){this.failed=true;this.status('Recorded replay unavailable');}}
   finally{this.polling=false;}
  }
