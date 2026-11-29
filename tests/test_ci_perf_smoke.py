@@ -23,6 +23,8 @@ class PerfSmokeCi(unittest.TestCase):
         run = "\n".join(s.get("run", "") for s in self.job["steps"])
         self.assertIn("scripts/run-perf-smoke.sh --bundle", run)
         self.assertIn("google-chrome", run, "the runner's own Chrome; no browser download")
+        # Both variables reach the script: one command, continued line by line.
+        self.assertRegex(run, r"PLAYWRIGHT_MODULE=\S+ \\\n\s*CHROME_BINARY=\S+ \\\n\s*scripts/run-perf-smoke\.sh ")
 
     def test_uses_no_secrets_and_saves_no_caches(self):
         text = yaml.safe_dump(self.job)

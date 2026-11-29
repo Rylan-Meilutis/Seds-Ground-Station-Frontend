@@ -422,10 +422,10 @@ jobs:
       run: |
         index=$(find perf-input -name index.html -path '*web*' -not -path '*/assets/*' | head -1)
         test -n "$index" || { echo "no web bundle in the artifact" >&2; exit 1; }
-        PLAYWRIGHT_MODULE="$PWD/.ci-tools/playwright/node_modules/playwright-core/index.mjs" \
         google-chrome --version
         # Three runs: the median drops a single disturbed window. --mutations
         # names the elements that changed, so a failure says what moved.
+        PLAYWRIGHT_MODULE="$PWD/.ci-tools/playwright/node_modules/playwright-core/index.mjs" \
         CHROME_BINARY="$(command -v google-chrome)" \
           scripts/run-perf-smoke.sh --bundle "$(dirname "$index")" --runs 3 --mutations --out perf-results.json
     - uses: actions/upload-artifact@v6
