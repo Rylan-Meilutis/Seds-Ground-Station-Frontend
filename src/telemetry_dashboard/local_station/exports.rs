@@ -94,8 +94,16 @@ pub(crate) struct ExportInputs {
 
 impl ExportInputs {
     /// From a bundle's verified entries and its `data/telemetry.csv`.
-    pub(crate) fn from_bundle(recording: &str, csv: Rc<Vec<u8>>, files: &BTreeMap<String, Vec<u8>>) -> Self {
-        let json = |path: &str| files.get(path).and_then(|b| serde_json::from_slice::<Value>(b).ok());
+    pub(crate) fn from_bundle(
+        recording: &str,
+        csv: Rc<Vec<u8>>,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Self {
+        let json = |path: &str| {
+            files
+                .get(path)
+                .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+        };
         let calibration_history = json("derived/calibration_history.json")
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
@@ -111,12 +119,19 @@ impl ExportInputs {
             .collect();
         let index = json("exports/index.json");
         let mut zips = BTreeMap::new();
-        for (kind, entry) in index.as_ref().and_then(Value::as_object).into_iter().flatten() {
+        for (kind, entry) in index
+            .as_ref()
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             if let Some(bytes) = entry["path"].as_str().and_then(|p| files.get(p)) {
                 zips.insert(
                     kind.clone(),
                     BundledZip {
-                        filename: entry["filename"].as_str().map_or_else(|| format!("{kind}.zip"), str::to_owned),
+                        filename: entry["filename"]
+                            .as_str()
+                            .map_or_else(|| format!("{kind}.zip"), str::to_owned),
                         from_ms: entry["from_ms"].as_i64(),
                         to_ms: entry["to_ms"].as_i64(),
                         bytes: bytes.clone(),
@@ -124,16 +139,36 @@ impl ExportInputs {
                 );
             }
         }
-        let receipt_csv = files.get("data/receipt_telemetry.csv").map(|b| Rc::new(b.clone()));
+        let receipt_csv = files
+            .get("data/receipt_telemetry.csv")
+            .map(|b| Rc::new(b.clone()));
         let review = review::Bundle::from_files(files);
         let mut reports = BTreeMap::new();
-        for (format, entry) in json("exports/reports.json").as_ref().and_then(Value::as_object).into_iter().flatten() {
+        for (format, entry) in json("exports/reports.json")
+            .as_ref()
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+        {
             if let Some(bytes) = entry["path"].as_str().and_then(|p| files.get(p)) {
                 reports.insert(format.clone(), bytes.clone());
             }
         }
-        let created_ms = json("manifest.json").and_then(|m| m["created_ms"].as_i64()).unwrap_or(0);
-        Self { recording: recording.to_owned(), csv, receipt_csv, calibration_history, report_context: json("config/report_context.json"), export_index: index.is_some(), zips, review, reports, created_ms }
+        let created_ms = json("manifest.json")
+            .and_then(|m| m["created_ms"].as_i64())
+            .unwrap_or(0);
+        Self {
+            recording: recording.to_owned(),
+            csv,
+            receipt_csv,
+            calibration_history,
+            report_context: json("config/report_context.json"),
+            export_index: index.is_some(),
+            zips,
+            review,
+            reports,
+            created_ms,
+        }
     }
 }
 
@@ -151,17 +186,37 @@ pub(crate) fn answer(inputs: &ExportInputs, path_and_query: &str) -> Option<Answ
 
 /// [`answer`] at wall-clock time `now_ms` (the review's `created_ms`, an
 /// export's `generated_ms`).
-pub(crate) fn answer_at(inputs: &ExportInputs, path_and_query: &str, now_ms: i64) -> Option<Answer> {
-    let (path, query) = path_and_query.split_once('?').unwrap_or((path_and_query, ""));
-    let segments: Vec<String> = path.trim_start_matches('/').split('/').map(|s| decode(s, false)).collect();
+pub(crate) fn answer_at(
+    inputs: &ExportInputs,
+    path_and_query: &str,
+    now_ms: i64,
+) -> Option<Answer> {
+    let (path, query) = path_and_query
+        .split_once('?')
+        .unwrap_or((path_and_query, ""));
+    let segments: Vec<String> = path
+        .trim_start_matches('/')
+        .split('/')
+        .map(|s| decode(s, false))
+        .collect();
     let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
     let query = parse_query(query);
     match segments[..] {
         ["api", "recordings", "csv"] => Some(range_csv(inputs, &query)),
         ["api", "recordings", "report"] => Some(report_answer(inputs, &query)),
         ["api", "recordings", id, "csv"] => Some(recording_csv(inputs, id)),
-        ["api", "flight_review", "recording", id, kind @ ("motor_export" | "flight_export")] => Some(review_export(inputs, id, kind, &query, now_ms)),
-        ["api", "flight_review", "recording", id] if query.contains_key("from_ms") || query.contains_key("to_ms") => Some(review_summary(inputs, id, &query, now_ms)),
+        [
+            "api",
+            "flight_review",
+            "recording",
+            id,
+            kind @ ("motor_export" | "flight_export"),
+        ] => Some(review_export(inputs, id, kind, &query, now_ms)),
+        ["api", "flight_review", "recording", id]
+            if query.contains_key("from_ms") || query.contains_key("to_ms") =>
+        {
+            Some(review_summary(inputs, id, &query, now_ms))
+        }
         _ => None,
     }
 }
@@ -194,20 +249,28 @@ fn parse_query(query: &str) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for pair in query.split('&').filter(|p| !p.is_empty()) {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        out.entry(decode(k, true)).or_insert_with(|| decode(v, true));
+        out.entry(decode(k, true))
+            .or_insert_with(|| decode(v, true));
     }
     out
 }
 
 fn not_found() -> (u16, String) {
-    (404, "Recording not found or invalid recording name. Refresh the recording list.".into())
+    (
+        404,
+        "Recording not found or invalid recording name. Refresh the recording list.".into(),
+    )
 }
 
 fn recording_csv(inputs: &ExportInputs, id: &str) -> Answer {
     if id != inputs.recording {
         return Err(not_found());
     }
-    Ok(ExportFile { bytes: inputs.csv.to_vec(), content_type: "text/csv; charset=utf-8", filename: format!("{}.csv", id.trim_end_matches(".db")) })
+    Ok(ExportFile {
+        bytes: inputs.csv.to_vec(),
+        content_type: "text/csv; charset=utf-8",
+        filename: format!("{}.csv", id.trim_end_matches(".db")),
+    })
 }
 
 /// One record of the recording CSV: each cell's raw text (quotes kept).
@@ -274,7 +337,8 @@ pub(crate) struct Row {
     pub provenance: Option<String>,
 }
 
-const HEADER: &[u8] = b"id,received_timestamp_ms,source_timestamp_ms,sender_id,data_type,values_json,payload_json";
+const HEADER: &[u8] =
+    b"id,received_timestamp_ms,source_timestamp_ms,sender_id,data_type,values_json,payload_json";
 const RESOLVED_HEADER: &[u8] = b"id,received_timestamp_ms,source_timestamp_ms,sender_id,data_type,values_json,payload_json,canonical_utc_ms,provenance_json";
 
 /// Whether a recording CSV is an SD-resolved recording's (resolved timeline).
@@ -288,10 +352,18 @@ fn rows(csv: &[u8]) -> Result<Vec<(Row, Vec<&[u8]>)>, (u16, String)> {
     let mut records = records(csv).into_iter();
     let header = records.next().unwrap_or_default().join(&b","[..]);
     if !header.starts_with(HEADER) {
-        return Err((NEED_STATION, "This bundle's recording CSV has an unknown layout; its exports need the station.".into()));
+        return Err((
+            NEED_STATION,
+            "This bundle's recording CSV has an unknown layout; its exports need the station."
+                .into(),
+        ));
     }
     let resolved = header.starts_with(RESOLVED_HEADER);
-    let int = |cell: &[u8]| std::str::from_utf8(cell).ok().and_then(|t| t.parse::<i64>().ok());
+    let int = |cell: &[u8]| {
+        std::str::from_utf8(cell)
+            .ok()
+            .and_then(|t| t.parse::<i64>().ok())
+    };
     Ok(records
         .filter(|cells| cells.len() >= if resolved { 9 } else { 7 })
         .filter_map(|cells| {
@@ -313,13 +385,21 @@ fn rows(csv: &[u8]) -> Result<Vec<(Row, Vec<&[u8]>)>, (u16, String)> {
 /// `"text"` with quotes doubled and formulas guarded, as the station writes text cells.
 fn text_cell(value: &str) -> String {
     let formula = value.trim_start().starts_with(['=', '+', '-', '@']);
-    format!("\"{}{}\"", if formula { "'" } else { "" }, value.replace('"', "\"\""))
+    format!(
+        "\"{}{}\"",
+        if formula { "'" } else { "" },
+        value.replace('"', "\"\"")
+    )
 }
 
 fn range_csv(inputs: &ExportInputs, query: &BTreeMap<String, String>) -> Answer {
     let number = |name: &str| query.get(name).and_then(|v| v.parse::<i64>().ok());
     let (Some(start), Some(end)) = (number("start_ms"), number("end_ms")) else {
-        return Err((400, "Failed to deserialize query string: start_ms and end_ms must be whole milliseconds.".into()));
+        return Err((
+            400,
+            "Failed to deserialize query string: start_ms and end_ms must be whole milliseconds."
+                .into(),
+        ));
     };
     if start < 0 || end <= start {
         return Err((400, "Choose an end time later than the start time.".into()));
@@ -334,7 +414,10 @@ fn range_csv(inputs: &ExportInputs, query: &BTreeMap<String, String>) -> Answer 
     let recording = text_cell(&inputs.recording);
     let mut out = b"recording,id,received_timestamp_ms,source_timestamp_ms,sender_id,data_type,values_json,payload_json\r\n".to_vec();
     let mut any = false;
-    for (_, cells) in rows.iter().filter(|(r, _)| (start..end).contains(&r.received)) {
+    for (_, cells) in rows
+        .iter()
+        .filter(|(r, _)| (start..end).contains(&r.received))
+    {
         any = true;
         out.extend_from_slice(recording.as_bytes());
         for cell in &cells[..7] {
@@ -346,12 +429,19 @@ fn range_csv(inputs: &ExportInputs, query: &BTreeMap<String, String>) -> Answer 
     if !any {
         return Err((404, "No recorded telemetry matches this time range. Check the GroundStation clock or download an individual session.".into()));
     }
-    Ok(ExportFile { bytes: out, content_type: "text/csv; charset=utf-8", filename: format!("telemetry-{start}-{end}.csv") })
+    Ok(ExportFile {
+        bytes: out,
+        content_type: "text/csv; charset=utf-8",
+        filename: format!("telemetry-{start}-{end}.csv"),
+    })
 }
 
 fn report_answer(inputs: &ExportInputs, query: &BTreeMap<String, String>) -> Answer {
     let Some(text) = query.get("request") else {
-        return Err((400, "Failed to deserialize query string: missing field `request`".into()));
+        return Err((
+            400,
+            "Failed to deserialize query string: missing field `request`".into(),
+        ));
     };
     if text.len() > 24_000 {
         return Err((400, "Report selection is too large.".into()));
@@ -366,29 +456,53 @@ fn report_answer(inputs: &ExportInputs, query: &BTreeMap<String, String>) -> Ans
         "preview" => ("application/json", String::new()),
         "csv" => ("text/csv; charset=utf-8", "telemetry-report.csv".to_owned()),
         "daq_csv" => ("text/csv; charset=utf-8", "telemetry-daq-sd.csv".to_owned()),
-        "daq_tsv" => ("text/tab-separated-values; charset=utf-8", "telemetry-daq-sd.tsv".to_owned()),
-        "xlsx" => ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "telemetry-report.xlsx".to_owned()),
+        "daq_tsv" => (
+            "text/tab-separated-values; charset=utf-8",
+            "telemetry-daq-sd.tsv".to_owned(),
+        ),
+        "xlsx" => (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "telemetry-report.xlsx".to_owned(),
+        ),
         "pdf" => ("application/pdf", "telemetry-report.pdf".to_owned()),
         _ => return Err((400, "Choose CSV, DAQ SD CSV/TSV, Excel or PDF.".into())),
     };
     let selected = request["recording"].as_str().unwrap_or("");
     if !selected.is_empty() && selected != inputs.recording {
-        return Err((404, "Recording not found. Refresh the recording list.".into()));
+        return Err((
+            404,
+            "Recording not found. Refresh the recording list.".into(),
+        ));
     }
     let rows: Vec<Row> = rows(&inputs.csv)?.into_iter().map(|(row, _)| row).collect();
     // The station's own standard Excel/PDF report when the bundle has it.
     if let Some(bytes) = inputs.reports.get(format)
         && report::selects_everything(&rows, &request)
     {
-        return Ok(ExportFile { bytes: bytes.clone(), content_type, filename });
+        return Ok(ExportFile {
+            bytes: bytes.clone(),
+            content_type,
+            filename,
+        });
     }
     let mut request = request;
     if matches!(format, "xlsx" | "pdf") && !request["generated_ms"].is_i64() {
         request["generated_ms"] = inputs.created_ms.into();
     }
     let context = report::context(inputs.report_context.as_ref());
-    let bytes = report::run(&inputs.recording, &rows, &inputs.calibration_history, &context, &request, format)?;
-    Ok(ExportFile { bytes, content_type, filename })
+    let bytes = report::run(
+        &inputs.recording,
+        &rows,
+        &inputs.calibration_history,
+        &context,
+        &request,
+        format,
+    )?;
+    Ok(ExportFile {
+        bytes,
+        content_type,
+        filename,
+    })
 }
 
 fn window(query: &BTreeMap<String, String>) -> Result<(Option<i64>, Option<i64>), (u16, String)> {
@@ -399,36 +513,78 @@ fn window(query: &BTreeMap<String, String>) -> Result<(Option<i64>, Option<i64>)
 }
 
 fn no_review_inputs() -> (u16, String) {
-    (NEED_STATION, "This bundle holds no review inputs; a custom window needs the station.".into())
+    (
+        NEED_STATION,
+        "This bundle holds no review inputs; a custom window needs the station.".into(),
+    )
 }
 
 /// The review of a custom window (`review::summary`).
-fn review_summary(inputs: &ExportInputs, id: &str, query: &BTreeMap<String, String>, now_ms: i64) -> Answer {
+fn review_summary(
+    inputs: &ExportInputs,
+    id: &str,
+    query: &BTreeMap<String, String>,
+    now_ms: i64,
+) -> Answer {
     if id != inputs.recording {
-        return Err((404, "Recording not found. Refresh the recording list.".into()));
+        return Err((
+            404,
+            "Recording not found. Refresh the recording list.".into(),
+        ));
     }
     let (from, to) = window(query)?;
     let bundle = inputs.review.as_ref().ok_or_else(no_review_inputs)?;
-    Ok(ExportFile { bytes: review::summary(bundle, from, to, now_ms)?, content_type: "application/json", filename: String::new() })
+    Ok(ExportFile {
+        bytes: review::summary(bundle, from, to, now_ms)?,
+        content_type: "application/json",
+        filename: String::new(),
+    })
 }
 
-fn review_export(inputs: &ExportInputs, id: &str, kind: &str, query: &BTreeMap<String, String>, now_ms: i64) -> Answer {
+fn review_export(
+    inputs: &ExportInputs,
+    id: &str,
+    kind: &str,
+    query: &BTreeMap<String, String>,
+    now_ms: i64,
+) -> Answer {
     if id != inputs.recording {
-        return Err((404, "Recording not found. Refresh the recording list.".into()));
+        return Err((
+            404,
+            "Recording not found. Refresh the recording list.".into(),
+        ));
     }
     let (from, to) = window(query)?;
     if from.is_some() || to.is_some() {
         // A window: computed as the station computes it (no PNG/PDF).
         let bundle = inputs.review.as_ref().ok_or_else(no_review_inputs)?;
         let (filename, bytes) = review::export(bundle, kind, from, to, now_ms)?;
-        return Ok(ExportFile { bytes, content_type: "application/zip", filename });
+        return Ok(ExportFile {
+            bytes,
+            content_type: "application/zip",
+            filename,
+        });
     }
     let Some(zip) = inputs.zips.get(kind) else {
         return Err(match (inputs.export_index, kind) {
-            (true, "motor_export") => (404, "No motor data (load cells, chamber or tank PT) in this recording or range.".into()),
-            (true, _) => (404, "No flight data (FC phases, altitude or velocity) in this recording or range.".into()),
-            (false, _) => (NEED_STATION, "This bundle holds no review exports; export from the station.".into()),
+            (true, "motor_export") => (
+                404,
+                "No motor data (load cells, chamber or tank PT) in this recording or range.".into(),
+            ),
+            (true, _) => (
+                404,
+                "No flight data (FC phases, altitude or velocity) in this recording or range."
+                    .into(),
+            ),
+            (false, _) => (
+                NEED_STATION,
+                "This bundle holds no review exports; export from the station.".into(),
+            ),
         });
     };
-    Ok(ExportFile { bytes: zip.bytes.clone(), content_type: "application/zip", filename: zip.filename.clone() })
+    Ok(ExportFile {
+        bytes: zip.bytes.clone(),
+        content_type: "application/zip",
+        filename: zip.filename.clone(),
+    })
 }

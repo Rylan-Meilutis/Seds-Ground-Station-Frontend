@@ -95,7 +95,10 @@ pub struct ActionCatalog {
 pub static NO_ACTIONS: ActionCatalog = ActionCatalog {
     actions: Vec::new(),
     excluded: Vec::new(),
-    dashboard: DashboardDefault { items: Vec::new(), actions: Vec::new() },
+    dashboard: DashboardDefault {
+        items: Vec::new(),
+        actions: Vec::new(),
+    },
 };
 
 impl ActionCatalog {
@@ -116,12 +119,18 @@ impl ActionCatalog {
     /// `action_sections::arrange` order (Safety first), the station's order
     /// within a section.
     pub fn arranged(mut self, mode: OperatingMode) -> Self {
-        let present: std::collections::BTreeSet<ActionSection> =
-            self.actions.iter().map(CatalogAction::action_section).collect();
+        let present: std::collections::BTreeSet<ActionSection> = self
+            .actions
+            .iter()
+            .map(CatalogAction::action_section)
+            .collect();
         let order = crate::telemetry_dashboard::action_sections::arrange(mode, &present);
         let rank = |a: &CatalogAction| {
             let section = a.action_section();
-            order.iter().position(|(s, _)| *s == section).unwrap_or(order.len())
+            order
+                .iter()
+                .position(|(s, _)| *s == section)
+                .unwrap_or(order.len())
         };
         self.actions.sort_by_key(rank);
         self
@@ -140,7 +149,11 @@ fn allowed_class(action: &CatalogAction) -> bool {
 /// The page's configured actions that `catalog` offers, in the page's
 /// order, at most `max`. An action the account may not run, that this
 /// station mode does not have, or that is Launch/pyro class is dropped.
-pub fn permitted<'a>(page_actions: &[String], catalog: &'a [CatalogAction], max: usize) -> Vec<&'a CatalogAction> {
+pub fn permitted<'a>(
+    page_actions: &[String],
+    catalog: &'a [CatalogAction],
+    max: usize,
+) -> Vec<&'a CatalogAction> {
     let mut out: Vec<&CatalogAction> = Vec::new();
     for cmd in page_actions {
         if out.len() == max {
@@ -248,7 +261,10 @@ mod tests {
             .map(String::from)
             .to_vec();
         // Nitrogen is not offered to this account; at most two survive.
-        let ok: Vec<_> = permitted(&actions, &catalog, 2).iter().map(|a| a.cmd.as_str()).collect();
+        let ok: Vec<_> = permitted(&actions, &catalog, 2)
+            .iter()
+            .map(|a| a.cmd.as_str())
+            .collect();
         assert_eq!(ok, vec!["Dump", "Abort"]);
         // No catalog (station without the endpoint, not fetched yet): none.
         assert!(permitted(&actions, &[], 2).is_empty());
@@ -272,7 +288,10 @@ mod tests {
     }
 
     fn catalog_of(actions: Vec<CatalogAction>) -> ActionCatalog {
-        ActionCatalog { actions, ..ActionCatalog::default() }
+        ActionCatalog {
+            actions,
+            ..ActionCatalog::default()
+        }
     }
 
     #[test]
@@ -285,27 +304,49 @@ mod tests {
         s.toggle_page_action("propulsion", "Nitrogen");
         s.toggle_page_action("health", "ToggleFlightBuzzer");
         s.toggle_page("health");
-        let catalog = catalog_of(vec![entry("Abort"), entry("Dump"), entry("ToggleFlightBuzzer")]);
+        let catalog = catalog_of(vec![
+            entry("Abort"),
+            entry("Dump"),
+            entry("ToggleFlightBuzzer"),
+        ]);
         let pages = resolved_pages(&s, &catalog);
         let flight = pages.iter().find(|p| p.id == "flight").unwrap();
         assert_eq!(flight.actions.len(), 2);
         assert!(flight.actions[0].abort && !flight.actions[1].abort);
         assert_eq!(flight.actions[1].label, "Dump label");
         let propulsion = pages.iter().find(|p| p.id == "propulsion").unwrap();
-        assert_eq!(propulsion.actions.iter().map(|a| a.cmd.as_str()).collect::<Vec<_>>(), vec!["Dump"]);
+        assert_eq!(
+            propulsion
+                .actions
+                .iter()
+                .map(|a| a.cmd.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Dump"]
+        );
         // Disabled pages add nothing; duplicates collapse.
         assert_eq!(token_commands(&s, &catalog), vec!["Abort", "Dump"]);
         // Default settings: the Actions page carries every offered action.
-        assert_eq!(token_commands(&WatchSettings::default(), &catalog), vec!["Abort", "Dump", "ToggleFlightBuzzer"]);
+        assert_eq!(
+            token_commands(&WatchSettings::default(), &catalog),
+            vec!["Abort", "Dump", "ToggleFlightBuzzer"]
+        );
         let defaults = resolved_pages(&WatchSettings::default(), &catalog);
         let actions_page = defaults.iter().find(|p| p.id == "actions").unwrap();
         assert_eq!(actions_page.actions.len(), 3);
-        assert!(defaults.iter().filter(|p| p.kind == "items").all(|p| p.actions.is_empty()));
+        assert!(
+            defaults
+                .iter()
+                .filter(|p| p.kind == "items")
+                .all(|p| p.actions.is_empty())
+        );
     }
 
     #[test]
     fn arranged_groups_by_the_actions_tab_sections() {
-        let with = |cmd: &str, section: &str| CatalogAction { section: Some(section.into()), ..entry(cmd) };
+        let with = |cmd: &str, section: &str| CatalogAction {
+            section: Some(section.into()),
+            ..entry(cmd)
+        };
         let catalog = catalog_of(vec![
             with("Dump", "fill_system"),
             with("ReinitSensors", "flight_computer"),
@@ -318,12 +359,26 @@ mod tests {
         // Normal: Safety, Sequences, Flight computer, Fill system, then Other.
         assert_eq!(
             cmds(&catalog.clone().arranged(OperatingMode::Normal)),
-            vec!["Abort", "StartSequence", "ReinitSensors", "Dump", "Nitrogen", "Mystery"]
+            vec![
+                "Abort",
+                "StartSequence",
+                "ReinitSensors",
+                "Dump",
+                "Nitrogen",
+                "Mystery"
+            ]
         );
         // Test fire: the fill system before the flight computer.
         assert_eq!(
             cmds(&catalog.arranged(OperatingMode::TestFire)),
-            vec!["Abort", "StartSequence", "Dump", "Nitrogen", "ReinitSensors", "Mystery"]
+            vec![
+                "Abort",
+                "StartSequence",
+                "Dump",
+                "Nitrogen",
+                "ReinitSensors",
+                "Mystery"
+            ]
         );
     }
 
@@ -331,15 +386,30 @@ mod tests {
     fn dashboard_uses_the_station_defaults_until_the_user_arranges_it() {
         let mut catalog = catalog_of(vec![entry("Abort"), entry("Dump"), entry("Vent")]);
         catalog.dashboard = DashboardDefault {
-            items: vec!["altitude".into(), "not_an_item".into(), "tank_pressure".into()],
+            items: vec![
+                "altitude".into(),
+                "not_an_item".into(),
+                "tank_pressure".into(),
+            ],
             actions: vec!["Abort".into(), "Launch".into()],
         };
         let mut s = WatchSettings::default();
-        let dash = |s: &WatchSettings| resolved_pages(s, &catalog).into_iter().find(|p| p.id == "dashboard").unwrap();
+        let dash = |s: &WatchSettings| {
+            resolved_pages(s, &catalog)
+                .into_iter()
+                .find(|p| p.id == "dashboard")
+                .unwrap()
+        };
         let page = dash(&s);
         assert_eq!(page.kind, "dashboard");
         assert_eq!(page.items, vec!["altitude", "tank_pressure"]);
-        assert_eq!(page.actions.iter().map(|a| a.cmd.as_str()).collect::<Vec<_>>(), vec!["Abort"]);
+        assert_eq!(
+            page.actions
+                .iter()
+                .map(|a| a.cmd.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Abort"]
+        );
         // The user's own highlights replace the defaults, capped at six actions.
         s.toggle_page_item("dashboard", "velocity");
         for cmd in ["Vent", "Dump", "Abort", "A1", "A2", "A3", "A4"] {
@@ -348,7 +418,13 @@ mod tests {
         assert_eq!(s.page_setting("dashboard").unwrap().actions.len(), 6);
         let page = dash(&s);
         assert_eq!(page.items, vec!["velocity"]);
-        assert_eq!(page.actions.iter().map(|a| a.cmd.as_str()).collect::<Vec<_>>(), vec!["Vent", "Dump", "Abort"]);
+        assert_eq!(
+            page.actions
+                .iter()
+                .map(|a| a.cmd.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Vent", "Dump", "Abort"]
+        );
         // Removing the last highlight returns to the defaults; the dashboard
         // cannot be turned off.
         s.toggle_page_item("dashboard", "velocity");
@@ -359,10 +435,21 @@ mod tests {
 
     #[test]
     fn actions_page_actions_carry_confirm_text_and_sections() {
-        let confirm = ActionConfirm { title: "Stop?".into(), message: "Stops the filter.".into(), button: "Stop".into() };
+        let confirm = ActionConfirm {
+            title: "Stop?".into(),
+            message: "Stops the filter.".into(),
+            button: "Stop".into(),
+        };
         let catalog = catalog_of(vec![
-            CatalogAction { section: Some("flight_computer".into()), confirm: Some(confirm.clone()), ..entry("KalmanStop") },
-            CatalogAction { section: Some("recovery".into()), ..entry("ResetTClock") },
+            CatalogAction {
+                section: Some("flight_computer".into()),
+                confirm: Some(confirm.clone()),
+                ..entry("KalmanStop")
+            },
+            CatalogAction {
+                section: Some("recovery".into()),
+                ..entry("ResetTClock")
+            },
             entry("Abort"),
         ]);
         let pages = resolved_pages(&WatchSettings::default(), &catalog);
@@ -370,7 +457,10 @@ mod tests {
         assert_eq!(page.actions[0].confirm.as_ref(), Some(&confirm));
         assert_eq!(page.actions[0].section.as_deref(), Some("Flight computer"));
         // The phone's own confirmation copy covers commands it confirms itself.
-        assert_eq!(page.actions[1].confirm.as_ref().unwrap().button, "Confirm reset");
+        assert_eq!(
+            page.actions[1].confirm.as_ref().unwrap().button,
+            "Confirm reset"
+        );
         assert_eq!(page.actions[2].section.as_deref(), Some("Other controls"));
         assert!(page.actions[2].confirm.is_none());
     }
@@ -381,7 +471,11 @@ mod tests {
         s.toggle_page_action("flight", "Abort");
         s.toggle_page_action("flight", "Dump");
         s.toggle_page_action("trajectory", "ToggleFlightBuzzer");
-        let catalog = catalog_of(vec![entry("Abort"), entry("Dump"), entry("ToggleFlightBuzzer")]);
+        let catalog = catalog_of(vec![
+            entry("Abort"),
+            entry("Dump"),
+            entry("ToggleFlightBuzzer"),
+        ]);
         let pages = resolved_pages(&s, &catalog);
         let mut policy = ActionPolicyMsg::default_locked();
         policy.controls = vec![
@@ -391,7 +485,13 @@ mod tests {
         ];
         let states = states(&pages, Some(&policy));
         assert!(states["Abort"].enabled);
-        assert_eq!(states["Dump"], ActionState { enabled: false, reason: Some("Fill in progress.".into()) });
+        assert_eq!(
+            states["Dump"],
+            ActionState {
+                enabled: false,
+                reason: Some("Fill in progress.".into())
+            }
+        );
         assert!(states["ToggleFlightBuzzer"].enabled);
         policy.software_buttons_enabled = false;
         let states = super::states(&pages, Some(&policy));
@@ -407,13 +507,16 @@ mod tests {
             {"cmd":"Dump","label":"","section":"fill_system","abort":false,"watch_safe":false,"enabled":false,"reason":"Fill."}],
             "excluded":[{"cmd":"Launch","reason":"Launch-class actions are not offered on the watch."}],"max_per_page":2,
             "dashboard":{"items":["altitude"],"actions":["Abort"]}}"#;
-        let catalog = serde_json::from_str::<ActionCatalog>(raw).unwrap().sanitized();
+        let catalog = serde_json::from_str::<ActionCatalog>(raw)
+            .unwrap()
+            .sanitized();
         assert_eq!(catalog.actions.len(), 2);
         assert_eq!(catalog.find("Dump").unwrap().label, "Dump");
         assert_eq!(catalog.excluded[0].cmd, "Launch");
         assert_eq!(catalog.dashboard.actions, vec!["Abort"]);
         // An older station without `dashboard` or `confirm`.
-        let old = serde_json::from_str::<ActionCatalog>(r#"{"actions":[{"cmd":"Abort"}]}"#).unwrap();
+        let old =
+            serde_json::from_str::<ActionCatalog>(r#"{"actions":[{"cmd":"Abort"}]}"#).unwrap();
         assert_eq!(old.dashboard, DashboardDefault::default());
         assert!(old.actions[0].confirm.is_none());
     }

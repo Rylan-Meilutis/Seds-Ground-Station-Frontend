@@ -72,7 +72,9 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
 /// that view never drops what was already showing, such as Actions.
 fn secondary_choice(previous: &[MainTab], primary: MainTab, saved: &str) -> String {
     match previous {
-        [first, second] if *second == primary && *first != primary => _main_tab_to_str(*first).into(),
+        [first, second] if *second == primary && *first != primary => {
+            _main_tab_to_str(*first).into()
+        }
         _ => saved.into(),
     }
 }
@@ -225,7 +227,8 @@ pub(super) fn use_workspace(
             } else {
                 let choice = preference.read();
                 let selected = *primary.read();
-                let secondary = secondary_choice(&previous_tabs.borrow(), selected, &choice.secondary);
+                let secondary =
+                    secondary_choice(&previous_tabs.borrow(), selected, &choice.secondary);
                 resolve(
                     selected,
                     &secondary,

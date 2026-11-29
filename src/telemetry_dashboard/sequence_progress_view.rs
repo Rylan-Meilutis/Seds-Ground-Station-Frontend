@@ -94,15 +94,18 @@ pub fn SequenceProgressView(
     #[props(default = false)] can_release_cold_flow: bool,
     #[props(default)] on_release_cold_flow: EventHandler<RunKey>,
     /// Live station admission for Pause/Resume/Cancel, with refusal reasons.
-    #[props(default)] controls: Option<RunControls>,
+    #[props(default)]
+    controls: Option<RunControls>,
     #[props(default = false)] can_pause: bool,
     #[props(default = false)] can_resume: bool,
     #[props(default)] on_pause: EventHandler<RunKey>,
     #[props(default)] on_resume: EventHandler<RunKey>,
     /// Cold flow chosen at a nitrogen-test pressure hold.
-    #[props(default)] on_hold_cold_flow: EventHandler<RunKey>,
+    #[props(default)]
+    on_hold_cold_flow: EventHandler<RunKey>,
     /// Dump chosen at a nitrogen-test pressure hold (the run stays open).
-    #[props(default)] on_hold_dump: EventHandler<RunKey>,
+    #[props(default)]
+    on_hold_dump: EventHandler<RunKey>,
 ) -> Element {
     if !panel.visible {
         return rsx! {};
@@ -506,13 +509,28 @@ mod tests {
         let snapshot:Snapshot=serde_json::from_value(serde_json::json!({"version":1,"key":{"backend_instance":"11111111111111111111111111111111","reset_epoch":"2222222222222222","run_id":"33333333333333333333333333333333"},"revision":1,"kind":"nitrogen_test","outcome":outcome,"origin_client":null,"title":"Nitrogen test","message":"Watching","current_step":null,"next_step":null,"steps":[],"observed_age_ms":0,"valid_for_ms":2000,"cancel_allowed":true})).unwrap();
         let controls = super::super::sequence_progress_model::RunControls {
             key: snapshot.key.clone(),
-            pause: super::super::sequence_progress_model::Gate { allowed: pause, reason: (!pause).then(|| "Already paused".into()) },
-            resume: super::super::sequence_progress_model::Gate { allowed: resume, reason: (!resume).then(|| "Earlier valve commands are still being delivered".into()) },
-            cancel: super::super::sequence_progress_model::Gate { allowed: false, reason: Some("Vehicle is not in a prelaunch state".into()) },
+            pause: super::super::sequence_progress_model::Gate {
+                allowed: pause,
+                reason: (!pause).then(|| "Already paused".into()),
+            },
+            resume: super::super::sequence_progress_model::Gate {
+                allowed: resume,
+                reason: (!resume)
+                    .then(|| "Earlier valve commands are still being delivered".into()),
+            },
+            cancel: super::super::sequence_progress_model::Gate {
+                allowed: false,
+                reason: Some("Vehicle is not in a prelaunch state".into()),
+            },
             hold_choice: None,
         };
         #[derive(Props, Clone, PartialEq)]
-        struct P { snapshot: Snapshot, controls: super::super::sequence_progress_model::RunControls, pause: bool, resume: bool }
+        struct P {
+            snapshot: Snapshot,
+            controls: super::super::sequence_progress_model::RunControls,
+            pause: bool,
+            resume: bool,
+        }
         fn view(p: P) -> Element {
             let mut model = Model::default();
             model.set_surface(true);
@@ -520,7 +538,15 @@ mod tests {
             let panel = model.panels()[0].clone();
             rsx! {SequenceProgressView{panel,now_ms:0,can_send_commands:true,cancel_api_version:Some(1),controls:Some(p.controls),can_pause:p.pause,can_resume:p.resume,on_minimize:move|_|{},on_restore:move|_|{},on_cancel:move|_|{},on_dismiss:move|_|{}}}
         }
-        let mut dom = VirtualDom::new_with_props(view, P { snapshot, controls, pause, resume });
+        let mut dom = VirtualDom::new_with_props(
+            view,
+            P {
+                snapshot,
+                controls,
+                pause,
+                resume,
+            },
+        );
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
     }
@@ -534,7 +560,9 @@ mod tests {
         let paused = controlled("paused", false, false);
         assert!(paused.contains("Resume sequence"));
         assert!(!paused.contains("Pause sequence"));
-        assert!(paused.contains("Resume unavailable: Earlier valve commands are still being delivered"));
+        assert!(
+            paused.contains("Resume unavailable: Earlier valve commands are still being delivered")
+        );
         let ready = controlled("paused", false, true);
         assert!(!ready.contains("Resume unavailable"));
     }
@@ -554,7 +582,10 @@ mod tests {
             }
         })).unwrap();
         #[derive(Props, Clone, PartialEq)]
-        struct P { snapshot: Snapshot, controls: super::super::sequence_progress_model::RunControls }
+        struct P {
+            snapshot: Snapshot,
+            controls: super::super::sequence_progress_model::RunControls,
+        }
         fn view(p: P) -> Element {
             let mut model = Model::default();
             model.set_surface(true);
@@ -578,7 +609,11 @@ mod tests {
         assert!(passed.contains("stays open until the tank is empty"));
         assert!(passed.contains("closes this window"));
         assert!(!passed.contains("Cold flow unavailable"));
-        let failed = held(false, false, Some("Another ground sequence owns the valves"));
+        let failed = held(
+            false,
+            false,
+            Some("Another ground sequence owns the valves"),
+        );
         assert!(failed.contains("Holding pressure for leak search. Dump when ready."));
         assert!(failed.contains("data-hold-verdict=\"failed\""));
         assert!(failed.contains("Cold flow unavailable: Another ground sequence owns the valves"));

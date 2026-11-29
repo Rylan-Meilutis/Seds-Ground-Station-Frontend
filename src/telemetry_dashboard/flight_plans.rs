@@ -36,8 +36,25 @@ pub(crate) fn encode_id(id: &str) -> String {
 
 /// A safe download name for `<id>.<ext>`.
 pub(crate) fn file_name(id: &str, ext: &str) -> String {
-    let stem: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(80).collect();
-    format!("{}.{ext}", if stem.is_empty() { "flight-plan" } else { stem.as_str() })
+    let stem: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    format!(
+        "{}.{ext}",
+        if stem.is_empty() {
+            "flight-plan"
+        } else {
+            stem.as_str()
+        }
+    )
 }
 
 /// A string the station may send as null.
@@ -290,7 +307,11 @@ impl PlanDoc {
     }
     /// Altitude above the pad against time from ignition.
     pub(crate) fn altitude_curve(&self) -> Vec<[f64; 2]> {
-        self.points.iter().filter_map(|p| Some([p.t_s, p.u_m?])).filter(|p| p[0].is_finite() && p[1].is_finite()).collect()
+        self.points
+            .iter()
+            .filter_map(|p| Some([p.t_s, p.u_m?]))
+            .filter(|p| p[0].is_finite() && p[1].is_finite())
+            .collect()
     }
     pub(crate) fn thrust(&self) -> Vec<[f64; 2]> {
         match (&self.thrust_curve, &self.burn) {
@@ -303,7 +324,11 @@ impl PlanDoc {
 
 /// `(t, value)` pairs of two parallel arrays, finite values only.
 pub(crate) fn zip(t: &[f64], v: &[f64]) -> Vec<[f64; 2]> {
-    t.iter().zip(v).map(|(t, v)| [*t, *v]).filter(|p| p[0].is_finite() && p[1].is_finite()).collect()
+    t.iter()
+        .zip(v)
+        .map(|(t, v)| [*t, *v])
+        .filter(|p| p[0].is_finite() && p[1].is_finite())
+        .collect()
 }
 
 // ------------------------------------------------------------ form
@@ -342,22 +367,36 @@ pub(crate) struct Form {
 }
 
 fn num(v: Option<f64>) -> String {
-    v.filter(|v| v.is_finite()).map(|v| format!("{v}")).unwrap_or_default()
+    v.filter(|v| v.is_finite())
+        .map(|v| format!("{v}"))
+        .unwrap_or_default()
 }
 
 impl Form {
     pub(crate) fn from_request(r: &PlanRequest) -> Self {
         let m = &r.weather.manual;
         Self {
-            kind: if r.kind.is_empty() { "flight".into() } else { r.kind.clone() },
+            kind: if r.kind.is_empty() {
+                "flight".into()
+            } else {
+                r.kind.clone()
+            },
             label: r.label.clone(),
-            fill_mode: if r.fill_kg.is_none() && r.target_apogee_m.is_some() { "target".into() } else { "fill".into() },
+            fill_mode: if r.fill_kg.is_none() && r.target_apogee_m.is_some() {
+                "target".into()
+            } else {
+                "fill".into()
+            },
             fill_kg: num(r.fill_kg),
             target_apogee_m: num(r.target_apogee_m),
             supercharge_psi: num(r.supercharge_psi),
             tank_temp_c: num(r.tank_temp_c),
             motor_model: r.motor_model.clone(),
-            weather_source: if r.weather.source.is_empty() { "planner".into() } else { r.weather.source.clone() },
+            weather_source: if r.weather.source.is_empty() {
+                "planner".into()
+            } else {
+                r.weather.source.clone()
+            },
             surface_temp_c: num(Some(m.surface_temp_c)),
             surface_pressure_hpa: num(m.surface_pressure_hpa),
             wind_mps: num(Some(m.wind_mps)),
@@ -397,14 +436,22 @@ pub(crate) fn build_request(f: &Form, limits: &Limits) -> Result<PlanRequest, St
     };
     let samples: u32 = match f.samples.trim() {
         "" => 0,
-        text => text.parse().map_err(|_| "Monte Carlo samples must be a whole number.".to_string())?,
+        text => text
+            .parse()
+            .map_err(|_| "Monte Carlo samples must be a whole number.".to_string())?,
     };
     if limits.max_samples > 0 && samples > limits.max_samples {
-        return Err(format!("Monte Carlo samples must be at most {}.", limits.max_samples));
+        return Err(format!(
+            "Monte Carlo samples must be at most {}.",
+            limits.max_samples
+        ));
     }
     let seed = match f.seed.trim() {
         "" => None,
-        text => Some(text.parse::<u64>().map_err(|_| "Seed must be a whole number.".to_string())?),
+        text => Some(
+            text.parse::<u64>()
+                .map_err(|_| "Seed must be a whole number.".to_string())?,
+        ),
     };
     let site = if f.site_override {
         Some(SitePoint {
@@ -439,7 +486,10 @@ pub(crate) fn build_request(f: &Form, limits: &Limits) -> Result<PlanRequest, St
         supercharge_psi: opt(&f.supercharge_psi, "Supercharge pressure")?,
         tank_temp_c: opt(&f.tank_temp_c, "Tank temperature")?,
         motor_model: f.motor_model.clone(),
-        weather: WeatherRequest { source: f.weather_source.clone(), manual },
+        weather: WeatherRequest {
+            source: f.weather_source.clone(),
+            manual,
+        },
         launch: LaunchRequest {
             rail_length_m: opt(&f.rail_length_m, "Rail length")?,
             tilt_deg: opt(&f.tilt_deg, "Rail tilt")?,
@@ -501,7 +551,11 @@ pub(crate) fn summary_line(s: &PlanSummary) -> String {
         parts.push(format!("{} Monte Carlo samples", s.dispersion_samples));
     }
     if s.warnings > 0 {
-        parts.push(format!("{} warning{}", s.warnings, if s.warnings == 1 { "" } else { "s" }));
+        parts.push(format!(
+            "{} warning{}",
+            s.warnings,
+            if s.warnings == 1 { "" } else { "s" }
+        ));
     }
     parts.join(" · ")
 }
@@ -527,10 +581,32 @@ pub(crate) fn summary_rows(p: &PlanDoc) -> Vec<(String, String)> {
         rows.extend([
             ("Apogee (above pad)".to_owned(), fmt(s.apogee_m, " m", 0)),
             ("Apogee (MSL)".to_owned(), fmt(s.apogee_msl_m, " m", 0)),
-            ("Time to apogee".to_owned(), fmt(s.time_to_apogee_s, " s", 1)),
-            ("Max speed".to_owned(), format!("{} (Mach {})", fmt(s.max_speed_mps, " m/s", 0), fmt(s.max_mach, "", 2))),
-            ("Rail exit speed".to_owned(), fmt(s.rail_exit_mps, " m/s", 1)),
-            ("Landing".to_owned(), format!("{} after ignition{}", fmt(s.landing_s, " s", 0), s.descent_s.map(|d| format!(" ({d:.0} s descent)")).unwrap_or_default())),
+            (
+                "Time to apogee".to_owned(),
+                fmt(s.time_to_apogee_s, " s", 1),
+            ),
+            (
+                "Max speed".to_owned(),
+                format!(
+                    "{} (Mach {})",
+                    fmt(s.max_speed_mps, " m/s", 0),
+                    fmt(s.max_mach, "", 2)
+                ),
+            ),
+            (
+                "Rail exit speed".to_owned(),
+                fmt(s.rail_exit_mps, " m/s", 1),
+            ),
+            (
+                "Landing".to_owned(),
+                format!(
+                    "{} after ignition{}",
+                    fmt(s.landing_s, " s", 0),
+                    s.descent_s
+                        .map(|d| format!(" ({d:.0} s descent)"))
+                        .unwrap_or_default()
+                ),
+            ),
             (
                 "Landing drift".to_owned(),
                 match (s.drift_m, s.drift_bearing_deg) {
@@ -540,23 +616,49 @@ pub(crate) fn summary_rows(p: &PlanDoc) -> Vec<(String, String)> {
             ),
         ]);
     }
-    rows.push(("Motor model".to_owned(), p.motor_model.clone().unwrap_or_else(|| "—".into())));
-    rows.push(("Vehicle".to_owned(), p.vehicle_source.clone().unwrap_or_else(|| "—".into())));
+    rows.push((
+        "Motor model".to_owned(),
+        p.motor_model.clone().unwrap_or_else(|| "—".into()),
+    ));
+    rows.push((
+        "Vehicle".to_owned(),
+        p.vehicle_source.clone().unwrap_or_else(|| "—".into()),
+    ));
     rows
 }
 
 /// Apogee band and landing-ellipse text, when the plan ran Monte Carlo samples.
 pub(crate) fn dispersion_rows(p: &PlanDoc) -> Vec<(String, String)> {
-    let Some(d) = &p.dispersion else { return Vec::new() };
-    let mut rows = vec![("Samples".to_owned(), format!("{}{}", d.samples, d.seed.map(|s| format!(" (seed {s})")).unwrap_or_default()))];
+    let Some(d) = &p.dispersion else {
+        return Vec::new();
+    };
+    let mut rows = vec![(
+        "Samples".to_owned(),
+        format!(
+            "{}{}",
+            d.samples,
+            d.seed.map(|s| format!(" (seed {s})")).unwrap_or_default()
+        ),
+    )];
     if let Some(a) = &d.apogee_m {
-        rows.push(("Apogee 5–95 %".to_owned(), format!("{:.0}–{:.0} m", a.p05, a.p95)));
-        rows.push(("Apogee mean ± σ".to_owned(), format!("{:.0} ± {:.0} m", a.mean, a.sd)));
+        rows.push((
+            "Apogee 5–95 %".to_owned(),
+            format!("{:.0}–{:.0} m", a.p05, a.p95),
+        ));
+        rows.push((
+            "Apogee mean ± σ".to_owned(),
+            format!("{:.0} ± {:.0} m", a.mean, a.sd),
+        ));
     }
     if let Some(e) = &d.landing_ellipse {
         rows.push((
             format!("Landing area ({:.0} %)", e.confidence * 100.0),
-            format!("{:.0} × {:.0} m, long axis toward {:.0}°", e.semi_major_m * 2.0, e.semi_minor_m * 2.0, e.major_bearing_deg),
+            format!(
+                "{:.0} × {:.0} m, long axis toward {:.0}°",
+                e.semi_major_m * 2.0,
+                e.semi_minor_m * 2.0,
+                e.major_bearing_deg
+            ),
         ));
     }
     rows
@@ -564,7 +666,16 @@ pub(crate) fn dispersion_rows(p: &PlanDoc) -> Vec<(String, String)> {
 
 /// `(event, time, altitude above pad)` rows.
 pub(crate) fn event_rows(p: &PlanDoc) -> Vec<(String, String, String)> {
-    p.events.iter().map(|e| (event_label(&e.kind), format!("{:.1} s", e.t_s), fmt(e.u_m, " m", 0))).collect()
+    p.events
+        .iter()
+        .map(|e| {
+            (
+                event_label(&e.kind),
+                format!("{:.1} s", e.t_s),
+                fmt(e.u_m, " m", 0),
+            )
+        })
+        .collect()
 }
 
 /// The prominent label of predicted data.
@@ -593,7 +704,11 @@ pub(crate) fn created_text(ms: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", minutes / 60, minutes % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC",
+        minutes / 60,
+        minutes % 60
+    )
 }
 
 #[cfg(test)]
@@ -601,7 +716,9 @@ mod tests {
     use super::*;
 
     fn mock<T: serde::de::DeserializeOwned>(name: &str) -> T {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/flight-predict-mock").join(name);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/flight-predict-mock")
+            .join(name);
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
@@ -612,7 +729,10 @@ mod tests {
         assert_eq!(list.limits.max_samples, 500);
         assert_eq!(list.defaults.weather.source, "manual");
         assert_eq!(list.defaults.dispersion.samples, 50);
-        assert!(list.plans[1].landing.is_none(), "burn plans have no landing");
+        assert!(
+            list.plans[1].landing.is_none(),
+            "burn plans have no landing"
+        );
         let plan: PlanDoc = mock("plan.json");
         assert!(plan.predicted);
         assert_eq!(plan.format, "gs26.flight_plan");
@@ -621,7 +741,16 @@ mod tests {
         assert!(plan.map_overlay().is_some());
         assert!(!plan.altitude_curve().is_empty());
         assert!(!plan.thrust().is_empty());
-        assert_eq!(plan.dispersion.as_ref().unwrap().apogee_m.as_ref().unwrap().p95, 3240.0);
+        assert_eq!(
+            plan.dispersion
+                .as_ref()
+                .unwrap()
+                .apogee_m
+                .as_ref()
+                .unwrap()
+                .p95,
+            3240.0
+        );
         // Nulls the contract allows: no burn, no dispersion, no overlay.
         let sparse: PlanDoc = serde_json::from_value(serde_json::json!({"id": "fp-1", "kind": "burn", "burn": null, "dispersion": null, "overlay": null, "thrust_curve": {"t_s": [0.0, 1.0], "thrust_n": [0.0, 100.0]}})).unwrap();
         assert!(sparse.map_overlay().is_none());
@@ -635,14 +764,23 @@ mod tests {
         let form = Form::from_request(&list.defaults);
         assert_eq!(form.fill_mode, "fill");
         assert_eq!(form.fill_kg, "8.5");
-        assert!(!form.site_override, "the station's site is used unless overridden");
+        assert!(
+            !form.site_override,
+            "the station's site is used unless overridden"
+        );
         let request = build_request(&form, &list.limits).unwrap();
         assert_eq!(request.fill_kg, Some(8.5));
         assert_eq!(request.target_apogee_m, None);
         assert_eq!(request.site, None);
         assert_eq!(request.weather.manual.wind_mps, 4.0);
         assert_eq!(request.launch.rail_length_m, Some(5.18));
-        assert_eq!(request.dispersion, DispersionRequest { samples: 50, seed: Some(1) });
+        assert_eq!(
+            request.dispersion,
+            DispersionRequest {
+                samples: 50,
+                seed: Some(1)
+            }
+        );
         let body = serde_json::to_value(&request).unwrap();
         assert_eq!(body["weather"]["manual"]["wind_from_deg"], 300.0);
         assert!(body["target_apogee_m"].is_null());
@@ -652,62 +790,121 @@ mod tests {
         target.target_apogee_m = "3048".into();
         target.site_override = true;
         let request = build_request(&target, &list.limits).unwrap();
-        assert_eq!((request.fill_kg, request.target_apogee_m), (None, Some(3048.0)));
+        assert_eq!(
+            (request.fill_kg, request.target_apogee_m),
+            (None, Some(3048.0))
+        );
         assert_eq!(request.site.unwrap().lat_deg, 31.758);
     }
 
     fn real<T: serde::de::DeserializeOwned>(name: &str) -> T {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/backend-contract/flight-plans").join(name);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/backend-contract/flight-plans")
+            .join(name);
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
     }
 
     #[test]
     fn decodes_the_backend_fixtures() {
         let list: PlanList = real("list.json");
-        assert_eq!(list.limits, Limits { max_samples: 500, max_plans: 50 });
+        assert_eq!(
+            list.limits,
+            Limits {
+                max_samples: 500,
+                max_plans: 50
+            }
+        );
         assert_eq!(list.defaults.label, "", "a null label reads as empty");
         let form = Form::from_request(&list.defaults);
-        assert_eq!(form.fill_mode, "target", "defaults with only a target apogee size by target");
+        assert_eq!(
+            form.fill_mode, "target",
+            "defaults with only a target apogee size by target"
+        );
         assert_eq!(form.weather_source, "planner");
         let request = build_request(&form, &list.limits).unwrap();
-        assert_eq!((request.fill_kg, request.target_apogee_m), (None, Some(3048.0)));
-        assert_eq!(summary_line(&list.plans[0]), "Flight · 8.50 kg · apogee 3768 m · lands 1243 m toward 91° · 20 Monte Carlo samples");
+        assert_eq!(
+            (request.fill_kg, request.target_apogee_m),
+            (None, Some(3048.0))
+        );
+        assert_eq!(
+            summary_line(&list.plans[0]),
+            "Flight · 8.50 kg · apogee 3768 m · lands 1243 m toward 91° · 20 Monte Carlo samples"
+        );
         let plan: PlanDoc = real("plan.json");
         assert!(plan.predicted);
         assert!(plan.burn.is_none());
-        assert!(!plan.thrust().is_empty(), "the thrust curve stands in for burn curves");
+        assert!(
+            !plan.thrust().is_empty(),
+            "the thrust curve stands in for burn curves"
+        );
         assert!(!plan.altitude_curve().is_empty());
         assert_eq!(plan.map_overlay().unwrap().tracks.len(), 5);
         let rows = summary_rows(&plan);
-        assert!(rows.iter().any(|r| r.0 == "Total impulse" && r.1 == "16.33 kN·s (±15 %)"), "{rows:?}");
-        assert!(dispersion_rows(&plan).iter().any(|r| r.1 == "2914–4738 m"), "{:?}", dispersion_rows(&plan));
+        assert!(
+            rows.iter()
+                .any(|r| r.0 == "Total impulse" && r.1 == "16.33 kN·s (±15 %)"),
+            "{rows:?}"
+        );
+        assert!(
+            dispersion_rows(&plan).iter().any(|r| r.1 == "2914–4738 m"),
+            "{:?}",
+            dispersion_rows(&plan)
+        );
         let refusal: serde_json::Value = real("run-forbidden.json");
         let text = super::super::igt::refusal(&format!("HTTP 403: {refusal}"));
-        assert_eq!(text, "Running a flight simulation needs permission to send commands (operator or administrator).");
+        assert_eq!(
+            text,
+            "Running a flight simulation needs permission to send commands (operator or administrator)."
+        );
         let manifest: serde_json::Value = real("bundle-manifest.json");
         assert_eq!(manifest["predicted"], true);
-        assert!(manifest["entries"].as_array().unwrap().iter().any(|e| e["path"] == "derived/flight_plan.json"));
+        assert!(
+            manifest["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["path"] == "derived/flight_plan.json")
+        );
     }
 
     #[test]
     fn form_errors_name_the_field() {
-        let limits = Limits { max_samples: 500, max_plans: 50 };
+        let limits = Limits {
+            max_samples: 500,
+            max_plans: 50,
+        };
         let mut form = Form::from_request(&PlanRequest::default());
         form.fill_kg = "abc".into();
-        assert_eq!(build_request(&form, &limits).unwrap_err(), "Fill mass must be a number.");
+        assert_eq!(
+            build_request(&form, &limits).unwrap_err(),
+            "Fill mass must be a number."
+        );
         form.fill_kg = String::new();
-        assert_eq!(build_request(&form, &limits).unwrap_err(), "Fill mass is required.");
+        assert_eq!(
+            build_request(&form, &limits).unwrap_err(),
+            "Fill mass is required."
+        );
         form.fill_kg = "8".into();
         form.samples = "501".into();
-        assert_eq!(build_request(&form, &limits).unwrap_err(), "Monte Carlo samples must be at most 500.");
+        assert_eq!(
+            build_request(&form, &limits).unwrap_err(),
+            "Monte Carlo samples must be at most 500."
+        );
         form.samples = "10".into();
         form.seed = "-1".into();
-        assert_eq!(build_request(&form, &limits).unwrap_err(), "Seed must be a whole number.");
+        assert_eq!(
+            build_request(&form, &limits).unwrap_err(),
+            "Seed must be a whole number."
+        );
         form.seed = String::new();
         form.site_override = true;
         form.site_lat = "95".into();
         form.site_lon = "0".into();
-        assert!(build_request(&form, &limits).unwrap_err().contains("latitude"));
+        assert!(
+            build_request(&form, &limits)
+                .unwrap_err()
+                .contains("latitude")
+        );
     }
 
     #[test]
@@ -718,16 +915,32 @@ mod tests {
         assert!(rows.contains(&("Max speed".to_owned(), "220 m/s (Mach 0.66)".to_owned())));
         let disp = dispersion_rows(&plan);
         assert!(disp.contains(&("Apogee 5–95 %".to_owned(), "2850–3240 m".to_owned())));
-        assert!(disp.contains(&("Landing area (95 %)".to_owned(), "800 × 300 m, long axis toward 95°".to_owned())));
-        assert_eq!(event_rows(&plan)[3], ("Burnout".to_owned(), "7.1 s".to_owned(), "1250 m".to_owned()));
+        assert!(disp.contains(&(
+            "Landing area (95 %)".to_owned(),
+            "800 × 300 m, long axis toward 95°".to_owned()
+        )));
+        assert_eq!(
+            event_rows(&plan)[3],
+            (
+                "Burnout".to_owned(),
+                "7.1 s".to_owned(),
+                "1250 m".to_owned()
+            )
+        );
         let list: PlanList = mock("list.json");
-        assert_eq!(summary_line(&list.plans[0]), "Flight · 8.50 kg · apogee 3050 m · lands 1012 m toward 87° · 50 Monte Carlo samples · 1 warning");
+        assert_eq!(
+            summary_line(&list.plans[0]),
+            "Flight · 8.50 kg · apogee 3050 m · lands 1012 m toward 87° · 50 Monte Carlo samples · 1 warning"
+        );
         assert_eq!(summary_line(&list.plans[1]), "Burn (motor only) · 6.00 kg");
         assert_eq!(plan_path("fp-1/../x"), "/api/flight_plans/fp-1%2F..%2Fx");
         assert_eq!(bundle_path("fp-1"), "/api/flight_plans/fp-1/bundle");
         assert_eq!(file_name("fp-1:2", "csv"), "fp-1_2.csv");
         assert_eq!(predicted_label("SWEET V6"), "Predicted: SWEET V6");
-        assert_eq!(predicted_label("Predicted: no signal"), "Predicted: no signal");
+        assert_eq!(
+            predicted_label("Predicted: no signal"),
+            "Predicted: no signal"
+        );
         assert_eq!(predicted_label(""), "Predicted");
         assert_eq!(created_text(1_767_225_600_000), "2026-01-01 00:00 UTC");
     }

@@ -43,7 +43,8 @@ mod imp {
     const RTLD_NOW: c_int = 0x2;
     const RTLD_LOCAL: c_int = 0x4;
     /// build.py embeds it here together with the widget extension.
-    const FRAMEWORK: &str = "@executable_path/Frameworks/GS26LiveActivityKit.framework/GS26LiveActivityKit";
+    const FRAMEWORK: &str =
+        "@executable_path/Frameworks/GS26LiveActivityKit.framework/GS26LiveActivityKit";
 
     type StateFn = unsafe extern "C" fn() -> c_int;
     type UpdateFn = unsafe extern "C" fn(*const c_char) -> c_int;
@@ -114,7 +115,14 @@ mod imp {
     const CLASS: &str = "com.ubseds.gs26.LiveStatusBridge";
 
     pub fn availability() -> i32 {
-        call_class(CLASS, "availability", "(Landroid/content/Context;)I", &[], |_, v| v.i().ok()).unwrap_or(0)
+        call_class(
+            CLASS,
+            "availability",
+            "(Landroid/content/Context;)I",
+            &[],
+            |_, v| v.i().ok(),
+        )
+        .unwrap_or(0)
     }
 
     pub fn update(json: &str) -> bool {
@@ -137,7 +145,9 @@ mod imp {
     }
 
     pub fn end() {
-        let _ = call_class(CLASS, "end", "(Landroid/content/Context;)V", &[], |_, _| Some(()));
+        let _ = call_class(CLASS, "end", "(Landroid/content/Context;)V", &[], |_, _| {
+            Some(())
+        });
     }
 }
 

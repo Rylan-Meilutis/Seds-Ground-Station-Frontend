@@ -50,8 +50,14 @@ pub fn ConnectionStatusTab(
     let topology = network_topology.read().clone();
     let merged_boards = merged_connection_boards(&boards.read(), &expected_boards)
         .into_iter()
-        .filter(|board| board.seen || board.last_seen_ms.is_some()
-            || topology.health.iter().any(|row| row.sender_id == board.sender_id))
+        .filter(|board| {
+            board.seen
+                || board.last_seen_ms.is_some()
+                || topology
+                    .health
+                    .iter()
+                    .any(|row| row.sender_id == board.sender_id)
+        })
         .collect::<Vec<_>>();
 
     {

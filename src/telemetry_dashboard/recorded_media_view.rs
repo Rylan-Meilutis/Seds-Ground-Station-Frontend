@@ -10,8 +10,8 @@
 //! bundle: blob URLs in the browser, the app's own `local-media/` protocol
 //! path in native webviews. Nothing is fetched from a network; with no local
 //! station this renders nothing and starts no timer.
-use super::local_station::media::{self, Clip, Kind, Media};
 use super::local_station::LocalStation;
+use super::local_station::media::{self, Clip, Kind, Media};
 use dioxus::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,7 +33,11 @@ fn utc(ms: i64) -> String {
 /// A DOM id for a clip's element.
 pub(crate) fn element_id(clip: &Clip) -> String {
     let mut id = String::from("gs26-rec-");
-    id.extend(clip.path.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }));
+    id.extend(
+        clip.path
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }),
+    );
     id
 }
 
@@ -50,7 +54,9 @@ impl Urls {
             return Some(url.clone());
         }
         let url = make_url(clip)?;
-        self.made.borrow_mut().insert(clip.path.clone(), (url.clone(), tick));
+        self.made
+            .borrow_mut()
+            .insert(clip.path.clone(), (url.clone(), tick));
         Some(url)
     }
     /// Releases URLs no element has used for two seconds.
@@ -75,7 +81,11 @@ fn make_url(clip: &Clip) -> Option<String> {
     let bytes = js_sys::Uint8Array::from(clip.body.as_slice());
     let options = web_sys::BlobPropertyBag::new();
     options.set_type(&clip.media_type);
-    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&js_sys::Array::of1(&bytes), &options).ok()?;
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(
+        &js_sys::Array::of1(&bytes),
+        &options,
+    )
+    .ok()?;
     web_sys::Url::create_object_url_with_blob(&blob).ok()
 }
 #[cfg(target_arch = "wasm32")]
@@ -110,7 +120,14 @@ fn sync_script(targets: &[(String, media::Sync)]) -> String {
 
 /// What plays at `position`: (stream, clip) per camera, and the voice bursts.
 fn playing(media: &Media, position: i64) -> (Vec<(String, Option<&Clip>)>, Vec<&Clip>) {
-    let cameras = media.streams(Kind::Video).into_iter().map(|s| { let at = media.at(Kind::Video, &s, position); (s, at) }).collect();
+    let cameras = media
+        .streams(Kind::Video)
+        .into_iter()
+        .map(|s| {
+            let at = media.at(Kind::Video, &s, position);
+            (s, at)
+        })
+        .collect();
     (cameras, media.playing(Kind::Voice, position))
 }
 
@@ -120,14 +137,29 @@ fn absent(kind: Kind, media: Option<&Media>) -> String {
         Kind::Video => ("camera video", "Camera video"),
         Kind::Voice => ("voice chat", "Voice chat"),
     };
-    let summary = media.map(|m| if kind == Kind::Video { &m.video } else { &m.voice });
+    let summary = media.map(|m| {
+        if kind == Kind::Video {
+            &m.video
+        } else {
+            &m.voice
+        }
+    });
     match summary {
-        Some(s) if s["recorded"] == false => format!("The station that made this bundle does not record {what}."),
-        Some(s) if s["requested"] == true && s["skipped"].as_array().is_some_and(|k| !k.is_empty()) => {
-            format!("No recorded {what} fit the bundle's size cap ({} clips left out).", s["skipped"].as_array().map_or(0, Vec::len))
+        Some(s) if s["recorded"] == false => {
+            format!("The station that made this bundle does not record {what}.")
+        }
+        Some(s)
+            if s["requested"] == true && s["skipped"].as_array().is_some_and(|k| !k.is_empty()) =>
+        {
+            format!(
+                "No recorded {what} fit the bundle's size cap ({} clips left out).",
+                s["skipped"].as_array().map_or(0, Vec::len)
+            )
         }
         Some(s) if s["requested"] == true => format!("No recorded {what} overlaps this recording."),
-        _ => format!("This bundle has no recorded {what}. Download it with “{toggle}” ticked to include it."),
+        _ => format!(
+            "This bundle has no recorded {what}. Download it with “{toggle}” ticked to include it."
+        ),
     }
 }
 
@@ -150,13 +182,19 @@ pub(crate) fn RecordedMedia() -> Element {
             async move {
                 // Remote station: nothing to follow.
                 let Some(station) = station else { return };
-                let Some(media) = station.session.media.clone() else { return };
+                let Some(media) = station.session.media.clone() else {
+                    return;
+                };
                 loop {
                     let now = super::current_wallclock_ms();
                     let playback = station.playback(now);
                     let (cameras, voice) = playing(&media, playback.position);
-                    let targets: Vec<(String, media::Sync)> =
-                        cameras.iter().filter_map(|(_, c)| *c).chain(voice).map(|c| (element_id(c), media::sync(c, &playback))).collect();
+                    let targets: Vec<(String, media::Sync)> = cameras
+                        .iter()
+                        .filter_map(|(_, c)| *c)
+                        .chain(voice)
+                        .map(|c| (element_id(c), media::sync(c, &playback)))
+                        .collect();
                     if position.peek().as_ref() != Some(&playback) {
                         position.set(Some(playback));
                     }
@@ -171,7 +209,9 @@ pub(crate) fn RecordedMedia() -> Element {
             }
         });
     }
-    let Some(station) = station else { return rsx! {} };
+    let Some(station) = station else {
+        return rsx! {};
+    };
     let media = station.session.media.clone();
     if media.is_none() {
         return rsx! {
@@ -260,23 +300,55 @@ mod tests {
 
     #[test]
     fn element_ids_are_safe_and_distinct() {
-        let clip = |path: &str| Clip { kind: Kind::Voice, stream: "crew".into(), file: "f".into(), path: path.into(), start_ms: 0, end_ms: 1, media_type: "audio/wav".into(), body: Default::default() };
-        assert_eq!(element_id(&clip("media/voice/crew/1-7.wav")), "gs26-rec-media-voice-crew-1-7-wav");
-        assert_ne!(element_id(&clip("media/video/a/1.mp4")), element_id(&clip("media/video/b/1.mp4")));
+        let clip = |path: &str| Clip {
+            kind: Kind::Voice,
+            stream: "crew".into(),
+            file: "f".into(),
+            path: path.into(),
+            start_ms: 0,
+            end_ms: 1,
+            media_type: "audio/wav".into(),
+            body: Default::default(),
+        };
+        assert_eq!(
+            element_id(&clip("media/voice/crew/1-7.wav")),
+            "gs26-rec-media-voice-crew-1-7-wav"
+        );
+        assert_ne!(
+            element_id(&clip("media/video/a/1.mp4")),
+            element_id(&clip("media/video/b/1.mp4"))
+        );
     }
 
     #[test]
     fn the_sync_script_carries_every_target() {
-        let s = media::Sync { offset_s: 1.5, rate: 2.0, play: true, tolerance_s: 0.5, muted: true };
+        let s = media::Sync {
+            offset_s: 1.5,
+            rate: 2.0,
+            play: true,
+            tolerance_s: 0.5,
+            muted: true,
+        };
         let script = sync_script(&[("gs26-rec-a".into(), s)]);
-        assert!(script.contains(r#""id":"gs26-rec-a""#) && script.contains(r#""at":1.5"#) && script.contains(r#""rate":2.0"#));
-        assert!(!script.contains("fetch") && !script.contains("http"), "the script only drives elements");
+        assert!(
+            script.contains(r#""id":"gs26-rec-a""#)
+                && script.contains(r#""at":1.5"#)
+                && script.contains(r#""rate":2.0"#)
+        );
+        assert!(
+            !script.contains("fetch") && !script.contains("http"),
+            "the script only drives elements"
+        );
     }
 
     #[test]
     fn absent_media_says_why() {
         assert!(absent(Kind::Video, None).contains("“Camera video” ticked"));
-        let media = Media { clips: Vec::new(), video: serde_json::json!({"requested": true, "recorded": true, "skipped": [{}]}), voice: serde_json::json!({"requested": true, "recorded": false}) };
+        let media = Media {
+            clips: Vec::new(),
+            video: serde_json::json!({"requested": true, "recorded": true, "skipped": [{}]}),
+            voice: serde_json::json!({"requested": true, "recorded": false}),
+        };
         assert!(absent(Kind::Video, Some(&media)).contains("size cap (1 clips"));
         assert!(absent(Kind::Voice, Some(&media)).contains("does not record voice chat"));
     }

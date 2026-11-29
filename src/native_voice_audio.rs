@@ -87,12 +87,20 @@ pub(crate) fn native_output_control(platform: &str) -> bool {
 }
 
 /// The `audio_output` object for the page.
-pub(crate) fn output_state(choice: OutputChoice, route: Option<&str>, available: bool) -> serde_json::Value {
+pub(crate) fn output_state(
+    choice: OutputChoice,
+    route: Option<&str>,
+    available: bool,
+) -> serde_json::Value {
     let note = (!available).then(|| {
         let playing = route.unwrap_or("another output");
         match choice {
-            OutputChoice::Speaker => format!("The speaker is not available; playing through {playing}."),
-            OutputChoice::Phone => format!("The earpiece or headset is not available; playing through {playing}."),
+            OutputChoice::Speaker => {
+                format!("The speaker is not available; playing through {playing}.")
+            }
+            OutputChoice::Phone => {
+                format!("The earpiece or headset is not available; playing through {playing}.")
+            }
         }
     });
     serde_json::json!({
@@ -117,8 +125,13 @@ struct OutputState {
     available: bool,
 }
 
-static OUTPUT: std::sync::Mutex<OutputState> =
-    std::sync::Mutex::new(OutputState { loaded: false, choice: OutputChoice::Phone, active: false, route: None, available: true });
+static OUTPUT: std::sync::Mutex<OutputState> = std::sync::Mutex::new(OutputState {
+    loaded: false,
+    choice: OutputChoice::Phone,
+    active: false,
+    route: None,
+    available: true,
+});
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
 /// Bumped whenever the page should get a fresh `audio_output`.
@@ -136,7 +149,9 @@ fn choice_path() -> std::path::PathBuf {
     if let Some(dir) = crate::native_storage::android_files_dir() {
         return dir.join("gs26").join("voice_audio_output.json");
     }
-    crate::native_storage::fallback_data_dir().join("gs26").join("voice_audio_output.json")
+    crate::native_storage::fallback_data_dir()
+        .join("gs26")
+        .join("voice_audio_output.json")
 }
 
 /// The saved choice; Phone when nothing (or nothing readable) is saved.
@@ -151,14 +166,18 @@ pub(crate) fn read_choice_from(path: &std::path::Path) -> OutputChoice {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_choice_to(path: &std::path::Path, choice: OutputChoice) {
-    let Ok(bytes) = serde_json::to_vec(&serde_json::json!({ "choice": choice })) else { return };
+    let Ok(bytes) = serde_json::to_vec(&serde_json::json!({ "choice": choice })) else {
+        return;
+    };
     if let Err(error) = crate::native_storage::atomic_write(path, &bytes) {
         crate::native_storage::report_error("voice audio output write", &error);
     }
 }
 
 fn output_snapshot() -> OutputState {
-    let Ok(mut state) = OUTPUT.lock() else { return OutputState::default() };
+    let Ok(mut state) = OUTPUT.lock() else {
+        return OutputState::default();
+    };
     if !state.loaded {
         state.loaded = true;
         #[cfg(not(target_arch = "wasm32"))]
@@ -177,7 +196,8 @@ pub(crate) fn page_message(message: &serde_json::Value) {
         return;
     }
     let previous = output_snapshot();
-    let choice = serde_json::from_value::<OutputChoice>(message["choice"].clone()).unwrap_or(previous.choice);
+    let choice = serde_json::from_value::<OutputChoice>(message["choice"].clone())
+        .unwrap_or(previous.choice);
     let active = message["active"].as_bool().unwrap_or(previous.active);
     if let Ok(mut state) = OUTPUT.lock() {
         state.choice = choice;
@@ -186,7 +206,10 @@ pub(crate) fn page_message(message: &serde_json::Value) {
     if choice != previous.choice {
         #[cfg(not(target_arch = "wasm32"))]
         write_choice_to(&choice_path(), choice);
-        crate::debug_log::append(&format!("[voice-audio] output choice: {}", choice_name(choice)));
+        crate::debug_log::append(&format!(
+            "[voice-audio] output choice: {}",
+            choice_name(choice)
+        ));
     }
     if choice != previous.choice || active != previous.active {
         apply();
@@ -250,7 +273,16 @@ pub(crate) fn android_pick(choice: OutputChoice, available: &[i32]) -> Option<i3
     use android_type::*;
     let order: &[i32] = match choice {
         OutputChoice::Speaker => &[SPEAKER],
-        OutputChoice::Phone => &[BLE_HEADSET, BLUETOOTH_SCO, HEARING_AID, USB_HEADSET, WIRED_HEADSET, WIRED_HEADPHONES, USB_DEVICE, EARPIECE],
+        OutputChoice::Phone => &[
+            BLE_HEADSET,
+            BLUETOOTH_SCO,
+            HEARING_AID,
+            USB_HEADSET,
+            WIRED_HEADSET,
+            WIRED_HEADPHONES,
+            USB_DEVICE,
+            EARPIECE,
+        ],
     };
     order.iter().copied().find(|t| available.contains(t))
 }
@@ -278,9 +310,9 @@ pub(crate) fn android_label(device_type: i32) -> &'static str {
 #[cfg(target_os = "android")]
 mod platform_android {
     use super::*;
-    use ::jni::objects::{JClass, JValue};
-    use ::jni::EnvUnowned;
     use crate::telemetry_dashboard::proximity_native::call_class;
+    use ::jni::EnvUnowned;
+    use ::jni::objects::{JClass, JValue};
 
     const CLASS: &str = "com.ubseds.gs26.VoiceAudioBridge";
 
@@ -293,7 +325,13 @@ mod platform_android {
 
     pub(super) fn apply(choice: OutputChoice, active: bool) {
         if !active {
-            let _ = call_class(CLASS, "release", "(Landroid/content/Context;)V", &[], |_, _| Some(()));
+            let _ = call_class(
+                CLASS,
+                "release",
+                "(Landroid/content/Context;)V",
+                &[],
+                |_, _| Some(()),
+            );
             set_route(None, true);
             return;
         }
@@ -301,21 +339,45 @@ mod platform_android {
         let (route, available) = if mask < 0 {
             // API 30 and below: speakerphone on or off.
             let speaker = choice == OutputChoice::Speaker;
-            let ok = boolean("legacy", "(Landroid/content/Context;Z)Z", &[JValue::Bool(speaker)]).unwrap_or(false);
-            (if speaker { "the speaker" } else { "the earpiece or headset" }, ok)
+            let ok = boolean(
+                "legacy",
+                "(Landroid/content/Context;Z)Z",
+                &[JValue::Bool(speaker)],
+            )
+            .unwrap_or(false);
+            (
+                if speaker {
+                    "the speaker"
+                } else {
+                    "the earpiece or headset"
+                },
+                ok,
+            )
         } else {
             match android_pick(choice, &android_types_from_mask(mask)) {
                 Some(device) => {
-                    let ok = boolean("select", "(Landroid/content/Context;I)Z", &[JValue::Int(device)]).unwrap_or(false);
+                    let ok = boolean(
+                        "select",
+                        "(Landroid/content/Context;I)Z",
+                        &[JValue::Int(device)],
+                    )
+                    .unwrap_or(false);
                     (android_label(device), ok)
                 }
-                None => (android_label(int("current", "(Landroid/content/Context;)I", &[]).unwrap_or(0)), false),
+                None => (
+                    android_label(int("current", "(Landroid/content/Context;)I", &[]).unwrap_or(0)),
+                    false,
+                ),
             }
         };
         crate::debug_log::append(&format!(
             "[voice-audio] android output {}: {route}{}",
             choice_name(choice),
-            if available { "" } else { " (choice unavailable)" }
+            if available {
+                ""
+            } else {
+                " (choice unavailable)"
+            }
         ));
         set_route(Some(route.to_string()), available);
     }
@@ -384,7 +446,9 @@ pub(crate) fn ios_port_override(choice: OutputChoice, report: &SessionReport) ->
         return PortOverride::Leave;
     }
     match choice {
-        OutputChoice::Speaker if !(report.outputs.len() == 1 && report.outputs[0] == SPEAKER) => PortOverride::Speaker,
+        OutputChoice::Speaker if !(report.outputs.len() == 1 && report.outputs[0] == SPEAKER) => {
+            PortOverride::Speaker
+        }
         OutputChoice::Phone if report.speaker_override => PortOverride::Clear,
         _ => PortOverride::Leave,
     }
@@ -417,9 +481,19 @@ pub(crate) fn ios_route(choice: OutputChoice, report: &SessionReport) -> (Option
 
 /// One debug-log line per report.
 pub(crate) fn log_line(report: &SessionReport) -> String {
-    let detail = if report.detail.is_empty() { String::new() } else { format!(" ({})", report.detail) };
-    let category = report.category.strip_prefix("AVAudioSessionCategory").unwrap_or(&report.category);
-    let mode = report.mode.strip_prefix("AVAudioSessionMode").unwrap_or(&report.mode);
+    let detail = if report.detail.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", report.detail)
+    };
+    let category = report
+        .category
+        .strip_prefix("AVAudioSessionCategory")
+        .unwrap_or(&report.category);
+    let mode = report
+        .mode
+        .strip_prefix("AVAudioSessionMode")
+        .unwrap_or(&report.mode);
     format!(
         "[voice-audio] {}{detail}: category {} mode {} out [{}] in [{}] {:.0} Hz mic {}{}",
         report.event,
@@ -429,7 +503,11 @@ pub(crate) fn log_line(report: &SessionReport) -> String {
         report.inputs.join(","),
         report.sample_rate,
         report.record_permission.as_deref().unwrap_or("?"),
-        if report.speaker_override { " speaker-override" } else { "" },
+        if report.speaker_override {
+            " speaker-override"
+        } else {
+            ""
+        },
     )
 }
 
@@ -516,7 +594,9 @@ mod tests {
     /// Held by every test that reads or changes the process-wide output state.
     fn output_state_for_test() -> std::sync::MutexGuard<'static, ()> {
         static OWNER: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        OWNER.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        OWNER
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn report(category: &str, outputs: &[&str]) -> SessionReport {
@@ -535,18 +615,43 @@ mod tests {
 
     #[test]
     fn speaker_choice_forces_the_loudspeaker_even_with_a_headset() {
-        for outputs in [&["Receiver"][..], &["Headphones"], &["BluetoothHFP"], &["USBAudio"], &[]] {
-            assert_eq!(ios_port_override(Speaker, &report(PLAY_AND_RECORD, outputs)), PortOverride::Speaker, "{outputs:?}");
+        for outputs in [
+            &["Receiver"][..],
+            &["Headphones"],
+            &["BluetoothHFP"],
+            &["USBAudio"],
+            &[],
+        ] {
+            assert_eq!(
+                ios_port_override(Speaker, &report(PLAY_AND_RECORD, outputs)),
+                PortOverride::Speaker,
+                "{outputs:?}"
+            );
         }
-        assert_eq!(ios_port_override(Speaker, &overridden(report(PLAY_AND_RECORD, &["Speaker"]))), PortOverride::Leave);
+        assert_eq!(
+            ios_port_override(Speaker, &overridden(report(PLAY_AND_RECORD, &["Speaker"]))),
+            PortOverride::Leave
+        );
     }
 
     #[test]
     fn phone_choice_is_the_earpiece_or_headset_and_undoes_only_its_own_override() {
-        for outputs in [&["Receiver"][..], &["Headphones"], &["BluetoothHFP"], &["Speaker"]] {
-            assert_eq!(ios_port_override(Phone, &report(PLAY_AND_RECORD, outputs)), PortOverride::Leave, "{outputs:?}");
+        for outputs in [
+            &["Receiver"][..],
+            &["Headphones"],
+            &["BluetoothHFP"],
+            &["Speaker"],
+        ] {
+            assert_eq!(
+                ios_port_override(Phone, &report(PLAY_AND_RECORD, outputs)),
+                PortOverride::Leave,
+                "{outputs:?}"
+            );
         }
-        assert_eq!(ios_port_override(Phone, &overridden(report(PLAY_AND_RECORD, &["Speaker"]))), PortOverride::Clear);
+        assert_eq!(
+            ios_port_override(Phone, &overridden(report(PLAY_AND_RECORD, &["Speaker"]))),
+            PortOverride::Clear
+        );
     }
 
     #[test]
@@ -561,26 +666,68 @@ mod tests {
         assert_eq!(ios_port_override(Phone, &ended), PortOverride::Leave);
         let mut headset = report(PLAY_AND_RECORD, &["BluetoothHFP"]);
         headset.detail = "NewDeviceAvailable".into();
-        assert_eq!(ios_port_override(Speaker, &headset), PortOverride::Speaker, "a new headset does not take the speaker's place");
-        assert_eq!(ios_port_override(Phone, &headset), PortOverride::Leave, "phone mode plays on the headset, like a call");
+        assert_eq!(
+            ios_port_override(Speaker, &headset),
+            PortOverride::Speaker,
+            "a new headset does not take the speaker's place"
+        );
+        assert_eq!(
+            ios_port_override(Phone, &headset),
+            PortOverride::Leave,
+            "phone mode plays on the headset, like a call"
+        );
         let mut reset = report(PLAY_AND_RECORD, &["Receiver"]);
         reset.event = "reset".into();
         assert_eq!(ios_port_override(Speaker, &reset), PortOverride::Speaker);
         // Playback categories (the microphone closed) are never routed.
-        for category in ["AVAudioSessionCategorySoloAmbient", "AVAudioSessionCategoryAmbient", "AVAudioSessionCategoryPlayback", ""] {
-            assert_eq!(ios_port_override(Speaker, &report(category, &["Receiver"])), PortOverride::Leave, "{category}");
-            assert_eq!(ios_port_override(Phone, &overridden(report(category, &["Speaker"]))), PortOverride::Leave, "{category}");
+        for category in [
+            "AVAudioSessionCategorySoloAmbient",
+            "AVAudioSessionCategoryAmbient",
+            "AVAudioSessionCategoryPlayback",
+            "",
+        ] {
+            assert_eq!(
+                ios_port_override(Speaker, &report(category, &["Receiver"])),
+                PortOverride::Leave,
+                "{category}"
+            );
+            assert_eq!(
+                ios_port_override(Phone, &overridden(report(category, &["Speaker"]))),
+                PortOverride::Leave,
+                "{category}"
+            );
         }
     }
 
     #[test]
     fn ios_route_says_what_plays_and_whether_it_is_the_choice() {
-        assert_eq!(ios_route(Phone, &report(PLAY_AND_RECORD, &["Receiver"])), (Some("the earpiece".into()), true));
-        assert_eq!(ios_route(Phone, &report(PLAY_AND_RECORD, &["BluetoothHFP"])), (Some("the Bluetooth headset".into()), true));
-        assert_eq!(ios_route(Phone, &report(PLAY_AND_RECORD, &["Speaker"])), (Some("the speaker".into()), false));
-        assert_eq!(ios_route(Speaker, &report(PLAY_AND_RECORD, &["Speaker"])), (Some("the speaker".into()), true));
-        assert_eq!(ios_route(Speaker, &report(PLAY_AND_RECORD, &["AirPlay"])), (Some("AirPlay".into()), false));
-        assert_eq!(ios_route(Speaker, &report("AVAudioSessionCategoryPlayback", &["Receiver"])), (None, true));
+        assert_eq!(
+            ios_route(Phone, &report(PLAY_AND_RECORD, &["Receiver"])),
+            (Some("the earpiece".into()), true)
+        );
+        assert_eq!(
+            ios_route(Phone, &report(PLAY_AND_RECORD, &["BluetoothHFP"])),
+            (Some("the Bluetooth headset".into()), true)
+        );
+        assert_eq!(
+            ios_route(Phone, &report(PLAY_AND_RECORD, &["Speaker"])),
+            (Some("the speaker".into()), false)
+        );
+        assert_eq!(
+            ios_route(Speaker, &report(PLAY_AND_RECORD, &["Speaker"])),
+            (Some("the speaker".into()), true)
+        );
+        assert_eq!(
+            ios_route(Speaker, &report(PLAY_AND_RECORD, &["AirPlay"])),
+            (Some("AirPlay".into()), false)
+        );
+        assert_eq!(
+            ios_route(
+                Speaker,
+                &report("AVAudioSessionCategoryPlayback", &["Receiver"])
+            ),
+            (None, true)
+        );
     }
 
     #[test]
@@ -588,15 +735,28 @@ mod tests {
         use android_type::*;
         let all = [EARPIECE, SPEAKER, WIRED_HEADSET, BLUETOOTH_SCO];
         assert_eq!(android_pick(Speaker, &all), Some(SPEAKER));
-        assert_eq!(android_pick(Phone, &all), Some(BLUETOOTH_SCO), "a connected headset, like a call");
-        assert_eq!(android_pick(Phone, &[EARPIECE, SPEAKER, WIRED_HEADSET]), Some(WIRED_HEADSET));
+        assert_eq!(
+            android_pick(Phone, &all),
+            Some(BLUETOOTH_SCO),
+            "a connected headset, like a call"
+        );
+        assert_eq!(
+            android_pick(Phone, &[EARPIECE, SPEAKER, WIRED_HEADSET]),
+            Some(WIRED_HEADSET)
+        );
         assert_eq!(android_pick(Phone, &[EARPIECE, SPEAKER]), Some(EARPIECE));
-        assert_eq!(android_pick(Phone, &[SPEAKER, BLE_HEADSET, USB_HEADSET]), Some(BLE_HEADSET));
+        assert_eq!(
+            android_pick(Phone, &[SPEAKER, BLE_HEADSET, USB_HEADSET]),
+            Some(BLE_HEADSET)
+        );
         // A tablet with no earpiece cannot play "phone"; a choice that
         // cannot be met is reported, never silently swapped.
         assert_eq!(android_pick(Phone, &[SPEAKER]), None);
         assert_eq!(android_pick(Speaker, &[EARPIECE, WIRED_HEADSET]), None);
-        assert_eq!(android_types_from_mask((1 << EARPIECE) | (1 << SPEAKER) | (1 << BLE_HEADSET)), vec![EARPIECE, SPEAKER, BLE_HEADSET]);
+        assert_eq!(
+            android_types_from_mask((1 << EARPIECE) | (1 << SPEAKER) | (1 << BLE_HEADSET)),
+            vec![EARPIECE, SPEAKER, BLE_HEADSET]
+        );
         assert_eq!(android_types_from_mask(0), Vec::<i32>::new());
         assert_eq!(android_label(BLUETOOTH_SCO), "the Bluetooth headset");
     }
@@ -612,7 +772,11 @@ mod tests {
         write_choice_to(&path, Phone);
         assert_eq!(read_choice_from(&path), Phone);
         std::fs::write(&path, b"{not json").unwrap();
-        assert_eq!(read_choice_from(&path), Phone, "an unreadable file falls back to the default");
+        assert_eq!(
+            read_choice_from(&path),
+            Phone,
+            "an unreadable file falls back to the default"
+        );
         std::fs::write(&path, br#"{"choice":"tannoy"}"#).unwrap();
         assert_eq!(read_choice_from(&path), Phone);
         let _ = std::fs::remove_dir_all(&dir);
@@ -622,7 +786,10 @@ mod tests {
     fn page_state_offers_both_outputs_and_explains_an_unavailable_choice() {
         assert!(native_output_control("ios") && native_output_control("android"));
         for desktop in ["macos", "linux", "windows", "web"] {
-            assert!(!native_output_control(desktop), "{desktop} uses the web view's output selection");
+            assert!(
+                !native_output_control(desktop),
+                "{desktop} uses the web view's output selection"
+            );
         }
         let ok = output_state(Speaker, Some("the speaker"), true);
         assert_eq!(ok["control"], "native");
@@ -630,27 +797,46 @@ mod tests {
         assert_eq!(ok["choice"], "speaker");
         assert!(ok["note"].is_null());
         let missing = output_state(Speaker, Some("AirPlay"), false);
-        assert_eq!(missing["note"], "The speaker is not available; playing through AirPlay.");
+        assert_eq!(
+            missing["note"],
+            "The speaker is not available; playing through AirPlay."
+        );
         let phone = output_state(Phone, Some("the speaker"), false);
-        assert_eq!(phone["note"], "The earpiece or headset is not available; playing through the speaker.");
-        assert_eq!(output_state(Phone, None, true)["route"], serde_json::Value::Null);
+        assert_eq!(
+            phone["note"],
+            "The earpiece or headset is not available; playing through the speaker."
+        );
+        assert_eq!(
+            output_state(Phone, None, true)["route"],
+            serde_json::Value::Null
+        );
     }
 
     #[test]
     fn page_messages_set_the_choice_and_bump_the_revision() {
         let _state = output_state_for_test();
         let before = revision();
-        page_message(&serde_json::json!({"type": "gs26-audio-output", "choice": "speaker", "active": true}));
+        page_message(
+            &serde_json::json!({"type": "gs26-audio-output", "choice": "speaker", "active": true}),
+        );
         assert_eq!(output_snapshot().choice, Speaker);
         assert!(output_snapshot().active);
         assert!(revision() > before);
         let same = revision();
-        page_message(&serde_json::json!({"type": "gs26-audio-output", "choice": "speaker", "active": true}));
+        page_message(
+            &serde_json::json!({"type": "gs26-audio-output", "choice": "speaker", "active": true}),
+        );
         assert_eq!(revision(), same, "nothing changed");
         page_message(&serde_json::json!({"type": "other", "choice": "phone"}));
         page_message(&serde_json::json!({"type": "gs26-audio-output", "choice": "loud"}));
-        assert_eq!(output_snapshot().choice, Speaker, "unknown messages and choices are ignored");
-        page_message(&serde_json::json!({"type": "gs26-audio-output", "choice": "phone", "active": false}));
+        assert_eq!(
+            output_snapshot().choice,
+            Speaker,
+            "unknown messages and choices are ignored"
+        );
+        page_message(
+            &serde_json::json!({"type": "gs26-audio-output", "choice": "phone", "active": false}),
+        );
         assert_eq!(output_snapshot().choice, Phone);
         assert!(!output_snapshot().active);
     }
@@ -677,7 +863,9 @@ mod tests {
         assert_eq!(page_info()["platform"], platform());
         // Desktop hosts choose the output in the web view, not natively.
         assert!(page_info().get("audio_output").is_none());
-        handle_report(r#"{"event":"poll","category":"AVAudioSessionCategoryPlayAndRecord","outputs":["Receiver"],"record_permission":"denied"}"#);
+        handle_report(
+            r#"{"event":"poll","category":"AVAudioSessionCategoryPlayAndRecord","outputs":["Receiver"],"record_permission":"denied"}"#,
+        );
         assert_eq!(page_info()["record_permission"], "denied");
         assert_eq!(handle_report("not json"), PortOverride::Leave);
         if let Ok(mut l) = LATEST.lock() {
@@ -687,7 +875,13 @@ mod tests {
 
     #[test]
     fn host_platform_name_matches_the_build() {
-        let expected = if cfg!(target_os = "macos") { "macos" } else if cfg!(target_os = "windows") { "windows" } else { "linux" };
+        let expected = if cfg!(target_os = "macos") {
+            "macos"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else {
+            "linux"
+        };
         assert_eq!(platform(), expected);
     }
 }

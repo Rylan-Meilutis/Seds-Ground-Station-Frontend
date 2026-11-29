@@ -20,7 +20,9 @@ pub struct StatusObservation {
 }
 impl StatusObservation {
     pub(super) fn current_binding(&self) -> bool {
-        self.read_context.as_ref().is_some_and(|context| context.check_current().is_ok())
+        self.read_context
+            .as_ref()
+            .is_some_and(|context| context.check_current().is_ok())
             && self.data_epoch == super::frontend_data_clear_epoch()
             && self.binding.as_ref()
                 == Some(&super::board_recovery_guard::ConnectionBinding::current())
@@ -32,13 +34,25 @@ impl StatusObservation {
 }
 /// Recent sequence observations for this station, shown as a dashboard tab.
 #[component]
-pub(super) fn SequenceHistoryTab(mut state: Signal<Model>, mut open_result: Signal<Option<RunKey>>) -> Element {
+pub(super) fn SequenceHistoryTab(
+    mut state: Signal<Model>,
+    mut open_result: Signal<Option<RunKey>>,
+) -> Element {
     let history = state
         .read()
         .history()
         .into_iter()
         .map(|(key, title, outcome, timestamp)| {
-            (format!("{}:{}:{}", key.backend_instance, key.reset_epoch, key.run_id), key, title, outcome, timestamp)
+            (
+                format!(
+                    "{}:{}:{}",
+                    key.backend_instance, key.reset_epoch, key.run_id
+                ),
+                key,
+                title,
+                outcome,
+                timestamp,
+            )
         })
         .collect::<Vec<_>>();
     rsx! {
@@ -140,13 +154,18 @@ pub fn SequenceProgressHost(
                 }
                 if auth::can_view_data() {
                     let policy = super::station_policy_context::capture_current().ok();
-                    if policy.is_none() { observed_policy.set(None); }
+                    if policy.is_none() {
+                        observed_policy.set(None);
+                    }
                     let read_context = match super::incoming_epoch::ReadContext::capture() {
                         Ok(context) => context,
                         Err(_) => {
-                            observed_policy.set(None); state.write().unavailable = true;
-                            status.set(StatusObservation::default()); cancel_api.set(None);
-                            delay(1000).await; continue;
+                            observed_policy.set(None);
+                            state.write().unavailable = true;
+                            status.set(StatusObservation::default());
+                            cancel_api.set(None);
+                            delay(1000).await;
+                            continue;
                         }
                     };
                     let started = super::monotonic_now_ms();
@@ -158,9 +177,10 @@ pub fn SequenceProgressHost(
                         });
                     let response = match &owner {
                         Ok(owner) => {
-                            super::recording_download::saved_json_classified_in_context::<serde_json::Value>(
-                                "/api/gse/status",
-                                owner.clone(), read_context.clone(),
+                            super::recording_download::saved_json_classified_in_context::<
+                                serde_json::Value,
+                            >(
+                                "/api/gse/status", owner.clone(), read_context.clone()
                             )
                             .await
                         }
@@ -178,7 +198,8 @@ pub fn SequenceProgressHost(
                             .as_ref()
                             .is_none_or(|request| !request.current())
                     {
-                        delay(1000).await; continue;
+                        delay(1000).await;
+                        continue;
                     }
                     // Preserve the original in-flight policy before any new
                     // status/readback projection can become action evidence.
@@ -372,8 +393,18 @@ pub fn SequenceProgressHost(
             let model = state.read();
             let controls = model.controls(&panel.snapshot.key).cloned();
             let key = &panel.snapshot.key;
-            let can_pause = model.can_control(key, Control::Pause, render_now, auth::can_send_command("PauseFill"));
-            let can_resume = model.can_control(key, Control::Resume, render_now, auth::can_send_command(resume_command(panel.snapshot.kind)));
+            let can_pause = model.can_control(
+                key,
+                Control::Pause,
+                render_now,
+                auth::can_send_command("PauseFill"),
+            );
+            let can_resume = model.can_control(
+                key,
+                Control::Resume,
+                render_now,
+                auth::can_send_command(resume_command(panel.snapshot.kind)),
+            );
             drop(model);
             (
                 panel.clone(),
@@ -387,7 +418,10 @@ pub fn SequenceProgressHost(
             )
         })
         .collect();
-    let ordinary_current = observed_policy.read().as_ref().is_some_and(|lease| lease.check_current().is_ok());
+    let ordinary_current = observed_policy
+        .read()
+        .as_ref()
+        .is_some_and(|lease| lease.check_current().is_ok());
     let unavailable = state.read().unavailable || !status.read().current_binding();
     let panel_policy_key = super::station_mode_observer::view_key();
     let transient_transport_error = transient_transport_error();

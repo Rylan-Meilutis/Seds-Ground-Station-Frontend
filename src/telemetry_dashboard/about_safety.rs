@@ -172,8 +172,12 @@ mod tests {
     }
     fn html(catalog: Catalog) -> String {
         #[derive(Props, Clone, PartialEq)]
-        struct P { catalog: Catalog }
-        fn view(p: P) -> Element { rsx! {AboutSafetyView {catalog:p.catalog}} }
+        struct P {
+            catalog: Catalog,
+        }
+        fn view(p: P) -> Element {
+            rsx! {AboutSafetyView {catalog:p.catalog}}
+        }
         let mut dom = VirtualDom::new_with_props(view, P { catalog });
         dom.rebuild_in_place();
         dioxus::ssr::render(&dom)
@@ -186,7 +190,10 @@ mod tests {
         assert!(html.contains("data-safety-section=\"tank\""));
         assert!(html.contains("data-safety-rule=\"overpressure-relief\""));
         assert!(html.contains("<details"), "rules are disclosures");
-        assert!(html.contains("At or above 850 psi"), "server text, not hard-coded");
+        assert!(
+            html.contains("At or above 850 psi"),
+            "server text, not hard-coded"
+        );
         assert!(html.contains("gse.overpressure_relief_psi"));
         assert!(html.contains("unset"), "null live value is shown as unset");
         assert!(html.contains("Enforced in: backend/src/gse/overpressure.rs:evaluate"));
@@ -200,12 +207,25 @@ mod tests {
     #[test]
     fn integrated_ground_test_is_listed_with_the_other_builds() {
         let m = |v: serde_json::Value| serde_json::from_value::<Modes>(v).unwrap();
-        assert_eq!(modes_text(&m(serde_json::json!({"flight":true,"hitl":true,"test_fire":true,"igt":true}))), "All builds");
         assert_eq!(
-            modes_text(&m(serde_json::json!({"flight":true,"hitl":true,"test_fire":true,"igt":false}))),
+            modes_text(&m(
+                serde_json::json!({"flight":true,"hitl":true,"test_fire":true,"igt":true})
+            )),
+            "All builds"
+        );
+        assert_eq!(
+            modes_text(&m(
+                serde_json::json!({"flight":true,"hitl":true,"test_fire":true,"igt":false})
+            )),
             "Flight · Test fire · HITL"
         );
-        assert_eq!(modes_text(&m(serde_json::json!({"flight":true,"igt":true}))), "Flight · Integrated ground test");
-        assert_eq!(mode_label("integrated_ground_test"), "Integrated ground test");
+        assert_eq!(
+            modes_text(&m(serde_json::json!({"flight":true,"igt":true}))),
+            "Flight · Integrated ground test"
+        );
+        assert_eq!(
+            mode_label("integrated_ground_test"),
+            "Integrated ground test"
+        );
     }
 }

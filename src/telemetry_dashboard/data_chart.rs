@@ -487,7 +487,12 @@ impl StreamPlacement {
         let mut placed = received;
         if let Some(source) = source {
             let latency = received.saturating_sub(source);
-            let offset = self.latency.iter().map(|(_, l)| *l).min().unwrap_or(latency);
+            let offset = self
+                .latency
+                .iter()
+                .map(|(_, l)| *l)
+                .min()
+                .unwrap_or(latency);
             placed = source
                 .saturating_add(offset)
                 .clamp(received.saturating_sub(PLACEMENT_MAX_BACKFILL_MS), received);
@@ -834,11 +839,16 @@ mod tests {
     }
 
     fn sourced(data_type: &str, received: i64, source: i64, value: f32) -> TelemetryRow {
-        let mut row = TelemetryRow { over_range: 0, over_range_low: 0,
-            source_timestamp_ms: Some(source), timestamp_ms: received,
+        let mut row = TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
+            source_timestamp_ms: Some(source),
+            timestamp_ms: received,
             received_timestamp_ms: received,
-            data_type: data_type.into(), data_type_id: Default::default(),
-            sender_id: "FC".into(), sender_id_id: Default::default(),
+            data_type: data_type.into(),
+            data_type_id: Default::default(),
+            sender_id: "FC".into(),
+            sender_id_id: Default::default(),
             values: vec![Some(value)],
         };
         row.refresh_interned_ids();
@@ -848,7 +858,10 @@ mod tests {
     fn bucket_ids(cache: &mut super::ChartsCache, key: &str) -> Vec<i64> {
         cache.get(key, 1200.0, 260.0);
         cache.charts[&super::ChartSeriesKey::from_query(key)]
-            .buckets.iter().map(|bucket| bucket.id).collect()
+            .buckets
+            .iter()
+            .map(|bucket| bucket.id)
+            .collect()
     }
 
     /// A radio burst delivers five 5 Hz samples in one batch at one client
@@ -866,7 +879,10 @@ mod tests {
         let ids = bucket_ids(&mut cache, "BAROMETER_DATA@@FC");
         let step = 200 / super::BUCKET_MS;
         let newest = received.div_euclid(super::BUCKET_MS);
-        assert_eq!(ids, (0..5).map(|i| newest - (4 - i) * step).collect::<Vec<_>>());
+        assert_eq!(
+            ids,
+            (0..5).map(|i| newest - (4 - i) * step).collect::<Vec<_>>()
+        );
         // The input rows, which also feed latest-value displays, are untouched.
         assert!(rows.iter().all(|row| row.received_timestamp_ms == received));
     }
@@ -878,13 +894,21 @@ mod tests {
         let base = 1_700_000_200_000;
         let mut cache = super::ChartsCache::new();
         cache.ensure_interested_chart(super::ChartSeriesKey::from_query("BAROMETER_DATA@@FC"));
-        cache.ingest_rows(&[0, 200, 400].map(|s| sourced("BAROMETER_DATA", base + 1_000, base + s, 1.0)));
+        cache.ingest_rows(
+            &[0, 200, 400].map(|s| sourced("BAROMETER_DATA", base + 1_000, base + s, 1.0)),
+        );
         // 600..2200 never arrived.
-        cache.ingest_rows(&[2_400, 2_600].map(|s| sourced("BAROMETER_DATA", base + 3_000, base + s, 2.0)));
+        cache.ingest_rows(
+            &[2_400, 2_600].map(|s| sourced("BAROMETER_DATA", base + 3_000, base + s, 2.0)),
+        );
         let ids = bucket_ids(&mut cache, "BAROMETER_DATA@@FC");
         assert_eq!(ids.len(), 5);
         let gap = ids[3] - ids[2];
-        assert!(gap * super::BUCKET_MS >= 1_800, "lost samples must leave a gap, got {} ms", gap * super::BUCKET_MS);
+        assert!(
+            gap * super::BUCKET_MS >= 1_800,
+            "lost samples must leave a gap, got {} ms",
+            gap * super::BUCKET_MS
+        );
         assert!(ids.windows(2).all(|pair| pair[1] > pair[0]));
     }
 
@@ -900,7 +924,10 @@ mod tests {
         cache.ingest_rows(&[sourced("BAROMETER_DATA", base + 400, base - 47_800, 3.0)]);
         let ids = bucket_ids(&mut cache, "BAROMETER_DATA@@FC");
         assert_eq!(ids.len(), 3);
-        assert_eq!(*ids.last().unwrap(), (base + 400).div_euclid(super::BUCKET_MS));
+        assert_eq!(
+            *ids.last().unwrap(),
+            (base + 400).div_euclid(super::BUCKET_MS)
+        );
     }
 
     #[test]
@@ -908,8 +935,11 @@ mod tests {
         let rows: Vec<_> = (0..400)
             .map(|i| {
                 let timestamp_ms = 1_700_000_000_000 + i * 200;
-                TelemetryRow { over_range: 0, over_range_low: 0,
-                    source_timestamp_ms: None, timestamp_ms,
+                TelemetryRow {
+                    over_range: 0,
+                    over_range_low: 0,
+                    source_timestamp_ms: None,
+                    timestamp_ms,
                     received_timestamp_ms: timestamp_ms,
                     data_type: "ACCEL_DATA".into(),
                     data_type_id: Default::default(),
@@ -949,8 +979,11 @@ mod tests {
         charts_cache_clear_active();
 
         for i in 0..3 {
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms: 1_700_000_000_000 + i * 40,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms: 1_700_000_000_000 + i * 40,
                 received_timestamp_ms: 1_700_000_000_000 + i * 40,
                 data_type: "KG1000".to_string(),
                 data_type_id: Default::default(),
@@ -983,8 +1016,11 @@ mod tests {
 
         for i in 0..3 {
             let timestamp_ms = 1_700_000_010_000 + i * 40;
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "OX_TANK_PRESSURE".to_string(),
                 data_type_id: Default::default(),
@@ -992,8 +1028,11 @@ mod tests {
                 sender_id_id: Default::default(),
                 values: vec![Some(100.0 + i as f32)],
             });
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "KG1000".to_string(),
                 data_type_id: Default::default(),
@@ -1001,8 +1040,11 @@ mod tests {
                 sender_id_id: Default::default(),
                 values: vec![Some(4.0 + i as f32)],
             });
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "LOADCELL_WEIGHT_KG".to_string(),
                 data_type_id: Default::default(),
@@ -1010,8 +1052,11 @@ mod tests {
                 sender_id_id: Default::default(),
                 values: vec![Some(8.0 + i as f32)],
             });
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "LOADCELL_FILL_PERCENT".to_string(),
                 data_type_id: Default::default(),
@@ -1046,8 +1091,11 @@ mod tests {
     #[test]
     fn sparse_timestamp_jumps_do_not_allocate_intermediate_buckets() {
         let mut chart = super::CachedChart::new();
-        chart.ingest(&TelemetryRow { over_range: 0, over_range_low: 0,
-            source_timestamp_ms: None, timestamp_ms: 1_700_000_000_000,
+        chart.ingest(&TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
+            source_timestamp_ms: None,
+            timestamp_ms: 1_700_000_000_000,
             received_timestamp_ms: 1_700_000_000_000,
             data_type: "GPS".to_string(),
             data_type_id: Default::default(),
@@ -1055,8 +1103,11 @@ mod tests {
             sender_id_id: Default::default(),
             values: vec![Some(1.0)],
         });
-        chart.ingest(&TelemetryRow { over_range: 0, over_range_low: 0,
-            source_timestamp_ms: None, timestamp_ms: i64::MAX - 1_000,
+        chart.ingest(&TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
+            source_timestamp_ms: None,
+            timestamp_ms: i64::MAX - 1_000,
             received_timestamp_ms: i64::MAX - 1_000,
             data_type: "GPS".to_string(),
             data_type_id: Default::default(),
@@ -1081,8 +1132,11 @@ mod tests {
 
         for i in 0..3 {
             let timestamp_ms = 1_700_000_020_000 + i * 40;
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "BATTERY_VOLTAGE".to_string(),
                 data_type_id: Default::default(),
@@ -1090,8 +1144,11 @@ mod tests {
                 sender_id_id: Default::default(),
                 values: vec![Some(14.0 + i as f32 * 0.1)],
             });
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms,
                 received_timestamp_ms: timestamp_ms,
                 data_type: "BATTERY_VOLTAGE".to_string(),
                 data_type_id: Default::default(),
@@ -1124,8 +1181,11 @@ mod tests {
         configure_sender_split_data_types(&["BATTERY_VOLTAGE".to_string()]);
 
         for i in 0..3 {
-            charts_cache_ingest_row(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms: 1_700_000_030_000 + i * 40,
+            charts_cache_ingest_row(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms: 1_700_000_030_000 + i * 40,
                 received_timestamp_ms: 1_700_000_030_000 + i * 40,
                 data_type: "BATTERY_VOLTAGE".to_string(),
                 data_type_id: Default::default(),
@@ -1225,8 +1285,11 @@ mod tests {
         let mut chart = super::CachedChart::new();
         let base_ts = 1_700_000_040_000;
         for i in 0..36 {
-            chart.ingest(&TelemetryRow { over_range: 0, over_range_low: 0,
-                source_timestamp_ms: None, timestamp_ms: base_ts + i * 1_000,
+            chart.ingest(&TelemetryRow {
+                over_range: 0,
+                over_range_low: 0,
+                source_timestamp_ms: None,
+                timestamp_ms: base_ts + i * 1_000,
                 received_timestamp_ms: base_ts + i * 1_000,
                 data_type: "PRESSURE".to_string(),
                 data_type_id: Default::default(),
@@ -1298,11 +1361,20 @@ mod tests {
     fn over_range_samples_break_the_line_and_mark_the_top_edge() {
         let chart = chart_with_over_range(false, None);
         let combined = super::build_combined_canvas_paths(&chart.chunks);
-        assert_eq!(move_count(&combined[0]), 2, "a gap, not a bridge: {}", combined[0]);
+        assert_eq!(
+            move_count(&combined[0]),
+            2,
+            "a gap, not a bridge: {}",
+            combined[0]
+        );
         let (marks, band) = super::build_combined_over_range(&chart.chunks);
         assert!(!band.is_empty(), "the over-range span is shaded");
         let top = format!("{:.2}", super::CHART_GRID_TOP);
-        assert!(marks[0].contains(&top), "high ticks sit on the top edge: {}", marks[0]);
+        assert!(
+            marks[0].contains(&top),
+            "high ticks sit on the top edge: {}",
+            marks[0]
+        );
         // One merged span: one rectangle (one move) for the tick and band.
         assert_eq!(move_count(&marks[0]), 1, "{}", marks[0]);
         assert_eq!(move_count(&band), 1, "{band}");
@@ -1313,7 +1385,11 @@ mod tests {
         let chart = chart_with_over_range(true, None);
         let (marks, _) = super::build_combined_over_range(&chart.chunks);
         let bottom = format!("{:.2}", 260.0 - super::CHART_GRID_BOTTOM_PAD);
-        assert!(marks[0].contains(&bottom), "low ticks sit on the bottom edge: {}", marks[0]);
+        assert!(
+            marks[0].contains(&bottom),
+            "low ticks sit on the bottom edge: {}",
+            marks[0]
+        );
         assert!(!marks[0].contains(&format!("{:.2} L", super::CHART_GRID_TOP)));
     }
 
@@ -1345,10 +1421,16 @@ mod tests {
     fn subset_and_multi_series_charts_carry_over_range_marks() {
         let mut chart = chart_with_over_range(false, None);
         let (chunks, _, _, _) = chart.build_subset(&[0], 1200.0, 260.0);
-        assert_eq!(move_count(&super::build_combined_canvas_paths(&chunks)[0]), 2);
+        assert_eq!(
+            move_count(&super::build_combined_canvas_paths(&chunks)[0]),
+            2
+        );
         assert!(!super::build_combined_over_range(&chunks).1.is_empty());
         let (chunks, _, _) = chart.build_subset_per_series(&[0], 1200.0, 260.0);
-        assert_eq!(move_count(&super::build_combined_canvas_paths(&chunks)[0]), 2);
+        assert_eq!(
+            move_count(&super::build_combined_canvas_paths(&chunks)[0]),
+            2
+        );
         assert!(!super::build_combined_over_range(&chunks).0[0].is_empty());
     }
 
@@ -1693,7 +1775,11 @@ impl CachedChart {
         let range = *max - *min;
         if range.abs() <= y_resolution(*min, *max) {
             let center = *min;
-            let pad = if center == 0.0 { 1e-6 } else { (center.abs() * 0.05).max(Y_MIN_PAD_ABS) };
+            let pad = if center == 0.0 {
+                1e-6
+            } else {
+                (center.abs() * 0.05).max(Y_MIN_PAD_ABS)
+            };
             *min = center - pad;
             *max = center + pad;
         }
@@ -2242,7 +2328,13 @@ impl CachedChart {
                             carry_last_value_drawn: &mut carry_last_value_drawn,
                         };
                         line.break_for_over_range(group_idx, smooth_chunk);
-                        ovr_marks.mark(group_idx, rel_bid, chunk_bucket_count, chunk_width, b.ovr[ch]);
+                        ovr_marks.mark(
+                            group_idx,
+                            rel_bid,
+                            chunk_bucket_count,
+                            chunk_width,
+                            b.ovr[ch],
+                        );
                     }
                     if !b.has[ch] {
                         continue;
@@ -2492,7 +2584,13 @@ impl CachedChart {
                             carry_last_value_drawn: &mut carry_last_value_drawn,
                         };
                         line.break_for_over_range(group_idx, smooth_chunk);
-                        ovr_marks.mark(group_idx, rel_bid, chunk_bucket_count, chunk_width, b.ovr[ch]);
+                        ovr_marks.mark(
+                            group_idx,
+                            rel_bid,
+                            chunk_bucket_count,
+                            chunk_width,
+                            b.ovr[ch],
+                        );
                     }
                     if !b.has[ch] {
                         continue;
@@ -2894,7 +2992,11 @@ struct LineState<'a> {
 
 impl LineState<'_> {
     fn break_for_over_range(&mut self, series: usize, smooth: bool) {
-        flush_smoothed_segment(&mut self.paths[series], &self.segment_points[series], smooth);
+        flush_smoothed_segment(
+            &mut self.paths[series],
+            &self.segment_points[series],
+            smooth,
+        );
         self.segment_points[series].clear();
         self.last_bucket_id_drawn[series] = None;
         self.last_point_drawn[series] = None;
@@ -2925,10 +3027,24 @@ fn push_rect(path: &mut String, x0: f32, x1: f32, y0: f32, y1: f32) {
 
 impl OvrMarks {
     fn new(series: usize, top: f32, bottom: f32) -> Self {
-        Self { top, bottom, ticks: vec![String::new(); series], open: vec![None; series], band: String::new(), band_open: None }
+        Self {
+            top,
+            bottom,
+            ticks: vec![String::new(); series],
+            open: vec![None; series],
+            band: String::new(),
+            band_open: None,
+        }
     }
 
-    fn mark(&mut self, series: usize, rel_bid: i64, bucket_count: i64, chunk_width: f32, flags: u8) {
+    fn mark(
+        &mut self,
+        series: usize,
+        rel_bid: i64,
+        bucket_count: i64,
+        chunk_width: f32,
+        flags: u8,
+    ) {
         let count = bucket_count.max(1) as f32;
         let mut x0 = chunk_width * (rel_bid as f32 / count);
         let mut x1 = chunk_width * ((rel_bid + 1) as f32 / count);
@@ -2977,7 +3093,13 @@ impl OvrMarks {
             push_rect(&mut self.ticks[series], x0, x1, top, top + OVR_TICK_PX);
         }
         if flags & OVR_LOW != 0 {
-            push_rect(&mut self.ticks[series], x0, x1, bottom - OVR_TICK_PX, bottom);
+            push_rect(
+                &mut self.ticks[series],
+                x0,
+                x1,
+                bottom - OVR_TICK_PX,
+                bottom,
+            );
         }
     }
 
@@ -3130,7 +3252,11 @@ fn build_combined_canvas_paths(chunks: &[ChartRenderChunk]) -> Vec<String> {
 
 /// Over-range ticks per series and the shaded band, in chart coordinates.
 fn build_combined_over_range(chunks: &[ChartRenderChunk]) -> (Vec<String>, String) {
-    let series_count = chunks.iter().map(|chunk| chunk.ovr_paths.len()).max().unwrap_or(0);
+    let series_count = chunks
+        .iter()
+        .map(|chunk| chunk.ovr_paths.len())
+        .max()
+        .unwrap_or(0);
     let mut marks = vec![String::new(); series_count];
     let mut band = String::new();
     for chunk in chunks {

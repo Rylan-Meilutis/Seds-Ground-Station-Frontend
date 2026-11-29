@@ -17,7 +17,12 @@ pub(crate) struct BundleMedia {
 
 impl Default for BundleMedia {
     fn default() -> Self {
-        Self { video: false, video_mb: VIDEO_MB.0, voice: false, voice_mb: VOICE_MB.0 }
+        Self {
+            video: false,
+            video_mb: VIDEO_MB.0,
+            voice: false,
+            voice_mb: VOICE_MB.0,
+        }
     }
 }
 
@@ -26,12 +31,22 @@ impl BundleMedia {
     pub(crate) fn query(&self) -> String {
         let mut parts = Vec::new();
         if self.video {
-            parts.push(format!("video=1&video_max_mb={}", self.video_mb.clamp(1, VIDEO_MB.1)));
+            parts.push(format!(
+                "video=1&video_max_mb={}",
+                self.video_mb.clamp(1, VIDEO_MB.1)
+            ));
         }
         if self.voice {
-            parts.push(format!("voice=1&voice_max_mb={}", self.voice_mb.clamp(1, VOICE_MB.1)));
+            parts.push(format!(
+                "voice=1&voice_max_mb={}",
+                self.voice_mb.clamp(1, VOICE_MB.1)
+            ));
         }
-        if parts.is_empty() { String::new() } else { format!("?{}", parts.join("&")) }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", parts.join("&"))
+        }
     }
 }
 
@@ -39,7 +54,12 @@ impl BundleMedia {
 #[component]
 pub(crate) fn BundleMediaToggles(choice: Signal<BundleMedia>) -> Element {
     let current = choice();
-    let cap = |value: String, max: u32, default: u32| value.trim().parse::<u32>().map_or(default, |v| v.clamp(1, max));
+    let cap = |value: String, max: u32, default: u32| {
+        value
+            .trim()
+            .parse::<u32>()
+            .map_or(default, |v| v.clamp(1, max))
+    };
     rsx! {
         fieldset { class: "gs26-bundle-media", "data-testid": "bundle-media-options",
             style: "display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:0;padding:0;margin:4px 0;font-size:13px;min-width:0;",
@@ -71,8 +91,24 @@ mod tests {
     #[test]
     fn the_query_names_only_what_was_ticked() {
         assert_eq!(BundleMedia::default().query(), "");
-        let both = BundleMedia { video: true, video_mb: 500, voice: true, voice_mb: 4 };
-        assert_eq!(both.query(), "?video=1&video_max_mb=64&voice=1&voice_max_mb=4", "caps are clamped to the station's");
-        assert_eq!(BundleMedia { voice: true, ..Default::default() }.query(), "?voice=1&voice_max_mb=8");
+        let both = BundleMedia {
+            video: true,
+            video_mb: 500,
+            voice: true,
+            voice_mb: 4,
+        };
+        assert_eq!(
+            both.query(),
+            "?video=1&video_max_mb=64&voice=1&voice_max_mb=4",
+            "caps are clamped to the station's"
+        );
+        assert_eq!(
+            BundleMedia {
+                voice: true,
+                ..Default::default()
+            }
+            .query(),
+            "?voice=1&voice_max_mb=8"
+        );
     }
 }

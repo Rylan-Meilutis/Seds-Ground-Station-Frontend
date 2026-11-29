@@ -10,11 +10,16 @@
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn page_visible() -> bool {
-    let Some(document) = web_sys::window().and_then(|w| w.document()) else { return true };
-    js_sys::Reflect::get(&document, &wasm_bindgen::JsValue::from_str("visibilityState"))
-        .ok()
-        .and_then(|v| v.as_string())
-        .is_none_or(|state| state != "hidden")
+    let Some(document) = web_sys::window().and_then(|w| w.document()) else {
+        return true;
+    };
+    js_sys::Reflect::get(
+        &document,
+        &wasm_bindgen::JsValue::from_str("visibilityState"),
+    )
+    .ok()
+    .and_then(|v| v.as_string())
+    .is_none_or(|state| state != "hidden")
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -59,7 +64,9 @@ pub(crate) async fn until_visible() {
 pub(crate) async fn next_frame() {
     use wasm_bindgen::JsValue;
     let promise = js_sys::Promise::new(&mut |resolve, _reject| {
-        let requested = web_sys::window().map(|w| w.request_animation_frame(&resolve).is_ok()).unwrap_or(false);
+        let requested = web_sys::window()
+            .map(|w| w.request_animation_frame(&resolve).is_ok())
+            .unwrap_or(false);
         if !requested {
             let _ = resolve.call0(&JsValue::NULL);
         }

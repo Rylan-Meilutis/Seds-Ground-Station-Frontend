@@ -363,7 +363,10 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
     let mut errors = Vec::new();
     let mut err = |message: String| errors.push(message);
     if topology.schema != SCHEMA {
-        err(format!("schema {} is not supported (expected {SCHEMA})", topology.schema));
+        err(format!(
+            "schema {} is not supported (expected {SCHEMA})",
+            topology.schema
+        ));
     }
     if topology.id.trim().is_empty() || topology.title.trim().is_empty() {
         err("id and title are required".into());
@@ -395,7 +398,9 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
     }
     let check_binding = |owner: &str, binding: &Binding, err: &mut dyn FnMut(String)| {
         if binding.source_count() != 1 {
-            err(format!("{owner}: a binding needs exactly one of telemetry, constant, board, control, status"));
+            err(format!(
+                "{owner}: a binding needs exactly one of telemetry, constant, board, control, status"
+            ));
         }
         if binding.sender.is_some() && binding.telemetry.is_none() {
             err(format!("{owner}: sender is only valid with telemetry"));
@@ -417,7 +422,10 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
         if let Some(v) = &frame.vehicle
             && !([v.x, v.y, v.w, v.h].iter().all(|n| n.is_finite()) && v.w > 0.0 && v.h > 0.0)
         {
-            err(format!("frame `{}`: vehicle w and h must be positive", frame.id));
+            err(format!(
+                "frame `{}`: vehicle w and h must be positive",
+                frame.id
+            ));
         }
     }
     let mut nodes: BTreeMap<&str, &Node> = BTreeMap::new();
@@ -427,7 +435,11 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
         if !(node.w > 0.0 && node.h > 0.0) {
             err(format!("node `{}`: w and h must be positive", node.id));
         }
-        for (what, binding) in [("pressure", &node.pressure), ("level", &node.level), ("status", &node.status)] {
+        for (what, binding) in [
+            ("pressure", &node.pressure),
+            ("level", &node.level),
+            ("status", &node.status),
+        ] {
             if let Some(binding) = binding {
                 check_binding(&format!("node `{}` {what}", node.id), binding, &mut err);
             }
@@ -444,8 +456,13 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
         valves.insert(valve.id.as_str());
         match (&valve.state, valve.kind) {
             (None, ValveKind::Manual) => {}
-            (None, _) => err(format!("valve `{}`: state is required unless kind is manual", valve.id)),
-            (Some(binding), _) => check_binding(&format!("valve `{}`", valve.id), binding, &mut err),
+            (None, _) => err(format!(
+                "valve `{}`: state is required unless kind is manual",
+                valve.id
+            )),
+            (Some(binding), _) => {
+                check_binding(&format!("valve `{}`", valve.id), binding, &mut err)
+            }
         }
     }
     let edge_ids: BTreeSet<&str> = topology.edges.iter().map(|e| e.id.as_str()).collect();
@@ -467,7 +484,9 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
         }
         match (edge.kind, &edge.fluid) {
             (EdgeKind::Pipe, None) => err(format!("edge `{}`: a pipe needs a fluid", edge.id)),
-            (EdgeKind::Pipe, Some(fluid)) if fluid != "inherit" && !fluids.contains(fluid.as_str()) => {
+            (EdgeKind::Pipe, Some(fluid))
+                if fluid != "inherit" && !fluids.contains(fluid.as_str()) =>
+            {
                 err(format!("edge `{}`: unknown fluid `{fluid}`", edge.id))
             }
             (EdgeKind::Pipe, _) => {}
@@ -475,37 +494,65 @@ pub(crate) fn validate(topology: &Topology) -> Result<(), Vec<String>> {
             (_, None) => {}
         }
         if edge.kind != EdgeKind::Pipe && !edge.through.is_empty() {
-            err(format!("edge `{}`: only pipes pass through valves", edge.id));
+            err(format!(
+                "edge `{}`: only pipes pass through valves",
+                edge.id
+            ));
         }
         if let Some(follows) = &edge.follows
             && (!edge_ids.contains(follows.as_str()) || follows == &edge.id)
         {
-            err(format!("edge `{}`: follows unknown edge `{follows}`", edge.id));
+            err(format!(
+                "edge `{}`: follows unknown edge `{follows}`",
+                edge.id
+            ));
         }
         if let Some(health) = &edge.health {
             check_binding(&format!("edge `{}` health", edge.id), health, &mut err);
         }
         if edge.kind == EdgeKind::Pipe
-            && nodes.get(edge.from.as_str()).is_some_and(|n| n.kind == NodeKind::Junction)
+            && nodes
+                .get(edge.from.as_str())
+                .is_some_and(|n| n.kind == NodeKind::Junction)
         {
             *junction_out.entry(edge.from.as_str()).or_default() += 1;
         }
         if edge.fluid.as_deref() == Some("inherit")
-            && !nodes.get(edge.from.as_str()).is_some_and(|n| n.kind == NodeKind::Junction)
+            && !nodes
+                .get(edge.from.as_str())
+                .is_some_and(|n| n.kind == NodeKind::Junction)
         {
-            err(format!("edge `{}`: `inherit` needs a junction upstream", edge.id));
+            err(format!(
+                "edge `{}`: `inherit` needs a junction upstream",
+                edge.id
+            ));
         }
     }
-    for node in topology.nodes.iter().filter(|n| n.kind == NodeKind::Junction) {
+    for node in topology
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Junction)
+    {
         if junction_out.get(node.id.as_str()).copied().unwrap_or(0) != 1 {
-            err(format!("junction `{}`: needs exactly one outgoing pipe", node.id));
+            err(format!(
+                "junction `{}`: needs exactly one outgoing pipe",
+                node.id
+            ));
         }
     }
     for reading in &topology.readings {
         unique("reading", &reading.id, &mut err);
-        check_binding(&format!("reading `{}`", reading.id), &reading.value, &mut err);
+        check_binding(
+            &format!("reading `{}`", reading.id),
+            &reading.value,
+            &mut err,
+        );
     }
-    if errors.is_empty() { Ok(()) } else { Err(errors) }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
 }
 
 pub(crate) fn parse(text: &str) -> Result<Topology, Vec<String>> {
@@ -526,7 +573,11 @@ pub(crate) const BUNDLED: &[(&str, &str)] = &[
 /// Bundled view by id.
 #[cfg(test)]
 pub(crate) fn bundled_text(id: &str) -> &'static str {
-    BUNDLED.iter().find(|(i, _)| *i == id).map(|(_, t)| *t).unwrap_or_else(|| panic!("no bundled view `{id}`"))
+    BUNDLED
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, t)| *t)
+        .unwrap_or_else(|| panic!("no bundled view `{id}`"))
 }
 
 pub(crate) fn bundled() -> Vec<Topology> {
@@ -557,22 +608,43 @@ mod tests {
         topology.valves[1].state = None; // a monitored valve without state
         topology.nodes.push(topology.nodes[0].clone()); // duplicate id
         let errors = validate(&topology).unwrap_err();
-        for needle in ["no_such_valve", "unknown node `nowhere`", "exactly one of", "state is required", "duplicate id"] {
-            assert!(errors.iter().any(|e| e.contains(needle)), "{needle} missing in {errors:#?}");
+        for needle in [
+            "no_such_valve",
+            "unknown node `nowhere`",
+            "exactly one of",
+            "state is required",
+            "duplicate id",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.contains(needle)),
+                "{needle} missing in {errors:#?}"
+            );
         }
     }
 
     #[test]
     fn junction_rules_and_fluids_are_enforced() {
         let mut topology = parse(BUNDLED[0].1).unwrap();
-        let out = topology.edges.iter().position(|e| e.fluid.as_deref() == Some("inherit")).unwrap();
+        let out = topology
+            .edges
+            .iter()
+            .position(|e| e.fluid.as_deref() == Some("inherit"))
+            .unwrap();
         let mut second = topology.edges[out].clone();
         second.id = "second_out".into();
         topology.edges.push(second);
         topology.fluids[0].slot = 7;
         let errors = validate(&topology).unwrap_err();
-        assert!(errors.iter().any(|e| e.contains("exactly one outgoing pipe")), "{errors:#?}");
-        assert!(errors.iter().any(|e| e.contains("slot must be 1..=3")), "{errors:#?}");
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("exactly one outgoing pipe")),
+            "{errors:#?}"
+        );
+        assert!(
+            errors.iter().any(|e| e.contains("slot must be 1..=3")),
+            "{errors:#?}"
+        );
     }
 
     #[test]
@@ -581,7 +653,15 @@ mod tests {
         assert!(parse(&text).unwrap_err()[0].contains("schema 2"));
         let text = BUNDLED[0].1.replacen("{", "{\"bogus\": true,", 1);
         assert!(parse(&text).unwrap_err()[0].contains("bogus"));
-        let text = BUNDLED[0].1.replacen("\"status\": \"fill_phase\"", "\"status\": \"made_up\"", 1);
-        assert!(parse(&text).unwrap_err().iter().any(|e| e.contains("unknown status `made_up`")));
+        let text =
+            BUNDLED[0]
+                .1
+                .replacen("\"status\": \"fill_phase\"", "\"status\": \"made_up\"", 1);
+        assert!(
+            parse(&text)
+                .unwrap_err()
+                .iter()
+                .any(|e| e.contains("unknown status `made_up`"))
+        );
     }
 }

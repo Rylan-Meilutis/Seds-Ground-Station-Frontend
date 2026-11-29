@@ -33,9 +33,19 @@ fn fixes(document: &Value) -> Vec<(f64, f64)> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|s| s["data_type"].as_str().is_some_and(super::vehicle_bindings::is_gps_type))
+        .filter(|s| {
+            s["data_type"]
+                .as_str()
+                .is_some_and(super::vehicle_bindings::is_gps_type)
+        })
         .filter_map(|s| Some((s["values"][at.lat].as_f64()?, s["values"][at.lon].as_f64()?)))
-        .filter(|(lat, lon)| lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0 && (lat.abs() > 1e-4 || lon.abs() > 1e-4))
+        .filter(|(lat, lon)| {
+            lat.is_finite()
+                && lon.is_finite()
+                && lat.abs() <= 90.0
+                && lon.abs() <= 180.0
+                && (lat.abs() > 1e-4 || lon.abs() > 1e-4)
+        })
         .collect()
 }
 
@@ -50,21 +60,31 @@ fn distance_m((lat0, lon0): (f64, f64), (lat, lon): (f64, f64)) -> f64 {
 pub(crate) fn heightmap_path(document: &Value) -> Option<String> {
     let fixes = fixes(document);
     let first = *fixes.first()?;
-    let reach = fixes.iter().map(|f| distance_m(first, *f)).fold(0.0, f64::max);
+    let reach = fixes
+        .iter()
+        .map(|f| distance_m(first, *f))
+        .fold(0.0, f64::max);
     let extent = (2.0 * (reach + 1000.0)).clamp(2000.0, 30000.0).round();
-    Some(format!("/api/terrain/heightmap?lat={:.6}&lon={:.6}&extent_m={extent}&size={GRID_SIZE}", first.0, first.1))
+    Some(format!(
+        "/api/terrain/heightmap?lat={:.6}&lon={:.6}&extent_m={extent}&size={GRID_SIZE}",
+        first.0, first.1
+    ))
 }
 
 fn world_pixel(lat: f64, lon: f64, z: u32) -> (f64, f64) {
     let n = 256.0 * 2f64.powi(z as i32);
     let rad = lat.clamp(-85.05, 85.05).to_radians();
-    ((lon + 180.0) / 360.0 * n, (1.0 - (rad.tan() + 1.0 / rad.cos()).ln() / std::f64::consts::PI) / 2.0 * n)
+    (
+        (lon + 180.0) / 360.0 * n,
+        (1.0 - (rad.tan() + 1.0 / rad.cos()).ln() / std::f64::consts::PI) / 2.0 * n,
+    )
 }
 
 fn imagery_zoom(lat: f64, extent_m: f64) -> u32 {
     let across = ((MAX_TILES as f64).sqrt().floor()).max(1.0);
     for z in (1..=MAX_IMAGERY_ZOOM.min(22)).rev() {
-        let mpp = 2.0 * std::f64::consts::PI * EARTH_RADIUS_M * lat.to_radians().cos() / (256.0 * 2f64.powi(z as i32));
+        let mpp = 2.0 * std::f64::consts::PI * EARTH_RADIUS_M * lat.to_radians().cos()
+            / (256.0 * 2f64.powi(z as i32));
         if extent_m / (256.0 * mpp) + 1.0 <= across {
             return z;
         }
@@ -74,7 +94,10 @@ fn imagery_zoom(lat: f64, extent_m: f64) -> u32 {
 
 fn local_to_gps(lat0: f64, lon0: f64, east: f64, north: f64) -> (f64, f64) {
     let rad = std::f64::consts::PI / 180.0;
-    (lat0 + north / EARTH_RADIUS_M / rad, lon0 + east / (EARTH_RADIUS_M * (lat0 * rad).cos().max(1e-6)) / rad)
+    (
+        lat0 + north / EARTH_RADIUS_M / rad,
+        lon0 + east / (EARTH_RADIUS_M * (lat0 * rad).cos().max(1e-6)) / rad,
+    )
 }
 
 /// The tiles of one texture, nearest the centre first (terrain.js `imageryPlan`).
@@ -91,7 +114,9 @@ fn plan_tiles(lat: f64, lon: f64, extent_m: f64) -> Vec<(u32, i64, i64)> {
         }
     }
     let (cx, cy) = world_pixel(lat, lon, z);
-    let distance = |&(_, x, y): &(u32, i64, i64)| (x as f64 * 256.0 + 128.0 - cx).hypot(y as f64 * 256.0 + 128.0 - cy);
+    let distance = |&(_, x, y): &(u32, i64, i64)| {
+        (x as f64 * 256.0 + 128.0 - cx).hypot(y as f64 * 256.0 + 128.0 - cy)
+    };
     tiles.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
     tiles.truncate(MAX_TILES);
     tiles
@@ -100,7 +125,12 @@ fn plan_tiles(lat: f64, lon: f64, extent_m: f64) -> Vec<(u32, i64, i64)> {
 /// The imagery tiles the flight scene requests over `heightmap`: the near
 /// texture (the inner quarter of the grid) first, then the far one.
 pub(crate) fn imagery_tiles(heightmap: &Value) -> Vec<(u32, i64, i64)> {
-    let (Some(lat), Some(lon), Some(extent), Some(size)) = (heightmap["lat_deg"].as_f64(), heightmap["lon_deg"].as_f64(), heightmap["extent_m"].as_f64(), heightmap["size"].as_u64()) else {
+    let (Some(lat), Some(lon), Some(extent), Some(size)) = (
+        heightmap["lat_deg"].as_f64(),
+        heightmap["lon_deg"].as_f64(),
+        heightmap["extent_m"].as_f64(),
+        heightmap["size"].as_u64(),
+    ) else {
         return Vec::new();
     };
     if size < 2 || extent <= 0.0 {
@@ -131,7 +161,10 @@ impl Embedded {
             (false, _, _) => "No terrain: the station has none for this area.".into(),
             (true, 0, _) => "Terrain included, without imagery.".into(),
             (true, n, 0) => format!("Terrain and {n} imagery tiles included."),
-            (true, n, left) => format!("Terrain and {n} imagery tiles included; {left} left out at the {} MiB cap.", STANDALONE_TERRAIN_MAX_BYTES >> 20),
+            (true, n, left) => format!(
+                "Terrain and {n} imagery tiles included; {left} left out at the {} MiB cap.",
+                STANDALONE_TERRAIN_MAX_BYTES >> 20
+            ),
         }
     }
 }
@@ -140,7 +173,12 @@ impl Embedded {
 /// `replay_extras` (`terrain`, `terrain_tiles` as `{"z/x/y": base64 JPEG}`)
 /// within `cap` bytes: nothing when the heightmap is unavailable or alone
 /// exceeds the cap.
-pub(crate) async fn embed<F, Fut>(document: &mut Value, heightmap: Value, cap: usize, mut tile: F) -> Embedded
+pub(crate) async fn embed<F, Fut>(
+    document: &mut Value,
+    heightmap: Value,
+    cap: usize,
+    mut tile: F,
+) -> Embedded
 where
     F: FnMut(String) -> Fut,
     Fut: std::future::Future<Output = Option<Vec<u8>>>,
@@ -192,7 +230,10 @@ mod tests {
     use super::*;
 
     fn heightmap() -> Value {
-        serde_json::from_str(include_str!("../../tests/fixtures/backend-contract/terrain/heightmap.json")).unwrap()
+        serde_json::from_str(include_str!(
+            "../../tests/fixtures/backend-contract/terrain/heightmap.json"
+        ))
+        .unwrap()
     }
 
     fn replay() -> Value {
@@ -207,67 +248,168 @@ mod tests {
     fn the_heightmap_is_requested_around_the_track_like_a_bundle() {
         // First fix 31.758, -102.046; the farthest fix is ~1.5 km away: (1.5 + 1) km * 2.
         let path = heightmap_path(&replay()).unwrap();
-        assert!(path.starts_with("/api/terrain/heightmap?lat=31.758000&lon=-102.046000&extent_m="), "{path}");
-        let extent: f64 = path.split("extent_m=").nth(1).unwrap().split('&').next().unwrap().parse().unwrap();
+        assert!(
+            path.starts_with("/api/terrain/heightmap?lat=31.758000&lon=-102.046000&extent_m="),
+            "{path}"
+        );
+        let extent: f64 = path
+            .split("extent_m=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         assert!((4900.0..5200.0).contains(&extent), "{extent}");
         assert!(path.ends_with("&size=129"));
-        assert_eq!(heightmap_path(&serde_json::json!({"samples": []})), None, "no fix, no terrain");
+        assert_eq!(
+            heightmap_path(&serde_json::json!({"samples": []})),
+            None,
+            "no fix, no terrain"
+        );
     }
 
     /// Tiles `imageryPlan` in terrain.js asks for over the fixture heightmap
     /// (node: `imageryPlan(31.758, -102.046, extent, {})` for the near and far textures).
     #[test]
     fn the_tiles_are_the_ones_the_scene_paints() {
-        let near: Vec<(u32, i64, i64)> = [[28382, 53331], [28381, 53331], [28382, 53330], [28381, 53330], [28382, 53332], [28383, 53331], [28381, 53332], [28383, 53330], [28383, 53332]]
-            .iter().map(|[x, y]| (17, *x, *y)).collect();
+        let near: Vec<(u32, i64, i64)> = [
+            [28382, 53331],
+            [28381, 53331],
+            [28382, 53330],
+            [28381, 53330],
+            [28382, 53332],
+            [28383, 53331],
+            [28381, 53332],
+            [28383, 53330],
+            [28383, 53332],
+        ]
+        .iter()
+        .map(|[x, y]| (17, *x, *y))
+        .collect();
         let far: Vec<(u32, i64, i64)> = [
-            [14191, 26665], [14190, 26665], [14191, 26666], [14190, 26666], [14191, 26664], [14190, 26664], [14192, 26665], [14189, 26665], [14192, 26666],
-            [14192, 26664], [14189, 26666], [14191, 26667], [14189, 26664], [14190, 26667], [14191, 26663], [14190, 26663], [14192, 26667], [14193, 26665],
-            [14189, 26667], [14192, 26663], [14193, 26666], [14189, 26663], [14193, 26664], [14193, 26667], [14193, 26663],
-        ].iter().map(|[x, y]| (16, *x, *y)).collect();
+            [14191, 26665],
+            [14190, 26665],
+            [14191, 26666],
+            [14190, 26666],
+            [14191, 26664],
+            [14190, 26664],
+            [14192, 26665],
+            [14189, 26665],
+            [14192, 26666],
+            [14192, 26664],
+            [14189, 26666],
+            [14191, 26667],
+            [14189, 26664],
+            [14190, 26667],
+            [14191, 26663],
+            [14190, 26663],
+            [14192, 26667],
+            [14193, 26665],
+            [14189, 26667],
+            [14192, 26663],
+            [14193, 26666],
+            [14189, 26663],
+            [14193, 26664],
+            [14193, 26667],
+            [14193, 26663],
+        ]
+        .iter()
+        .map(|[x, y]| (16, *x, *y))
+        .collect();
         assert_eq!(imagery_tiles(&heightmap()), [near, far].concat());
     }
 
     fn block_on<F: std::future::Future>(future: F) -> F::Output {
-        tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(future)
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(future)
     }
 
     #[test]
     fn terrain_is_embedded_heightmap_first_and_imagery_within_the_cap() {
         let jpeg = vec![0xffu8; 3000];
         let mut document = replay();
-        let all = block_on(embed(&mut document, heightmap(), STANDALONE_TERRAIN_MAX_BYTES, |_| std::future::ready(Some(jpeg.clone()))));
-        assert!(all.heightmap && all.tiles == imagery_tiles(&heightmap()).len() && all.tiles_left_out == 0, "{all:?}");
+        let all = block_on(embed(
+            &mut document,
+            heightmap(),
+            STANDALONE_TERRAIN_MAX_BYTES,
+            |_| std::future::ready(Some(jpeg.clone())),
+        ));
+        assert!(
+            all.heightmap
+                && all.tiles == imagery_tiles(&heightmap()).len()
+                && all.tiles_left_out == 0,
+            "{all:?}"
+        );
         assert_eq!(document["replay_extras"]["terrain"], heightmap());
-        let tiles = document["replay_extras"]["terrain_tiles"].as_object().unwrap();
+        let tiles = document["replay_extras"]["terrain_tiles"]
+            .as_object()
+            .unwrap();
         let (z, x, y) = imagery_tiles(&heightmap())[0];
-        assert_eq!(base64::engine::general_purpose::STANDARD.decode(tiles[&format!("{z}/{x}/{y}")].as_str().unwrap()).unwrap(), jpeg);
-        assert_eq!(all.note(), format!("Terrain and {} imagery tiles included.", all.tiles));
+        assert_eq!(
+            base64::engine::general_purpose::STANDARD
+                .decode(tiles[&format!("{z}/{x}/{y}")].as_str().unwrap())
+                .unwrap(),
+            jpeg
+        );
+        assert_eq!(
+            all.note(),
+            format!("Terrain and {} imagery tiles included.", all.tiles)
+        );
 
         // A small cap: the heightmap and the nearest tiles only.
         let mut capped = replay();
         let cap = serde_json::to_string(&heightmap()).unwrap().len() + 3 * 4100;
-        let some = block_on(embed(&mut capped, heightmap(), cap, |_| std::future::ready(Some(jpeg.clone()))));
+        let some = block_on(embed(&mut capped, heightmap(), cap, |_| {
+            std::future::ready(Some(jpeg.clone()))
+        }));
         assert_eq!((some.tiles, some.tiles_left_out > 0), (3, true));
         assert!(some.note().contains("left out at the 4 MiB cap"));
-        assert!(capped.to_string().len() < replay().to_string().len() + cap + 200, "within the cap");
+        assert!(
+            capped.to_string().len() < replay().to_string().len() + cap + 200,
+            "within the cap"
+        );
 
         // No imagery at the station: terrain alone, after a few misses.
         let mut asked = 0;
         let mut bare = replay();
-        let none = block_on(embed(&mut bare, heightmap(), STANDALONE_TERRAIN_MAX_BYTES, |_| {
-            asked += 1;
-            std::future::ready(None)
-        }));
+        let none = block_on(embed(
+            &mut bare,
+            heightmap(),
+            STANDALONE_TERRAIN_MAX_BYTES,
+            |_| {
+                asked += 1;
+                std::future::ready(None)
+            },
+        ));
         assert_eq!((none.heightmap, none.tiles, asked), (true, 0, TILE_MISSES));
         assert!(bare["replay_extras"]["terrain_tiles"].is_null());
 
         // Heightmap unavailable or over the cap: nothing at all.
         let mut plain = replay();
         let unavailable = serde_json::json!({"available": false});
-        assert_eq!(block_on(embed(&mut plain, unavailable, STANDALONE_TERRAIN_MAX_BYTES, |_| std::future::ready(Some(jpeg.clone())))), Embedded::default());
-        assert_eq!(block_on(embed(&mut plain, heightmap(), 100, |_| std::future::ready(Some(jpeg.clone())))), Embedded::default());
+        assert_eq!(
+            block_on(embed(
+                &mut plain,
+                unavailable,
+                STANDALONE_TERRAIN_MAX_BYTES,
+                |_| std::future::ready(Some(jpeg.clone()))
+            )),
+            Embedded::default()
+        );
+        assert_eq!(
+            block_on(embed(&mut plain, heightmap(), 100, |_| std::future::ready(
+                Some(jpeg.clone())
+            ))),
+            Embedded::default()
+        );
         assert!(plain["replay_extras"].is_null());
-        assert_eq!(Embedded::default().note(), "No terrain: the station has none for this area.");
+        assert_eq!(
+            Embedded::default().note(),
+            "No terrain: the station has none for this area."
+        );
     }
 }

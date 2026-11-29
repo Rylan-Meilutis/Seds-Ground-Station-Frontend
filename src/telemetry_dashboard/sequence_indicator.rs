@@ -134,7 +134,12 @@ mod tests {
             Some(Progress::Running)
         );
         assert_eq!(
-            progress("StartFill", &status, super::super::FILL_DATA_STALE_MS + 1, false),
+            progress(
+                "StartFill",
+                &status,
+                super::super::FILL_DATA_STALE_MS + 1,
+                false
+            ),
             Some(Progress::Unknown)
         );
         status["primary_observation"]["fresh"] = json!(false);
@@ -188,9 +193,11 @@ mod tests {
             let fill = progress("StartFill", &completed, 0, rrls).unwrap();
             assert_eq!(fill, Progress::Complete);
             assert_ne!(fill, Progress::Running);
-            assert_eq!(progress("PauseFill", &completed, 0, rrls), Some(Progress::Paused));
+            assert_eq!(
+                progress("PauseFill", &completed, 0, rrls),
+                Some(Progress::Paused)
+            );
             assert_ne!(fill.label(), "In progress");
         }
     }
-
 }

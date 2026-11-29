@@ -13,7 +13,9 @@
 //! setting, so it syncs to the account and to the watch.
 use super::registry::{self, PageKind};
 use super::settings::{MAX_DASHBOARD_ACTIONS, MAX_PAGE_ACTIONS, MAX_PAGE_ITEMS, WatchSettings};
-use crate::telemetry_dashboard::layout_editor::{Arrangement, EditorItem, EditorSlot, LayoutModel, LayoutTarget};
+use crate::telemetry_dashboard::layout_editor::{
+    Arrangement, EditorItem, EditorSlot, LayoutModel, LayoutTarget,
+};
 use dioxus::prelude::*;
 
 pub(crate) const WATCH_TARGET: &str = "watch";
@@ -31,11 +33,15 @@ fn first_buttons() -> usize {
 }
 
 fn items_pages() -> impl Iterator<Item = &'static registry::PageDef> {
-    registry::PAGES.iter().filter(|page| page.kind == PageKind::Items)
+    registry::PAGES
+        .iter()
+        .filter(|page| page.kind == PageKind::Items)
 }
 
 fn tab_pages() -> impl Iterator<Item = &'static registry::PageDef> {
-    registry::PAGES.iter().filter(|page| !matches!(page.kind, PageKind::Items | PageKind::Dashboard))
+    registry::PAGES
+        .iter()
+        .filter(|page| !matches!(page.kind, PageKind::Items | PageKind::Dashboard))
 }
 
 fn dash_item(id: &str) -> String {
@@ -66,7 +72,9 @@ fn page_of<'a>(settings: &'a WatchSettings, id: &str) -> Option<&'a super::setti
 }
 
 fn item_label(id: &str) -> String {
-    registry::item(id).map(|item| item.label.to_string()).unwrap_or_else(|| id.to_string())
+    registry::item(id)
+        .map(|item| item.label.to_string())
+        .unwrap_or_else(|| id.to_string())
 }
 
 /// The editor model for `settings`; `offered` is the station's watch actions
@@ -74,21 +82,46 @@ fn item_label(id: &str) -> String {
 pub(crate) fn watch_model(settings: &WatchSettings, offered: &[(String, String)]) -> LayoutModel {
     let mut catalog = Vec::new();
     for def in registry::ITEMS {
-        catalog.push(EditorItem { id: dash_item(def.id), label: def.label.into(), group: def.group.into(), kind: "dash-item".into(), ..Default::default() });
+        catalog.push(EditorItem {
+            id: dash_item(def.id),
+            label: def.label.into(),
+            group: def.group.into(),
+            kind: "dash-item".into(),
+            ..Default::default()
+        });
     }
     let dashboard = page_of(settings, "dashboard");
     let mut actions: Vec<(String, String)> = offered.to_vec();
-    for cmd in dashboard.map(|page| page.actions.clone()).unwrap_or_default() {
+    for cmd in dashboard
+        .map(|page| page.actions.clone())
+        .unwrap_or_default()
+    {
         if !actions.iter().any(|(c, _)| *c == cmd) {
             actions.push((cmd.clone(), format!("{cmd} (not offered now)")));
         }
     }
     for (cmd, label) in &actions {
-        let label = if label.is_empty() { cmd.clone() } else { label.clone() };
-        catalog.push(EditorItem { id: action(cmd), label, group: "Actions".into(), kind: "action".into(), ..Default::default() });
+        let label = if label.is_empty() {
+            cmd.clone()
+        } else {
+            label.clone()
+        };
+        catalog.push(EditorItem {
+            id: action(cmd),
+            label,
+            group: "Actions".into(),
+            kind: "action".into(),
+            ..Default::default()
+        });
     }
     for page in items_pages() {
-        catalog.push(EditorItem { id: card(page.id), label: page.title.into(), group: "Data cards".into(), kind: "card".into(), ..Default::default() });
+        catalog.push(EditorItem {
+            id: card(page.id),
+            label: page.title.into(),
+            group: "Data cards".into(),
+            kind: "card".into(),
+            ..Default::default()
+        });
         for def in registry::ITEMS {
             catalog.push(EditorItem {
                 id: row(page.id, def.id),
@@ -101,30 +134,74 @@ pub(crate) fn watch_model(settings: &WatchSettings, offered: &[(String, String)]
     }
     for page in items_pages() {
         let mut cmds = actions.clone();
-        for cmd in page_of(settings, page.id).map(|p| p.actions.clone()).unwrap_or_default() {
+        for cmd in page_of(settings, page.id)
+            .map(|p| p.actions.clone())
+            .unwrap_or_default()
+        {
             if !cmds.iter().any(|(c, _)| *c == cmd) {
                 cmds.push((cmd.clone(), format!("{cmd} (not offered now)")));
             }
         }
         for (cmd, label) in cmds {
             let label = if label.is_empty() { cmd.clone() } else { label };
-            catalog.push(EditorItem { id: button(page.id, &cmd), label, group: "Actions".into(), kind: format!("button/{}", page.id), ..Default::default() });
+            catalog.push(EditorItem {
+                id: button(page.id, &cmd),
+                label,
+                group: "Actions".into(),
+                kind: format!("button/{}", page.id),
+                ..Default::default()
+            });
         }
     }
     for page in tab_pages() {
-        catalog.push(EditorItem { id: tab(page.id), label: page.title.into(), group: "Tabs".into(), kind: "tab".into(), ..Default::default() });
+        catalog.push(EditorItem {
+            id: tab(page.id),
+            label: page.title.into(),
+            group: "Tabs".into(),
+            kind: "tab".into(),
+            ..Default::default()
+        });
     }
 
     let mut slots = vec![
-        EditorSlot { title: "Watch dashboard data".into(), hint: format!("Highlighted readings · up to {MAX_PAGE_ITEMS} · empty: the station's choice"), max: Some(MAX_PAGE_ITEMS), accepts: "dash-item".into(), ..Default::default() },
-        EditorSlot { title: "Watch dashboard actions".into(), hint: format!("Up to {MAX_DASHBOARD_ACTIONS} · each press asks to confirm · empty: the station's choice"), max: Some(MAX_DASHBOARD_ACTIONS), accepts: "action".into(), ..Default::default() },
-        EditorSlot { title: "Data cards".into(), hint: "Cards on the Data tab, in order".into(), accepts: "card".into(), ..Default::default() },
-        EditorSlot { title: "Tabs".into(), hint: "Swipe order after the Dashboard and Data tabs".into(), accepts: "tab".into(), ..Default::default() },
+        EditorSlot {
+            title: "Watch dashboard data".into(),
+            hint: format!(
+                "Highlighted readings · up to {MAX_PAGE_ITEMS} · empty: the station's choice"
+            ),
+            max: Some(MAX_PAGE_ITEMS),
+            accepts: "dash-item".into(),
+            ..Default::default()
+        },
+        EditorSlot {
+            title: "Watch dashboard actions".into(),
+            hint: format!(
+                "Up to {MAX_DASHBOARD_ACTIONS} · each press asks to confirm · empty: the station's choice"
+            ),
+            max: Some(MAX_DASHBOARD_ACTIONS),
+            accepts: "action".into(),
+            ..Default::default()
+        },
+        EditorSlot {
+            title: "Data cards".into(),
+            hint: "Cards on the Data tab, in order".into(),
+            accepts: "card".into(),
+            ..Default::default()
+        },
+        EditorSlot {
+            title: "Tabs".into(),
+            hint: "Swipe order after the Dashboard and Data tabs".into(),
+            accepts: "tab".into(),
+            ..Default::default()
+        },
     ];
     for page in items_pages() {
         slots.push(EditorSlot {
             title: format!("{} card rows", page.title),
-            hint: format!("Up to {MAX_PAGE_ITEMS} · shown while the {} card is on", page.title),
+            hint: format!(
+                "Up to {MAX_PAGE_ITEMS} · shown while the {} card is on",
+                page.title
+            ),
             max: Some(MAX_PAGE_ITEMS),
             min: 1,
             accepts: format!("row/{}", page.id),
@@ -133,7 +210,10 @@ pub(crate) fn watch_model(settings: &WatchSettings, offered: &[(String, String)]
     for page in items_pages() {
         slots.push(EditorSlot {
             title: format!("{} card buttons", page.title),
-            hint: format!("Up to {MAX_PAGE_ACTIONS} action buttons on the {} card", page.title),
+            hint: format!(
+                "Up to {MAX_PAGE_ACTIONS} action buttons on the {} card",
+                page.title
+            ),
             max: Some(MAX_PAGE_ACTIONS),
             accepts: format!("button/{}", page.id),
             ..Default::default()
@@ -153,13 +233,19 @@ pub(crate) fn watch_model(settings: &WatchSettings, offered: &[(String, String)]
 pub(crate) fn arrangement(settings: &WatchSettings) -> Arrangement {
     let dashboard = page_of(settings, "dashboard");
     let mut out: Arrangement = vec![
-        dashboard.map(|page| page.items.iter().map(|id| dash_item(id)).collect()).unwrap_or_default(),
-        dashboard.map(|page| page.actions.iter().map(|cmd| action(cmd)).collect()).unwrap_or_default(),
+        dashboard
+            .map(|page| page.items.iter().map(|id| dash_item(id)).collect())
+            .unwrap_or_default(),
+        dashboard
+            .map(|page| page.actions.iter().map(|cmd| action(cmd)).collect())
+            .unwrap_or_default(),
         Vec::new(),
         Vec::new(),
     ];
     for page in &settings.pages {
-        let Some(def) = registry::page(&page.id) else { continue };
+        let Some(def) = registry::page(&page.id) else {
+            continue;
+        };
         if !page.enabled {
             continue;
         }
@@ -176,7 +262,9 @@ pub(crate) fn arrangement(settings: &WatchSettings) -> Arrangement {
         out.push(rows.iter().map(|item| row(def.id, item)).collect());
     }
     for def in items_pages() {
-        let cmds = page_of(settings, def.id).map(|p| p.actions.clone()).unwrap_or_default();
+        let cmds = page_of(settings, def.id)
+            .map(|p| p.actions.clone())
+            .unwrap_or_default();
         out.push(cmds.iter().map(|cmd| button(def.id, cmd)).collect());
     }
     out
@@ -192,14 +280,23 @@ pub(crate) fn apply(settings: &WatchSettings, arrangement: &Arrangement) -> Watc
     let list = |slot: usize| arrangement.get(slot).cloned().unwrap_or_default();
     if let Some(page) = next.pages.iter_mut().find(|page| page.id == "dashboard") {
         if list(DASH_DATA) != before[DASH_DATA] {
-            page.items = list(DASH_DATA).iter().map(|id| bare(id).to_string()).collect();
+            page.items = list(DASH_DATA)
+                .iter()
+                .map(|id| bare(id).to_string())
+                .collect();
         }
         if list(DASH_ACTIONS) != before[DASH_ACTIONS] {
-            page.actions = list(DASH_ACTIONS).iter().map(|id| bare(id).to_string()).collect();
+            page.actions = list(DASH_ACTIONS)
+                .iter()
+                .map(|id| bare(id).to_string())
+                .collect();
         }
     }
     for (index, def) in items_pages().enumerate() {
-        let rows: Vec<String> = list(FIRST_ROWS + index).iter().map(|id| bare(id).to_string()).collect();
+        let rows: Vec<String> = list(FIRST_ROWS + index)
+            .iter()
+            .map(|id| bare(id).to_string())
+            .collect();
         if let Some(page) = next.pages.iter_mut().find(|page| page.id == def.id)
             && !rows.is_empty()
         {
@@ -226,11 +323,29 @@ fn arrange(settings: &mut WatchSettings, kind: PageKind, enabled: &[String]) {
 
 /// Placed pages are on, in `enabled` order, followed by the others (off) in
 /// their previous order, all within the positions pages of this kind held.
-fn arrange_where(settings: &mut WatchSettings, is_kind: impl Fn(PageKind) -> bool, enabled: &[String]) {
+fn arrange_where(
+    settings: &mut WatchSettings,
+    is_kind: impl Fn(PageKind) -> bool,
+    enabled: &[String],
+) {
     let of_kind = |id: &str| registry::page(id).is_some_and(|def| is_kind(def.kind));
-    let positions: Vec<usize> = settings.pages.iter().enumerate().filter(|(_, page)| of_kind(&page.id)).map(|(i, _)| i).collect();
-    let mut pages: Vec<_> = positions.iter().map(|i| settings.pages[*i].clone()).collect();
-    pages.sort_by_key(|page| enabled.iter().position(|id| *id == page.id).unwrap_or(usize::MAX));
+    let positions: Vec<usize> = settings
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(_, page)| of_kind(&page.id))
+        .map(|(i, _)| i)
+        .collect();
+    let mut pages: Vec<_> = positions
+        .iter()
+        .map(|i| settings.pages[*i].clone())
+        .collect();
+    pages.sort_by_key(|page| {
+        enabled
+            .iter()
+            .position(|id| *id == page.id)
+            .unwrap_or(usize::MAX)
+    });
     for page in &mut pages {
         page.enabled = enabled.contains(&page.id);
     }
@@ -243,7 +358,13 @@ fn arrange_where(settings: &mut WatchSettings, is_kind: impl Fn(PageKind) -> boo
 pub(crate) fn watch_target() -> LayoutTarget {
     let settings = super::current_settings();
     let offered: Vec<(String, String)> = super::action_catalog()
-        .map(|catalog| catalog.actions.iter().map(|a| (a.cmd.clone(), a.label.clone())).collect())
+        .map(|catalog| {
+            catalog
+                .actions
+                .iter()
+                .map(|a| (a.cmd.clone(), a.label.clone()))
+                .collect()
+        })
         .unwrap_or_default();
     target_for(&settings, &offered)
 }
@@ -253,7 +374,9 @@ fn target_for(settings: &WatchSettings, offered: &[(String, String)]) -> LayoutT
     let labels = model.catalog.clone();
     LayoutTarget {
         model,
-        preview: Callback::new(move |arrangement: Arrangement| rsx! { WatchPreview { items: labels.clone(), arrangement } }),
+        preview: Callback::new(
+            move |arrangement: Arrangement| rsx! { WatchPreview { items: labels.clone(), arrangement } },
+        ),
         item_details: None,
         on_save: Callback::new(move |arrangement: Arrangement| {
             super::edit_settings(|settings| *settings = apply(settings, &arrangement));
@@ -275,7 +398,13 @@ const PREVIEW_CSS: &str = r#"
 
 #[component]
 fn WatchPreview(items: Vec<EditorItem>, arrangement: Arrangement) -> Element {
-    let label = |id: &String| items.iter().find(|item| &item.id == id).map(|item| item.label.clone()).unwrap_or_else(|| bare(id).to_string());
+    let label = |id: &String| {
+        items
+            .iter()
+            .find(|item| &item.id == id)
+            .map(|item| item.label.clone())
+            .unwrap_or_else(|| bare(id).to_string())
+    };
     let slot = |index: usize| arrangement.get(index).cloned().unwrap_or_default();
     let data = slot(DASH_DATA);
     let actions = slot(DASH_ACTIONS);
@@ -284,7 +413,12 @@ fn WatchPreview(items: Vec<EditorItem>, arrangement: Arrangement) -> Element {
     let rows_for = |page: &str| -> Vec<String> {
         items_pages()
             .position(|def| def.id == page)
-            .map(|index| slot(FIRST_ROWS + index).iter().map(|id| item_label(bare(id))).collect())
+            .map(|index| {
+                slot(FIRST_ROWS + index)
+                    .iter()
+                    .map(|id| item_label(bare(id)))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     rsx! {
@@ -330,7 +464,11 @@ mod tests {
     #[test]
     fn watch_editor_renders_for_screenshots() {
         fn proof() -> Element {
-            let offered = vec![("Abort".to_string(), "Abort".to_string()), ("Dump".to_string(), "Dump".to_string()), ("VentOpen".to_string(), "Vent open".to_string())];
+            let offered = vec![
+                ("Abort".to_string(), "Abort".to_string()),
+                ("Dump".to_string(), "Dump".to_string()),
+                ("VentOpen".to_string(), "Vent open".to_string()),
+            ];
             let mut settings = WatchSettings::default();
             if let Some(page) = settings.pages.iter_mut().find(|p| p.id == "dashboard") {
                 page.items = vec!["altitude".into(), "tank_pressure".into(), "velocity".into()];
@@ -354,7 +492,12 @@ mod tests {
             dioxus::ssr::render(&dom)
         };
         let guide = render();
-        assert!(guide.contains("Watch dashboard data") && guide.contains("Flight card rows") && guide.contains("Drag to arrange"), "{guide}");
+        assert!(
+            guide.contains("Watch dashboard data")
+                && guide.contains("Flight card rows")
+                && guide.contains("Drag to arrange"),
+            "{guide}"
+        );
         assert!(guide.contains("aria-label=\"Watch dashboard preview\""));
         crate::telemetry_dashboard::persist::set_string("layout-editor-guide-done", "done");
         let editor = render();
@@ -369,7 +512,10 @@ mod tests {
     use crate::telemetry_dashboard::layout_editor::{add_item, move_item, remove_item};
 
     fn offered() -> Vec<(String, String)> {
-        vec![("Abort".into(), "Abort".into()), ("Dump".into(), "Dump".into())]
+        vec![
+            ("Abort".into(), "Abort".into()),
+            ("Dump".into(), "Dump".into()),
+        ]
     }
 
     #[test]
@@ -377,7 +523,10 @@ mod tests {
         let settings = WatchSettings::default();
         let model = watch_model(&settings, &offered());
         assert_eq!(apply(&settings, &model.initial), settings);
-        assert!(model.initial[DASH_DATA].is_empty(), "the default dashboard follows the station");
+        assert!(
+            model.initial[DASH_DATA].is_empty(),
+            "the default dashboard follows the station"
+        );
         assert!(model.initial[CARDS].contains(&"card/flight".to_string()));
         assert!(model.initial[TABS].contains(&"tab/compass".to_string()));
     }
@@ -389,10 +538,16 @@ mod tests {
         let mut a = model.initial.clone();
         assert!(add_item(&model, &mut a, "dash/altitude", DASH_DATA).is_some());
         assert!(add_item(&model, &mut a, "action/Abort", DASH_ACTIONS).is_some());
-        assert!(add_item(&model, &mut a, "action/Abort", DASH_DATA).is_none(), "an action is not a reading");
+        assert!(
+            add_item(&model, &mut a, "action/Abort", DASH_DATA).is_none(),
+            "an action is not a reading"
+        );
         assert!(remove_item(&model, &mut a, "card/health"));
         assert!(remove_item(&model, &mut a, "tab/cycle"));
-        let trajectory = a[CARDS].iter().position(|id| id == "card/trajectory").unwrap();
+        let trajectory = a[CARDS]
+            .iter()
+            .position(|id| id == "card/trajectory")
+            .unwrap();
         assert!(move_item(&model, &mut a, "card/trajectory", CARDS, 0));
         assert!(trajectory > 0);
         assert!(move_item(&model, &mut a, "tab/voice", TABS, 0));
@@ -407,8 +562,16 @@ mod tests {
         assert!(pos("trajectory") < pos("flight"), "cards reordered");
         assert!(pos("voice") < pos("actions"), "tabs reordered");
         // Cards stay in card positions and tabs in tab positions.
-        let kinds: Vec<bool> = next.pages.iter().map(|p| registry::page(&p.id).unwrap().kind == PageKind::Items).collect();
-        let before: Vec<bool> = settings.pages.iter().map(|p| registry::page(&p.id).unwrap().kind == PageKind::Items).collect();
+        let kinds: Vec<bool> = next
+            .pages
+            .iter()
+            .map(|p| registry::page(&p.id).unwrap().kind == PageKind::Items)
+            .collect();
+        let before: Vec<bool> = settings
+            .pages
+            .iter()
+            .map(|p| registry::page(&p.id).unwrap().kind == PageKind::Items)
+            .collect();
         assert_eq!(kinds, before);
         assert_eq!(arrangement(&next), a);
     }
@@ -420,13 +583,22 @@ mod tests {
         let flight = FIRST_ROWS + items_pages().position(|p| p.id == "flight").unwrap();
         let mut a = model.initial.clone();
         assert!(add_item(&model, &mut a, "row/flight/gps_sats", flight).is_some());
-        assert!(add_item(&model, &mut a, "row/trajectory/tank_pressure", flight).is_none(), "another card's row");
+        assert!(
+            add_item(&model, &mut a, "row/trajectory/tank_pressure", flight).is_none(),
+            "another card's row"
+        );
         for id in a[flight].clone() {
             remove_item(&model, &mut a, &id);
         }
-        assert_eq!(crate::telemetry_dashboard::layout_editor::missing(&model, &a).as_deref(), Some("Flight card rows needs at least 1"));
+        assert_eq!(
+            crate::telemetry_dashboard::layout_editor::missing(&model, &a).as_deref(),
+            Some("Flight card rows needs at least 1")
+        );
         // Even if saved, an emptied card keeps its rows.
         let next = apply(&settings, &a);
-        assert_eq!(next.page_setting("flight").unwrap().items, settings.page_setting("flight").unwrap().items);
+        assert_eq!(
+            next.page_setting("flight").unwrap().items,
+            settings.page_setting("flight").unwrap().items
+        );
     }
 }

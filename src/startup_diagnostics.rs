@@ -167,7 +167,12 @@ mod tests {
         let here = Location::caller();
         assert_eq!(
             panic_line(Some(here)),
-            format!("rust_panic file={} line={} column={}\n", file!(), here.line(), here.column())
+            format!(
+                "rust_panic file={} line={} column={}\n",
+                file!(),
+                here.line(),
+                here.column()
+            )
         );
         assert!(panic_line(Some(here)).contains("src/startup_diagnostics.rs"));
         assert_eq!(panic_line(None), "rust_panic location_unavailable\n");

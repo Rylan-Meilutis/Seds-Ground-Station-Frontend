@@ -115,16 +115,29 @@ mod tests {
     }
     #[test]
     fn enabling_shows_the_running_sequence_reason_but_disabling_is_never_blocked() {
-        let off = parse(r#"{"launch_sequence_only":false,"enable_blocked_reason":"The nitrogen test is running or paused.","disabled_sequences":["Turbocharge"],"kept_sequences":[],"always_kept":["Abort"],"can_change":true,"preset_env":"GS_LAUNCH_SEQUENCE_ONLY"}"#);
-        assert_eq!(toggle_block(&off), Some("The nitrogen test is running or paused."));
-        let on = Status { launch_sequence_only: true, ..off.clone() };
+        let off = parse(
+            r#"{"launch_sequence_only":false,"enable_blocked_reason":"The nitrogen test is running or paused.","disabled_sequences":["Turbocharge"],"kept_sequences":[],"always_kept":["Abort"],"can_change":true,"preset_env":"GS_LAUNCH_SEQUENCE_ONLY"}"#,
+        );
+        assert_eq!(
+            toggle_block(&off),
+            Some("The nitrogen test is running or paused.")
+        );
+        let on = Status {
+            launch_sequence_only: true,
+            ..off.clone()
+        };
         assert_eq!(toggle_block(&on), None);
-        let idle = Status { enable_blocked_reason: None, ..off };
+        let idle = Status {
+            enable_blocked_reason: None,
+            ..off
+        };
         assert_eq!(toggle_block(&idle), None);
     }
     #[test]
     fn rrls_cannot_change_it() {
-        let rrls = parse(r#"{"launch_sequence_only":true,"enable_blocked_reason":"Change launch sequence only on the primary GroundStation.","can_change":false}"#);
+        let rrls = parse(
+            r#"{"launch_sequence_only":true,"enable_blocked_reason":"Change launch sequence only on the primary GroundStation.","can_change":false}"#,
+        );
         assert!(toggle_block(&rrls).is_some_and(|r| r.contains("primary")));
     }
 }

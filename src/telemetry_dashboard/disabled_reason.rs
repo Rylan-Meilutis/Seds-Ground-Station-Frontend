@@ -36,7 +36,10 @@ mod tests {
 
     #[test]
     fn first_applicable_reason_wins() {
-        assert_eq!(first_reason(&[(false, "a"), (true, "b"), (true, "c")]).as_deref(), Some("b"));
+        assert_eq!(
+            first_reason(&[(false, "a"), (true, "b"), (true, "c")]).as_deref(),
+            Some("b")
+        );
         assert_eq!(first_reason(&[(false, "a")]), None);
     }
 
@@ -55,7 +58,10 @@ mod tests {
     fn reason_is_visible_text_and_absent_when_enabled() {
         let html = render(Some("Not permitted by your account"), Some("Query"));
         assert!(html.contains("gs-disabled-reason"), "{html}");
-        assert!(html.contains("Query unavailable: Not permitted by your account"), "{html}");
+        assert!(
+            html.contains("Query unavailable: Not permitted by your account"),
+            "{html}"
+        );
         assert_eq!(render(None, Some("Query")), "");
         assert_eq!(render(Some("  "), None), "");
     }

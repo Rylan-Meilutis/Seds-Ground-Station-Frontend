@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 struct Clock {
-    authority:String,
-    launch_action_utc_ms:Option<i64>,
+    authority: String,
+    launch_action_utc_ms: Option<i64>,
     session: String,
     t0_utc_ms: Option<i64>,
 }
@@ -51,11 +51,20 @@ fn elapsed(ms: i64) -> String {
 }
 static RECOVERY_STATUS: GlobalSignal<Status> = Signal::global(Status::default);
 
-pub(super) fn dashboard_clock()->(String,Option<i64>) {
-    let status=RECOVERY_STATUS.read();
-    let identity=format!("{}:{}:{}",super::UrlConfig::base_http(),status.clock.authority,status.clock.session);
-    let anchor=if status.clock_known==Some(true) {status.clock.launch_action_utc_ms}else{None};
-    (identity,anchor)
+pub(super) fn dashboard_clock() -> (String, Option<i64>) {
+    let status = RECOVERY_STATUS.read();
+    let identity = format!(
+        "{}:{}:{}",
+        super::UrlConfig::base_http(),
+        status.clock.authority,
+        status.clock.session
+    );
+    let anchor = if status.clock_known == Some(true) {
+        status.clock.launch_action_utc_ms
+    } else {
+        None
+    };
+    (identity, anchor)
 }
 
 /// Keep protocol capability/current status live without rendering global controls.
@@ -124,9 +133,15 @@ pub(super) fn RecoveryMarker() -> Element {
     let refusal = if !crate::auth::can_send_command("ResetTClock") {
         Some("not permitted for this account".to_string())
     } else if !super::action_policy_control_enabled(&policy, "ResetTClock") {
-        Some(policy.controls.iter().find(|c| c.cmd == "ResetTClock")
-            .and_then(|c| c.disabled_reason.clone()).filter(|r| !r.trim().is_empty())
-            .unwrap_or_else(|| "disabled by this station".into()))
+        Some(
+            policy
+                .controls
+                .iter()
+                .find(|c| c.cmd == "ResetTClock")
+                .and_then(|c| c.disabled_reason.clone())
+                .filter(|r| !r.trim().is_empty())
+                .unwrap_or_else(|| "disabled by this station".into()),
+        )
     } else {
         None
     };

@@ -55,7 +55,9 @@ struct GenericCalibrationChannel {
 /// and refuses a save that is not echoed back at this version.
 const CALIBRATION_VERSION: u32 = 2;
 
-fn legacy_calibration_version() -> u32 { 1 }
+fn legacy_calibration_version() -> u32 {
+    1
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct CalibrationFile {
@@ -136,7 +138,11 @@ fn save_refusal_needs_station(error: &str) -> bool {
 /// client did not send. A 409 is stale only when the station's document is
 /// really another one than the draft was edited from (other 409s, such as a
 /// railed point or closed admission, keep the draft and are just reported).
-fn save_refusal(error: &str, submitted: &CalibrationFile, station: Option<&CalibrationFile>) -> SaveRefusal {
+fn save_refusal(
+    error: &str,
+    submitted: &CalibrationFile,
+    station: Option<&CalibrationFile>,
+) -> SaveRefusal {
     match http_error(error) {
         Some((428, body)) => SaveRefusal::Stale(body.to_string()),
         Some((409, body))
@@ -163,18 +169,31 @@ fn stale_save_message(reason: &str) -> String {
     format!("Not saved. {reason} Your unsaved changes are kept on this client until you reload.")
 }
 
-fn apply_manual_linear(cfg: &mut CalibrationFile, channel: &str, slope: f32, offset: f32) -> Result<(), String> {
+fn apply_manual_linear(
+    cfg: &mut CalibrationFile,
+    channel: &str,
+    slope: f32,
+    offset: f32,
+) -> Result<(), String> {
     if !slope.is_finite() || slope == 0.0 || !offset.is_finite() {
         return Err("Enter a finite, nonzero slope and a finite offset".into());
     }
     let slot = cfg.channels.entry(channel.into()).or_default();
-    slot.linear = ChannelLinear { m: Some(slope), b: Some(offset) };
-    slot.fit = Some(FitMeta { fit_type: Some("linear".into()), ..Default::default() });
+    slot.linear = ChannelLinear {
+        m: Some(slope),
+        b: Some(offset),
+    };
+    slot.fit = Some(FitMeta {
+        fit_type: Some("linear".into()),
+        ..Default::default()
+    });
     slot.zero_raw = None; // Offset already defines zero for this explicit equation.
     Ok(())
 }
 
-fn default_kg50_input() -> String { "amp2".into() }
+fn default_kg50_input() -> String {
+    "amp2".into()
+}
 
 impl Default for CalibrationFile {
     fn default() -> Self {
@@ -268,22 +287,34 @@ enum CaptureDirection {
 
 // Direction is presentation state only: no calibration/dirty/save handle is
 // accepted here. Also prevent an enclosing form or click handler from acting.
-fn choose_capture_direction<T>(event: Event<T>, mut direction: Signal<CaptureDirection>, next: CaptureDirection) {
+fn choose_capture_direction<T>(
+    event: Event<T>,
+    mut direction: Signal<CaptureDirection>,
+    next: CaptureDirection,
+) {
     event.prevent_default();
     event.stop_propagation();
     direction.set(next);
 }
 
 fn apply_sequence_capture(
-    cfg: &mut CalibrationFile, channel: &str, mode: CaptureMode,
-    weight: f32, raw: f32, replace_existing: bool,
+    cfg: &mut CalibrationFile,
+    channel: &str,
+    mode: CaptureMode,
+    weight: f32,
+    raw: f32,
+    replace_existing: bool,
 ) -> Result<(), String> {
-    if !raw.is_finite() || (mode == CaptureMode::SequencePoint && (!weight.is_finite() || weight.abs() <= 1e-6)) {
+    if !raw.is_finite()
+        || (mode == CaptureMode::SequencePoint && (!weight.is_finite() || weight.abs() <= 1e-6))
+    {
         return Err("Capture requires a finite reading and a non-zero point mass.".to_string());
     }
     // Replacement is an explicitly confirmed first capture, never a direction
     // change. Validation happens before touching the existing calibration.
-    if replace_existing { reset_channel_by_key(cfg, channel); }
+    if replace_existing {
+        reset_channel_by_key(cfg, channel);
+    }
     if mode == CaptureMode::SequenceZero {
         // A sequence endpoint is a measured point, not a tare adjustment.
         set_zero_raw_by_key(cfg, channel, raw, false);
@@ -468,29 +499,42 @@ where
     let mut temperatures = Vec::with_capacity(target);
     let load_cell = is_load_cell(&data_type);
     let guard = calibration_capture::load_cell_capture_guard(&data_type, &calibration.kg50_input);
-    let mut observations = calibration_capture::CaptureObservations::new(super::monotonic_now_ms() as u64);
+    let mut observations =
+        calibration_capture::CaptureObservations::new(super::monotonic_now_ms() as u64);
     while captured_samples.len() < target {
         let now_mono_ms = super::monotonic_now_ms() as u64;
         if observations.stalled(now_mono_ms) {
             return Err(format!(
                 "Capture stopped after {}/{} distinct samples: no new sensor reading for 2 seconds. Calibration was not changed.",
-                captured_samples.len(), target,
+                captured_samples.len(),
+                target,
             ));
         }
         let row = super::latest_telemetry_row(&data_type, sender.as_deref());
         let next_raw = if let Some(row) = row {
-            if row.over_range_at(0).is_some() && now_ms() as i64 - super::telemetry_row_received_ms(&row) <= 2_000 {
+            if row.over_range_at(0).is_some()
+                && now_ms() as i64 - super::telemetry_row_received_ms(&row) <= 2_000
+            {
                 return Err(format!(
                     "Capture stopped after {}/{} samples: the {data_type} ADC channel is over range, so its reading is not valid. Calibration was not changed.",
-                    captured_samples.len(), target,
+                    captured_samples.len(),
+                    target,
                 ));
             }
             let raw = row.values.first().copied().flatten();
             match raw {
-                Some(raw) if observations.accept(
-                    &row.sender_id, row.timestamp_ms, row.received_timestamp_ms,
-                    now_ms() as i64, now_mono_ms, raw,
-                )? => Some(raw),
+                Some(raw)
+                    if observations.accept(
+                        &row.sender_id,
+                        row.timestamp_ms,
+                        row.received_timestamp_ms,
+                        now_ms() as i64,
+                        now_mono_ms,
+                        raw,
+                    )? =>
+                {
+                    Some(raw)
+                }
                 _ => None,
             }
         } else {
@@ -524,8 +568,10 @@ where
             sleep_ms(20).await;
         }
     }
-    let summary = calibration_capture::summarize_capture(&raw_samples, &captured_samples, guard.as_ref())?;
-    let temperature = (!temperatures.is_empty()).then(|| temperatures.iter().sum::<f32>() / temperatures.len() as f32);
+    let summary =
+        calibration_capture::summarize_capture(&raw_samples, &captured_samples, guard.as_ref())?;
+    let temperature = (!temperatures.is_empty())
+        .then(|| temperatures.iter().sum::<f32>() / temperatures.len() as f32);
     Ok((summary, temperature))
 }
 
@@ -634,9 +680,10 @@ fn channel_points_by_key(cfg: &CalibrationFile, channel: &str) -> Vec<(f32, f32)
 }
 
 fn remove_point_by_key(cfg: &mut CalibrationFile, channel: &str, index: usize) -> bool {
-    let removed = cfg.channels.get_mut(channel).and_then(|c| {
-        (index < c.points.len()).then(|| c.points.remove(index))
-    });
+    let removed = cfg
+        .channels
+        .get_mut(channel)
+        .and_then(|c| (index < c.points.len()).then(|| c.points.remove(index)));
     if let Some(point) = removed.as_ref() {
         drop_temperature_capture(cfg, channel, point.expected);
     }
@@ -1382,7 +1429,12 @@ fn fit_details_text_parts((linear, fit): (&ChannelLinear, Option<&FitMeta>)) -> 
 }
 
 /// Fit error at a calibration point: fitted kg minus the known kg.
-fn point_residual_kg(cfg: &CalibrationFile, channel: &str, reading: f32, expected: f32) -> Option<f32> {
+fn point_residual_kg(
+    cfg: &CalibrationFile,
+    channel: &str,
+    reading: f32,
+    expected: f32,
+) -> Option<f32> {
     eval_fit_key(cfg, channel, reading)
         .map(|fitted| fitted - expected)
         .filter(|value| value.is_finite())
@@ -1392,12 +1444,21 @@ fn point_residual_kg(cfg: &CalibrationFile, channel: &str, reading: f32, expecte
 /// unit, i.e. kg/V for load cells): the secant between the lowest and highest
 /// reading. Exact for linear fits; a summary for polynomial ones.
 fn fit_span_slope(cfg: &CalibrationFile, channel: &str, readings: &[f32]) -> Option<f32> {
-    let low = readings.iter().copied().filter(|v| v.is_finite()).min_by(f32::total_cmp)?;
-    let high = readings.iter().copied().filter(|v| v.is_finite()).max_by(f32::total_cmp)?;
+    let low = readings
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .min_by(f32::total_cmp)?;
+    let high = readings
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .max_by(f32::total_cmp)?;
     if (high - low).abs() <= f32::EPSILON * high.abs().max(1.0) {
         return None;
     }
-    let slope = (eval_fit_key(cfg, channel, high)? - eval_fit_key(cfg, channel, low)?) / (high - low);
+    let slope =
+        (eval_fit_key(cfg, channel, high)? - eval_fit_key(cfg, channel, low)?) / (high - low);
     slope.is_finite().then_some(slope)
 }
 
@@ -1409,7 +1470,10 @@ fn fit_details_text_voltage(
 ) -> Option<String> {
     let (linear, fit) = linear_for_channel_key(cfg, channel);
     let fit_type = fit.and_then(|f| f.fit_type.as_deref()).unwrap_or("linear");
-    let mut readings: Vec<f32> = channel_points_by_key(cfg, channel).iter().map(|(v, _)| *v).collect();
+    let mut readings: Vec<f32> = channel_points_by_key(cfg, channel)
+        .iter()
+        .map(|(v, _)| *v)
+        .collect();
     readings.extend(zero_raw_for_channel_key(cfg, channel));
     let zero = zero_raw_for_channel_key(cfg, channel)
         .or_else(|| fit.and_then(|f| f.x0))
@@ -1420,7 +1484,9 @@ fn fit_details_text_voltage(
         let slope = fit_span_slope(cfg, channel, &readings)
             .map(|m| format!("; mean slope {m:.4} kg/V over the points"))
             .unwrap_or_default();
-        return Some(format!("kg = {fit_type}(V): {coefficients} (x in V){slope}{zero}"));
+        return Some(format!(
+            "kg = {fit_type}(V): {coefficients} (x in V){slope}{zero}"
+        ));
     }
     let m = linear.m?;
     Some(format!(
@@ -1556,7 +1622,10 @@ mod calibration_eval_tests {
 }
 
 #[component]
-pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: usize,
+pub fn CalibrationTab(
+    theme: ThemeConfig,
+    can_edit: bool,
+    capture_sample_count: usize,
     #[props(default)] context_epoch: Option<Signal<u64>>,
     #[props(default)] on_context_locked: EventHandler<bool>,
     #[props(default)] view_owner: Option<(u64, u64)>,
@@ -1564,12 +1633,16 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
 ) -> Element {
     let original_epoch = context_epoch.map(|epoch| *epoch.peek());
     let settings_owner = super::station_settings_request::use_factory_selected(move || {
-        context_epoch.zip(original_epoch).is_none_or(|(epoch, original)| original != u64::MAX && *epoch.peek() == original)
+        context_epoch
+            .zip(original_epoch)
+            .is_none_or(|(epoch, original)| original != u64::MAX && *epoch.peek() == original)
     });
     // Immutable scope token: a late old GET/callback cannot retire a new editor.
     let original_view_owner = use_hook(|| view_owner);
     use_future(move || async move {
-        let Some(original) = original_view_owner else { return; };
+        let Some(original) = original_view_owner else {
+            return;
+        };
         loop {
             if !settings_owner.current() {
                 on_context_retired.call(original);
@@ -1633,8 +1706,15 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
     let calibration_save_busy = use_signal(|| false);
     // Set when the station refused a save because its calibration moved on.
     let mut stale_save = use_signal(|| None::<String>);
-    use_effect(move || on_context_locked.call(!context_loaded() || *dirty.read() || manual_capture_busy() || *sequence_capture_busy.read() || *calibration_save_busy.read()));
-
+    use_effect(move || {
+        on_context_locked.call(
+            !context_loaded()
+                || *dirty.read()
+                || manual_capture_busy()
+                || *sequence_capture_busy.read()
+                || *calibration_save_busy.read(),
+        )
+    });
 
     {
         let mut layout_cfg = layout_cfg;
@@ -1643,14 +1723,19 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
             if let Some(cached_layout) = load_cached_calibration_layout() {
                 layout_cfg.set(Some(cached_layout));
             }
-            match settings_owner.get::<CalibrationTabLayout>("/api/calibration_config").await {
+            match settings_owner
+                .get::<CalibrationTabLayout>("/api/calibration_config")
+                .await
+            {
                 Ok(v) => {
                     save_cached_calibration_layout(&v);
                     layout_cfg.set(Some(v));
                 }
                 Err(_) if !settings_owner.current() => {
-                    if let Some(original) = original_view_owner { on_context_retired.call(original); }
-                },
+                    if let Some(original) = original_view_owner {
+                        on_context_retired.call(original);
+                    }
+                }
                 Err(e) => {
                     if layout_cfg.read().is_some() {
                         status.set(format!(
@@ -1717,10 +1802,17 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
                 dirty.set(true);
                 status.set("Restored unsaved calibration changes from this device".to_string());
             }
-            match settings_owner.get::<CalibrationFile>("/api/calibration").await {
+            match settings_owner
+                .get::<CalibrationFile>("/api/calibration")
+                .await
+            {
                 Ok(mut v) => {
-                    let input_mismatch = context_epoch.is_some() && *dirty.peek()
-                        && cfg.peek().as_ref().is_some_and(|draft| draft.kg50_input != v.kg50_input);
+                    let input_mismatch = context_epoch.is_some()
+                        && *dirty.peek()
+                        && cfg
+                            .peek()
+                            .as_ref()
+                            .is_some_and(|draft| draft.kg50_input != v.kg50_input);
                     context_loaded.set(!input_mismatch);
                     if input_mismatch {
                         status.set("The saved draft belongs to a different DAQ input. It was kept on this client. Discard and reload before capturing or saving this input.".into());
@@ -1744,8 +1836,10 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
                     }
                 }
                 Err(_) if !settings_owner.current() => {
-                    if let Some(original) = original_view_owner { on_context_retired.call(original); }
-                },
+                    if let Some(original) = original_view_owner {
+                        on_context_retired.call(original);
+                    }
+                }
                 Err(e) => {
                     if cfg.read().is_some() {
                         if !*dirty.read() {
@@ -1804,7 +1898,9 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
         let fit_mode = fit_mode;
         let preserve_regression_on_zero_change = preserve_regression_on_zero_change;
         use_effect(move || {
-            if !settings_owner.current() { return; }
+            if !settings_owner.current() {
+                return;
+            }
             if *dirty.read() {
                 if let Some(calibration) = cfg.read().clone() {
                     save_calibration_draft(&CalibrationDraft {
@@ -1838,7 +1934,10 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
             last_sync_poll_ms.set(now);
             let current_cfg = cfg.read().clone();
             spawn(async move {
-                match settings_owner.get::<CalibrationFile>("/api/calibration").await {
+                match settings_owner
+                    .get::<CalibrationFile>("/api/calibration")
+                    .await
+                {
                     Ok(mut remote_cfg) => {
                         if *dirty.read()
                             || *sequence_dialog_open.read()
@@ -2176,11 +2275,21 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
                     .and_then(|c| point_residual_kg(c, &channel_key, *raw, *expected))
                     .map(|r| format!("  residual {r:+.3} kg"))
                     .unwrap_or_default();
-                format!("{expected:.3} kg <- {}{residual}", reading_unit.format(*raw, raw_precision))
+                format!(
+                    "{expected:.3} kg <- {}{residual}",
+                    reading_unit.format(*raw, raw_precision)
+                )
             })
-            .chain(calibration_capture::step_consistency_warnings(
-                &display_points.iter().map(|(raw, expected, _)| (*raw, *expected)).collect::<Vec<_>>(),
-            ).into_iter().map(|warning| format!("Warning: {warning}")))
+            .chain(
+                calibration_capture::step_consistency_warnings(
+                    &display_points
+                        .iter()
+                        .map(|(raw, expected, _)| (*raw, *expected))
+                        .collect::<Vec<_>>(),
+                )
+                .into_iter()
+                .map(|warning| format!("Warning: {warning}")),
+            )
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -2229,7 +2338,10 @@ pub fn CalibrationTab(theme: ThemeConfig, can_edit: bool, capture_sample_count: 
             let raw_label = if reading_unit.is_voltage() {
                 format!("{}{residual}", reading_unit.format(*raw, raw_precision))
             } else {
-                format!("raw {}{residual}", format_raw_with_precision(*raw, raw_precision))
+                format!(
+                    "raw {}{residual}",
+                    format_raw_with_precision(*raw, raw_precision)
+                )
             };
             (*raw, *expected, *selection, label, raw_label)
         })
@@ -3439,21 +3551,33 @@ fn CalibrationLiveMetrics(
     channel_key: String,
 ) -> Element {
     let _ = *TELEMETRY_RENDER_EPOCH.read();
-    let reading = selected_sensor.as_ref().map(|sensor| latest_raw_reading(&sensor.data_type, sensor.reading_sender()));
-    let sender = selected_sensor.as_ref().and_then(|sensor| sensor.reading_sender());
+    let reading = selected_sensor
+        .as_ref()
+        .map(|sensor| latest_raw_reading(&sensor.data_type, sensor.reading_sender()));
+    let sender = selected_sensor
+        .as_ref()
+        .and_then(|sensor| sensor.reading_sender());
     let over = reading.and_then(|r| r.over_range());
     let raw = reading.and_then(|r| r.value());
     let unit = selected_sensor
         .as_ref()
         .map(|sensor| {
-            let kg50_input = calibration.as_ref().map(|c| c.kg50_input.clone()).unwrap_or_else(default_kg50_input);
+            let kg50_input = calibration
+                .as_ref()
+                .map(|c| c.kg50_input.clone())
+                .unwrap_or_else(default_kg50_input);
             calibration_capture::reading_unit(&sensor.data_type, &kg50_input)
         })
         .unwrap_or(calibration_capture::ReadingUnit::Raw);
     let raw_precision = sensor_raw_precision(selected_sensor.as_ref(), 6);
-    let live_label = if unit.is_voltage() { format!("Live reading ({})", unit.label()) } else { "Live Raw".to_string() };
+    let live_label = if unit.is_voltage() {
+        format!("Live reading ({})", unit.label())
+    } else {
+        "Live Raw".to_string()
+    };
     let live_value = if unit.is_voltage() {
-        raw.map(|v| unit.entry_text(v, raw_precision)).unwrap_or_else(|| "-".into())
+        raw.map(|v| unit.entry_text(v, raw_precision))
+            .unwrap_or_else(|| "-".into())
     } else {
         fmt_fixed(raw, 12, raw_precision)
     };
@@ -3477,23 +3601,43 @@ fn ThermalCompensationMetrics(
     dirty: bool,
 ) -> Element {
     let _ = *TELEMETRY_RENDER_EPOCH.read();
-    let reading = selected_sensor.as_ref().map(|sensor| latest_raw_reading(sensor.data_type.as_str(), sensor.reading_sender()));
+    let reading = selected_sensor
+        .as_ref()
+        .map(|sensor| latest_raw_reading(sensor.data_type.as_str(), sensor.reading_sender()));
     let over = reading.and_then(|r| r.over_range());
     let raw_live = reading.and_then(|r| r.value());
-    let temperature = fresh_temperature(selected_sensor.as_ref().and_then(|sensor| sensor.reading_sender()));
+    let temperature = fresh_temperature(
+        selected_sensor
+            .as_ref()
+            .and_then(|sensor| sensor.reading_sender()),
+    );
     let cfg = calibration.as_ref();
-    let corrected_raw = cfg.and_then(|cfg| raw_live.and_then(|raw| thermal_raw(cfg, &channel_key, raw, temperature)));
-    let calibrated_live = cfg.and_then(|cfg| corrected_raw.and_then(|raw| eval_fit_key(cfg, &channel_key, raw)));
-    let is_loadcell = selected_sensor.as_ref().is_some_and(|s| matches!(s.data_type.as_str(), "KG1000" | "KG50"));
+    let corrected_raw = cfg
+        .and_then(|cfg| raw_live.and_then(|raw| thermal_raw(cfg, &channel_key, raw, temperature)));
+    let calibrated_live =
+        cfg.and_then(|cfg| corrected_raw.and_then(|raw| eval_fit_key(cfg, &channel_key, raw)));
+    let is_loadcell = selected_sensor
+        .as_ref()
+        .is_some_and(|s| matches!(s.data_type.as_str(), "KG1000" | "KG50"));
     let thermal = cfg.and_then(|cfg| cfg.thermal.get(thermal_sensor(&channel_key)));
     let enabled = thermal.is_some_and(|t| t.raw_per_c != 0.0);
-    let state = if cfg.is_none() { "Loading calibration" }
-        else if !enabled { "Off — no temperature correction" }
-        else if temperature.is_none() { "Waiting for fresh ADC temperature" }
-        else { "Temperature correction enabled" };
-    let raw_change = corrected_raw.zip(raw_live).map(|(corrected, raw)| corrected - raw);
-    let before_thermal = cfg.and_then(|cfg| raw_live.and_then(|raw| eval_fit_key(cfg, &channel_key, raw)));
-    let weight_change = calibrated_live.zip(before_thermal).map(|(after, before)| after - before);
+    let state = if cfg.is_none() {
+        "Loading calibration"
+    } else if !enabled {
+        "Off — no temperature correction"
+    } else if temperature.is_none() {
+        "Waiting for fresh ADC temperature"
+    } else {
+        "Temperature correction enabled"
+    };
+    let raw_change = corrected_raw
+        .zip(raw_live)
+        .map(|(corrected, raw)| corrected - raw);
+    let before_thermal =
+        cfg.and_then(|cfg| raw_live.and_then(|raw| eval_fit_key(cfg, &channel_key, raw)));
+    let weight_change = calibrated_live
+        .zip(before_thermal)
+        .map(|(after, before)| after - before);
 
     rsx! {
         if is_loadcell {
@@ -3531,31 +3675,76 @@ fn metric_card(theme: &ThemeConfig, label: &str, value: String) -> Element {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
-struct ThermalCalibration { reference_c: f32, raw_per_c: f32, #[serde(default)] points: Vec<[f32; 2]> }
+struct ThermalCalibration {
+    reference_c: f32,
+    raw_per_c: f32,
+    #[serde(default)]
+    points: Vec<[f32; 2]>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct TemperatureCapture { expected: f32, raw: f32, temperature_c: Option<f32> }
-fn thermal_sensor(channel: &str) -> &str { match channel { "ch1" => "KG1000", "kg50" => "KG50", _ => channel } }
+struct TemperatureCapture {
+    expected: f32,
+    raw: f32,
+    temperature_c: Option<f32>,
+}
+fn thermal_sensor(channel: &str) -> &str {
+    match channel {
+        "ch1" => "KG1000",
+        "kg50" => "KG50",
+        _ => channel,
+    }
+}
 /// The ADC die temperature of the board a load cell is read from.
 fn fresh_temperature(sender: Option<&str>) -> Option<f32> {
-    super::fresh_calibration_value("DAQ_ADC_TEMPERATURE", sender.unwrap_or(LOAD_CELL_SENDER), now_ms() as i64)
-        .filter(|t| (-40.0..=125.0).contains(t))
+    super::fresh_calibration_value(
+        "DAQ_ADC_TEMPERATURE",
+        sender.unwrap_or(LOAD_CELL_SENDER),
+        now_ms() as i64,
+    )
+    .filter(|t| (-40.0..=125.0).contains(t))
 }
 fn thermal_correction_enabled(cfg: &CalibrationFile, channel: &str) -> bool {
-    cfg.thermal.get(thermal_sensor(channel)).is_some_and(|t| t.raw_per_c != 0.0)
+    cfg.thermal
+        .get(thermal_sensor(channel))
+        .is_some_and(|t| t.raw_per_c != 0.0)
 }
-fn thermal_raw(cfg: &CalibrationFile, channel: &str, raw: f32, temperature: Option<f32>) -> Option<f32> {
-    let Some(t) = cfg.thermal.get(thermal_sensor(channel)) else { return Some(raw); };
-    if t.raw_per_c == 0.0 { return Some(raw); }
+fn thermal_raw(
+    cfg: &CalibrationFile,
+    channel: &str,
+    raw: f32,
+    temperature: Option<f32>,
+) -> Option<f32> {
+    let Some(t) = cfg.thermal.get(thermal_sensor(channel)) else {
+        return Some(raw);
+    };
+    if t.raw_per_c == 0.0 {
+        return Some(raw);
+    }
     let corrected = raw - t.raw_per_c * (temperature? - t.reference_c);
     corrected.is_finite().then_some(corrected)
 }
-fn record_temperature_capture(cfg: &mut CalibrationFile, sensor: &str, expected: f32,
-                              corrected_raw: f32, temperature_c: Option<f32>) {
-    if !matches!(sensor, "KG1000" | "KG50") { return; }
-    let drift = cfg.thermal.get(sensor).and_then(|t| temperature_c.map(|v| t.raw_per_c * (v - t.reference_c))).unwrap_or(0.0);
+fn record_temperature_capture(
+    cfg: &mut CalibrationFile,
+    sensor: &str,
+    expected: f32,
+    corrected_raw: f32,
+    temperature_c: Option<f32>,
+) {
+    if !matches!(sensor, "KG1000" | "KG50") {
+        return;
+    }
+    let drift = cfg
+        .thermal
+        .get(sensor)
+        .and_then(|t| temperature_c.map(|v| t.raw_per_c * (v - t.reference_c)))
+        .unwrap_or(0.0);
     let captures = cfg.temperature_captures.entry(sensor.into()).or_default();
     captures.retain(|p| (p.expected - expected).abs() >= 1e-6);
-    captures.push(TemperatureCapture { expected, raw: corrected_raw + drift, temperature_c });
+    captures.push(TemperatureCapture {
+        expected,
+        raw: corrected_raw + drift,
+        temperature_c,
+    });
 }
 
 #[cfg(test)]
@@ -3564,15 +3753,26 @@ mod thermal_calibration_tests {
     #[test]
     fn capture_temperature_survives_save_and_raw_is_not_double_corrected() {
         let mut cfg = CalibrationFile::default();
-        cfg.thermal.insert("KG1000".into(), ThermalCalibration { reference_c: 20., raw_per_c: 0.2, points: vec![] });
+        cfg.thermal.insert(
+            "KG1000".into(),
+            ThermalCalibration {
+                reference_c: 20.,
+                raw_per_c: 0.2,
+                points: vec![],
+            },
+        );
         let corrected = thermal_raw(&cfg, "ch1", 12., Some(30.)).unwrap();
         assert_eq!(corrected, 10.);
         assert_eq!(thermal_raw(&cfg, "ch1", 12., None), None);
         assert!(thermal_correction_enabled(&cfg, "ch1"));
         record_temperature_capture(&mut cfg, "KG1000", 0., corrected, Some(30.));
-        let saved: CalibrationFile = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        let saved: CalibrationFile =
+            serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
         assert_eq!(saved.temperature_captures["KG1000"][0].raw, 12.);
-        assert_eq!(saved.temperature_captures["KG1000"][0].temperature_c, Some(30.));
+        assert_eq!(
+            saved.temperature_captures["KG1000"][0].temperature_c,
+            Some(30.)
+        );
         assert_eq!(saved.thermal["KG1000"].raw_per_c, 0.2);
     }
 
@@ -3582,18 +3782,33 @@ mod thermal_calibration_tests {
         assert!(!thermal_correction_enabled(&cfg, "ch1"));
         assert_eq!(thermal_raw(&cfg, "ch1", 12., None), Some(12.));
         let mut zero = CalibrationFile::default();
-        zero.thermal.insert("KG1000".into(), ThermalCalibration { reference_c: 20., raw_per_c: 0.0, points: vec![] });
+        zero.thermal.insert(
+            "KG1000".into(),
+            ThermalCalibration {
+                reference_c: 20.,
+                raw_per_c: 0.0,
+                points: vec![],
+            },
+        );
         assert!(!thermal_correction_enabled(&zero, "ch1"));
         assert_eq!(thermal_raw(&zero, "ch1", 12., None), Some(12.));
     }
 }
 
 fn thermal_control_style(theme: &ThemeConfig) -> String {
-    format!("padding:9px 12px; border:1px solid {}; border-radius:10px; background:{}; color:{}; font:inherit;", theme.border_soft,theme.panel_background_alt,theme.text_primary)
+    format!(
+        "padding:9px 12px; border:1px solid {}; border-radius:10px; background:{}; color:{}; font:inherit;",
+        theme.border_soft, theme.panel_background_alt, theme.text_primary
+    )
 }
 
 #[component]
-fn ThermalPointCapture(theme: ThemeConfig, sensor: String, dirty: bool, on_applied: EventHandler<CalibrationFile>) -> Element {
+fn ThermalPointCapture(
+    theme: ThemeConfig,
+    sensor: String,
+    dirty: bool,
+    on_applied: EventHandler<CalibrationFile>,
+) -> Element {
     let settings_owner = super::station_settings_request::use_factory();
     let mut status = use_signal(|| serde_json::Value::Null);
     let mut message = use_signal(String::new);
@@ -3601,23 +3816,33 @@ fn ThermalPointCapture(theme: ThemeConfig, sensor: String, dirty: bool, on_appli
     let mut busy = use_signal(|| false);
     let polling_sensor = sensor.clone();
     use_future(move || {
-        let sensor=polling_sensor.clone();
+        let sensor = polling_sensor.clone();
         async move {
             loop {
-                match settings_owner.get::<serde_json::Value>(&format!("/api/calibration/thermal_settling?sensor_id={sensor}")).await {
-                    Ok(value)=>status.set(value),
+                match settings_owner
+                    .get::<serde_json::Value>(&format!(
+                        "/api/calibration/thermal_settling?sensor_id={sensor}"
+                    ))
+                    .await
+                {
+                    Ok(value) => status.set(value),
                     Err(_) if !settings_owner.current() => return,
-                    Err(e) =>{status.set(serde_json::Value::Null);message.set(format!("Settling status unavailable: {e}"));},
+                    Err(e) => {
+                        status.set(serde_json::Value::Null);
+                        message.set(format!("Settling status unavailable: {e}"));
+                    }
                 }
                 sleep_ms(2000).await;
             }
         }
     });
-    let snapshot=status.read().clone();
-    let ready=snapshot["ready"].as_bool().unwrap_or(false);
-    let reason=snapshot["message"].as_str().unwrap_or("Checking load and temperature stability…");
-    let progress=snapshot["observed_s"].as_u64().unwrap_or(0).min(120);
-    let button=thermal_control_style(&theme);
+    let snapshot = status.read().clone();
+    let ready = snapshot["ready"].as_bool().unwrap_or(false);
+    let reason = snapshot["message"]
+        .as_str()
+        .unwrap_or("Checking load and temperature stability…");
+    let progress = snapshot["observed_s"].as_u64().unwrap_or(0).min(120);
+    let button = thermal_control_style(&theme);
     rsx! {
         div { style: "padding:16px; border:1px solid {theme.border_soft}; border-radius:12px; display:grid; gap:10px;",
             div { style:"display:flex; justify-content:space-between; gap:12px; align-items:center;",
@@ -3653,7 +3878,12 @@ fn ThermalPointCapture(theme: ThemeConfig, sensor: String, dirty: bool, on_appli
 }
 
 #[component]
-fn LongZeroPanel(theme: ThemeConfig, sensor: String, dirty: bool, on_applied: EventHandler<CalibrationFile>) -> Element {
+fn LongZeroPanel(
+    theme: ThemeConfig,
+    sensor: String,
+    dirty: bool,
+    on_applied: EventHandler<CalibrationFile>,
+) -> Element {
     let settings_owner = super::station_settings_request::use_factory();
     let mut status = use_signal(|| serde_json::Value::Null);
     let mut message = use_signal(String::new);
@@ -3663,7 +3893,12 @@ fn LongZeroPanel(theme: ThemeConfig, sensor: String, dirty: bool, on_applied: Ev
     let mut thermal = use_signal(|| true);
     use_future(move || async move {
         loop {
-            if let Ok(value) = settings_owner.get::<serde_json::Value>("/api/calibration/long_zero").await { status.set(value); }
+            if let Ok(value) = settings_owner
+                .get::<serde_json::Value>("/api/calibration/long_zero")
+                .await
+            {
+                status.set(value);
+            }
             sleep_ms(1000).await;
         }
     });
@@ -3671,130 +3906,182 @@ fn LongZeroPanel(theme: ThemeConfig, sensor: String, dirty: bool, on_applied: Ev
     let running = snapshot["running"].as_bool().unwrap_or(false);
     let id = snapshot["session_id"].as_str().unwrap_or("").to_string();
     let report = &snapshot["report"];
-    let same_sensor=snapshot["sensor_id"].as_str()==Some(sensor.as_str());
-    let ready = report["noise_ready"].as_bool().unwrap_or(false) && !running && snapshot["error"].is_null() && same_sensor;
-    let thermal_ready=report["thermal_ready"].as_bool().unwrap_or(false);
+    let same_sensor = snapshot["sensor_id"].as_str() == Some(sensor.as_str());
+    let ready = report["noise_ready"].as_bool().unwrap_or(false)
+        && !running
+        && snapshot["error"].is_null()
+        && same_sensor;
+    let thermal_ready = report["thermal_ready"].as_bool().unwrap_or(false);
     let quality = &report["thermal_quality"];
-    let settled_count=report["settled_points"].as_array().map_or(0,Vec::len);
-    let temperature=match (report["temperature_min_c"].as_f64(),report["temperature_max_c"].as_f64()) {
-        (Some(lo),Some(hi))=>format!("{lo:.2}–{hi:.2} °C"),_=>"—".into()
+    let settled_count = report["settled_points"].as_array().map_or(0, Vec::len);
+    let temperature = match (
+        report["temperature_min_c"].as_f64(),
+        report["temperature_max_c"].as_f64(),
+    ) {
+        (Some(lo), Some(hi)) => format!("{lo:.2}–{hi:.2} °C"),
+        _ => "—".into(),
     };
-    let samples=report["samples"].as_u64().unwrap_or(0).to_string();
-    let elapsed=format!("{} s",snapshot["elapsed_s"].as_u64().unwrap_or(0));
-    let slope=if thermal_ready { report["raw_per_c"].as_f64().map(|v|format!("{v:+.4e}")).unwrap_or_else(||"—".into()) } else { "Not ready".into() };
-    let disabled_reason=if dirty { "Save local calibration edits before applying." }
-        else if running { "Capture is running. Stop and analyze before applying." }
-        else if !ready { "Select the captured sensor and finish an error-free capture with ≥1,000 samples over ≥60 seconds." }
-        else if *thermal.read() && !thermal_ready { "Temperature fit is not ready; see fit quality below. Uncheck temperature drift to apply zero and smoothing only." }
-        else { "Ready to apply. Verify zero and a known mass afterward." };
-    let control=thermal_control_style(&theme);
+    let samples = report["samples"].as_u64().unwrap_or(0).to_string();
+    let elapsed = format!("{} s", snapshot["elapsed_s"].as_u64().unwrap_or(0));
+    let slope = if thermal_ready {
+        report["raw_per_c"]
+            .as_f64()
+            .map(|v| format!("{v:+.4e}"))
+            .unwrap_or_else(|| "—".into())
+    } else {
+        "Not ready".into()
+    };
+    let disabled_reason = if dirty {
+        "Save local calibration edits before applying."
+    } else if running {
+        "Capture is running. Stop and analyze before applying."
+    } else if !ready {
+        "Select the captured sensor and finish an error-free capture with ≥1,000 samples over ≥60 seconds."
+    } else if *thermal.read() && !thermal_ready {
+        "Temperature fit is not ready; see fit quality below. Uncheck temperature drift to apply zero and smoothing only."
+    } else {
+        "Ready to apply. Verify zero and a known mass afterward."
+    };
+    let control = thermal_control_style(&theme);
     rsx! {
-        details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
-            summary { style:"font-weight:700; cursor:pointer;", "Long zero capture & noise filter" }
-            div { style:"display:grid; gap:14px; margin-top:14px;",
-                p { style:"margin:0; color:{theme.text_secondary}; font-size:13px;", "Keep physically unloaded throughout. Readings (V) are retained during warming and cooling; thermal fitting uses only settled two-minute periods. Hold at each temperature until the loadcell has settled." }
-                label { style:"display:flex; align-items:center; gap:8px; font-size:13px;",
-                    input { r#type:"checkbox", checked:*known_zero.read(), onchange:move|e|known_zero.set(e.checked()) }
-                    "I confirm the loadcell will remain physically unloaded"
-                }
-                div { style:"display:flex; gap:10px; align-items:end; flex-wrap:wrap;",
-                    label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Duration (seconds)"
-                        input { style:"{control}; width:140px;", r#type:"number", min:"60", max:"86400", value:"{duration}", oninput:move|e|duration.set(e.value()) }
+            details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
+                summary { style:"font-weight:700; cursor:pointer;", "Long zero capture & noise filter" }
+                div { style:"display:grid; gap:14px; margin-top:14px;",
+                    p { style:"margin:0; color:{theme.text_secondary}; font-size:13px;", "Keep physically unloaded throughout. Readings (V) are retained during warming and cooling; thermal fitting uses only settled two-minute periods. Hold at each temperature until the loadcell has settled." }
+                    label { style:"display:flex; align-items:center; gap:8px; font-size:13px;",
+                        input { r#type:"checkbox", checked:*known_zero.read(), onchange:move|e|known_zero.set(e.checked()) }
+                        "I confirm the loadcell will remain physically unloaded"
                     }
-                    button { style:"{control}", disabled:running || !*known_zero.read() || dirty,
-                        onclick:move |_| {
-                            let body=serde_json::json!({"sensor_id":sensor,"duration_s":duration.read().parse::<u64>().unwrap_or(0),"known_zero":*known_zero.read()});
-                            spawn(async move {match settings_owner.post::<serde_json::Value,serde_json::Value>("/api/calibration/long_zero",&body).await {
-                                Ok(v)=>{status.set(v);message.set("Recording readings. Keep unloaded and hold each temperature until settled.".into());},Err(_) if !settings_owner.current() => (),
-Err(e) =>message.set(e),
-                            }});
-                        }, "Start capture"
-                    }
-                    button { style:"{control}", disabled:!running,
-                        onclick:{let id=id.clone();move |_| {
-                            let body=serde_json::json!({"session_id":id});
-                            spawn(async move {match settings_owner.post::<serde_json::Value,serde_json::Value>("/api/calibration/long_zero/stop",&body).await {
-                                Ok(v)=>{status.set(v);message.set("Finishing capture and saving analysis…".into());},Err(_) if !settings_owner.current() => (),
-Err(e) =>message.set(e),
-                            }});
-                        }}, "Stop & analyze"
-                    }
-                }
-                div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
-                    {metric_card(&theme,"Capture sensor",snapshot["sensor_id"].as_str().unwrap_or("—").into())}
-                    {metric_card(&theme,"Elapsed",elapsed)}
-                    {metric_card(&theme,"Accepted samples",samples)}
-                    {metric_card(&theme,"ADC temperature range",temperature)}
-                    {metric_card(&theme,"Settled periods",settled_count.to_string())}
-                    {metric_card(&theme,"Fitted slope (V/°C)",slope)}
-                    {metric_card(&theme,"Settled temperature span",quality["span_c"].as_f64().map(|v|format!("{v:.3} °C")).unwrap_or_else(||"—".into()))}
-                    {metric_card(&theme,"Slope repeatability margin",quality["slope_margin"].as_f64().map(|v|format!("±{v:.3e} V/°C")).unwrap_or_else(||"—".into()))}
-                }
-                p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {report["settling_message"].as_str().unwrap_or("No settling analysis yet").to_string()} }
-                p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {quality["message"].as_str().unwrap_or("Collect six settled periods across at least 0.25 °C, including intermediate temperatures.").to_string()} }
-                p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Repeatability margin estimates scatter between settled periods; it does not include systematic errors. Longer captures can qualify with a smaller temperature change, but elapsed time alone does not qualify a fit." }
-                if report["temperature_time_correlation"].as_f64().is_some_and(|v| v.abs()>0.9) {
-                    p { style:"margin:0; font-size:13px; color:{theme.warning_text};", "Temperature closely follows elapsed time. Creep or another time-dependent change could look like temperature drift. Repeat during cooling before relying on this correction." }
-                }
-                details {
-                    summary { style:"font-size:13px; cursor:pointer;", "Capture quality & saved data" }
-                    p { style:"font-size:12px;", {format!("Rejected: {} · Dropped: {}",snapshot["rejected_samples"],snapshot["dropped_samples"])} }
-                    p { style:"font-size:12px; overflow-wrap:anywhere;", "CSV: " {snapshot["csv_path"].as_str().unwrap_or("—").to_string()} }
-                    p { style:"font-size:12px;", "Error: " {snapshot["error"].as_str().unwrap_or("none").to_string()} }
-                    p { style:"font-size:12px;", "Residual noise σ: " {report["residual_sigma_raw"].as_f64().map(|v|format!("{:.5} mV", v * 1000.0)).unwrap_or_else(||"—".into())} }
-                    p { style:"font-size:12px;", "Adjacent noise σ: " {report["adjacent_noise_sigma_raw"].as_f64().map(|v|format!("{:.5} mV", v * 1000.0)).unwrap_or_else(||"—".into())} }
-                }
-                div { style:"border-top:1px solid {theme.border_soft}; padding-top:14px; display:grid; gap:10px;",
-                    label { style:"display:flex; gap:8px; align-items:center; font-size:13px;",
-                        input {r#type:"checkbox",checked:*thermal.read(),onchange:move|e|thermal.set(e.checked())}
-                        "Apply fitted temperature drift"
-                    }
-                    div { style:"display:flex; align-items:end; gap:10px; flex-wrap:wrap;",
-                        label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Smoothing time constant (ms)"
-                            input { style:"{control}; width:140px;", r#type:"number",min:"0",max:"2000",value:"{tau}",oninput:move|e|tau.set(e.value()) }
+                    div { style:"display:flex; gap:10px; align-items:end; flex-wrap:wrap;",
+                        label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Duration (seconds)"
+                            input { style:"{control}; width:140px;", r#type:"number", min:"60", max:"86400", value:"{duration}", oninput:move|e|duration.set(e.value()) }
                         }
-                        button { style:"{control}", disabled:!ready || dirty || (*thermal.read() && !thermal_ready),
+                        button { style:"{control}", disabled:running || !*known_zero.read() || dirty,
                             onclick:move |_| {
-                                let body=serde_json::json!({"session_id":id,"apply_thermal":*thermal.read(),"tau_ms":tau.read().parse::<f32>().unwrap_or(-1.)});
-                                spawn(async move {match settings_owner.post::<serde_json::Value,CalibrationFile>("/api/calibration/long_zero/apply",&body).await {
-                                    Ok(v)=>{on_applied.call(v);message.set("Calibration saved and sent to DAQ. Verify zero and a known mass.".into());},Err(_) if !settings_owner.current() => (),
-Err(e) =>message.set(e),
+                                let body=serde_json::json!({"sensor_id":sensor,"duration_s":duration.read().parse::<u64>().unwrap_or(0),"known_zero":*known_zero.read()});
+                                spawn(async move {match settings_owner.post::<serde_json::Value,serde_json::Value>("/api/calibration/long_zero",&body).await {
+                                    Ok(v)=>{status.set(v);message.set("Recording readings. Keep unloaded and hold each temperature until settled.".into());},Err(_) if !settings_owner.current() => (),
+    Err(e) =>message.set(e),
                                 }});
-                            }, if *thermal.read() { "Apply temperature, zero & filter" } else { "Apply zero & filter" }
+                            }, "Start capture"
+                        }
+                        button { style:"{control}", disabled:!running,
+                            onclick:{let id=id.clone();move |_| {
+                                let body=serde_json::json!({"session_id":id});
+                                spawn(async move {match settings_owner.post::<serde_json::Value,serde_json::Value>("/api/calibration/long_zero/stop",&body).await {
+                                    Ok(v)=>{status.set(v);message.set("Finishing capture and saving analysis…".into());},Err(_) if !settings_owner.current() => (),
+    Err(e) =>message.set(e),
+                                }});
+                            }}, "Stop & analyze"
                         }
                     }
-                    p { style:"margin:0; font-size:13px; color:{theme.text_secondary};", "{disabled_reason}" }
-                    p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "0 ms disables smoothing. At 100 ms, steps take about 300 ms to reach 95%. Raw recordings remain unfiltered." }
+                    div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr));",
+                        {metric_card(&theme,"Capture sensor",snapshot["sensor_id"].as_str().unwrap_or("—").into())}
+                        {metric_card(&theme,"Elapsed",elapsed)}
+                        {metric_card(&theme,"Accepted samples",samples)}
+                        {metric_card(&theme,"ADC temperature range",temperature)}
+                        {metric_card(&theme,"Settled periods",settled_count.to_string())}
+                        {metric_card(&theme,"Fitted slope (V/°C)",slope)}
+                        {metric_card(&theme,"Settled temperature span",quality["span_c"].as_f64().map(|v|format!("{v:.3} °C")).unwrap_or_else(||"—".into()))}
+                        {metric_card(&theme,"Slope repeatability margin",quality["slope_margin"].as_f64().map(|v|format!("±{v:.3e} V/°C")).unwrap_or_else(||"—".into()))}
+                    }
+                    p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {report["settling_message"].as_str().unwrap_or("No settling analysis yet").to_string()} }
+                    p { role:"status", style:"margin:0; font-size:13px; color:{theme.text_secondary};", {quality["message"].as_str().unwrap_or("Collect six settled periods across at least 0.25 °C, including intermediate temperatures.").to_string()} }
+                    p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "Repeatability margin estimates scatter between settled periods; it does not include systematic errors. Longer captures can qualify with a smaller temperature change, but elapsed time alone does not qualify a fit." }
+                    if report["temperature_time_correlation"].as_f64().is_some_and(|v| v.abs()>0.9) {
+                        p { style:"margin:0; font-size:13px; color:{theme.warning_text};", "Temperature closely follows elapsed time. Creep or another time-dependent change could look like temperature drift. Repeat during cooling before relying on this correction." }
+                    }
+                    details {
+                        summary { style:"font-size:13px; cursor:pointer;", "Capture quality & saved data" }
+                        p { style:"font-size:12px;", {format!("Rejected: {} · Dropped: {}",snapshot["rejected_samples"],snapshot["dropped_samples"])} }
+                        p { style:"font-size:12px; overflow-wrap:anywhere;", "CSV: " {snapshot["csv_path"].as_str().unwrap_or("—").to_string()} }
+                        p { style:"font-size:12px;", "Error: " {snapshot["error"].as_str().unwrap_or("none").to_string()} }
+                        p { style:"font-size:12px;", "Residual noise σ: " {report["residual_sigma_raw"].as_f64().map(|v|format!("{:.5} mV", v * 1000.0)).unwrap_or_else(||"—".into())} }
+                        p { style:"font-size:12px;", "Adjacent noise σ: " {report["adjacent_noise_sigma_raw"].as_f64().map(|v|format!("{:.5} mV", v * 1000.0)).unwrap_or_else(||"—".into())} }
+                    }
+                    div { style:"border-top:1px solid {theme.border_soft}; padding-top:14px; display:grid; gap:10px;",
+                        label { style:"display:flex; gap:8px; align-items:center; font-size:13px;",
+                            input {r#type:"checkbox",checked:*thermal.read(),onchange:move|e|thermal.set(e.checked())}
+                            "Apply fitted temperature drift"
+                        }
+                        div { style:"display:flex; align-items:end; gap:10px; flex-wrap:wrap;",
+                            label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Smoothing time constant (ms)"
+                                input { style:"{control}; width:140px;", r#type:"number",min:"0",max:"2000",value:"{tau}",oninput:move|e|tau.set(e.value()) }
+                            }
+                            button { style:"{control}", disabled:!ready || dirty || (*thermal.read() && !thermal_ready),
+                                onclick:move |_| {
+                                    let body=serde_json::json!({"session_id":id,"apply_thermal":*thermal.read(),"tau_ms":tau.read().parse::<f32>().unwrap_or(-1.)});
+                                    spawn(async move {match settings_owner.post::<serde_json::Value,CalibrationFile>("/api/calibration/long_zero/apply",&body).await {
+                                        Ok(v)=>{on_applied.call(v);message.set("Calibration saved and sent to DAQ. Verify zero and a known mass.".into());},Err(_) if !settings_owner.current() => (),
+    Err(e) =>message.set(e),
+                                    }});
+                                }, if *thermal.read() { "Apply temperature, zero & filter" } else { "Apply zero & filter" }
+                            }
+                        }
+                        p { style:"margin:0; font-size:13px; color:{theme.text_secondary};", "{disabled_reason}" }
+                        p { style:"margin:0; font-size:12px; color:{theme.text_muted};", "0 ms disables smoothing. At 100 ms, steps take about 300 ms to reach 95%. Raw recordings remain unfiltered." }
+                    }
+                    if !message.read().is_empty() { p { role:"status", style:"margin:0; font-size:13px;", "{message}" } }
                 }
-                if !message.read().is_empty() { p { role:"status", style:"margin:0; font-size:13px;", "{message}" } }
             }
         }
-    }
 }
 
 // Lumped, uniform-temperature steel envelope; an illustrative boundary-condition
 // model, not a source of live cell temperature or signed zero-drift coefficients.
 fn steel_lag_preview(v: [f64; 8]) -> Option<(f64, f64, f64)> {
-    let [diameter_mm, height_mm, mass_kg, heat_capacity, h, initial, ambient, minutes] = v;
-    if v.iter().any(|x| !x.is_finite()) || diameter_mm <= 0. || height_mm <= 0.
-        || mass_kg <= 0. || heat_capacity <= 0. || h <= 0. || minutes < 0.
-        || !(-40.0..=125.0).contains(&initial) || !(-40.0..=125.0).contains(&ambient) {
+    let [
+        diameter_mm,
+        height_mm,
+        mass_kg,
+        heat_capacity,
+        h,
+        initial,
+        ambient,
+        minutes,
+    ] = v;
+    if v.iter().any(|x| !x.is_finite())
+        || diameter_mm <= 0.
+        || height_mm <= 0.
+        || mass_kg <= 0.
+        || heat_capacity <= 0.
+        || h <= 0.
+        || minutes < 0.
+        || !(-40.0..=125.0).contains(&initial)
+        || !(-40.0..=125.0).contains(&ambient)
+    {
         return None;
     }
     let radius = diameter_mm / 2000.;
     let area = 2. * std::f64::consts::PI * radius * (radius + height_mm / 1000.);
     let tau = mass_kg * heat_capacity / (h * area);
     let temperature = ambient + (initial - ambient) * (-minutes * 60. / tau).exp();
-    (tau.is_finite() && temperature.is_finite()).then_some((tau / 60., -0.05_f64.ln() * tau / 60., temperature))
+    (tau.is_finite() && temperature.is_finite()).then_some((
+        tau / 60.,
+        -0.05_f64.ln() * tau / 60.,
+        temperature,
+    ))
 }
 
 #[component]
 fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
-    let mut values = use_signal(|| ["74", "34", "1.15", "470", "10", "23", "25", "30"].map(str::to_owned));
+    let mut values =
+        use_signal(|| ["74", "34", "1.15", "470", "10", "23", "25", "30"].map(str::to_owned));
     let parsed: Option<Vec<f64>> = values.read().iter().map(|v| v.parse().ok()).collect();
-    let result = parsed.and_then(|v| v.try_into().ok()).and_then(steel_lag_preview);
+    let result = parsed
+        .and_then(|v| v.try_into().ok())
+        .and_then(steel_lag_preview);
     let control = thermal_control_style(&theme);
-    let labels = ["Diameter (mm)", "Height (mm)", "Estimated mass (kg)", "Steel heat capacity (J/kg·K)", "Surface heat transfer (W/m²·K)", "Initial body temperature (°C)", "Ambient temperature (°C)", "Time after change (min)"];
+    let labels = [
+        "Diameter (mm)",
+        "Height (mm)",
+        "Estimated mass (kg)",
+        "Steel heat capacity (J/kg·K)",
+        "Surface heat transfer (W/m²·K)",
+        "Initial body temperature (°C)",
+        "Ambient temperature (°C)",
+        "Time after change (min)",
+    ];
     rsx! {
         details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
             summary { style:"font-weight:700; cursor:pointer;", "Steel geometry · thermal lag preview" }
@@ -3828,27 +4115,35 @@ mod steel_preview_tests {
     use super::steel_lag_preview;
     #[test]
     fn thermal_response_has_correct_limits_and_mass_scaling() {
-        let v = [74.,34.,1.15,470.,10.,23.,25.,0.];
+        let v = [74., 34., 1.15, 470., 10., 23., 25., 0.];
         let (tau, t95, initial) = steel_lag_preview(v).unwrap();
-        assert_eq!(initial,23.);
-        assert!((t95/tau - 2.995732).abs()<1e-5);
-        let mut end=v; end[7]=t95;
-        assert!((steel_lag_preview(end).unwrap().2-24.9).abs()<1e-10);
-        end[5]=25.; end[6]=23.;
-        assert!((steel_lag_preview(end).unwrap().2-23.1).abs()<1e-10);
-        let mut doubled=v; doubled[2]*=2.;
-        assert_eq!(steel_lag_preview(doubled).unwrap().0,2.*tau);
-        for (i,value) in [(0,0.),(2,-1.),(4,0.),(5,f64::NAN),(7,-1.)] {
-            let mut invalid=v;invalid[i]=value;assert!(steel_lag_preview(invalid).is_none());
+        assert_eq!(initial, 23.);
+        assert!((t95 / tau - 2.995732).abs() < 1e-5);
+        let mut end = v;
+        end[7] = t95;
+        assert!((steel_lag_preview(end).unwrap().2 - 24.9).abs() < 1e-10);
+        end[5] = 25.;
+        end[6] = 23.;
+        assert!((steel_lag_preview(end).unwrap().2 - 23.1).abs() < 1e-10);
+        let mut doubled = v;
+        doubled[2] *= 2.;
+        assert_eq!(steel_lag_preview(doubled).unwrap().0, 2. * tau);
+        for (i, value) in [(0, 0.), (2, -1.), (4, 0.), (5, f64::NAN), (7, -1.)] {
+            let mut invalid = v;
+            invalid[i] = value;
+            assert!(steel_lag_preview(invalid).is_none());
         }
     }
 }
 
 #[component]
 fn ManualLinearCalibration(
-    theme: ThemeConfig, channel: String,
-    mut cfg: Signal<Option<CalibrationFile>>, mut dirty: Signal<bool>,
-    mut status: Signal<String>, mut fit_mode: Signal<String>,
+    theme: ThemeConfig,
+    channel: String,
+    mut cfg: Signal<Option<CalibrationFile>>,
+    mut dirty: Signal<bool>,
+    mut status: Signal<String>,
+    mut fit_mode: Signal<String>,
 ) -> Element {
     let mut slope = use_signal(String::new);
     let mut offset = use_signal(|| "0".to_string());
@@ -3859,7 +4154,11 @@ fn ManualLinearCalibration(
     } else {
         "Output = slope × temperature-corrected raw + offset. Applying replaces this sensor's fit and clears its separate tare; captured points are retained. Save to publish."
     };
-    let (slope_placeholder, offset_placeholder) = if load_cell { ("Slope (kg/V)", "Offset (kg)") } else { ("Slope", "Offset") };
+    let (slope_placeholder, offset_placeholder) = if load_cell {
+        ("Slope (kg/V)", "Offset (kg)")
+    } else {
+        ("Slope", "Offset")
+    };
     rsx! {
         details { style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px;",
             summary { style: "font-weight:700; cursor:pointer;", "Manual slope and offset" }
@@ -3924,15 +4223,25 @@ mod capture_safeguard_tests {
     #[test]
     fn removing_a_point_drops_only_its_temperature_capture() {
         let mut cfg = with_kg1000_captures();
-        let idx = cfg.channels["ch1"].points.iter().position(|p| p.expected == 10.0).unwrap();
+        let idx = cfg.channels["ch1"]
+            .points
+            .iter()
+            .position(|p| p.expected == 10.0)
+            .unwrap();
         assert!(remove_point_by_key(&mut cfg, "ch1", idx));
-        let left: Vec<f32> = cfg.temperature_captures["KG1000"].iter().map(|c| c.expected).collect();
+        let left: Vec<f32> = cfg.temperature_captures["KG1000"]
+            .iter()
+            .map(|c| c.expected)
+            .collect();
         assert_eq!(left, vec![0.0, 20.0]);
         assert_eq!(cfg.temperature_captures["KG50"].len(), 1);
         assert!(!remove_point_by_key(&mut cfg, "ch1", 99));
         assert_eq!(cfg.temperature_captures["KG1000"].len(), 2);
         assert!(remove_zero_by_key(&mut cfg, "ch1"));
-        let left: Vec<f32> = cfg.temperature_captures["KG1000"].iter().map(|c| c.expected).collect();
+        let left: Vec<f32> = cfg.temperature_captures["KG1000"]
+            .iter()
+            .map(|c| c.expected)
+            .collect();
         assert_eq!(left, vec![20.0]);
     }
 
@@ -3945,7 +4254,15 @@ mod capture_safeguard_tests {
         assert_eq!(cfg.temperature_captures["KG50"].len(), 1);
         // A replacing sequence capture starts without the old captures.
         let mut cfg = with_kg1000_captures();
-        apply_sequence_capture(&mut cfg, "ch1", CaptureMode::SequencePoint, 30.0, 0.015, true).unwrap();
+        apply_sequence_capture(
+            &mut cfg,
+            "ch1",
+            CaptureMode::SequencePoint,
+            30.0,
+            0.015,
+            true,
+        )
+        .unwrap();
         assert!(!cfg.temperature_captures.contains_key("KG1000"));
     }
 
@@ -3971,11 +4288,17 @@ mod capture_safeguard_tests {
     }
 
     fn live_row(sender: &str, received_ms: i64, value: f32) -> super::super::TelemetryRow {
-        let mut row = super::super::TelemetryRow { over_range: 0, over_range_low: 0,
-            source_timestamp_ms: Some(received_ms), timestamp_ms: received_ms,
-            received_timestamp_ms: received_ms, data_type: "KG1000".into(),
-            sender_id: sender.into(), data_type_id: Default::default(),
-            sender_id_id: Default::default(), values: vec![Some(value)],
+        let mut row = super::super::TelemetryRow {
+            over_range: 0,
+            over_range_low: 0,
+            source_timestamp_ms: Some(received_ms),
+            timestamp_ms: received_ms,
+            received_timestamp_ms: received_ms,
+            data_type: "KG1000".into(),
+            sender_id: sender.into(),
+            data_type_id: Default::default(),
+            sender_id_id: Default::default(),
+            values: vec![Some(value)],
         };
         row.refresh_interned_ids();
         row
@@ -3989,8 +4312,16 @@ mod capture_safeguard_tests {
             live_row("GW", now, 5.5),
         ]);
         let shown = latest_raw("KG1000", Some("DAQ"));
-        assert_ne!(shown, Some(5.5), "another sender's KG1000 row must not be shown");
-        assert_ne!(shown, Some(7.25), "a DAQ row older than 2 s must not be shown");
+        assert_ne!(
+            shown,
+            Some(5.5),
+            "another sender's KG1000 row must not be shown"
+        );
+        assert_ne!(
+            shown,
+            Some(7.25),
+            "a DAQ row older than 2 s must not be shown"
+        );
         let now = now_ms() as i64;
         super::super::update_latest_telemetry_batch(&[live_row("DAQ", now, 0.0123457)]);
         assert_eq!(latest_raw("KG1000", Some("DAQ")), Some(0.0123457));
@@ -4013,15 +4344,34 @@ mod capture_safeguard_tests {
             {"id": "IADC", "label": "Ox Tank Pressure", "data_type": "OX_TANK_PRESSURE", "channel": "iadc"},
         ]}))
         .unwrap();
-        let senders: Vec<_> = shipped.sensors.iter().map(|s| (s.label.as_str(), s.reading_sender())).collect();
-        assert_eq!(senders, [("1000kg", Some("DAQ")), ("50kg", Some("DAQ")), ("Ox Tank Pressure", None)]);
+        let senders: Vec<_> = shipped
+            .sensors
+            .iter()
+            .map(|s| (s.label.as_str(), s.reading_sender()))
+            .collect();
+        assert_eq!(
+            senders,
+            [
+                ("1000kg", Some("DAQ")),
+                ("50kg", Some("DAQ")),
+                ("Ox Tank Pressure", None)
+            ]
+        );
         assert_eq!(spec("KG1000", None).reading_sender(), Some("DAQ"));
         assert_eq!(spec("KG50", Some(" ")).reading_sender(), Some("DAQ"));
         assert_eq!(spec("OX_TANK_PRESSURE", None).reading_sender(), None);
         assert_eq!(spec("KG1000", Some("LC")).reading_sender(), Some("LC"));
         // Round trip keeps the field, and omits it when unnamed.
-        assert_eq!(serde_json::to_value(spec("KG1000", Some("LC"))).unwrap()["sender_id"], "LC");
-        assert!(serde_json::to_value(spec("KG1000", None)).unwrap().get("sender_id").is_none());
+        assert_eq!(
+            serde_json::to_value(spec("KG1000", Some("LC"))).unwrap()["sender_id"],
+            "LC"
+        );
+        assert!(
+            serde_json::to_value(spec("KG1000", None))
+                .unwrap()
+                .get("sender_id")
+                .is_none()
+        );
     }
 
     #[test]
@@ -4036,12 +4386,23 @@ mod capture_safeguard_tests {
         };
         let now = now_ms() as i64;
         super::super::update_latest_telemetry_batch(&[row("DAQ", now, 9.0)]);
-        assert_eq!(latest_raw(&sensor.data_type, sensor.reading_sender()), None, "not another board's row");
+        assert_eq!(
+            latest_raw(&sensor.data_type, sensor.reading_sender()),
+            None,
+            "not another board's row"
+        );
         super::super::update_latest_telemetry_batch(&[row("LCB", now - 5_000, 2.0)]);
-        assert_eq!(latest_raw(&sensor.data_type, sensor.reading_sender()), None, "not a stale row");
+        assert_eq!(
+            latest_raw(&sensor.data_type, sensor.reading_sender()),
+            None,
+            "not a stale row"
+        );
         let now = now_ms() as i64;
         super::super::update_latest_telemetry_batch(&[row("LCB", now, 3.5)]);
-        assert_eq!(latest_raw(&sensor.data_type, sensor.reading_sender()), Some(3.5));
+        assert_eq!(
+            latest_raw(&sensor.data_type, sensor.reading_sender()),
+            Some(3.5)
+        );
         assert_eq!(latest_raw(&sensor.data_type, Some("DAQ")), Some(9.0));
     }
 
@@ -4056,7 +4417,10 @@ mod capture_safeguard_tests {
         row.over_range_low = 1;
         row.refresh_interned_ids();
         super::super::update_latest_telemetry_batch(&[row.clone()]);
-        assert_eq!(latest_raw_reading("KG50", Some("DAQ")), Reading::OverRange(OverRange::Low));
+        assert_eq!(
+            latest_raw_reading("KG50", Some("DAQ")),
+            Reading::OverRange(OverRange::Low)
+        );
         assert_eq!(latest_raw("KG50", Some("DAQ")), None, "never a number");
         assert_eq!(ovr_or(Some(OverRange::Low), "-".into()), "−OVR");
         assert_eq!(ovr_or(None, "-".into()), "-");

@@ -104,7 +104,12 @@ fn number(value: &Value, decimals: usize, suffix: &str) -> String {
 /// Shown only when the saved document carries both bounds; older documents
 /// have no row rather than an assumed default.
 fn launch_mass_window(value: &Value) -> Option<String> {
-    let bound = |key: &str| value.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
+    let bound = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_f64)
+            .filter(|n| n.is_finite())
+    };
     let (min, max) = (bound("launch_mass_min_kg")?, bound("launch_mass_max_kg")?);
     Some(format!("{min:.1} to {max:.1} kg"))
 }
@@ -171,7 +176,14 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
         }
         "mission/gse_limits" => {
             let mut rows = vec![
-                ("Cold Flow nitrogen target".into(),if value["cold_flow_target_psi"].is_null(){"Unset · Auto Cold Flow disabled".into()}else{number(&value["cold_flow_target_psi"],1," psi")}),
+                (
+                    "Cold Flow nitrogen target".into(),
+                    if value["cold_flow_target_psi"].is_null() {
+                        "Unset · Auto Cold Flow disabled".into()
+                    } else {
+                        number(&value["cold_flow_target_psi"], 1, " psi")
+                    },
+                ),
                 (
                     "Nitrogen target".into(),
                     number(&value["nitrogen_target_psi"], 1, " psi"),
@@ -306,7 +318,7 @@ async fn sleep() {
 }
 #[component]
 pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
-    let settings_owner=super::station_settings_request::use_factory();
+    let settings_owner = super::station_settings_request::use_factory();
     let mut status = use_signal(Status::default);
     let mut documents = use_signal(BTreeMap::<String, Document>::new);
     let mut message = use_signal(String::new);
@@ -322,10 +334,9 @@ pub(super) fn PairedSettings(theme: ThemeConfig) -> Element {
                 Ok(current) => {
                     poll_error.set(String::new());
                     if current.conflicts > 0 {
-                        match settings_owner.get::<BTreeMap<String, Document>>(
-                            "/api/mission-settings/conflicts",
-                        )
-                        .await
+                        match settings_owner
+                            .get::<BTreeMap<String, Document>>("/api/mission-settings/conflicts")
+                            .await
                         {
                             Ok(items) => documents.set(items),
                             Err(_) if !settings_owner.current() => return,
@@ -509,7 +520,10 @@ mod tests {
             vec![("Automatic zeroing".into(), "Enabled".into())]
         );
         assert_eq!(
-            summary("mission/auto_zero_preference", &json!({"enabled":false,"before_launch":true})),
+            summary(
+                "mission/auto_zero_preference",
+                &json!({"enabled":false,"before_launch":true})
+            ),
             vec![
                 ("Automatic zeroing".into(), "Disabled".into()),
                 ("Zero before Launch".into(), "Enabled".into())
@@ -524,7 +538,8 @@ mod tests {
         assert_eq!(windowed.len(), 6);
         assert!(windowed.contains(&("Launch mass window".into(), "4.0 to 9.0 kg".into())));
         assert_eq!(
-            launch_mass_window(&json!({"launch_mass_min_kg":3.5,"launch_mass_max_kg":9.5})).as_deref(),
+            launch_mass_window(&json!({"launch_mass_min_kg":3.5,"launch_mass_max_kg":9.5}))
+                .as_deref(),
             Some("3.5 to 9.5 kg")
         );
         assert_eq!(launch_mass_window(&json!({"launch_mass_min_kg":4.0})), None);

@@ -14,7 +14,10 @@ pub(super) const COMMAND: &str = "RadioRejectTest";
 const PATH: &str = "/api/radio/reject-test";
 const START_PATH: &str = "/api/radio/reject-test/start";
 const STOP_PATH: &str = "/api/radio/reject-test/stop";
-pub(super) const VARIANTS: [(&str, &str); 2] = [("force_relay", "Force relay"), ("silent_primary", "Force failover (silent primary)")];
+pub(super) const VARIANTS: [(&str, &str); 2] = [
+    ("force_relay", "Force relay"),
+    ("silent_primary", "Force failover (silent primary)"),
+];
 
 #[derive(Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(default)]
@@ -85,7 +88,12 @@ pub(super) fn remaining(s: u64) -> String {
 /// the test the primary announced.
 pub(super) fn banner(status: &RadioTestStatus) -> Option<(String, String)> {
     if let Some(active) = &status.active {
-        let mut detail = format!("{} by {}; {} left.", active.variant_label, active.actor, remaining(active.remaining_s));
+        let mut detail = format!(
+            "{} by {}; {} left.",
+            active.variant_label,
+            active.actor,
+            remaining(active.remaining_s)
+        );
         if active.variant == "silent_primary" {
             detail.push_str(if active.filtering {
                 " This station is radio-silent: the RRLS takes over."
@@ -102,19 +110,30 @@ pub(super) fn banner(status: &RadioTestStatus) -> Option<(String, String)> {
         if active.abort_pending_ms.is_some() {
             detail.push_str(" An Abort is going through the relay; the station sends it direct if the AV bay does not confirm it.");
         }
-        let title = status.banner.clone().unwrap_or_else(|| "RADIO TEST: direct AV-bay link rejected".into());
+        let title = status
+            .banner
+            .clone()
+            .unwrap_or_else(|| "RADIO TEST: direct AV-bay link rejected".into());
         return Some((title, detail));
     }
     status.primary.as_ref().map(|p| {
         (
             p.banner.clone(),
-            format!("The primary ground station is running a radio test ({}); at most {} left.", p.variant_label, remaining(p.remaining_s_at_most)),
+            format!(
+                "The primary ground station is running a radio test ({}); at most {} left.",
+                p.variant_label,
+                remaining(p.remaining_s_at_most)
+            ),
         )
     })
 }
 
 /// Why Start is unavailable here, or None. Local reasons first.
-pub(super) fn start_disabled_reason(status: Option<&RadioTestStatus>, rrls: bool, connected: bool) -> Option<String> {
+pub(super) fn start_disabled_reason(
+    status: Option<&RadioTestStatus>,
+    rrls: bool,
+    connected: bool,
+) -> Option<String> {
     if rrls {
         return Some("The radio test runs on the primary ground station.".into());
     }
@@ -125,7 +144,12 @@ pub(super) fn start_disabled_reason(status: Option<&RadioTestStatus>, rrls: bool
         return Some("Reading the station's radio test state…".into());
     };
     if !status.available {
-        return Some(status.unavailable_reason.clone().unwrap_or_else(|| "Not available on this station.".into()));
+        return Some(
+            status
+                .unavailable_reason
+                .clone()
+                .unwrap_or_else(|| "Not available on this station.".into()),
+        );
     }
     if !status.may_start {
         return Some("Only an administrator may start the radio test.".into());
@@ -135,7 +159,8 @@ pub(super) fn start_disabled_reason(status: Option<&RadioTestStatus>, rrls: bool
 
 /// Enabled in the section header: startable now, or running (Stop).
 pub(super) fn enabled(status: Option<&RadioTestStatus>, rrls: bool, connected: bool) -> bool {
-    status.is_some_and(|s| s.active.is_some() && s.may_stop) || start_disabled_reason(status, rrls, connected).is_none()
+    status.is_some_and(|s| s.active.is_some() && s.may_stop)
+        || start_disabled_reason(status, rrls, connected).is_none()
 }
 
 pub(super) fn confirm_title(variant: &str) -> &'static str {
@@ -153,14 +178,20 @@ pub(super) fn confirm_lines(variant: &str, minutes: u64, escape_ms: u64) -> [Str
         "This station ignores everything it hears from the AV bay and sends it nothing directly; its link to the RRLS stays up, so the RRLS relay should engage within a few seconds.".to_string()
     };
     let abort = if variant == "silent_primary" {
-        "Abort still works: an Abort ends the silence at once and goes out on the direct link.".to_string()
+        "Abort still works: an Abort ends the silence at once and goes out on the direct link."
+            .to_string()
     } else {
-        format!("Abort still works: it goes through the RRLS relay, and if the AV bay has not confirmed it within {:.0} s the station lifts the test and sends it direct.", escape_ms as f64 / 1000.0)
+        format!(
+            "Abort still works: it goes through the RRLS relay, and if the AV bay has not confirmed it within {:.0} s the station lifts the test and sends it direct.",
+            escape_ms as f64 / 1000.0
+        )
     };
     [
         what,
         abort,
-        format!("Only in Startup, Idle or PreFill. It ends after {minutes} min, when the flight state advances, or on a restart; the umbilical is unaffected. Recorded under your name."),
+        format!(
+            "Only in Startup, Idle or PreFill. It ends after {minutes} min, when the flight state advances, or on a restart; the umbilical is unaffected. Recorded under your name."
+        ),
     ]
 }
 
@@ -170,7 +201,15 @@ pub(super) fn outcome_message(started: bool, result: Result<serde_json::Value, S
     match result {
         Ok(_) if started => "Radio test started.".into(),
         Ok(_) => "Radio test stopped; the direct AV-bay link is accepted again.".into(),
-        Err(error) => format!("Radio test {}: {}", if started { "not started" } else { "not stopped" }, server_refusal(&error)),
+        Err(error) => format!(
+            "Radio test {}: {}",
+            if started {
+                "not started"
+            } else {
+                "not stopped"
+            },
+            server_refusal(&error)
+        ),
     }
 }
 
@@ -238,7 +277,13 @@ pub(super) fn RadioTestControl() -> Element {
     let defaults = status.clone().unwrap_or_default();
     let min_m = defaults.min_duration_s.div_ceil(60).max(1);
     let max_m = (defaults.max_duration_s / 60).max(min_m);
-    let chosen_m = minutes().unwrap_or(if defaults.default_duration_s > 0 { defaults.default_duration_s / 60 } else { 10 }).clamp(min_m, max_m);
+    let chosen_m = minutes()
+        .unwrap_or(if defaults.default_duration_s > 0 {
+            defaults.default_duration_s / 60
+        } else {
+            10
+        })
+        .clamp(min_m, max_m);
     let active = defaults.active.clone();
     let lines = confirm_lines(&variant(), chosen_m, defaults.abort_escape_ms.max(1));
     let last = defaults.history.iter().find(|h| h.event == "stop").cloned();
@@ -246,7 +291,8 @@ pub(super) fn RadioTestControl() -> Element {
         if *sending.peek() {
             return;
         }
-        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(|| true) {
+        let owner = match super::recording_download::ExportOwner::capture_ordinary_selected(|| true)
+        {
             Ok(owner) => owner,
             Err(_) => {
                 result.set("No current station or sign-in. Reconnect and try again.".into());
@@ -256,7 +302,12 @@ pub(super) fn RadioTestControl() -> Element {
         };
         sending.set(true);
         spawn(async move {
-            let outcome = super::station_settings_request::post_captured::<_, serde_json::Value>(path, &body, Ok(owner.clone())).await;
+            let outcome = super::station_settings_request::post_captured::<_, serde_json::Value>(
+                path,
+                &body,
+                Ok(owner.clone()),
+            )
+            .await;
             if !owner.is_current() {
                 return;
             }
@@ -355,17 +406,35 @@ mod tests {
     #[test]
     fn the_banner_shows_the_primarys_own_test_and_on_an_rrls_the_announced_one() {
         assert_eq!(banner(&RadioTestStatus::default()), None);
-        let relay = status(json!({"role":"primary","banner":"RADIO TEST: direct AV-bay link rejected (Force relay)",
-            "active":{"variant":"force_relay","variant_label":"Force relay","actor":"rylan","remaining_s":599,"relay_engaged":true}}));
+        let relay = status(
+            json!({"role":"primary","banner":"RADIO TEST: direct AV-bay link rejected (Force relay)",
+            "active":{"variant":"force_relay","variant_label":"Force relay","actor":"rylan","remaining_s":599,"relay_engaged":true}}),
+        );
         let (title, detail) = banner(&relay).unwrap();
-        assert_eq!(title, "RADIO TEST: direct AV-bay link rejected (Force relay)");
-        assert_eq!(detail, "Force relay by rylan; 9:59 left. The RRLS relay carries the AV bay.");
-        let silent = status(json!({"active":{"variant":"silent_primary","variant_label":"Force failover (silent primary)","actor":"a","remaining_s":3600,"filtering":true,"abort_pending_ms":null}}));
+        assert_eq!(
+            title,
+            "RADIO TEST: direct AV-bay link rejected (Force relay)"
+        );
+        assert_eq!(
+            detail,
+            "Force relay by rylan; 9:59 left. The RRLS relay carries the AV bay."
+        );
+        let silent = status(
+            json!({"active":{"variant":"silent_primary","variant_label":"Force failover (silent primary)","actor":"a","remaining_s":3600,"filtering":true,"abort_pending_ms":null}}),
+        );
         let (title, detail) = banner(&silent).unwrap();
-        assert!(title.starts_with("RADIO TEST: direct AV-bay link rejected"), "{title}");
-        assert!(detail.contains("1:00:00 left") && detail.contains("radio-silent"), "{detail}");
-        let rrls = status(json!({"role":"rrls","primary":{"variant":"force_relay","variant_label":"Force relay","remaining_s_at_most":120,
-            "banner":"RADIO TEST: direct AV-bay link rejected by the primary (Force relay)"}}));
+        assert!(
+            title.starts_with("RADIO TEST: direct AV-bay link rejected"),
+            "{title}"
+        );
+        assert!(
+            detail.contains("1:00:00 left") && detail.contains("radio-silent"),
+            "{detail}"
+        );
+        let rrls = status(
+            json!({"role":"rrls","primary":{"variant":"force_relay","variant_label":"Force relay","remaining_s_at_most":120,
+            "banner":"RADIO TEST: direct AV-bay link rejected by the primary (Force relay)"}}),
+        );
         let (title, detail) = banner(&rrls).unwrap();
         assert!(title.contains("by the primary"), "{title}");
         assert!(detail.contains("at most 2:00 left"), "{detail}");
@@ -376,17 +445,42 @@ mod tests {
         let ready = status(json!({"available":true,"may_start":true,"may_stop":true}));
         assert_eq!(start_disabled_reason(Some(&ready), false, true), None);
         assert!(enabled(Some(&ready), false, true));
-        assert!(start_disabled_reason(Some(&ready), true, true).unwrap().contains("primary ground station"));
-        assert!(start_disabled_reason(Some(&ready), false, false).unwrap().contains("Not connected"));
+        assert!(
+            start_disabled_reason(Some(&ready), true, true)
+                .unwrap()
+                .contains("primary ground station")
+        );
+        assert!(
+            start_disabled_reason(Some(&ready), false, false)
+                .unwrap()
+                .contains("Not connected")
+        );
         assert!(start_disabled_reason(None, false, true).is_some());
         let operator = status(json!({"available":true,"may_start":false,"may_stop":true}));
-        assert!(start_disabled_reason(Some(&operator), false, true).unwrap().contains("administrator"));
-        let armed = status(json!({"available":true,"may_start":true,"start_blocked_reason":"Only on the ground in Startup, Idle or PreFill; the station is in Armed."}));
-        assert!(start_disabled_reason(Some(&armed), false, true).unwrap().contains("Armed"));
-        let no_mesh = status(json!({"available":false,"unavailable_reason":"Radio recovery is not configured."}));
-        assert_eq!(start_disabled_reason(Some(&no_mesh), false, true).as_deref(), Some("Radio recovery is not configured."));
+        assert!(
+            start_disabled_reason(Some(&operator), false, true)
+                .unwrap()
+                .contains("administrator")
+        );
+        let armed = status(
+            json!({"available":true,"may_start":true,"start_blocked_reason":"Only on the ground in Startup, Idle or PreFill; the station is in Armed."}),
+        );
+        assert!(
+            start_disabled_reason(Some(&armed), false, true)
+                .unwrap()
+                .contains("Armed")
+        );
+        let no_mesh = status(
+            json!({"available":false,"unavailable_reason":"Radio recovery is not configured."}),
+        );
+        assert_eq!(
+            start_disabled_reason(Some(&no_mesh), false, true).as_deref(),
+            Some("Radio recovery is not configured.")
+        );
         // Running: an operator who may stop it sees it enabled (Stop).
-        let running = status(json!({"available":true,"may_start":false,"may_stop":true,"active":{"variant":"force_relay"}}));
+        let running = status(
+            json!({"available":true,"may_start":false,"may_stop":true,"active":{"variant":"force_relay"}}),
+        );
         assert!(enabled(Some(&running), false, true));
     }
 
@@ -395,12 +489,32 @@ mod tests {
         assert!(confirm_title("force_relay").contains("RRLS relay"));
         assert!(confirm_title("silent_primary").contains("takeover"));
         let relay = confirm_lines("force_relay", 10, 4_000);
-        assert!(relay[0].contains("link to the RRLS stays up"), "{}", relay[0]);
-        assert!(relay[1].contains("through the RRLS relay") && relay[1].contains("within 4 s"), "{}", relay[1]);
-        assert!(relay[2].contains("after 10 min") && relay[2].contains("Startup, Idle or PreFill"), "{}", relay[2]);
+        assert!(
+            relay[0].contains("link to the RRLS stays up"),
+            "{}",
+            relay[0]
+        );
+        assert!(
+            relay[1].contains("through the RRLS relay") && relay[1].contains("within 4 s"),
+            "{}",
+            relay[1]
+        );
+        assert!(
+            relay[2].contains("after 10 min") && relay[2].contains("Startup, Idle or PreFill"),
+            "{}",
+            relay[2]
+        );
         let silent = confirm_lines("silent_primary", 5, 4_000);
-        assert!(silent[0].contains("stops receiving and transmitting"), "{}", silent[0]);
-        assert!(silent[1].contains("ends the silence at once"), "{}", silent[1]);
+        assert!(
+            silent[0].contains("stops receiving and transmitting"),
+            "{}",
+            silent[0]
+        );
+        assert!(
+            silent[1].contains("ends the silence at once"),
+            "{}",
+            silent[1]
+        );
     }
 
     #[test]
@@ -408,8 +522,14 @@ mod tests {
         assert_eq!(outcome_message(true, Ok(json!({}))), "Radio test started.");
         assert!(outcome_message(false, Ok(json!({}))).starts_with("Radio test stopped"));
         let refused = outcome_message(true, Err(r#"HTTP 409: {"error":"radio_test_refused","message":"Only on the ground in Startup, Idle or PreFill; the station is in Armed."}"#.into()));
-        assert_eq!(refused, "Radio test not started: Only on the ground in Startup, Idle or PreFill; the station is in Armed.");
+        assert_eq!(
+            refused,
+            "Radio test not started: Only on the ground in Startup, Idle or PreFill; the station is in Armed."
+        );
         assert_eq!(remaining(59), "0:59");
-        assert_eq!(stop_reason_label("abort_escape"), "Abort sent direct (relay did not confirm)");
+        assert_eq!(
+            stop_reason_label("abort_escape"),
+            "Abort sent direct (relay did not confirm)"
+        );
     }
 }

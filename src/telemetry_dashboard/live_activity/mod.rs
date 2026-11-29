@@ -105,7 +105,11 @@ pub(crate) struct LiveClock {
 
 impl LiveClock {
     fn idle() -> LiveClock {
-        LiveClock { kind: "idle", target_ms: None, text: String::new() }
+        LiveClock {
+            kind: "idle",
+            target_ms: None,
+            text: String::new(),
+        }
     }
 
     fn same_as(&self, other: &LiveClock) -> bool {
@@ -122,7 +126,11 @@ impl LiveClock {
 /// station-synchronized time the dashboard's own clock uses, `device_now`
 /// this device's wall clock: the remaining or elapsed time is measured on
 /// the first and the T-0 placed on the second.
-pub(crate) fn live_clock(msg: Option<&LaunchClockMsg>, network_now: i64, device_now: i64) -> LiveClock {
+pub(crate) fn live_clock(
+    msg: Option<&LaunchClockMsg>,
+    network_now: i64,
+    device_now: i64,
+) -> LiveClock {
     use super::LaunchClockKind;
     let Some(msg) = msg else {
         return LiveClock::idle();
@@ -141,7 +149,8 @@ pub(crate) fn live_clock(msg: Option<&LaunchClockMsg>, network_now: i64, device_
             }
         }
         LaunchClockKind::TPlus => {
-            let Some(elapsed) = super::launch_clock_tplus_elapsed_ms(msg, Some(network_now), None) else {
+            let Some(elapsed) = super::launch_clock_tplus_elapsed_ms(msg, Some(network_now), None)
+            else {
                 return LiveClock::idle();
             };
             LiveClock {
@@ -206,7 +215,10 @@ pub(crate) struct Inputs<'a> {
 pub(crate) fn operation_active(phase: Option<Phase>, clock: &LiveClock, abort: bool) -> bool {
     abort
         || clock.kind != "idle"
-        || matches!(phase, Some(Phase::Fill | Phase::Launch | Phase::InFlight | Phase::Landed))
+        || matches!(
+            phase,
+            Some(Phase::Fill | Phase::Launch | Phase::InFlight | Phase::Landed)
+        )
 }
 
 fn abort_text(aborted: bool, boards: &[String]) -> Option<String> {
@@ -214,7 +226,11 @@ fn abort_text(aborted: bool, boards: &[String]) -> Option<String> {
     match (boards.next(), aborted) {
         (Some(first), _) => {
             let more = boards.count();
-            Some(if more == 0 { format!("Abort: {first}") } else { format!("Abort: {first} +{more}") })
+            Some(if more == 0 {
+                format!("Abort: {first}")
+            } else {
+                format!("Abort: {first} +{more}")
+            })
         }
         (None, true) => Some("Aborted".to_string()),
         (None, false) => None,
@@ -241,7 +257,11 @@ pub(crate) fn build(input: &Inputs<'_>) -> Option<LiveStatus> {
         title,
         clock: input.clock.clone(),
         abort,
-        link: if input.connected { "connected" } else { "reconnecting" },
+        link: if input.connected {
+            "connected"
+        } else {
+            "reconnecting"
+        },
         readings: input.readings.clone(),
         stale_after_s: STALE_AFTER_S,
     })
@@ -251,10 +271,16 @@ pub(crate) fn build(input: &Inputs<'_>) -> Option<LiveStatus> {
 /// there is none or it is older than [`READING_MAX_AGE_MS`].
 pub(crate) fn reading_value(sample: Option<(f64, i64)>, decimals: u8, now_ms: i64) -> String {
     match sample {
-        Some((value, at)) if value.is_finite() && now_ms.saturating_sub(at) <= READING_MAX_AGE_MS => {
+        Some((value, at))
+            if value.is_finite() && now_ms.saturating_sub(at) <= READING_MAX_AGE_MS =>
+        {
             let text = format!("{value:.prec$}", prec = usize::from(decimals.min(6)));
             // Avoid "-0".
-            if text.trim_start_matches('-').chars().all(|c| c == '0' || c == '.') {
+            if text
+                .trim_start_matches('-')
+                .chars()
+                .all(|c| c == '0' || c == '.')
+            {
                 text.trim_start_matches('-').to_string()
             } else {
                 text
@@ -276,7 +302,9 @@ fn readings(now_ms: i64) -> Vec<Reading> {
                 .filter_map(|c| {
                     let row = super::latest_telemetry_row(&c.data_type, c.sender_id.as_deref())?;
                     let value = row.values.get(c.index).copied().flatten().map(f64::from)?;
-                    value.is_finite().then(|| (value, super::telemetry_row_received_ms(&row)))
+                    value
+                        .is_finite()
+                        .then(|| (value, super::telemetry_row_received_ms(&row)))
                 })
                 .max_by_key(|(_, at)| *at);
             Reading {
@@ -311,7 +339,9 @@ impl Throttle {
         let send = match &self.sent {
             None => true,
             Some(sent) if !sent.same_headline(&next) => now - self.sent_at >= MIN_INTERVAL_MS,
-            Some(sent) if sent.readings != next.readings => now - self.readings_at >= READINGS_INTERVAL_MS,
+            Some(sent) if sent.readings != next.readings => {
+                now - self.readings_at >= READINGS_INTERVAL_MS
+            }
             Some(_) => now - self.sent_at >= HEARTBEAT_MS,
         };
         if !send {
@@ -371,22 +401,36 @@ pub(in crate::telemetry_dashboard) fn use_live_activity(
             let now = super::monotonic_now_ms();
             let device_now = super::current_wallclock_ms();
             let connected = *super::WS_CONNECTED_SIGNAL.peek();
-            disconnected_since = if connected { None } else { disconnected_since.or(Some(now)) };
+            disconnected_since = if connected {
+                None
+            } else {
+                disconnected_since.or(Some(now))
+            };
             let gone = disconnected_since.is_some_and(|since| now - since >= DISCONNECTED_END_MS);
             let mode = *LIVE_ACTIVITY_MODE.peek();
             let wanted = if gone || mode == Mode::Off || super::station_link::is_local() {
                 None
             } else {
                 let view = super::mission_phase::current_state(&flight_state.peek());
-                let state_text =
-                    if view.phase.is_some() || view.detail.is_some() { view.text() } else { String::new() };
-                let network_now =
-                    (*network_time.peek()).map(super::compensated_network_time_ms).unwrap_or(device_now);
+                let state_text = if view.phase.is_some() || view.detail.is_some() {
+                    view.text()
+                } else {
+                    String::new()
+                };
+                let network_now = (*network_time.peek())
+                    .map(super::compensated_network_time_ms)
+                    .unwrap_or(device_now);
                 let boards: Vec<String> = super::BOARD_ABORT_SIGNAL
                     .peek()
                     .visible_active_errors(&super::DISMISSED_BOARD_ABORTS.peek())
                     .into_iter()
-                    .map(|error| if error.board_label.trim().is_empty() { error.board } else { error.board_label })
+                    .map(|error| {
+                        if error.board_label.trim().is_empty() {
+                            error.board
+                        } else {
+                            error.board_label
+                        }
+                    })
                     .collect();
                 build(&Inputs {
                     mode,

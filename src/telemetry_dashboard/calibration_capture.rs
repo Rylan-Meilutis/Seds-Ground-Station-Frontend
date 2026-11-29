@@ -131,7 +131,11 @@ impl ReadingUnit {
         }
     }
     fn per_volt(self) -> f64 {
-        if self == ReadingUnit::Millivolts { 1000.0 } else { 1.0 }
+        if self == ReadingUnit::Millivolts {
+            1000.0
+        } else {
+            1.0
+        }
     }
     fn decimals(self, raw_precision: usize) -> usize {
         match self {
@@ -200,7 +204,10 @@ pub(super) fn load_cell_capture_guard(data_type: &str, kg50_input: &str) -> Opti
     let full_scale = ADC_FULL_SCALE_V as f32;
     match data_type {
         "KG1000" => Some(CaptureGuard {
-            rails: RailLimits { low: KG1000_LOW_RAIL_V as f32, high: full_scale },
+            rails: RailLimits {
+                low: KG1000_LOW_RAIL_V as f32,
+                high: full_scale,
+            },
             max_mad: KG1000_MAX_MAD_V as f32,
             max_settle: KG1000_MAX_SETTLE_V as f32,
             outlier_floor: amplified_floor,
@@ -209,7 +216,10 @@ pub(super) fn load_cell_capture_guard(data_type: &str, kg50_input: &str) -> Opti
         "KG50" if kg50_input == "p6_differential" => {
             let full_scale = (ADC_FULL_SCALE_V / P6_PGA_GAIN) as f32;
             Some(CaptureGuard {
-                rails: RailLimits { low: -full_scale, high: full_scale },
+                rails: RailLimits {
+                    low: -full_scale,
+                    high: full_scale,
+                },
                 max_mad: KG50_P6_MAX_MAD_V as f32,
                 max_settle: KG50_P6_MAX_SETTLE_V as f32,
                 outlier_floor: OUTLIER_FLOOR,
@@ -217,7 +227,10 @@ pub(super) fn load_cell_capture_guard(data_type: &str, kg50_input: &str) -> Opti
             })
         }
         "KG50" => Some(CaptureGuard {
-            rails: RailLimits { low: -full_scale, high: full_scale },
+            rails: RailLimits {
+                low: -full_scale,
+                high: full_scale,
+            },
             max_mad: KG50_AMP2_MAX_MAD_V as f32,
             max_settle: KG50_AMP2_MAX_SETTLE_V as f32,
             outlier_floor: amplified_floor,
@@ -279,7 +292,10 @@ pub(super) fn summarize_capture(
     let total = sorted.len();
     let (min, max) = (sorted[0], sorted[total - 1]);
     if let Some(guard) = guard {
-        let railed = raw.iter().filter(|value| guard.rails.railed(**value)).count();
+        let railed = raw
+            .iter()
+            .filter(|value| guard.rails.railed(**value))
+            .count();
         if railed > 0 {
             let raw_min = raw.iter().copied().fold(f32::INFINITY, f32::min);
             let raw_max = raw.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -311,7 +327,8 @@ pub(super) fn summarize_capture(
         if rejected as f32 > total as f32 * MAX_OUTLIER_FRACTION {
             return Err(format!(
                 "Capture rejected: {rejected} of {total} samples ({:.0}%) were outliers; at most {:.0}% may be rejected ({stats}). The reading was not steady. Let the load settle and capture again. Calibration was not changed.",
-                rejected as f32 * 100.0 / total as f32, MAX_OUTLIER_FRACTION * 100.0,
+                rejected as f32 * 100.0 / total as f32,
+                MAX_OUTLIER_FRACTION * 100.0,
             ));
         }
         if !(mad <= guard.max_mad) {
@@ -325,7 +342,11 @@ pub(super) fn summarize_capture(
     if let Some(guard) = guard {
         // Isolated outliers are already bounded above; judge the trend on the
         // samples that enter the average, in capture order.
-        let kept: Vec<f32> = samples.iter().copied().filter(|value| (value - median).abs() <= outlier_limit).collect();
+        let kept: Vec<f32> = samples
+            .iter()
+            .copied()
+            .filter(|value| (value - median).abs() <= outlier_limit)
+            .collect();
         let settle = settle_change(&kept);
         if !(settle.abs() <= guard.max_settle) {
             return Err(format!(
@@ -345,7 +366,15 @@ pub(super) fn summarize_capture(
         filtered.as_slice()
     };
     let mean = usable.iter().copied().sum::<f32>() / usable.len() as f32;
-    Ok(CaptureSummary { mean, used: usable.len(), total, rejected, min, max, mad })
+    Ok(CaptureSummary {
+        mean,
+        used: usable.len(),
+        total,
+        rejected,
+        min,
+        max,
+        mad,
+    })
 }
 
 /// Mean of the last third of a capture minus the mean of its first third, in
@@ -376,7 +405,10 @@ pub(super) fn step_consistency_warnings(points: &[(f32, f32)]) -> Vec<String> {
         return Vec::new();
     }
     let n = pts.len() as f64;
-    let (mk, mr) = (pts.iter().map(|p| p.1).sum::<f64>() / n, pts.iter().map(|p| p.0).sum::<f64>() / n);
+    let (mk, mr) = (
+        pts.iter().map(|p| p.1).sum::<f64>() / n,
+        pts.iter().map(|p| p.0).sum::<f64>() / n,
+    );
     let sxx: f64 = pts.iter().map(|p| (p.1 - mk).powi(2)).sum();
     let sxy: f64 = pts.iter().map(|p| (p.1 - mk) * (p.0 - mr)).sum();
     let slope = sxy / sxx; // reading per kg
@@ -480,7 +512,9 @@ mod tests {
     const KG1000_ZERO_V: f32 = 0.01205 * K;
 
     fn noisy(center: f32, step: f32, n: usize) -> Vec<f32> {
-        (0..n).map(|i| center + step * ((i % 7) as f32 - 3.0)).collect()
+        (0..n)
+            .map(|i| center + step * ((i % 7) as f32 - 3.0))
+            .collect()
     }
 
     #[test]
@@ -496,12 +530,20 @@ mod tests {
     fn rails_are_in_volts_at_full_scale_and_kg1000_amplifier_floor() {
         let kg1000 = load_cell_capture_guard("KG1000", "amp2").unwrap();
         assert_eq!(kg1000.rails.high, 2.4);
-        assert!((kg1000.rails.low - 0.043431).abs() < 1e-6, "{}", kg1000.rails.low);
+        assert!(
+            (kg1000.rails.low - 0.043431).abs() < 1e-6,
+            "{}",
+            kg1000.rails.low
+        );
         assert!(kg1000.rails.railed(CLIP_V) && kg1000.rails.railed(2.4));
         // Test-fire amplifier floor: legacy raw 0.0012-0.0021.
         assert!(kg1000.rails.railed(0.0012 * K) && kg1000.rails.railed(0.0021 * K));
         assert!(kg1000.rails.railed(0.0434));
-        assert!(!kg1000.rails.railed(KG1000_ZERO_V) && !kg1000.rails.railed(0.06 * K) && !kg1000.rails.railed(2.39));
+        assert!(
+            !kg1000.rails.railed(KG1000_ZERO_V)
+                && !kg1000.rails.railed(0.06 * K)
+                && !kg1000.rails.railed(2.39)
+        );
         let p6 = load_cell_capture_guard("KG50", "p6_differential").unwrap();
         assert!((p6.rails.high - 0.15).abs() < 1e-7 && (p6.rails.low + 0.15).abs() < 1e-7);
         assert!(!p6.rails.railed(0.0042510) && !p6.rails.railed(-0.0128));
@@ -515,15 +557,27 @@ mod tests {
     #[test]
     fn mad_limits_are_in_volts() {
         let kg1000 = load_cell_capture_guard("KG1000", "amp2").unwrap();
-        assert!((kg1000.max_mad - 4.3431e-3).abs() < 1e-7, "{}", kg1000.max_mad);
-        assert_eq!(load_cell_capture_guard("KG50", "p6_differential").unwrap().max_mad, 2.0e-5);
+        assert!(
+            (kg1000.max_mad - 4.3431e-3).abs() < 1e-7,
+            "{}",
+            kg1000.max_mad
+        );
+        assert_eq!(
+            load_cell_capture_guard("KG50", "p6_differential")
+                .unwrap()
+                .max_mad,
+            2.0e-5
+        );
         assert!((load_cell_capture_guard("KG50", "amp2").unwrap().max_mad - 2.4e-3).abs() < 1e-9);
         // A KG1000 zero with legacy-raw MAD 2e-5 (about 0.2 kg) still passes in volts.
         let quiet = noisy(KG1000_ZERO_V, 2e-5 * K, 200);
         assert!(summarize_capture(&quiet, &quiet, Some(&kg1000)).is_ok());
         let wide = noisy(KG1000_ZERO_V, 3e-3, 200);
         let err = summarize_capture(&wide, &wide, Some(&kg1000)).unwrap_err();
-        assert!(err.contains("too noisy") && err.contains("4.34311 mV limit"), "{err}");
+        assert!(
+            err.contains("too noisy") && err.contains("4.34311 mV limit"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -532,8 +586,14 @@ mod tests {
         let mut raw = noisy(KG1000_ZERO_V, 1e-5, 200);
         raw[17] = CLIP_V;
         let err = summarize_capture(&raw, &raw, Some(&guard)).unwrap_err();
-        assert!(err.contains("1 of 200") && err.contains("rail") && err.contains("not changed"), "{err}");
-        assert!(err.contains("max 3.375000 V") && err.contains("0.043431 V to 2.400000 V"), "{err}");
+        assert!(
+            err.contains("1 of 200") && err.contains("rail") && err.contains("not changed"),
+            "{err}"
+        );
+        assert!(
+            err.contains("max 3.375000 V") && err.contains("0.043431 V to 2.400000 V"),
+            "{err}"
+        );
         // Mostly railed data used to produce MAD 0 and return the rail value.
         let railed = vec![CLIP_V; 200];
         assert!(summarize_capture(&railed, &railed, Some(&guard)).is_err());
@@ -557,7 +617,10 @@ mod tests {
             *value = 0.0125 * K;
         }
         let err = summarize_capture(&raw, &raw, Some(&guard)).unwrap_err();
-        assert!(err.contains("11 of 100") && err.contains("outliers") && err.contains("MAD"), "{err}");
+        assert!(
+            err.contains("11 of 100") && err.contains("outliers") && err.contains("MAD"),
+            "{err}"
+        );
         for value in raw.iter_mut().take(11).skip(10) {
             *value = KG1000_ZERO_V;
         }
@@ -571,21 +634,33 @@ mod tests {
         let guard = load_cell_capture_guard("KG50", "p6_differential").unwrap();
         let wide = noisy(0.00425, 4e-5, 140);
         let err = summarize_capture(&wide, &wide, Some(&guard)).unwrap_err();
-        assert!(err.contains("too noisy") && err.contains("min") && err.contains("max"), "{err}");
+        assert!(
+            err.contains("too noisy") && err.contains("min") && err.contains("max"),
+            "{err}"
+        );
         let quiet = noisy(0.00425, 2e-6, 140);
         let ok = summarize_capture(&quiet, &quiet, Some(&guard)).unwrap();
         assert!((ok.mean - 0.00425).abs() < 5e-6);
         assert_eq!((ok.total, ok.rejected), (140, 0));
         assert!(ok.min < ok.max && ok.mad > 0.0);
         let stats = ok.stats_text(ReadingUnit::Millivolts);
-        assert!(stats.contains(" mV") && stats.contains("MAD 0.00"), "{stats}");
+        assert!(
+            stats.contains(" mV") && stats.contains("MAD 0.00"),
+            "{stats}"
+        );
     }
 
     #[test]
     fn reading_units_format_and_parse_without_ambiguity() {
-        assert_eq!(reading_unit("KG1000", "p6_differential"), ReadingUnit::Volts);
+        assert_eq!(
+            reading_unit("KG1000", "p6_differential"),
+            ReadingUnit::Volts
+        );
         assert_eq!(reading_unit("KG50", "amp2"), ReadingUnit::Volts);
-        assert_eq!(reading_unit("KG50", "p6_differential"), ReadingUnit::Millivolts);
+        assert_eq!(
+            reading_unit("KG50", "p6_differential"),
+            ReadingUnit::Millivolts
+        );
         assert_eq!(reading_unit("OX_TANK_PRESSURE", "amp2"), ReadingUnit::Raw);
         let v = ReadingUnit::Volts;
         assert_eq!(v.format(0.2093456, 7), "0.209346 V");
@@ -622,12 +697,23 @@ mod tests {
         let steady = noisy(KG1000_ZERO_V, 2e-5 * K, 200);
         assert!(summarize_capture(&steady, &steady, Some(&kg1000)).is_ok());
         // 2 mV (about 1.1 kg) of creep over the capture, well inside the MAD limit.
-        let creep: Vec<f32> = (0..200).map(|i| KG1000_ZERO_V + 2.0e-3 * i as f32 / 199.0).collect();
+        let creep: Vec<f32> = (0..200)
+            .map(|i| KG1000_ZERO_V + 2.0e-3 * i as f32 / 199.0)
+            .collect();
         let err = summarize_capture(&creep, &creep, Some(&kg1000)).unwrap_err();
-        assert!(err.contains("still moving") && err.contains("not changed"), "{err}");
+        assert!(
+            err.contains("still moving") && err.contains("not changed"),
+            "{err}"
+        );
         let p6 = load_cell_capture_guard("KG50", "p6_differential").unwrap();
-        let settling: Vec<f32> = (0..200).map(|i| 0.00419 + 2.0e-5 * i as f32 / 199.0).collect();
-        assert!(summarize_capture(&settling, &settling, Some(&p6)).unwrap_err().contains("still moving"));
+        let settling: Vec<f32> = (0..200)
+            .map(|i| 0.00419 + 2.0e-5 * i as f32 / 199.0)
+            .collect();
+        assert!(
+            summarize_capture(&settling, &settling, Some(&p6))
+                .unwrap_err()
+                .contains("still moving")
+        );
         let p6_steady = noisy(0.00419, 1e-6, 200);
         assert!(summarize_capture(&p6_steady, &p6_steady, Some(&p6)).is_ok());
         // Unguarded sensors keep their existing behaviour.
@@ -644,15 +730,34 @@ mod tests {
     #[test]
     fn field_kg50_steps_are_flagged_and_a_linear_kg1000_set_is_not() {
         // Live GS calibration, 2026-11-22: KG1000 volts per 20.4 kg step.
-        let kg1000 = [(0.24977598, 20.4), (0.28683203, 40.8), (0.32496646, 61.2), (0.36300135, 81.6), (0.398651, 102.0)];
+        let kg1000 = [
+            (0.24977598, 20.4),
+            (0.28683203, 40.8),
+            (0.32496646, 61.2),
+            (0.36300135, 81.6),
+            (0.398651, 102.0),
+        ];
         assert!(step_consistency_warnings(&kg1000).is_empty());
         // KG50 on P6, 5 kg steps: 1.35x, 0.43x, 1.30x of the fit.
-        let kg50 = [(0.004191, 5.0), (0.004523, 10.0), (0.004628, 15.0), (0.004947, 20.0)];
+        let kg50 = [
+            (0.004191, 5.0),
+            (0.004523, 10.0),
+            (0.004628, 15.0),
+            (0.004947, 20.0),
+        ];
         let warnings = step_consistency_warnings(&kg50);
         assert_eq!(warnings.len(), 3, "{warnings:?}");
-        assert!(warnings[1].contains("10.000 -> 15.000 kg reads 0.4"), "{}", warnings[1]);
+        assert!(
+            warnings[1].contains("10.000 -> 15.000 kg reads 0.4"),
+            "{}",
+            warnings[1]
+        );
         // The March 2026 points went down, up and down with load.
-        let dead = [(-0.000944579, 2.0), (0.0015112788, 5.0), (-0.0020486573, 20.0)];
+        let dead = [
+            (-0.000944579, 2.0),
+            (0.0015112788, 5.0),
+            (-0.0020486573, 20.0),
+        ];
         assert!(!step_consistency_warnings(&dead).is_empty());
         assert!(step_consistency_warnings(&kg50[..2]).is_empty());
     }

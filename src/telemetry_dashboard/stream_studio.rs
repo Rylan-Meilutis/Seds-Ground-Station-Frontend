@@ -1,23 +1,63 @@
+use super::live_stream_tab::BroadcastState;
 use super::neutral_request_owner;
-use super::{ live_stream_tab::BroadcastState};
 use crate::auth;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone,Default,Deserialize)]
-struct TranscodeHost {id:String,name:String,passed:bool,online:bool,capacity:usize,encoding_ms:u64,upload_bps:u64,download_bps:u64}
-#[derive(Clone,Default,Deserialize)]
-struct TranscodeHosts {selected:Option<String>,hosts:Vec<TranscodeHost>}
+#[derive(Clone, Default, Deserialize)]
+struct TranscodeHost {
+    id: String,
+    name: String,
+    passed: bool,
+    online: bool,
+    capacity: usize,
+    encoding_ms: u64,
+    upload_bps: u64,
+    download_bps: u64,
+}
+#[derive(Clone, Default, Deserialize)]
+struct TranscodeHosts {
+    selected: Option<String>,
+    hosts: Vec<TranscodeHost>,
+}
 #[component]
-fn TranscodingHosts()->Element{
+fn TranscodingHosts() -> Element {
     let authority = neutral_request_owner::use_factory();
-    let mut data=use_signal(TranscodeHosts::default);let mut message=use_signal(String::new);let mut busy=use_signal(||false);let mut available=use_signal(||false);let mut has_snapshot=use_signal(||false);let mut failed=use_signal(||false);
-    use_future(move||authority.run(async move{loop{match authority.get::<TranscodeHosts>("/api/video/transcode/hosts").await{Ok(value)=>{data.set(value);has_snapshot.set(true);failed.set(false);available.set(true);},Err(_)=>{available.set(false);failed.set(true);}}
-        #[cfg(target_arch="wasm32")]gloo_timers::future::TimeoutFuture::new(3000).await;
-        #[cfg(not(target_arch="wasm32"))]tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-    }}));
-    if !authority.current(){return neutral_request_owner::retired_notice();}
-    rsx!{section {"aria-label":"Transcoding hosts",h3 {"Transcoding host"}
+    let mut data = use_signal(TranscodeHosts::default);
+    let mut message = use_signal(String::new);
+    let mut busy = use_signal(|| false);
+    let mut available = use_signal(|| false);
+    let mut has_snapshot = use_signal(|| false);
+    let mut failed = use_signal(|| false);
+    use_future(move || {
+        authority.run(async move {
+            loop {
+                match authority
+                    .get::<TranscodeHosts>("/api/video/transcode/hosts")
+                    .await
+                {
+                    Ok(value) => {
+                        data.set(value);
+                        has_snapshot.set(true);
+                        failed.set(false);
+                        available.set(true);
+                    }
+                    Err(_) => {
+                        available.set(false);
+                        failed.set(true);
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                gloo_timers::future::TimeoutFuture::new(3000).await;
+                #[cfg(not(target_arch = "wasm32"))]
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
+        })
+    });
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
+    rsx! {section {"aria-label":"Transcoding hosts",h3 {"Transcoding host"}
         p {"Run the GroundStation Video Transcoder helper on another computer. It must pass encoding and upload/download tests before it can be selected."}
         if !available(){p {role:"status", if has_snapshot(){"Host verification is unavailable. Displayed results and selection are last known and unverified."}else if failed(){"Host verification is unavailable. No successful host snapshot has been received."}else{"Loading transcoding hosts…"}}}
         label {"Use host" select {value:data().selected.unwrap_or_default(),disabled:busy()||!available(),onchange:move|e|{
@@ -61,15 +101,19 @@ pub(super) fn StreamStudio(
         .roles
         .iter()
         .any(|r| r == "stream_admin" || r == "admin");
-    use_future(move || authority.run(async move {
-        if admin {
-            match authority.get::<Vec<Account>>("/api/stream-roles").await {
-                Ok(v) => accounts.set(v),
-                Err(e) => message.set(e),
+    use_future(move || {
+        authority.run(async move {
+            if admin {
+                match authority.get::<Vec<Account>>("/api/stream-roles").await {
+                    Ok(v) => accounts.set(v),
+                    Err(e) => message.set(e),
+                }
             }
-        }
-    }));
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+        })
+    });
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {section {class:"gs26-stream-studio",style:"width:100%;padding:16px;box-sizing:border-box;border:1px solid #344454;border-radius:12px;background:#101923;color:#e4ebf0;",
       style {{include_str!("stream_studio.css")}}
       h3 {style:"margin:0 0 12px;","Broadcast studio"}
@@ -136,9 +180,13 @@ async fn save_replay(
     mut draft: Signal<super::live_stream_tab::ReplayPlan>,
 ) {
     request.replay = plan;
-    if !authority.current(){return;}busy.set(true);
+    if !authority.current() {
+        return;
+    }
+    busy.set(true);
     message.set("Preparing buffered cameras…".into());
-    match authority.post::<BroadcastState, BroadcastState>("/api/live_streams/control", &request)
+    match authority
+        .post::<BroadcastState, BroadcastState>("/api/live_streams/control", &request)
         .await
     {
         Ok(value) => {
@@ -191,7 +239,9 @@ pub(super) fn ReplayControls(
     let saved = use_signal(|| None::<BroadcastState>);
     let current = freshest_broadcast(&broadcast, &saved.read());
     let can_apply = current.replay.is_some();
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {
         section {class:"gs26-replay-controls",style:"padding:16px;border:1px solid #344454;border-radius:12px;display:grid;gap:12px;",
             h3 {style:"margin:0;","Instant replay"}
@@ -277,7 +327,9 @@ fn InterviewEditor(
     let mut pip_audio = use_signal(|| broadcast.interview.pip_audio);
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {details {class:"gs26-interview-editor",summary {"Interview scene"}
         details {class:"gs-info",summary {"Main and corner feeds"} p {"Choose a camera/participant feed for the main view and another feed for the corner. Share a browser camera from Cameras to add a participant."}}
         div {class:"gs26-studio-fields",
@@ -315,6 +367,6 @@ fn CleanFeedLink(url: String) -> Element {
     }
 }
 
-#[cfg(all(test, not(target_arch="wasm32")))]
-#[path="stream_studio_host_snapshot_tests.rs"]
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "stream_studio_host_snapshot_tests.rs"]
 mod host_snapshot_tests;

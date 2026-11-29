@@ -39,14 +39,23 @@ fn explicit_schema_presence_supports_values_and_null_clear_without_hidden_defaul
         Value::Null
     );
     config.cold_flow_target_psi = Some(95.);
-    let parsed: current::Config = serde_json::from_value(payload(&config, true, false, false).unwrap()).unwrap();
+    let parsed: current::Config =
+        serde_json::from_value(payload(&config, true, false, false).unwrap()).unwrap();
     assert_eq!(parsed.cold_flow_target_psi, Some(95.));
     config.cold_flow_target_psi = None;
-    let cleared: current::Config = serde_json::from_value(payload(&config, true, false, false).unwrap()).unwrap();
+    let cleared: current::Config =
+        serde_json::from_value(payload(&config, true, false, false).unwrap()).unwrap();
     assert_eq!(cleared, original);
-    let mut original_without_unsupported_deadband = serde_json::from_str::<Value>(&serde_json::to_string(&config).unwrap()).unwrap();
-    original_without_unsupported_deadband.as_object_mut().unwrap().remove("turbocharge_pressure_deadband_psi");
-    assert_eq!(payload(&config, true, false, false).unwrap(), original_without_unsupported_deadband);
+    let mut original_without_unsupported_deadband =
+        serde_json::from_str::<Value>(&serde_json::to_string(&config).unwrap()).unwrap();
+    original_without_unsupported_deadband
+        .as_object_mut()
+        .unwrap()
+        .remove("turbocharge_pressure_deadband_psi");
+    assert_eq!(
+        payload(&config, true, false, false).unwrap(),
+        original_without_unsupported_deadband
+    );
 }
 #[test]
 fn unsupported_some_and_nonfinite_never_silently_save_as_omitted_or_null() {
@@ -134,7 +143,10 @@ mod native {
             let header_rows = headers.clone();
             let mode_headers = Arc::new(Mutex::new(Vec::new()));
             let mode_header_rows = mode_headers.clone();
-            let mode_reply = Arc::new(Mutex::new(serde_json::to_value(dashboard::station_mode_contract::tests::example_snapshot()).unwrap()));
+            let mode_reply = Arc::new(Mutex::new(
+                serde_json::to_value(dashboard::station_mode_contract::tests::example_snapshot())
+                    .unwrap(),
+            ));
             let mode_response = mode_reply.clone();
             let hold_posts = Arc::new(AtomicBool::new(false));
             let hold = hold_posts.clone();
@@ -147,8 +159,23 @@ mod native {
                 while !stopped.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((mut socket, _)) => {
-                            let (requests, header_rows, hold, code, stopped, mode_response, mode_header_rows) =
-                                (requests.clone(), header_rows.clone(), hold.clone(), code.clone(), stopped.clone(), mode_response.clone(), mode_header_rows.clone());
+                            let (
+                                requests,
+                                header_rows,
+                                hold,
+                                code,
+                                stopped,
+                                mode_response,
+                                mode_header_rows,
+                            ) = (
+                                requests.clone(),
+                                header_rows.clone(),
+                                hold.clone(),
+                                code.clone(),
+                                stopped.clone(),
+                                mode_response.clone(),
+                                mode_header_rows.clone(),
+                            );
                             workers.push(std::thread::spawn(move || {
                             socket
                                 .set_read_timeout(Some(Duration::from_secs(2)))
@@ -227,7 +254,10 @@ mod native {
                             );
                             let _ = socket.write_all(response.as_bytes());
                             }));
-                            assert!(workers.len() <= 64, "bounded synthetic compatibility requests");
+                            assert!(
+                                workers.len() <= 64,
+                                "bounded synthetic compatibility requests"
+                            );
                         }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             std::thread::sleep(Duration::from_millis(2))
@@ -235,7 +265,9 @@ mod native {
                         Err(error) => panic!("fixture accept: {error}"),
                     }
                 }
-                for worker in workers { worker.join().unwrap(); }
+                for worker in workers {
+                    worker.join().unwrap();
+                }
             });
             Self {
                 base,
@@ -330,22 +362,37 @@ mod native {
     }
     #[tokio::test(flavor = "current_thread")]
     async fn actual_grant_original_epoch_before_first_poll_and_current_body_header() {
-        if !dashboard::command_owner::isolated_test_child(module_path!(), "actual_grant_original_epoch_before_first_poll_and_current_body_header") { return; }
+        if !dashboard::command_owner::isolated_test_child(
+            module_path!(),
+            "actual_grant_original_epoch_before_first_poll_and_current_body_header",
+        ) {
+            return;
+        }
         let server = Server::new(true);
         let dom = dom(&server.base);
         observed_policy(&dom, &server, "grant-owner:1").await;
         let mut retired_load = Box::pin(dom.in_scope(ScopeId::ROOT, Grant::load));
         observed_policy(&dom, &server, "grant-owner:2").await;
         assert!(in_dom(&dom, retired_load.as_mut()).await.is_err());
-        assert!(server.headers.lock().unwrap().is_empty(), "old load must do zero CONFIG IO");
-        assert_eq!(server.mode_headers.lock().unwrap().len(), 2, "two independent ModeGETs are explicit setup, not config IO");
+        assert!(
+            server.headers.lock().unwrap().is_empty(),
+            "old load must do zero CONFIG IO"
+        );
+        assert_eq!(
+            server.mode_headers.lock().unwrap().len(),
+            2,
+            "two independent ModeGETs are explicit setup, not config IO"
+        );
         let mut load = Box::pin(dom.in_scope(ScopeId::ROOT, Grant::load));
         let (mut config, grant) = in_dom(&dom, load.as_mut()).await.unwrap();
         config.cold_flow_target_psi = Some(95.);
         let mut retired_save = Box::pin(grant.save(&config));
         observed_policy(&dom, &server, "grant-owner:3").await;
         assert!(in_dom(&dom, retired_save.as_mut()).await.is_err());
-        assert!(server.posted.lock().unwrap().is_empty(), "old grant must not restamp a save");
+        assert!(
+            server.posted.lock().unwrap().is_empty(),
+            "old grant must not restamp a save"
+        );
         let mut load = Box::pin(dom.in_scope(ScopeId::ROOT, Grant::load));
         let (mut config, grant) = in_dom(&dom, load.as_mut()).await.unwrap();
         config.cold_flow_target_psi = Some(130.);
@@ -355,14 +402,30 @@ mod native {
         assert_eq!(saved.cold_flow_target_psi, Some(130.));
         assert_eq!(*server.posted.lock().unwrap(), vec![expected]);
         let headers = server.headers.lock().unwrap();
-        let posts: Vec<_> = headers.iter().filter(|row| row.starts_with("POST ")).collect();
+        let posts: Vec<_> = headers
+            .iter()
+            .filter(|row| row.starts_with("POST "))
+            .collect();
         assert_eq!(posts.len(), 1);
-        assert!(posts[0].to_ascii_lowercase().contains("x-station-policy-epoch: grant-owner:3\r\n"));
-        assert!(posts[0].to_ascii_lowercase().contains("authorization: bearer fixture-original\r\n"));
+        assert!(
+            posts[0]
+                .to_ascii_lowercase()
+                .contains("x-station-policy-epoch: grant-owner:3\r\n")
+        );
+        assert!(
+            posts[0]
+                .to_ascii_lowercase()
+                .contains("authorization: bearer fixture-original\r\n")
+        );
     }
     #[tokio::test(flavor = "current_thread")]
     async fn actual_held_grant_401_retires_without_auth_clear_or_automatic_retry() {
-        if !dashboard::command_owner::isolated_test_child(module_path!(), "actual_held_grant_401_retires_without_auth_clear_or_automatic_retry") { return; }
+        if !dashboard::command_owner::isolated_test_child(
+            module_path!(),
+            "actual_held_grant_401_retires_without_auth_clear_or_automatic_retry",
+        ) {
+            return;
+        }
         let server = Server::new(true);
         let dom = dom(&server.base);
         observed_policy(&dom, &server, "held-grant:1").await;
@@ -384,8 +447,15 @@ mod native {
         observed_policy(&dom, &server, "held-grant:2").await;
         server.hold_posts.store(false, Ordering::Release);
         assert!(in_dom(&dom, save.as_mut()).await.is_err());
-        assert_eq!(dom.in_scope(ScopeId::ROOT, auth::current_token).as_deref(), Some("fixture-replacement"));
-        assert_eq!(server.posted.lock().unwrap().len(), 1, "no retry of an old admitted body");
+        assert_eq!(
+            dom.in_scope(ScopeId::ROOT, auth::current_token).as_deref(),
+            Some("fixture-replacement")
+        );
+        assert_eq!(
+            server.posted.lock().unwrap().len(),
+            1,
+            "no retry of an old admitted body"
+        );
         server.response_code.store(200, Ordering::Release);
         let mut load = Box::pin(dom.in_scope(ScopeId::ROOT, Grant::load));
         let (mut config, grant) = in_dom(&dom, load.as_mut()).await.unwrap();
@@ -393,11 +463,26 @@ mod native {
         let mut fresh = Box::pin(grant.save(&config));
         in_dom(&dom, fresh.as_mut()).await.unwrap();
         assert_eq!(server.posted.lock().unwrap().len(), 2);
-        let headers=server.headers.lock().unwrap();
-        let posts:Vec<_>=headers.iter().filter(|row|row.starts_with("POST ")).collect();
-        assert!(posts[0].to_ascii_lowercase().contains("x-station-policy-epoch: held-grant:1\r\n"));
-        assert!(posts[1].to_ascii_lowercase().contains("x-station-policy-epoch: held-grant:2\r\n"));
-        assert!(posts[1].to_ascii_lowercase().contains("authorization: bearer fixture-replacement\r\n"));
+        let headers = server.headers.lock().unwrap();
+        let posts: Vec<_> = headers
+            .iter()
+            .filter(|row| row.starts_with("POST "))
+            .collect();
+        assert!(
+            posts[0]
+                .to_ascii_lowercase()
+                .contains("x-station-policy-epoch: held-grant:1\r\n")
+        );
+        assert!(
+            posts[1]
+                .to_ascii_lowercase()
+                .contains("x-station-policy-epoch: held-grant:2\r\n")
+        );
+        assert!(
+            posts[1]
+                .to_ascii_lowercase()
+                .contains("authorization: bearer fixture-replacement\r\n")
+        );
     }
 }
 
@@ -406,15 +491,22 @@ fn turbo_deadband_defaults_preserves_custom_values_and_gates_legacy_payloads() {
     let mut config = legacy_settings();
     assert_eq!(config.turbocharge_pressure_deadband_psi, 12.0);
     assert_eq!(Settings::default().turbocharge_pressure_deadband_psi, 12.0);
-    assert!(!supports_turbo_deadband(&serde_json::to_value(legacy::Config::default()).unwrap()));
+    assert!(!supports_turbo_deadband(
+        &serde_json::to_value(legacy::Config::default()).unwrap()
+    ));
     for value in [8.0, 9.5, 12.0, 16.0] {
         config.turbocharge_pressure_deadband_psi = value;
         let wire = payload(&config, false, true, false).unwrap();
         assert!(supports_turbo_deadband(&wire));
-        assert_eq!(wire["turbocharge_pressure_deadband_psi"], serde_json::json!(value));
+        assert_eq!(
+            wire["turbocharge_pressure_deadband_psi"],
+            serde_json::json!(value)
+        );
         let restored: Settings = serde_json::from_value(wire).unwrap();
         assert_eq!(restored.turbocharge_pressure_deadband_psi, value);
-        if value != 12.0 { assert!(payload(&config, false, false, false).is_err()); }
+        if value != 12.0 {
+            assert!(payload(&config, false, false, false).is_err());
+        }
     }
     for value in [f32::NAN, f32::INFINITY, 7.99, 16.01] {
         config.turbocharge_pressure_deadband_psi = value;
@@ -434,8 +526,12 @@ fn launch_window_station() -> Value {
 fn launch_window_is_detected_only_when_the_station_sends_both_fields() {
     let current = launch_window_station();
     assert!(supports_launch_window(&current));
-    assert!(!supports_launch_window(&serde_json::to_value(current::Config::default()).unwrap()));
-    assert!(!supports_launch_window(&serde_json::to_value(legacy::Config::default()).unwrap()));
+    assert!(!supports_launch_window(
+        &serde_json::to_value(current::Config::default()).unwrap()
+    ));
+    assert!(!supports_launch_window(
+        &serde_json::to_value(legacy::Config::default()).unwrap()
+    ));
     let mut half = current.clone();
     half.as_object_mut().unwrap().remove("launch_mass_max_kg");
     assert!(!supports_launch_window(&half));
@@ -444,25 +540,42 @@ fn launch_window_is_detected_only_when_the_station_sends_both_fields() {
 fn launch_window_roundtrips_with_unknown_fields_and_is_never_sent_to_older_stations() {
     let station = launch_window_station();
     let mut config: Settings = serde_json::from_value(station.clone()).unwrap();
-    assert_eq!((config.launch_mass_min_kg, config.launch_mass_max_kg), (Some(4.0), Some(9.0)));
-    assert_eq!(payload(&config, true, true, true).unwrap(), station, "unchanged save is byte-for-byte the station config");
+    assert_eq!(
+        (config.launch_mass_min_kg, config.launch_mass_max_kg),
+        (Some(4.0), Some(9.0))
+    );
+    assert_eq!(
+        payload(&config, true, true, true).unwrap(),
+        station,
+        "unchanged save is byte-for-byte the station config"
+    );
     config.launch_mass_min_kg = Some(3.5);
     config.launch_mass_max_kg = Some(9.5);
     let wire = payload(&config, true, true, true).unwrap();
     assert_eq!(wire["launch_mass_min_kg"], serde_json::json!(3.5));
     assert_eq!(wire["launch_mass_max_kg"], serde_json::json!(9.5));
-    assert_eq!(wire["future_station_field"], serde_json::json!({"kept": [1, 2]}));
+    assert_eq!(
+        wire["future_station_field"],
+        serde_json::json!({"kept": [1, 2]})
+    );
 
     // Older station: the fields stay absent and the strict legacy parser accepts the save.
     let legacy = legacy_settings();
-    assert_eq!((legacy.launch_mass_min_kg, legacy.launch_mass_max_kg), (None, None));
+    assert_eq!(
+        (legacy.launch_mass_min_kg, legacy.launch_mass_max_kg),
+        (None, None)
+    );
     let wire = payload(&legacy, false, false, false).unwrap();
     assert!(wire.get("launch_mass_min_kg").is_none() && wire.get("launch_mass_max_kg").is_none());
     serde_json::from_value::<legacy::Config>(wire).unwrap();
     let mut forced = legacy_settings();
     forced.launch_mass_min_kg = Some(4.0);
     forced.launch_mass_max_kg = Some(9.0);
-    assert!(payload(&forced, false, false, false).unwrap_err().contains("does not support"));
+    assert!(
+        payload(&forced, false, false, false)
+            .unwrap_err()
+            .contains("does not support")
+    );
 }
 #[test]
 fn launch_window_payload_rejects_what_the_station_would_reject() {
@@ -478,6 +591,9 @@ fn launch_window_payload_rejects_what_the_station_would_reject() {
     ] {
         config.launch_mass_min_kg = min;
         config.launch_mass_max_kg = max;
-        assert!(payload(&config, true, true, true).is_err(), "{min:?} {max:?}");
+        assert!(
+            payload(&config, true, true, true).is_err(),
+            "{min:?} {max:?}"
+        );
     }
 }

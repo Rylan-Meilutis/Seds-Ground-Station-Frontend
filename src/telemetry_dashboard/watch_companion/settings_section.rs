@@ -4,8 +4,8 @@
 //! when signed in, to the account.
 use super::registry;
 use super::settings::{
-    AudioRoute, MAX_CYCLE_ITEMS, MAX_MAP_CAP_MB,
-    MAX_VOICE_VOLUME, MIN_MAP_CAP_MB, North, Power, PttMode, Units, VoiceChannel, WatchSettings,
+    AudioRoute, MAX_CYCLE_ITEMS, MAX_MAP_CAP_MB, MAX_VOICE_VOLUME, MIN_MAP_CAP_MB, North, Power,
+    PttMode, Units, VoiceChannel, WatchSettings,
 };
 use super::{WATCH_RECORD, WATCH_SYNC, bridge, edit_settings, sleep_ms};
 use crate::telemetry_dashboard::layout::ThemeConfig;
@@ -24,7 +24,8 @@ fn item_label(id: &str) -> &'static str {
 pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     theme: ThemeConfig,
     /// Opens Settings → Layout → Watch (the layout editor).
-    #[props(default)] on_arrange: EventHandler<()>,
+    #[props(default)]
+    on_arrange: EventHandler<()>,
     #[props(default)] can_arrange: bool,
 ) -> Element {
     let mut link = use_signal(bridge::link_state);
@@ -64,7 +65,13 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     let catalog_now = catalog.read().clone();
     let excluded_text = catalog_now
         .as_ref()
-        .map(|c| c.excluded.iter().map(|e| e.cmd.as_str()).collect::<Vec<_>>().join(", "))
+        .map(|c| {
+            c.excluded
+                .iter()
+                .map(|e| e.cmd.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
         .unwrap_or_default();
     let direct_line = direct_text.read().clone();
     let map_line = map_text.read().clone();

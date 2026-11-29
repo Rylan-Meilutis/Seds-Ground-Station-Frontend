@@ -147,7 +147,10 @@ fn input_disabled_reason(abort_only_mode: bool, calibration_locked: bool) -> Opt
     } else if abort_only_mode && crate::auth::can_view_actions() {
         Some("Actions are disabled, so the DAQ input cannot be changed.".into())
     } else if calibration_locked {
-        Some("Finish or discard the edits on the Calibration page before changing the DAQ input.".into())
+        Some(
+            "Finish or discard the edits on the Calibration page before changing the DAQ input."
+                .into(),
+        )
     } else {
         None
     }
@@ -224,9 +227,14 @@ pub(super) const MCP_VREF_MAX_V: f32 = 2.6;
 
 /// An operator-entered reference: 1.9–2.6 V, kept to 3 decimals.
 pub(super) fn parse_mcp_vref(text: &str) -> Result<f32, String> {
-    let value: f32 = text.trim().parse().map_err(|_| "Enter the reference in volts, e.g. 2.200".to_string())?;
+    let value: f32 = text
+        .trim()
+        .parse()
+        .map_err(|_| "Enter the reference in volts, e.g. 2.200".to_string())?;
     if !value.is_finite() || !(MCP_VREF_MIN_V..=MCP_VREF_MAX_V).contains(&value) {
-        return Err(format!("The reference must be {MCP_VREF_MIN_V:.1}–{MCP_VREF_MAX_V:.1} V"));
+        return Err(format!(
+            "The reference must be {MCP_VREF_MIN_V:.1}–{MCP_VREF_MAX_V:.1} V"
+        ));
     }
     Ok((value * 1000.0).round() / 1000.0)
 }
@@ -248,14 +256,18 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
     let mut message = use_signal(String::new);
     use_effect(move || {
         spawn(async move {
-            match settings_owner.get::<serde_json::Value>("/api/calibration").await {
+            match settings_owner
+                .get::<serde_json::Value>("/api/calibration")
+                .await
+            {
                 Ok(raw) => match mcp_vref_from_calibration(&raw) {
                     Some(value) => {
                         saved.set(Some(value));
                         text.set(format!("{value:.3}"));
                         *STATION_MCP_VREF_V.write() = Some(value);
                     }
-                    None => message.set("This station does not report an MCP3564R reference setting.".into()),
+                    None => message
+                        .set("This station does not report an MCP3564R reference setting.".into()),
                 },
                 Err(_) if !settings_owner.current() => (),
                 Err(error) => message.set(format!("MCP3564R reference unavailable: {error}")),
@@ -277,16 +289,23 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
         busy.set(true);
         spawn(async move {
             let body = serde_json::json!({ "mcp_vref_v": value });
-            match settings_owner.post::<_, serde_json::Value>(MCP_VREF_PATH, &body).await {
+            match settings_owner
+                .post::<_, serde_json::Value>(MCP_VREF_PATH, &body)
+                .await
+            {
                 Ok(raw) => {
-                    let confirmed = mcp_vref_from_calibration(&raw).filter(|v| (v - value).abs() < 0.0005);
+                    let confirmed =
+                        mcp_vref_from_calibration(&raw).filter(|v| (v - value).abs() < 0.0005);
                     if let Some(v) = confirmed {
                         saved.set(Some(v));
                         text.set(format!("{v:.3}"));
                         *STATION_MCP_VREF_V.write() = Some(v);
                         message.set(format!("Reference saved: {v:.3} V. The load-cell calibrations were converted by the station."));
                     } else {
-                        message.set("The station did not confirm this reference. Review the current value.".into());
+                        message.set(
+                            "The station did not confirm this reference. Review the current value."
+                                .into(),
+                        );
                     }
                 }
                 Err(_) if !settings_owner.current() => return,
@@ -330,17 +349,30 @@ mod mcp_vref_tests {
 
     #[test]
     fn station_reference_is_read_from_the_calibration_file() {
-        assert_eq!(mcp_vref_from_calibration(&serde_json::json!({"kg50_input":"amp2","mcp_vref_v":2.2})), Some(2.2));
-        assert_eq!(mcp_vref_from_calibration(&serde_json::json!({"kg50_input":"amp2"})), None, "older stations omit it");
+        assert_eq!(
+            mcp_vref_from_calibration(&serde_json::json!({"kg50_input":"amp2","mcp_vref_v":2.2})),
+            Some(2.2)
+        );
+        assert_eq!(
+            mcp_vref_from_calibration(&serde_json::json!({"kg50_input":"amp2"})),
+            None,
+            "older stations omit it"
+        );
     }
 
     #[test]
     fn reference_field_renders_bounds_and_measurement_help() {
-        let mut dom = VirtualDom::new(|| rsx! { McpVrefSetting { theme: ThemeConfig::default(), disabled: false } });
+        let mut dom = VirtualDom::new(
+            || rsx! { McpVrefSetting { theme: ThemeConfig::default(), disabled: false } },
+        );
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
         assert!(html.contains("MCP3564R reference (V)"), "{html}");
-        assert!(html.contains("min=\"1.900\"") && html.contains("max=\"2.600\"") && html.contains("step=\"0.001\""));
+        assert!(
+            html.contains("min=\"1.900\"")
+                && html.contains("max=\"2.600\"")
+                && html.contains("step=\"0.001\"")
+        );
         assert!(html.contains("P7/P8 pin 6 (+VREF) and GND"));
         assert!(html.contains("converted automatically"));
         // Nothing to edit until the station reports its setting.

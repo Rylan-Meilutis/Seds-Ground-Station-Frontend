@@ -18,7 +18,11 @@ use super::{
 // Older or custom layouts may omit the GSE sequence buttons. Each is added
 // only when the station's action policy lists its command, so a vehicle
 // without these sequences never shows them.
-fn ensure_sequence_actions(actions: &mut Vec<ActionSpec>, theme: &ThemeConfig, policy: &ActionPolicyMsg) {
+fn ensure_sequence_actions(
+    actions: &mut Vec<ActionSpec>,
+    theme: &ThemeConfig,
+    policy: &ActionPolicyMsg,
+) {
     for (cmd, label) in [
         ("ValveSelfTest", "Valve self-test"),
         ("NitrogenTest", "Nitrogen test"),
@@ -51,19 +55,36 @@ fn redundant_supply_close(cmd: &str) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SupplyGestureOrigin {
-    Pointer { id: i32, touch_companion_pending: bool },
+    Pointer {
+        id: i32,
+        touch_companion_pending: bool,
+    },
     Touch,
     Keyboard,
 }
 impl SupplyGestureOrigin {
     fn is_companion(self, next: Self) -> bool {
-        matches!((self, next), (Self::Pointer { touch_companion_pending: true, .. }, Self::Touch))
+        matches!(
+            (self, next),
+            (
+                Self::Pointer {
+                    touch_companion_pending: true,
+                    ..
+                },
+                Self::Touch
+            )
+        )
     }
     fn owns_pointer(self, id: i32) -> bool {
         matches!(self, Self::Pointer { id: original, .. } if original == id)
     }
     fn finish_pointer(&mut self, id: i32) {
-        if let Self::Pointer { id: original, touch_companion_pending } = self && *original == id {
+        if let Self::Pointer {
+            id: original,
+            touch_companion_pending,
+        } = self
+            && *original == id
+        {
             *touch_companion_pending = false;
         }
     }
@@ -83,9 +104,17 @@ enum SupplyGesture {
 impl SupplyGesture {
     fn current(&self, base: &str, command: &str, now_ms: f64) -> bool {
         match self {
-            Self::Armed { base: original, command: chosen, started_ms, owner, .. } => {
+            Self::Armed {
+                base: original,
+                command: chosen,
+                started_ms,
+                owner,
+                ..
+            } => {
                 let elapsed = now_ms - started_ms;
-                original == base && chosen == command && elapsed.is_finite()
+                original == base
+                    && chosen == command
+                    && elapsed.is_finite()
                     && (0. ..=super::COMMAND_MAX_PRESS_RELEASE_MS).contains(&elapsed)
                     && owner.as_ref().is_some_and(|owner| owner.is_current())
             }
@@ -93,24 +122,40 @@ impl SupplyGesture {
         }
     }
 }
-fn arm_supply_gesture(gesture: &mut Signal<Option<SupplyGesture>>, base: &str, command: &str, next: SupplyGestureOrigin) -> bool {
+fn arm_supply_gesture(
+    gesture: &mut Signal<Option<SupplyGesture>>,
+    base: &str,
+    command: &str,
+    next: SupplyGestureOrigin,
+) -> bool {
     // A new physical gesture retires abandoned intent. Only the touchstart
     // companion of an active touch pointer preserves the first chosen command.
     if matches!(gesture.peek().as_ref(), Some(SupplyGesture::Armed { base: original, origin, .. })
-        if original == base && origin.is_companion(next)) {
+        if original == base && origin.is_companion(next))
+    {
         return false;
     }
     gesture.set(Some(SupplyGesture::Armed {
-        base: base.into(), command: command.into(), started_ms: super::monotonic_now_ms(), origin: next,
+        base: base.into(),
+        command: command.into(),
+        started_ms: super::monotonic_now_ms(),
+        origin: next,
         owner: super::recording_download::ExportOwner::capture_ordinary_selected(|| true).ok(),
     }));
     true
 }
 
-fn finish_supply_pointer(gesture: &mut Signal<Option<SupplyGesture>>, base: &str, id: i32, cancel: bool) {
+fn finish_supply_pointer(
+    gesture: &mut Signal<Option<SupplyGesture>>,
+    base: &str,
+    id: i32,
+    cancel: bool,
+) {
     let owns = matches!(gesture.peek().as_ref(), Some(SupplyGesture::Armed { base: original, origin, owner, .. })
         if original == base && origin.owns_pointer(id) && owner.as_ref().is_some_and(|owner| owner.is_current()));
-    if !owns { return; }
+    if !owns {
+        return;
+    }
     if cancel {
         gesture.set(Some(SupplyGesture::Cancelled));
     } else if let Some(SupplyGesture::Armed { origin, .. }) = gesture.write().as_mut() {
@@ -122,7 +167,9 @@ fn finish_supply_pointer(gesture: &mut Signal<Option<SupplyGesture>>, base: &str
 fn cancel_supply_gesture(gesture: &mut Signal<Option<SupplyGesture>>, base: &str) {
     // Blur from a previously focused valve must not cancel another valve's new press.
     let owned = matches!(gesture.peek().as_ref(), Some(SupplyGesture::Armed { base: original, .. }) if original == base);
-    if owned { gesture.set(Some(SupplyGesture::Cancelled)); }
+    if owned {
+        gesture.set(Some(SupplyGesture::Cancelled));
+    }
 }
 
 #[cfg(test)]
@@ -133,9 +180,19 @@ mod network_utc_reason_tests {
             serde_json::from_value(serde_json::json!({"available":available,"reason":reason,"primary_mode":null,"pending":null,"last":null})).unwrap()
         };
         assert_eq!(super::network_utc_reason(false, None), None);
-        assert_eq!(super::network_utc_reason(true, Some(&proxy(true, ""))), None);
-        assert_eq!(super::network_utc_reason(true, Some(&proxy(false, "waiting for capability"))).as_deref(), Some("Primary GS link not ready: waiting for capability"));
-        assert_eq!(super::network_utc_reason(true, None).as_deref(), Some("Primary GS link not ready"));
+        assert_eq!(
+            super::network_utc_reason(true, Some(&proxy(true, ""))),
+            None
+        );
+        assert_eq!(
+            super::network_utc_reason(true, Some(&proxy(false, "waiting for capability")))
+                .as_deref(),
+            Some("Primary GS link not ready: waiting for capability")
+        );
+        assert_eq!(
+            super::network_utc_reason(true, None).as_deref(),
+            Some("Primary GS link not ready")
+        );
     }
 }
 #[cfg(test)]
@@ -151,23 +208,37 @@ mod sequence_action_tests {
     fn sequence_buttons_are_added_only_for_commands_the_policy_lists() {
         let theme = ThemeConfig::default();
         let mut policy = station_policy();
-        policy.controls.retain(|control| control.cmd != "Turbocharge" && control.cmd != "NitrogenTest");
+        policy
+            .controls
+            .retain(|control| control.cmd != "Turbocharge" && control.cmd != "NitrogenTest");
         let mut actions = Vec::new();
         ensure_sequence_actions(&mut actions, &theme, &policy);
         let cmds = actions.iter().map(|a| a.cmd.as_str()).collect::<Vec<_>>();
-        assert_eq!(cmds, ["ValveSelfTest", "StartFill", "PauseFill", "CancelFill"]);
+        assert_eq!(
+            cmds,
+            ["ValveSelfTest", "StartFill", "PauseFill", "CancelFill"]
+        );
 
         policy.controls.clear();
         let mut none = Vec::new();
         ensure_sequence_actions(&mut none, &theme, &policy);
-        assert!(none.is_empty(), "a vehicle without these commands shows no foreign buttons");
+        assert!(
+            none.is_empty(),
+            "a vehicle without these commands shows no foreign buttons"
+        );
     }
 
     #[test]
     fn new_supply_press_retires_abandoned_intent_but_touch_companion_does_not() {
-        let mut first = SupplyGestureOrigin::Pointer { id: 7, touch_companion_pending: true };
+        let mut first = SupplyGestureOrigin::Pointer {
+            id: 7,
+            touch_companion_pending: true,
+        };
         assert!(first.is_companion(SupplyGestureOrigin::Touch));
-        assert!(!first.is_companion(SupplyGestureOrigin::Pointer { id: 8, touch_companion_pending: true }));
+        assert!(!first.is_companion(SupplyGestureOrigin::Pointer {
+            id: 8,
+            touch_companion_pending: true
+        }));
         assert!(!first.is_companion(SupplyGestureOrigin::Keyboard));
         first.finish_pointer(8);
         assert!(first.is_companion(SupplyGestureOrigin::Touch));
@@ -175,38 +246,50 @@ mod sequence_action_tests {
         assert!(!first.is_companion(SupplyGestureOrigin::Touch));
         assert!(!SupplyGestureOrigin::Touch.is_companion(SupplyGestureOrigin::Touch));
         assert!(!SupplyGestureOrigin::Keyboard.is_companion(SupplyGestureOrigin::Keyboard));
-        assert!(!SupplyGestureOrigin::Pointer { id: 1, touch_companion_pending: false }.is_companion(SupplyGestureOrigin::Touch));
+        assert!(
+            !SupplyGestureOrigin::Pointer {
+                id: 1,
+                touch_companion_pending: false
+            }
+            .is_companion(SupplyGestureOrigin::Touch)
+        );
     }
-
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn nitrogen_and_fill_controls_send_the_expected_websocket_command() {
-        if !super::super::command_owner::isolated_test_child(module_path!(), "nitrogen_and_fill_controls_send_the_expected_websocket_command") { return; }
-        let dom=super::super::command_owner::legacy_test_dom("http://legacy-sequence-fixture.invalid");
-        dom.in_scope(ScopeId::ROOT, || {
-        let mut actions = Vec::new();
-        ensure_sequence_actions(&mut actions, &ThemeConfig::default(), &station_policy());
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let sender = crate::telemetry_dashboard::WsSender { tx };
-        for expected in ["NitrogenTest", "StartFill", "Turbocharge"] {
-            let button = actions
-                .iter()
-                .find(|button| button.cmd == expected)
-                .unwrap();
-            sender.send_cmd(&button.cmd).unwrap();
-            let packet: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap().wire).unwrap();
-            assert_eq!(packet, serde_json::json!({"cmd": expected}));
-            assert!(
-                rx.try_recv().is_err(),
-                "one activation must send one command"
-            );
+        if !super::super::command_owner::isolated_test_child(
+            module_path!(),
+            "nitrogen_and_fill_controls_send_the_expected_websocket_command",
+        ) {
+            return;
         }
-        drop(rx);
-        assert!(
-            sender.send_cmd("StartFill").is_err(),
-            "closed transports must report failure"
-        );
+        let dom =
+            super::super::command_owner::legacy_test_dom("http://legacy-sequence-fixture.invalid");
+        dom.in_scope(ScopeId::ROOT, || {
+            let mut actions = Vec::new();
+            ensure_sequence_actions(&mut actions, &ThemeConfig::default(), &station_policy());
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            let sender = crate::telemetry_dashboard::WsSender { tx };
+            for expected in ["NitrogenTest", "StartFill", "Turbocharge"] {
+                let button = actions
+                    .iter()
+                    .find(|button| button.cmd == expected)
+                    .unwrap();
+                sender.send_cmd(&button.cmd).unwrap();
+                let packet: serde_json::Value =
+                    serde_json::from_str(&rx.try_recv().unwrap().wire).unwrap();
+                assert_eq!(packet, serde_json::json!({"cmd": expected}));
+                assert!(
+                    rx.try_recv().is_err(),
+                    "one activation must send one command"
+                );
+            }
+            drop(rx);
+            assert!(
+                sender.send_cmd("StartFill").is_err(),
+                "closed transports must report failure"
+            );
         });
     }
 
@@ -216,7 +299,10 @@ mod sequence_action_tests {
         let mut actions = Vec::new();
         ensure_sequence_actions(&mut actions, &theme, &station_policy());
         assert_eq!(actions.len(), 6);
-        assert!(!actions.iter().any(|a| redundant_supply_close(&a.cmd)), "No extra per-supply Close action");
+        assert!(
+            !actions.iter().any(|a| redundant_supply_close(&a.cmd)),
+            "No extra per-supply Close action"
+        );
         for cmd in [
             "StartFill",
             "PauseFill",
@@ -240,9 +326,15 @@ mod sequence_action_tests {
         actions.push(actions[0].clone());
         let refs = actions.iter().collect::<Vec<_>>();
         let rows = build_action_rows(&refs);
-        let positions = rows.iter().enumerate().filter_map(|(i,row)|matches!(row,ActionLayoutRow::ColdFlow).then_some(i)).collect::<Vec<_>>();
-        assert_eq!(positions.len(),1);
-        let ActionLayoutRow::Items(items) = &rows[positions[0]-1] else {panic!("Cold Flow must follow valve test controls")};
+        let positions = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| matches!(row, ActionLayoutRow::ColdFlow).then_some(i))
+            .collect::<Vec<_>>();
+        assert_eq!(positions.len(), 1);
+        let ActionLayoutRow::Items(items) = &rows[positions[0] - 1] else {
+            panic!("Cold Flow must follow valve test controls")
+        };
         assert!(items.iter().any(|item|matches!(item,ActionRowItem::Action(action) if action.cmd == "ValveSelfTest" && action.label == "Custom dry valve test")));
     }
     #[test]
@@ -266,7 +358,6 @@ mod sequence_action_tests {
         assert!(!redundant_supply_close("CloseAll"));
         });
     }
-
 }
 
 pub(super) fn btn_style(
@@ -318,13 +409,18 @@ pub(super) fn btn_style(
     )
 }
 
-
 fn cosmetic_output_action(cmd: &str) -> bool {
     matches!(cmd, "ToggleAvBayUnderglow" | "ToggleFlightBuzzer")
 }
 
-fn cosmetic_requested(cmd: &str, requested: Option<bool>, legacy_actuated: Option<bool>) -> Option<bool> {
-    cosmetic_output_action(cmd).then_some(requested.or(legacy_actuated)).flatten()
+fn cosmetic_requested(
+    cmd: &str,
+    requested: Option<bool>,
+    legacy_actuated: Option<bool>,
+) -> Option<bool> {
+    cosmetic_output_action(cmd)
+        .then_some(requested.or(legacy_actuated))
+        .flatten()
 }
 
 /// A backend that reports `requested` sends `actuated` only once the network
@@ -334,14 +430,22 @@ fn cosmetic_confirmed(cmd: &str, requested: Option<bool>, actuated: Option<bool>
     if !cosmetic_output_action(cmd) {
         return None;
     }
-    requested.zip(actuated).and_then(|(requested, actuated)| (requested == actuated).then_some(actuated))
+    requested
+        .zip(actuated)
+        .and_then(|(requested, actuated)| (requested == actuated).then_some(actuated))
 }
 
 /// Underglow and buzzer are SEDSnet network variables with no owner board:
 /// (secondary line, badge). Plain "Unconfirmed" until the network carries the
 /// request; the backend note says when no network value was seen at all.
-fn cosmetic_network_labels<'a>(confirmed: bool, network_note: Option<&'a str>) -> (&'a str, &'static str) {
-    match (confirmed, network_note.map(str::trim).filter(|note| !note.is_empty())) {
+fn cosmetic_network_labels<'a>(
+    confirmed: bool,
+    network_note: Option<&'a str>,
+) -> (&'a str, &'static str) {
+    match (
+        confirmed,
+        network_note.map(str::trim).filter(|note| !note.is_empty()),
+    ) {
         (true, _) => ("Confirmed", "Unconfirmed"),
         (false, Some(note)) => (note, "Unconfirmed"),
         (false, None) => ("Unconfirmed", "Unconfirmed"),
@@ -365,7 +469,9 @@ fn physical_output_action(cmd: &str) -> bool {
 
 fn merge_command_feedback(cmd: &str, observed: Option<bool>, sent: bool) -> Option<bool> {
     // Neither legacy desired-as-actuated nor local send feedback proves owner state.
-    if cosmetic_output_action(cmd) { return None; }
+    if cosmetic_output_action(cmd) {
+        return None;
+    }
     if physical_output_action(cmd) {
         return observed;
     }
@@ -650,9 +756,13 @@ fn network_utc_reason(recovery: bool, proxy: Option<&auth::CommandProxyStatus>) 
     if !recovery || proxy.is_some_and(|status| status.available) {
         return None;
     }
-    Some(proxy.map(|status| status.reason.trim()).filter(|reason| !reason.is_empty())
-        .map(|reason| format!("Primary GS link not ready: {reason}"))
-        .unwrap_or_else(|| "Primary GS link not ready".into()))
+    Some(
+        proxy
+            .map(|status| status.reason.trim())
+            .filter(|reason| !reason.is_empty())
+            .map(|reason| format!("Primary GS link not ready: {reason}"))
+            .unwrap_or_else(|| "Primary GS link not ready".into()),
+    )
 }
 
 fn request_gate_diagnostics(status: &serde_json::Value, recovery: bool) -> String {
@@ -692,46 +802,82 @@ fn request_gate_diagnostics(status: &serde_json::Value, recovery: bool) -> Strin
 /// How long the last good GSE status stays on screen while reads fail (matches
 /// the self-test confirmation's freshness window).
 const STATUS_FRESH_MS: u64 = 10_000;
-const SEQUENCE_INDICATOR_COMMANDS: [&str; 6] = ["ValveSelfTest", "NitrogenTest", "StartFill", "PauseFill", "CancelFill", "Turbocharge"];
+const SEQUENCE_INDICATOR_COMMANDS: [&str; 6] = [
+    "ValveSelfTest",
+    "NitrogenTest",
+    "StartFill",
+    "PauseFill",
+    "CancelFill",
+    "Turbocharge",
+];
 type SequenceIndicators = [Option<super::sequence_indicator::Progress>; 6];
 fn sequence_indicators(status: &serde_json::Value, age_ms: u64, rrls: bool) -> SequenceIndicators {
-    core::array::from_fn(|index| super::sequence_indicator::progress(SEQUENCE_INDICATOR_COMMANDS[index], status, age_ms, rrls))
+    core::array::from_fn(|index| {
+        super::sequence_indicator::progress(
+            SEQUENCE_INDICATOR_COMMANDS[index],
+            status,
+            age_ms,
+            rrls,
+        )
+    })
 }
 #[cfg(test)]
 mod actions_refresh_tests {
     use super::*;
     #[test]
     fn unchanged_clock_ticks_do_not_change_render_projection_but_expiry_does() {
-        let status=serde_json::json!({"phase":"filling","primary_observation":{"fresh":true,"age_ms":400}});
-        let initial=sequence_indicators(&status,0,false);
-        let window=super::super::FILL_DATA_STALE_MS;
-        for age in (0..=window).step_by(250) {assert_eq!(sequence_indicators(&status,age,false),initial);}
-        assert_ne!(sequence_indicators(&status,window+1,false),initial);
-        let remote=sequence_indicators(&status,1600,true);
-        assert_eq!(remote,initial);
-        assert_ne!(sequence_indicators(&status,1601,true),remote);
-        assert_ne!(sequence_indicators(&serde_json::Value::Null,0,false),initial);
-        let paused=serde_json::json!({"phase":"paused"});
-        assert_ne!(sequence_indicators(&paused,0,false),initial);
+        let status = serde_json::json!({"phase":"filling","primary_observation":{"fresh":true,"age_ms":400}});
+        let initial = sequence_indicators(&status, 0, false);
+        let window = super::super::FILL_DATA_STALE_MS;
+        for age in (0..=window).step_by(250) {
+            assert_eq!(sequence_indicators(&status, age, false), initial);
+        }
+        assert_ne!(sequence_indicators(&status, window + 1, false), initial);
+        let remote = sequence_indicators(&status, 1600, true);
+        assert_eq!(remote, initial);
+        assert_ne!(sequence_indicators(&status, 1601, true), remote);
+        assert_ne!(
+            sequence_indicators(&serde_json::Value::Null, 0, false),
+            initial
+        );
+        let paused = serde_json::json!({"phase":"paused"});
+        assert_ne!(sequence_indicators(&paused, 0, false), initial);
     }
 }
 
 fn backend_disabled_reason(control: &super::ActionControl) -> Option<&str> {
-    (!control.enabled).then_some(control.disabled_reason.as_deref()).flatten()
+    (!control.enabled)
+        .then_some(control.disabled_reason.as_deref())
+        .flatten()
         .filter(|reason| !reason.trim().is_empty())
 }
 
 #[component]
-fn UnavailableControls(policy: ActionPolicyMsg, actions: Vec<(String, String)>, theme: ThemeConfig) -> Element {
+fn UnavailableControls(
+    policy: ActionPolicyMsg,
+    actions: Vec<(String, String)>,
+    theme: ThemeConfig,
+) -> Element {
     let mut open = use_signal(|| false);
-    let rows: Vec<_> = actions.iter().filter_map(|(command,label)| {
-        let base=policy.controls.iter().find(|control|control.cmd==*command)?;
-        let dispatch=supply_dispatch_command(command,base.actuated);
-        let control=policy.controls.iter().find(|control|control.cmd==dispatch)?;
-        backend_disabled_reason(control).map(|reason|(label.as_str(),reason))
-    }).collect();
-    if rows.is_empty() && !open() { return rsx!{}; }
-    rsx!{
+    let rows: Vec<_> = actions
+        .iter()
+        .filter_map(|(command, label)| {
+            let base = policy
+                .controls
+                .iter()
+                .find(|control| control.cmd == *command)?;
+            let dispatch = supply_dispatch_command(command, base.actuated);
+            let control = policy
+                .controls
+                .iter()
+                .find(|control| control.cmd == dispatch)?;
+            backend_disabled_reason(control).map(|reason| (label.as_str(), reason))
+        })
+        .collect();
+    if rows.is_empty() && !open() {
+        return rsx! {};
+    }
+    rsx! {
         if !rows.is_empty() {button{r#type:"button",class:"gs-btn",onclick:move |_|open.set(true),"Why are controls unavailable?"}}
         if open(){
             div{style:"position:fixed;inset:0;z-index:199999;background:#000a;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;align-items:center;justify-content:center;box-sizing:border-box;",onkeydown:move|event|{event.stop_propagation();match event.key(){Key::Escape=>{event.prevent_default();open.set(false);},Key::Tab=>{event.prevent_default();super::board_recovery_panel::cycle_modal_focus("gs26-unavailable-controls",event.modifiers().contains(Modifiers::SHIFT));},_=>{}}},
@@ -752,11 +898,15 @@ fn UnavailableControls(policy: ActionPolicyMsg, actions: Vec<(String, String)>, 
 /// station's own abort and acknowledge abort alerts, or reset every system.
 /// Board aborts persist on the boards until Reset all systems or Review recovery.
 #[component]
-pub(super) fn AbortClearBar(theme: ThemeConfig, station_aborted: bool, on_ack: EventHandler<()>) -> Element {
+pub(super) fn AbortClearBar(
+    theme: ThemeConfig,
+    station_aborted: bool,
+    on_ack: EventHandler<()>,
+) -> Element {
     let mut busy = use_signal(|| false);
     let mut message = use_signal(String::new);
     let permitted = auth::can_send_command("ValveSelfTest");
-    rsx!{
+    rsx! {
         section{role:"region","aria-label":"Abort controls",style:"display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;padding:var(--gs-space-3);margin:0 0 var(--gs-space-3);border:1px solid {theme.border_soft};border-radius:var(--gs-radius);background:{theme.panel_background};",
             button{r#type:"button",class:"gs-btn",disabled:*busy.read()||!permitted,
                 onclick:move |_|{
@@ -814,7 +964,9 @@ const GSE_SEQUENCE_GROUP: &str = "GSE sequence actions";
 /// with a GSE sequence control. A layout may place those controls in more
 /// than one section (an older layout without sections beside the added
 /// sequence buttons); the status and its dialogs must still appear once.
-fn gse_status_section<T>(views: &[(ActionSection, bool, T, Vec<ActionLayoutRow>)]) -> Option<ActionSection> {
+fn gse_status_section<T>(
+    views: &[(ActionSection, bool, T, Vec<ActionLayoutRow>)],
+) -> Option<ActionSection> {
     views.iter().find(|(_, _, _, rows)| rows.iter().any(|row| matches!(row, ActionLayoutRow::Heading(label) if *label == GSE_SEQUENCE_GROUP))).map(|view| view.0)
 }
 
@@ -828,15 +980,26 @@ fn sd_retry_block(cmd: &str) -> Option<&'static str> {
     super::igt::sd_retry_blocked(super::igt::IGT_STATUS.read().as_ref())
 }
 
-fn action_enabled(action_cmd: &str, dispatch_cmd: &str, policy: &ActionPolicyMsg, self_test_confirmed: bool, abort_only_mode: bool) -> bool {
+fn action_enabled(
+    action_cmd: &str,
+    dispatch_cmd: &str,
+    policy: &ActionPolicyMsg,
+    self_test_confirmed: bool,
+    abort_only_mode: bool,
+) -> bool {
     action_policy_control_enabled(policy, dispatch_cmd)
         && auth::can_send_command(dispatch_cmd)
         && (action_cmd != "ValveSelfTest" || self_test_confirmed)
         && (!abort_only_mode || action_cmd == "Abort")
 }
 
-fn action_blink(cmd: &str, control: Option<&super::ActionControl>, sequence: Option<super::sequence_indicator::Progress>) -> BlinkMode {
-    if cosmetic_output_action(cmd) || sequence == Some(super::sequence_indicator::Progress::Unknown) {
+fn action_blink(
+    cmd: &str,
+    control: Option<&super::ActionControl>,
+    sequence: Option<super::sequence_indicator::Progress>,
+) -> BlinkMode {
+    if cosmetic_output_action(cmd) || sequence == Some(super::sequence_indicator::Progress::Unknown)
+    {
         BlinkMode::None
     } else {
         control.map(|c| c.blink).unwrap_or(BlinkMode::None)
@@ -861,7 +1024,8 @@ fn control_activity(
             || progress.is_some_and(|p| p.busy)
             || matches!(sequence, Some(Progress::Running | Progress::Paused)),
         prompt: enabled && blink != BlinkMode::None,
-        attention: rejected || progress.is_some_and(|p| matches!(p.state, "failed" | "unconfirmed")),
+        attention: rejected
+            || progress.is_some_and(|p| matches!(p.state, "failed" | "unconfirmed")),
     }
 }
 
@@ -871,22 +1035,31 @@ fn section_alert(section: ActionSection, status: &serde_json::Value) -> bool {
     let overpressure = status["overpressure_latched"].as_bool().unwrap_or(false);
     match section {
         ActionSection::FillSystem => overpressure,
-        ActionSection::Sequences => overpressure
-            || super::gse_panel::tank_sensor_fault(&status["overpressure"]).is_some()
-            || status["request_gate"]["flight_state"].as_str() == Some("Aborted")
-            || status["automatic_abort_claimed"].as_bool().unwrap_or(false),
+        ActionSection::Sequences => {
+            overpressure
+                || super::gse_panel::tank_sensor_fault(&status["overpressure"]).is_some()
+                || status["request_gate"]["flight_state"].as_str() == Some("Aborted")
+                || status["automatic_abort_claimed"].as_bool().unwrap_or(false)
+        }
         _ => false,
     }
 }
 
 fn proxy_request_state(cmd: &str, dispatch_cmd: &str) -> (bool, bool) {
     let proxy = super::COMMAND_PROXY_STATUS.read();
-    let Some(status) = proxy.as_ref() else { return (false, false) };
+    let Some(status) = proxy.as_ref() else {
+        return (false, false);
+    };
     let ours = |operation: &str| operation == cmd || operation == dispatch_cmd;
-    let pending = status.pending.as_ref().is_some_and(|request| ours(&request.operation));
-    let rejected = status.pending.is_none() && status.last.as_ref().is_some_and(|request| {
-        ours(&request.operation) && matches!(request.phase.as_str(), "rejected_by_primary" | "denied")
-    });
+    let pending = status
+        .pending
+        .as_ref()
+        .is_some_and(|request| ours(&request.operation));
+    let rejected = status.pending.is_none()
+        && status.last.as_ref().is_some_and(|request| {
+            ours(&request.operation)
+                && matches!(request.phase.as_str(), "rejected_by_primary" | "denied")
+        });
     (pending, rejected)
 }
 
@@ -910,12 +1083,22 @@ pub fn ActionsTab(
     let mut supply_gesture = use_signal(|| None::<SupplyGesture>);
     // Operator open/closed choices per storage key (operator + mode), read
     // from storage once; `section_revision` re-renders after a toggle.
-    let section_choices = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(HashMap::<String, sections::Choices>::new())));
+    let section_choices = use_hook(|| {
+        std::rc::Rc::new(std::cell::RefCell::new(
+            HashMap::<String, sections::Choices>::new(),
+        ))
+    });
     let mut section_revision = use_signal(|| 0u64);
     // Sections opened because a control was active: kept open for the session.
-    let section_latched = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(BTreeSet::<(String, ActionSection)>::new())));
-    let mut self_test_confirmation = use_signal(|| super::self_test_confirmation::Model::new(*super::WS_EPOCH.peek()));
-    let mut self_test_owner = use_signal(|| None::<std::rc::Rc<super::recording_download::ExportOwner>>);
+    let section_latched = use_hook(|| {
+        std::rc::Rc::new(std::cell::RefCell::new(
+            BTreeSet::<(String, ActionSection)>::new(),
+        ))
+    });
+    let mut self_test_confirmation =
+        use_signal(|| super::self_test_confirmation::Model::new(*super::WS_EPOCH.peek()));
+    let mut self_test_owner =
+        use_signal(|| None::<std::rc::Rc<super::recording_download::ExportOwner>>);
     let self_test_alive = super::recording_download::use_export_lifetime();
     let mut gse_request_gate = use_signal(String::new);
     let mut operational_status = use_signal(|| serde_json::Value::Null);
@@ -930,47 +1113,95 @@ pub fn ActionsTab(
             sequence_now.set(super::monotonic_now_ms());
         }
     });
-    let shared_sequence_status=use_context::<Signal<super::sequence_progress_host::StatusObservation>>();
+    let shared_sequence_status =
+        use_context::<Signal<super::sequence_progress_host::StatusObservation>>();
     use_effect(move || {
-        let observation=shared_sequence_status.read();
-        let current_source=*super::WS_EPOCH.read();
-        let _tick=*sequence_now.read();
-        let now=super::monotonic_now_ms();
-        let mut confirmation=self_test_confirmation.peek().clone();
-        let owner_retired=self_test_owner.peek().as_ref().is_some_and(|owner|!owner.is_current());
+        let observation = shared_sequence_status.read();
+        let current_source = *super::WS_EPOCH.read();
+        let _tick = *sequence_now.read();
+        let now = super::monotonic_now_ms();
+        let mut confirmation = self_test_confirmation.peek().clone();
+        let owner_retired = self_test_owner
+            .peek()
+            .as_ref()
+            .is_some_and(|owner| !owner.is_current());
         if owner_retired {
-            confirmation.retire(current_source,now);
+            confirmation.retire(current_source, now);
             self_test_owner.set(None);
         }
-        confirmation.observe(current_source,observation.source_epoch,observation.requested_at_ms,now,
-            observation.error.is_none().then(||observation.value["dry_self_test_confirmed"].as_bool()).flatten());
-        if *self_test_confirmation.peek()!=confirmation {self_test_confirmation.set(confirmation);}
-        if observation.source_epoch!=current_source {
-            if !operational_status.peek().is_null() {operational_status.set(serde_json::Value::Null);}
-            let next=sequence_indicators(&serde_json::Value::Null,u64::MAX,false);
-            if *displayed_sequence.peek()!=next {displayed_sequence.set(next);}
+        confirmation.observe(
+            current_source,
+            observation.source_epoch,
+            observation.requested_at_ms,
+            now,
+            observation
+                .error
+                .is_none()
+                .then(|| observation.value["dry_self_test_confirmed"].as_bool())
+                .flatten(),
+        );
+        if *self_test_confirmation.peek() != confirmation {
+            self_test_confirmation.set(confirmation);
+        }
+        if observation.source_epoch != current_source {
+            if !operational_status.peek().is_null() {
+                operational_status.set(serde_json::Value::Null);
+            }
+            let next = sequence_indicators(&serde_json::Value::Null, u64::MAX, false);
+            if *displayed_sequence.peek() != next {
+                displayed_sequence.set(next);
+            }
             return;
         }
         // A read that keeps failing leaves the last good status in place with only
         // its error set. Past the freshness window that status (qualification,
         // overpressure, physical panel) is no longer current: say so instead.
-        let unavailable=serde_json::json!({"unavailable":true});
-        let status=if observation.error.is_some()
-            && super::board_recovery_guard::status_age_ms(observation.requested_at_ms,now)>STATUS_FRESH_MS {&unavailable} else {&observation.value};
-        if *operational_status.peek()!=*status {operational_status.set(status.clone());}
-        let recovery=auth::current_status().station_role.as_deref()==Some("rrls");
-        let indicators=sequence_indicators(status,super::board_recovery_guard::status_age_ms(observation.requested_at_ms,now),recovery);
-        if *displayed_sequence.peek()!=indicators {displayed_sequence.set(indicators);}
-        let next=if let Some(error)=observation.error.as_ref() {format!("Cannot read {} GSE gate: {error}",if recovery {"RRLS local backend"} else {"backend"})}
-        else {request_gate_diagnostics(status,recovery)};
-        if *gse_request_gate.peek()!=next {gse_request_gate.set(next);}
+        let unavailable = serde_json::json!({"unavailable":true});
+        let status = if observation.error.is_some()
+            && super::board_recovery_guard::status_age_ms(observation.requested_at_ms, now)
+                > STATUS_FRESH_MS
+        {
+            &unavailable
+        } else {
+            &observation.value
+        };
+        if *operational_status.peek() != *status {
+            operational_status.set(status.clone());
+        }
+        let recovery = auth::current_status().station_role.as_deref() == Some("rrls");
+        let indicators = sequence_indicators(
+            status,
+            super::board_recovery_guard::status_age_ms(observation.requested_at_ms, now),
+            recovery,
+        );
+        if *displayed_sequence.peek() != indicators {
+            displayed_sequence.set(indicators);
+        }
+        let next = if let Some(error) = observation.error.as_ref() {
+            format!(
+                "Cannot read {} GSE gate: {error}",
+                if recovery {
+                    "RRLS local backend"
+                } else {
+                    "backend"
+                }
+            )
+        } else {
+            request_gate_diagnostics(status, recovery)
+        };
+        if *gse_request_gate.peek() != next {
+            gse_request_gate.set(next);
+        }
     });
     let mut all_actions = layout.actions.clone();
     ensure_sequence_actions(&mut all_actions, &theme, &action_policy.read());
-    all_actions.retain(|action| !redundant_supply_close(&action.cmd) && action.cmd != "AutoColdFlow");
+    all_actions
+        .retain(|action| !redundant_supply_close(&action.cmd) && action.cmd != "AutoColdFlow");
     // Recover station is listed only while the station reports its own Abort latch.
     let station_recovery = action_policy.read().station_recovery.clone();
-    all_actions.retain(|action| action.cmd != super::station_recover::COMMAND || station_recovery.is_some());
+    all_actions.retain(|action| {
+        action.cmd != super::station_recover::COMMAND || station_recovery.is_some()
+    });
     for action in &mut all_actions {
         if matches!(action.cmd.as_str(), "Igniter" | "IgniterSequence") {
             action.group = "Manual GSE valves".into();
@@ -987,17 +1218,27 @@ pub fn ActionsTab(
         Vec::new()
     };
     let mut action_policy_snapshot = action_policy.read().clone();
-    super::BOARD_ABORT_SIGNAL.read().constrain_launch_policy(&mut action_policy_snapshot);
+    super::BOARD_ABORT_SIGNAL
+        .read()
+        .constrain_launch_policy(&mut action_policy_snapshot);
     let software_buttons_enabled = action_policy_snapshot.software_buttons_enabled;
     let operating_mode = sections::OperatingMode::from_effective(
-        super::station_mode::current_snapshot()["effective_mode"].as_str(), false);
+        super::station_mode::current_snapshot()["effective_mode"].as_str(),
+        false,
+    );
     let operator = auth::current_status().username;
     let choices_key = sections::storage_key(operator.as_deref(), operating_mode);
     let _ = section_revision();
-    let choices = section_choices.borrow_mut().entry(choices_key.clone())
-        .or_insert_with(|| sections::load(operator.as_deref(), operating_mode)).clone();
+    let choices = section_choices
+        .borrow_mut()
+        .entry(choices_key.clone())
+        .or_insert_with(|| sections::load(operator.as_deref(), operating_mode))
+        .clone();
     let pending_confirmation = super::command_confirmation::pending_command();
-    let held_supply = match supply_gesture.read().as_ref() { Some(SupplyGesture::Armed { base, .. }) => Some(base.clone()), _ => None };
+    let held_supply = match supply_gesture.read().as_ref() {
+        Some(SupplyGesture::Armed { base, .. }) => Some(base.clone()),
+        _ => None,
+    };
     let mut by_section: BTreeMap<ActionSection, Vec<&ActionSpec>> = BTreeMap::new();
     let mut summaries: BTreeMap<ActionSection, SectionSummary> = BTreeMap::new();
     let igt_active = super::igt::current_active();
@@ -1005,14 +1246,21 @@ pub fn ActionsTab(
         let section = ActionSection::of(action.section);
         // HITL lists the ground-test commands; they apply (and show) only
         // with the HITL ground-test replay on.
-        if section == ActionSection::GroundTest && !sections::ground_test_controls_shown(operating_mode, igt_active) {
+        if section == ActionSection::GroundTest
+            && !sections::ground_test_controls_shown(operating_mode, igt_active)
+        {
             continue;
         }
         by_section.entry(section).or_default().push(action);
-        let control = action_policy_snapshot.controls.iter().find(|c| c.cmd == action.cmd);
+        let control = action_policy_snapshot
+            .controls
+            .iter()
+            .find(|c| c.cmd == action.cmd);
         let dispatch_cmd = supply_dispatch_command(&action.cmd, control.and_then(|c| c.actuated));
         let enabled = if action.cmd == super::station_recover::COMMAND {
-            station_recovery.as_ref().is_some_and(|view| view.disabled_reason.is_none())
+            station_recovery
+                .as_ref()
+                .is_some_and(|view| view.disabled_reason.is_none())
         } else if super::igt::ticket_only(&action.cmd) {
             !abort_only_mode && super::igt_view::ticket_disabled_reason(&action.cmd).is_none()
         } else if action.cmd == super::radio_reject_test::COMMAND {
@@ -1022,37 +1270,69 @@ pub fn ActionsTab(
                 *super::WS_CONNECTED_SIGNAL.read(),
             )
         } else {
-            action_enabled(&action.cmd, dispatch_cmd, &action_policy_snapshot, self_test_confirmation.read().confirmed(), abort_only_mode)
-                && sd_retry_block(&action.cmd).is_none()
+            action_enabled(
+                &action.cmd,
+                dispatch_cmd,
+                &action_policy_snapshot,
+                self_test_confirmation.read().confirmed(),
+                abort_only_mode,
+            ) && sd_retry_block(&action.cmd).is_none()
         };
-        let sequence = SEQUENCE_INDICATOR_COMMANDS.iter().position(|command| *command == action.cmd)
+        let sequence = SEQUENCE_INDICATOR_COMMANDS
+            .iter()
+            .position(|command| *command == action.cmd)
             .and_then(|index| displayed_sequence.read()[index]);
         let progress = super::control_progress::view(control.and_then(|c| c.progress.as_ref()));
         let (proxy_pending, proxy_rejected) = proxy_request_state(&action.cmd, dispatch_cmd);
         let pending = proxy_pending
             || super::command_feedback_active(dispatch_cmd)
-            || pending_confirmation.as_deref().is_some_and(|cmd| cmd == action.cmd || cmd == dispatch_cmd)
+            || pending_confirmation
+                .as_deref()
+                .is_some_and(|cmd| cmd == action.cmd || cmd == dispatch_cmd)
             || held_supply.as_deref() == Some(action.cmd.as_str())
             || (action.cmd == "ValveSelfTest" && self_test_confirmation.read().busy());
         summaries.entry(section).or_default().add(control_activity(
-            enabled, action_blink(&action.cmd, control, sequence), sequence, progress.as_ref(), pending, proxy_rejected));
+            enabled,
+            action_blink(&action.cmd, control, sequence),
+            sequence,
+            progress.as_ref(),
+            pending,
+            proxy_rejected,
+        ));
     }
     let present: BTreeSet<ActionSection> = by_section.keys().copied().collect();
-    let sd_retry_in_ground_test = by_section.get(&ActionSection::GroundTest)
-        .is_some_and(|actions| actions.iter().any(|action| action.cmd == super::igt::SD_RETRY));
-    let section_views: Vec<(ActionSection, bool, SectionSummary, Vec<ActionLayoutRow>)> = sections::arrange_for(operating_mode, &present, igt_active)
-        .into_iter()
-        .map(|(section, default_open)| {
-            let mut summary = summaries.get(&section).copied().unwrap_or_default();
-            summary.attention |= section_alert(section, &operational_status.read());
-            let latch = (choices_key.clone(), section);
-            if summary.active() { section_latched.borrow_mut().insert(latch.clone()); }
-            let active = summary.active() || section_latched.borrow().contains(&latch);
-            let open = sections::is_open(section, default_open, sections::explicit(&choices, section), active);
-            let rows = by_section.get(&section).map(|actions| build_action_rows(actions)).unwrap_or_default();
-            (section, open, summary, rows)
-        })
-        .collect();
+    let sd_retry_in_ground_test =
+        by_section
+            .get(&ActionSection::GroundTest)
+            .is_some_and(|actions| {
+                actions
+                    .iter()
+                    .any(|action| action.cmd == super::igt::SD_RETRY)
+            });
+    let section_views: Vec<(ActionSection, bool, SectionSummary, Vec<ActionLayoutRow>)> =
+        sections::arrange_for(operating_mode, &present, igt_active)
+            .into_iter()
+            .map(|(section, default_open)| {
+                let mut summary = summaries.get(&section).copied().unwrap_or_default();
+                summary.attention |= section_alert(section, &operational_status.read());
+                let latch = (choices_key.clone(), section);
+                if summary.active() {
+                    section_latched.borrow_mut().insert(latch.clone());
+                }
+                let active = summary.active() || section_latched.borrow().contains(&latch);
+                let open = sections::is_open(
+                    section,
+                    default_open,
+                    sections::explicit(&choices, section),
+                    active,
+                );
+                let rows = by_section
+                    .get(&section)
+                    .map(|actions| build_action_rows(actions))
+                    .unwrap_or_default();
+                (section, open, summary, rows)
+            })
+            .collect();
     let gse_status_section = gse_status_section(&section_views);
     rsx! {
         div {
@@ -1473,13 +1753,22 @@ pub(super) fn MissionSettings(
     let mut auto_zero_busy = use_signal(|| false);
     let mut auto_zero_message = use_signal(String::new);
     use_effect(move || {
-        if !settings_owner.current() { return; }
+        if !settings_owner.current() {
+            return;
+        }
         spawn(async move {
-            match settings_owner.get::<serde_json::Value>("/api/auto_zero").await {
+            match settings_owner
+                .get::<serde_json::Value>("/api/auto_zero")
+                .await
+            {
                 Ok(value) => {
                     auto_zero.set(value["enabled"].as_bool());
                     // Older stations omit the opt-in field; it is off there.
-                    zero_before_launch.set(value["enabled"].as_bool().map(|_| value["before_launch"].as_bool().unwrap_or(false)));
+                    zero_before_launch.set(
+                        value["enabled"]
+                            .as_bool()
+                            .map(|_| value["before_launch"].as_bool().unwrap_or(false)),
+                    );
                 }
                 Err(_) if !settings_owner.current() => (),
                 Err(error) => {
@@ -1495,12 +1784,13 @@ pub(super) fn MissionSettings(
     let mut fill_targets_status = use_signal(String::new);
     let mut fill_targets_busy = use_signal(|| false);
     use_effect(move || {
-        if !settings_owner.current() { return; }
+        if !settings_owner.current() {
+            return;
+        }
         spawn(async move {
-            match settings_owner.get::<FlightSetupConfig>(
-                "/api/flight_setup",
-            )
-            .await
+            match settings_owner
+                .get::<FlightSetupConfig>("/api/flight_setup")
+                .await
             {
                 Ok(cfg) => flight_setup.set(Some(cfg)),
                 Err(_) if !settings_owner.current() => (),
@@ -1509,12 +1799,13 @@ pub(super) fn MissionSettings(
         });
     });
     use_effect(move || {
-        if !settings_owner.current() { return; }
+        if !settings_owner.current() {
+            return;
+        }
         spawn(async move {
-            match settings_owner.get::<FillTargetsConfig>(
-                "/api/fill_targets",
-            )
-            .await
+            match settings_owner
+                .get::<FillTargetsConfig>("/api/fill_targets")
+                .await
             {
                 Ok(cfg) => {
                     let mut backend_fill_targets = backend_fill_targets;
@@ -1528,7 +1819,9 @@ pub(super) fn MissionSettings(
         });
     });
     use_effect(move || {
-        if !settings_owner.current() { return; }
+        if !settings_owner.current() {
+            return;
+        }
         if fill_targets_status.read().starts_with("Unsaved") {
             return;
         }
@@ -1828,7 +2121,10 @@ fn commit_fill_target_pressure(
 /// `(field, title, targets)` of each fill-target editor: the layout's
 /// `fill_target_fluids` (built-in nitrogen and nitrous when it names none)
 /// that the station's fill-targets document carries.
-fn fill_target_editors(layout: &ActionsTabLayout, cfg: &FillTargetsConfig) -> Vec<(String, String, FluidFillTarget)> {
+fn fill_target_editors(
+    layout: &ActionsTabLayout,
+    cfg: &FillTargetsConfig,
+) -> Vec<(String, String, FluidFillTarget)> {
     super::vehicle_bindings::fluids_of(&layout.fill_target_fluids)
         .into_iter()
         .filter_map(|(id, label)| cfg.fluid(&id).cloned().map(|target| (id, label, target)))
@@ -2070,17 +2366,29 @@ mod cosmetic_request_truth_tests {
                     assert_eq!(merge_command_feedback(cmd, observed, sent), None);
                 }
             }
-            assert_eq!(cosmetic_requested(cmd, Some(false), Some(true)), Some(false));
+            assert_eq!(
+                cosmetic_requested(cmd, Some(false), Some(true)),
+                Some(false)
+            );
             assert_eq!(cosmetic_requested(cmd, None, Some(true)), Some(true));
             // Legacy desired-as-actuated is not network feedback.
             assert_eq!(cosmetic_confirmed(cmd, None, Some(true)), None);
             // Only a network value equal to the request is shown.
             assert_eq!(cosmetic_confirmed(cmd, Some(false), None), None);
             assert_eq!(cosmetic_confirmed(cmd, Some(false), Some(true)), None);
-            assert_eq!(cosmetic_confirmed(cmd, Some(false), Some(false)), Some(false));
+            assert_eq!(
+                cosmetic_confirmed(cmd, Some(false), Some(false)),
+                Some(false)
+            );
         }
-        assert_eq!(cosmetic_confirmed("NitrogenClose", Some(true), Some(true)), None);
-        assert_eq!(merge_command_feedback("NitrogenClose", Some(false), true), Some(false));
+        assert_eq!(
+            cosmetic_confirmed("NitrogenClose", Some(true), Some(true)),
+            None
+        );
+        assert_eq!(
+            merge_command_feedback("NitrogenClose", Some(false), true),
+            Some(false)
+        );
         assert_eq!(merge_command_feedback("NitrogenClose", None, true), None);
     }
 }
@@ -2094,11 +2402,14 @@ mod disabled_reason_tests {
             "cmd":"Nitrogen","enabled":false,"blink":"none","actuated":null,
             "disabled_reason":"Fill-system manual control is unavailable while the launch sequence is active."
         })).unwrap();
-        assert_eq!(backend_disabled_reason(&control),control.disabled_reason.as_deref());
-        control.enabled=true;
+        assert_eq!(
+            backend_disabled_reason(&control),
+            control.disabled_reason.as_deref()
+        );
+        control.enabled = true;
         assert!(backend_disabled_reason(&control).is_none());
-        control.enabled=false;
-        control.disabled_reason=None;
+        control.enabled = false;
+        control.disabled_reason = None;
         assert!(backend_disabled_reason(&control).is_none());
     }
 }
@@ -2111,15 +2422,30 @@ mod network_note_tests {
         let waiting = "Waiting for network confirmation";
         let legacy_owner = "RF Board not reachable; applies when it reconnects";
         let cases = [
-            (cosmetic_network_labels(false, Some(waiting)), (waiting, "Unconfirmed")),
-            (cosmetic_network_labels(false, None), ("Unconfirmed", "Unconfirmed")),
-            (cosmetic_network_labels(false, Some("  ")), ("Unconfirmed", "Unconfirmed")),
-            (cosmetic_network_labels(true, Some(waiting)), ("Confirmed", "Unconfirmed")),
+            (
+                cosmetic_network_labels(false, Some(waiting)),
+                (waiting, "Unconfirmed"),
+            ),
+            (
+                cosmetic_network_labels(false, None),
+                ("Unconfirmed", "Unconfirmed"),
+            ),
+            (
+                cosmetic_network_labels(false, Some("  ")),
+                ("Unconfirmed", "Unconfirmed"),
+            ),
+            (
+                cosmetic_network_labels(true, Some(waiting)),
+                ("Confirmed", "Unconfirmed"),
+            ),
         ];
         for (labels, expected) in cases {
             assert_eq!(labels, expected);
             for text in [labels.0, labels.1] {
-                assert!(!text.to_lowercase().contains("owner") && !text.contains("Board"), "{text}");
+                assert!(
+                    !text.to_lowercase().contains("owner") && !text.contains("Board"),
+                    "{text}"
+                );
             }
         }
         // An older backend's owner note is ignored, never shown.
@@ -2128,7 +2454,10 @@ mod network_note_tests {
             "owner_note":legacy_owner
         })).unwrap();
         assert!(control.network_note.is_none());
-        assert_eq!(cosmetic_network_labels(false, control.network_note.as_deref()).0, "Unconfirmed");
+        assert_eq!(
+            cosmetic_network_labels(false, control.network_note.as_deref()).0,
+            "Unconfirmed"
+        );
     }
     #[test]
     fn network_note_deserializes_and_defaults_to_none() {
@@ -2136,10 +2465,14 @@ mod network_note_tests {
             "cmd":"ToggleAvBayUnderglow","enabled":true,"blink":"none","actuated":null,"requested":true,
             "network_note":"Waiting for network confirmation"
         })).unwrap();
-        assert_eq!(control.network_note.as_deref(), Some("Waiting for network confirmation"));
+        assert_eq!(
+            control.network_note.as_deref(),
+            Some("Waiting for network confirmation")
+        );
         let legacy: super::super::ActionControl = serde_json::from_value(serde_json::json!({
             "cmd":"ToggleAvBayUnderglow","enabled":true,"blink":"none","actuated":null
-        })).unwrap();
+        }))
+        .unwrap();
         assert!(legacy.network_note.is_none());
     }
 }
@@ -2160,25 +2493,41 @@ mod fill_target_fluid_tests {
     }
 
     fn titles(layout: &ActionsTabLayout) -> Vec<(String, String)> {
-        fill_target_editors(layout, &targets()).into_iter().map(|(field, title, _)| (field, title)).collect()
+        fill_target_editors(layout, &targets())
+            .into_iter()
+            .map(|(field, title, _)| (field, title))
+            .collect()
     }
 
     /// SEDS: the station's layout names nitrogen and nitrous, the editors
     /// read as before; a layout naming none gets the same two.
     #[test]
     fn fill_target_editors_follow_the_layout_fluids() {
-        let file: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/backend-contract/replay-export/flight.json")).unwrap();
-        let seds: ActionsTabLayout = serde_json::from_value(file["layout"]["actions_tab"].clone()).unwrap();
-        let expected = vec![("nitrogen".to_string(), "Nitrogen".to_string()), ("nitrous".to_string(), "Nitrous".to_string())];
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/backend-contract/replay-export/flight.json"
+        ))
+        .unwrap();
+        let seds: ActionsTabLayout =
+            serde_json::from_value(file["layout"]["actions_tab"].clone()).unwrap();
+        let expected = vec![
+            ("nitrogen".to_string(), "Nitrogen".to_string()),
+            ("nitrous".to_string(), "Nitrous".to_string()),
+        ];
         assert_eq!(titles(&seds), expected);
-        let bare: ActionsTabLayout = serde_json::from_value(serde_json::json!({"actions": []})).unwrap();
+        let bare: ActionsTabLayout =
+            serde_json::from_value(serde_json::json!({"actions": []})).unwrap();
         assert_eq!(titles(&bare), expected);
         // Another station renames and reorders them; a fluid the fill-targets
         // document does not carry gets no editor.
         let other: ActionsTabLayout = serde_json::from_value(serde_json::json!({"actions": [], "fill_target_fluids": [
             {"id": "nitrous", "label": "Oxidizer"}, {"id": "ethanol", "label": "Fuel"}, {"id": "nitrogen", "label": "Pressurant"}]})).unwrap();
-        assert_eq!(titles(&other), [("nitrous".to_string(), "Oxidizer".to_string()), ("nitrogen".to_string(), "Pressurant".to_string())]);
+        assert_eq!(
+            titles(&other),
+            [
+                ("nitrous".to_string(), "Oxidizer".to_string()),
+                ("nitrogen".to_string(), "Pressurant".to_string())
+            ]
+        );
         let (_, _, target) = &fill_target_editors(&other, &targets())[0];
         assert_eq!(target.target_mass_kg, 8.0);
     }

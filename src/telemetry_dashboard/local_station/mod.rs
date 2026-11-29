@@ -19,8 +19,8 @@ pub(crate) mod station;
 pub(crate) use station::LocalStation;
 
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 
 thread_local! {
     /// Local sessions alive on this (UI) thread. Zero whenever the offline
@@ -62,7 +62,11 @@ impl Mode {
     }
     /// The `mode` the offline 3D player understands.
     pub fn player_mode(self) -> &'static str {
-        if self == Mode::TestFire { "test_fire" } else { "flight" }
+        if self == Mode::TestFire {
+            "test_fire"
+        } else {
+            "flight"
+        }
     }
 }
 
@@ -191,22 +195,69 @@ const GPS_TYPES: &[&str] = &["GPS_DATA", "GPS"];
 
 impl Session {
     pub fn new(parts: SessionParts) -> Self {
-        let SessionParts { source, title, mode, provenance, layout, mut boards, mut samples, mut states, alerts, calibration, recordings, replay_document, vehicle_geometry, notes, epoch_ms } = parts;
+        let SessionParts {
+            source,
+            title,
+            mode,
+            provenance,
+            layout,
+            mut boards,
+            mut samples,
+            mut states,
+            alerts,
+            calibration,
+            recordings,
+            replay_document,
+            vehicle_geometry,
+            notes,
+            epoch_ms,
+        } = parts;
         samples.sort_by_key(|s| s.t_ms);
         states.sort_by_key(|s| s.0);
         let mut index: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
         for (i, s) in samples.iter().enumerate() {
-            index.entry((s.data_type.clone(), s.sender.clone())).or_default().push(i);
+            index
+                .entry((s.data_type.clone(), s.sender.clone()))
+                .or_default()
+                .push(i);
         }
         for (_, sender) in index.keys() {
             if !sender.is_empty() && !boards.iter().any(|b| &b.sender == sender) {
-                boards.push(Board { sender: sender.clone(), label: sender.clone() });
+                boards.push(Board {
+                    sender: sender.clone(),
+                    label: sender.clone(),
+                });
             }
         }
         LIVE_SESSIONS.with(|n| n.set(n.get() + 1));
         Self {
-            source, title, mode, provenance, layout, boards, samples, states, alerts, calibration, recordings, replay_document, vehicle_geometry, notes, epoch_ms,
-            csv: None, manifest: None, predicted: None, plans: Vec::new(), terrain: None, trajectory: None, recovery_search: None, routes: BTreeMap::new(), lists: BTreeMap::new(), exports: None, media: None, index,
+            source,
+            title,
+            mode,
+            provenance,
+            layout,
+            boards,
+            samples,
+            states,
+            alerts,
+            calibration,
+            recordings,
+            replay_document,
+            vehicle_geometry,
+            notes,
+            epoch_ms,
+            csv: None,
+            manifest: None,
+            predicted: None,
+            plans: Vec::new(),
+            terrain: None,
+            trajectory: None,
+            recovery_search: None,
+            routes: BTreeMap::new(),
+            lists: BTreeMap::new(),
+            exports: None,
+            media: None,
+            index,
         }
     }
 
@@ -226,7 +277,10 @@ impl Session {
     }
 
     fn rows(&self, data_type: &str, sender: Option<&str>) -> impl Iterator<Item = &Vec<usize>> {
-        self.index.iter().filter(move |((ty, s), _)| ty == data_type && sender.is_none_or(|want| want == s)).map(|(_, v)| v)
+        self.index
+            .iter()
+            .filter(move |((ty, s), _)| ty == data_type && sender.is_none_or(|want| want == s))
+            .map(|(_, v)| v)
     }
 
     /// The newest row of `data_type` (from `sender`, if given) at or before `at`.
@@ -240,24 +294,29 @@ impl Session {
             .max_by_key(|s| s.t_ms)
     }
 
-
-
     pub fn state_at(&self, at: i64) -> String {
         let n = self.states.partition_point(|s| s.0 <= at);
-        n.checked_sub(1).map(|k| self.states[k].1.clone()).unwrap_or_else(|| "Unknown".into())
+        n.checked_sub(1)
+            .map(|k| self.states[k].1.clone())
+            .unwrap_or_else(|| "Unknown".into())
     }
-
 
     /// The board as `GET /api/boards` reports it at `at`.
     pub fn board_status(&self, at: i64) -> Vec<Value> {
         self.boards
             .iter()
             .map(|b| {
-                let last = self.index.iter().filter(|((_, s), _)| s == &b.sender).filter_map(|(_, rows)| {
-                    let n = rows.partition_point(|&i| self.samples[i].t_ms <= at);
-                    n.checked_sub(1).map(|k| (self.samples[rows[k]].t_ms, n))
+                let last = self
+                    .index
+                    .iter()
+                    .filter(|((_, s), _)| s == &b.sender)
+                    .filter_map(|(_, rows)| {
+                        let n = rows.partition_point(|&i| self.samples[i].t_ms <= at);
+                        n.checked_sub(1).map(|k| (self.samples[rows[k]].t_ms, n))
+                    });
+                let (last, count) = last.fold((None::<i64>, 0usize), |(m, c), (t, n)| {
+                    (Some(m.map_or(t, |m| m.max(t))), c + n)
                 });
-                let (last, count) = last.fold((None::<i64>, 0usize), |(m, c), (t, n)| (Some(m.map_or(t, |m| m.max(t))), c + n));
                 json!({
                     "board": b.sender, "board_label": b.label, "sender_id": b.sender,
                     "seen": last.is_some(), "packet_count": count,
@@ -278,7 +337,13 @@ impl Session {
                 .filter_map(|s| {
                     let lat = s.values.first().copied().flatten()?;
                     let lon = s.values.get(1).copied().flatten()?;
-                    (lat.abs() > 0.0001 && lon.abs() > 0.0001).then(|| (lat as f64, lon as f64, s.values.get(2).copied().flatten().unwrap_or(0.0)))
+                    (lat.abs() > 0.0001 && lon.abs() > 0.0001).then(|| {
+                        (
+                            lat as f64,
+                            lon as f64,
+                            s.values.get(2).copied().flatten().unwrap_or(0.0),
+                        )
+                    })
                 })
                 .collect();
             if !rows.is_empty() {
@@ -287,8 +352,6 @@ impl Session {
         }
         Vec::new()
     }
-
-
 
     /// A station route answered from this session at time `at`: the same
     /// JSON a Ground Station returns (status, body). `None`: not served.
@@ -361,27 +424,53 @@ impl Session {
 
     /// A bundle's filtered list entry (`derived/burn_reports.json`), else empty.
     pub(crate) fn listed(&self, path: &str) -> Value {
-        self.lists.get(path).cloned().unwrap_or_else(|| Value::Array(Vec::new()))
+        self.lists
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| Value::Array(Vec::new()))
     }
 
     /// Map tiles carried by a bundle, "z/x/y" -> bytes.
     pub(crate) fn tiles(&self) -> super::station_link::Tiles {
         self.routes
             .iter()
-            .filter_map(|(route, entry)| Some((route.strip_prefix("/tiles/")?.strip_suffix(".jpg")?.to_string(), entry.body.clone())))
+            .filter_map(|(route, entry)| {
+                Some((
+                    route
+                        .strip_prefix("/tiles/")?
+                        .strip_suffix(".jpg")?
+                        .to_string(),
+                    entry.body.clone(),
+                ))
+            })
             .collect()
     }
 
     /// A bundle entry (or a map tile) for `GET path`, as the station sent it.
-    pub(crate) fn route_entry(&self, path: &str, query: &str) -> Option<super::station_link::Reply> {
+    pub(crate) fn route_entry(
+        &self,
+        path: &str,
+        query: &str,
+    ) -> Option<super::station_link::Reply> {
         let full = format!("{path}?{query}");
         let prefix = format!("{path}?");
-        let entry = (!query.is_empty()).then(|| self.routes.get(&full)).flatten()
+        let entry = (!query.is_empty())
+            .then(|| self.routes.get(&full))
+            .flatten()
             .or_else(|| self.routes.get(path))
-            .or_else(|| self.routes.range(prefix.clone()..).next().filter(|(k, _)| k.starts_with(&prefix)).map(|(_, v)| v))?;
-        Some(super::station_link::Reply { status: 200, body: entry.body.as_ref().clone(), content_type: entry.media_type.clone() })
+            .or_else(|| {
+                self.routes
+                    .range(prefix.clone()..)
+                    .next()
+                    .filter(|(k, _)| k.starts_with(&prefix))
+                    .map(|(_, v)| v)
+            })?;
+        Some(super::station_link::Reply {
+            status: 200,
+            body: entry.body.as_ref().clone(),
+            content_type: entry.media_type.clone(),
+        })
     }
-
 }
 
 #[cfg(test)]

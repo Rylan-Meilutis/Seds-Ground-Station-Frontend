@@ -72,7 +72,12 @@ pub(crate) enum Reading {
 
 impl Reading {
     /// A channel of a row: over range wins over any value the row carries.
-    pub(crate) fn of(values: &[Option<f32>], over_range: u32, over_range_low: u32, index: usize) -> Self {
+    pub(crate) fn of(
+        values: &[Option<f32>],
+        over_range: u32,
+        over_range_low: u32,
+        index: usize,
+    ) -> Self {
         if let Some(state) = OverRange::from_bits(over_range, over_range_low, index) {
             return Self::OverRange(state);
         }
@@ -152,11 +157,17 @@ mod tests {
         assert_eq!(Reading::of(&[None], 0, 0, 0).display(fmt, "-"), "-");
         assert_eq!(Reading::of(&[None], 0, 0, 0).display(fmt, "—"), "—");
         assert_eq!(Reading::of(&[], 0, 0, 3), Reading::Missing);
-        assert_eq!(Reading::of(&[Some(1.5)], 0b10, 0, 0).display(fmt, "-"), "1.50 kg");
+        assert_eq!(
+            Reading::of(&[Some(1.5)], 0b10, 0, 0).display(fmt, "-"),
+            "1.50 kg"
+        );
         assert_eq!(OverRange::from_text(" OVR "), Some(OverRange::High));
         assert_eq!(OverRange::from_text("−OVR"), Some(OverRange::Low));
         assert_eq!(OverRange::from_text("1.0"), None);
-        assert_eq!(OverRange::High.title(), "ADC over range: reading is not valid");
+        assert_eq!(
+            OverRange::High.title(),
+            "ADC over range: reading is not valid"
+        );
     }
 
     #[test]
@@ -169,9 +180,15 @@ mod tests {
         }
         let ovr = render("OVR");
         assert!(ovr.contains("class=\"gs-ovr\""), "{ovr}");
-        assert!(ovr.contains("ADC over range: reading is not valid"), "{ovr}");
+        assert!(
+            ovr.contains("ADC over range: reading is not valid"),
+            "{ovr}"
+        );
         assert!(render("−OVR").contains("data-over-range=\"low\""));
         let plain = render("12.0 kg");
-        assert!(!plain.contains("gs-ovr") && plain.contains("12.0 kg"), "{plain}");
+        assert!(
+            !plain.contains("gs-ovr") && plain.contains("12.0 kg"),
+            "{plain}"
+        );
     }
 }

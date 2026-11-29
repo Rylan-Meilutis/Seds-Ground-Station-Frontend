@@ -96,8 +96,13 @@ impl ExportOwner {
         self.base == UrlConfig::base_http() && auth::request_identity_is_current(&self.identity)
     }
     pub(crate) fn is_current(&self) -> bool {
-        if !self.alive.load(Ordering::Acquire) || !(self.selection)()
-            || self.policy.as_ref().is_some_and(|lease| lease.check_form_current().is_err()) {
+        if !self.alive.load(Ordering::Acquire)
+            || !(self.selection)()
+            || self
+                .policy
+                .as_ref()
+                .is_some_and(|lease| lease.check_form_current().is_err())
+        {
             return false;
         }
         let Ok(metrics) = super::super::FRONTEND_NETWORK_METRICS_STATE.lock() else {
@@ -113,7 +118,9 @@ impl ExportOwner {
         connection
             && Arc::ptr_eq(&self.alive, &dashboard_alive())
             && self.mount == dashboard_gen()
-            && self.data_epoch.is_none_or(|epoch| epoch == frontend_data_clear_epoch())
+            && self
+                .data_epoch
+                .is_none_or(|epoch| epoch == frontend_data_clear_epoch())
             && self.ws_epoch == *super::super::WS_EPOCH.read()
             && self.skip_tls == UrlConfig::_skip_tls_verify()
             && self.session.is_current(
@@ -150,13 +157,21 @@ impl ExportOwner {
     }
     pub(crate) fn check_ordinary(&self) -> Result<(), String> {
         if self.policy.is_none() {
-            return Err("Original ordinary policy owner is missing; create a fresh request.".into());
+            return Err(
+                "Original ordinary policy owner is missing; create a fresh request.".into(),
+            );
         }
         self.check()
     }
     /// The original optional wire epoch. Never re-read current policy to send.
-    pub(crate) fn control_origin(&self) -> Option<&str> { self.policy.as_ref().and_then(|lease| lease.control_origin()) }
-    pub(crate) fn has_ordinary_policy(&self) -> bool { self.policy.is_some() }
+    pub(crate) fn control_origin(&self) -> Option<&str> {
+        self.policy
+            .as_ref()
+            .and_then(|lease| lease.control_origin())
+    }
+    pub(crate) fn has_ordinary_policy(&self) -> bool {
+        self.policy.is_some()
+    }
     pub(crate) fn policy_epoch(&self) -> Option<&str> {
         self.policy.as_ref().and_then(|lease| lease.epoch())
     }

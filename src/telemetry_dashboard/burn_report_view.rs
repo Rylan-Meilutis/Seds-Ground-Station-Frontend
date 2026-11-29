@@ -92,16 +92,28 @@ pub(crate) struct Report {
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
 /// over range above full scale.
 pub(crate) fn impulse_text(r: &Report) -> String {
-    let value = format!("{:.0} ± {:.0} N·s", r.summary.total_impulse_ns, r.impulse_sigma_ns);
-    if r.impulse_lower_bound { format!("≥ {value} (lower bound: thrust load cell over range)") } else { value }
+    let value = format!(
+        "{:.0} ± {:.0} N·s",
+        r.summary.total_impulse_ns, r.impulse_sigma_ns
+    );
+    if r.impulse_lower_bound {
+        format!("≥ {value} (lower bound: thrust load cell over range)")
+    } else {
+        value
+    }
 }
 
 /// The "ADC over range" row, when the thrust load cells left a gap.
 pub(crate) fn over_range_row(r: &Report) -> Option<(String, String)> {
-    (r.over_range_gap_s > 0.0).then(|| (
-        "ADC over range".to_owned(),
-        format!("{:.3} s with no thrust data (load cell beyond full scale)", r.over_range_gap_s),
-    ))
+    (r.over_range_gap_s > 0.0).then(|| {
+        (
+            "ADC over range".to_owned(),
+            format!(
+                "{:.3} s with no thrust data (load cell beyond full scale)",
+                r.over_range_gap_s
+            ),
+        )
+    })
 }
 
 pub(crate) fn detail_path(id: &str) -> String {
@@ -112,14 +124,20 @@ pub(crate) fn detail_path(id: &str) -> String {
 pub(crate) fn encode_segment(id: &str) -> String {
     id.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
 }
 
 pub(crate) fn status_badge(status: &str) -> &'static str {
-    if status == "final" { "FINAL" } else { "PROVISIONAL" }
+    if status == "final" {
+        "FINAL"
+    } else {
+        "PROVISIONAL"
+    }
 }
 
 pub(crate) fn severity_class(severity: &str) -> &'static str {
@@ -137,7 +155,13 @@ pub(crate) fn polyline(curve: &[[f64; 2]], w: f64, h: f64) -> (String, f64, f64)
     let points = curve
         .iter()
         .filter(|p| p[0].is_finite() && p[1].is_finite())
-        .map(|p| format!("{:.1},{:.1}", p[0] / t_max * w, h - p[1].max(0.0) / f_max * h))
+        .map(|p| {
+            format!(
+                "{:.1},{:.1}",
+                p[0] / t_max * w,
+                h - p[1].max(0.0) / f_max * h
+            )
+        })
         .collect::<Vec<_>>()
         .join(" ");
     (points, t_max, f_max)
@@ -147,8 +171,14 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     let s = &r.summary;
     let mut rows = vec![
         ("Total impulse".to_owned(), impulse_text(r)),
-        ("Burn time (5% of peak)".to_owned(), format!("{:.2} s", s.burn_time_s)),
-        ("Peak / average thrust".to_owned(), format!("{:.0} N / {:.0} N", s.peak_thrust_n, r.average_thrust_n)),
+        (
+            "Burn time (5% of peak)".to_owned(),
+            format!("{:.2} s", s.burn_time_s),
+        ),
+        (
+            "Peak / average thrust".to_owned(),
+            format!("{:.0} N / {:.0} N", s.peak_thrust_n, r.average_thrust_n),
+        ),
     ];
     rows.extend(over_range_row(r));
     if let Some(m) = r.fill_at_ignition_kg {
@@ -156,9 +186,14 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     }
     rows.push((
         "Propellant consumed".to_owned(),
-        r.propellant_consumed_kg.map_or_else(|| "not measured".to_owned(), |m| format!("{m:.2} kg")),
+        r.propellant_consumed_kg
+            .map_or_else(|| "not measured".to_owned(), |m| format!("{m:.2} kg")),
     ));
-    rows.push(("Effective Isp".to_owned(), r.isp_s.map_or_else(|| "—".to_owned(), |v| format!("{v:.0} s"))));
+    rows.push((
+        "Effective Isp".to_owned(),
+        r.isp_s
+            .map_or_else(|| "—".to_owned(), |v| format!("{v:.0} s")),
+    ));
     rows.push((
         "Chamber pressure".to_owned(),
         match &r.chamber {
@@ -348,23 +383,42 @@ mod tests {
         assert_eq!(r.curve.len(), 4);
         let rows = report_rows(&r);
         assert_eq!(rows[0].1, "9192 ± 900 N·s");
-        assert!(rows.iter().any(|(k, v)| k == "Propellant consumed" && v == "not measured"));
-        assert!(!rows.iter().any(|(k, _)| k == "ADC over range"), "older reports: no over-range row");
+        assert!(
+            rows.iter()
+                .any(|(k, v)| k == "Propellant consumed" && v == "not measured")
+        );
+        assert!(
+            !rows.iter().any(|(k, _)| k == "ADC over range"),
+            "older reports: no over-range row"
+        );
         let mut over = r.clone();
         over.impulse_lower_bound = true;
         over.over_range_gap_s = 0.125;
         let rows = report_rows(&over);
-        assert_eq!(rows[0].1, "≥ 9192 ± 900 N·s (lower bound: thrust load cell over range)");
-        assert!(rows.iter().any(|(k, v)| k == "ADC over range" && v == "0.125 s with no thrust data (load cell beyond full scale)"));
-        assert!(rows.iter().any(|(k, v)| k == "Chamber pressure" && v == "not valid"));
+        assert_eq!(
+            rows[0].1,
+            "≥ 9192 ± 900 N·s (lower bound: thrust load cell over range)"
+        );
+        assert!(rows.iter().any(|(k, v)| k == "ADC over range"
+            && v == "0.125 s with no thrust data (load cell beyond full scale)"));
+        assert!(
+            rows.iter()
+                .any(|(k, v)| k == "Chamber pressure" && v == "not valid")
+        );
         let empty: Report = serde_json::from_value(json!({})).unwrap();
         // A live provisional report has no capture yet: the list still decodes.
-        let live: List = serde_json::from_value(json!({"reports": [{"id": "live-3", "capture_id": null, "status": "provisional"}]})).unwrap();
+        let live: List = serde_json::from_value(
+            json!({"reports": [{"id": "live-3", "capture_id": null, "status": "provisional"}]}),
+        )
+        .unwrap();
         assert_eq!(live.reports[0].capture_id, None);
         assert!(empty.curve.is_empty());
         let (points, t, f) = polyline(&r.curve, 100.0, 50.0);
         assert_eq!((t, f), (7.5, 3295.0));
-        assert!(points.starts_with("0.0,50.0 ") && points.ends_with("100.0,50.0"), "{points}");
+        assert!(
+            points.starts_with("0.0,50.0 ") && points.ends_with("100.0,50.0"),
+            "{points}"
+        );
         assert_eq!(detail_path("a b/c"), "/api/burn_reports/a%20b%2Fc");
         assert_eq!(status_badge("final"), "FINAL");
         assert_eq!(status_badge("provisional"), "PROVISIONAL");
@@ -373,8 +427,10 @@ mod tests {
     fn render(list: List, detail: Option<Report>) -> String {
         let selected = detail.as_ref().map(|d| d.summary.id.clone());
         let mut dom = VirtualDom::new_with_props(
-            |(list, detail, selected): (List, Option<Report>, Option<String>)| rsx! {
-                BurnReportsView { theme: super::super::layout::ThemeConfig::default(), list: Some(Ok(list)), detail: detail.map(Ok), selected, on_open: |_| {} }
+            |(list, detail, selected): (List, Option<Report>, Option<String>)| {
+                rsx! {
+                    BurnReportsView { theme: super::super::layout::ThemeConfig::default(), list: Some(Ok(list)), detail: detail.map(Ok), selected, on_open: |_| {} }
+                }
             },
             (list, detail, selected),
         );
@@ -385,14 +441,30 @@ mod tests {
     #[test]
     fn provisional_and_final_badges_and_simulated() {
         let prov = report("provisional", true);
-        let page = render(List { reports: vec![prov.summary.clone()] }, Some(prov));
-        assert!(page.contains("PROVISIONAL") && page.contains("SIMULATED"), "{page}");
+        let page = render(
+            List {
+                reports: vec![prov.summary.clone()],
+            },
+            Some(prov),
+        );
+        assert!(
+            page.contains("PROVISIONAL") && page.contains("SIMULATED"),
+            "{page}"
+        );
         assert!(page.contains("Provisional: computed from the station"));
         assert!(page.contains("data-thrust-plot"));
         assert!(page.contains("KG1000 open lead 0-0.65 s"));
         let fin = report("final", false);
-        let page = render(List { reports: vec![fin.summary.clone()] }, Some(fin));
-        assert!(page.contains("FINAL") && !page.contains("SIMULATED") && !page.contains("Provisional:"), "{page}");
+        let page = render(
+            List {
+                reports: vec![fin.summary.clone()],
+            },
+            Some(fin),
+        );
+        assert!(
+            page.contains("FINAL") && !page.contains("SIMULATED") && !page.contains("Provisional:"),
+            "{page}"
+        );
         assert!(render(List::default(), None).contains("No burns measured yet."));
     }
 }

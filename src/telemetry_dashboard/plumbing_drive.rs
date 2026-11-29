@@ -21,7 +21,10 @@ fn selection_context(value: &Value) -> Value {
 /// `None` when the station has sent no change. The flag marks a failure.
 fn apply_status(value: &Value) -> Option<(bool, String)> {
     let apply = &value["apply"];
-    let mode = apply["mode"].as_str().unwrap_or("selected").replace('_', "-");
+    let mode = apply["mode"]
+        .as_str()
+        .unwrap_or("selected")
+        .replace('_', "-");
     match apply["state"].as_str()? {
         "applying" => Some((
             false,
@@ -30,12 +33,17 @@ fn apply_status(value: &Value) -> Option<(bool, String)> {
                 retry => format!("Applying {mode} drive… (retry {retry})"),
             },
         )),
-        "applied" => Some((false, format!("Applied: the actuator's readback confirms the {mode} drive."))),
+        "applied" => Some((
+            false,
+            format!("Applied: the actuator's readback confirms the {mode} drive."),
+        )),
         "failed" => Some((
             true,
             format!(
                 "Drive change not applied: {}",
-                apply["reason"].as_str().unwrap_or("the actuator did not confirm it.")
+                apply["reason"]
+                    .as_str()
+                    .unwrap_or("the actuator did not confirm it.")
             ),
         )),
         _ => None,
@@ -111,9 +119,15 @@ async fn save_to_source(context: &SourceContext, body: &Value) -> Result<Value, 
     }
     let owner = context.owner.as_ref().map_err(Clone::clone)?;
     owner.check_ordinary()?;
-    let local = super::station_link::request("POST", "/api/actuator/plumbing/settings", Some(body.to_string().as_bytes()));
+    let local = super::station_link::request(
+        "POST",
+        "/api/actuator/plumbing/settings",
+        Some(body.to_string().as_bytes()),
+    );
     #[cfg(target_arch = "wasm32")]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
+    let (status, text) = if let Some(reply) = &local {
+        (reply.status, reply.text())
+    } else {
         let base = if context.base.is_empty() {
             web_sys::window()
                 .ok_or("No window")?
@@ -147,7 +161,10 @@ async fn save_to_source(context: &SourceContext, body: &Value) -> Result<Value, 
         };
         let timeout = gloo_timers::future::TimeoutFuture::new(8000);
         futures_util::pin_mut!(fetch, timeout);
-        match owner.wait(futures_util::future::select(fetch, timeout)).await? {
+        match owner
+            .wait(futures_util::future::select(fetch, timeout))
+            .await?
+        {
             futures_util::future::Either::Left((result, _)) => result?,
             futures_util::future::Either::Right(_) => {
                 return Err(
@@ -158,7 +175,9 @@ async fn save_to_source(context: &SourceContext, body: &Value) -> Result<Value, 
         }
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
+    let (status, text) = if let Some(reply) = &local {
+        (reply.status, reply.text())
+    } else {
         let base = if context.base.is_empty() {
             "http://localhost:3000"
         } else {
@@ -181,9 +200,15 @@ async fn save_to_source(context: &SourceContext, body: &Value) -> Result<Value, 
         if let Some(token) = &context.token {
             request = request.bearer_auth(token);
         }
-        let response = owner.wait(request.send()).await?.map_err(|e| e.to_string())?;
+        let response = owner
+            .wait(request.send())
+            .await?
+            .map_err(|e| e.to_string())?;
         let status = response.status().as_u16();
-        let text = owner.wait(response.text()).await?.map_err(|e| e.to_string())?;
+        let text = owner
+            .wait(response.text())
+            .await?
+            .map_err(|e| e.to_string())?;
         (status, text)
     };
     owner.check()?;
@@ -224,18 +249,29 @@ pub(super) fn PlumbingDriveSelector(theme: ThemeConfig) -> Element {
             if !*busy.peek() {
                 if query_tick == 0 && auth::current_status().station_role.as_deref() != Some("rrls")
                 {
-                    let _ = super::station_settings_request::post_captured::<_, Value>("/api/actuator/plumbing/query", &json!({}), current.owner.clone())
-                        .await;
+                    let _ = super::station_settings_request::post_captured::<_, Value>(
+                        "/api/actuator/plumbing/query",
+                        &json!({}),
+                        current.owner.clone(),
+                    )
+                    .await;
                     if current.matches_current() {
                         let _ = super::station_settings_request::post_captured::<_, Value>(
                             "/api/board-recovery/query",
-                            &json!({"board":"AB"}), current.owner.clone(),
+                            &json!({"board":"AB"}),
+                            current.owner.clone(),
                         )
                         .await;
                     }
                 }
                 let next = match current.owner.clone() {
-                    Ok(owner) => super::recording_download::saved_json::<Value>("/api/actuator/plumbing/status", owner).await,
+                    Ok(owner) => {
+                        super::recording_download::saved_json::<Value>(
+                            "/api/actuator/plumbing/status",
+                            owner,
+                        )
+                        .await
+                    }
                     Err(error) => Err(error),
                 };
                 if current.matches_current() && !*busy.peek() {
@@ -296,7 +332,8 @@ pub(super) fn PlumbingDriveSelector(theme: ThemeConfig) -> Element {
         .to_string();
     let running = current["board"]["fresh"] == true && current["board"]["busy"] == true;
     let apply = apply_status(&current);
-    let change_open = current["apply"]["state"] == "applying" || current["apply"]["state"] == "failed";
+    let change_open =
+        current["apply"]["state"] == "applying" || current["apply"]["state"] == "failed";
     let remaining = current["board"]["remaining_ms"].as_u64().unwrap_or(0) as f64 / 1000.0;
     rsx! {
         section { aria_label: "Fill-line drive", style: "display:grid;gap:10px;min-width:0;padding:12px;border:1px solid {theme.border_soft};border-radius:10px;background:{theme.panel_background};color:{theme.text_primary};font:inherit;",
@@ -438,12 +475,21 @@ mod tests {
         let mut value = snapshot();
         assert_eq!(apply_status(&value), None);
         value["apply"] = json!({"state":"applying","mode":"auxiliary","retry":0});
-        assert_eq!(apply_status(&value), Some((false, "Applying auxiliary drive…".into())));
+        assert_eq!(
+            apply_status(&value),
+            Some((false, "Applying auxiliary drive…".into()))
+        );
         value["apply"]["retry"] = json!(2);
-        assert_eq!(apply_status(&value), Some((false, "Applying auxiliary drive… (retry 2)".into())));
+        assert_eq!(
+            apply_status(&value),
+            Some((false, "Applying auxiliary drive… (retry 2)".into()))
+        );
         value["apply"]["state"] = json!("applied");
         let (failed, text) = apply_status(&value).unwrap();
-        assert!(!failed && text.starts_with("Applied") && text.contains("readback"), "{text}");
+        assert!(
+            !failed && text.starts_with("Applied") && text.contains("readback"),
+            "{text}"
+        );
         value["apply"] = json!({"state":"failed","mode":"auxiliary","reason":"drive settings change only in Startup or Idle (station is in Armed)."});
         assert_eq!(
             apply_status(&value),

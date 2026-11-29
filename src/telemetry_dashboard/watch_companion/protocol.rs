@@ -129,13 +129,13 @@ pub struct PageAction {
 impl PageAction {
     pub fn from_catalog(a: &super::actions::CatalogAction) -> Self {
         let confirm = a.confirm.clone().or_else(|| {
-            crate::telemetry_dashboard::command_confirmation::copy(&a.cmd).map(|(title, message, button)| {
-                crate::telemetry_dashboard::layout::ActionConfirm {
+            crate::telemetry_dashboard::command_confirmation::copy(&a.cmd).map(
+                |(title, message, button)| crate::telemetry_dashboard::layout::ActionConfirm {
                     title: title.into(),
                     message: message.into(),
                     button: button.into(),
-                }
-            })
+                },
+            )
         });
         Self {
             cmd: a.cmd.clone(),
@@ -204,7 +204,11 @@ pub struct Snapshot {
 
 fn shorten(text: &mut String, max_chars: usize) {
     if text.chars().count() > max_chars {
-        *text = text.chars().take(max_chars.saturating_sub(1)).collect::<String>() + "…";
+        *text = text
+            .chars()
+            .take(max_chars.saturating_sub(1))
+            .collect::<String>()
+            + "…";
     }
 }
 
@@ -215,7 +219,12 @@ impl Snapshot {
     /// from the published page), and confirmation messages and disabled
     /// reasons are shortened. Commands, labels and confirm titles stay.
     pub fn slimmed(mut self) -> Self {
-        for page in self.catalog.pages.iter_mut().filter(|p| p.kind == "actions") {
+        for page in self
+            .catalog
+            .pages
+            .iter_mut()
+            .filter(|p| p.kind == "actions")
+        {
             page.actions.clear();
         }
         for action in self.pages.iter_mut().flat_map(|p| p.actions.iter_mut()) {
@@ -255,7 +264,10 @@ pub fn catalog(actions: &super::actions::ActionCatalog) -> Catalog {
                 p.actions = actions
                     .actions
                     .iter()
-                    .map(|a| PageAction { confirm: None, ..PageAction::from_catalog(a) })
+                    .map(|a| PageAction {
+                        confirm: None,
+                        ..PageAction::from_catalog(a)
+                    })
                     .collect();
             }
             _ => {}
@@ -291,7 +303,10 @@ pub fn page(p: &'static registry::PageDef) -> Page {
 fn dashboard_default_items(actions: &super::actions::ActionCatalog) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for id in &actions.dashboard.items {
-        if registry::item(id).is_some() && !out.contains(id) && out.len() < super::settings::MAX_PAGE_ITEMS {
+        if registry::item(id).is_some()
+            && !out.contains(id)
+            && out.len() < super::settings::MAX_PAGE_ITEMS
+        {
             out.push(id.clone());
         }
     }
@@ -304,7 +319,10 @@ fn dashboard_default_items(actions: &super::actions::ActionCatalog) -> Vec<Strin
 /// dashboard the user's highlights, or the station's defaults while the
 /// user has none; on the Actions page all of them, in the catalog's order
 /// (`ActionCatalog::arranged`). An empty catalog shows no actions at all.
-pub fn resolved_pages(settings: &WatchSettings, catalog: &super::actions::ActionCatalog) -> Vec<Page> {
+pub fn resolved_pages(
+    settings: &WatchSettings,
+    catalog: &super::actions::ActionCatalog,
+) -> Vec<Page> {
     use registry::PageKind;
     settings
         .pages
@@ -322,14 +340,29 @@ pub fn resolved_pages(settings: &WatchSettings, catalog: &super::actions::Action
                     super::actions::permitted(&s.actions, &catalog.actions, max)
                 }
                 PageKind::Dashboard => {
-                    out.items = if s.items.is_empty() { dashboard_default_items(catalog) } else { s.items.clone() };
-                    let wanted = if s.actions.is_empty() { &catalog.dashboard.actions } else { &s.actions };
+                    out.items = if s.items.is_empty() {
+                        dashboard_default_items(catalog)
+                    } else {
+                        s.items.clone()
+                    };
+                    let wanted = if s.actions.is_empty() {
+                        &catalog.dashboard.actions
+                    } else {
+                        &s.actions
+                    };
                     super::actions::permitted(wanted, &catalog.actions, max)
                 }
                 PageKind::Actions => catalog
                     .actions
                     .iter()
-                    .filter(|a| !super::actions::permitted(std::slice::from_ref(&a.cmd), &catalog.actions, 1).is_empty())
+                    .filter(|a| {
+                        !super::actions::permitted(
+                            std::slice::from_ref(&a.cmd),
+                            &catalog.actions,
+                            1,
+                        )
+                        .is_empty()
+                    })
                     .collect(),
                 _ => super::actions::permitted(&s.actions, &catalog.actions, max),
             };
@@ -442,8 +475,20 @@ mod tests {
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
         assert_eq!(
             ids,
-            vec!["dashboard", "flight", "trajectory", "health", "actions", "compass", "cycle", "voice"]
+            vec![
+                "dashboard",
+                "flight",
+                "trajectory",
+                "health",
+                "actions",
+                "compass",
+                "cycle",
+                "voice"
+            ]
         );
-        assert_eq!(catalog(&Default::default()).items.len(), registry::ITEMS.len());
+        assert_eq!(
+            catalog(&Default::default()).items.len(),
+            registry::ITEMS.len()
+        );
     }
 }

@@ -6,7 +6,9 @@ pub fn NotificationsTab(
     theme: ThemeConfig,
     on_clear: EventHandler<()>,
     #[props(default)] sequence_results: Vec<super::sequence_progress_model::ResultNotice>,
-    #[props(default)] on_sequence_result: Option<EventHandler<super::sequence_progress_model::RunKey>>,
+    #[props(default)] on_sequence_result: Option<
+        EventHandler<super::sequence_progress_model::RunKey>,
+    >,
 ) -> Element {
     // Newest at the top so a fresh notification is visible without scrolling.
     let mut entries = history.read().clone();

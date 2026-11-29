@@ -22,9 +22,19 @@ pub(crate) struct ValveShown {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum EdgeShown {
     /// Data, power and mechanical links.
-    Link { css: &'static str, animate: bool, title: String },
+    Link {
+        css: &'static str,
+        animate: bool,
+        title: String,
+    },
     /// Pipes: flow state, colour and the second fluid of a merged line.
-    Pipe { flow: Flow, stroke: String, dashed: bool, second: Option<String>, title: String },
+    Pipe {
+        flow: Flow,
+        stroke: String,
+        dashed: bool,
+        second: Option<String>,
+        title: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,7 +64,11 @@ pub(crate) struct Shown {
 }
 
 fn fluid_slot(topology: &Topology, id: &str) -> Option<(u8, bool)> {
-    topology.fluids.iter().find(|f| f.id == id).map(|f| (f.slot, f.dashed))
+    topology
+        .fluids
+        .iter()
+        .find(|f| f.id == id)
+        .map(|f| (f.slot, f.dashed))
 }
 
 impl Shown {
@@ -65,8 +79,18 @@ impl Shown {
             .valves
             .iter()
             .map(|valve| {
-                let s = state.valves.get(&valve.id).copied().unwrap_or(ValveState::Unknown);
-                (valve.id.clone(), ValveShown { css: s.css(), text: valve_state_text(valve, s) })
+                let s = state
+                    .valves
+                    .get(&valve.id)
+                    .copied()
+                    .unwrap_or(ValveState::Unknown);
+                (
+                    valve.id.clone(),
+                    ValveShown {
+                        css: s.css(),
+                        text: valve_state_text(valve, s),
+                    },
+                )
             })
             .collect();
         let edges = topology
@@ -84,17 +108,44 @@ impl Shown {
                     };
                     // Data links show traffic; power and mechanical paths never
                     // animate (an animated pyro line would read as firing).
-                    let animate = link == Link::Up && matches!(edge.kind, EdgeKind::Can | EdgeKind::Radio | EdgeKind::Uart | EdgeKind::Ethernet);
-                    EdgeShown::Link { css, animate, title }
+                    let animate = link == Link::Up
+                        && matches!(
+                            edge.kind,
+                            EdgeKind::Can | EdgeKind::Radio | EdgeKind::Uart | EdgeKind::Ethernet
+                        );
+                    EdgeShown::Link {
+                        css,
+                        animate,
+                        title,
+                    }
                 } else {
                     let flow = s.map(|s| s.flow).unwrap_or(Flow::Unknown);
                     let carried: &[String] = s.map(|s| s.fluids.as_slice()).unwrap_or(&[]);
                     // A blocked line keeps its declared fluid colour, faded.
-                    let primary = carried.first().cloned().or_else(|| edge.fluid.clone().filter(|f| f != "inherit"));
-                    let (slot, dashed) = primary.as_deref().and_then(|f| fluid_slot(topology, f)).unwrap_or((0, false));
-                    let stroke = if slot == 0 { "var(--pid-muted)".to_string() } else { format!("var(--pid-fluid-{slot})") };
-                    let second = carried.get(1).and_then(|f| fluid_slot(topology, f)).map(|(s, _)| format!("var(--pid-fluid-{s})"));
-                    EdgeShown::Pipe { flow, stroke, dashed, second, title }
+                    let primary = carried
+                        .first()
+                        .cloned()
+                        .or_else(|| edge.fluid.clone().filter(|f| f != "inherit"));
+                    let (slot, dashed) = primary
+                        .as_deref()
+                        .and_then(|f| fluid_slot(topology, f))
+                        .unwrap_or((0, false));
+                    let stroke = if slot == 0 {
+                        "var(--pid-muted)".to_string()
+                    } else {
+                        format!("var(--pid-fluid-{slot})")
+                    };
+                    let second = carried
+                        .get(1)
+                        .and_then(|f| fluid_slot(topology, f))
+                        .map(|(s, _)| format!("var(--pid-fluid-{s})"));
+                    EdgeShown::Pipe {
+                        flow,
+                        stroke,
+                        dashed,
+                        second,
+                        title,
+                    }
                 };
                 (edge.id.clone(), shown)
             })
@@ -113,16 +164,32 @@ impl Shown {
                     None => "",
                 };
                 let status = match (online, age) {
-                    (Some(Link::Down), Some(age)) => Some(format!("not heard for {}", format_age(age))),
-                    (Some(Link::Down), None) | (Some(Link::Unknown), _) => Some("no report".to_string()),
+                    (Some(Link::Down), Some(age)) => {
+                        Some(format!("not heard for {}", format_age(age)))
+                    }
+                    (Some(Link::Down), None) | (Some(Link::Unknown), _) => {
+                        Some("no report".to_string())
+                    }
                     _ => None,
                 };
                 let title = match (online, age) {
-                    (Some(Link::Up), Some(age)) => format!("{}: online, heard {} ago", node.label, format_age(age)),
+                    (Some(Link::Up), Some(age)) => {
+                        format!("{}: online, heard {} ago", node.label, format_age(age))
+                    }
                     _ => node.label.clone(),
                 };
-                let level_tenths = s.and_then(|s| s.level_pct).map(|l| (l * 10.0).round() as i32);
-                (node.id.clone(), NodeShown { online_css, level_tenths, status, title })
+                let level_tenths = s
+                    .and_then(|s| s.level_pct)
+                    .map(|l| (l * 10.0).round() as i32);
+                (
+                    node.id.clone(),
+                    NodeShown {
+                        online_css,
+                        level_tenths,
+                        status,
+                        title,
+                    },
+                )
             })
             .collect();
         let readings = topology
@@ -131,7 +198,13 @@ impl Shown {
             .map(|reading| {
                 let shown = state.readings.get(&reading.id).map(|s| {
                     let mut class = String::from("pid-reading");
-                    for (on, name) in [(s.stale, " stale"), (s.missing, " missing"), (s.warn, " warn"), (s.assumed, " assumed"), (s.over_range, " over-range")] {
+                    for (on, name) in [
+                        (s.stale, " stale"),
+                        (s.missing, " missing"),
+                        (s.warn, " warn"),
+                        (s.assumed, " assumed"),
+                        (s.over_range, " over-range"),
+                    ] {
                         if on {
                             class.push_str(name);
                         }
@@ -141,15 +214,26 @@ impl Shown {
                         _ => String::new(),
                     };
                     let warn = if s.warn { " ▲" } else { "" };
-                    let over_title = crate::telemetry_dashboard::over_range::OverRange::from_text(&s.text)
-                        .filter(|_| s.over_range)
-                        .map(|o| o.title());
-                    ReadingShown { class, value: format!("{}{warn}{suffix}", s.text), over_title }
+                    let over_title =
+                        crate::telemetry_dashboard::over_range::OverRange::from_text(&s.text)
+                            .filter(|_| s.over_range)
+                            .map(|o| o.title());
+                    ReadingShown {
+                        class,
+                        value: format!("{}{warn}{suffix}", s.text),
+                        over_title,
+                    }
                 });
                 (reading.id.clone(), shown)
             })
             .collect();
-        Shown { igt: state.igt, valves, edges, nodes, readings }
+        Shown {
+            igt: state.igt,
+            valves,
+            edges,
+            nodes,
+            readings,
+        }
     }
 }
 
@@ -186,8 +270,15 @@ fn put<T: PartialEq + 'static>(signal: Signal<T>, value: T) -> bool {
     true
 }
 
-fn put_all<T: PartialEq + 'static>(signals: &BTreeMap<String, Signal<T>>, values: BTreeMap<String, T>) -> usize {
-    values.into_iter().filter_map(|(id, value)| signals.get(&id).map(|s| put(*s, value))).filter(|changed| *changed).count()
+fn put_all<T: PartialEq + 'static>(
+    signals: &BTreeMap<String, Signal<T>>,
+    values: BTreeMap<String, T>,
+) -> usize {
+    values
+        .into_iter()
+        .filter_map(|(id, value)| signals.get(&id).map(|s| put(*s, value)))
+        .filter(|changed| *changed)
+        .count()
 }
 
 impl LiveStore {
@@ -195,7 +286,10 @@ impl LiveStore {
     /// they live as long as that component.
     pub(crate) fn new(shown: Shown, provenance: String) -> Self {
         fn signals<T: 'static>(values: BTreeMap<String, T>) -> BTreeMap<String, Signal<T>> {
-            values.into_iter().map(|(id, v)| (id, Signal::new(v))).collect()
+            values
+                .into_iter()
+                .map(|(id, v)| (id, Signal::new(v)))
+                .collect()
         }
         LiveStore(Rc::new(Signals {
             igt: Signal::new(shown.igt),
@@ -210,8 +304,13 @@ impl LiveStore {
 
     /// Whether `apply` would write anything.
     pub(crate) fn differs(&self, shown: &Shown, provenance: &str) -> bool {
-        fn any<T: PartialEq + 'static>(signals: &BTreeMap<String, Signal<T>>, values: &BTreeMap<String, T>) -> bool {
-            values.iter().any(|(id, value)| signals.get(id).is_some_and(|s| *s.peek() != *value))
+        fn any<T: PartialEq + 'static>(
+            signals: &BTreeMap<String, Signal<T>>,
+            values: &BTreeMap<String, T>,
+        ) -> bool {
+            values
+                .iter()
+                .any(|(id, value)| signals.get(id).is_some_and(|s| *s.peek() != *value))
         }
         let s = &self.0;
         *s.igt.peek() != shown.igt
@@ -263,6 +362,10 @@ impl LiveStore {
 
 /// A store for a fixed state (tests): built once in this scope.
 #[cfg(test)]
-pub(crate) fn use_static_store(topology: &Topology, state: &DiagramState, provenance: &str) -> LiveStore {
+pub(crate) fn use_static_store(
+    topology: &Topology,
+    state: &DiagramState,
+    provenance: &str,
+) -> LiveStore {
     use_hook(|| LiveStore::new(Shown::new(topology, state), provenance.to_string()))
 }

@@ -4,7 +4,9 @@
 //! the draft. Nothing is stored until Save.
 use super::gps::LocationFailure;
 use super::http_get_json;
-use super::station_fix::{STATUS_PATH, Snapshot as StationSnapshot, StationFix, format_age as fix_age};
+use super::station_fix::{
+    STATUS_PATH, Snapshot as StationSnapshot, StationFix, format_age as fix_age,
+};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -71,7 +73,10 @@ impl LocationResult {
             ..Self::default()
         }
     }
-    #[cfg_attr(not(any(target_arch = "wasm32", target_os = "android", test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_arch = "wasm32", target_os = "android", test)),
+        allow(dead_code)
+    )]
     fn failure(failure: LocationFailure) -> Self {
         Self {
             failure: Some(failure),
@@ -111,8 +116,16 @@ struct Form {
 /// Accepts `43.5`, `43,5` (decimal comma), a trailing degree sign and a
 /// typographic minus. Grouping separators are rejected rather than guessed.
 fn parse_decimal(text: &str) -> Option<f64> {
-    let text = text.trim().trim_end_matches('°').trim().replace('\u{2212}', "-");
-    if text.is_empty() || !text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+')) {
+    let text = text
+        .trim()
+        .trim_end_matches('°')
+        .trim()
+        .replace('\u{2212}', "-");
+    if text.is_empty()
+        || !text
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'))
+    {
         return None;
     }
     let text = if !text.contains('.') && text.matches(',').count() == 1 {
@@ -187,7 +200,12 @@ impl Form {
             } else {
                 None
             },
-            source: if measured { self.source.as_str() } else { "manual" }.into(),
+            source: if measured {
+                self.source.as_str()
+            } else {
+                "manual"
+            }
+            .into(),
         }))
     }
     fn describe(&self) -> String {
@@ -342,16 +360,16 @@ fn station_fix_summary(fix: &StationFix) -> String {
         .map(format_accuracy)
         .map(|a| format!("±{a}"))
         .unwrap_or_else(|| "accuracy not reported".into());
-    let dimension = match (fix.altitude_m.filter(|v| v.is_finite()), fix.altitude_reference.as_deref()) {
+    let dimension = match (
+        fix.altitude_m.filter(|v| v.is_finite()),
+        fix.altitude_reference.as_deref(),
+    ) {
         (None, _) => "2-D, no altitude".to_string(),
         (Some(_), Some("mean_sea_level")) => "3-D, sea-level altitude".into(),
         (Some(_), Some("ellipsoid")) => "3-D, ellipsoid height".into(),
         (Some(_), _) => "3-D, altitude datum unknown".into(),
     };
-    format!(
-        "{accuracy} · {dimension} · {} old",
-        fix_age(fix.age_ms)
-    )
+    format!("{accuracy} · {dimension} · {} old", fix_age(fix.age_ms))
 }
 fn apply_station_fix(form: &mut Form, fix: &StationFix) {
     fill_measured(
@@ -569,7 +587,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(form.coordinate("GS").unwrap().unwrap().source, "manual");
-        for bad in ["NaN", "inf", "91", "-90.5", "1e2", "4 3", "1,234.5", "1.234,5"] {
+        for bad in [
+            "NaN", "inf", "91", "-90.5", "1e2", "4 3", "1,234.5", "1.234,5",
+        ] {
             form.latitude = bad.into();
             assert!(form.coordinate("GS").is_err(), "{bad}");
         }
@@ -596,7 +616,10 @@ mod tests {
             ..Default::default()
         };
         let c = form.coordinate("RRLS").unwrap().unwrap();
-        assert_eq!((c.latitude, c.longitude, c.altitude_m), (43.5, -78.25, Some(190.5)));
+        assert_eq!(
+            (c.latitude, c.longitude, c.altitude_m),
+            (43.5, -78.25, Some(190.5))
+        );
     }
     #[test]
     fn device_location_fills_only_the_draft_and_typing_makes_it_manual() {
@@ -607,9 +630,19 @@ mod tests {
             source: "device_location".into(),
             ..coordinate(43.02, -78.82)
         };
-        apply_location(&mut form, LocationResult { coordinate: Some(fix), ..Default::default() }).unwrap();
+        apply_location(
+            &mut form,
+            LocationResult {
+                coordinate: Some(fix),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(form.dirty);
-        assert_eq!(form.describe(), "From device location, ±12 m · not saved yet");
+        assert_eq!(
+            form.describe(),
+            "From device location, ±12 m · not saved yet"
+        );
         let saved = form.coordinate("GS").unwrap().unwrap();
         assert_eq!(saved.source, "device_location");
         assert_eq!(saved.accuracy_m, Some(12.4));
@@ -620,9 +653,15 @@ mod tests {
         assert_eq!((saved.source.as_str(), saved.accuracy_m), ("manual", None));
         // Errors and impossible fixes leave the draft untouched.
         let before = form.clone();
-        let err = apply_location(&mut form, LocationResult::failed("Location permission was denied."));
+        let err = apply_location(
+            &mut form,
+            LocationResult::failed("Location permission was denied."),
+        );
         assert_eq!(err.unwrap_err(), "Location permission was denied.");
-        let bogus = LocationResult { coordinate: Some(coordinate(95.0, 0.0)), ..Default::default() };
+        let bogus = LocationResult {
+            coordinate: Some(coordinate(95.0, 0.0)),
+            ..Default::default()
+        };
         assert!(apply_location(&mut form, bogus).is_err());
         assert!(form == before);
     }
@@ -641,7 +680,10 @@ mod tests {
         let changed = [latest[0].clone(), Some(coordinate(42.8, -78.6))];
         forms[1].longitude = "-78.5".into();
         forms[1].edited();
-        assert_eq!(merge_after_conflict(&mut forms, &latest, &changed), vec!["RRLS"]);
+        assert_eq!(
+            merge_after_conflict(&mut forms, &latest, &changed),
+            vec!["RRLS"]
+        );
         assert_eq!(forms[1].longitude, "-78.5");
     }
     fn live(age_ms: u64) -> StationFix {
@@ -663,15 +705,32 @@ mod tests {
             live_station_fix(None, "RRLS").unwrap_err(),
             "RRLS is not reporting a GPS position."
         );
-        let saved = StationFix { manual: true, ..live(0) };
-        assert!(live_station_fix(Some(&saved), "RRLS").unwrap_err().contains("saved position"));
-        let stale = StationFix { stale: true, ..live(600_000) };
+        let saved = StationFix {
+            manual: true,
+            ..live(0)
+        };
+        assert!(
+            live_station_fix(Some(&saved), "RRLS")
+                .unwrap_err()
+                .contains("saved position")
+        );
+        let stale = StationFix {
+            stale: true,
+            ..live(600_000)
+        };
         assert_eq!(
             live_station_fix(Some(&stale), "GroundStation").unwrap_err(),
             "GroundStation's last GPS fix is 10 min old (stale)."
         );
-        let bogus = StationFix { latitude: f64::NAN, ..live(0) };
-        assert!(live_station_fix(Some(&bogus), "GroundStation").unwrap_err().contains("invalid"));
+        let bogus = StationFix {
+            latitude: f64::NAN,
+            ..live(0)
+        };
+        assert!(
+            live_station_fix(Some(&bogus), "GroundStation")
+                .unwrap_err()
+                .contains("invalid")
+        );
         // Each row reads its own station from the same snapshot the map uses.
         let snapshot: StationSnapshot = serde_json::from_str(
             r#"{"rocket":null,"ground_station":{"latitude":43.0,"longitude":-78.8,"altitude_m":180.0,"altitude_reference":"mean_sea_level","accuracy_m":3.0,"geoid_separation_m":-34.0,"age_ms":1200,"stale":false,"source":"GroundStation GPS","manual":false},"rrls":null,"rssi":null,"gpsd_configured":true}"#,
@@ -689,14 +748,27 @@ mod tests {
         let mut form = Form::from_coordinate(Some(coordinate(1.0, 2.0)));
         apply_station_fix(&mut form, &live(1_500));
         assert!(form.dirty);
-        assert_eq!((form.latitude.as_str(), form.longitude.as_str()), ("43.0012", "-78.7891"));
+        assert_eq!(
+            (form.latitude.as_str(), form.longitude.as_str()),
+            ("43.0012", "-78.7891")
+        );
         assert_eq!(form.altitude, "181.5");
         assert_eq!(form.describe(), "From station GPS, ±3 m · not saved yet");
         let saved = form.coordinate("GroundStation").unwrap().unwrap();
         assert_eq!(saved.source, "station_gps");
-        assert_eq!((saved.accuracy_m, saved.altitude_m), (Some(2.6), Some(181.5)));
-        let flat = StationFix { altitude_m: None, accuracy_m: None, ..live(130_000) };
-        assert_eq!(station_fix_summary(&flat), "accuracy not reported · 2-D, no altitude · 2 min old");
+        assert_eq!(
+            (saved.accuracy_m, saved.altitude_m),
+            (Some(2.6), Some(181.5))
+        );
+        let flat = StationFix {
+            altitude_m: None,
+            accuracy_m: None,
+            ..live(130_000)
+        };
+        assert_eq!(
+            station_fix_summary(&flat),
+            "accuracy not reported · 2-D, no altitude · 2 min old"
+        );
         apply_station_fix(&mut form, &flat);
         assert_eq!(form.altitude, "");
         // Typing over it makes it a manual entry again.
@@ -705,12 +777,19 @@ mod tests {
     }
     #[test]
     fn device_location_failures_explain_permission_timeout_and_unavailable_separately() {
-        let decode = |json: &str| serde_json::from_str::<LocationResult>(json).unwrap().error_message();
+        let decode = |json: &str| {
+            serde_json::from_str::<LocationResult>(json)
+                .unwrap()
+                .error_message()
+        };
         let denied = decode(r#"{"failure":"denied"}"#);
         let timeout = decode(r#"{"failure":"timeout"}"#);
         let unavailable = decode(r#"{"failure":"unavailable"}"#);
         assert!(denied.contains("permission"));
-        assert!(timeout.contains("no location fix of its own") && timeout.contains("Use live station GPS"));
+        assert!(
+            timeout.contains("no location fix of its own")
+                && timeout.contains("Use live station GPS")
+        );
         assert!(unavailable.contains("location service is off"));
         assert!(decode(r#"{"failure":"insecure"}"#).contains("https://"));
         assert!(decode(r#"{"failure":"unsupported"}"#).contains("cannot share"));
@@ -718,10 +797,14 @@ mod tests {
         assert_ne!(timeout, unavailable);
         // Native services keep their own wording; nothing at all is still explained.
         assert_eq!(decode(r#"{"error":"GeoClue refused"}"#), "GeoClue refused");
-        assert_eq!(decode("{}"), "This device did not provide valid coordinates.");
+        assert_eq!(
+            decode("{}"),
+            "This device did not provide valid coordinates."
+        );
         let mut form = Form::default();
         assert_eq!(
-            apply_location(&mut form, LocationResult::failure(LocationFailure::Timeout)).unwrap_err(),
+            apply_location(&mut form, LocationResult::failure(LocationFailure::Timeout))
+                .unwrap_err(),
             LocationFailure::Timeout.message()
         );
         assert!(form == Form::default());

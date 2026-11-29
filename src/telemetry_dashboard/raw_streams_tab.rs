@@ -110,9 +110,21 @@ pub(crate) fn format_values(entry: &StreamEntry) -> String {
         .iter()
         .enumerate()
         .map(|(i, v)| {
-            let value = v.map(|v| if v.fract() == 0.0 && v.abs() < 1e9 { format!("{v:.0}") } else { format!("{v:.3}") })
+            let value = v
+                .map(|v| {
+                    if v.fract() == 0.0 && v.abs() < 1e9 {
+                        format!("{v:.0}")
+                    } else {
+                        format!("{v:.3}")
+                    }
+                })
                 .unwrap_or_else(|| "null".into());
-            let unit = entry.units.get(i).filter(|u| !u.is_empty()).map(|u| format!(" {u}")).unwrap_or_default();
+            let unit = entry
+                .units
+                .get(i)
+                .filter(|u| !u.is_empty())
+                .map(|u| format!(" {u}"))
+                .unwrap_or_default();
             match entry.fields.get(i).filter(|f| !f.is_empty()) {
                 Some(field) => format!("{field} {value}{unit}"),
                 None => format!("{value}{unit}"),
@@ -126,7 +138,11 @@ pub(crate) fn format_values(entry: &StreamEntry) -> String {
 pub(crate) fn station_provenance(catalog: &Catalog) -> Option<String> {
     let p = catalog.provenance.as_ref()?;
     let mut parts = vec![p.get("station")?.as_str()?.to_string()];
-    if let Some(mode) = p.get("mode").and_then(|m| m.as_str()).filter(|m| !m.is_empty()) {
+    if let Some(mode) = p
+        .get("mode")
+        .and_then(|m| m.as_str())
+        .filter(|m| !m.is_empty())
+    {
         parts.push(mode.to_string());
     }
     if p.get("igt_replay").and_then(|v| v.as_bool()) == Some(true) {
@@ -149,7 +165,12 @@ fn station_origin() -> String {
 }
 
 /// `ws(s)://…/api/stream/raw/ws?token=…&types=…` for the given filters.
-pub(crate) fn feed_urls(origin: &str, types: &str, senders: &str, max_hz: &str) -> (String, String) {
+pub(crate) fn feed_urls(
+    origin: &str,
+    types: &str,
+    senders: &str,
+    max_hz: &str,
+) -> (String, String) {
     let mut query = vec!["token=<TOKEN>".to_string()];
     let types = split_list(types);
     let senders = split_list(senders);
@@ -172,7 +193,10 @@ pub(crate) fn feed_urls(origin: &str, types: &str, senders: &str, max_hz: &str) 
     } else {
         origin.to_string()
     };
-    (format!("{ws_origin}{WS_PATH}?{query}"), format!("{origin}{NDJSON_PATH}?{query}"))
+    (
+        format!("{ws_origin}{WS_PATH}?{query}"),
+        format!("{origin}{NDJSON_PATH}?{query}"),
+    )
 }
 
 fn copy_to_clipboard(text: &str) {
@@ -186,7 +210,11 @@ fn age_text(now_ms: i64, at: Option<i64>) -> String {
     match at {
         Some(at) => {
             let age = now_ms.saturating_sub(at).max(0);
-            if age < 1_000 { format!("{age} ms") } else { super::live_diagrams::derive::format_age(age) }
+            if age < 1_000 {
+                format!("{age} ms")
+            } else {
+                super::live_diagrams::derive::format_age(age)
+            }
         }
         None => "—".into(),
     }
@@ -247,14 +275,31 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
     let mut streams: Vec<StreamEntry> = cat
         .streams
         .iter()
-        .filter(|s| needle.is_empty() || s.data_type.to_lowercase().contains(&needle) || s.sender.to_lowercase().contains(&needle))
+        .filter(|s| {
+            needle.is_empty()
+                || s.data_type.to_lowercase().contains(&needle)
+                || s.sender.to_lowercase().contains(&needle)
+        })
         .cloned()
         .collect();
-    streams.sort_by(|a, b| a.data_type.cmp(&b.data_type).then_with(|| a.sender.cmp(&b.sender)));
-    let schema = if cat.schema.is_empty() { "gs26.raw-stream.v1".to_string() } else { cat.schema.clone() };
+    streams.sort_by(|a, b| {
+        a.data_type
+            .cmp(&b.data_type)
+            .then_with(|| a.sender.cmp(&b.sender))
+    });
+    let schema = if cat.schema.is_empty() {
+        "gs26.raw-stream.v1".to_string()
+    } else {
+        cat.schema.clone()
+    };
     let origin = station_origin();
     let (ws_url, ndjson_url) = feed_urls(&origin, &types.read(), &senders.read(), &max_hz.read());
-    let curl = format!("curl -N -H 'Authorization: Bearer <TOKEN>' '{}'", ndjson_url.replace("token=<TOKEN>&", "").replace("?token=<TOKEN>", ""));
+    let curl = format!(
+        "curl -N -H 'Authorization: Bearer <TOKEN>' '{}'",
+        ndjson_url
+            .replace("token=<TOKEN>&", "")
+            .replace("?token=<TOKEN>", "")
+    );
     rsx! {
         style { {CSS} }
         div { class: "gs26-raw", style: "--raw-border:{theme.border};color:{theme.text_primary};",
@@ -410,8 +455,14 @@ mod tests {
     #[test]
     fn feed_urls_carry_filters_and_switch_to_websocket_schemes() {
         let (ws, nd) = feed_urls("https://gs.local", "KG*, VALVE_STATE", "DAQ VB", "10");
-        assert_eq!(ws, "wss://gs.local/api/stream/raw/ws?token=<TOKEN>&types=KG*,VALVE_STATE&senders=DAQ,VB&max_hz=10");
-        assert_eq!(nd, "https://gs.local/api/stream/raw?token=<TOKEN>&types=KG*,VALVE_STATE&senders=DAQ,VB&max_hz=10");
+        assert_eq!(
+            ws,
+            "wss://gs.local/api/stream/raw/ws?token=<TOKEN>&types=KG*,VALVE_STATE&senders=DAQ,VB&max_hz=10"
+        );
+        assert_eq!(
+            nd,
+            "https://gs.local/api/stream/raw?token=<TOKEN>&types=KG*,VALVE_STATE&senders=DAQ,VB&max_hz=10"
+        );
         let (ws, _) = feed_urls("http://10.0.0.2:3000", "", "", "");
         assert_eq!(ws, "ws://10.0.0.2:3000/api/stream/raw/ws?token=<TOKEN>");
     }
@@ -424,7 +475,13 @@ mod tests {
                 "last_received_ms":1,"last_source_ms":null,"values":[812.5,null,21.0],
                 "fields":["altitude","pressure","temperature"],"units":["m","","°C"],"provenance":"live"}]
         })).unwrap();
-        assert_eq!(format_values(&catalog.streams[0]), "altitude 812.500 m · pressure null · temperature 21 °C");
-        assert_eq!(station_provenance(&catalog).as_deref(), Some("live · IGT · FC replay rows marked replay"));
+        assert_eq!(
+            format_values(&catalog.streams[0]),
+            "altitude 812.500 m · pressure null · temperature 21 °C"
+        );
+        assert_eq!(
+            station_provenance(&catalog).as_deref(),
+            Some("live · IGT · FC replay rows marked replay")
+        );
     }
 }

@@ -156,7 +156,11 @@ impl Drop for Server {
 async fn actual_settings_post_retains_original_body_and_authorization() {
     let server = Server::new(200, false);
     let dom = dom(&server.base);
-    let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+    let owner = dom
+        .in_scope(ScopeId::ROOT, || {
+            ExportOwner::capture_ordinary_selected(|| true)
+        })
+        .unwrap();
     let body = r#"{"target_pressure_psi":123.5,"utc_ms":1793744000123}"#.to_string();
     let mut request = Box::pin(post_owned::<serde_json::Value>(
         "/api/fill_targets",
@@ -180,49 +184,125 @@ async fn actual_settings_post_retains_original_body_and_authorization() {
 async fn ground_test_settings_and_launch_site_are_put_with_the_contract_bodies() {
     let server = Server::new(200, false);
     let dom = dom(&server.base);
-    let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true));
+    let owner = dom.in_scope(ScopeId::ROOT, || {
+        ExportOwner::capture_ordinary_selected(|| true)
+    });
     let update = dashboard::igt::Toggle::HitlReplay.update(true);
-    let mut request = Box::pin(put_captured::<_, serde_json::Value>(dashboard::igt::SETTINGS_PATH, &update, owner));
+    let mut request = Box::pin(put_captured::<_, serde_json::Value>(
+        dashboard::igt::SETTINGS_PATH,
+        &update,
+        owner,
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
-    let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true));
+    let owner = dom.in_scope(ScopeId::ROOT, || {
+        ExportOwner::capture_ordinary_selected(|| true)
+    });
     let reset = super::super::launch_site::reset_request();
-    let mut request = Box::pin(put_captured::<_, serde_json::Value>(super::super::launch_site::PATH, &reset, owner));
+    let mut request = Box::pin(put_captured::<_, serde_json::Value>(
+        super::super::launch_site::PATH,
+        &reset,
+        owner,
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
-    assert!(requests[0].0.starts_with("PUT /api/igt/settings "), "{}", requests[0].0);
-    assert!(requests[0].0.to_ascii_lowercase().contains("authorization: bearer settings-original"));
+    assert!(
+        requests[0].0.starts_with("PUT /api/igt/settings "),
+        "{}",
+        requests[0].0
+    );
+    assert!(
+        requests[0]
+            .0
+            .to_ascii_lowercase()
+            .contains("authorization: bearer settings-original")
+    );
     assert_eq!(requests[0].1, r#"{"hitl_replay":true}"#);
-    assert!(requests[1].0.starts_with("PUT /api/fc/launch-site "), "{}", requests[1].0);
+    assert!(
+        requests[1].0.starts_with("PUT /api/fc/launch-site "),
+        "{}",
+        requests[1].0
+    );
     assert_eq!(requests[1].1, r#"{"reset":true}"#);
 }
 #[tokio::test(flavor = "current_thread")]
 async fn apogee_planner_and_fire_archive_requests_use_their_contract_verbs() {
     let server = Server::new(200, false);
     let dom = dom(&server.base);
-    let owner = || dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true));
-    let apply = super::super::apogee_planner::ApplyRequest { plan_id: "plan-7".into() };
-    let mut request = Box::pin(post_captured_no_redirect::<_, serde_json::Value>(super::super::apogee_planner::APPLY_PATH, &apply, owner()));
+    let owner = || {
+        dom.in_scope(ScopeId::ROOT, || {
+            ExportOwner::capture_ordinary_selected(|| true)
+        })
+    };
+    let apply = super::super::apogee_planner::ApplyRequest {
+        plan_id: "plan-7".into(),
+    };
+    let mut request = Box::pin(post_captured_no_redirect::<_, serde_json::Value>(
+        super::super::apogee_planner::APPLY_PATH,
+        &apply,
+        owner(),
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
-    let patch = super::super::fire_archive_view::Patch { status: Some("accepted".into()), ..Default::default() };
-    let mut request = Box::pin(patch_captured::<_, serde_json::Value>(&super::super::fire_archive_view::record_path("2026-11-16_static"), &patch, owner()));
+    let patch = super::super::fire_archive_view::Patch {
+        status: Some("accepted".into()),
+        ..Default::default()
+    };
+    let mut request = Box::pin(patch_captured::<_, serde_json::Value>(
+        &super::super::fire_archive_view::record_path("2026-11-16_static"),
+        &patch,
+        owner(),
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
-    let mut request = Box::pin(delete_captured::<serde_json::Value>(super::super::apogee_planner::ORK_PATH, owner()));
+    let mut request = Box::pin(delete_captured::<serde_json::Value>(
+        super::super::apogee_planner::ORK_PATH,
+        owner(),
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
-    let mut request = Box::pin(post_bytes_captured::<serde_json::Value>(super::super::apogee_planner::ORK_PATH, b"PK\x03\x04rocket".to_vec(), owner()));
+    let mut request = Box::pin(post_bytes_captured::<serde_json::Value>(
+        super::super::apogee_planner::ORK_PATH,
+        b"PK\x03\x04rocket".to_vec(),
+        owner(),
+    ));
     in_dom(&dom, request.as_mut()).await.unwrap();
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 4);
-    assert!(requests[0].0.starts_with("POST /api/apogee_planner/apply "), "{}", requests[0].0);
+    assert!(
+        requests[0].0.starts_with("POST /api/apogee_planner/apply "),
+        "{}",
+        requests[0].0
+    );
     assert_eq!(requests[0].1, r#"{"plan_id":"plan-7"}"#);
-    assert!(requests[1].0.starts_with("PATCH /api/fire_archive/2026-11-16_static "), "{}", requests[1].0);
+    assert!(
+        requests[1]
+            .0
+            .starts_with("PATCH /api/fire_archive/2026-11-16_static "),
+        "{}",
+        requests[1].0
+    );
     assert_eq!(requests[1].1, r#"{"status":"accepted"}"#);
-    assert!(requests[2].0.starts_with("DELETE /api/apogee_planner/ork "), "{}", requests[2].0);
-    assert!(requests[3].0.starts_with("POST /api/apogee_planner/ork "), "{}", requests[3].0);
-    assert!(requests[3].0.to_ascii_lowercase().contains("content-type: application/octet-stream"));
+    assert!(
+        requests[2].0.starts_with("DELETE /api/apogee_planner/ork "),
+        "{}",
+        requests[2].0
+    );
+    assert!(
+        requests[3].0.starts_with("POST /api/apogee_planner/ork "),
+        "{}",
+        requests[3].0
+    );
+    assert!(
+        requests[3]
+            .0
+            .to_ascii_lowercase()
+            .contains("content-type: application/octet-stream")
+    );
     assert_eq!(requests[3].1.as_bytes(), b"PK\x03\x04rocket");
     for (head, _) in requests.iter() {
-        assert!(head.to_ascii_lowercase().contains("authorization: bearer settings-original"), "{head}");
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("authorization: bearer settings-original"),
+            "{head}"
+        );
     }
 }
 #[tokio::test(flavor = "current_thread")]
@@ -231,7 +311,11 @@ async fn queued_settings_post_never_rebinds_after_station_or_credential_aba() {
         let original = Server::new(200, false);
         let other = Server::new(200, false);
         let dom = dom(&original.base);
-        let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+        let owner = dom
+            .in_scope(ScopeId::ROOT, || {
+                ExportOwner::capture_ordinary_selected(|| true)
+            })
+            .unwrap();
         let mut request = Box::pin(post_owned::<serde_json::Value>(
             "/api/calibration",
             "{}".into(),
@@ -255,7 +339,11 @@ async fn late_settings_response_cannot_return_old_config_or_clear_new_account() 
     for status in [200, 401] {
         let server = Server::new(status, true);
         let dom = dom(&server.base);
-        let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+        let owner = dom
+            .in_scope(ScopeId::ROOT, || {
+                ExportOwner::capture_ordinary_selected(|| true)
+            })
+            .unwrap();
         let mut request = Box::pin(post_owned::<serde_json::Value>(
             "/api/calibration",
             "{}".into(),
@@ -305,7 +393,11 @@ async fn actual_input_epoch_selection_retires_queued_http_before_io() {
 async fn captured_confirmation_retains_exact_api_body_and_original_token() {
     let server = Server::new(200, false);
     let dom = dom(&server.base);
-    let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+    let owner = dom
+        .in_scope(ScopeId::ROOT, || {
+            ExportOwner::capture_ordinary_selected(|| true)
+        })
+        .unwrap();
     let mut request = Box::pin(post_captured::<_, serde_json::Value>(
         "/api/gse/self-test-confirmation",
         &serde_json::json!({"confirmed":true}),
@@ -376,7 +468,11 @@ async fn captured_fill_gestures_preserve_exact_route_body_and_authorization() {
     for path in ["/api/command", "/api/gse/abort/clear"] {
         let server = Server::new(200, false);
         let dom = dom(&server.base);
-        let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+        let owner = dom
+            .in_scope(ScopeId::ROOT, || {
+                ExportOwner::capture_ordinary_selected(|| true)
+            })
+            .unwrap();
         let body = fill_body(path);
         let mut request = Box::pin(post_captured_no_redirect::<_, serde_json::Value>(
             path,
@@ -410,7 +506,11 @@ async fn captured_fill_gestures_refuse_station_token_and_aba_changes_before_firs
             let dom = dom(&original.base);
             // Clear-abort captures here when opening its confirmation, NOT at
             // confirm or when the spawned future first runs.
-            let owner = dom.in_scope(ScopeId::ROOT, || ExportOwner::capture_ordinary_selected(|| true)).unwrap();
+            let owner = dom
+                .in_scope(ScopeId::ROOT, || {
+                    ExportOwner::capture_ordinary_selected(|| true)
+                })
+                .unwrap();
             let body = fill_body(path);
             let mut request = Box::pin(post_captured_no_redirect::<_, serde_json::Value>(
                 path,
@@ -447,16 +547,18 @@ async fn held_fill_commands_and_status_cannot_clear_a_replacement_session() {
             let original = Server::new(401, true);
             let other = Server::new(200, false);
             let dom = dom(&original.base);
-            let owner = dom.in_scope(ScopeId::ROOT, || {
-                if path == "/api/gse/status" {
-                    ExportOwner::capture()
-                } else {
-                    ExportOwner::capture_ordinary_selected(|| true)
-                }
-            }).unwrap();
+            let owner = dom
+                .in_scope(ScopeId::ROOT, || {
+                    if path == "/api/gse/status" {
+                        ExportOwner::capture()
+                    } else {
+                        ExportOwner::capture_ordinary_selected(|| true)
+                    }
+                })
+                .unwrap();
             let body = fill_body(path);
-            let mut request: Pin<Box<dyn Future<Output = Result<serde_json::Value, String>>>> =
-                dom.in_scope(ScopeId::ROOT, || {
+            let mut request: Pin<Box<dyn Future<Output = Result<serde_json::Value, String>>>> = dom
+                .in_scope(ScopeId::ROOT, || {
                     let request: Pin<Box<dyn Future<Output = Result<serde_json::Value, String>>>> =
                         if path == "/api/gse/status" {
                             Box::pin(dashboard::recording_download::saved_json(
@@ -631,8 +733,15 @@ fn qualification_open_confirm(
 ) -> dioxus::core::ElementId {
     dispatch_fill_click(dom, opening);
     let mutations = dom.render_immediate_to_vec();
-    let expected_label = if action == "override" { "Override nitrogen cold flow" } else { "Reset operation checks" };
-    assert!(dioxus::ssr::render(dom).contains(&format!("aria-label=\"{expected_label}\"")), "actual qualification dialog matches its operation");
+    let expected_label = if action == "override" {
+        "Override nitrogen cold flow"
+    } else {
+        "Reset operation checks"
+    };
+    assert!(
+        dioxus::ssr::render(dom).contains(&format!("aria-label=\"{expected_label}\"")),
+        "actual qualification dialog matches its operation"
+    );
     let buttons = qualification_click_ids(&mutations.edits);
     assert_eq!(buttons.len(), 2, "actual modal Cancel/Confirm handlers");
     if action == "override" {
@@ -863,7 +972,11 @@ async fn held_qualification_401_cannot_clear_new_session_and_fresh_explicit_conf
 #[tokio::test(flavor = "current_thread")]
 async fn isolation_checkbox_confirmation_reaches_the_station_as_the_backend_decodes_it() {
     let contract = crate::backend_contract::fixture("requests/gse-self-test-confirmation");
-    let line = format!("{} {} ", contract["method"].as_str().unwrap(), contract["path"].as_str().unwrap());
+    let line = format!(
+        "{} {} ",
+        contract["method"].as_str().unwrap(),
+        contract["path"].as_str().unwrap()
+    );
     for desired in [true, false] {
         let server = Server::new(200, false);
         let dom = dom(&server.base);
@@ -872,13 +985,22 @@ async fn isolation_checkbox_confirmation_reaches_the_station_as_the_backend_deco
         });
         let (_owner, request) = captured.expect("the checkbox captures its request owner");
         let mut request = Box::pin(request);
-        in_dom(&dom, request.as_mut())
-            .await
-            .unwrap_or_else(|e| panic!("the isolation confirmation never reached the station: {e}"));
+        in_dom(&dom, request.as_mut()).await.unwrap_or_else(|e| {
+            panic!("the isolation confirmation never reached the station: {e}")
+        });
         let rows = server.requests.lock().unwrap();
         assert_eq!(rows.len(), 1, "one confirmation per click");
-        assert!(rows[0].0.starts_with(&line), "{} is not {line}", rows[0].0.lines().next().unwrap_or(""));
-        assert!(rows[0].0.to_ascii_lowercase().contains("authorization: bearer settings-original"));
+        assert!(
+            rows[0].0.starts_with(&line),
+            "{} is not {line}",
+            rows[0].0.lines().next().unwrap_or("")
+        );
+        assert!(
+            rows[0]
+                .0
+                .to_ascii_lowercase()
+                .contains("authorization: bearer settings-original")
+        );
         let sent: serde_json::Value = serde_json::from_str(&rows[0].1).unwrap();
         let mut expected = contract["body"].clone();
         expected["confirmed"] = desired.into();

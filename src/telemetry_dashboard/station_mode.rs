@@ -30,7 +30,9 @@ fn after_failed_poll(mut value: Value, last_ok_ms: Option<f64>, now_ms: f64) -> 
     }
     if let Some(object) = value.as_object_mut() {
         object.insert("synchronized".into(), Value::Bool(false));
-        if let Some(configuration) = object.get_mut("retained_configuration").and_then(Value::as_object_mut)
+        if let Some(configuration) = object
+            .get_mut("retained_configuration")
+            .and_then(Value::as_object_mut)
             && configuration.get("status").and_then(Value::as_str) != Some("unknown")
         {
             configuration.insert("status".into(), Value::String("disconnected".into()));
@@ -52,12 +54,12 @@ pub(super) fn description(mode: &Value, observer: bool) -> String {
         "FlightSim · simulated outputs"
     } else {
         match mode["effective_mode"].as_str() {
-        Some("normal") => "Normal",
-        Some("hitl") => "HITL",
-        Some("test_fire") => "Test fire",
-        Some("testing") => "Testing",
-        Some(super::igt::MODE) => super::igt::MODE_LABEL,
-        _ => "unavailable",
+            Some("normal") => "Normal",
+            Some("hitl") => "HITL",
+            Some("test_fire") => "Test fire",
+            Some("testing") => "Testing",
+            Some(super::igt::MODE) => super::igt::MODE_LABEL,
+            _ => "unavailable",
         }
     };
     let scope = if observer {
@@ -75,7 +77,9 @@ pub(super) fn description(mode: &Value, observer: bool) -> String {
         ""
     };
     if observer && is_simulated_primary(mode) {
-        format!("RRLS observer · SIMULATED paired primary (no radio) · {scope}: {name}{freshness} · Live operations remain read-only")
+        format!(
+            "RRLS observer · SIMULATED paired primary (no radio) · {scope}: {name}{freshness} · Live operations remain read-only"
+        )
     } else if observer {
         format!("RRLS observer · {scope}: {name}{freshness} · Live operations remain read-only")
     } else {
@@ -87,7 +91,10 @@ pub(super) fn configuration_setting(mode: &Value, index: usize) -> Option<bool> 
     let configuration = &mode["retained_configuration"];
     if mode["effective_mode"].as_str() != Some("hitl")
         || configuration["mode"].as_str() != Some("hitl")
-        || !matches!(configuration["status"].as_str(), Some("current" | "last_known" | "disconnected"))
+        || !matches!(
+            configuration["status"].as_str(),
+            Some("current" | "last_known" | "disconnected")
+        )
     {
         return None;
     }
@@ -107,8 +114,13 @@ pub(super) fn configuration_description(mode: &Value) -> String {
         Some("disconnected") => "Disconnected · last known",
         _ => "Unknown",
     };
-    let evidence = match (configuration["source_revision"].as_u64(), configuration["record_generation"].as_u64()) {
-        (Some(source), Some(record)) => format!(" · saved source revision {source}, record {record}"),
+    let evidence = match (
+        configuration["source_revision"].as_u64(),
+        configuration["record_generation"].as_u64(),
+    ) {
+        (Some(source), Some(record)) => {
+            format!(" · saved source revision {source}, record {record}")
+        }
         _ => String::new(),
     };
     let compile_scope = match configuration["signed_test_fire_scope"].as_bool() {
@@ -116,9 +128,19 @@ pub(super) fn configuration_description(mode: &Value) -> String {
         Some(false) => " · Flight scope",
         None => " · Compile scope unknown",
     };
-    let error = if mode["retained_configuration"]["error"].is_string() {" · Configuration could not be saved or restored"} else {""};
-    let pending = if mode["retained_configuration"]["persistence_pending"].as_bool() == Some(true) {" · Save pending; displayed saved values remain last known"} else {""};
-    format!("Configuration: {label}{compile_scope}{evidence}{error}{pending}. Stored settings do not authorize commands.")
+    let error = if mode["retained_configuration"]["error"].is_string() {
+        " · Configuration could not be saved or restored"
+    } else {
+        ""
+    };
+    let pending = if mode["retained_configuration"]["persistence_pending"].as_bool() == Some(true) {
+        " · Save pending; displayed saved values remain last known"
+    } else {
+        ""
+    };
+    format!(
+        "Configuration: {label}{compile_scope}{evidence}{error}{pending}. Stored settings do not authorize commands."
+    )
 }
 
 #[component]
@@ -127,7 +149,9 @@ pub(super) fn OperatingModeNotice(#[props(default = true)] visible: bool) -> Ele
     use_future(move || async move {
         // Auth handover already returns this snapshot; do not briefly guess Normal.
         let mut base = super::UrlConfig::base_http();
-        if OPERATING_MODE_SOURCE.peek().as_deref() != Some(base.as_str()) || OPERATING_MODE.peek().is_null() {
+        if OPERATING_MODE_SOURCE.peek().as_deref() != Some(base.as_str())
+            || OPERATING_MODE.peek().is_null()
+        {
             *OPERATING_MODE_SOURCE.write() = Some(base.clone());
             *OPERATING_MODE.write() = crate::auth::current_status()
                 .operating_mode
@@ -189,32 +213,50 @@ mod tests {
         let held = after_failed_poll(mode.clone(), Some(10_000.0), 10_000.0 + MODE_SYNC_GRACE_MS);
         assert_eq!(held, mode);
         assert_eq!(description(&held, false), "Operating mode: Test fire");
-        let expired = after_failed_poll(mode.clone(), Some(10_000.0), 10_001.0 + MODE_SYNC_GRACE_MS);
-        assert_eq!(expired["effective_mode"], "test_fire", "never cleared or guessed");
+        let expired =
+            after_failed_poll(mode.clone(), Some(10_000.0), 10_001.0 + MODE_SYNC_GRACE_MS);
+        assert_eq!(
+            expired["effective_mode"], "test_fire",
+            "never cleared or guessed"
+        );
         assert!(description(&expired, false).contains("last known; not synchronized"));
         assert_eq!(expired["retained_configuration"]["status"], "disconnected");
         let never = after_failed_poll(mode.clone(), None, 0.0);
-        assert_eq!(never["synchronized"], false, "no successful poll yet is not synchronized");
+        assert_eq!(
+            never["synchronized"], false,
+            "no successful poll yet is not synchronized"
+        );
         assert_eq!(after_failed_poll(Value::Null, None, 0.0), Value::Null);
     }
     #[test]
     fn retained_settings_are_labeled_and_never_inherited_by_another_mode() {
-        let mut mode=serde_json::json!({"effective_mode":"hitl","retained_configuration":{"mode":"hitl","status":"current","settings":[false,true,null,false],"source_revision":9,"record_generation":2}});
-        assert_eq!(configuration_setting(&mode,0),Some(false));
-        assert_eq!(configuration_setting(&mode,2),None);
+        let mut mode = serde_json::json!({"effective_mode":"hitl","retained_configuration":{"mode":"hitl","status":"current","settings":[false,true,null,false],"source_revision":9,"record_generation":2}});
+        assert_eq!(configuration_setting(&mode, 0), Some(false));
+        assert_eq!(configuration_setting(&mode, 2), None);
         assert!(configuration_description(&mode).contains("Current"));
-        for (status,label) in [("last_known","Last known"),("disconnected","Disconnected"),("unknown","Unknown")] {
-            mode["retained_configuration"]["status"]=serde_json::json!(status);
+        for (status, label) in [
+            ("last_known", "Last known"),
+            ("disconnected", "Disconnected"),
+            ("unknown", "Unknown"),
+        ] {
+            mode["retained_configuration"]["status"] = serde_json::json!(status);
             assert!(configuration_description(&mode).contains(label));
-            assert_eq!(configuration_setting(&mode,0),if status=="unknown"{None}else{Some(false)});
+            assert_eq!(
+                configuration_setting(&mode, 0),
+                if status == "unknown" {
+                    None
+                } else {
+                    Some(false)
+                }
+            );
         }
-        mode["retained_configuration"]["status"]=serde_json::json!("disconnected");
-        mode["effective_mode"]=serde_json::json!("normal");
-        assert_eq!(configuration_setting(&mode,0),None);
+        mode["retained_configuration"]["status"] = serde_json::json!("disconnected");
+        mode["effective_mode"] = serde_json::json!("normal");
+        assert_eq!(configuration_setting(&mode, 0), None);
         assert!(configuration_description(&mode).contains("Unknown"));
         assert!(configuration_description(&mode).contains("do not authorize"));
-        mode["retained_configuration"]["mode"]=Value::Null;
-        mode["retained_configuration"]["error"]=serde_json::json!("fixture disk failure");
+        mode["retained_configuration"]["mode"] = Value::Null;
+        mode["retained_configuration"]["error"] = serde_json::json!("fixture disk failure");
         assert!(configuration_description(&mode).contains("could not be saved or restored"));
     }
     #[test]
@@ -230,7 +272,10 @@ mod tests {
         mode["synchronized"] = Value::Bool(false);
         assert!(description(&mode, true).contains("last known; not synchronized"));
         mode["execution_mode"] = Value::String("simulated_primary".into());
-        assert!(!description(&mode, true).contains("SIMULATED"), "needs both domain fields");
+        assert!(
+            !description(&mode, true).contains("SIMULATED"),
+            "needs both domain fields"
+        );
         mode["output_domain"] = Value::String("simulated".into());
         assert!(description(&mode, true).contains("SIMULATED paired primary"));
     }
@@ -238,19 +283,26 @@ mod tests {
     fn flight_sim_notice_requires_both_current_execution_domain_fields() {
         let legacy = serde_json::json!({"effective_mode":"testing","synchronized":true});
         assert!(description(&legacy, false).contains("Operating mode: Testing"));
-        let mut mode=legacy.clone();
-        mode["execution_mode"]=serde_json::json!("flight_sim");
-        assert!(!description(&mode,false).contains("FlightSim"));
-        mode["output_domain"]=serde_json::json!("build_defined");
-        assert!(!description(&mode,false).contains("FlightSim"));
-        mode["output_domain"]=serde_json::json!("simulated");
-        assert!(description(&mode,false).contains("Operating mode: FlightSim · simulated outputs"));
-        assert!(is_flight_sim(&mode),"isolated execution remains conspicuous even when generic notice is hidden");
-        assert_eq!(mode["effective_mode"],"testing","display never changes compiled/proof mode");
-        assert!(description(&mode,true).contains("read-only"));
-        mode["execution_mode"]=serde_json::json!("compiled_mode");
-        assert!(description(&mode,false).contains("Operating mode: Testing"));
+        let mut mode = legacy.clone();
+        mode["execution_mode"] = serde_json::json!("flight_sim");
+        assert!(!description(&mode, false).contains("FlightSim"));
+        mode["output_domain"] = serde_json::json!("build_defined");
+        assert!(!description(&mode, false).contains("FlightSim"));
+        mode["output_domain"] = serde_json::json!("simulated");
+        assert!(
+            description(&mode, false).contains("Operating mode: FlightSim · simulated outputs")
+        );
+        assert!(
+            is_flight_sim(&mode),
+            "isolated execution remains conspicuous even when generic notice is hidden"
+        );
+        assert_eq!(
+            mode["effective_mode"], "testing",
+            "display never changes compiled/proof mode"
+        );
+        assert!(description(&mode, true).contains("read-only"));
+        mode["execution_mode"] = serde_json::json!("compiled_mode");
+        assert!(description(&mode, false).contains("Operating mode: Testing"));
         assert!(!is_flight_sim(&mode));
     }
-
 }

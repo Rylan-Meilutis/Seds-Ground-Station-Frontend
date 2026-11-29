@@ -57,7 +57,9 @@ impl Background {
         match (self, other) {
             (Background::Off, Background::Off) => true,
             (Background::Location(None), Background::Location(None)) => true,
-            (Background::Location(Some(a)), Background::Location(Some(b))) => a.close_to(b, tolerance_m),
+            (Background::Location(Some(a)), Background::Location(Some(b))) => {
+                a.close_to(b, tolerance_m)
+            }
             _ => false,
         }
     }
@@ -73,7 +75,12 @@ mod imp {
         fn gs26_proximity_start(lat: f64, lon: f64, radius_m: f64);
         fn gs26_proximity_stop();
         fn gs26_proximity_take_wake() -> c_int;
-        fn gs26_proximity_last_fix(lat: *mut f64, lon: *mut f64, accuracy_m: *mut f64, unix_s: *mut f64) -> c_int;
+        fn gs26_proximity_last_fix(
+            lat: *mut f64,
+            lon: *mut f64,
+            accuracy_m: *mut f64,
+            unix_s: *mut f64,
+        ) -> c_int;
         fn gs26_proximity_open_settings();
     }
     /// CLAuthorizationStatus: 0 not determined, 1 restricted, 2 denied,
@@ -106,7 +113,11 @@ mod imp {
         match want {
             // NaN centre: location updates only, no region (ProximityShim.m).
             Background::Location(fence) => {
-                let f = fence.unwrap_or(Fence { lat: f64::NAN, lon: f64::NAN, radius_m: 0.0 });
+                let f = fence.unwrap_or(Fence {
+                    lat: f64::NAN,
+                    lon: f64::NAN,
+                    radius_m: 0.0,
+                });
                 unsafe { gs26_proximity_start(f.lat, f.lon, f.radius_m) }
             }
             Background::Off => unsafe { gs26_proximity_stop() },
@@ -186,7 +197,12 @@ mod imp {
                 }
                 all.extend_from_slice(args);
                 let value = env
-                    .call_static_method(&class, JNIString::from(method), parsed.method_signature(), &all)
+                    .call_static_method(
+                        &class,
+                        JNIString::from(method),
+                        parsed.method_signature(),
+                        &all,
+                    )
                     .ok()?;
                 read(env, value)
             })();
@@ -203,7 +219,12 @@ mod imp {
     /// ProximityBridge.permissionState: 0 not asked, 1 denied, 2 while in
     /// use, 3 all the time, 4 no location hardware.
     pub fn permission() -> Permission {
-        match call("permissionState", "(Landroid/content/Context;)I", &[], |_, v| v.i().ok()) {
+        match call(
+            "permissionState",
+            "(Landroid/content/Context;)I",
+            &[],
+            |_, v| v.i().ok(),
+        ) {
             Some(1) => Permission::Denied,
             Some(2) => Permission::Foreground,
             Some(3) => Permission::Background,
@@ -224,18 +245,31 @@ mod imp {
             super::super::proximity_lock::OWN_FIX_FRESH_MS as u64,
         )?;
         let at_ms = crate::telemetry_dashboard::gps_android::latest_fix_time_ms()?;
-        Some(OwnFix { lat: fix.latitude, lon: fix.longitude, accuracy_m: fix.accuracy_m, at_ms })
+        Some(OwnFix {
+            lat: fix.latitude,
+            lon: fix.longitude,
+            accuracy_m: fix.accuracy_m,
+            at_ms,
+        })
     }
     pub fn set_background(want: Background) {
         let _ = match want {
             // NaN centre: the service and location updates without a fence
             // (ProximityBridge.start).
             Background::Location(fence) => {
-                let f = fence.unwrap_or(Fence { lat: f64::NAN, lon: f64::NAN, radius_m: 0.0 });
+                let f = fence.unwrap_or(Fence {
+                    lat: f64::NAN,
+                    lon: f64::NAN,
+                    radius_m: 0.0,
+                });
                 call(
-                "start",
-                "(Landroid/content/Context;DDF)V",
-                    &[JValue::Double(f.lat), JValue::Double(f.lon), JValue::Float(f.radius_m as f32)],
+                    "start",
+                    "(Landroid/content/Context;DDF)V",
+                    &[
+                        JValue::Double(f.lat),
+                        JValue::Double(f.lon),
+                        JValue::Float(f.radius_m as f32),
+                    ],
                     |_, _| Some(()),
                 )
             }
@@ -246,7 +280,12 @@ mod imp {
         WAKE.swap(false, Ordering::AcqRel)
     }
     pub fn open_settings() {
-        let _ = call("openSettings", "(Landroid/content/Context;)V", &[], |_, _| Some(()));
+        let _ = call(
+            "openSettings",
+            "(Landroid/content/Context;)V",
+            &[],
+            |_, _| Some(()),
+        );
     }
 
     /// A Geofencing API transition (ProximityGeofenceReceiver): evaluate now.
@@ -310,23 +349,50 @@ mod tests {
 
     #[test]
     fn fences_compare_with_a_movement_tolerance() {
-        let a = Fence { lat: 42.0, lon: -78.0, radius_m: 180.0 };
-        let moved = Fence { lat: 42.0001, lon: -78.0, ..a };
-        assert!(a.close_to(&moved, 25.0), "11 m of rocket GPS jitter keeps the fence");
+        let a = Fence {
+            lat: 42.0,
+            lon: -78.0,
+            radius_m: 180.0,
+        };
+        let moved = Fence {
+            lat: 42.0001,
+            lon: -78.0,
+            ..a
+        };
+        assert!(
+            a.close_to(&moved, 25.0),
+            "11 m of rocket GPS jitter keeps the fence"
+        );
         assert!(!a.close_to(&Fence { lat: 42.001, ..a }, 25.0));
-        assert!(!a.close_to(&Fence { radius_m: 300.0, ..a }, 25.0));
-        assert_eq!(NATIVE_MOBILE, cfg!(any(target_os = "ios", target_os = "android")));
+        assert!(!a.close_to(
+            &Fence {
+                radius_m: 300.0,
+                ..a
+            },
+            25.0
+        ));
+        assert_eq!(
+            NATIVE_MOBILE,
+            cfg!(any(target_os = "ios", target_os = "android"))
+        );
     }
 
     #[test]
     fn background_requests_compare_with_and_without_a_fence() {
-        let a = Fence { lat: 42.0, lon: -78.0, radius_m: 180.0 };
+        let a = Fence {
+            lat: 42.0,
+            lon: -78.0,
+            radius_m: 180.0,
+        };
         let moved = Fence { lat: 42.0001, ..a };
         assert!(Background::Off.same_as(&Background::Off, 25.0));
         assert!(Background::Location(None).same_as(&Background::Location(None), 25.0));
         assert!(Background::Location(Some(a)).same_as(&Background::Location(Some(moved)), 25.0));
         assert!(!Background::Location(None).same_as(&Background::Off, 25.0));
         assert!(!Background::Location(None).same_as(&Background::Location(Some(a)), 25.0));
-        assert!(!Background::Location(Some(a)).same_as(&Background::Location(Some(Fence { lat: 42.01, ..a })), 25.0));
+        assert!(
+            !Background::Location(Some(a))
+                .same_as(&Background::Location(Some(Fence { lat: 42.01, ..a })), 25.0)
+        );
     }
 }

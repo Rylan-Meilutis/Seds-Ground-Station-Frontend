@@ -159,10 +159,17 @@ pub(super) fn capture_form_current() -> Result<Lease, String> {
     Ok(lease)
 }
 pub(super) fn control_origin_required() -> bool {
-    CONTEXT.lock().map_or(true, |context| context.control_origin_required_for(&super::UrlConfig::base_http()))
+    CONTEXT.lock().map_or(true, |context| {
+        context.control_origin_required_for(&super::UrlConfig::base_http())
+    })
 }
-pub(super) fn declare_control_origin_required(origin: &str, authority: Option<&str>) -> Result<(), String> {
-    CONTEXT.lock().map_err(|_| "Policy identity is unavailable".to_owned())?
+pub(super) fn declare_control_origin_required(
+    origin: &str,
+    authority: Option<&str>,
+) -> Result<(), String> {
+    CONTEXT
+        .lock()
+        .map_err(|_| "Policy identity is unavailable".to_owned())?
         .declare_control_origin_required(origin, authority);
     Ok(())
 }

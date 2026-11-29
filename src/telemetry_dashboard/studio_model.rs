@@ -61,7 +61,10 @@ pub(crate) struct Transition {
 }
 impl Default for Transition {
     fn default() -> Self {
-        Self { kind: TransitionKind::Fade, duration_ms: 600 }
+        Self {
+            kind: TransitionKind::Fade,
+            duration_ms: 600,
+        }
     }
 }
 
@@ -172,7 +175,9 @@ pub(crate) fn with_geometry(slot: &Slot, x: f64, y: f64, width: f64, height: f64
 }
 
 pub(crate) fn inside(slot: &Slot) -> bool {
-    [slot.x, slot.y, slot.width, slot.height].iter().all(|v| v.is_finite())
+    [slot.x, slot.y, slot.width, slot.height]
+        .iter()
+        .all(|v| v.is_finite())
         && slot.x >= 0.0
         && slot.y >= 0.0
         && slot.width >= MIN_SLOT
@@ -184,27 +189,58 @@ pub(crate) fn inside(slot: &Slot) -> bool {
 fn unique(base: &str, taken: impl Fn(&str) -> bool) -> String {
     let base: String = base
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect::<String>()
         .split('-')
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    let base = if base.is_empty() { "item".to_owned() } else { base.chars().take(40).collect() };
+    let base = if base.is_empty() {
+        "item".to_owned()
+    } else {
+        base.chars().take(40).collect()
+    };
     if !taken(&base) {
         return base;
     }
-    (2..).map(|n| format!("{base}-{n}")).find(|id| !taken(id)).unwrap_or(base)
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !taken(id))
+        .unwrap_or(base)
 }
 
 pub(crate) fn new_slot(layout: &Layout) -> Slot {
-    let id = unique(&format!("slot-{}", layout.slots.len() + 1), |id| layout.slots.iter().any(|s| s.id == id));
-    let z = layout.slots.iter().map(|s| s.z).max().map_or(0, |z| (z + 1).min(9));
-    Slot { id, x: 25.0, y: 25.0, width: 50.0, height: 50.0, z }
+    let id = unique(&format!("slot-{}", layout.slots.len() + 1), |id| {
+        layout.slots.iter().any(|s| s.id == id)
+    });
+    let z = layout
+        .slots
+        .iter()
+        .map(|s| s.z)
+        .max()
+        .map_or(0, |z| (z + 1).min(9));
+    Slot {
+        id,
+        x: 25.0,
+        y: 25.0,
+        width: 50.0,
+        height: 50.0,
+        z,
+    }
 }
 
 pub(crate) fn new_layout(layouts: &[Layout], name: &str, slots: Vec<Slot>) -> Layout {
-    Layout { id: unique(name, |id| layouts.iter().any(|l| l.id == id)), name: name.to_owned(), slots }
+    Layout {
+        id: unique(name, |id| layouts.iter().any(|l| l.id == id)),
+        name: name.to_owned(),
+        slots,
+    }
 }
 
 pub(crate) fn new_scene(scenes: &[Scene], name: &str, layout_id: &str) -> Scene {
@@ -221,13 +257,17 @@ pub(crate) fn new_scene(scenes: &[Scene], name: &str, layout_id: &str) -> Scene 
 /// shows one live diagram, so either moves out of its old slot.
 pub(crate) fn assign(scene: &mut Scene, slot: &str, source: &str) {
     let diagram = source.starts_with("diagram:");
-    scene.sources.retain(|s, v| s != slot && v != source && !(diagram && v.starts_with("diagram:")));
+    scene
+        .sources
+        .retain(|s, v| s != slot && v != source && !(diagram && v.starts_with("diagram:")));
     scene.sources.insert(slot.to_owned(), source.to_owned());
 }
 
 /// A changed layout keeps only the sources whose slot it still has.
 pub(crate) fn fit_to_layout(scene: &mut Scene, layout: &Layout) {
-    scene.sources.retain(|slot, _| layout.slots.iter().any(|s| &s.id == slot));
+    scene
+        .sources
+        .retain(|slot, _| layout.slots.iter().any(|s| &s.id == slot));
 }
 
 /// Which source ids are on a scene, with automatic cameras also counted as
@@ -239,7 +279,12 @@ pub(crate) fn scene_sources(view: &StudioView, scene_id: Option<&str>) -> BTreeS
     };
     for id in scene.sources.values() {
         out.insert(id.clone());
-        if let Some(stream) = view.sources.iter().find(|s| &s.id == id).and_then(|s| s.stream_id.as_ref()) {
+        if let Some(stream) = view
+            .sources
+            .iter()
+            .find(|s| &s.id == id)
+            .and_then(|s| s.stream_id.as_ref())
+        {
             out.insert(format!("camera:{stream}"));
         }
     }
@@ -294,7 +339,9 @@ fn encode(value: &str) -> String {
     value
         .bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -312,7 +359,15 @@ pub(crate) fn program_monitor_url(program_url: &str, listen: bool) -> String {
 pub(crate) fn source_url(program_url: &str, source: &Source) -> String {
     with_query(
         program_url,
-        &format!("source={}{}", encode(&source.id), if source.transparent { "&transparent=1" } else { "" }),
+        &format!(
+            "source={}{}",
+            encode(&source.id),
+            if source.transparent {
+                "&transparent=1"
+            } else {
+                ""
+            }
+        ),
     )
 }
 
@@ -341,26 +396,66 @@ mod tests {
         let view: StudioView = serde_json::from_value(wire.clone()).unwrap();
         assert!(!view.scenes.is_empty() && !view.layouts.is_empty() && !view.sources.is_empty());
         assert!(view.presets.iter().any(|p| p.id == "lower_third"));
-        assert!(view.sources.iter().any(|s| s.view == "diagram"), "diagrams are sources");
-        assert!(view.sources.iter().any(|s| s.transparent), "an overlay source");
+        assert!(
+            view.sources.iter().any(|s| s.view == "diagram"),
+            "diagrams are sources"
+        );
+        assert!(
+            view.sources.iter().any(|s| s.transparent),
+            "an overlay source"
+        );
         // What the editor saves is byte-for-byte what the station sent.
-        for (key, value) in [("layouts", serde_json::to_value(&view.layouts).unwrap()), ("scenes", serde_json::to_value(&view.scenes).unwrap())] {
+        for (key, value) in [
+            ("layouts", serde_json::to_value(&view.layouts).unwrap()),
+            ("scenes", serde_json::to_value(&view.scenes).unwrap()),
+        ] {
             assert_eq!(value, wire[key], "{key}");
         }
         for scene in &view.scenes {
-            let layout = view.layouts.iter().find(|l| l.id == scene.layout_id).unwrap();
-            assert!(scene.sources.keys().all(|slot| layout.slots.iter().any(|s| &s.id == slot)));
+            let layout = view
+                .layouts
+                .iter()
+                .find(|l| l.id == scene.layout_id)
+                .unwrap();
+            assert!(
+                scene
+                    .sources
+                    .keys()
+                    .all(|slot| layout.slots.iter().any(|s| &s.id == slot))
+            );
         }
         let taken: StudioView = serde_json::from_value(fixture("take")).unwrap();
         assert!(taken.on_air);
         assert_eq!(taken.take_seq, 1);
-        let request: serde_json::Value = serde_json::to_value(TakeRequest { scene_id: taken.program_scene_id.clone(), transition: taken.transition.clone() }).unwrap();
-        assert_eq!(request, fixture("take.request"), "the take this UI sends is the one the station accepted");
+        let request: serde_json::Value = serde_json::to_value(TakeRequest {
+            scene_id: taken.program_scene_id.clone(),
+            transition: taken.transition.clone(),
+        })
+        .unwrap();
+        assert_eq!(
+            request,
+            fixture("take.request"),
+            "the take this UI sends is the one the station accepted"
+        );
         // The programme page's resolved scene: every view is one the page draws
         // (station_ui/scripts/program-studio.js and program.html).
         let scene = fixture("program-scene");
         assert_eq!(scene["scene_id"], serde_json::json!(taken.program_scene_id));
-        const DRAWN: &[&str] = &["camera", "diagram", "stats", "plot", "tclock", "map", "model", "recorded_replay", "lower_third", "tclock_bug", "stats_bar", "title", "slate"];
+        const DRAWN: &[&str] = &[
+            "camera",
+            "diagram",
+            "stats",
+            "plot",
+            "tclock",
+            "map",
+            "model",
+            "recorded_replay",
+            "lower_third",
+            "tclock_bug",
+            "stats_bar",
+            "title",
+            "slate",
+        ];
         for slot in scene["slots"].as_array().unwrap() {
             let geometry: Slot = serde_json::from_value(serde_json::json!({"id":slot["id"],"x":slot["x"],"y":slot["y"],"width":slot["width"],"height":slot["height"],"z":slot["z"]})).unwrap();
             assert!(inside(&geometry));
@@ -375,23 +470,59 @@ mod tests {
 
     #[test]
     fn requests_serialize_as_the_station_expects() {
-        let layout = Layout { id: "l".into(), name: "L".into(), slots: vec![Slot { id: "a".into(), x: 0.0, y: 0.0, width: 100.0, height: 100.0, z: 0 }] };
+        let layout = Layout {
+            id: "l".into(),
+            name: "L".into(),
+            slots: vec![Slot {
+                id: "a".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 100.0,
+                height: 100.0,
+                z: 0,
+            }],
+        };
         assert_eq!(
-            serde_json::to_value(LayoutsRequest { revision: 3, layouts: vec![layout] }).unwrap(),
+            serde_json::to_value(LayoutsRequest {
+                revision: 3,
+                layouts: vec![layout]
+            })
+            .unwrap(),
             serde_json::json!({"revision":3,"layouts":[{"id":"l","name":"L","slots":[{"id":"a","x":0.0,"y":0.0,"width":100.0,"height":100.0,"z":0}]}]})
         );
         let scene = new_scene(&[], "Pad cam", "l");
         assert_eq!(
-            serde_json::to_value(ScenesRequest { revision: 4, scenes: vec![scene] }).unwrap(),
+            serde_json::to_value(ScenesRequest {
+                revision: 4,
+                scenes: vec![scene]
+            })
+            .unwrap(),
             serde_json::json!({"revision":4,"scenes":[{"id":"pad-cam","name":"Pad cam","layout_id":"l","sources":{},"program_bar":true}]})
         );
-        assert_eq!(serde_json::to_value(Transition { kind: TransitionKind::Cut, duration_ms: 0 }).unwrap(), serde_json::json!({"kind":"cut","duration_ms":0}));
+        assert_eq!(
+            serde_json::to_value(Transition {
+                kind: TransitionKind::Cut,
+                duration_ms: 0
+            })
+            .unwrap(),
+            serde_json::json!({"kind":"cut","duration_ms":0})
+        );
     }
 
     #[test]
     fn layout_editing_snaps_and_stays_on_the_canvas() {
-        let slot = Slot { id: "a".into(), x: 10.0, y: 10.0, width: 40.0, height: 30.0, z: 0 };
-        assert_eq!((moved(&slot, 3.1, -1.0).x, moved(&slot, 3.1, -1.0).y), (12.5, 10.0));
+        let slot = Slot {
+            id: "a".into(),
+            x: 10.0,
+            y: 10.0,
+            width: 40.0,
+            height: 30.0,
+            z: 0,
+        };
+        assert_eq!(
+            (moved(&slot, 3.1, -1.0).x, moved(&slot, 3.1, -1.0).y),
+            (12.5, 10.0)
+        );
         let far = moved(&slot, 500.0, 500.0);
         assert_eq!((far.x, far.y), (60.0, 70.0));
         assert!(inside(&far));
@@ -402,7 +533,10 @@ mod tests {
         assert_eq!((small.width, small.height), (MIN_SLOT, MIN_SLOT));
         let typed = with_geometry(&slot, 95.0, f64::NAN, 30.0, 1.0);
         assert!(inside(&typed));
-        assert_eq!((typed.x, typed.y, typed.width, typed.height), (70.0, 10.0, 30.0, MIN_SLOT));
+        assert_eq!(
+            (typed.x, typed.y, typed.width, typed.height),
+            (70.0, 10.0, 30.0, MIN_SLOT)
+        );
         for dx in [-37.0, -2.4, 0.0, 1.3, 41.0] {
             for dy in [-90.0, 7.7, 66.0] {
                 assert!(inside(&moved(&slot, dx, dy)) && inside(&resized(&slot, dx, dy)));
@@ -429,14 +563,34 @@ mod tests {
         let mut scene = new_scene(&[], "S", "grid");
         assign(&mut scene, "a", "camera:pad");
         assign(&mut scene, "b", "camera:pad");
-        assert_eq!(scene.sources, BTreeMap::from([("b".into(), "camera:pad".into())]));
+        assert_eq!(
+            scene.sources,
+            BTreeMap::from([("b".into(), "camera:pad".into())])
+        );
         assign(&mut scene, "c", "diagram:flight");
         assign(&mut scene, "d", "diagram:network");
         assert_eq!(scene.sources.get("c"), None);
-        assert_eq!(scene.sources.get("d").map(String::as_str), Some("diagram:network"));
+        assert_eq!(
+            scene.sources.get("d").map(String::as_str),
+            Some("diagram:network")
+        );
         assign(&mut scene, "b", "telemetry:stats");
-        assert_eq!(scene.sources.get("b").map(String::as_str), Some("telemetry:stats"));
-        let layout = Layout { id: "grid".into(), name: "G".into(), slots: vec![Slot { id: "b".into(), x: 0.0, y: 0.0, width: 50.0, height: 50.0, z: 0 }] };
+        assert_eq!(
+            scene.sources.get("b").map(String::as_str),
+            Some("telemetry:stats")
+        );
+        let layout = Layout {
+            id: "grid".into(),
+            name: "G".into(),
+            slots: vec![Slot {
+                id: "b".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 50.0,
+                height: 50.0,
+                z: 0,
+            }],
+        };
         fit_to_layout(&mut scene, &layout);
         assert_eq!(scene.sources.keys().collect::<Vec<_>>(), ["b"]);
     }
@@ -444,17 +598,35 @@ mod tests {
     #[test]
     fn tally_lights_scene_sources_and_the_camera_an_auto_source_shows() {
         let mut view = StudioView::default();
-        view.sources.push(Source { id: "camera-auto:1".into(), kind: "camera".into(), stream_id: Some("pad".into()), ..Default::default() });
+        view.sources.push(Source {
+            id: "camera-auto:1".into(),
+            kind: "camera".into(),
+            stream_id: Some("pad".into()),
+            ..Default::default()
+        });
         let mut program = new_scene(&[], "P", "full");
-        program.sources.insert("main".into(), "camera-auto:1".into());
+        program
+            .sources
+            .insert("main".into(), "camera-auto:1".into());
         let mut preview = new_scene(&[program.clone()], "V", "full");
-        preview.sources.insert("main".into(), "telemetry:stats".into());
+        preview
+            .sources
+            .insert("main".into(), "telemetry:stats".into());
         view.scenes = vec![program, preview];
         let on_program = scene_sources(&view, Some("p"));
         let on_preview = scene_sources(&view, Some("v"));
-        assert_eq!(tally(&on_program, &on_preview, "camera:pad"), Tally::Program);
-        assert_eq!(tally(&on_program, &on_preview, "camera-auto:1"), Tally::Program);
-        assert_eq!(tally(&on_program, &on_preview, "telemetry:stats"), Tally::Preview);
+        assert_eq!(
+            tally(&on_program, &on_preview, "camera:pad"),
+            Tally::Program
+        );
+        assert_eq!(
+            tally(&on_program, &on_preview, "camera-auto:1"),
+            Tally::Program
+        );
+        assert_eq!(
+            tally(&on_program, &on_preview, "telemetry:stats"),
+            Tally::Preview
+        );
         assert_eq!(tally(&on_program, &on_program, "camera:pad"), Tally::Both);
         assert_eq!(tally(&on_program, &on_preview, "graphic:slate"), Tally::Off);
         assert!(scene_sources(&view, None).is_empty());
@@ -471,11 +643,27 @@ mod tests {
         assert_eq!(hotkey("T"), Some(Hotkey::Transition));
         assert_eq!(hotkey("x"), None);
         let program = "/api/media-assets/program?ticket=T";
-        assert_eq!(preview_url(program, "pad camera"), "/api/media-assets/program?ticket=T&scene=pad%20camera");
-        assert_eq!(program_monitor_url(program, false), "/api/media-assets/program?ticket=T&monitor=1");
-        assert_eq!(program_monitor_url(program, true), "/api/media-assets/program?ticket=T&clean=1");
-        let overlay = Source { id: "overlay:lower-third".into(), transparent: true, ..Default::default() };
-        assert_eq!(source_url(program, &overlay), "/api/media-assets/program?ticket=T&source=overlay%3Alower-third&transparent=1");
+        assert_eq!(
+            preview_url(program, "pad camera"),
+            "/api/media-assets/program?ticket=T&scene=pad%20camera"
+        );
+        assert_eq!(
+            program_monitor_url(program, false),
+            "/api/media-assets/program?ticket=T&monitor=1"
+        );
+        assert_eq!(
+            program_monitor_url(program, true),
+            "/api/media-assets/program?ticket=T&clean=1"
+        );
+        let overlay = Source {
+            id: "overlay:lower-third".into(),
+            transparent: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            source_url(program, &overlay),
+            "/api/media-assets/program?ticket=T&source=overlay%3Alower-third&transparent=1"
+        );
         assert_eq!(preview_url("", "x"), "");
         assert_eq!(state_label("no_signal"), "No signal");
         assert_eq!(state_label("off"), "Camera off");

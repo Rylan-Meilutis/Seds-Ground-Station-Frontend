@@ -178,13 +178,19 @@ pub fn App() -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect(move || {
-            ensure_document_inline_script("gs26-activation-gesture-guard", ACTIVATION_GESTURE_GUARD);
+            ensure_document_inline_script(
+                "gs26-activation-gesture-guard",
+                ACTIVATION_GESTURE_GUARD,
+            );
             ensure_document_inline_style("gs26-design-system-css", DESIGN_SYSTEM_CSS);
             ensure_document_inline_style("gs26-global-css", GLOBAL_CSS);
             ensure_document_inline_style("gs26-maplibre-css", INLINE_MAPLIBRE_CSS);
             ensure_document_inline_script("gs26-maplibre-js", INLINE_MAPLIBRE_JS);
             ensure_document_inline_script("gs26-ground-map-js", INLINE_GROUND_MAP_JS);
-            ensure_document_inline_script("gs26-station-discovery-js", include_str!("../static/station_discovery.js"));
+            ensure_document_inline_script(
+                "gs26-station-discovery-js",
+                include_str!("../static/station_discovery.js"),
+            );
         });
     }
 
@@ -198,7 +204,9 @@ fn use_opened_file_navigation() {
     let handled = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u64)));
     use_effect(move || {
         let revision = crate::opened_file::OPENED_FILE_REVISION();
-        let Some(router) = dioxus_router::root_router() else { return };
+        let Some(router) = dioxus_router::root_router() else {
+            return;
+        };
         if revision == 0 || handled.get() == revision {
             return;
         }
@@ -656,8 +664,15 @@ pub fn Dashboard() -> Element {
     // unmounts: a station's dashboard never runs beside one or through it.
     #[cfg(debug_assertions)]
     use_effect(|| {
-        debug_assert!(!telemetry_dashboard::station_link::is_local(), "local station selected on the dashboard route");
-        debug_assert_eq!(telemetry_dashboard::local_station::live_sessions(), 0, "local session alive on the dashboard route");
+        debug_assert!(
+            !telemetry_dashboard::station_link::is_local(),
+            "local station selected on the dashboard route"
+        );
+        debug_assert_eq!(
+            telemetry_dashboard::local_station::live_sessions(),
+            0,
+            "local session alive on the dashboard route"
+        );
     });
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -716,7 +731,10 @@ pub fn Dashboard() -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             let result = if result.is_err() {
-                recover_paired_station(&base, skip_tls).await.map(Ok).unwrap_or(result)
+                recover_paired_station(&base, skip_tls)
+                    .await
+                    .map(Ok)
+                    .unwrap_or(result)
             } else {
                 result
             };
@@ -735,10 +753,18 @@ pub fn Dashboard() -> Element {
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             let base = UrlConfig::base_http();
-            if let Ok(status) = auth::fetch_session_status(&base, UrlConfig::_skip_tls_verify()).await {
-                let changed = auth_state.peek().as_ref().and_then(|value| value.as_ref().ok())
-                    .and_then(|old| serde_json::to_value(old).ok()) != serde_json::to_value(&status).ok();
-                if changed { auth_state.set(Some(Ok(status))); }
+            if let Ok(status) =
+                auth::fetch_session_status(&base, UrlConfig::_skip_tls_verify()).await
+            {
+                let changed = auth_state
+                    .peek()
+                    .as_ref()
+                    .and_then(|value| value.as_ref().ok())
+                    .and_then(|old| serde_json::to_value(old).ok())
+                    != serde_json::to_value(&status).ok();
+                if changed {
+                    auth_state.set(Some(Ok(status)));
+                }
             }
         }
     });
@@ -757,10 +783,15 @@ pub fn Dashboard() -> Element {
         };
         telemetry_dashboard::set_watch_phone_phase(phase);
     });
-    use_drop(|| telemetry_dashboard::set_watch_phone_phase(telemetry_dashboard::WatchPhonePhase::ChoosingStation));
+    use_drop(|| {
+        telemetry_dashboard::set_watch_phone_phase(
+            telemetry_dashboard::WatchPhonePhase::ChoosingStation,
+        )
+    });
 
     let access = auth::current_status();
-    let access_key = serde_json::json!([access.username,access.roles,access.permissions]).to_string();
+    let access_key =
+        serde_json::json!([access.username, access.roles, access.permissions]).to_string();
     let content = match auth_state.read().as_ref() {
         None => rsx! {
             div { style: format!("height:var(--gs26-app-height); display:flex; align-items:center; justify-content:center; background:{}; color:{}; font-family:var(--gs-font);", shell_theme().app_background, shell_theme().text_primary),

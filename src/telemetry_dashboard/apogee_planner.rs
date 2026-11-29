@@ -285,7 +285,10 @@ pub(crate) struct FlightCalibration {
 }
 impl Default for FlightCalibration {
     fn default() -> Self {
-        Self { cd_scale: 1.0, points: Vec::new() }
+        Self {
+            cd_scale: 1.0,
+            points: Vec::new(),
+        }
     }
 }
 
@@ -328,11 +331,18 @@ pub(crate) fn to_unit(m: f64, unit: &str) -> f64 {
 
 /// Display-unit text as metres; positive and finite only.
 pub(crate) fn parse_altitude(text: &str, unit: &str) -> Result<f64, String> {
-    let value: f64 = text.trim().parse().map_err(|_| "Target apogee must be a number.".to_string())?;
+    let value: f64 = text
+        .trim()
+        .parse()
+        .map_err(|_| "Target apogee must be a number.".to_string())?;
     if !value.is_finite() || value <= 0.0 {
         return Err("Target apogee must be above zero.".into());
     }
-    let m = if is_feet(unit) { value * M_PER_FT } else { value };
+    let m = if is_feet(unit) {
+        value * M_PER_FT
+    } else {
+        value
+    };
     if m > 30_000.0 {
         return Err("Target apogee must be below 30 km.".into());
     }
@@ -340,11 +350,20 @@ pub(crate) fn parse_altitude(text: &str, unit: &str) -> Result<f64, String> {
 }
 
 pub(crate) fn altitude_label(m: f64, unit: &str) -> String {
-    format!("{:.0} {}", to_unit(m, unit), if is_feet(unit) { "ft" } else { "m" })
+    format!(
+        "{:.0} {}",
+        to_unit(m, unit),
+        if is_feet(unit) { "ft" } else { "m" }
+    )
 }
 
 pub(crate) fn band_label(band: [f64; 2], unit: &str) -> String {
-    format!("{:.0}–{:.0} {}", to_unit(band[0], unit), to_unit(band[1], unit), if is_feet(unit) { "ft" } else { "m" })
+    format!(
+        "{:.0}–{:.0} {}",
+        to_unit(band[0], unit),
+        to_unit(band[1], unit),
+        if is_feet(unit) { "ft" } else { "m" }
+    )
 }
 
 pub(crate) fn age_label(seconds: f64) -> String {
@@ -398,12 +417,22 @@ pub(crate) fn rail_exit_low(plan: &Plan) -> bool {
 }
 
 /// Why Apply is unavailable, or None. The station's own reason comes first.
-pub(crate) fn apply_disabled_reason(status: &Status, plan: Option<&Plan>, can_send: bool) -> Option<String> {
+pub(crate) fn apply_disabled_reason(
+    status: &Status,
+    plan: Option<&Plan>,
+    can_send: bool,
+) -> Option<String> {
     if !can_send {
         return Some("Command permission is required to apply a plan.".into());
     }
     if !status.apply_gate.allowed {
-        return Some(status.apply_gate.reason.clone().unwrap_or_else(|| "The station does not allow applying a plan now.".into()));
+        return Some(
+            status
+                .apply_gate
+                .reason
+                .clone()
+                .unwrap_or_else(|| "The station does not allow applying a plan now.".into()),
+        );
     }
     let Some(plan) = plan else {
         return Some("Compute a plan first.".into());
@@ -444,7 +473,12 @@ pub(crate) fn confirm_lines(plan: &Plan, unit: &str) -> Vec<String> {
 }
 
 /// The note for the Actions fill targets when they still match the applied plan.
-pub(crate) fn applied_note(applied: &Applied, nitrous_mass_kg: f64, nitrous_psi: f64, unit: &str) -> Option<String> {
+pub(crate) fn applied_note(
+    applied: &Applied,
+    nitrous_mass_kg: f64,
+    nitrous_psi: f64,
+    unit: &str,
+) -> Option<String> {
     let t = &applied.new_targets;
     let same = (t.nitrous_target_mass_kg - nitrous_mass_kg).abs() < 0.005
         && (t.nitrous_target_pressure_psi - nitrous_psi).abs() < 0.05;
@@ -453,23 +487,77 @@ pub(crate) fn applied_note(applied: &Applied, nitrous_mass_kg: f64, nitrous_psi:
             "Set by apogee plan for {} at {} by {}",
             altitude_label(applied.plan.target_apogee_m, unit),
             hhmm_utc(applied.applied_ms),
-            applied.applied_by.as_deref().filter(|u| !u.is_empty()).unwrap_or("an operator")
+            applied
+                .applied_by
+                .as_deref()
+                .filter(|u| !u.is_empty())
+                .unwrap_or("an operator")
         )
     })
 }
 
 pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
     let mut rows = vec![
-        ("Nitrous fill mass".to_owned(), format!("{:.2} kg (±1σ impulse: {:.2}–{:.2} kg)", plan.fill_mass_kg, plan.fill_band_kg[0], plan.fill_band_kg[1])),
-        ("Supercharge pressure".to_owned(), format!("{:.0} psi", plan.supercharge_psi)),
-        ("Predicted apogee".to_owned(), format!("{} (±1σ {})", altitude_label(plan.apogee_m, unit), band_label(plan.apogee_band_m, unit))),
-        ("Total impulse".to_owned(), format!("{:.2} ± {:.2} kN·s", plan.impulse_ns / 1000.0, plan.impulse_sigma_ns / 1000.0)),
-        ("Rail exit speed".to_owned(), format!("{:.1} m/s", plan.rail_exit_mps)),
+        (
+            "Nitrous fill mass".to_owned(),
+            format!(
+                "{:.2} kg (±1σ impulse: {:.2}–{:.2} kg)",
+                plan.fill_mass_kg, plan.fill_band_kg[0], plan.fill_band_kg[1]
+            ),
+        ),
+        (
+            "Supercharge pressure".to_owned(),
+            format!("{:.0} psi", plan.supercharge_psi),
+        ),
+        (
+            "Predicted apogee".to_owned(),
+            format!(
+                "{} (±1σ {})",
+                altitude_label(plan.apogee_m, unit),
+                band_label(plan.apogee_band_m, unit)
+            ),
+        ),
+        (
+            "Total impulse".to_owned(),
+            format!(
+                "{:.2} ± {:.2} kN·s",
+                plan.impulse_ns / 1000.0,
+                plan.impulse_sigma_ns / 1000.0
+            ),
+        ),
+        (
+            "Rail exit speed".to_owned(),
+            format!("{:.1} m/s", plan.rail_exit_mps),
+        ),
         ("Max Mach".to_owned(), format!("{:.2}", plan.max_mach)),
-        ("Time to apogee".to_owned(), format!("{:.1} s (burnout {:.1} s)", plan.time_to_apogee_s, plan.burnout_s)),
-        ("Landing drift".to_owned(), format!("{:.0} m toward {:.0}°", plan.drift_m, plan.drift_bearing_deg)),
-        ("Max fill / min fill".to_owned(), format!("{:.2} kg / {:.2} kg", plan.limits.max_fill_kg, plan.limits.min_fill_kg)),
-        ("Supercharge limit".to_owned(), format!("{:.0} psi (N2O vapour pressure {:.0} psi)", plan.limits.max_supercharge_psi, plan.limits.vapour_pressure_psi)),
+        (
+            "Time to apogee".to_owned(),
+            format!(
+                "{:.1} s (burnout {:.1} s)",
+                plan.time_to_apogee_s, plan.burnout_s
+            ),
+        ),
+        (
+            "Landing drift".to_owned(),
+            format!(
+                "{:.0} m toward {:.0}°",
+                plan.drift_m, plan.drift_bearing_deg
+            ),
+        ),
+        (
+            "Max fill / min fill".to_owned(),
+            format!(
+                "{:.2} kg / {:.2} kg",
+                plan.limits.max_fill_kg, plan.limits.min_fill_kg
+            ),
+        ),
+        (
+            "Supercharge limit".to_owned(),
+            format!(
+                "{:.0} psi (N2O vapour pressure {:.0} psi)",
+                plan.limits.max_supercharge_psi, plan.limits.vapour_pressure_psi
+            ),
+        ),
     ];
     rows.push((
         "Weather used".to_owned(),
@@ -493,7 +581,11 @@ fn opt_text(value: Option<f64>) -> String {
 
 /// A required tank or limit value the station did not send reads "not set".
 fn limit_placeholder(value: &str, optional: bool) -> &'static str {
-    if value.is_empty() && !optional { "not set" } else { "" }
+    if value.is_empty() && !optional {
+        "not set"
+    } else {
+        ""
+    }
 }
 
 /// Empty text is None; anything else must be a finite number.
@@ -502,7 +594,11 @@ pub(crate) fn parse_optional(text: &str) -> Result<Option<f64>, ()> {
     if text.is_empty() {
         return Ok(None);
     }
-    text.parse::<f64>().ok().filter(|v| v.is_finite()).map(Some).ok_or(())
+    text.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map(Some)
+        .ok_or(())
 }
 
 // ------------------------------------------------------------ views
@@ -517,7 +613,12 @@ pub(super) fn ApogeePlannerSettings(theme: super::layout::ThemeConfig) -> Elemen
 type NumberSetter = fn(&mut Settings, Option<f64>);
 
 #[component]
-pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, can_send: bool, initial: Option<Status>) -> Element {
+pub(super) fn ApogeePlannerView(
+    theme: super::layout::ThemeConfig,
+    admin: bool,
+    can_send: bool,
+    initial: Option<Status>,
+) -> Element {
     let factory = super::station_settings_request::use_factory();
     let seeded = initial.is_some();
     let mut status = use_signal(move || initial.clone().map(Ok::<Status, String>));
@@ -551,11 +652,18 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
         }
     });
     // Seed the editable copy from the station until the operator changes something.
-    let loaded = status.read().as_ref().and_then(|s| s.as_ref().ok()).cloned();
+    let loaded = status
+        .read()
+        .as_ref()
+        .and_then(|s| s.as_ref().ok())
+        .cloned();
     if let Some(s) = loaded.as_ref() {
         if draft.peek().is_none() {
             draft.set(Some(s.settings.clone()));
-            target_text.set(format!("{:.0}", to_unit(s.settings.target_apogee_m, &s.settings.display_unit)));
+            target_text.set(format!(
+                "{:.0}",
+                to_unit(s.settings.target_apogee_m, &s.settings.display_unit)
+            ));
         }
     }
     let Some(s) = loaded else {
@@ -572,7 +680,11 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
     let d = draft().unwrap_or_else(|| s.settings.clone());
     let unit = d.display_unit.clone();
     let ushort = if is_feet(&unit) { "ft" } else { "m" };
-    let vehicle_kind = if s.vehicle.source == "ork" { "OpenRocket import" } else { "default assumptions" };
+    let vehicle_kind = if s.vehicle.source == "ork" {
+        "OpenRocket import"
+    } else {
+        "default assumptions"
+    };
     let dirty = d != s.settings;
     let editable = admin && !busy();
     let plan = s.last_plan.clone();
@@ -580,7 +692,10 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
     let parsed_target = parse_altitude(&target_text.read(), &unit);
 
     // One action at a time; every reply refreshes the view.
-    let mut run = move |label: &'static str, work: std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Status>, String>>>>| {
+    let mut run = move |label: &'static str,
+                        work: std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<Option<Status>, String>>>,
+    >| {
         if *busy.peek() {
             return;
         }
@@ -597,14 +712,19 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
                     }
                     result.set(Some((true, label.to_string())));
                 }
-                Err(e) => result.set(Some((false, format!("{label} failed: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!("{label} failed: {}", super::igt::refusal(&e)),
+                ))),
             }
             revision += 1;
         });
     };
 
     let save = move |_| {
-        let Some(mut next) = draft.peek().clone() else { return };
+        let Some(mut next) = draft.peek().clone() else {
+            return;
+        };
         match parse_altitude(&target_text.peek(), &next.display_unit) {
             Ok(m) => next.target_apogee_m = m,
             Err(e) => {
@@ -613,76 +733,163 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
             }
         }
         if !invalid.peek().is_empty() {
-            result.set(Some((false, format!("Fix the fields first: {}.", invalid.peek().join(", ")))));
+            result.set(Some((
+                false,
+                format!("Fix the fields first: {}.", invalid.peek().join(", ")),
+            )));
             return;
         }
         let owner = factory.capture();
-        let work = super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &next, owner);
+        let work =
+            super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &next, owner);
         draft.set(None);
-        run("Planner settings saved", Box::pin(async move { work.await.map(Some) }));
+        run(
+            "Planner settings saved",
+            Box::pin(async move { work.await.map(Some) }),
+        );
     };
     let compute = move |_| {
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured::<_, Plan>(COMPUTE_PATH, &serde_json::json!({}), owner);
-        run("Plan computed", Box::pin(async move {
-            let plan = work.await?;
-            let mut next = status.peek().as_ref().and_then(|s| s.as_ref().ok()).cloned().unwrap_or_default();
-            next.last_plan = Some(plan);
-            Ok(Some(next))
-        }));
+        let work = super::station_settings_request::post_captured::<_, Plan>(
+            COMPUTE_PATH,
+            &serde_json::json!({}),
+            owner,
+        );
+        run(
+            "Plan computed",
+            Box::pin(async move {
+                let plan = work.await?;
+                let mut next = status
+                    .peek()
+                    .as_ref()
+                    .and_then(|s| s.as_ref().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                next.last_plan = Some(plan);
+                Ok(Some(next))
+            }),
+        );
     };
     let fetch = move |_| {
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured::<_, Weather>(FETCH_PATH, &serde_json::json!({}), owner);
-        run("Forecast fetched", Box::pin(async move {
-            let weather = work.await?;
-            let mut next = status.peek().as_ref().and_then(|s| s.as_ref().ok()).cloned().unwrap_or_default();
-            next.weather_cache = Some(weather);
-            Ok(Some(next))
-        }));
+        let work = super::station_settings_request::post_captured::<_, Weather>(
+            FETCH_PATH,
+            &serde_json::json!({}),
+            owner,
+        );
+        run(
+            "Forecast fetched",
+            Box::pin(async move {
+                let weather = work.await?;
+                let mut next = status
+                    .peek()
+                    .as_ref()
+                    .and_then(|s| s.as_ref().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                next.weather_cache = Some(weather);
+                Ok(Some(next))
+            }),
+        );
     };
     let rehearse = move |_| {
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured::<_, serde_json::Value>(REHEARSE_PATH, &serde_json::json!({}), owner);
-        run("Plan weather sent to the firmware simulation", Box::pin(async move { work.await.map(|_| None) }));
+        let work = super::station_settings_request::post_captured::<_, serde_json::Value>(
+            REHEARSE_PATH,
+            &serde_json::json!({}),
+            owner,
+        );
+        run(
+            "Plan weather sent to the firmware simulation",
+            Box::pin(async move { work.await.map(|_| None) }),
+        );
     };
     let mut apply = move |plan: Plan| {
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured_no_redirect::<_, Applied>(APPLY_PATH, &ApplyRequest { plan_id: plan.id.clone() }, owner);
-        run("Plan applied to the fill targets", Box::pin(async move {
-            let applied = work.await?;
-            let mut next = status.peek().as_ref().and_then(|s| s.as_ref().ok()).cloned().unwrap_or_default();
-            next.applied = Some(applied);
-            Ok(Some(next))
-        }));
+        let work = super::station_settings_request::post_captured_no_redirect::<_, Applied>(
+            APPLY_PATH,
+            &ApplyRequest {
+                plan_id: plan.id.clone(),
+            },
+            owner,
+        );
+        run(
+            "Plan applied to the fill targets",
+            Box::pin(async move {
+                let applied = work.await?;
+                let mut next = status
+                    .peek()
+                    .as_ref()
+                    .and_then(|s| s.as_ref().ok())
+                    .cloned()
+                    .unwrap_or_default();
+                next.applied = Some(applied);
+                Ok(Some(next))
+            }),
+        );
     };
     let calibrate = move |_| {
         let actual = match parse_optional(&actual_text.peek()) {
-            Ok(v) => v.map(|v| if is_feet(&unit_for_calibration(&status)) { v * M_PER_FT } else { v }),
+            Ok(v) => v.map(|v| {
+                if is_feet(&unit_for_calibration(&status)) {
+                    v * M_PER_FT
+                } else {
+                    v
+                }
+            }),
             Err(()) => {
-                result.set(Some((false, "Actual apogee must be a number or empty.".into())));
+                result.set(Some((
+                    false,
+                    "Actual apogee must be a number or empty.".into(),
+                )));
                 return;
             }
         };
         let owner = factory.capture();
-        let work = super::station_settings_request::post_captured::<_, Status>(CALIBRATE_PATH, &CalibrateRequest { actual_apogee_m: actual }, owner);
-        run("Calibration point added", Box::pin(async move { work.await.map(Some) }));
+        let work = super::station_settings_request::post_captured::<_, Status>(
+            CALIBRATE_PATH,
+            &CalibrateRequest {
+                actual_apogee_m: actual,
+            },
+            owner,
+        );
+        run(
+            "Calibration point added",
+            Box::pin(async move { work.await.map(Some) }),
+        );
     };
     let clear_ork = move |_| {
         let owner = factory.capture();
         let work = super::station_settings_request::delete_captured::<Status>(ORK_PATH, owner);
-        run("Default vehicle restored", Box::pin(async move { work.await.map(Some) }));
+        run(
+            "Default vehicle restored",
+            Box::pin(async move { work.await.map(Some) }),
+        );
     };
     let upload_ork = move |event: Event<FormData>| {
-        let Some(file) = event.files().first().cloned() else { return };
+        let Some(file) = event.files().first().cloned() else {
+            return;
+        };
         let owner = factory.capture();
-        run("OpenRocket file imported", Box::pin(async move {
-            if file.size() > 16 * 1024 * 1024 {
-                return Err("The .ork file is larger than 16 MiB.".into());
-            }
-            let bytes = file.read_bytes().await.map_err(|e| format!("Cannot read the file: {e}"))?;
-            super::station_settings_request::post_bytes_captured::<Status>(ORK_PATH, bytes.to_vec(), owner).await.map(Some)
-        }));
+        run(
+            "OpenRocket file imported",
+            Box::pin(async move {
+                if file.size() > 16 * 1024 * 1024 {
+                    return Err("The .ork file is larger than 16 MiB.".into());
+                }
+                let bytes = file
+                    .read_bytes()
+                    .await
+                    .map_err(|e| format!("Cannot read the file: {e}"))?;
+                super::station_settings_request::post_bytes_captured::<Status>(
+                    ORK_PATH,
+                    bytes.to_vec(),
+                    owner,
+                )
+                .await
+                .map(Some)
+            }),
+        );
     };
 
     let mut edit = move |f: &dyn Fn(&mut Settings)| {
@@ -690,39 +897,130 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
         f(&mut next);
         draft.set(Some(next));
     };
-    let mut number_field = move |key: &'static str, text: String, set: NumberSetter, optional: bool| {
-        match parse_optional(&text) {
-            Ok(v) if v.is_some() || optional => {
-                invalid.with_mut(|list| list.retain(|k| k != key));
-                let mut next = draft.peek().clone().unwrap_or_default();
-                set(&mut next, v);
-                draft.set(Some(next));
-            }
-            _ => invalid.with_mut(|list| {
-                if !list.iter().any(|k| k == key) {
-                    list.push(key.to_owned());
+    let mut number_field =
+        move |key: &'static str, text: String, set: NumberSetter, optional: bool| {
+            match parse_optional(&text) {
+                Ok(v) if v.is_some() || optional => {
+                    invalid.with_mut(|list| list.retain(|k| k != key));
+                    let mut next = draft.peek().clone().unwrap_or_default();
+                    set(&mut next, v);
+                    draft.set(Some(next));
                 }
-            }),
-        }
-    };
+                _ => invalid.with_mut(|list| {
+                    if !list.iter().any(|k| k == key) {
+                        list.push(key.to_owned());
+                    }
+                }),
+            }
+        };
     let fields: Vec<(&'static str, &'static str, String, NumberSetter, bool)> = vec![
-        ("temp", "Surface temperature (°C)", format!("{}", d.manual_weather.surface_temp_c), |s, v| s.manual_weather.surface_temp_c = v.unwrap_or_default(), false),
-        ("pressure", "Surface pressure (hPa, empty = standard)", opt_text(d.manual_weather.surface_pressure_hpa), |s, v| s.manual_weather.surface_pressure_hpa = v, true),
-        ("wind", "Wind (m/s)", format!("{}", d.manual_weather.wind_mps), |s, v| s.manual_weather.wind_mps = v.unwrap_or_default(), false),
-        ("wind_from", "Wind from (°)", format!("{}", d.manual_weather.wind_from_deg), |s, v| s.manual_weather.wind_from_deg = v.unwrap_or_default(), false),
-        ("gust", "Gusts (m/s)", format!("{}", d.manual_weather.gust_mps), |s, v| s.manual_weather.gust_mps = v.unwrap_or_default(), false),
-        ("w1", "Wind at 1 km (m/s, optional)", opt_text(d.manual_weather.wind_1km_mps), |s, v| s.manual_weather.wind_1km_mps = v, true),
-        ("w1d", "from (°)", opt_text(d.manual_weather.wind_1km_from_deg), |s, v| s.manual_weather.wind_1km_from_deg = v, true),
-        ("w3", "Wind at 3 km (m/s, optional)", opt_text(d.manual_weather.wind_3km_mps), |s, v| s.manual_weather.wind_3km_mps = v, true),
-        ("w3d", "from (°)", opt_text(d.manual_weather.wind_3km_from_deg), |s, v| s.manual_weather.wind_3km_from_deg = v, true),
+        (
+            "temp",
+            "Surface temperature (°C)",
+            format!("{}", d.manual_weather.surface_temp_c),
+            |s, v| s.manual_weather.surface_temp_c = v.unwrap_or_default(),
+            false,
+        ),
+        (
+            "pressure",
+            "Surface pressure (hPa, empty = standard)",
+            opt_text(d.manual_weather.surface_pressure_hpa),
+            |s, v| s.manual_weather.surface_pressure_hpa = v,
+            true,
+        ),
+        (
+            "wind",
+            "Wind (m/s)",
+            format!("{}", d.manual_weather.wind_mps),
+            |s, v| s.manual_weather.wind_mps = v.unwrap_or_default(),
+            false,
+        ),
+        (
+            "wind_from",
+            "Wind from (°)",
+            format!("{}", d.manual_weather.wind_from_deg),
+            |s, v| s.manual_weather.wind_from_deg = v.unwrap_or_default(),
+            false,
+        ),
+        (
+            "gust",
+            "Gusts (m/s)",
+            format!("{}", d.manual_weather.gust_mps),
+            |s, v| s.manual_weather.gust_mps = v.unwrap_or_default(),
+            false,
+        ),
+        (
+            "w1",
+            "Wind at 1 km (m/s, optional)",
+            opt_text(d.manual_weather.wind_1km_mps),
+            |s, v| s.manual_weather.wind_1km_mps = v,
+            true,
+        ),
+        (
+            "w1d",
+            "from (°)",
+            opt_text(d.manual_weather.wind_1km_from_deg),
+            |s, v| s.manual_weather.wind_1km_from_deg = v,
+            true,
+        ),
+        (
+            "w3",
+            "Wind at 3 km (m/s, optional)",
+            opt_text(d.manual_weather.wind_3km_mps),
+            |s, v| s.manual_weather.wind_3km_mps = v,
+            true,
+        ),
+        (
+            "w3d",
+            "from (°)",
+            opt_text(d.manual_weather.wind_3km_from_deg),
+            |s, v| s.manual_weather.wind_3km_from_deg = v,
+            true,
+        ),
     ];
     let limit_fields: Vec<(&'static str, &'static str, String, NumberSetter, bool)> = vec![
-        ("tank_temp", "Tank temperature override (°C, empty = ambient)", opt_text(d.tank_temp_c), |s, v| s.tank_temp_c = v, true),
-        ("tank_volume", "Run tank volume (L)", opt_text(d.tank_volume_l), |s, v| s.tank_volume_l = v, false),
-        ("ullage", "Minimum ullage (fraction)", opt_text(d.min_ullage_frac), |s, v| s.min_ullage_frac = v, false),
-        ("min_fill", "Minimum fill (kg)", opt_text(d.min_fill_kg), |s, v| s.min_fill_kg = v, false),
-        ("meop", "Max supercharge / MEOP (psi)", opt_text(d.meop_psi), |s, v| s.meop_psi = v, false),
-        ("nominal_sc", "Nominal supercharge (psi, empty = current target)", opt_text(d.nominal_supercharge_psi), |s, v| s.nominal_supercharge_psi = v, true),
+        (
+            "tank_temp",
+            "Tank temperature override (°C, empty = ambient)",
+            opt_text(d.tank_temp_c),
+            |s, v| s.tank_temp_c = v,
+            true,
+        ),
+        (
+            "tank_volume",
+            "Run tank volume (L)",
+            opt_text(d.tank_volume_l),
+            |s, v| s.tank_volume_l = v,
+            false,
+        ),
+        (
+            "ullage",
+            "Minimum ullage (fraction)",
+            opt_text(d.min_ullage_frac),
+            |s, v| s.min_ullage_frac = v,
+            false,
+        ),
+        (
+            "min_fill",
+            "Minimum fill (kg)",
+            opt_text(d.min_fill_kg),
+            |s, v| s.min_fill_kg = v,
+            false,
+        ),
+        (
+            "meop",
+            "Max supercharge / MEOP (psi)",
+            opt_text(d.meop_psi),
+            |s, v| s.meop_psi = v,
+            false,
+        ),
+        (
+            "nominal_sc",
+            "Nominal supercharge (psi, empty = current target)",
+            opt_text(d.nominal_supercharge_psi),
+            |s, v| s.nominal_supercharge_psi = v,
+            true,
+        ),
     ];
     let input_style = "font:inherit;min-height:36px;width:12ch;padding:4px 8px;";
     let label_style = "display:grid;gap:2px;font-weight:700;";
@@ -928,7 +1226,12 @@ pub(super) fn ApogeePlannerView(theme: super::layout::ThemeConfig, admin: bool, 
 }
 
 fn unit_for_calibration(status: &Signal<Option<Result<Status, String>>>) -> String {
-    status.peek().as_ref().and_then(|s| s.as_ref().ok()).map(|s| s.settings.display_unit.clone()).unwrap_or_else(|| "ft".into())
+    status
+        .peek()
+        .as_ref()
+        .and_then(|s| s.as_ref().ok())
+        .map(|s| s.settings.display_unit.clone())
+        .unwrap_or_else(|| "ft".into())
 }
 
 #[component]
@@ -971,7 +1274,11 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
 
 /// One line beside the Actions nitrous target when it came from an applied plan.
 #[component]
-pub(super) fn AppliedPlanNote(theme: super::layout::ThemeConfig, nitrous_mass_kg: f64, nitrous_psi: f64) -> Element {
+pub(super) fn AppliedPlanNote(
+    theme: super::layout::ThemeConfig,
+    nitrous_mass_kg: f64,
+    nitrous_psi: f64,
+) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut status = use_signal(|| None::<Status>);
     use_future(move || async move {
@@ -987,7 +1294,9 @@ pub(super) fn AppliedPlanNote(theme: super::layout::ThemeConfig, nitrous_mass_kg
     });
     let note = status().and_then(|s| {
         let unit = s.settings.display_unit.clone();
-        s.applied.as_ref().and_then(|a| applied_note(a, nitrous_mass_kg, nitrous_psi, &unit))
+        s.applied
+            .as_ref()
+            .and_then(|a| applied_note(a, nitrous_mass_kg, nitrous_psi, &unit))
     });
     rsx! {
         if let Some(note) = note {
@@ -1009,7 +1318,10 @@ mod tests {
         let saved = serde_json::to_value(&settings).unwrap();
         assert_eq!(saved["motor_model"], "scaling", "not reset by a save");
         assert_eq!(saved["version"], 1, "never written as 0");
-        assert_eq!(saved["added_by_a_newer_station"], served["added_by_a_newer_station"]);
+        assert_eq!(
+            saved["added_by_a_newer_station"],
+            served["added_by_a_newer_station"]
+        );
         assert_eq!(saved["tank_volume_l"], 15.8537);
         assert_eq!(saved["target_apogee_m"], 2500.0);
     }
@@ -1045,21 +1357,47 @@ mod tests {
         }))
         .unwrap();
         s.last_plan = plan;
-        s.apply_gate = ApplyGate { allowed: gate.0, reason: gate.1.map(str::to_owned) };
+        s.apply_gate = ApplyGate {
+            allowed: gate.0,
+            reason: gate.1.map(str::to_owned),
+        };
         s
     }
 
     #[test]
     fn omitted_tank_and_limit_settings_are_not_set_rather_than_invented() {
         let empty: Settings = serde_json::from_value(json!({})).unwrap();
-        assert_eq!((empty.tank_volume_l, empty.min_ullage_frac, empty.min_fill_kg, empty.meop_psi), (None, None, None, None));
+        assert_eq!(
+            (
+                empty.tank_volume_l,
+                empty.min_ullage_frac,
+                empty.min_fill_kg,
+                empty.meop_psi
+            ),
+            (None, None, None, None)
+        );
         assert_eq!(opt_text(empty.tank_volume_l), "");
-        assert_eq!(limit_placeholder(&opt_text(empty.tank_volume_l), false), "not set");
-        assert_eq!(limit_placeholder("", true), "", "optional overrides explain themselves");
+        assert_eq!(
+            limit_placeholder(&opt_text(empty.tank_volume_l), false),
+            "not set"
+        );
+        assert_eq!(
+            limit_placeholder("", true),
+            "",
+            "optional overrides explain themselves"
+        );
         // Saving leaves them out, so the station keeps its own values.
         let saved = serde_json::to_value(&empty).unwrap();
-        for field in ["tank_volume_l", "min_ullage_frac", "min_fill_kg", "meop_psi"] {
-            assert!(saved.get(field).is_none(), "{field} must not be sent when not set");
+        for field in [
+            "tank_volume_l",
+            "min_ullage_frac",
+            "min_fill_kg",
+            "meop_psi",
+        ] {
+            assert!(
+                saved.get(field).is_none(),
+                "{field} must not be sent when not set"
+            );
         }
         // Values the station sends are shown and saved unchanged.
         let station: Settings = serde_json::from_value(json!({"tank_volume_l": 15.8537, "min_ullage_frac": 0.15, "min_fill_kg": 3.0, "meop_psi": 750.0})).unwrap();
@@ -1109,21 +1447,49 @@ mod tests {
         let high = plan_fixture("unreachable_high");
         assert!(status_label(&high, "ft").unwrap().contains("10827 ft"));
         assert!(status_label(&plan_fixture("ok"), "ft").is_none());
-        assert!(status_label(&plan_fixture("unreachable_low"), "m").unwrap().contains("1200 m"));
+        assert!(
+            status_label(&plan_fixture("unreachable_low"), "m")
+                .unwrap()
+                .contains("1200 m")
+        );
         assert!(rail_exit_low(&plan_fixture("ok")));
     }
 
     #[test]
     fn apply_gate_reason_comes_from_the_station() {
         let plan = plan_fixture("ok");
-        let refused = status_fixture(Some(plan.clone()), (false, Some("Test fire mode: plans are not applied to fill targets.")));
-        assert_eq!(apply_disabled_reason(&refused, refused.last_plan.as_ref(), true).unwrap(), "Test fire mode: plans are not applied to fill targets.");
+        let refused = status_fixture(
+            Some(plan.clone()),
+            (
+                false,
+                Some("Test fire mode: plans are not applied to fill targets."),
+            ),
+        );
+        assert_eq!(
+            apply_disabled_reason(&refused, refused.last_plan.as_ref(), true).unwrap(),
+            "Test fire mode: plans are not applied to fill targets."
+        );
         let ok = status_fixture(Some(plan.clone()), (true, None));
-        assert_eq!(apply_disabled_reason(&ok, ok.last_plan.as_ref(), true), None);
-        assert!(apply_disabled_reason(&ok, ok.last_plan.as_ref(), false).unwrap().contains("permission"));
-        assert!(apply_disabled_reason(&ok, None, true).unwrap().contains("Compute"));
+        assert_eq!(
+            apply_disabled_reason(&ok, ok.last_plan.as_ref(), true),
+            None
+        );
+        assert!(
+            apply_disabled_reason(&ok, ok.last_plan.as_ref(), false)
+                .unwrap()
+                .contains("permission")
+        );
+        assert!(
+            apply_disabled_reason(&ok, None, true)
+                .unwrap()
+                .contains("Compute")
+        );
         let high = status_fixture(Some(plan_fixture("unreachable_high")), (true, None));
-        assert!(apply_disabled_reason(&high, high.last_plan.as_ref(), true).unwrap().contains("does not reach"));
+        assert!(
+            apply_disabled_reason(&high, high.last_plan.as_ref(), true)
+                .unwrap()
+                .contains("does not reach")
+        );
     }
 
     #[test]
@@ -1131,11 +1497,27 @@ mod tests {
         let lines = confirm_lines(&plan_fixture("ok"), "ft");
         assert_eq!(lines[0], "Nitrous fill mass target: 8.00 kg → 6.40 kg.");
         assert_eq!(lines[1], "Supercharge pressure target: 750 psi → 700 psi.");
-        assert!(lines[2].contains("10000 ft") && lines[2].contains("9186–10827 ft"), "{}", lines[2]);
+        assert!(
+            lines[2].contains("10000 ft") && lines[2].contains("9186–10827 ft"),
+            "{}",
+            lines[2]
+        );
         assert!(lines[3].contains("Open-Meteo") && lines[3].contains("30 min old"));
         assert!(lines.last().unwrap().contains("Nothing is actuated"));
-        assert_eq!(serde_json::to_value(ApplyRequest { plan_id: "plan-1".into() }).unwrap(), json!({"plan_id": "plan-1"}));
-        assert_eq!(serde_json::to_value(CalibrateRequest { actual_apogee_m: None }).unwrap(), json!({"actual_apogee_m": null}));
+        assert_eq!(
+            serde_json::to_value(ApplyRequest {
+                plan_id: "plan-1".into()
+            })
+            .unwrap(),
+            json!({"plan_id": "plan-1"})
+        );
+        assert_eq!(
+            serde_json::to_value(CalibrateRequest {
+                actual_apogee_m: None
+            })
+            .unwrap(),
+            json!({"actual_apogee_m": null})
+        );
     }
 
     #[test]
@@ -1144,18 +1526,26 @@ mod tests {
             plan: plan_fixture("ok"),
             applied_ms: 14 * 3_600_000 + 30 * 60_000,
             applied_by: Some("rylan".into()),
-            new_targets: Targets { nitrous_target_mass_kg: 6.4, nitrous_target_pressure_psi: 700.0 },
+            new_targets: Targets {
+                nitrous_target_mass_kg: 6.4,
+                nitrous_target_pressure_psi: 700.0,
+            },
             ..Default::default()
         };
-        assert_eq!(applied_note(&applied, 6.4, 700.0, "ft").unwrap(), "Set by apogee plan for 10000 ft at 14:30 UTC by rylan");
+        assert_eq!(
+            applied_note(&applied, 6.4, 700.0, "ft").unwrap(),
+            "Set by apogee plan for 10000 ft at 14:30 UTC by rylan"
+        );
         assert!(applied_note(&applied, 6.5, 700.0, "ft").is_none());
         assert!(applied_note(&applied, 6.4, 650.0, "ft").is_none());
     }
 
     fn render(admin: bool, can_send: bool, status: Status) -> String {
         let mut dom = VirtualDom::new_with_props(
-            |(admin, can_send, status): (bool, bool, Status)| rsx! {
-                ApogeePlannerView { theme: super::super::layout::ThemeConfig::default(), admin, can_send, initial: Some(status) }
+            |(admin, can_send, status): (bool, bool, Status)| {
+                rsx! {
+                    ApogeePlannerView { theme: super::super::layout::ThemeConfig::default(), admin, can_send, initial: Some(status) }
+                }
             },
             (admin, can_send, status),
         );
@@ -1167,14 +1557,25 @@ mod tests {
     fn admin_edits_operators_read_only_but_compute() {
         let s = status_fixture(Some(plan_fixture("ok")), (true, None));
         let admin = render(true, true, s.clone());
-        assert!(admin.contains("Save planner settings") && admin.contains("Import OpenRocket"), "{admin}");
+        assert!(
+            admin.contains("Save planner settings") && admin.contains("Import OpenRocket"),
+            "{admin}"
+        );
         assert!(admin.contains("Fetch forecast"));
         assert!(admin.contains("api.open-meteo.com/v1/forecast?latitude=31.76"));
         let operator = render(false, true, s.clone());
-        assert!(operator.contains("Read only: an administrator"), "{operator}");
-        assert!(!operator.contains("Save planner settings") && !operator.contains("Import OpenRocket"));
+        assert!(
+            operator.contains("Read only: an administrator"),
+            "{operator}"
+        );
+        assert!(
+            !operator.contains("Save planner settings") && !operator.contains("Import OpenRocket")
+        );
         assert!(operator.contains("data-compute"));
-        assert!(admin.contains("data-rehearse") && !operator.contains("data-rehearse"), "the firmware-sim rehearsal is admin only");
+        assert!(
+            admin.contains("data-rehearse") && !operator.contains("data-rehearse"),
+            "the firmware-sim rehearsal is admin only"
+        );
         let viewer = render(false, false, s);
         assert!(viewer.contains("Command permission is required"));
     }
@@ -1182,19 +1583,34 @@ mod tests {
     #[test]
     fn apply_disabled_with_station_reason_and_plan_shown() {
         let reason = "Integrated ground test fill already started (flight state NitrousFill).";
-        let page = render(true, true, status_fixture(Some(plan_fixture("ok")), (false, Some(reason))));
+        let page = render(
+            true,
+            true,
+            status_fixture(Some(plan_fixture("ok")), (false, Some(reason))),
+        );
         assert!(page.contains(reason), "{page}");
         assert!(page.contains("6.40 kg") && page.contains("700 psi"));
         assert!(page.contains("data-rail-exit-low"));
         assert!(page.contains("Forecast is 7 h old."));
-        let ok = render(true, true, status_fixture(Some(plan_fixture("ok")), (true, None)));
+        let ok = render(
+            true,
+            true,
+            status_fixture(Some(plan_fixture("ok")), (true, None)),
+        );
         assert!(!ok.contains("data-apply-disabled-reason"), "{ok}");
     }
 
     #[test]
     fn unreachable_plan_shows_max_and_blocks_apply() {
-        let page = render(true, true, status_fixture(Some(plan_fixture("unreachable_high")), (true, None)));
-        assert!(page.contains("data-plan-unreachable") && page.contains("10827 ft"), "{page}");
+        let page = render(
+            true,
+            true,
+            status_fixture(Some(plan_fixture("unreachable_high")), (true, None)),
+        );
+        assert!(
+            page.contains("data-plan-unreachable") && page.contains("10827 ft"),
+            "{page}"
+        );
         assert!(page.contains("does not reach the target"));
     }
 }

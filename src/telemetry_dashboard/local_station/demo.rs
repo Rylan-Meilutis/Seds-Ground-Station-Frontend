@@ -9,7 +9,9 @@
 //! not from code in the workspace), the rows are `TelemetryRow`s and the
 //! boards are `GET /api/boards` entries. Data types, senders and labels are
 //! examples; another vehicle's station supplies its own.
-use super::{Alert, Board, CalibrationCurve, Mode, Recording, Sample, Session, SessionParts, Source};
+use super::{
+    Alert, Board, CalibrationCurve, Mode, Recording, Sample, Session, SessionParts, Source,
+};
 use serde_json::{Value, json};
 
 /// One scenario pass: idle, fill, armed, countdown, flight, landed.
@@ -38,15 +40,28 @@ fn flight_rows() -> Vec<FlightRow> {
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|line| {
-            let v: Vec<f32> = line.split(',').filter_map(|x| x.trim().parse().ok()).collect();
-            (v.len() == 8).then(|| FlightRow { t_ms: v[0] as i64, alt_m: v[1], vspeed: v[2], accel: v[3], lat: v[4], lon: v[5], pressure_pa: v[6], temp_c: v[7] })
+            let v: Vec<f32> = line
+                .split(',')
+                .filter_map(|x| x.trim().parse().ok())
+                .collect();
+            (v.len() == 8).then(|| FlightRow {
+                t_ms: v[0] as i64,
+                alt_m: v[1],
+                vspeed: v[2],
+                accel: v[3],
+                lat: v[4],
+                lon: v[5],
+                pressure_pa: v[6],
+                temp_c: v[7],
+            })
         })
         .collect()
 }
 
 /// Deterministic noise in [-1, 1].
 fn noise(t: i64, salt: u64) -> f32 {
-    let mut x = (t as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    let mut x =
+        (t as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
     x ^= x >> 29;
     x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x ^= x >> 32;
@@ -79,7 +94,8 @@ pub(crate) fn state_timeline() -> Vec<(i64, String)> {
 /// Pilot, Vent, Dump, Igniter, Nitrogen, Nitrous, Fill lines (1 = retracted).
 fn valves(t: i64) -> [f32; 7] {
     let fill = (30_000..110_000).contains(&t);
-    let vent = !fill && t < 115_000 || (60_000..63_000).contains(&t) || (85_000..87_500).contains(&t);
+    let vent =
+        !fill && t < 115_000 || (60_000..63_000).contains(&t) || (85_000..87_500).contains(&t);
     [
         f32::from((IGNITION_MS..BURNOUT_MS).contains(&t)),
         f32::from(vent),
@@ -104,8 +120,18 @@ fn ox_mass(t: i64) -> f32 {
 fn tank_psi(t: i64) -> f32 {
     let n2 = 290.0 * ramp(t, 30_000, 45_000);
     let filled = n2 + 455.0 * ramp(t, 45_000, 104_000);
-    let vent_dips = if (60_000..63_000).contains(&t) || (85_000..87_500).contains(&t) { -40.0 } else { 0.0 };
-    let pressure = if t < IGNITION_MS { filled + vent_dips } else { filled * (1.0 - 0.82 * ramp(t, IGNITION_MS, BURNOUT_MS)) * (1.0 - ramp(t, BURNOUT_MS, BURNOUT_MS + 8_000)) };
+    let vent_dips = if (60_000..63_000).contains(&t) || (85_000..87_500).contains(&t) {
+        -40.0
+    } else {
+        0.0
+    };
+    let pressure = if t < IGNITION_MS {
+        filled + vent_dips
+    } else {
+        filled
+            * (1.0 - 0.82 * ramp(t, IGNITION_MS, BURNOUT_MS))
+            * (1.0 - ramp(t, BURNOUT_MS, BURNOUT_MS + 8_000))
+    };
     if t < 30_000 { 0.4 } else { pressure.max(0.0) }
 }
 
@@ -119,7 +145,8 @@ fn chamber_psi(t: i64) -> f32 {
 }
 
 pub(crate) fn layout() -> Value {
-    let summary = |ty: &str, items: Value| json!({"kind": "summary", "data_type": ty, "items": items});
+    let summary =
+        |ty: &str, items: Value| json!({"kind": "summary", "data_type": ty, "items": items});
     let fmt = |precision: u32, suffix: &str| json!({"kind": "number", "precision": precision, "suffix": suffix});
     let batteries = json!({"kind": "summary", "data_type": "BATTERY_VOLTAGE", "items": [
         {"label": "Avionics battery (PB)", "index": 0, "sender_id": "PB", "formatter": fmt(2, " V")},
@@ -276,8 +303,24 @@ struct ChecklistDocument {
 const RECORDS_T0: i64 = 1_767_225_600_000;
 
 fn checklist_document() -> ChecklistDocument {
-    let open = |id, text| ChecklistItem { id, text, checked: false, complete_on: None, completion_source: None, completed_by: None, completed_at_ms: None };
-    let done = |id, text, at| ChecklistItem { id, text, checked: true, complete_on: None, completion_source: None, completed_by: Some("demo-operator"), completed_at_ms: Some(RECORDS_T0 + at) };
+    let open = |id, text| ChecklistItem {
+        id,
+        text,
+        checked: false,
+        complete_on: None,
+        completion_source: None,
+        completed_by: None,
+        completed_at_ms: None,
+    };
+    let done = |id, text, at| ChecklistItem {
+        id,
+        text,
+        checked: true,
+        complete_on: None,
+        completion_source: None,
+        completed_by: Some("demo-operator"),
+        completed_at_ms: Some(RECORDS_T0 + at),
+    };
     ChecklistDocument {
         revision: 4,
         signoffs: vec![Signoff {
@@ -293,15 +336,25 @@ fn checklist_document() -> ChecklistDocument {
         completion_events: Vec::new(),
         enforce_before_launch: false,
         checklists: vec![
-            Checklist { id: "pad", title: "Pad checks (demo)", required_before_launch: false, items: vec![
-                open("pt", "Pressure transducer reading checked"),
-                open("lines", "Gas lines and connections inspected"),
-                open("comms", "Communications and abort procedure checked"),
-            ] },
-            Checklist { id: "range", title: "Range safety (demo)", required_before_launch: false, items: vec![
-                done("clear", "Range clear of personnel", 60_000),
-                done("wind", "Winds within limits", 90_000),
-            ] },
+            Checklist {
+                id: "pad",
+                title: "Pad checks (demo)",
+                required_before_launch: false,
+                items: vec![
+                    open("pt", "Pressure transducer reading checked"),
+                    open("lines", "Gas lines and connections inspected"),
+                    open("comms", "Communications and abort procedure checked"),
+                ],
+            },
+            Checklist {
+                id: "range",
+                title: "Range safety (demo)",
+                required_before_launch: false,
+                items: vec![
+                    done("clear", "Range clear of personnel", 60_000),
+                    done("wind", "Winds within limits", 90_000),
+                ],
+            },
         ],
     }
 }
@@ -314,28 +367,49 @@ pub(crate) fn checklists() -> Value {
 /// The station's sign-off CSV of a document (`checklists::signoff_csv`).
 fn signoff_csv(document: &ChecklistDocument) -> String {
     let cell = |value: &str| {
-        let safe = if value.trim_start().starts_with(['=', '+', '-', '@']) { format!("'{value}") } else { value.to_owned() };
+        let safe = if value.trim_start().starts_with(['=', '+', '-', '@']) {
+            format!("'{value}")
+        } else {
+            value.to_owned()
+        };
         format!("\"{}\"", safe.replace('"', "\"\""))
     };
     let mut csv = "checklist_id,checklist_title,status,signed_by,signed_at_ms,signed_revision,content_digest,invalidated_at_ms,invalidation_reason\r\n".to_owned();
     for list in &document.checklists {
         if !document.signoffs.iter().any(|s| s.checklist_id == list.id) {
-            csv.push_str(&format!("{},{},unsigned,,,,,,\r\n", cell(list.id), cell(list.title)));
+            csv.push_str(&format!(
+                "{},{},unsigned,,,,,,\r\n",
+                cell(list.id),
+                cell(list.title)
+            ));
         }
     }
     for s in &document.signoffs {
         let columns = [
             s.checklist_id.to_owned(),
             s.checklist_title.to_owned(),
-            if s.invalidated_at_ms.is_some() { "invalidated" } else { "signed_off" }.to_owned(),
+            if s.invalidated_at_ms.is_some() {
+                "invalidated"
+            } else {
+                "signed_off"
+            }
+            .to_owned(),
             s.signed_by.to_owned(),
             s.signed_at_ms.to_string(),
             s.signed_revision.to_string(),
             s.content_digest.to_owned(),
-            s.invalidated_at_ms.map(|v| v.to_string()).unwrap_or_default(),
+            s.invalidated_at_ms
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
             s.invalidation_reason.unwrap_or("").to_owned(),
         ];
-        csv.push_str(&columns.iter().map(|c| cell(c)).collect::<Vec<_>>().join(","));
+        csv.push_str(
+            &columns
+                .iter()
+                .map(|c| cell(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         csv.push_str("\r\n");
     }
     csv
@@ -344,7 +418,17 @@ fn signoff_csv(document: &ChecklistDocument) -> String {
 /// The demo's launch recovery history: one launch session, recovered once
 /// (the station's `launch_history` journal and its CSV of recovery events).
 const RECOVERY_EVENT: [&str; 11] = [
-    "demo-recovery-1", "demo-launch-session", "demo-primary", "3", "1767225740000", "1767226100000", "360000", "demo-operator", "demo-session-fingerprint", "primary", "true",
+    "demo-recovery-1",
+    "demo-launch-session",
+    "demo-primary",
+    "3",
+    "1767225740000",
+    "1767226100000",
+    "360000",
+    "demo-operator",
+    "demo-session-fingerprint",
+    "primary",
+    "true",
 ];
 
 fn recovery_json() -> String {
@@ -356,13 +440,29 @@ fn recovery_json() -> String {
             r#""past_sessions":[],"events":[{{"id":"{id}","launch_session":"{session}","authority":"{auth}","clock_revision":{rev},"t0_utc_ms":{t0},"reached_utc_ms":{reached},"t_relative_ms":{rel},"actor":"{actor}","auth_session":"{fp}","station":"{station}","primary_verified":{verified}}}],"#,
             r#""daq_clock":[0,0],"daq_stamp":0,"legacy_anchor_unknown":false,"awaiting_new_launch":false,"new_cycle_confirmed":false}}"#
         ),
-        id = e[0], session = e[1], auth = e[2], rev = e[3], t0 = e[4], reached = e[5], rel = e[6], actor = e[7], fp = e[8], station = e[9], verified = e[10]
+        id = e[0],
+        session = e[1],
+        auth = e[2],
+        rev = e[3],
+        t0 = e[4],
+        reached = e[5],
+        rel = e[6],
+        actor = e[7],
+        fp = e[8],
+        station = e[9],
+        verified = e[10]
     )
 }
 
 fn recovery_csv() -> String {
     let mut csv = "event_id,launch_session,authority,clock_revision,t0_utc_ms,reached_utc_ms,t_relative_ms,actor,auth_session,station,primary_verified\r\n".to_owned();
-    csv.push_str(&RECOVERY_EVENT.iter().map(|c| format!("\"{}\"", c.replace('"', "\"\""))).collect::<Vec<_>>().join(","));
+    csv.push_str(
+        &RECOVERY_EVENT
+            .iter()
+            .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(","),
+    );
     csv.push_str("\r\n");
     csv
 }
@@ -371,8 +471,14 @@ fn recovery_csv() -> String {
 /// station's shapes: `(body, content type)` for the route, `None` otherwise.
 pub(crate) fn record(path: &str) -> Option<(Vec<u8>, &'static str)> {
     Some(match path {
-        "/api/checklists/export" => (serde_json::to_vec(&checklist_document()).unwrap_or_default(), "application/json"),
-        "/api/checklists/export.csv" => (signoff_csv(&checklist_document()).into_bytes(), "text/csv; charset=utf-8"),
+        "/api/checklists/export" => (
+            serde_json::to_vec(&checklist_document()).unwrap_or_default(),
+            "application/json",
+        ),
+        "/api/checklists/export.csv" => (
+            signoff_csv(&checklist_document()).into_bytes(),
+            "text/csv; charset=utf-8",
+        ),
         "/api/recovery/export.json" => (recovery_json().into_bytes(), "application/json"),
         "/api/recovery/export.csv" => (recovery_csv().into_bytes(), "text/csv; charset=utf-8"),
         _ => return None,
@@ -380,45 +486,135 @@ pub(crate) fn record(path: &str) -> Option<(Vec<u8>, &'static str)> {
 }
 
 fn boards() -> Vec<Board> {
-    [("FC", "Flight Computer"), ("RF", "RF Board"), ("PB", "Power Board"), ("VB", "Valve Board"), ("GB", "Gateway Board"), ("AB", "Actuator Board"), ("DAQ", "DAQ Board")]
-        .into_iter()
-        .map(|(sender, label)| Board { sender: sender.into(), label: label.into() })
-        .collect()
+    [
+        ("FC", "Flight Computer"),
+        ("RF", "RF Board"),
+        ("PB", "Power Board"),
+        ("VB", "Valve Board"),
+        ("GB", "Gateway Board"),
+        ("AB", "Actuator Board"),
+        ("DAQ", "DAQ Board"),
+    ]
+    .into_iter()
+    .map(|(sender, label)| Board {
+        sender: sender.into(),
+        label: label.into(),
+    })
+    .collect()
 }
 
 fn push(out: &mut Vec<Sample>, t_ms: i64, sender: &str, data_type: &str, values: &[f32]) {
-    out.push(Sample { t_ms, sender: sender.into(), data_type: data_type.into(), values: values.iter().map(|v| Some(*v)).collect() });
+    out.push(Sample {
+        t_ms,
+        sender: sender.into(),
+        data_type: data_type.into(),
+        values: values.iter().map(|v| Some(*v)).collect(),
+    });
 }
 
 fn samples() -> Vec<Sample> {
     let flight = flight_rows();
-    let pad = flight.first().map(|r| (r.lat, r.lon, r.alt_m, r.pressure_pa, r.temp_c)).unwrap_or((31.758, -102.046, 0.0, 91_077.0, 30.0));
+    let pad = flight
+        .first()
+        .map(|r| (r.lat, r.lon, r.alt_m, r.pressure_pa, r.temp_c))
+        .unwrap_or((31.758, -102.046, 0.0, 91_077.0, 30.0));
     let mut out = Vec::with_capacity(24_000);
     // Ground equipment at 5 Hz, valves and batteries at 1 Hz.
     for t in (0..LOOP_MS).step_by(200) {
         let mass = ox_mass(t) + 0.02 * noise(t, 1);
         push(&mut out, t, "DAQ", "LOADCELL_50_WEIGHT_KG", &[mass]);
-        push(&mut out, t, "DAQ", "LOADCELL_FILL_PERCENT", &[(100.0 * mass / FULL_KG).clamp(0.0, 100.0)]);
+        push(
+            &mut out,
+            t,
+            "DAQ",
+            "LOADCELL_FILL_PERCENT",
+            &[(100.0 * mass / FULL_KG).clamp(0.0, 100.0)],
+        );
         let tank = tank_psi(t) + 1.5 * noise(t, 2);
         push(&mut out, t, "VB", "OX_TANK_PRESSURE", &[tank]);
         push(&mut out, t, "VB", "PRESSURE_TRANSDUCER_CALIBRATED", &[tank]);
-        push(&mut out, t, "DAQ", "COMBUSTION_CHAMBER_PRESSURE", &[(chamber_psi(t) + 2.0 * noise(t, 3)).max(0.0)]);
+        push(
+            &mut out,
+            t,
+            "DAQ",
+            "COMBUSTION_CHAMBER_PRESSURE",
+            &[(chamber_psi(t) + 2.0 * noise(t, 3)).max(0.0)],
+        );
         if t % 1_000 == 0 {
             push(&mut out, t, "VB", "VALVE_STATE", &valves(t));
             let minutes = t as f32 / 60_000.0;
             // The avionics battery sags under load and ends near its warning level.
-            push(&mut out, t, "PB", "BATTERY_VOLTAGE", &[7.92 - 0.09 * minutes + 0.01 * noise(t, 4)]);
-            push(&mut out, t, "VB", "BATTERY_VOLTAGE", &[14.9 - 0.03 * minutes + 0.01 * noise(t, 5)]);
-            push(&mut out, t, "GB", "BATTERY_VOLTAGE", &[14.7 - 0.02 * minutes + 0.01 * noise(t, 6)]);
-            push(&mut out, t, "AB", "BATTERY_VOLTAGE", &[14.6 - 0.02 * minutes + 0.01 * noise(t, 7)]);
-            let range_km = flight.iter().find(|r| r.t_ms + FLIGHT_OFFSET_MS >= t).map(|r| r.alt_m / 1000.0).unwrap_or(0.0);
-            push(&mut out, t, "RF", "RADIO_LINK", &[-71.0 - 6.0 * range_km + 2.0 * noise(t, 8), 9.5 - 1.5 * range_km + 0.5 * noise(t, 9)]);
+            push(
+                &mut out,
+                t,
+                "PB",
+                "BATTERY_VOLTAGE",
+                &[7.92 - 0.09 * minutes + 0.01 * noise(t, 4)],
+            );
+            push(
+                &mut out,
+                t,
+                "VB",
+                "BATTERY_VOLTAGE",
+                &[14.9 - 0.03 * minutes + 0.01 * noise(t, 5)],
+            );
+            push(
+                &mut out,
+                t,
+                "GB",
+                "BATTERY_VOLTAGE",
+                &[14.7 - 0.02 * minutes + 0.01 * noise(t, 6)],
+            );
+            push(
+                &mut out,
+                t,
+                "AB",
+                "BATTERY_VOLTAGE",
+                &[14.6 - 0.02 * minutes + 0.01 * noise(t, 7)],
+            );
+            let range_km = flight
+                .iter()
+                .find(|r| r.t_ms + FLIGHT_OFFSET_MS >= t)
+                .map(|r| r.alt_m / 1000.0)
+                .unwrap_or(0.0);
+            push(
+                &mut out,
+                t,
+                "RF",
+                "RADIO_LINK",
+                &[
+                    -71.0 - 6.0 * range_km + 2.0 * noise(t, 8),
+                    9.5 - 1.5 * range_km + 0.5 * noise(t, 9),
+                ],
+            );
         }
         // On the pad the avionics report at 2 Hz until the flight file starts.
         if t < FLIGHT_OFFSET_MS && t % 500 == 0 {
-            push(&mut out, t, "FC", "GPS_DATA", &[pad.0 + 0.000_002 * noise(t, 10), pad.1 + 0.000_002 * noise(t, 11), 890.0 + noise(t, 12)]);
-            push(&mut out, t, "FC", "BAROMETER_DATA", &[pad.2 + 0.2 * noise(t, 13), pad.3, pad.4]);
-            push(&mut out, t, "FC", "ACCEL_DATA", &[0.05 * noise(t, 14), 0.05 * noise(t, 15), 9.81]);
+            push(
+                &mut out,
+                t,
+                "FC",
+                "GPS_DATA",
+                &[
+                    pad.0 + 0.000_002 * noise(t, 10),
+                    pad.1 + 0.000_002 * noise(t, 11),
+                    890.0 + noise(t, 12),
+                ],
+            );
+            push(
+                &mut out,
+                t,
+                "FC",
+                "BAROMETER_DATA",
+                &[pad.2 + 0.2 * noise(t, 13), pad.3, pad.4],
+            );
+            push(
+                &mut out,
+                t,
+                "FC",
+                "ACCEL_DATA",
+                &[0.05 * noise(t, 14), 0.05 * noise(t, 15), 9.81],
+            );
             push(&mut out, t, "FC", "VEHICLE_SPEED", &[0.0]);
             push(&mut out, t, "FC", "GPS_SATELLITE_NUMBER", &[11.0]);
         }
@@ -428,26 +624,72 @@ fn samples() -> Vec<Sample> {
         if t >= LOOP_MS {
             break;
         }
-        push(&mut out, t, "FC", "GPS_DATA", &[r.lat, r.lon, r.alt_m + 890.0]);
-        push(&mut out, t, "FC", "BAROMETER_DATA", &[r.alt_m, r.pressure_pa, r.temp_c]);
-        push(&mut out, t, "FC", "ACCEL_DATA", &[0.3 * noise(t, 16), 0.3 * noise(t, 17), r.accel]);
+        push(
+            &mut out,
+            t,
+            "FC",
+            "GPS_DATA",
+            &[r.lat, r.lon, r.alt_m + 890.0],
+        );
+        push(
+            &mut out,
+            t,
+            "FC",
+            "BAROMETER_DATA",
+            &[r.alt_m, r.pressure_pa, r.temp_c],
+        );
+        push(
+            &mut out,
+            t,
+            "FC",
+            "ACCEL_DATA",
+            &[0.3 * noise(t, 16), 0.3 * noise(t, 17), r.accel],
+        );
         push(&mut out, t, "FC", "VEHICLE_SPEED", &[r.vspeed]);
-        push(&mut out, t, "FC", "GPS_SATELLITE_NUMBER", &[if r.alt_m > 2_500.0 { 7.0 } else { 10.0 }]);
+        push(
+            &mut out,
+            t,
+            "FC",
+            "GPS_SATELLITE_NUMBER",
+            &[if r.alt_m > 2_500.0 { 7.0 } else { 10.0 }],
+        );
     }
     out
 }
 
 fn alerts() -> Vec<Alert> {
     vec![
-        Alert { t_ms: 25_000, warning: true, message: "Fill box battery (GB) below 14.8 V (demo warning).".into() },
-        Alert { t_ms: 61_000, warning: true, message: "Tank pressure dip while venting (demo warning).".into() },
-        Alert { t_ms: 160_000, warning: true, message: "Radio link margin low: RSSI below −85 dBm (demo warning).".into() },
-        Alert { t_ms: 300_000, warning: true, message: "Avionics battery (PB) below 7.5 V (demo warning).".into() },
+        Alert {
+            t_ms: 25_000,
+            warning: true,
+            message: "Fill box battery (GB) below 14.8 V (demo warning).".into(),
+        },
+        Alert {
+            t_ms: 61_000,
+            warning: true,
+            message: "Tank pressure dip while venting (demo warning).".into(),
+        },
+        Alert {
+            t_ms: 160_000,
+            warning: true,
+            message: "Radio link margin low: RSSI below −85 dBm (demo warning).".into(),
+        },
+        Alert {
+            t_ms: 300_000,
+            warning: true,
+            message: "Avionics battery (PB) below 7.5 V (demo warning).".into(),
+        },
     ]
 }
 
 fn calibration() -> Vec<CalibrationCurve> {
-    let points = [(0.512, 0.0), (0.874, 5.0), (1.236, 10.0), (1.598, 15.0), (1.961, 20.0)];
+    let points = [
+        (0.512, 0.0),
+        (0.874, 5.0),
+        (1.236, 10.0),
+        (1.598, 15.0),
+        (1.961, 20.0),
+    ];
     vec![CalibrationCurve {
         label: "Fill loadcell (KG50)".into(),
         raw_unit: "V".into(),
@@ -459,9 +701,14 @@ fn calibration() -> Vec<CalibrationCurve> {
 }
 
 fn recordings() -> Vec<Recording> {
-    vec![
-        Recording { id: "demo-flight.db".into(), label: "Demo flight (this scenario)".into(), kind: "capture".into(), bytes: 18_400_000, start_ms: 0, end_ms: LOOP_MS },
-    ]
+    vec![Recording {
+        id: "demo-flight.db".into(),
+        label: "Demo flight (this scenario)".into(),
+        kind: "capture".into(),
+        bytes: 18_400_000,
+        start_ms: 0,
+        end_ms: LOOP_MS,
+    }]
 }
 
 pub(crate) fn session(epoch_ms: i64) -> Session {

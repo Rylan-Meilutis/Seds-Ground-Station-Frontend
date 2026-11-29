@@ -135,25 +135,23 @@ pub(super) fn admit_owned_response(
     if let Ok(raw) = &result
         && raw["epoch_fencing_supported"].as_bool() == Some(true)
     {
-        let _ = super::station_policy_context::declare_supported(
+        let _ =
+            super::station_policy_context::declare_supported(origin, raw["authority_id"].as_str());
+    }
+    if let Ok(raw) = &result
+        && raw["control_origin_required"].as_bool() == Some(true)
+    {
+        let _ = super::station_policy_context::declare_control_origin_required(
             origin,
             raw["authority_id"].as_str(),
         );
-    }
-    if let Ok(raw) = &result
-        && raw["control_origin_required"].as_bool() == Some(true) {
-        let _ = super::station_policy_context::declare_control_origin_required(origin, raw["authority_id"].as_str());
     }
     match result.and_then(Snapshot::decode) {
         Ok(value) => {
             retire_applied_owner_if_needed();
             let now = super::monotonic_now_ms();
-            let published = super::station_policy_context::publish(
-                origin,
-                value.clone(),
-                started,
-                now,
-            );
+            let published =
+                super::station_policy_context::publish(origin, value.clone(), started, now);
             if let Err(error) = published {
                 super::synchronize_mode_ingress_context();
                 if let Some(previous) = OBSERVED.write().as_mut() {
@@ -166,17 +164,14 @@ pub(super) fn admit_owned_response(
                     && value.epoch_fencing_supported
                     && value.policy_epoch.is_some()
                     && value.current.is_some()
-                    && let Some(stamp) =
-                        super::station_policy_context::applied_stamp()
+                    && let Some(stamp) = super::station_policy_context::applied_stamp()
                 {
-                    let retained = APPLIED_OWNER.peek().as_ref().is_some_and(
-                        |(original, owner)| {
-                            *original == stamp && owner.is_current()
-                        },
-                    );
+                    let retained = APPLIED_OWNER
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|(original, owner)| *original == stamp && owner.is_current());
                     if !retained {
-                        *APPLIED_OWNER.write() =
-                            Some((stamp, captured.clone()));
+                        *APPLIED_OWNER.write() = Some((stamp, captured.clone()));
                     }
                 }
                 // Clear/fence current live facts BEFORE displaying the

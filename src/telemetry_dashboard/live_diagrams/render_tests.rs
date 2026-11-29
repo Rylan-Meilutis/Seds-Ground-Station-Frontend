@@ -45,13 +45,23 @@ fn view(id: &str) -> Topology {
 
 fn render(topology: Topology, fake: &Fake) -> String {
     let state = derive(&topology, fake);
-    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: ThemeConfig::default(), slot: Slot::default() });
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps {
+            topology,
+            state,
+            theme: ThemeConfig::default(),
+            slot: Slot::default(),
+        },
+    );
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
 }
 
 fn element<'a>(html: &'a str, attr: &str) -> &'a str {
-    let at = html.find(attr).unwrap_or_else(|| panic!("{attr} not rendered"));
+    let at = html
+        .find(attr)
+        .unwrap_or_else(|| panic!("{attr} not rendered"));
     let start = html[..at].rfind('<').unwrap();
     &html[start..html[at..].find('>').map(|e| at + e).unwrap()]
 }
@@ -59,8 +69,20 @@ fn element<'a>(html: &'a str, attr: &str) -> &'a str {
 #[test]
 fn fill_diagram_renders_valves_flow_and_readings() {
     let mut fake = Fake::default();
-    fake.valves([0., 0., 0., 0., 1., 0., 0.], 100).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 200.0, 100);
-    fake.controls.insert("Dump".into(), ControlView { actuated: Some(false), requested: Some(true), running: false });
+    fake.valves([0., 0., 0., 0., 1., 0., 0.], 100).set(
+        "PRESSURE_TRANSDUCER_CALIBRATED",
+        0,
+        200.0,
+        100,
+    );
+    fake.controls.insert(
+        "Dump".into(),
+        ControlView {
+            actuated: Some(false),
+            requested: Some(true),
+            running: false,
+        },
+    );
     let html = render(view("flight"), &fake);
     assert!(html.contains("data-diagram=\"flight\""));
     assert!(element(&html, "data-valve=\"nitrogen\"").contains("state-open"));
@@ -78,13 +100,21 @@ fn fill_diagram_renders_valves_flow_and_readings() {
 #[test]
 fn stale_values_grey_out_with_their_age() {
     let mut fake = Fake::default();
-    fake.valves([0., 0., 0., 0., 1., 0., 0.], 7_000).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 200.0, 7_000);
+    fake.valves([0., 0., 0., 0., 1., 0., 0.], 7_000).set(
+        "PRESSURE_TRANSDUCER_CALIBRATED",
+        0,
+        200.0,
+        7_000,
+    );
     let html = render(view("test_fire"), &fake);
     assert!(element(&html, "data-valve=\"nitrogen\"").contains("state-stale"));
     assert!(html.contains("stale 7 s (was open)"));
     assert!(element(&html, "data-reading=\"tank_pt\"").contains("stale"));
     assert!(html.contains("200 psi · 7 s ago"));
-    assert!(!html.contains("pid-flow on"), "nothing animates on stale data");
+    assert!(
+        !html.contains("pid-flow on"),
+        "nothing animates on stale data"
+    );
 }
 
 #[test]
@@ -116,9 +146,20 @@ fn SvgHarness(props: SvgProps) -> Element {
     rsx! { render::DiagramSvg { topology: props.topology, store, vehicle: props.vehicle } }
 }
 
-fn render_with_vehicle(topology: Topology, fake: &Fake, vehicle: Option<crate::telemetry_dashboard::vehicle_geometry::Geometry>) -> String {
+fn render_with_vehicle(
+    topology: Topology,
+    fake: &Fake,
+    vehicle: Option<crate::telemetry_dashboard::vehicle_geometry::Geometry>,
+) -> String {
     let state = derive(&topology, fake);
-    let mut dom = VirtualDom::new_with_props(SvgHarness, SvgProps { topology, state, vehicle });
+    let mut dom = VirtualDom::new_with_props(
+        SvgHarness,
+        SvgProps {
+            topology,
+            state,
+            vehicle,
+        },
+    );
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
 }
@@ -134,15 +175,26 @@ fn igt_and_av_bay_draw_the_station_vehicle_to_scale() {
     let stand = view("ground_test");
     let html = render_with_vehicle(stand.clone(), &fake, Some(station.clone()));
     let vehicle = element(&html, "data-vehicle=\"rocket\"");
-    assert!(vehicle.contains("data-vehicle-source=\"default\""), "{vehicle}");
+    assert!(
+        vehicle.contains("data-vehicle-source=\"default\""),
+        "{vehicle}"
+    );
     assert!(html.contains("SWEET_V6: 4.39 m (14.4 ft) by 156 mm (6.2 in), to scale"));
     assert!(element(&html, "data-role=\"avionics\"").contains("highlight"));
-    assert!(html.contains("pid-vehicle-separation"), "the recovery separation is marked");
+    assert!(
+        html.contains("pid-vehicle-separation"),
+        "the recovery separation is marked"
+    );
     // Not in IGT: no rocket frame, no vehicle.
-    assert!(!render_with_vehicle(stand.clone(), &Fake::default(), Some(station.clone())).contains("pid-vehicle"));
+    assert!(
+        !render_with_vehicle(stand.clone(), &Fake::default(), Some(station.clone()))
+            .contains("pid-vehicle")
+    );
     // Without station data the generic rocket is drawn.
     let generic = render_with_vehicle(stand, &fake, None);
-    assert!(element(&generic, "data-vehicle=\"rocket\"").contains("data-vehicle-source=\"generic\""));
+    assert!(
+        element(&generic, "data-vehicle=\"rocket\"").contains("data-vehicle-source=\"generic\"")
+    );
     let av = render_with_vehicle(view("flight"), &Fake::default(), Some(station));
     assert!(av.contains("data-vehicle=\"rocket\""));
     assert!(element(&av, "data-role=\"recovery\"").contains("highlight"));
@@ -157,7 +209,10 @@ fn av_bay_links_show_down_boards_with_their_age() {
     assert!(element(&html, "data-node=\"fc\"").contains("online-up"));
     assert!(element(&html, "data-node=\"pb\"").contains("online-down"));
     assert!(html.contains("not heard for 45 s"));
-    assert!(html.contains("not reported by the FC"), "pyro continuity is never invented");
+    assert!(
+        html.contains("not reported by the FC"),
+        "pyro continuity is never invented"
+    );
 }
 
 /// Writes each diagram with a representative state as standalone HTML for a
@@ -165,7 +220,9 @@ fn av_bay_links_show_down_boards_with_their_age() {
 #[test]
 #[ignore]
 fn dump_diagrams_for_screenshots() {
-    let Ok(dir) = std::env::var("GS26_DIAGRAM_DUMP") else { return };
+    let Ok(dir) = std::env::var("GS26_DIAGRAM_DUMP") else {
+        return;
+    };
     let mut fake = Fake::default();
     // Mid fill: nitrous and vent open, QD connected, 520 psi, 61 %.
     fake.valves([0., 1., 0., 0., 0., 1., 0.], 120)
@@ -178,33 +235,77 @@ fn dump_diagrams_for_screenshots() {
         .set("COMBUSTION_CHAMBER_PRESSURE", 0, 1.0, 100)
         .set("BATTERY_VOLTAGE", 0, 15.4, 700)
         .set("DAQ_ADC_TEMPERATURE", 0, 28.4, 900)
-        .set("ACCEL_DATA", 0, 0.1, 400).set("ACCEL_DATA", 1, -0.2, 400).set("ACCEL_DATA", 2, 9.79, 400)
-        .set("GYRO_DATA", 0, 0.3, 400).set("GYRO_DATA", 1, -0.1, 400).set("GYRO_DATA", 2, 0.0, 400)
-        .set("BAROMETER_DATA", 0, 1.2, 400).set("BAROMETER_DATA", 1, 908.4, 400).set("BAROMETER_DATA", 2, 21.5, 400)
+        .set("ACCEL_DATA", 0, 0.1, 400)
+        .set("ACCEL_DATA", 1, -0.2, 400)
+        .set("ACCEL_DATA", 2, 9.79, 400)
+        .set("GYRO_DATA", 0, 0.3, 400)
+        .set("GYRO_DATA", 1, -0.1, 400)
+        .set("GYRO_DATA", 2, 0.0, 400)
+        .set("BAROMETER_DATA", 0, 1.2, 400)
+        .set("BAROMETER_DATA", 1, 908.4, 400)
+        .set("BAROMETER_DATA", 2, 21.5, 400)
         .set("BATTERY_CURRENT", 0, 0.82, 700)
-        .set("GPS_SATELLITE_NUMBER", 0, 9.0, 800).set("GPS_STATUS", 0, 3.0, 800);
-    fake.controls.insert("Dump".into(), ControlView { actuated: Some(false), requested: Some(true), running: false });
-    for b in ["AB", "VB", "DAQ", "GB", "FC", "RF"] { fake.boards.insert(b.into(), 300); }
+        .set("GPS_SATELLITE_NUMBER", 0, 9.0, 800)
+        .set("GPS_STATUS", 0, 3.0, 800);
+    fake.controls.insert(
+        "Dump".into(),
+        ControlView {
+            actuated: Some(false),
+            requested: Some(true),
+            running: false,
+        },
+    );
+    for b in ["AB", "VB", "DAQ", "GB", "FC", "RF"] {
+        fake.boards.insert(b.into(), 300);
+    }
     fake.boards.insert("PB".into(), 41_000);
-    for (k, v) in [("fill_phase", "Nitrous fill"), ("flight_state", "Fill"), ("fc_phase", "Pad"), ("estimator", "FC estimator: not running"),
-        ("provenance", "Live"), ("pyro_drogue", "Safe (FC arms after Launch)"), ("pyro_main", "Safe (FC arms after Launch)"), ("fc_sd", "Ready")] {
+    for (k, v) in [
+        ("fill_phase", "Nitrous fill"),
+        ("flight_state", "Fill"),
+        ("fc_phase", "Pad"),
+        ("estimator", "FC estimator: not running"),
+        ("provenance", "Live"),
+        ("pyro_drogue", "Safe (FC arms after Launch)"),
+        ("pyro_main", "Safe (FC arms after Launch)"),
+        ("fc_sd", "Ready"),
+    ] {
         fake.statuses.insert(k.into(), v.into());
     }
     let css = format!("{}{}", render::CSS, PAGE_CSS);
-    for (theme_name, theme) in [("dark", ThemeConfig::default()), ("light", {
-        let mut t = ThemeConfig::default();
-        t.app_background = "#f6f7f9".into(); t.panel_background = "#ffffff".into(); t.panel_background_alt = "#eef1f5".into();
-        t.text_primary = "#0b0b0b".into(); t.text_muted = "#5b6470".into(); t.border = "#c9d0d8".into(); t.border_strong = "#8a96a3".into(); t
-    })] {
+    for (theme_name, theme) in [
+        ("dark", ThemeConfig::default()),
+        ("light", {
+            let mut t = ThemeConfig::default();
+            t.app_background = "#f6f7f9".into();
+            t.panel_background = "#ffffff".into();
+            t.panel_background_alt = "#eef1f5".into();
+            t.text_primary = "#0b0b0b".into();
+            t.text_muted = "#5b6470".into();
+            t.border = "#c9d0d8".into();
+            t.border_strong = "#8a96a3".into();
+            t
+        }),
+    ] {
         for (id, text) in topology::BUNDLED.iter() {
             let topology = topology::parse(text).unwrap();
             fake.igt = *id == "ground_test";
             let state = derive(&topology, &fake);
-            let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: theme.clone(), slot: Slot::default() });
+            let mut dom = VirtualDom::new_with_props(
+                Harness,
+                HarnessProps {
+                    topology,
+                    state,
+                    theme: theme.clone(),
+                    slot: Slot::default(),
+                },
+            );
             dom.rebuild_in_place();
             let body = dioxus::ssr::render(&dom);
             let vars = render::theme_vars(&theme);
-            let html = format!("<!doctype html><meta charset=utf-8><style>body{{margin:0;background:{};color:{};font-family:system-ui,sans-serif}}{css}</style><div class=gs26-pid-page style=\"{vars}height:auto\">{body}</div>", theme.app_background, theme.text_primary);
+            let html = format!(
+                "<!doctype html><meta charset=utf-8><style>body{{margin:0;background:{};color:{};font-family:system-ui,sans-serif}}{css}</style><div class=gs26-pid-page style=\"{vars}height:auto\">{body}</div>",
+                theme.app_background, theme.text_primary
+            );
             std::fs::write(format!("{dir}/{id}-{theme_name}.html"), html).unwrap();
         }
     }
@@ -215,8 +316,12 @@ fn over_range_readings_show_ovr_never_a_number() {
     use crate::telemetry_dashboard::over_range::OverRange;
     let mut fake = Fake::default();
     fake.set("LOADCELL_50_WEIGHT_KG", 0, 12.5, 100);
-    fake.over_range.insert(("LOADCELL_WEIGHT_KG".into(), 0), (OverRange::High, 100));
-    fake.over_range.insert(("COMBUSTION_CHAMBER_PRESSURE".into(), 0), (OverRange::Low, 100));
+    fake.over_range
+        .insert(("LOADCELL_WEIGHT_KG".into(), 0), (OverRange::High, 100));
+    fake.over_range.insert(
+        ("COMBUSTION_CHAMBER_PRESSURE".into(), 0),
+        (OverRange::Low, 100),
+    );
     let html = render(view("test_fire"), &fake);
     let kg1000 = element(&html, "data-reading=\"kg1000_kg\"");
     assert!(kg1000.contains("over-range"), "{kg1000}");
@@ -226,7 +331,10 @@ fn over_range_readings_show_ovr_never_a_number() {
     assert!(html.contains("ADC over range: reading is not valid"));
     assert!(html.contains("ADC over range (below −full scale): reading is not valid"));
     assert!(html.contains("−OVR"));
-    assert!(!html.contains("OVR kg") && !html.contains("OVR N"), "no unit after OVR");
+    assert!(
+        !html.contains("OVR kg") && !html.contains("OVR N"),
+        "no unit after OVR"
+    );
     // A channel that is not over range keeps its number.
     assert!(html.contains("12.50 kg"));
     assert!(!element(&html, "data-reading=\"kg50_kg\"").contains("over-range"));
@@ -242,7 +350,11 @@ fn ids(t: &Topology) -> std::collections::BTreeSet<String> {
 }
 
 fn reading_types(t: &Topology) -> std::collections::BTreeSet<String> {
-    t.readings.iter().chain(std::iter::empty()).filter_map(|r| r.value.telemetry.clone()).collect()
+    t.readings
+        .iter()
+        .chain(std::iter::empty())
+        .filter_map(|r| r.value.telemetry.clone())
+        .collect()
 }
 
 /// One view per mode, each with the whole fill system. Test fire: the motor
@@ -255,38 +367,124 @@ fn each_mode_view_draws_its_own_system() {
     let test_fire = view("test_fire");
     let ground = view("ground_test");
     // The fill system is in every mode view, element for element.
-    let fill_elements = ["n2_bottle", "n2_reg", "n2o_bottle", "manifold", "tank", "atm_vent", "atm_dump", "chamber", "ab", "gw", "daq", "vb",
-        "n2_bottle_valve", "nitrogen", "n2o_bottle_valve", "nitrous", "qd", "vent", "dump", "main",
-        "n2_supply", "n2_branch", "n2o_branch", "fill_line", "vent_line", "dump_line", "feed_line",
-        "fill_phase", "flight_state", "relief", "tank_pt", "fill_mass", "fill_pct", "igniter", "igniter_sense", "igniter_current", "fill_battery", "daq_temp", "vb_battery"];
+    let fill_elements = [
+        "n2_bottle",
+        "n2_reg",
+        "n2o_bottle",
+        "manifold",
+        "tank",
+        "atm_vent",
+        "atm_dump",
+        "chamber",
+        "ab",
+        "gw",
+        "daq",
+        "vb",
+        "n2_bottle_valve",
+        "nitrogen",
+        "n2o_bottle_valve",
+        "nitrous",
+        "qd",
+        "vent",
+        "dump",
+        "main",
+        "n2_supply",
+        "n2_branch",
+        "n2o_branch",
+        "fill_line",
+        "vent_line",
+        "dump_line",
+        "feed_line",
+        "fill_phase",
+        "flight_state",
+        "relief",
+        "tank_pt",
+        "fill_mass",
+        "fill_pct",
+        "igniter",
+        "igniter_sense",
+        "igniter_current",
+        "fill_battery",
+        "daq_temp",
+        "vb_battery",
+    ];
     for t in [&flight, &test_fire, &ground] {
         let have = ids(t);
         for id in fill_elements {
             assert!(have.contains(id), "{}: missing {id}", t.id);
         }
-        assert!(t.valves.iter().map(|v| (&v.id, &v.state, &v.command)).eq(flight.valves.iter().map(|v| (&v.id, &v.state, &v.command))), "{}: same valves", t.id);
+        assert!(
+            t.valves
+                .iter()
+                .map(|v| (&v.id, &v.state, &v.command))
+                .eq(flight.valves.iter().map(|v| (&v.id, &v.state, &v.command))),
+            "{}: same valves",
+            t.id
+        );
     }
     // Test fire: KG50 + KG1000 + chamber PT; no AV bay.
     let tf = ids(&test_fire);
-    for id in ["kg50", "kg1000", "kg50_kg", "kg1000_kg", "thrust", "chamber_pt", "chamber_installed"] {
+    for id in [
+        "kg50",
+        "kg1000",
+        "kg50_kg",
+        "kg1000_kg",
+        "thrust",
+        "chamber_pt",
+        "chamber_installed",
+    ] {
         assert!(tf.contains(id), "test fire: {id}");
     }
     for id in ["fc", "pb", "rf", "av_can", "rf_gs", "pyro_drogue"] {
         assert!(!tf.contains(id), "test fire has no AV bay: {id}");
     }
     let types = reading_types(&test_fire);
-    assert!(types.contains("LOADCELL_WEIGHT_KG") && types.contains("LOADCELL_50_WEIGHT_KG") && types.contains("COMBUSTION_CHAMBER_PRESSURE"));
+    assert!(
+        types.contains("LOADCELL_WEIGHT_KG")
+            && types.contains("LOADCELL_50_WEIGHT_KG")
+            && types.contains("COMBUSTION_CHAMBER_PRESSURE")
+    );
     // Flight: the KG50 under the motor, the AV bay; no KG1000, no chamber PT.
     let fl = ids(&flight);
-    for id in ["kg50", "motor_kg50", "fc", "pb", "rf", "av_can", "rf_gs", "rf_rrls", "pyro_drogue", "pyro_main", "gps_sats", "rssi"] {
+    for id in [
+        "kg50",
+        "motor_kg50",
+        "fc",
+        "pb",
+        "rf",
+        "av_can",
+        "rf_gs",
+        "rf_rrls",
+        "pyro_drogue",
+        "pyro_main",
+        "gps_sats",
+        "rssi",
+    ] {
         assert!(fl.contains(id), "flight: {id}");
     }
-    for id in ["kg1000", "kg1000_kg", "thrust", "chamber_pt", "chamber_installed"] {
+    for id in [
+        "kg1000",
+        "kg1000_kg",
+        "thrust",
+        "chamber_pt",
+        "chamber_installed",
+    ] {
         assert!(!fl.contains(id), "flight: no {id}");
     }
     let types = reading_types(&flight);
-    assert!(!types.contains("LOADCELL_WEIGHT_KG") && !types.contains("COMBUSTION_CHAMBER_PRESSURE"));
-    assert!(flight.nodes.iter().find(|n| n.id == "chamber").unwrap().pressure.is_none(), "no chamber PT in flight");
+    assert!(
+        !types.contains("LOADCELL_WEIGHT_KG") && !types.contains("COMBUSTION_CHAMBER_PRESSURE")
+    );
+    assert!(
+        flight
+            .nodes
+            .iter()
+            .find(|n| n.id == "chamber")
+            .unwrap()
+            .pressure
+            .is_none(),
+        "no chamber PT in flight"
+    );
     // The ground test: the stand's instruments, and the rocket body (FC,
     // replay status) only while the ground test runs.
     let gt = ids(&ground);
@@ -298,7 +496,12 @@ fn each_mode_view_draws_its_own_system() {
     assert!(!html.contains("Rocket on the ground"));
     fake.igt = true;
     let html = render(ground, &fake);
-    for needle in ["Rocket on the ground (FC replaying: SIMULATED)", "data-node=\"fc\"", "data-node=\"rf\"", "data-reading=\"sim_alt\""] {
+    for needle in [
+        "Rocket on the ground (FC replaying: SIMULATED)",
+        "data-node=\"fc\"",
+        "data-node=\"rf\"",
+        "data-reading=\"sim_alt\"",
+    ] {
         assert!(html.contains(needle), "{needle}");
     }
 }
@@ -309,15 +512,24 @@ fn each_mode_view_draws_its_own_system() {
 fn mode_views_render_their_load_cells_and_chamber_live() {
     use crate::telemetry_dashboard::over_range::OverRange;
     let mut fake = Fake::default();
-    fake.set("LOADCELL_50_WEIGHT_KG", 0, 31.25, 100).set("LOADCELL_WEIGHT_KG", 0, 102.0, 100).set("COMBUSTION_CHAMBER_PRESSURE", 0, 388.0, 100);
+    fake.set("LOADCELL_50_WEIGHT_KG", 0, 31.25, 100)
+        .set("LOADCELL_WEIGHT_KG", 0, 102.0, 100)
+        .set("COMBUSTION_CHAMBER_PRESSURE", 0, 388.0, 100);
     let html = render(view("test_fire"), &fake);
     assert!(element(&html, "data-reading=\"kg50_kg\"").contains("data-reading"));
     assert!(html.contains("31.25 kg") && html.contains("102.0 kg") && html.contains("388 psig"));
     assert!(html.contains("1000 N"), "KG1000 force: 102 kg × g");
     let html = render(view("flight"), &fake);
-    assert!(html.contains("31.25 kg"), "fill mass from the KG50 under the motor");
-    assert!(!html.contains("102.0 kg") && !html.contains("388 psig"), "no stand instruments in flight");
-    fake.over_range.insert(("LOADCELL_50_WEIGHT_KG".into(), 0), (OverRange::High, 100));
+    assert!(
+        html.contains("31.25 kg"),
+        "fill mass from the KG50 under the motor"
+    );
+    assert!(
+        !html.contains("102.0 kg") && !html.contains("388 psig"),
+        "no stand instruments in flight"
+    );
+    fake.over_range
+        .insert(("LOADCELL_50_WEIGHT_KG".into(), 0), (OverRange::High, 100));
     let html = render(view("flight"), &fake);
     assert!(element(&html, "data-reading=\"fill_mass\"").contains("over-range"));
     // Stale over 5 s on the fill side.
@@ -336,7 +548,9 @@ struct FullProps {
 
 #[allow(non_snake_case)]
 fn FullHarness(props: FullProps) -> Element {
-    let fullscreen = Fullscreen { on: use_signal(|| props.on) };
+    let fullscreen = Fullscreen {
+        on: use_signal(|| props.on),
+    };
     let store = shown::use_static_store(&props.topology, &props.state, "Live");
     rsx! { DiagramPanel { topology: props.topology, store, program: true, fullscreen, mode_view: true } }
 }
@@ -349,21 +563,47 @@ fn full_screen_button_and_overlay() {
         let topology = view(id);
         for on in [false, true] {
             let state = derive(&topology, &Fake::default());
-            let mut dom = VirtualDom::new_with_props(FullHarness, FullProps { topology: topology.clone(), state, on });
+            let mut dom = VirtualDom::new_with_props(
+                FullHarness,
+                FullProps {
+                    topology: topology.clone(),
+                    state,
+                    on,
+                },
+            );
             dom.rebuild_in_place();
             let html = dioxus::ssr::render(&dom);
             let panel = element(&html, "data-diagram-panel=");
             assert!(panel.contains(&format!("data-full=\"{on}\"")), "{panel}");
-            assert!(html.contains(if on { "data-fullscreen=\"exit\"" } else { "data-fullscreen=\"enter\"" }), "{id} {on}");
-            assert!(html.contains(&format!("data-diagram=\"{id}\"")) && html.contains("station mode view"));
+            assert!(
+                html.contains(if on {
+                    "data-fullscreen=\"exit\""
+                } else {
+                    "data-fullscreen=\"enter\""
+                }),
+                "{id} {on}"
+            );
+            assert!(
+                html.contains(&format!("data-diagram=\"{id}\""))
+                    && html.contains("station mode view")
+            );
             assert_eq!(panel.contains("aria-modal=\"true\""), on);
         }
     }
     // The overlay CSS: fixed over the viewport, the SVG filling it.
     assert!(PAGE_CSS.contains(".gs26-pid-wrap[data-full=true] { position:fixed; inset:0;"));
-    assert!(PAGE_CSS.contains(".gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }"));
+    assert!(
+        PAGE_CSS
+            .contains(".gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }")
+    );
     // The script: the Fullscreen API (and Safari's prefix) when present, Esc and the platform exit report back.
-    for needle in ["requestFullscreen", "webkitRequestFullscreen", "fullscreenchange", "'Escape'", "dioxus.send('exit')"] {
+    for needle in [
+        "requestFullscreen",
+        "webkitRequestFullscreen",
+        "fullscreenchange",
+        "'Escape'",
+        "dioxus.send('exit')",
+    ] {
         assert!(FULLSCREEN_JS.contains(needle), "{needle}");
     }
     // Without a fullscreen handle (the broadcast preview, older callers) there is no button.
@@ -375,15 +615,37 @@ fn full_screen_button_and_overlay() {
 fn mounted(topology: Topology, fake: &Fake) -> (VirtualDom, shown::LiveStore) {
     let state = derive(&topology, fake);
     let slot = Slot::default();
-    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { topology, state, theme: ThemeConfig::default(), slot: slot.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps {
+            topology,
+            state,
+            theme: ThemeConfig::default(),
+            slot: slot.clone(),
+        },
+    );
     dom.rebuild_in_place();
-    let store = slot.0.borrow().clone().expect("the harness hands over its store");
+    let store = slot
+        .0
+        .borrow()
+        .clone()
+        .expect("the harness hands over its store");
     (dom, store)
 }
 
 /// Applies a new derived state; returns the signals written and the DOM edits.
-fn update(dom: &mut VirtualDom, store: &shown::LiveStore, topology: &Topology, fake: &Fake) -> (usize, Vec<dioxus::dioxus_core::Mutation>) {
-    let written = dom.in_runtime(|| store.apply(shown::Shown::new(topology, &derive(topology, fake)), "Live".into()));
+fn update(
+    dom: &mut VirtualDom,
+    store: &shown::LiveStore,
+    topology: &Topology,
+    fake: &Fake,
+) -> (usize, Vec<dioxus::dioxus_core::Mutation>) {
+    let written = dom.in_runtime(|| {
+        store.apply(
+            shown::Shown::new(topology, &derive(topology, fake)),
+            "Live".into(),
+        )
+    });
     dom.process_events();
     (written, dom.render_immediate_to_vec().edits)
 }
@@ -396,36 +658,57 @@ fn a_value_change_updates_only_its_element() {
     use dioxus::dioxus_core::Mutation;
     let topology = view("flight");
     let mut fake = Fake::default();
-    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120).set("DAQ_ADC_TEMPERATURE", 0, 28.4, 100).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 40);
+    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120)
+        .set("DAQ_ADC_TEMPERATURE", 0, 28.4, 100)
+        .set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 40);
     let (mut dom, store) = mounted(topology.clone(), &fake);
     let html = dioxus::ssr::render(&dom);
     assert!(html.contains("28.4 °C"));
 
     let same = shown::Shown::new(&topology, &derive(&topology, &fake));
-    assert!(!dom.in_runtime(|| store.differs(&same, "Live")), "unchanged: no frame is requested");
+    assert!(
+        !dom.in_runtime(|| store.differs(&same, "Live")),
+        "unchanged: no frame is requested"
+    );
     fake.set("DAQ_ADC_TEMPERATURE", 0, 31.0, 100);
     let next = shown::Shown::new(&topology, &derive(&topology, &fake));
     assert!(dom.in_runtime(|| store.differs(&next, "Live")));
     let (written, edits) = update(&mut dom, &store, &topology, &fake);
     assert_eq!(written, 1, "one element's shown value changed");
     assert_eq!(edits.len(), 1, "one DOM edit: {edits:?}");
-    assert!(matches!(&edits[0], Mutation::SetText { value, .. } if value == "31.0 °C"), "{edits:?}");
-    assert!(element(&dioxus::ssr::render(&dom), "data-reading=\"daq_temp\"").contains("data-reading"));
+    assert!(
+        matches!(&edits[0], Mutation::SetText { value, .. } if value == "31.0 °C"),
+        "{edits:?}"
+    );
+    assert!(
+        element(&dioxus::ssr::render(&dom), "data-reading=\"daq_temp\"").contains("data-reading")
+    );
     assert!(dioxus::ssr::render(&dom).contains("31.0 °C"));
 
     // The same state again, and the same values a little older: nothing.
     let (written, edits) = update(&mut dom, &store, &topology, &fake);
     assert_eq!((written, edits.len()), (0, 0));
-    fake.set("DAQ_ADC_TEMPERATURE", 0, 31.0, 900).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 800);
+    fake.set("DAQ_ADC_TEMPERATURE", 0, 31.0, 900).set(
+        "PRESSURE_TRANSDUCER_CALIBRATED",
+        0,
+        520.0,
+        800,
+    );
     let (written, edits) = update(&mut dom, &store, &topology, &fake);
-    assert_eq!((written, edits.len()), (0, 0), "an age under the stale limit is not shown: {edits:?}");
+    assert_eq!(
+        (written, edits.len()),
+        (0, 0),
+        "an age under the stale limit is not shown: {edits:?}"
+    );
 
     // The vent closing: its class and state text, and the lines it feeds; nothing rebuilt.
     fake.valves([0., 0., 0., 0., 0., 1., 0.], 120);
     let (written, edits) = update(&mut dom, &store, &topology, &fake);
     assert!(written >= 1);
     assert!(
-        edits.iter().all(|m| matches!(m, Mutation::SetText { .. } | Mutation::SetAttribute { .. })),
+        edits
+            .iter()
+            .all(|m| matches!(m, Mutation::SetText { .. } | Mutation::SetAttribute { .. })),
         "only text and attribute edits, no element created or replaced: {edits:?}"
     );
     assert!(element(&dioxus::ssr::render(&dom), "data-valve=\"vent\"").contains("state-closed"));
@@ -437,15 +720,32 @@ fn a_hidden_page_pauses_the_animations() {
     use dioxus::dioxus_core::Mutation;
     let topology = view("flight");
     let mut fake = Fake::default();
-    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120).set("PRESSURE_TRANSDUCER_CALIBRATED", 0, 520.0, 40);
+    fake.valves([0., 1., 0., 0., 0., 1., 0.], 120).set(
+        "PRESSURE_TRANSDUCER_CALIBRATED",
+        0,
+        520.0,
+        40,
+    );
     let (mut dom, store) = mounted(topology, &fake);
     assert!(dioxus::ssr::render(&dom).contains("pid-flow on"));
     dom.in_runtime(|| store.set_paused(true));
     dom.process_events();
     let edits = dom.render_immediate_to_vec().edits;
-    assert!(matches!(edits.as_slice(), [Mutation::SetAttribute { name: "data-paused", .. }]), "{edits:?}");
+    assert!(
+        matches!(
+            edits.as_slice(),
+            [Mutation::SetAttribute {
+                name: "data-paused",
+                ..
+            }]
+        ),
+        "{edits:?}"
+    );
     assert!(dioxus::ssr::render(&dom).contains("data-paused=\"true\""));
-    assert!(render::CSS.contains(".gs26-pid[data-paused=true] * { animation-play-state:paused !important; }"));
+    assert!(
+        render::CSS
+            .contains(".gs26-pid[data-paused=true] * { animation-play-state:paused !important; }")
+    );
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -472,10 +772,19 @@ fn SwitchHarness(props: SwitchProps) -> Element {
         flight_state: use_signal(String::new),
         rssi: use_signal(|| None),
     };
-    let fullscreen = Fullscreen { on: use_signal(|| false) };
+    let fullscreen = Fullscreen {
+        on: use_signal(|| false),
+    };
     let topology = view(&view_id.read());
     props.out.0.set(Some(view_id));
-    live_view(view_id.read().clone(), false, topology, sources, false, fullscreen)
+    live_view(
+        view_id.read().clone(),
+        false,
+        topology,
+        sources,
+        false,
+        fullscreen,
+    )
 }
 
 /// Another view mounts its own diagram: every element of the new topology is
@@ -483,10 +792,19 @@ fn SwitchHarness(props: SwitchProps) -> Element {
 #[test]
 fn switching_views_mounts_the_new_topology_whole() {
     // The update loop's timer needs a runtime to be polled in.
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
     let _entered = runtime.enter();
     let out = ViewSlot::default();
-    let mut dom = VirtualDom::new_with_props(SwitchHarness, SwitchProps { first: "flight".into(), out: out.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        SwitchHarness,
+        SwitchProps {
+            first: "flight".into(),
+            out: out.clone(),
+        },
+    );
     dom.rebuild_in_place();
     let count = |html: &str, attr: &str| html.matches(attr).count();
     let html = dioxus::ssr::render(&dom);
@@ -497,6 +815,14 @@ fn switching_views_mounts_the_new_topology_whole() {
     dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
     let html = dioxus::ssr::render(&dom);
     assert!(html.contains("data-diagram=\"network\""));
-    assert_eq!(count(&html, "data-edge="), network.edges.iter().filter(|e| e.when.is_none()).count(), "every network edge");
-    assert_eq!(count(&html, "data-node="), network.nodes.iter().filter(|n| n.when.is_none()).count(), "every network node");
+    assert_eq!(
+        count(&html, "data-edge="),
+        network.edges.iter().filter(|e| e.when.is_none()).count(),
+        "every network edge"
+    );
+    assert_eq!(
+        count(&html, "data-node="),
+        network.nodes.iter().filter(|n| n.when.is_none()).count(),
+        "every network node"
+    );
 }

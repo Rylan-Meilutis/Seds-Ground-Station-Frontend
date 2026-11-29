@@ -31,15 +31,19 @@ struct RetiredDialog {
 static RETIRED: GlobalSignal<Option<RetiredDialog>> = Signal::global(|| None);
 fn retire_dialog(pending: &PendingCommand) {
     *RETIRED.write() = Some(RetiredDialog {
-        identity: pending.identity.clone(), message: pending.message.clone(),
-        title: pending.title.clone(), confirm: pending.confirm.clone(),
+        identity: pending.identity.clone(),
+        message: pending.message.clone(),
+        title: pending.title.clone(),
+        confirm: pending.confirm.clone(),
         retired_ms: super::monotonic_now_ms(),
     });
 }
 fn remaining_burst_ms(retired_ms: f64, now_ms: f64) -> u32 {
     let elapsed = now_ms - retired_ms;
     if elapsed.is_finite() && elapsed >= 0.0 {
-        (super::COMMAND_ACTIVATION_DEDUP_MS - elapsed).clamp(0.0, super::COMMAND_ACTIVATION_DEDUP_MS).ceil() as u32
+        (super::COMMAND_ACTIVATION_DEDUP_MS - elapsed)
+            .clamp(0.0, super::COMMAND_ACTIVATION_DEDUP_MS)
+            .ceil() as u32
     } else {
         super::COMMAND_ACTIVATION_DEDUP_MS as u32
     }
@@ -50,7 +54,10 @@ fn same_retirement(a: &RetiredDialog, b: &RetiredDialog) -> bool {
 
 /// The command awaiting the operator's confirmation, if any.
 pub(super) fn pending_command() -> Option<String> {
-    PENDING.read().as_ref().map(|pending| pending.command.clone())
+    PENDING
+        .read()
+        .as_ref()
+        .map(|pending| pending.command.clone())
 }
 
 type Text = std::borrow::Cow<'static, str>;
@@ -63,7 +70,12 @@ static BACKEND: GlobalSignal<std::collections::HashMap<String, super::layout::Ac
 pub(super) fn set_backend_confirmations(actions: &[super::layout::ActionSpec]) {
     let next: std::collections::HashMap<_, _> = actions
         .iter()
-        .filter_map(|action| action.confirm.clone().map(|confirm| (action.cmd.clone(), confirm)))
+        .filter_map(|action| {
+            action
+                .confirm
+                .clone()
+                .map(|confirm| (action.cmd.clone(), confirm))
+        })
         .collect();
     if *BACKEND.peek() != next {
         *BACKEND.write() = next;
@@ -77,7 +89,11 @@ fn dialog_text(command: &str) -> Option<(Text, Text, Text)> {
     }
     let backend = BACKEND.peek();
     let confirm = backend.get(command)?;
-    Some((confirm.title.clone().into(), confirm.message.clone().into(), confirm.button.clone().into()))
+    Some((
+        confirm.title.clone().into(),
+        confirm.message.clone().into(),
+        confirm.button.clone().into(),
+    ))
 }
 
 /// (title, message, confirm button) for a command that asks first.
@@ -102,14 +118,20 @@ pub(super) fn copy(command: &str) -> Option<(&'static str, &'static str, &'stati
     })
 }
 
-pub(super) fn request(command: &str, owner: super::CommandOwner, dispatch: fn(&str, super::CommandOwner)) {
+pub(super) fn request(
+    command: &str,
+    owner: super::CommandOwner,
+    dispatch: fn(&str, super::CommandOwner),
+) {
     // Enter and LIVE PYRO go only through their own ticketed, confirmed
     // controls (POST /api/igt/prepare + confirm); never the plain command path.
     if super::igt::ticket_only(command) {
         return;
     }
     let Some((title, message, confirm)) = dialog_text(command) else {
-        if owner.is_current() { dispatch(command, owner); }
+        if owner.is_current() {
+            dispatch(command, owner);
+        }
         return;
     };
     if PENDING.peek().is_none() {
@@ -153,7 +175,9 @@ pub(super) fn CommandConfirmation() -> Element {
                 let current = PENDING.peek().as_ref().is_some_and(|current| {
                     std::sync::Arc::ptr_eq(&current.identity, &pending.identity)
                 });
-                if current { let _ = mounted.set_focus(true).await; }
+                if current {
+                    let _ = mounted.set_focus(true).await;
+                }
             });
         }
     });
@@ -169,16 +193,29 @@ pub(super) fn CommandConfirmation() -> Element {
                 gloo_timers::future::TimeoutFuture::new(wait_ms).await;
                 #[cfg(not(target_arch = "wasm32"))]
                 tokio::time::sleep(std::time::Duration::from_millis(u64::from(wait_ms))).await;
-                let current = RETIRED.peek().as_ref().is_some_and(|current| same_retirement(current, &retired));
-                if current { *RETIRED.write() = None; }
+                let current = RETIRED
+                    .peek()
+                    .as_ref()
+                    .is_some_and(|current| same_retirement(current, &retired));
+                if current {
+                    *RETIRED.write() = None;
+                }
             }
         }
     });
     let pending = PENDING.read().clone();
     let retired = RETIRED.read().clone();
     let (message, title, confirm) = match (&pending, &retired) {
-        (Some(pending), _) => (pending.message.clone(), pending.title.clone(), pending.confirm.clone()),
-        (None, Some(retired)) => (retired.message.clone(), retired.title.clone(), retired.confirm.clone()),
+        (Some(pending), _) => (
+            pending.message.clone(),
+            pending.title.clone(),
+            pending.confirm.clone(),
+        ),
+        (None, Some(retired)) => (
+            retired.message.clone(),
+            retired.title.clone(),
+            retired.confirm.clone(),
+        ),
         (None, None) => return rsx! {},
     };
     let inert = pending.is_none();
@@ -253,14 +290,23 @@ mod retired_dialog_tests {
         let (title, message, confirm) = copy("IgtExit").expect("IgtExit is confirmed");
         assert!(title.contains("Exit the ground test") && confirm == "Exit ground test");
         assert!(message.contains("refuses this while it is replaying"));
-        assert_eq!(copy("IgtDryRun"), None, "dry-run only makes things safer: no dialog");
+        assert_eq!(
+            copy("IgtDryRun"),
+            None,
+            "dry-run only makes things safer: no dialog"
+        );
         assert_eq!(copy("ResetTClock").unwrap().0, "Confirm reset");
-        assert!(super::super::igt::ticket_only("IgtEnter") && super::super::igt::ticket_only("IgtLivePyro"));
+        assert!(
+            super::super::igt::ticket_only("IgtEnter")
+                && super::super::igt::ticket_only("IgtLivePyro")
+        );
     }
 
     #[test]
     fn a_backend_confirmation_asks_first_and_follows_the_layout() {
-        fn app() -> Element { rsx! {} }
+        fn app() -> Element {
+            rsx! {}
+        }
         let mut dom = VirtualDom::new(app);
         dom.rebuild_in_place();
         dom.in_scope(ScopeId::ROOT, || {
@@ -282,9 +328,21 @@ mod retired_dialog_tests {
 
     #[test]
     fn retirement_identity_cannot_clear_an_equal_message_successor() {
-        let first = RetiredDialog { identity: std::sync::Arc::new(()), message: "same".into(), title: "t".into(), confirm: "c".into(), retired_ms: 100.0 };
+        let first = RetiredDialog {
+            identity: std::sync::Arc::new(()),
+            message: "same".into(),
+            title: "t".into(),
+            confirm: "c".into(),
+            retired_ms: 100.0,
+        };
         let held = first.clone();
-        let next = RetiredDialog { identity: std::sync::Arc::new(()), message: "same".into(), title: "t".into(), confirm: "c".into(), retired_ms: 100.0 };
+        let next = RetiredDialog {
+            identity: std::sync::Arc::new(()),
+            message: "same".into(),
+            title: "t".into(),
+            confirm: "c".into(),
+            retired_ms: 100.0,
+        };
         assert!(same_retirement(&first, &held));
         assert!(!same_retirement(&first, &next));
     }

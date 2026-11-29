@@ -29,12 +29,23 @@ impl Verb {
 }
 
 /// A local station's answer, read exactly as a station response.
-fn local_result<T: DeserializeOwned>(verb: Verb, reply: super::station_link::Reply) -> Result<T, String> {
+fn local_result<T: DeserializeOwned>(
+    verb: Verb,
+    reply: super::station_link::Reply,
+) -> Result<T, String> {
     let text = reply.text();
     if !reply.ok() {
-        return Err(format!("HTTP {}: {}", reply.status, text.chars().take(200).collect::<String>()));
+        return Err(format!(
+            "HTTP {}: {}",
+            reply.status,
+            text.chars().take(200).collect::<String>()
+        ));
     }
-    let text = if verb.empty_ok() && text.trim().is_empty() { "null" } else { text.as_str() };
+    let text = if verb.empty_ok() && text.trim().is_empty() {
+        "null"
+    } else {
+        text.as_str()
+    };
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 
@@ -54,12 +65,15 @@ pub(super) fn use_factory_selected(selected: impl Fn() -> bool + 'static) -> Fac
 }
 impl Factory {
     pub(super) fn current(self) -> bool {
-        self.original.try_peek().is_ok_and(|original| {
-            original.as_ref().is_ok_and(|owner| owner.is_current())
-        })
+        self.original
+            .try_peek()
+            .is_ok_and(|original| original.as_ref().is_ok_and(|owner| owner.is_current()))
     }
     pub(super) fn capture(self) -> Result<Rc<ExportOwner>, String> {
-        let original = self.original.try_peek().map_err(|_| "Original settings view retired".to_owned())?;
+        let original = self
+            .original
+            .try_peek()
+            .map_err(|_| "Original settings view retired".to_owned())?;
         let owner = original.clone()?;
         owner.check()?;
         Ok(owner)
@@ -76,7 +90,7 @@ impl Factory {
         self,
         path: &str,
         body: &B,
-    ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+    ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
         // Capture/serialize synchronously before the returned future can yield.
         let owner = self.capture();
         post_captured(path, body, owner)
@@ -88,7 +102,7 @@ pub(super) fn post_captured<B: Serialize, T: DeserializeOwned + 'static>(
     path: &str,
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
     let body = serde_json::to_string(body).map_err(|e| e.to_string());
     async move { bounded(post_owned(&path, body?, owner?)).await }
@@ -96,8 +110,10 @@ pub(super) fn post_captured<B: Serialize, T: DeserializeOwned + 'static>(
 /// Independent auth/admin/history/media requests never acquire ordinary authority.
 /// The backend route classifier still decides whether an epoch is mandatory.
 pub(super) fn post_captured_independent<B: Serialize, T: DeserializeOwned + 'static>(
-    path: &str, body: &B, owner: Result<Rc<ExportOwner>, String>,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+    path: &str,
+    body: &B,
+    owner: Result<Rc<ExportOwner>, String>,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
     let body = serde_json::to_string(body).map_err(|e| e.to_string());
     async move { bounded(post_owned_class(&path, body?, owner?, false)).await }
@@ -108,10 +124,19 @@ pub(super) fn put_captured<B: Serialize, T: DeserializeOwned + 'static>(
     path: &str,
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
     let body = serde_json::to_string(body).map_err(|e| e.to_string());
-    async move { bounded(send_verb(Verb::Put, &path, JSON, body?.into_bytes(), owner?)).await }
+    async move {
+        bounded(send_verb(
+            Verb::Put,
+            &path,
+            JSON,
+            body?.into_bytes(),
+            owner?,
+        ))
+        .await
+    }
 }
 const JSON: &str = "application/json";
 /// A JSON `PATCH` with the caller's captured owner.
@@ -119,10 +144,19 @@ pub(super) fn patch_captured<B: Serialize, T: DeserializeOwned + 'static>(
     path: &str,
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
     let body = serde_json::to_string(body).map_err(|e| e.to_string());
-    async move { bounded(send_verb(Verb::Patch, &path, JSON, body?.into_bytes(), owner?)).await }
+    async move {
+        bounded(send_verb(
+            Verb::Patch,
+            &path,
+            JSON,
+            body?.into_bytes(),
+            owner?,
+        ))
+        .await
+    }
 }
 /// A `DELETE` (no body) with the caller's captured owner.
 pub(super) fn delete_captured<T: DeserializeOwned + 'static>(
@@ -139,7 +173,16 @@ pub(super) fn post_bytes_captured<T: DeserializeOwned + 'static>(
     owner: Result<Rc<ExportOwner>, String>,
 ) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
     let path = path.to_owned();
-    async move { bounded(send_verb(Verb::Post, &path, "application/octet-stream", bytes, owner?)).await }
+    async move {
+        bounded(send_verb(
+            Verb::Post,
+            &path,
+            "application/octet-stream",
+            bytes,
+            owner?,
+        ))
+        .await
+    }
 }
 async fn send_verb<T: DeserializeOwned>(
     verb: Verb,
@@ -162,7 +205,7 @@ pub(super) fn post_captured_no_redirect<B: Serialize, T: DeserializeOwned + 'sta
     path: &str,
     body: &B,
     owner: Result<Rc<ExportOwner>, String>,
-) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B,T> {
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<B, T> {
     let path = path.to_owned();
     let body = serde_json::to_string(body).map_err(|e| e.to_string());
     async move {
@@ -186,15 +229,35 @@ async fn post_owned<T: DeserializeOwned>(
 }
 #[cfg(not(target_arch = "wasm32"))]
 async fn post_owned_class<T: DeserializeOwned>(
-    path: &str, body: String, owner: Rc<ExportOwner>, require_ordinary: bool,
+    path: &str,
+    body: String,
+    owner: Rc<ExportOwner>,
+    require_ordinary: bool,
 ) -> Result<T, String> {
-    send_owned_class(Verb::Post, path, JSON, body.into_bytes(), owner, require_ordinary).await
+    send_owned_class(
+        Verb::Post,
+        path,
+        JSON,
+        body.into_bytes(),
+        owner,
+        require_ordinary,
+    )
+    .await
 }
 #[cfg(not(target_arch = "wasm32"))]
 async fn send_owned_class<T: DeserializeOwned>(
-    verb: Verb, path: &str, content_type: &str, body: Vec<u8>, owner: Rc<ExportOwner>, require_ordinary: bool,
+    verb: Verb,
+    path: &str,
+    content_type: &str,
+    body: Vec<u8>,
+    owner: Rc<ExportOwner>,
+    require_ordinary: bool,
 ) -> Result<T, String> {
-    if require_ordinary { owner.check_ordinary()?; } else { owner.check()?; }
+    if require_ordinary {
+        owner.check_ordinary()?;
+    } else {
+        owner.check()?;
+    }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
         return local_result(verb, reply);
     }
@@ -241,7 +304,11 @@ async fn send_owned_class<T: DeserializeOwned>(
             text.chars().take(200).collect::<String>()
         ));
     }
-    let text = if verb.empty_ok() && text.trim().is_empty() { "null" } else { text.as_str() };
+    let text = if verb.empty_ok() && text.trim().is_empty() {
+        "null"
+    } else {
+        text.as_str()
+    };
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 #[cfg(target_arch = "wasm32")]
@@ -254,7 +321,10 @@ async fn post_owned<T: DeserializeOwned>(
 }
 #[cfg(target_arch = "wasm32")]
 async fn post_owned_class<T: DeserializeOwned>(
-    path: &str, body: String, owner: Rc<ExportOwner>, require_ordinary: bool,
+    path: &str,
+    body: String,
+    owner: Rc<ExportOwner>,
+    require_ordinary: bool,
 ) -> Result<T, String> {
     post_owned_policy(path, body, owner, true, require_ordinary).await
 }
@@ -266,7 +336,16 @@ async fn post_owned_policy<T: DeserializeOwned>(
     reject_redirects: bool,
     require_ordinary: bool,
 ) -> Result<T, String> {
-    send_owned_policy(Verb::Post, path, JSON, body.into_bytes(), owner, reject_redirects, require_ordinary).await
+    send_owned_policy(
+        Verb::Post,
+        path,
+        JSON,
+        body.into_bytes(),
+        owner,
+        reject_redirects,
+        require_ordinary,
+    )
+    .await
 }
 #[cfg(target_arch = "wasm32")]
 async fn send_owned_policy<T: DeserializeOwned>(
@@ -278,7 +357,11 @@ async fn send_owned_policy<T: DeserializeOwned>(
     reject_redirects: bool,
     require_ordinary: bool,
 ) -> Result<T, String> {
-    if require_ordinary { owner.check_ordinary()?; } else { owner.check()?; }
+    if require_ordinary {
+        owner.check_ordinary()?;
+    } else {
+        owner.check()?;
+    }
     if let Some(reply) = super::station_link::request(verb.name(), path, Some(&body)) {
         return local_result(verb, reply);
     }
@@ -320,7 +403,9 @@ async fn send_owned_policy<T: DeserializeOwned>(
     let request = if verb == Verb::Delete && body.is_empty() {
         request.build().map_err(|e| e.to_string())?
     } else {
-        request.body(js_sys::Uint8Array::from(body.as_slice())).map_err(|e| e.to_string())?
+        request
+            .body(js_sys::Uint8Array::from(body.as_slice()))
+            .map_err(|e| e.to_string())?
     };
     owner.check()?;
     let response = owner
@@ -339,7 +424,11 @@ async fn send_owned_policy<T: DeserializeOwned>(
             text.chars().take(200).collect::<String>()
         ));
     }
-    let text = if verb.empty_ok() && text.trim().is_empty() { "null" } else { text.as_str() };
+    let text = if verb.empty_ok() && text.trim().is_empty() {
+        "null"
+    } else {
+        text.as_str()
+    };
     serde_json::from_str(text).map_err(|e| e.to_string())
 }
 

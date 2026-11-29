@@ -1,7 +1,6 @@
 //! Editor for the backend-owned audience rundown; no operational state changes.
 use super::neutral_request_owner;
 use super::{
-
     live_stream_tab::{BroadcastState, LiveStreamConfig},
     vehicle_tab::VehicleTelemetryBinding,
 };
@@ -19,9 +18,24 @@ fn phase_version_is_legacy(version: &u8) -> bool {
     *version == 0
 }
 fn phase_names(version: u8) -> [&'static str; 16] {
-    let mut names = ["Startup", "Idle", "PreFill", "FillTest", "NitrogenFill",
-        "NitrousFill", "Armed", "Launch", "Ascent", "Coast", "Apogee",
-        "Descent", "Reefing", "Landed", "Recovery", "Aborted"];
+    let mut names = [
+        "Startup",
+        "Idle",
+        "PreFill",
+        "FillTest",
+        "NitrogenFill",
+        "NitrousFill",
+        "Armed",
+        "Launch",
+        "Ascent",
+        "Coast",
+        "Apogee",
+        "Descent",
+        "Reefing",
+        "Landed",
+        "Recovery",
+        "Aborted",
+    ];
     if version == 0 {
         names[11] = "ParachuteDeploy";
         names[12] = "Descent";
@@ -34,7 +48,10 @@ fn phase_names(version: u8) -> [&'static str; 16] {
 /// still refine it.
 fn phase_options(version: u8) -> Vec<&'static str> {
     let mut names = phase_names(version).to_vec();
-    let launch = names.iter().position(|name| *name == "Launch").map_or(names.len(), |i| i + 1);
+    let launch = names
+        .iter()
+        .position(|name| *name == "Launch")
+        .map_or(names.len(), |i| i + 1);
     names.insert(launch, "InFlight");
     names
 }
@@ -55,10 +72,14 @@ mod phase_version_tests {
     #[test]
     fn phase_version_round_trips_without_relabeling_legacy_server_data() {
         let fresh = Rundown::default();
-        assert_eq!(serde_json::to_value(&fresh).unwrap()["flight_phase_version"], 1);
+        assert_eq!(
+            serde_json::to_value(&fresh).unwrap()["flight_phase_version"],
+            1
+        );
         let legacy: Rundown = serde_json::from_value(serde_json::json!({
             "profiles": {}, "phase_profiles": {"Descent":"flight"}
-        })).unwrap();
+        }))
+        .unwrap();
         assert_eq!(legacy.flight_phase_version, 0);
         let value = serde_json::to_value(legacy).unwrap();
         assert!(value.get("flight_phase_version").is_none());
@@ -74,8 +95,21 @@ mod phase_version_tests {
             let launch = names.iter().position(|name| *name == "Launch").unwrap();
             assert_eq!(names[launch + 1], "InFlight", "version {version}");
             assert_eq!(names.iter().filter(|name| **name == "InFlight").count(), 1);
-            for detailed in ["PreFill", "NitrousFill", "Ascent", "Coast", "Apogee", "Descent", "Landed", "Recovery", "Aborted"] {
-                assert!(names.contains(&detailed), "{detailed} stays valid in version {version}");
+            for detailed in [
+                "PreFill",
+                "NitrousFill",
+                "Ascent",
+                "Coast",
+                "Apogee",
+                "Descent",
+                "Landed",
+                "Recovery",
+                "Aborted",
+            ] {
+                assert!(
+                    names.contains(&detailed),
+                    "{detailed} stays valid in version {version}"
+                );
             }
             assert_eq!(names.contains(&"Reefing"), version == 1);
         }
@@ -141,7 +175,9 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
         .as_ref()
         .and_then(|r| r.profiles.get(&selected()))
         .cloned();
-    if !authority.current(){return neutral_request_owner::retired_notice();}
+    if !authority.current() {
+        return neutral_request_owner::retired_notice();
+    }
     rsx! {details {class:"gs26-rundown-editor",
         summary {"Audience rundown"}
         p {class:"gs26-studio-help","Data, cycle order and scene for each stage of the audience programme."}

@@ -86,13 +86,18 @@ pub(crate) type Tiles = Vec<(String, Rc<Vec<u8>>)>;
 
 #[cfg(target_arch = "wasm32")]
 fn install_tiles(tiles: Option<Tiles>) {
-    let Some(window) = web_sys::window() else { return };
+    let Some(window) = web_sys::window() else {
+        return;
+    };
     let key = wasm_bindgen::JsValue::from_str("__gs26LocalTiles");
     match tiles {
         Some(tiles) => {
             let map = js_sys::Map::new();
             for (coord, bytes) in tiles {
-                map.set(&coord.as_str().into(), &js_sys::Uint8Array::from(bytes.as_slice()));
+                map.set(
+                    &coord.as_str().into(),
+                    &js_sys::Uint8Array::from(bytes.as_slice()),
+                );
             }
             let _ = js_sys::Reflect::set(&window, &key, &map);
         }
@@ -106,12 +111,17 @@ fn install_tiles(tiles: Option<Tiles>) {
 /// (`main.rs`), on another thread; it serves from this copy instead of the
 /// station while a local station is selected.
 #[cfg(not(target_arch = "wasm32"))]
-static NATIVE_TILES: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<u8>>>> = std::sync::Mutex::new(None);
+static NATIVE_TILES: std::sync::Mutex<Option<std::collections::HashMap<String, Vec<u8>>>> =
+    std::sync::Mutex::new(None);
 
 #[cfg(not(target_arch = "wasm32"))]
 fn install_tiles(tiles: Option<Tiles>) {
     if let Ok(mut slot) = NATIVE_TILES.lock() {
-        *slot = tiles.map(|list| list.into_iter().map(|(k, v)| (k, v.as_ref().clone())).collect());
+        *slot = tiles.map(|list| {
+            list.into_iter()
+                .map(|(k, v)| (k, v.as_ref().clone()))
+                .collect()
+        });
     }
 }
 
@@ -120,7 +130,8 @@ fn install_tiles(tiles: Option<Tiles>) {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn native_local_tile(z: u32, x: u32, y: u32) -> Option<Option<Vec<u8>>> {
     let slot = NATIVE_TILES.lock().ok()?;
-    slot.as_ref().map(|tiles| tiles.get(&format!("{z}/{x}/{y}")).cloned())
+    slot.as_ref()
+        .map(|tiles| tiles.get(&format!("{z}/{x}/{y}")).cloned())
 }
 
 /// Recorded clips of the selected local station (bundle path -> media type
@@ -135,7 +146,12 @@ static NATIVE_MEDIA: std::sync::Mutex<Option<NativeMedia>> = std::sync::Mutex::n
 #[cfg(not(target_arch = "wasm32"))]
 fn install_native_media(media: Option<&super::local_station::media::Media>) {
     if let Ok(mut slot) = NATIVE_MEDIA.lock() {
-        *slot = media.map(|m| m.clips.iter().map(|c| (c.path.clone(), (c.media_type.clone(), c.body.clone()))).collect());
+        *slot = media.map(|m| {
+            m.clips
+                .iter()
+                .map(|c| (c.path.clone(), (c.media_type.clone(), c.body.clone())))
+                .collect()
+        });
     }
 }
 
@@ -171,7 +187,11 @@ pub(crate) fn request(method: &str, path: &str, body: Option<&[u8]>) -> Option<R
     let Some(station) = local() else {
         // A status the station pushes over `/ws` is answered from its last
         // update instead of being fetched (`status_push`).
-        return if method == "GET" && body.is_none() { super::status_push::reply(path) } else { None };
+        return if method == "GET" && body.is_none() {
+            super::status_push::reply(path)
+        } else {
+            None
+        };
     };
     Some(station.request(method, path, body))
 }

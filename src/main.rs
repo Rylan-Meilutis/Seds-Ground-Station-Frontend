@@ -1,18 +1,18 @@
 mod app;
 #[cfg(not(target_arch = "wasm32"))]
 mod app_visibility;
+mod auth;
+#[cfg(test)]
+mod backend_contract;
+mod debug_log;
+mod log_redaction;
 mod native_assets;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_media;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_navigation;
-mod auth;
-#[cfg(test)]
-mod backend_contract;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_station;
-mod debug_log;
-mod log_redaction;
 mod native_storage;
 mod native_voice_audio;
 mod opened_file;
@@ -20,9 +20,9 @@ mod opened_file;
 mod recent_replays;
 #[cfg(any(target_os = "ios", test))]
 mod startup_diagnostics;
+mod telemetry_dashboard;
 #[cfg(not(target_arch = "wasm32"))]
 mod webview_recovery;
-mod telemetry_dashboard;
 
 use dioxus::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
@@ -137,7 +137,12 @@ fn write_cached_tile(base: &str, z: u32, x: u32, y: u32, bytes: &[u8]) {
 /// cache first, else `GET {base}/tiles/{z}/{x}/{y}.jpg` from the station
 /// (written to the same cache the map uses). `Ok(None)` when the station has
 /// no tile there, `Err` when it could not be reached. Blocking.
-pub(crate) fn fetch_station_tile(base: &str, z: u32, x: u32, y: u32) -> Result<Option<Vec<u8>>, ()> {
+pub(crate) fn fetch_station_tile(
+    base: &str,
+    z: u32,
+    x: u32,
+    y: u32,
+) -> Result<Option<Vec<u8>>, ()> {
     if let Some(cached) = read_cached_tile(base, z, x, y) {
         return Ok(Some(cached));
     }
@@ -228,7 +233,10 @@ fn main() {
         });
     }
     cfg = cfg.with_in_app_navigation_handler(|url| {
-        native_navigation::station_document_allowed_for_known_stations(url, &telemetry_dashboard::persisted_base_http_for_native_io())
+        native_navigation::station_document_allowed_for_known_stations(
+            url,
+            &telemetry_dashboard::persisted_base_http_for_native_io(),
+        )
     });
     #[cfg(target_os = "windows")]
     {
@@ -362,7 +370,6 @@ fn prefer_native_raster_map(arm_linux: bool, renderer: Option<&str>) -> bool {
     }
 }
 
-
 #[cfg(target_os = "android")]
 fn startup_custom_head() -> String {
     format!(
@@ -417,7 +424,12 @@ body, #main {
 #[cfg(not(target_arch = "wasm32"))]
 /// The first range of a `Range: bytes=a-b` header, inclusive and within `len`.
 fn byte_range(header: &str, len: usize) -> Option<(usize, usize)> {
-    let spec = header.trim().strip_prefix("bytes=")?.split(',').next()?.trim();
+    let spec = header
+        .trim()
+        .strip_prefix("bytes=")?
+        .split(',')
+        .next()?
+        .trim();
     let (a, b) = spec.split_once('-')?;
     let last = len.checked_sub(1)?;
     let (start, end) = match (a.trim(), b.trim()) {
@@ -473,10 +485,15 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
         let key = segs[at + 1..].join("/");
         return match telemetry_dashboard::station_link::native_local_media(&key).flatten() {
             Some((mime, bytes)) => {
-                let range = request.headers().get("range").and_then(|v| v.to_str().ok()).and_then(|r| byte_range(r, bytes.len()));
+                let range = request
+                    .headers()
+                    .get("range")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|r| byte_range(r, bytes.len()));
                 let mut response = match range {
                     Some((start, end)) => {
-                        let mut response = build_response(206, Some(&mime), bytes[start..=end].to_vec());
+                        let mut response =
+                            build_response(206, Some(&mime), bytes[start..=end].to_vec());
                         if let Ok(value) = format!("bytes {start}-{end}/{}", bytes.len()).parse() {
                             response.headers_mut().insert("Content-Range", value);
                         }
@@ -484,7 +501,10 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
                     }
                     None => build_response(200, Some(&mime), bytes.as_ref().clone()),
                 };
-                response.headers_mut().insert("Accept-Ranges", dioxus_desktop::wry::http::HeaderValue::from_static("bytes"));
+                response.headers_mut().insert(
+                    "Accept-Ranges",
+                    dioxus_desktop::wry::http::HeaderValue::from_static("bytes"),
+                );
                 response
             }
             None => build_response(404, None, Vec::new()),

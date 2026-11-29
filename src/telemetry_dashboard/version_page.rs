@@ -34,7 +34,11 @@ pub(crate) struct StationCredits {
 impl StationCredits {
     /// Map data first, then software, each in the station's order.
     pub(crate) fn ordered(&self) -> Vec<&StationCredit> {
-        let mut list: Vec<&StationCredit> = self.credits.iter().filter(|c| !c.name.trim().is_empty() && !c.text.trim().is_empty()).collect();
+        let mut list: Vec<&StationCredit> = self
+            .credits
+            .iter()
+            .filter(|c| !c.name.trim().is_empty() && !c.text.trim().is_empty())
+            .collect();
         list.sort_by_key(|c| c.kind != "map_data");
         list
     }
@@ -42,7 +46,9 @@ impl StationCredits {
 
 /// Only http(s) links are offered.
 fn safe_url(url: &Option<String>) -> Option<String> {
-    url.as_ref().filter(|u| u.starts_with("https://") || u.starts_with("http://")).cloned()
+    url.as_ref()
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .cloned()
 }
 
 struct VersionInfo {
@@ -285,10 +291,15 @@ mod tests {
         let ordered = credits.ordered();
         assert!(ordered.len() >= 3);
         assert!(ordered.iter().take(3).all(|c| c.kind == "map_data"));
-        assert!(ordered.iter().any(|c| c.text.contains("OpenStreetMap contributors")));
+        assert!(
+            ordered
+                .iter()
+                .any(|c| c.text.contains("OpenStreetMap contributors"))
+        );
         assert!(ordered.iter().all(|c| safe_url(&c.url).is_some()));
         assert_eq!(safe_url(&Some("javascript:alert(1)".into())), None);
-        let empty: StationCredits = serde_json::from_str(r#"{"credits":[{"name":" ","text":"x"}]}"#).unwrap();
+        let empty: StationCredits =
+            serde_json::from_str(r#"{"credits":[{"name":" ","text":"x"}]}"#).unwrap();
         assert!(empty.ordered().is_empty());
     }
 }

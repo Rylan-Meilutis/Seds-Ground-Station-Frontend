@@ -16,11 +16,18 @@ fn snapshot(name: &str) -> Snapshot {
 #[test]
 fn station_mode_review_and_switch_decode_with_the_ui_contract() {
     let before = snapshot("station-modes/snapshot");
-    assert!(before.change_supported && before.permissions.can_change, "operator may change mode");
+    assert!(
+        before.change_supported && before.permissions.can_change,
+        "operator may change mode"
+    );
     assert!(before.options.iter().all(|o| o.restarts()));
     let current = before.current.clone().expect("current mode");
     assert_eq!(current.mode_id, "normal");
-    assert!(before.reason("hitl", 0.0, 1.0).is_none(), "HITL is offered: {:?}", before.reason("hitl", 0.0, 1.0));
+    assert!(
+        before.reason("hitl", 0.0, 1.0).is_none(),
+        "HITL is offered: {:?}",
+        before.reason("hitl", 0.0, 1.0)
+    );
 
     for (name, target, in_process) in [
         ("station-modes/prepare-in-process", "hitl", true),
@@ -28,21 +35,32 @@ fn station_mode_review_and_switch_decode_with_the_ui_contract() {
     ] {
         let challenge: Challenge = serde_json::from_value(fixture(name))
             .unwrap_or_else(|e| panic!("Unsupported mode challenge ({name}): {e}"));
-        let binding = before.binding(target).expect("binding for an offered target");
-        assert!(challenge.matches(&binding), "{name} does not match the snapshot it reviews");
+        let binding = before
+            .binding(target)
+            .expect("binding for an offered target");
+        assert!(
+            challenge.matches(&binding),
+            "{name} does not match the snapshot it reviews"
+        );
         assert_eq!(challenge.current, current);
         assert_eq!(challenge.target, *before.option(target).unwrap());
         assert_eq!(challenge.target.switches_in_process(), in_process);
         assert!(challenge.fresh(0.0, 1.0));
         // The station issues no phrase: nothing is typed and nothing is echoed.
-        assert_eq!(challenge.required_confirmation, None, "{name} asks the operator to type");
+        assert_eq!(
+            challenge.required_confirmation, None,
+            "{name} asks the operator to type"
+        );
         assert_eq!(challenge.echo(), "");
     }
 
     // The receipt answers the third review (the one confirmed).
     let accepted: Accepted = decode("station-modes/confirm-accepted");
     let mut confirmed = fixture("station-modes/prepare-in-process");
-    for (key, value) in [("ticket", "fixture-ticket-3"), ("transition_id", "switch-fixture-3")] {
+    for (key, value) in [
+        ("ticket", "fixture-ticket-3"),
+        ("transition_id", "switch-fixture-3"),
+    ] {
         confirmed[key] = Value::from(value);
     }
     let challenge: Challenge = serde_json::from_value(confirmed).unwrap();
@@ -52,10 +70,16 @@ fn station_mode_review_and_switch_decode_with_the_ui_contract() {
         transition_id: challenge.transition_id.clone(),
         confirmation: challenge.echo(),
     };
-    assert!(accepted.matches(&request), "confirmation receipt does not match its request");
+    assert!(
+        accepted.matches(&request),
+        "confirmation receipt does not match its request"
+    );
 
     let after = snapshot("station-modes/snapshot-after-switch");
-    assert!(applied_by(&request, &challenge.target, &after, 0.0, 1.0), "the switch reads back as applied");
+    assert!(
+        applied_by(&request, &challenge.target, &after, 0.0, 1.0),
+        "the switch reads back as applied"
+    );
 }
 
 /// The same round trip on a review captured from a running station:
@@ -66,13 +90,17 @@ fn station_mode_review_and_switch_decode_with_the_ui_contract() {
 /// decode and the test returns.
 #[test]
 fn live_station_mode_switch_decodes_with_the_ui_contract() {
-    let Some(dir) = std::env::var_os("GS_LIVE_STATION_MODE_DIR").map(std::path::PathBuf::from) else {
+    let Some(dir) = std::env::var_os("GS_LIVE_STATION_MODE_DIR").map(std::path::PathBuf::from)
+    else {
         return;
     };
     let read = |name: &str| -> Option<Value> {
         let path = dir.join(format!("{name}.json"));
         let text = std::fs::read_to_string(&path).ok()?;
-        Some(serde_json::from_str(&text).unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display())))
+        Some(
+            serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("{} is not JSON: {e}", path.display())),
+        )
     };
     let before = Snapshot::decode(read("snapshot").expect("snapshot.json"))
         .unwrap_or_else(|e| panic!("the UI rejects the live mode snapshot: {e}"));
@@ -81,9 +109,14 @@ fn live_station_mode_switch_decodes_with_the_ui_contract() {
     let binding = before
         .binding(&challenge.binding.target_id)
         .expect("the live snapshot offers the reviewed target");
-    assert!(challenge.matches(&binding), "the live challenge does not match the snapshot it reviews");
+    assert!(
+        challenge.matches(&binding),
+        "the live challenge does not match the snapshot it reviews"
+    );
     assert!(challenge.fresh(0.0, 1.0));
-    let Some(receipt) = read("confirm") else { return };
+    let Some(receipt) = read("confirm") else {
+        return;
+    };
     let accepted: Accepted = serde_json::from_value(receipt)
         .unwrap_or_else(|e| panic!("the UI rejects the live confirmation receipt: {e}"));
     let request = Confirmation {
@@ -92,10 +125,16 @@ fn live_station_mode_switch_decodes_with_the_ui_contract() {
         transition_id: challenge.transition_id.clone(),
         confirmation: challenge.required_confirmation.clone().unwrap_or_default(),
     };
-    assert!(accepted.matches(&request), "the live receipt does not match its request");
+    assert!(
+        accepted.matches(&request),
+        "the live receipt does not match its request"
+    );
     let after = Snapshot::decode(read("after").expect("after.json"))
         .unwrap_or_else(|e| panic!("the UI rejects the live snapshot after the switch: {e}"));
-    assert!(applied_by(&request, &challenge.target, &after, 0.0, 1.0), "the live switch does not read back as applied");
+    assert!(
+        applied_by(&request, &challenge.target, &after, 0.0, 1.0),
+        "the live switch does not read back as applied"
+    );
 }
 
 #[test]
@@ -107,14 +146,20 @@ fn station_mode_changed_frame_decodes_as_a_websocket_message() {
     assert_eq!(change.mode.as_deref(), Some("hitl"));
     assert_eq!(change.label.as_deref(), Some("HITL"));
     let epoch = change.policy_epoch.expect("policy_epoch");
-    assert_eq!(Some(epoch), snapshot("station-modes/snapshot-after-switch").policy_epoch);
+    assert_eq!(
+        Some(epoch),
+        snapshot("station-modes/snapshot-after-switch").policy_epoch
+    );
     assert!(change.layout_revision.is_some());
 }
 
 #[test]
 fn operating_mode_status_names_the_mode() {
     let mode = fixture("station-mode/status");
-    assert_eq!(super::station_mode::description(&mode, false), "Operating mode: Normal");
+    assert_eq!(
+        super::station_mode::description(&mode, false),
+        "Operating mode: Normal"
+    );
     assert_eq!(
         super::station_mode::description(&mode, true),
         "RRLS observer · Primary operating mode: Normal · Live operations remain read-only"
@@ -130,18 +175,27 @@ fn flight_state_frames_show_the_network_state_with_its_detail() {
     let view = mission_phase::StateView::resolve(None, &frame.state, &frame.detail);
     assert_eq!(view.phase, Some(mission_phase::Phase::InFlight));
     assert_eq!(view.text(), "In flight · Descent");
-    let (state, detail) = decode::<mission_phase::FlightStateReply>("flight-state/get-fill").into_parts();
+    let (state, detail) =
+        decode::<mission_phase::FlightStateReply>("flight-state/get-fill").into_parts();
     let view = mission_phase::StateView::resolve(None, &state, &detail.expect("station object"));
     assert_eq!(view.text(), "Fill · Nitrous fill");
 }
 
 #[test]
 fn board_recovery_rows_carry_the_fc_reset_and_station_reasons() {
-    for name in ["board-recovery/status-viewer", "board-recovery/status-operator"] {
+    for name in [
+        "board-recovery/status-viewer",
+        "board-recovery/status-operator",
+    ] {
         let status: board_recovery_model::Status = decode(name);
         let raw = fixture(name);
         for row in raw["boards"].as_array().unwrap() {
-            for key in ["blocked_reasons", "reset_startup_any_state_blocked_reason", "reset_fc_startup_warning", "fc_phase"] {
+            for key in [
+                "blocked_reasons",
+                "reset_startup_any_state_blocked_reason",
+                "reset_fc_startup_warning",
+                "fc_phase",
+            ] {
                 assert!(row.get(key).is_some(), "{name} {} lacks {key}", row["id"]);
             }
             assert!(row["capabilities"].get("reset_startup_any_state").is_some());
@@ -155,15 +209,33 @@ fn board_recovery_rows_carry_the_fc_reset_and_station_reasons() {
         // Only the FC offers the reset; here it is refused with the station's reason.
         assert!(status.fc_reset_advertised(fc));
         let reason = status.fc_reset_reason(fc).expect("refused in the fixture");
-        assert_eq!(Some(reason.as_str()), raw["boards"].as_array().unwrap().iter()
-            .find(|row| row["id"] == "FC").unwrap()["reset_startup_any_state_blocked_reason"].as_str());
+        assert_eq!(
+            Some(reason.as_str()),
+            raw["boards"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == "FC")
+                .unwrap()["reset_startup_any_state_blocked_reason"]
+                .as_str()
+        );
         for board in status.boards.iter().filter(|board| board.id != "FC") {
-            assert!(!status.fc_reset_advertised(board), "{} must not offer the FC reset", board.id);
+            assert!(
+                !status.fc_reset_advertised(board),
+                "{} must not offer the FC reset",
+                board.id
+            );
         }
         // A query refusal is shown in the station's words.
         let ab = status.board("AB").unwrap();
         if let Some(reason) = status.query_reason(ab) {
-            assert_eq!(Some(reason.as_str()), ab.blocked_reasons.query.as_deref().or(Some(reason.as_str())));
+            assert_eq!(
+                Some(reason.as_str()),
+                ab.blocked_reasons
+                    .query
+                    .as_deref()
+                    .or(Some(reason.as_str()))
+            );
         }
     }
 }
@@ -178,18 +250,43 @@ fn board_recovery_status_decodes_and_validates() {
         assert!(status.valid(), "{name} fails the UI's identity checks");
         assert_eq!(status.principal.username.as_deref(), Some(user));
         assert_eq!(status.mode_capability.current, "normal");
-        assert!(status.mode_capability.supported_modes.iter().any(|m| m == "hitl"));
+        assert!(
+            status
+                .mode_capability
+                .supported_modes
+                .iter()
+                .any(|m| m == "hitl")
+        );
         let ids: Vec<_> = status.boards.iter().map(|b| b.id.as_str()).collect();
         for id in ["FC", "AB", "VB"] {
             assert!(ids.contains(&id), "{name} lists {id}: {ids:?}");
         }
         // Raw keys the lenient (all-default) type would otherwise hide.
         let raw = fixture(name);
-        for key in ["version", "backend_instance", "principal", "reset_epoch", "boards", "permissions", "mode_capability"] {
+        for key in [
+            "version",
+            "backend_instance",
+            "principal",
+            "reset_epoch",
+            "boards",
+            "permissions",
+            "mode_capability",
+        ] {
             assert!(raw.get(key).is_some(), "{name} lacks {key}");
         }
-        for key in ["id", "label", "network", "capabilities", "output_readback", "state_label", "recovery_required"] {
-            assert!(raw["boards"][0].get(key).is_some(), "{name} boards lack {key}");
+        for key in [
+            "id",
+            "label",
+            "network",
+            "capabilities",
+            "output_readback",
+            "state_label",
+            "recovery_required",
+        ] {
+            assert!(
+                raw["boards"][0].get(key).is_some(),
+                "{name} boards lack {key}"
+            );
         }
     }
 }
@@ -202,24 +299,48 @@ fn action_policy_carries_network_notes_for_network_outputs() {
     };
     // The websocket fixture carries a QD retraction the station sent and the
     // actuator has not yet reported.
-    let qd = frame.controls.iter().find(|c| c.cmd == "RetractPlumbing").expect("QD control");
+    let qd = frame
+        .controls
+        .iter()
+        .find(|c| c.cmd == "RetractPlumbing")
+        .expect("QD control");
     let progress = qd.progress.as_ref().expect("QD retraction progress");
     assert_eq!(progress.state, super::ControlProgressState::Running);
     assert!(!progress.confirmed);
     assert_eq!(progress.remaining_ms, Some(31_000));
-    assert!(frame.controls.iter().filter(|c| c.cmd != "RetractPlumbing").all(|c| c.progress.is_none()));
-    for (name, policy) in [("action-policy/get", policy), ("websocket/action-policy", frame)] {
+    assert!(
+        frame
+            .controls
+            .iter()
+            .filter(|c| c.cmd != "RetractPlumbing")
+            .all(|c| c.progress.is_none())
+    );
+    for (name, policy) in [
+        ("action-policy/get", policy),
+        ("websocket/action-policy", frame),
+    ] {
         assert!(!policy.controls.is_empty(), "{name}");
         let underglow = policy
             .controls
             .iter()
             .find(|c| c.cmd == "ToggleAvBayUnderglow")
             .unwrap_or_else(|| panic!("{name} lists the underglow output"));
-        assert_eq!(underglow.network_note.as_deref(), Some("Waiting for network confirmation"), "{name}");
+        assert_eq!(
+            underglow.network_note.as_deref(),
+            Some("Waiting for network confirmation"),
+            "{name}"
+        );
         assert_eq!(underglow.requested, Some(true), "{name}");
         assert_eq!(underglow.actuated, None, "{name}");
         assert!(policy.controls.iter().any(|c| c.cmd == "Abort"), "{name}");
-        assert!(policy.controls.iter().filter(|c| c.cmd != "ToggleAvBayUnderglow" && c.cmd != "ToggleFlightBuzzer").all(|c| c.network_note.is_none()), "{name}");
+        assert!(
+            policy
+                .controls
+                .iter()
+                .filter(|c| c.cmd != "ToggleAvBayUnderglow" && c.cmd != "ToggleFlightBuzzer")
+                .all(|c| c.network_note.is_none()),
+            "{name}"
+        );
     }
 }
 
@@ -229,15 +350,33 @@ fn alert_history_and_acknowledgement_decode() {
     assert_eq!(alerts.len(), 2, "cleared events are not listed");
     assert_eq!(alerts[0].severity, "error");
     assert_eq!(alerts[1].severity, "warning");
-    assert!(alerts[0].timestamp_ms > alerts[1].timestamp_ms, "newest first");
-    assert!(alerts.iter().all(|a| !a.message.is_empty() && a.condition.is_none()));
+    assert!(
+        alerts[0].timestamp_ms > alerts[1].timestamp_ms,
+        "newest first"
+    );
+    assert!(
+        alerts
+            .iter()
+            .all(|a| !a.message.is_empty() && a.condition.is_none())
+    );
 
     let ack: AlertAckStateMsg = decode("alerts/ack");
     assert_eq!(ack.warning_ack_timestamp_ms, alerts[1].timestamp_ms);
     assert_eq!(ack.error_ack_timestamp_ms, alerts[0].timestamp_ms);
-    assert!(ack.history_cleared_through_ms > 0, "the clear point is sent, not defaulted");
-    assert!(fixture("alerts/ack").get("history_cleared_through_ms").is_some());
-    assert!(alerts.iter().all(|a| a.timestamp_ms > ack.history_cleared_through_ms));
+    assert!(
+        ack.history_cleared_through_ms > 0,
+        "the clear point is sent, not defaulted"
+    );
+    assert!(
+        fixture("alerts/ack")
+            .get("history_cleared_through_ms")
+            .is_some()
+    );
+    assert!(
+        alerts
+            .iter()
+            .all(|a| a.timestamp_ms > ack.history_cleared_through_ms)
+    );
 
     let WsInMsg::AlertAckState(frame) = decode::<WsInMsg>("websocket/alert-ack-state") else {
         panic!("websocket/alert-ack-state is not an AlertAckState frame");
@@ -251,31 +390,77 @@ fn radio_modem_status_uses_the_ui_field_names() {
     // Every field is optional in the UI type, so check the names it reads.
     let raw = fixture("radio/modem");
     for key in [
-        "available", "profile_name", "opt_in_profile", "rolled_out_all_nodes", "configured_mode", "running",
-        "reconfiguration_allowed", "blocked_reason", "needs_attention", "report", "rf_board", "receive_quality",
+        "available",
+        "profile_name",
+        "opt_in_profile",
+        "rolled_out_all_nodes",
+        "configured_mode",
+        "running",
+        "reconfiguration_allowed",
+        "blocked_reason",
+        "needs_attention",
+        "report",
+        "rf_board",
+        "receive_quality",
     ] {
         assert!(raw.get(key).is_some(), "radio/modem lacks {key}");
     }
-    for key in ["outcome", "summary", "trigger", "identity", "registers", "warnings", "eeprom_saved", "data_mode"] {
-        assert!(raw["report"].get(key).is_some(), "radio/modem report lacks {key}");
+    for key in [
+        "outcome",
+        "summary",
+        "trigger",
+        "identity",
+        "registers",
+        "warnings",
+        "eeprom_saved",
+        "data_mode",
+    ] {
+        assert!(
+            raw["report"].get(key).is_some(),
+            "radio/modem report lacks {key}"
+        );
     }
     for key in ["number", "name", "observed", "expected", "policy", "status"] {
-        assert!(raw["report"]["registers"][0].get(key).is_some(), "modem register rows lack {key}");
+        assert!(
+            raw["report"]["registers"][0].get(key).is_some(),
+            "modem register rows lack {key}"
+        );
     }
     for key in ["good_frames_last_minute", "crc_failures_last_minute"] {
-        assert!(raw["receive_quality"].get(key).is_some(), "receive_quality lacks {key}");
+        assert!(
+            raw["receive_quality"].get(key).is_some(),
+            "receive_quality lacks {key}"
+        );
     }
     assert!(status.available && status.configured_mode == "fix");
-    assert_eq!(radio_modem_health::outcome_label(&status), "Radio modem settings match the profile");
+    assert_eq!(
+        radio_modem_health::outcome_label(&status),
+        "Radio modem settings match the profile"
+    );
     let report = status.report.as_ref().unwrap();
     assert_eq!(report.registers[0].name.as_deref(), Some("GLOBAL_RETRIES"));
     assert_eq!(report.registers[0].policy, "fix");
     let rf = status.rf_board.as_ref().expect("rf_board");
-    for key in ["outcome", "summary", "pending", "needs_attention", "eeprom_saved", "forwarding_entries", "max_data"] {
+    for key in [
+        "outcome",
+        "summary",
+        "pending",
+        "needs_attention",
+        "eeprom_saved",
+        "forwarding_entries",
+        "max_data",
+    ] {
         assert!(raw["rf_board"].get(key).is_some(), "rf_board lacks {key}");
     }
     assert_eq!(rf.outcome, "matched");
-    assert_eq!(status.receive_quality.as_ref().unwrap().good_frames_last_minute, 120);
+    assert_eq!(
+        status
+            .receive_quality
+            .as_ref()
+            .unwrap()
+            .good_frames_last_minute,
+        120
+    );
 }
 
 /// No UI code reads `/api/network_diagnostics` yet; this pins the shape of
@@ -284,12 +469,27 @@ fn radio_modem_status_uses_the_ui_field_names() {
 fn radio_tx_budget_shape_is_known() {
     let budget = fixture("network-diagnostics/radio-tx-budget");
     for key in [
-        "pending_bytes", "pending_control_bytes", "pending_ordinary_bytes", "parked_frames", "parked_bytes",
-        "control_limit_bytes", "ordinary_limit_bytes", "refusals",
+        "pending_bytes",
+        "pending_control_bytes",
+        "pending_ordinary_bytes",
+        "parked_frames",
+        "parked_bytes",
+        "control_limit_bytes",
+        "ordinary_limit_bytes",
+        "refusals",
     ] {
-        assert!(budget[key].is_u64() || budget[key].is_object(), "radio_tx_budget lacks {key}: {budget}");
+        assert!(
+            budget[key].is_u64() || budget[key].is_object(),
+            "radio_tx_budget lacks {key}: {budget}"
+        );
     }
-    assert!(budget["refusals"].as_object().unwrap().values().all(Value::is_u64));
+    assert!(
+        budget["refusals"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(Value::is_u64)
+    );
 }
 
 /// The FC's Kalman filter status: the `FcEstimator` frame after it started at
@@ -307,10 +507,17 @@ fn fc_estimator_frame_and_route_decode_into_the_launch_notice() {
     assert_eq!(view.baro_mode.as_deref(), Some("tracking"));
     let n = fc_estimator_notice::notice(&view).expect("shown after Launch");
     assert_eq!(n.title, "FC estimator: running (converged)");
-    assert_eq!(n.body, "Kalman filter started at T+0.3 s · running for 0:02 · Baro ref 1003.2 hPa · drift -0.8 hPa · tracking");
+    assert_eq!(
+        n.body,
+        "Kalman filter started at T+0.3 s · running for 0:02 · Baro ref 1003.2 hPa · drift -0.8 hPa · tracking"
+    );
     let idle: fc_estimator_notice::FcEstimatorView = decode("fc-estimator/get");
     assert_eq!(idle.state, "unknown");
-    assert_eq!(fc_estimator_notice::notice(&idle), None, "nothing on the pad");
+    assert_eq!(
+        fc_estimator_notice::notice(&idle),
+        None,
+        "nothing on the pad"
+    );
 }
 
 /// The FC's card in the network health section: the station describes its
@@ -320,9 +527,24 @@ fn fc_estimator_frame_and_route_decode_into_the_launch_notice() {
 fn fc_health_card_carries_the_kalman_line() {
     let row: super::types::NetworkBoardHealthEntry = decode("network-diagnostics/fc-health-card");
     assert_eq!(row.sender_id, "FC");
-    let kalman = row.health_lines.iter().find(|line| line.key == "kalman").expect("Kalman line");
-    assert_eq!((kalman.name.as_str(), kalman.badge.as_str(), kalman.tone.as_str()), ("Kalman", "Running", "healthy"));
-    assert!(kalman.value.contains("Launch") && kalman.value.contains("station Launch"), "{}", kalman.value);
+    let kalman = row
+        .health_lines
+        .iter()
+        .find(|line| line.key == "kalman")
+        .expect("Kalman line");
+    assert_eq!(
+        (
+            kalman.name.as_str(),
+            kalman.badge.as_str(),
+            kalman.tone.as_str()
+        ),
+        ("Kalman", "Running", "healthy")
+    );
+    assert!(
+        kalman.value.contains("Launch") && kalman.value.contains("station Launch"),
+        "{}",
+        kalman.value
+    );
 }
 
 /// Recovery search: the station's replies decode with the UI's types, the
@@ -334,14 +556,31 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
     let status: Status = decode("recovery-search/status");
     assert!(status.active && status.accepting_uploads);
     assert_eq!(status.overlay["kind"], "search_coverage");
-    assert!(status.stats.percent_covered.is_some_and(|p| p > 0.0 && p < 100.0));
+    assert!(
+        status
+            .stats
+            .percent_covered
+            .is_some_and(|p| p > 0.0 && p < 100.0)
+    );
     assert_eq!(status.searchers.len(), 1);
-    assert_eq!(status.target.as_ref().map(|t| t.source.as_str()), Some("los_prediction"));
-    let kinds: Vec<&str> = status.overlay["areas"].as_array().unwrap().iter().filter_map(|a| a["kind"].as_str()).collect();
+    assert_eq!(
+        status.target.as_ref().map(|t| t.source.as_str()),
+        Some("los_prediction")
+    );
+    let kinds: Vec<&str> = status.overlay["areas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|a| a["kind"].as_str())
+        .collect();
     assert!(kinds.contains(&"search_swath") && kinds.contains(&"uncovered"));
     let opt: OptInReply = decode("recovery-search/opt-in");
     let mut outbox = Outbox::new("gs|viewer", &opt.device_id);
-    outbox.arm(opt.session_id.as_deref().unwrap(), opt.opt_in_id.as_deref().unwrap(), opt.max_seq);
+    outbox.arm(
+        opt.session_id.as_deref().unwrap(),
+        opt.opt_in_id.as_deref().unwrap(),
+        opt.max_seq,
+    );
     // Reloaded with the station's view of this device: still sharing.
     outbox.reconcile(&status);
     assert!(outbox.armed());
@@ -349,18 +588,30 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
     assert_eq!((accepted.accepted, accepted.max_seq), (25, Some(25)));
     let duplicate: UploadReply = decode("recovery-search/track-duplicate");
     assert_eq!((duplicate.accepted, duplicate.duplicates), (0, 25));
-    let refused = format!("HTTP 403: {}", fixture("recovery-search/refused-not-opted-in"));
+    let refused = format!(
+        "HTTP 403: {}",
+        fixture("recovery-search/refused-not-opted-in")
+    );
     assert_eq!(classify(&refused), Failure::Refused);
     let stopped: Status = decode("recovery-search/stopped");
-    assert!(!stopped.active && stopped.accepting_uploads, "late uploads still merge after a stop");
+    assert!(
+        !stopped.active && stopped.accepting_uploads,
+        "late uploads still merge after a stop"
+    );
     let cleared: Status = decode("recovery-search/cleared");
     assert_eq!(cleared.stats.points, 0);
     let started: Status = decode("recovery-search/started");
     assert!(started.active && started.searchers.is_empty());
     // Operator-only and admin-only refusals carry a code and a message.
-    for name in ["recovery-search/refused-start-viewer", "recovery-search/refused-clear-operator"] {
+    for name in [
+        "recovery-search/refused-start-viewer",
+        "recovery-search/refused-clear-operator",
+    ] {
         let refusal = fixture(name);
         assert_eq!(refusal["code"], "forbidden", "{name}");
-        assert!(igt::refusal(&format!("HTTP 403: {refusal}")).len() > 10, "{name}");
+        assert!(
+            igt::refusal(&format!("HTTP 403: {refusal}")).len() > 10,
+            "{name}"
+        );
     }
 }

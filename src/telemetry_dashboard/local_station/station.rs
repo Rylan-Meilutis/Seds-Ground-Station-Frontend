@@ -102,13 +102,25 @@ pub(crate) struct LocalStation {
 }
 
 fn reply(status: u16, body: Vec<u8>, content_type: &str) -> Reply {
-    Reply { status, body, content_type: content_type.into() }
+    Reply {
+        status,
+        body,
+        content_type: content_type.into(),
+    }
 }
 fn json_reply(value: &Value) -> Reply {
-    reply(200, serde_json::to_vec(value).unwrap_or_default(), "application/json")
+    reply(
+        200,
+        serde_json::to_vec(value).unwrap_or_default(),
+        "application/json",
+    )
 }
 fn text_reply(status: u16, text: &str) -> Reply {
-    reply(status, text.as_bytes().to_vec(), "text/plain; charset=utf-8")
+    reply(
+        status,
+        text.as_bytes().to_vec(),
+        "text/plain; charset=utf-8",
+    )
 }
 
 /// Every command name the layout can send (`cmd` fields and widget `actions` lists).
@@ -117,7 +129,9 @@ fn layout_commands(layout: &Value, out: &mut Vec<String>) {
         Value::Object(map) => {
             for (key, value) in map {
                 match (key.as_str(), value) {
-                    ("cmd" | "action_cmd", Value::String(cmd)) if !out.contains(cmd) => out.push(cmd.clone()),
+                    ("cmd" | "action_cmd", Value::String(cmd)) if !out.contains(cmd) => {
+                        out.push(cmd.clone())
+                    }
                     ("actions", Value::Array(items)) => {
                         for item in items {
                             if let Value::String(cmd) = item
@@ -169,14 +183,25 @@ pub(crate) fn percent_component(value: &str) -> String {
     out
 }
 
-
 /// A recorded or scenario state as the station's network contract states it:
 /// `FlightState` (network state, fill sub-phase, FC phase) and the matching
 /// `MissionPhase` (the operator phase the dashboard's views follow). Older
 /// recordings carry the retired detailed names; the station reports those as
 /// their network state with the name as detail.
-fn state_wire(name: &str, previous: Option<&'static str>, mode: super::Mode, since_ms: i64) -> (Value, Value, &'static str) {
-    const FC: [(&str, u8); 6] = [("Ascent", 8), ("Coast", 9), ("Apogee", 10), ("Descent", 11), ("Reefing", 12), ("ParachuteDeploy", 11)];
+fn state_wire(
+    name: &str,
+    previous: Option<&'static str>,
+    mode: super::Mode,
+    since_ms: i64,
+) -> (Value, Value, &'static str) {
+    const FC: [(&str, u8); 6] = [
+        ("Ascent", 8),
+        ("Coast", 9),
+        ("Apogee", 10),
+        ("Descent", 11),
+        ("Reefing", 12),
+        ("ParachuteDeploy", 11),
+    ];
     let fill_label = |n: &str| match n {
         "PreFill" => Some("Pre-fill"),
         "FillTest" => Some("Fill test"),
@@ -187,19 +212,29 @@ fn state_wire(name: &str, previous: Option<&'static str>, mode: super::Mode, sin
     let (network, fill, fc) = if let Some(label) = fill_label(name) {
         ("Fill", Some((name, label)), None)
     } else if let Some((label, value)) = FC.iter().find(|(n, _)| *n == name) {
-        ("InFlight", None, Some(json!({"value": value, "label": if *label == "ParachuteDeploy" { "Descent" } else { label }, "source": "fc_state_report", "age_ms": 0})))
+        (
+            "InFlight",
+            None,
+            Some(
+                json!({"value": value, "label": if *label == "ParachuteDeploy" { "Descent" } else { label }, "source": "fc_state_report", "age_ms": 0}),
+            ),
+        )
     } else {
-        (match name {
-            "Startup" | "Unknown" => "Startup",
-            "Idle" => "Idle",
-            "Fill" => "Fill",
-            "Armed" => "Armed",
-            "Launch" => "Launch",
-            "InFlight" => "InFlight",
-            "Landed" | "Recovery" => "Landed",
-            "Aborted" => "Aborted",
-            _ => "Idle",
-        }, None, None)
+        (
+            match name {
+                "Startup" | "Unknown" => "Startup",
+                "Idle" => "Idle",
+                "Fill" => "Fill",
+                "Armed" => "Armed",
+                "Launch" => "Launch",
+                "InFlight" => "InFlight",
+                "Landed" | "Recovery" => "Landed",
+                "Aborted" => "Aborted",
+                _ => "Idle",
+            },
+            None,
+            None,
+        )
     };
     let phase: &'static str = match network {
         "Startup" => "startup",
@@ -221,10 +256,22 @@ fn state_wire(name: &str, previous: Option<&'static str>, mode: super::Mode, sin
         "in_flight" => "In flight",
         _ => "Landed",
     };
-    let detail = fill.map(|(_, label)| label.to_string()).or_else(|| fc.as_ref().and_then(|f| f["label"].as_str().map(str::to_owned)));
-    let state_label = match network { "InFlight" => "In flight", "Armed" => "Armed", "Aborted" => "Aborted", _ => phase_label };
+    let detail = fill.map(|(_, label)| label.to_string()).or_else(|| {
+        fc.as_ref()
+            .and_then(|f| f["label"].as_str().map(str::to_owned))
+    });
+    let state_label = match network {
+        "InFlight" => "In flight",
+        "Armed" => "Armed",
+        "Aborted" => "Aborted",
+        _ => phase_label,
+    };
     let flight_state = json!({"state": network, "label": state_label, "fill_phase": fill.map(|(n, _)| n), "fill_phase_label": fill.map(|(_, l)| l), "fc_phase": fc});
-    let player_mode = match mode { super::Mode::TestFire => "test_fire", super::Mode::Hitl => "hitl", _ => "flight" };
+    let player_mode = match mode {
+        super::Mode::TestFire => "test_fire",
+        super::Mode::Hitl => "hitl",
+        _ => "flight",
+    };
     let mission = json!({
         "phase": phase, "label": phase_label, "detail": detail, "detailed": network,
         "fill_phase": fill.map(|(n, _)| n), "fill_phase_label": fill.map(|(_, l)| l), "fc_phase": fc,
@@ -238,8 +285,14 @@ fn state_wire(name: &str, previous: Option<&'static str>, mode: super::Mode, sin
 /// Station settings a replay bundle snapshots (GroundStation26
 /// `recording_bundle_settings`); a session without them says so.
 pub(crate) const STATION_SETTINGS: [&str; 8] = [
-    "/api/fill_targets", "/api/flight_setup", "/api/auto_zero", "/api/calibration/kg50_input",
-    "/api/gse/config", "/api/fc/launch-site", "/api/safety/about", "/api/apogee_planner",
+    "/api/fill_targets",
+    "/api/flight_setup",
+    "/api/auto_zero",
+    "/api/calibration/kg50_input",
+    "/api/gse/config",
+    "/api/fc/launch-site",
+    "/api/safety/about",
+    "/api/apogee_planner",
 ];
 
 /// Routes that only a live station can answer, with what the panel says.
@@ -248,14 +301,24 @@ pub(crate) fn live_only(path: &str) -> Option<&'static str> {
     let starts = |prefix: &str| path.starts_with(prefix);
     Some(match path {
         "/api/live_streams" => "Live cameras need a Ground Station.",
-        _ if starts("/api/media-assets") || starts("/api/video/") => "Live video needs a Ground Station.",
-        _ if starts("/api/stream/raw") => "The raw packet feed is live only; it needs a Ground Station.",
+        _ if starts("/api/media-assets") || starts("/api/video/") => {
+            "Live video needs a Ground Station."
+        }
+        _ if starts("/api/stream/raw") => {
+            "The raw packet feed is live only; it needs a Ground Station."
+        }
         "/api/antenna/status" => "Antenna tracking is live only; it needs a Ground Station.",
         _ if starts("/api/rrls/") => "The RRLS relay link is live only; it needs a Ground Station.",
         _ if starts("/api/radio/") => "Radio checks are live only; they need a Ground Station.",
-        _ if starts("/api/board-recovery/") || starts("/api/board_abort") => "Board recovery is live only; it needs a Ground Station.",
-        _ if starts("/api/recovery") => "Recovery tracking is live only; it needs a Ground Station.",
-        _ if starts("/api/proximity") => "The proximity lock is live only; it needs a Ground Station.",
+        _ if starts("/api/board-recovery/") || starts("/api/board_abort") => {
+            "Board recovery is live only; it needs a Ground Station."
+        }
+        _ if starts("/api/recovery") => {
+            "Recovery tracking is live only; it needs a Ground Station."
+        }
+        _ if starts("/api/proximity") => {
+            "The proximity lock is live only; it needs a Ground Station."
+        }
         _ if starts("/api/igt") => "The integrated ground test runs on a Ground Station.",
         "/api/gse/status" => "GSE sequences run on a Ground Station.",
         _ if starts("/api/actuator/") => "Actuator status is live only; it needs a Ground Station.",
@@ -264,11 +327,17 @@ pub(crate) fn live_only(path: &str) -> Option<&'static str> {
         _ if starts("/api/checklists/sync") => "Checklist sync needs a Ground Station.",
         _ if starts("/api/sd_download") => "Board SD downloads need a Ground Station.",
         _ if starts("/api/daq/dac") => "The DAQ signal generator needs a Ground Station.",
-        _ if starts("/api/mission-settings") => "Shared settings sync between stations is live only; it needs a Ground Station.",
-        _ if starts("/api/admin/") || starts("/api/stream-roles") => "User and access management needs a Ground Station.",
+        _ if starts("/api/mission-settings") => {
+            "Shared settings sync between stations is live only; it needs a Ground Station."
+        }
+        _ if starts("/api/admin/") || starts("/api/stream-roles") => {
+            "User and access management needs a Ground Station."
+        }
         _ if starts("/api/station/pairing") => "Station pairing needs a Ground Station.",
         _ if starts("/api/system/power") => "Station power control needs a Ground Station.",
-        _ if starts("/api/watch/") || starts("/api/auth/watch-token") => "The watch companion pairs with a Ground Station.",
+        _ if starts("/api/watch/") || starts("/api/auth/watch-token") => {
+            "The watch companion pairs with a Ground Station."
+        }
         _ => return None,
     })
 }
@@ -280,7 +349,12 @@ impl LocalStation {
             Source::Demo => super::demo::OPEN_AT_MS,
             Source::Replay { .. } => session.start_ms(),
         };
-        let clock = Clock { anchor_wall: now_wall, anchor_pos: start, speed: 1.0, paused: false };
+        let clock = Clock {
+            anchor_wall: now_wall,
+            anchor_pos: start,
+            speed: 1.0,
+            paused: false,
+        };
         Self {
             session,
             clock: Cell::new(clock),
@@ -300,7 +374,11 @@ impl LocalStation {
     /// Nothing happened before this position: the demo's first pass or the
     /// recording's first row (history never reaches into earlier loops).
     fn origin(&self) -> i64 {
-        if self.looped() { -1 } else { self.session.start_ms() - 1 }
+        if self.looped() {
+            -1
+        } else {
+            self.session.start_ms() - 1
+        }
     }
 
     fn looped(&self) -> bool {
@@ -312,24 +390,48 @@ impl LocalStation {
     /// Unbounded position at `wall`; a replay stops at its last row.
     fn position(&self, wall: i64) -> i64 {
         let pos = self.clock.get().position(wall);
-        if self.looped() { pos } else { pos.min(self.session.end_ms()) }
+        if self.looped() {
+            pos
+        } else {
+            pos.min(self.session.end_ms())
+        }
     }
     /// A position on the session's own axis.
     fn wrap(&self, pos: i64) -> i64 {
-        if self.looped() { pos.rem_euclid(self.loop_len()) } else { pos }
+        if self.looped() {
+            pos.rem_euclid(self.loop_len())
+        } else {
+            pos
+        }
     }
 
     pub(crate) fn playback(&self, wall: i64) -> Playback {
         let clock = self.clock.get();
-        let (start, end) = if self.looped() { (0, self.loop_len()) } else { (self.session.start_ms(), self.session.end_ms()) };
+        let (start, end) = if self.looped() {
+            (0, self.loop_len())
+        } else {
+            (self.session.start_ms(), self.session.end_ms())
+        };
         let position = self.wrap(self.position(wall));
-        Playback { position, start, end, speed: clock.speed, paused: clock.paused || (!self.looped() && position >= end), state: self.session.state_at(position) }
+        Playback {
+            position,
+            start,
+            end,
+            speed: clock.speed,
+            paused: clock.paused || (!self.looped() && position >= end),
+            state: self.session.state_at(position),
+        }
     }
 
     /// Changes speed or pauses without a jump: rows keep arriving in order.
     pub(crate) fn set_speed(&self, speed: f64, paused: bool, wall: i64) {
         let pos = self.position(wall);
-        self.clock.set(Clock { anchor_wall: wall, anchor_pos: pos, speed: speed.clamp(0.1, 100.0), paused });
+        self.clock.set(Clock {
+            anchor_wall: wall,
+            anchor_pos: pos,
+            speed: speed.clamp(0.1, 100.0),
+            paused,
+        });
     }
 
     /// The page went hidden: the playback clock stops where it is, so nothing
@@ -355,7 +457,11 @@ impl LocalStation {
     /// and reseeds its history up to the new position.
     pub(crate) fn seek(&self, position: i64, wall: i64) {
         let mut clock = self.clock.get();
-        let base = if self.looped() { self.position(wall).div_euclid(self.loop_len()) * self.loop_len() } else { 0 };
+        let base = if self.looped() {
+            self.position(wall).div_euclid(self.loop_len()) * self.loop_len()
+        } else {
+            0
+        };
         let pos = base + position;
         clock.anchor_pos = pos;
         clock.anchor_wall = wall;
@@ -375,7 +481,12 @@ impl LocalStation {
     }
 
     /// Rows with unbounded positions in `(from, to]`, oldest first.
-    fn rows_between<'a>(&'a self, from: i64, to: i64, mut each: impl FnMut(i64, &'a super::Sample)) {
+    fn rows_between<'a>(
+        &'a self,
+        from: i64,
+        to: i64,
+        mut each: impl FnMut(i64, &'a super::Sample),
+    ) {
         if to <= from {
             return;
         }
@@ -425,7 +536,9 @@ impl LocalStation {
 
     fn topology_json(&self, wall: i64) -> Value {
         let boards = self.board_json(wall);
-        let mut nodes = vec![json!({"id": "gs", "label": "This device", "kind": "endpoint", "status": "online", "group": "ground", "show_in_details": true, "detail": self.mode_line()})];
+        let mut nodes = vec![
+            json!({"id": "gs", "label": "This device", "kind": "endpoint", "status": "online", "group": "ground", "show_in_details": true, "detail": self.mode_line()}),
+        ];
         let mut links = Vec::new();
         let mut health = Vec::new();
         let observed = (self.position(wall) - self.origin()).max(0);
@@ -447,7 +560,15 @@ impl LocalStation {
     fn state_frames(&self, wall: i64) -> (Value, Value, &'static str) {
         let at = self.wrap(self.position(wall));
         let name = self.session.state_at(at);
-        let since = self.session.states.iter().rev().find(|(t, _)| *t <= at).map_or(wall, |(t, _)| self.clock.get().wall_of(self.position(wall) - at + t));
+        let since = self
+            .session
+            .states
+            .iter()
+            .rev()
+            .find(|(t, _)| *t <= at)
+            .map_or(wall, |(t, _)| {
+                self.clock.get().wall_of(self.position(wall) - at + t)
+            });
         state_wire(&name, self.last_phase.get(), self.session.mode, since)
     }
 
@@ -481,25 +602,37 @@ impl LocalStation {
     /// The acknowledgement for anything that would change station state.
     pub(crate) fn refusal(&self, what: &str) -> String {
         match self.session.source {
-            Source::Demo => format!("Demo: “{what}” acknowledged. Nothing was sent; no station is connected."),
+            Source::Demo => {
+                format!("Demo: “{what}” acknowledged. Nothing was sent; no station is connected.")
+            }
             Source::Replay { .. } => format!("Replay is read-only: “{what}” was not sent."),
         }
     }
 
     /// Session-axis time of the recorded (or scenario) Launch state.
     fn launch_at(&self) -> Option<i64> {
-        self.session.states.iter().find(|(_, s)| s == "Launch").map(|(t, _)| *t)
+        self.session
+            .states
+            .iter()
+            .find(|(_, s)| s == "Launch")
+            .map(|(t, _)| *t)
     }
 
     /// From Launch to T-0: the demo counts down; a recording's Launch is T-0.
     fn countdown_ms(&self) -> i64 {
-        if self.session.is_demo() { DEMO_COUNTDOWN_MS } else { 0 }
+        if self.session.is_demo() {
+            DEMO_COUNTDOWN_MS
+        } else {
+            0
+        }
     }
 
     /// The T clock at unbounded position `pos`.
     pub(crate) fn tclock_at(&self, pos: i64) -> TClock {
         let at = self.wrap(pos);
-        let Some(launch) = self.launch_at() else { return TClock::Idle };
+        let Some(launch) = self.launch_at() else {
+            return TClock::Idle;
+        };
         let zero = launch + self.countdown_ms();
         if at >= zero {
             TClock::Plus(at - zero)
@@ -512,7 +645,7 @@ impl LocalStation {
 
     /// The T clock at a playback position as the dashboard header shows it.
     pub(crate) fn tclock_text(&self, pos: i64) -> String {
-        use super::super::tclock::{launch_clock_text, DEFAULT_COUNTDOWN_MS};
+        use super::super::tclock::{DEFAULT_COUNTDOWN_MS, launch_clock_text};
         match self.tclock_at(pos) {
             TClock::Idle => launch_clock_text(false, DEFAULT_COUNTDOWN_MS),
             TClock::Minus(left) => launch_clock_text(false, left),
@@ -527,9 +660,15 @@ impl LocalStation {
     /// playback pauses.
     fn launch_clock(&self, wall: i64) -> Value {
         match self.tclock_at(self.position(wall)) {
-            TClock::Minus(left) => json!({"kind": "t_minus", "anchor_timestamp_ms": null, "duration_ms": left}),
-            TClock::Plus(elapsed) => json!({"kind": "t_plus", "anchor_timestamp_ms": null, "duration_ms": elapsed}),
-            TClock::Idle => json!({"kind": "idle", "anchor_timestamp_ms": null, "duration_ms": null}),
+            TClock::Minus(left) => {
+                json!({"kind": "t_minus", "anchor_timestamp_ms": null, "duration_ms": left})
+            }
+            TClock::Plus(elapsed) => {
+                json!({"kind": "t_plus", "anchor_timestamp_ms": null, "duration_ms": elapsed})
+            }
+            TClock::Idle => {
+                json!({"kind": "idle", "anchor_timestamp_ms": null, "duration_ms": null})
+            }
         }
     }
 
@@ -556,15 +695,25 @@ impl LocalStation {
         let track = match slot.take() {
             Some(track) if track.zero == flight.map(|f| f.0) => slot.insert(track),
             _ => slot.insert(match flight {
-                Some((zero, _)) => MaximaTrack { zero: Some(zero), upto: zero - 1, maxima: FlightMaxima::flight(clock.wall_of(zero)) },
-                None => MaximaTrack { zero: None, upto: to, maxima: FlightMaxima::default() },
+                Some((zero, _)) => MaximaTrack {
+                    zero: Some(zero),
+                    upto: zero - 1,
+                    maxima: FlightMaxima::flight(clock.wall_of(zero)),
+                },
+                None => MaximaTrack {
+                    zero: None,
+                    upto: to,
+                    maxima: FlightMaxima::default(),
+                },
             }),
         };
         if let Some((zero, end)) = flight {
             let upto = to.min(end - 1);
             if upto > track.upto {
                 let maxima = &mut track.maxima;
-                self.rows_between(track.upto, upto, |pos, s| maxima.observe_row(&s.data_type, &s.values, pos - zero, clock.wall_of(pos)));
+                self.rows_between(track.upto, upto, |pos, s| {
+                    maxima.observe_row(&s.data_type, &s.values, pos - zero, clock.wall_of(pos))
+                });
                 track.upto = upto;
             }
         }
@@ -576,22 +725,39 @@ impl LocalStation {
         let clock = self.clock.get();
         let to = self.position(wall);
         let mut rows = Vec::new();
-        self.rows_between((to - RECENT_MS).max(self.origin()), to, |pos, s| rows.push((pos, s)));
+        self.rows_between((to - RECENT_MS).max(self.origin()), to, |pos, s| {
+            rows.push((pos, s))
+        });
         let skip = rows.len().saturating_sub(RECENT_MAX_ROWS);
-        Value::Array(rows[skip..].iter().map(|(pos, s)| self.row_json(&clock, *pos, s)).collect())
+        Value::Array(
+            rows[skip..]
+                .iter()
+                .map(|(pos, s)| self.row_json(&clock, *pos, s))
+                .collect(),
+        )
     }
 
     /// The recording a replay file (or the demo) stands for; its replay
     /// document is served as that recording's `GET …/replay/export`.
     fn replay_id(&self) -> Option<String> {
         let document = self.session.replay_document.as_ref()?;
-        Some(document["recording"].as_str().filter(|r| !r.is_empty()).unwrap_or("replay").to_string())
+        Some(
+            document["recording"]
+                .as_str()
+                .filter(|r| !r.is_empty())
+                .unwrap_or("replay")
+                .to_string(),
+        )
     }
 
     /// The recording this session plays: a bundle's source recording, or
     /// the recording a replay document (or the demo) stands for.
     pub(crate) fn recording_id(&self) -> Option<String> {
-        self.session.manifest.as_ref().and_then(|m| m["source"]["recording"].as_str().map(str::to_owned)).or_else(|| self.replay_id())
+        self.session
+            .manifest
+            .as_ref()
+            .and_then(|m| m["source"]["recording"].as_str().map(str::to_owned))
+            .or_else(|| self.replay_id())
     }
 
     /// `GET /api/recordings/{id}/firmware` when the session has no bundle
@@ -611,14 +777,26 @@ impl LocalStation {
 
     /// The station mode the session was recorded in (`GET /api/station_mode` id).
     fn recorded_mode_id(&self) -> String {
-        let recorded = self.session.manifest.as_ref().and_then(|m| m["recorded_mode"].as_str())
-            .or_else(|| self.session.replay_document.as_ref().and_then(|d| d["replay_context"]["recorded_mode"].as_str()));
-        recorded.filter(|m| !m.is_empty()).map(str::to_owned).unwrap_or_else(|| match self.session.mode {
-            super::Mode::TestFire => "test_fire".into(),
-            super::Mode::GroundTest => "integrated_ground_test".into(),
-            super::Mode::Hitl => "hitl".into(),
-            super::Mode::Flight => "normal".into(),
-        })
+        let recorded = self
+            .session
+            .manifest
+            .as_ref()
+            .and_then(|m| m["recorded_mode"].as_str())
+            .or_else(|| {
+                self.session
+                    .replay_document
+                    .as_ref()
+                    .and_then(|d| d["replay_context"]["recorded_mode"].as_str())
+            });
+        recorded
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| match self.session.mode {
+                super::Mode::TestFire => "test_fire".into(),
+                super::Mode::GroundTest => "integrated_ground_test".into(),
+                super::Mode::Hitl => "hitl".into(),
+                super::Mode::Flight => "normal".into(),
+            })
     }
 
     /// `GET /api/station_mode`: the recorded mode, as a station reports its own.
@@ -634,11 +812,19 @@ impl LocalStation {
     fn station_modes(&self) -> Value {
         let id = self.recorded_mode_id();
         let label = match id.as_str() {
-            "normal" => "Normal", "test_fire" => "Test fire", "testing" => "Testing", "hitl" => "HITL",
-            "integrated_ground_test" => "Integrated ground test", other => other,
+            "normal" => "Normal",
+            "test_fire" => "Test fire",
+            "testing" => "Testing",
+            "hitl" => "HITL",
+            "integrated_ground_test" => "Integrated ground test",
+            other => other,
         }
         .to_owned();
-        let what = if self.session.is_demo() { "Demo mode" } else { "This replay" };
+        let what = if self.session.is_demo() {
+            "Demo mode"
+        } else {
+            "This replay"
+        };
         json!({"version": 2, "backend_instance": "local-station", "principal_context": "local", "authority_id": "local-station",
             "revision": "local", "policy_epoch": null, "authority_current": true, "valid_for_ms": 30_000, "epoch_fencing_supported": false,
             "control_origin_required": false, "admissions_open": true,
@@ -651,11 +837,25 @@ impl LocalStation {
     /// `GET /api/flight_review/live`: the session's recorded review (a
     /// bundle's `GET /api/flight_review/recording/{id}`) as the live one.
     fn live_review(&self) -> Value {
-        let recorded = self.recording_id().and_then(|id| self.session.route_entry(&format!("/api/flight_review/recording/{}", percent_component(&id)), ""))
+        let recorded = self
+            .recording_id()
+            .and_then(|id| {
+                self.session.route_entry(
+                    &format!("/api/flight_review/recording/{}", percent_component(&id)),
+                    "",
+                )
+            })
             .and_then(|reply| serde_json::from_slice::<Value>(&reply.body).ok());
-        let mode = recorded.as_ref().and_then(|r| r["mode"].as_str().map(str::to_owned)).unwrap_or_else(|| self.recorded_mode_id());
-        let motor = recorded.as_ref().map_or(Value::Null, |r| r["motor"].clone());
-        let flight = recorded.as_ref().map_or(Value::Null, |r| r["flight"].clone());
+        let mode = recorded
+            .as_ref()
+            .and_then(|r| r["mode"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| self.recorded_mode_id());
+        let motor = recorded
+            .as_ref()
+            .map_or(Value::Null, |r| r["motor"].clone());
+        let flight = recorded
+            .as_ref()
+            .map_or(Value::Null, |r| r["flight"].clone());
         json!({"mode": mode, "igt_active": mode == "integrated_ground_test", "firmware_sim": false,
             "simulated": recorded.as_ref().and_then(|r| r["simulated"].as_bool()).unwrap_or(false),
             "show_motor": !motor.is_null() || matches!(mode.as_str(), "test_fire" | "integrated_ground_test"),
@@ -666,7 +866,13 @@ impl LocalStation {
 
     fn recordings(&self) -> Value {
         let clock = self.clock.get();
-        let wall = |t: i64| if self.session.is_demo() { clock.wall_of(t) } else { t };
+        let wall = |t: i64| {
+            if self.session.is_demo() {
+                clock.wall_of(t)
+            } else {
+                t
+            }
+        };
         let mut list: Vec<Value> = self
             .session
             .recordings
@@ -712,9 +918,13 @@ impl LocalStation {
                 "controls": self.commands().into_iter().map(|cmd| json!({"cmd": cmd, "enabled": true, "blink": "none", "actuated": null})).collect::<Vec<_>>()
             }),
             "/api/launch_clock" => self.launch_clock(wall),
-            "/api/flight_maxima" => serde_json::to_value(self.maxima_at(self.position(wall))).ok()?,
+            "/api/flight_maxima" => {
+                serde_json::to_value(self.maxima_at(self.position(wall))).ok()?
+            }
             "/api/recording_status" => json!({"mode": "idle", "db_path": null}),
-            "/api/network_time" | "/api/system/time" => json!({"timestamp_ms": wall, "utc_ms": wall}),
+            "/api/network_time" | "/api/system/time" => {
+                json!({"timestamp_ms": wall, "utc_ms": wall})
+            }
             "/api/recordings" => self.recordings(),
             "/api/gps" => match self.session.track(at).last() {
                 Some((lat, lon, _)) => json!({"rocket": {"lat": lat, "lon": lon}}),
@@ -723,16 +933,28 @@ impl LocalStation {
             "/api/layout" => self.session.layout.clone(),
             // No machine translations on this device: the UI's own wording.
             "/api/i18n/catalog" => {
-                let lang = query.split('&').find_map(|p| p.strip_prefix("lang=")).map(percent_decode).unwrap_or_else(|| "en".into());
+                let lang = query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix("lang="))
+                    .map(percent_decode)
+                    .unwrap_or_else(|| "en".into());
                 json!({"lang": lang, "translations": {}})
             }
             "/api/station_mode" => self.station_mode(),
             "/api/station-modes" => self.station_modes(),
             "/api/flight_review/live" => self.live_review(),
-            "/api/vehicle_visualization" => self.session.replay_document.as_ref().map(|d| d["view_config"].clone()).filter(Value::is_object)?,
+            "/api/vehicle_visualization" => self
+                .session
+                .replay_document
+                .as_ref()
+                .map(|d| d["view_config"].clone())
+                .filter(Value::is_object)?,
             "/api/antenna/status" => self.recorded_stations()?,
             "/api/map_config" if self.session.is_demo() => super::demo::map_config(),
-            _ if self.replay_id().is_some_and(|id| path == format!("/api/recordings/{}/replay/export", percent_component(&id))) => {
+            _ if self.replay_id().is_some_and(|id| {
+                path == format!("/api/recordings/{}/replay/export", percent_component(&id))
+            }) =>
+            {
                 self.session.replay_document.clone()?
             }
             // With no recorded trajectory (the demo, a portable replay file) the
@@ -748,22 +970,51 @@ impl LocalStation {
                     "warnings": plan.warnings.len(),
                 })).collect::<Vec<_>>(),
             }),
-            _ if path.starts_with("/api/flight_plans/") && !path["/api/flight_plans/".len()..].contains('/') => {
+            _ if path.starts_with("/api/flight_plans/")
+                && !path["/api/flight_plans/".len()..].contains('/') =>
+            {
                 let id = percent_decode(&path["/api/flight_plans/".len()..]);
                 serde_json::to_value(self.session.plans.iter().find(|plan| plan.id == id)?).ok()?
             }
-            "/api/recovery_search" if self.session.recovery_search.is_none() => json!({"format": "gs26.recovery_search", "active": false, "overlay": null}),
+            "/api/recovery_search" if self.session.recovery_search.is_none() => {
+                json!({"format": "gs26.recovery_search", "active": false, "overlay": null})
+            }
             "/api/recordings/store" => {
-                let legacy: Vec<Value> = self.recordings().as_array().into_iter().flatten().map(|r| json!({"id": r["id"], "bytes": r["bytes"]})).collect();
+                let legacy: Vec<Value> = self
+                    .recordings()
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|r| json!({"id": r["id"], "bytes": r["bytes"]}))
+                    .collect();
                 json!({"always_on": false, "groups": [], "legacy": legacy})
             }
             // Filtered lists a bundle carries (no route of their own); empty otherwise.
-            "/api/burn_reports" => json!({"reports": self.session.listed("derived/burn_reports.json")}),
-            "/api/fire_archive" => json!({"fires": self.session.listed("derived/fire_archive.json")}),
-            "/api/checklists" => if self.session.is_demo() { super::demo::checklists() } else { json!({"revision": 0, "enforce_before_launch": false, "checklists": []}) },
-            _ if path.starts_with("/api/recordings/") && path.ends_with("/replay") => self.replay_snapshot()?,
-            _ if self.recording_id().is_some_and(|id| path == format!("/api/recordings/{}/firmware", percent_component(&id))) => self.firmware_record(),
-            _ if path.starts_with("/api/recordings/") && path.ends_with("/replay/window") => self.replay_window(query)?,
+            "/api/burn_reports" => {
+                json!({"reports": self.session.listed("derived/burn_reports.json")})
+            }
+            "/api/fire_archive" => {
+                json!({"fires": self.session.listed("derived/fire_archive.json")})
+            }
+            "/api/checklists" => {
+                if self.session.is_demo() {
+                    super::demo::checklists()
+                } else {
+                    json!({"revision": 0, "enforce_before_launch": false, "checklists": []})
+                }
+            }
+            _ if path.starts_with("/api/recordings/") && path.ends_with("/replay") => {
+                self.replay_snapshot()?
+            }
+            _ if self.recording_id().is_some_and(|id| {
+                path == format!("/api/recordings/{}/firmware", percent_component(&id))
+            }) =>
+            {
+                self.firmware_record()
+            }
+            _ if path.starts_with("/api/recordings/") && path.ends_with("/replay/window") => {
+                self.replay_window(query)?
+            }
             _ => {
                 if let Some(value) = self.session.get(&format!("{path}?{query}"), at) {
                     return Some(value);
@@ -795,9 +1046,31 @@ impl LocalStation {
             }
         }
         let segments: Vec<Value> = phases.iter().enumerate().map(|(i, (phase, start))| json!({"phase": phase, "start_ms": start, "end_ms": phases.get(i + 1).map(|n| n.1)})).collect();
-        let phase_at = |t: i64| phases.iter().rev().find(|(_, start)| *start <= t).map(|(p, _)| p.clone());
+        let phase_at = |t: i64| {
+            phases
+                .iter()
+                .rev()
+                .find(|(_, start)| *start <= t)
+                .map(|(p, _)| p.clone())
+        };
         let track = self.session.track(at);
-        let gps_times: Vec<i64> = ["GPS_DATA", "GPS"].iter().flat_map(|ty| self.session.samples.iter().filter(move |s| s.data_type == *ty && s.t_ms <= at)).filter(|s| s.values.first().copied().flatten().is_some_and(|v| v.abs() > 0.0001)).map(|s| s.t_ms).collect();
+        let gps_times: Vec<i64> = ["GPS_DATA", "GPS"]
+            .iter()
+            .flat_map(|ty| {
+                self.session
+                    .samples
+                    .iter()
+                    .filter(move |s| s.data_type == *ty && s.t_ms <= at)
+            })
+            .filter(|s| {
+                s.values
+                    .first()
+                    .copied()
+                    .flatten()
+                    .is_some_and(|v| v.abs() > 0.0001)
+            })
+            .map(|s| s.t_ms)
+            .collect();
         let points: Vec<Value> = track.iter().zip(gps_times).map(|((lat, lon, alt), t)| {
             let stamp = clock.wall_of(base + t);
             json!({"timestamp_ms": stamp, "latitude": lat, "longitude": lon, "altitude_m": alt, "phase": phase_at(stamp)})
@@ -817,18 +1090,25 @@ impl LocalStation {
         if ground_station.is_none() && rrls.is_none() {
             return None;
         }
-        Some(json!({"rocket": null, "ground_station": ground_station, "rrls": rrls, "rssi": null, "gpsd_configured": stations["gpsd_configured"].as_bool().unwrap_or(false)}))
+        Some(
+            json!({"rocket": null, "ground_station": ground_station, "rrls": rrls, "rssi": null, "gpsd_configured": stations["gpsd_configured"].as_bool().unwrap_or(false)}),
+        )
     }
 
     /// The replay document's rows (portable replay format, with ids).
     fn replay_rows(&self) -> impl Iterator<Item = &Value> {
-        self.session.replay_document.iter().flat_map(|d| d["samples"].as_array().into_iter().flatten())
+        self.session
+            .replay_document
+            .iter()
+            .flat_map(|d| d["samples"].as_array().into_iter().flatten())
     }
 
     /// `GET /api/recordings/{id}/replay`: the frozen range of the recording.
     fn replay_snapshot(&self) -> Option<Value> {
         let upper = self.replay_rows().filter_map(|r| r["id"].as_i64()).max()?;
-        Some(json!({"upper_id": upper, "start_ms": self.session.start_ms(), "end_ms": self.session.end_ms()}))
+        Some(
+            json!({"upper_id": upper, "start_ms": self.session.start_ms(), "end_ms": self.session.end_ms()}),
+        )
     }
 
     /// `GET /api/recordings/{id}/replay/window`: rows by id within a time
@@ -836,40 +1116,79 @@ impl LocalStation {
     /// each source before the window as seeds on the first page.
     fn replay_window(&self, query: &str) -> Option<Value> {
         const PAGE: usize = 5_000;
-        let param = |name: &str| query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).map(percent_decode);
-        let number = |name: &str, default: i64| param(name).and_then(|v| v.parse().ok()).unwrap_or(default);
+        let param = |name: &str| {
+            query
+                .split('&')
+                .find_map(|p| p.strip_prefix(name)?.strip_prefix('='))
+                .map(percent_decode)
+        };
+        let number =
+            |name: &str, default: i64| param(name).and_then(|v| v.parse().ok()).unwrap_or(default);
         let (upper, after) = (number("upper_id", i64::MAX), number("after_id", 0));
         let (start, end) = (number("start_ms", i64::MIN), number("end_ms", i64::MAX));
-        let types: Vec<String> = param("types").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let wanted = |r: &Value| r["id"].as_i64().is_some_and(|id| id <= upper) && (types.is_empty() || types.iter().any(|t| r["data_type"] == t.as_str()));
-        let mut rows: Vec<&Value> = self.replay_rows().filter(|r| wanted(r) && r["id"].as_i64() > Some(after) && r["timestamp_ms"].as_i64().is_some_and(|t| t >= start && t <= end)).collect();
+        let types: Vec<String> = param("types")
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let wanted = |r: &Value| {
+            r["id"].as_i64().is_some_and(|id| id <= upper)
+                && (types.is_empty() || types.iter().any(|t| r["data_type"] == t.as_str()))
+        };
+        let mut rows: Vec<&Value> = self
+            .replay_rows()
+            .filter(|r| {
+                wanted(r)
+                    && r["id"].as_i64() > Some(after)
+                    && r["timestamp_ms"]
+                        .as_i64()
+                        .is_some_and(|t| t >= start && t <= end)
+            })
+            .collect();
         rows.sort_by_key(|r| r["id"].as_i64());
         let has_more = rows.len() > PAGE;
         rows.truncate(PAGE);
         let next_id = rows.last().and_then(|r| r["id"].as_i64()).unwrap_or(after);
         let mut seeds: Vec<Value> = Vec::new();
         if after == 0 {
-            let mut last: std::collections::BTreeMap<(String, String), &Value> = std::collections::BTreeMap::new();
-            for r in self.replay_rows().filter(|r| wanted(r) && r["timestamp_ms"].as_i64().is_some_and(|t| t < start)) {
-                let key = (r["sender_id"].as_str().unwrap_or_default().to_string(), r["data_type"].as_str().unwrap_or_default().to_string());
-                if last.get(&key).is_none_or(|prev| prev["timestamp_ms"].as_i64() <= r["timestamp_ms"].as_i64()) {
+            let mut last: std::collections::BTreeMap<(String, String), &Value> =
+                std::collections::BTreeMap::new();
+            for r in self
+                .replay_rows()
+                .filter(|r| wanted(r) && r["timestamp_ms"].as_i64().is_some_and(|t| t < start))
+            {
+                let key = (
+                    r["sender_id"].as_str().unwrap_or_default().to_string(),
+                    r["data_type"].as_str().unwrap_or_default().to_string(),
+                );
+                if last
+                    .get(&key)
+                    .is_none_or(|prev| prev["timestamp_ms"].as_i64() <= r["timestamp_ms"].as_i64())
+                {
                     last.insert(key, r);
                 }
             }
             seeds = last.into_values().cloned().collect();
         }
-        Some(json!({"upper_id": upper.min(self.replay_snapshot()?["upper_id"].as_i64()?), "next_id": next_id, "has_more": has_more, "rows": rows, "seeds": seeds}))
+        Some(
+            json!({"upper_id": upper.min(self.replay_snapshot()?["upper_id"].as_i64()?), "next_id": next_id, "has_more": has_more, "rows": rows, "seeds": seeds}),
+        )
     }
 
     #[cfg(test)]
     pub(crate) fn get_json_for_test(&self, path_and_query: &str, wall: i64) -> Value {
-        let (path, query) = path_and_query.split_once('?').unwrap_or((path_and_query, ""));
+        let (path, query) = path_and_query
+            .split_once('?')
+            .unwrap_or((path_and_query, ""));
         self.get_json(path, query, wall).unwrap_or(Value::Null)
     }
 
     fn alerts_between(&self, from: i64, to: i64, mut each: impl FnMut(i64, &super::Alert)) {
         if !self.looped() {
-            for a in self.session.alerts.iter().filter(|a| a.t_ms > from && a.t_ms <= to) {
+            for a in self
+                .session
+                .alerts
+                .iter()
+                .filter(|a| a.t_ms > from && a.t_ms <= to)
+            {
                 each(a.t_ms, a);
             }
             return;
@@ -890,12 +1209,25 @@ impl LocalStation {
     /// One HTTP request as the station would answer it. Writes are answered
     /// here and never forwarded.
     pub(crate) fn request(&self, method: &str, path_and_query: &str, body: Option<&[u8]>) -> Reply {
-        self.request_at(method, path_and_query, body, super::super::current_wallclock_ms())
+        self.request_at(
+            method,
+            path_and_query,
+            body,
+            super::super::current_wallclock_ms(),
+        )
     }
 
     /// [`Self::request`] at wall-clock time `wall`.
-    pub(crate) fn request_at(&self, method: &str, path_and_query: &str, _body: Option<&[u8]>, wall: i64) -> Reply {
-        let (path, query) = path_and_query.split_once('?').unwrap_or((path_and_query, ""));
+    pub(crate) fn request_at(
+        &self,
+        method: &str,
+        path_and_query: &str,
+        _body: Option<&[u8]>,
+        wall: i64,
+    ) -> Reply {
+        let (path, query) = path_and_query
+            .split_once('?')
+            .unwrap_or((path_and_query, ""));
         if !method.eq_ignore_ascii_case("GET") {
             // Signing out of a local station leaves it.
             if path == "/api/auth/logout" {
@@ -903,14 +1235,27 @@ impl LocalStation {
             }
             // A computation, not a write: it runs on a station.
             if path == "/api/los_prediction/simulate" {
-                return text_reply(501, "Signal-loss simulation runs on a station: open this recording from a connected dashboard to simulate it.");
+                return text_reply(
+                    501,
+                    "Signal-loss simulation runs on a station: open this recording from a connected dashboard to simulate it.",
+                );
             }
             if path == "/api/command" {
-                let cmd = _body.and_then(|b| serde_json::from_slice::<Value>(b).ok()).and_then(|v| v["cmd"].as_str().map(str::to_owned)).unwrap_or_else(|| "command".into());
+                let cmd = _body
+                    .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+                    .and_then(|v| v["cmd"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "command".into());
                 self.acknowledge(&cmd);
                 return text_reply(409, &self.refusal(&cmd));
             }
-            return text_reply(409, &self.refusal(&format!("{} {}", method.to_ascii_uppercase(), percent_decode(path))));
+            return text_reply(
+                409,
+                &self.refusal(&format!(
+                    "{} {}",
+                    method.to_ascii_uppercase(),
+                    percent_decode(path)
+                )),
+            );
         }
         // Exports (CSV, reports, review zips) as the station writes them, from a bundle.
         if let Some(inputs) = &self.session.exports
@@ -960,11 +1305,14 @@ impl LocalStation {
         #[cfg(target_arch = "wasm32")]
         if first && let Some(window) = web_sys::window() {
             let key = wasm_bindgen::JsValue::from_str("__gs26LocalMisses");
-            let list = js_sys::Reflect::get(&window, &key).ok().and_then(|v| wasm_bindgen::JsCast::dyn_into::<js_sys::Array>(v).ok()).unwrap_or_else(|| {
-                let list = js_sys::Array::new();
-                let _ = js_sys::Reflect::set(&window, &key, &list);
-                list
-            });
+            let list = js_sys::Reflect::get(&window, &key)
+                .ok()
+                .and_then(|v| wasm_bindgen::JsCast::dyn_into::<js_sys::Array>(v).ok())
+                .unwrap_or_else(|| {
+                    let list = js_sys::Array::new();
+                    let _ = js_sys::Reflect::set(&window, &key, &list);
+                    list
+                });
             list.push(&path.into());
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -979,7 +1327,10 @@ impl LocalStation {
 
     /// A command sent on the live socket: answered with a notification.
     pub(crate) fn command(&self, wire: &str) {
-        let cmd = serde_json::from_str::<Value>(wire).ok().and_then(|v| v["cmd"].as_str().map(str::to_owned)).unwrap_or_else(|| "command".into());
+        let cmd = serde_json::from_str::<Value>(wire)
+            .ok()
+            .and_then(|v| v["cmd"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| "command".into());
         self.acknowledge(&cmd);
     }
 
@@ -1033,10 +1384,11 @@ impl LocalStation {
             self.last_status_wall.set(wall);
             frames.push(json!({"ty": "NetworkTime", "data": {"timestamp_ms": wall}}).to_string());
             frames.push(json!({"ty": "BoardStatus", "data": self.board_json(wall)}).to_string());
-            frames.push(json!({"ty": "NetworkTopology", "data": self.topology_json(wall)}).to_string());
+            frames.push(
+                json!({"ty": "NetworkTopology", "data": self.topology_json(wall)}).to_string(),
+            );
         }
         frames.extend(self.outbox.borrow_mut().drain(..));
         frames
     }
 }
-

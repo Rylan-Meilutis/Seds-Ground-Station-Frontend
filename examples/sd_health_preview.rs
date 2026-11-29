@@ -5,10 +5,10 @@ use dioxus::prelude::*;
 mod layout;
 #[path = "../src/telemetry_dashboard/network_health.rs"]
 mod network_health;
-#[path = "../src/telemetry_dashboard/types.rs"]
-mod types;
 #[path = "../src/telemetry_dashboard/over_range.rs"]
 mod over_range;
+#[path = "../src/telemetry_dashboard/types.rs"]
+mod types;
 /// The shared modules' tests name these through the dashboard module path.
 #[cfg(test)]
 mod telemetry_dashboard {
@@ -70,19 +70,31 @@ fn App() -> Element {
     let mut message = use_signal(String::new);
     let mut launch_mode = use_signal(|| 0u8);
     let report = types::BoardDiagnostics {
-        launch_log:Some(types::LaunchLogStatus {
-            session:42, deadline_utc_ms:1_800_000_020_000, revision:123,
-            flags:if launch_mode()==3 {1|2|4|8} else {1|2|4|16|32},
-            received_age_ms:if launch_mode()==2 {20_000}else{0},
-            matches_expected:Some(launch_mode()!=1), expected_session:Some(42),
+        launch_log: Some(types::LaunchLogStatus {
+            session: 42,
+            deadline_utc_ms: 1_800_000_020_000,
+            revision: 123,
+            flags: if launch_mode() == 3 {
+                1 | 2 | 4 | 8
+            } else {
+                1 | 2 | 4 | 16 | 32
+            },
+            received_age_ms: if launch_mode() == 2 { 20_000 } else { 0 },
+            matches_expected: Some(launch_mode() != 1),
+            expected_session: Some(42),
             ..Default::default()
         }),
-        sd_flags:Some(flags()), sd_status_received_age_ms:Some(0),
-        sd_last_write_age_ms:write_age(), sd_last_flush_age_ms:Some(1000),
-        sd_accepted_records:Some(120), sd_processed_records:Some(110),
-        sd_flushed_records:Some(100), sd_write_errors:Some(0),
-        sd_init_failures:Some(if flags() & 2 == 0 {1} else {0}),
-        sd_retry_count:Some(1), ..Default::default()
+        sd_flags: Some(flags()),
+        sd_status_received_age_ms: Some(0),
+        sd_last_write_age_ms: write_age(),
+        sd_last_flush_age_ms: Some(1000),
+        sd_accepted_records: Some(120),
+        sd_processed_records: Some(110),
+        sd_flushed_records: Some(100),
+        sd_write_errors: Some(0),
+        sd_init_failures: Some(if flags() & 2 == 0 { 1 } else { 0 }),
+        sd_retry_count: Some(1),
+        ..Default::default()
     };
     rsx! {
         div { style:"padding:12px; background:#060b13; font:16px system-ui,sans-serif; min-height:100vh; box-sizing:border-box;",
@@ -104,4 +116,6 @@ fn App() -> Element {
         }
     }
 }
-fn main() { dioxus::launch(App); }
+fn main() {
+    dioxus::launch(App);
+}

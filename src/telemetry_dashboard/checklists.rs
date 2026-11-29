@@ -43,7 +43,10 @@ struct Document {
     checklists: Vec<Checklist>,
 }
 #[derive(Serialize)]
-struct Sign { checklist_id: String, revision: u64 }
+struct Sign {
+    checklist_id: String,
+    revision: u64,
+}
 #[derive(Serialize)]
 struct Check {
     checklist_id: String,
@@ -81,15 +84,20 @@ fn active_signoff<'a>(document: &'a Document, list: &Checklist) -> Option<&'a Si
     use sha2::Digest;
     let digest = sha2::Sha256::digest(serde_json::to_vec(list).ok()?);
     let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    document.signoffs.as_ref()?.iter().rev().find(|signature| signature.checklist_id == list.id
-        && signature.invalidated_at_ms.is_none() && signature.content_digest == digest)
+    document.signoffs.as_ref()?.iter().rev().find(|signature| {
+        signature.checklist_id == list.id
+            && signature.invalidated_at_ms.is_none()
+            && signature.content_digest == digest
+    })
 }
 fn requires_signoff(document: &Document, list: &Checklist) -> bool {
     document.signoffs.is_some() && active_signoff(document, list).is_none()
 }
 fn utc(ms: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp_nanos(ms as i128 * 1_000_000)
-        .ok().map(|value| format!("{value} UTC")).unwrap_or_else(|| format!("{ms} UTC milliseconds"))
+        .ok()
+        .map(|value| format!("{value} UTC"))
+        .unwrap_or_else(|| format!("{ms} UTC milliseconds"))
 }
 fn concise(text: &str) -> String {
     let mut result = text.chars().take(160).collect::<String>();
@@ -187,7 +195,9 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
     let mut draft = use_signal(|| None::<Document>);
     let mut sync_state = use_signal(SyncStatus::default);
     let auth_status = crate::auth::current_status();
-    let can_sign = auth_status.authenticated && (auth_status.roles.iter().any(|r| r == "admin") || (auth_status.permissions.view_data && auth_status.permissions.sign_checklists));
+    let can_sign = auth_status.authenticated
+        && (auth_status.roles.iter().any(|r| r == "admin")
+            || (auth_status.permissions.view_data && auth_status.permissions.sign_checklists));
     let admin = crate::auth::current_status()
         .roles
         .iter()
@@ -236,7 +246,11 @@ pub(super) fn ChecklistsTab(theme: ThemeConfig) -> Element {
         .iter()
         .filter(|c| {
             c.required_before_launch
-                && (c.items.iter().any(|i| !item_complete(&sync_state.read(), &c.id, i)) || requires_signoff(&document.read(), c))
+                && (c
+                    .items
+                    .iter()
+                    .any(|i| !item_complete(&sync_state.read(), &c.id, i))
+                    || requires_signoff(&document.read(), c))
         })
         .count();
     rsx! {
@@ -384,27 +398,58 @@ mod tests {
         let document: Document = serde_json::from_str(r#"{"revision":1,"enforce_before_launch":true,"checklists":[{"id":"setup","title":"Setup","required_before_launch":true,"items":[]}]}"#).unwrap();
         assert!(document.signoffs.is_none());
         assert!(!requires_signoff(&document, &document.checklists[0]));
-        assert!(serde_json::to_value(&document).unwrap().get("signoffs").is_none());
+        assert!(
+            serde_json::to_value(&document)
+                .unwrap()
+                .get("signoffs")
+                .is_none()
+        );
     }
     #[test]
     fn supported_empty_signoffs_still_require_approval() {
         let document: Document = serde_json::from_str(r#"{"revision":1,"enforce_before_launch":true,"signoffs":[],"checklists":[{"id":"setup","title":"Setup","required_before_launch":true,"items":[]}]}"#).unwrap();
         assert!(document.signoffs.is_some());
         assert!(requires_signoff(&document, &document.checklists[0]));
-        assert_eq!(serde_json::to_value(&document).unwrap()["signoffs"], serde_json::json!([]));
+        assert_eq!(
+            serde_json::to_value(&document).unwrap()["signoffs"],
+            serde_json::json!([])
+        );
     }
 
     #[test]
     fn approval_display_requires_current_content_digest_and_valid_audit() {
         use sha2::Digest;
-        let list = Checklist { id: "setup".into(), title: "Setup".into(), items: vec![Item { id: "a".into(), text: "Inspect".into(), checked: true, ..Default::default() }], ..Default::default() };
-        let digest: String = sha2::Sha256::digest(serde_json::to_vec(&list).unwrap()).iter().map(|byte| format!("{byte:02x}")).collect();
-        let mut document = Document { checklists: vec![list.clone()], signoffs: Some(vec![Signoff { checklist_id: "setup".into(), signed_by: "reviewer".into(), content_digest: digest, ..Default::default() }]), ..Default::default() };
+        let list = Checklist {
+            id: "setup".into(),
+            title: "Setup".into(),
+            items: vec![Item {
+                id: "a".into(),
+                text: "Inspect".into(),
+                checked: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let digest: String = sha2::Sha256::digest(serde_json::to_vec(&list).unwrap())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let mut document = Document {
+            checklists: vec![list.clone()],
+            signoffs: Some(vec![Signoff {
+                checklist_id: "setup".into(),
+                signed_by: "reviewer".into(),
+                content_digest: digest,
+                ..Default::default()
+            }]),
+            ..Default::default()
+        };
         assert!(active_signoff(&document, &list).is_some());
         document.signoffs.as_mut().unwrap()[0].invalidated_at_ms = Some(1);
         assert!(active_signoff(&document, &list).is_none());
         document.signoffs.as_mut().unwrap()[0].invalidated_at_ms = None;
-        let mut changed = list.clone(); changed.title = "Changed".into();
+        let mut changed = list.clone();
+        changed.title = "Changed".into();
         assert!(active_signoff(&document, &changed).is_none());
     }
     #[test]
@@ -438,8 +483,15 @@ mod tests {
             ..Default::default()
         };
         assert!(item_conflicted(&status, "setup", "test"));
-        let retained = Item { id: "test".into(), checked: true, ..Default::default() };
-        assert!(!item_complete(&status, "setup", &retained), "retained local check cannot satisfy a shared progress conflict");
+        let retained = Item {
+            id: "test".into(),
+            checked: true,
+            ..Default::default()
+        };
+        assert!(
+            !item_complete(&status, "setup", &retained),
+            "retained local check cannot satisfy a shared progress conflict"
+        );
         assert!(item_complete(&SyncStatus::default(), "setup", &retained));
         assert!(!item_conflicted(&status, "setup", "other"));
         assert_eq!(

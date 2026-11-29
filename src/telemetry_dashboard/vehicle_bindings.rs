@@ -6,7 +6,9 @@
 //! built-in value, which is what a station from before these fields meant.
 //! Nothing here is fetched: the layout already carries it.
 
-use super::layout::{ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, WatchItemBinding};
+use super::layout::{
+    ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, WatchItemBinding,
+};
 use std::sync::{PoisonError, RwLock};
 
 /// GPS fix types when the layout names none, in preference order.
@@ -49,7 +51,11 @@ pub(crate) struct GpsIndices {
     pub alt: usize,
 }
 
-const BUILT_IN_GPS_INDICES: GpsIndices = GpsIndices { lat: 0, lon: 1, alt: 2 };
+const BUILT_IN_GPS_INDICES: GpsIndices = GpsIndices {
+    lat: 0,
+    lon: 1,
+    alt: 2,
+};
 
 /// A layout GPS binding with at least one named type, else none.
 fn named_gps(gps: Option<&GpsLayout>) -> Option<&GpsLayout> {
@@ -58,13 +64,23 @@ fn named_gps(gps: Option<&GpsLayout>) -> Option<&GpsLayout> {
 
 fn gps_types_of(gps: Option<&GpsLayout>) -> Vec<String> {
     match named_gps(gps) {
-        Some(gps) => gps.data_types.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).map(str::to_owned).collect(),
+        Some(gps) => gps
+            .data_types
+            .iter()
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .collect(),
         None => BUILT_IN_GPS_TYPES.iter().map(|t| (*t).to_owned()).collect(),
     }
 }
 
 fn gps_indices_of(gps: Option<&GpsLayout>) -> GpsIndices {
-    named_gps(gps).map_or(BUILT_IN_GPS_INDICES, |gps| GpsIndices { lat: gps.lat_index, lon: gps.lon_index, alt: gps.alt_index })
+    named_gps(gps).map_or(BUILT_IN_GPS_INDICES, |gps| GpsIndices {
+        lat: gps.lat_index,
+        lon: gps.lon_index,
+        alt: gps.alt_index,
+    })
 }
 
 /// The data types carrying a GPS fix, in preference order.
@@ -84,7 +100,12 @@ pub(crate) fn gps_indices() -> GpsIndices {
 }
 
 fn control_label_in(controls: &[ControlLabel], cmd: &str) -> Option<String> {
-    controls.iter().find(|c| c.cmd == cmd).map(|c| c.label.trim()).filter(|l| !l.is_empty()).map(str::to_owned)
+    controls
+        .iter()
+        .find(|c| c.cmd == cmd)
+        .map(|c| c.label.trim())
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
 }
 
 /// The layout's name for a control that is not a layout button.
@@ -99,12 +120,19 @@ pub(crate) fn fluids_of(fluids: &[FillTargetFluidSpec]) -> Vec<(String, String)>
         .iter()
         .filter(|f| !f.id.trim().is_empty())
         .map(|f| {
-            let label = if f.label.trim().is_empty() { f.id.trim() } else { f.label.trim() };
+            let label = if f.label.trim().is_empty() {
+                f.id.trim()
+            } else {
+                f.label.trim()
+            };
             (f.id.trim().to_owned(), label.to_owned())
         })
         .collect();
     if named.is_empty() {
-        BUILT_IN_FLUIDS.iter().map(|(id, label)| ((*id).to_owned(), (*label).to_owned())).collect()
+        BUILT_IN_FLUIDS
+            .iter()
+            .map(|(id, label)| ((*id).to_owned(), (*label).to_owned()))
+            .collect()
     } else {
         named
     }
@@ -114,10 +142,12 @@ pub(crate) fn fluids_of(fluids: &[FillTargetFluidSpec]) -> Vec<(String, String)>
 pub(crate) type Channel = (String, Option<String>, usize);
 
 fn watch_channels_in(items: &[WatchItemBinding], id: &str) -> Option<Vec<Channel>> {
-    items
-        .iter()
-        .find(|item| item.id == id)
-        .map(|item| item.channels.iter().map(|c| (c.data_type.clone(), c.sender_id.clone(), c.index)).collect())
+    items.iter().find(|item| item.id == id).map(|item| {
+        item.channels
+            .iter()
+            .map(|c| (c.data_type.clone(), c.sender_id.clone(), c.index))
+            .collect()
+    })
 }
 
 /// The layout's channels for watch item `id`, if it rebinds that item.
@@ -147,10 +177,24 @@ mod tests {
     #[test]
     fn gps_binding_comes_from_the_layout_with_the_built_in_types_as_fallback() {
         assert_eq!(gps_types_of(None), ["GPS_DATA", "GPS", "ROCKET_GPS"]);
-        assert_eq!(gps_indices_of(None), GpsIndices { lat: 0, lon: 1, alt: 2 });
+        assert_eq!(
+            gps_indices_of(None),
+            GpsIndices {
+                lat: 0,
+                lon: 1,
+                alt: 2
+            }
+        );
         let other = gps(&["NAV_FIX"], (1, 2, 0));
         assert_eq!(gps_types_of(Some(&other)), ["NAV_FIX"]);
-        assert_eq!(gps_indices_of(Some(&other)), GpsIndices { lat: 1, lon: 2, alt: 0 });
+        assert_eq!(
+            gps_indices_of(Some(&other)),
+            GpsIndices {
+                lat: 1,
+                lon: 2,
+                alt: 0
+            }
+        );
         // A binding naming no type is no binding.
         let empty = gps(&[" "], (4, 5, 6));
         assert_eq!(gps_types_of(Some(&empty)), BUILT_IN_GPS_TYPES);
@@ -159,11 +203,26 @@ mod tests {
 
     #[test]
     fn control_labels_and_fluids_fall_back_to_built_in() {
-        let controls = vec![ControlLabel { cmd: "ToggleChecklistInterlock".into(), label: "Checklists".into() }];
-        assert_eq!(control_label_in(&controls, "ToggleChecklistInterlock").as_deref(), Some("Checklists"));
+        let controls = vec![ControlLabel {
+            cmd: "ToggleChecklistInterlock".into(),
+            label: "Checklists".into(),
+        }];
+        assert_eq!(
+            control_label_in(&controls, "ToggleChecklistInterlock").as_deref(),
+            Some("Checklists")
+        );
         assert_eq!(control_label_in(&controls, "ToggleSupplyInterlock"), None);
-        assert_eq!(fluids_of(&[]), [("nitrogen".to_owned(), "Nitrogen".to_owned()), ("nitrous".to_owned(), "Nitrous".to_owned())]);
-        let lox = vec![FillTargetFluidSpec { id: "lox".into(), label: "".into() }];
+        assert_eq!(
+            fluids_of(&[]),
+            [
+                ("nitrogen".to_owned(), "Nitrogen".to_owned()),
+                ("nitrous".to_owned(), "Nitrous".to_owned())
+            ]
+        );
+        let lox = vec![FillTargetFluidSpec {
+            id: "lox".into(),
+            label: "".into(),
+        }];
         assert_eq!(fluids_of(&lox), [("lox".to_owned(), "lox".to_owned())]);
     }
 
@@ -172,24 +231,44 @@ mod tests {
     /// values, so a SEDS station looks the same with or without the fields.
     #[test]
     fn the_seds_layout_names_the_built_in_values() {
-        let file: serde_json::Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/backend-contract/replay-export/flight.json")).unwrap();
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/backend-contract/replay-export/flight.json"
+        ))
+        .unwrap();
         let layout: LayoutConfig = serde_json::from_value(file["layout"].clone()).unwrap();
         assert!(layout.gps.is_some() && !layout.watch_items.is_empty());
         assert_eq!(gps_types_of(layout.gps.as_ref()), BUILT_IN_GPS_TYPES);
         assert_eq!(gps_indices_of(layout.gps.as_ref()), BUILT_IN_GPS_INDICES);
-        assert_eq!(fluids_of(&layout.actions_tab.fill_target_fluids), fluids_of(&[]));
+        assert_eq!(
+            fluids_of(&layout.actions_tab.fill_target_fluids),
+            fluids_of(&[])
+        );
         // The interlock labels are in the HITL layout only (GroundStation26
         // `layout::vehicle_binding_tests` checks they equal the built-in text);
         // the flight layout names none, so the built-in text stays.
         assert!(layout.actions_tab.controls.is_empty());
         // The lock-screen readings are the station's choice, with labels and units.
         assert!(!layout.live_summary.is_empty() && layout.live_summary.len() <= 4);
-        assert!(layout.live_summary.iter().all(|item| !item.label.is_empty() && !item.channels.is_empty()));
+        assert!(
+            layout
+                .live_summary
+                .iter()
+                .all(|item| !item.label.is_empty() && !item.channels.is_empty())
+        );
         for item in super::super::watch_companion::registry::ITEMS {
-            if let super::super::watch_companion::registry::Source::Telemetry { channels, .. } = item.source {
-                let built_in: Vec<Channel> = channels.iter().map(|(dt, s, i)| ((*dt).to_owned(), s.map(str::to_owned), *i)).collect();
-                assert_eq!(watch_channels_in(&layout.watch_items, item.id), Some(built_in), "{}", item.id);
+            if let super::super::watch_companion::registry::Source::Telemetry { channels, .. } =
+                item.source
+            {
+                let built_in: Vec<Channel> = channels
+                    .iter()
+                    .map(|(dt, s, i)| ((*dt).to_owned(), s.map(str::to_owned), *i))
+                    .collect();
+                assert_eq!(
+                    watch_channels_in(&layout.watch_items, item.id),
+                    Some(built_in),
+                    "{}",
+                    item.id
+                );
             }
         }
     }

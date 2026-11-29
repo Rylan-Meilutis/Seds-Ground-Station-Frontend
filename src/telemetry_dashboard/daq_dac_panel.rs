@@ -5,10 +5,9 @@
 use super::daq_dac_model::{
     CHANNEL_LABELS, ConfigDraft, CustomKind, DacChannel, DacInput, DacStatus, DacUpload, Polarity,
     SweepPreset, SweepReport, SweepStatus, Validation, ValidationAnalysis, Waveform,
-    accepted_reply, clamped_text,
-    config_body, daq_state_text, disable_block_reason, disable_body, disable_reason_text,
-    enable_block_reason, fmt_opt, operator_error, plot_geometry, range_hint, result_text,
-    status_age_text, sweep_body, sweep_progress_text, validation_body,
+    accepted_reply, clamped_text, config_body, daq_state_text, disable_block_reason, disable_body,
+    disable_reason_text, enable_block_reason, fmt_opt, operator_error, plot_geometry, range_hint,
+    result_text, status_age_text, sweep_body, sweep_progress_text, validation_body,
 };
 use super::daq_dac_preview::{
     Preview, STOP_AUDIO_SCRIPT, WAV_MAX_BYTES, achieved_text, audio_note, audio_preview,
@@ -1017,7 +1016,12 @@ fn SweepReportView(theme: ThemeConfig, report: SweepReport, unit: String) -> Ele
 }
 
 #[component]
-fn CustomEditor(theme: ThemeConfig, index: usize, drafts: Signal<[ConfigDraft; 2]>, disabled: bool) -> Element {
+fn CustomEditor(
+    theme: ThemeConfig,
+    index: usize,
+    drafts: Signal<[ConfigDraft; 2]>,
+    disabled: bool,
+) -> Element {
     let mut drafts = drafts;
     let mut file_message = use_signal(String::new);
     let custom = drafts.read()[index].custom.clone();
@@ -1128,8 +1132,13 @@ fn PreviewBox(
     let plot = preview_plot(&preview.connector_v, range, PLOT_W, 120.0, 6.0);
     let readout = achieved_text(&preview);
     let upload = match preview.upload_needed {
-        Some(true) => Some(format!("Starting uploads this shape (CRC {}) first.", preview.shape_crc.clone().unwrap_or_default())),
-        Some(false) => Some("The DAQ already holds this shape: starting only re-scales it.".to_string()),
+        Some(true) => Some(format!(
+            "Starting uploads this shape (CRC {}) first.",
+            preview.shape_crc.clone().unwrap_or_default()
+        )),
+        Some(false) => {
+            Some("The DAQ already holds this shape: starting only re-scales it.".to_string())
+        }
         None => None,
     };
     let stroke = series_color(0);
@@ -1337,7 +1346,11 @@ mod tests {
         assert!(html.contains("0.8*sin(2*pi*x)"));
         assert!(html.contains("Frequency, periods/s (Hz)") && html.contains("Start phase"));
         assert!(html.contains("Amplitude, peak (V)"));
-        assert!(html.contains("Uploading shape 79119F9E: 10 of 16 chunks confirmed (repair), 2 resent."));
+        assert!(
+            html.contains(
+                "Uploading shape 79119F9E: 10 of 16 chunks confirmed (repair), 2 resent."
+            )
+        );
         assert!(html.contains("Preview loading"));
         assert!(!html.contains("Duty, high"));
     }
@@ -1354,7 +1367,9 @@ mod tests {
             let audio = use_signal(String::new);
             rsx! { PreviewBox { theme: ThemeConfig::default(), preview: Some(Ok(preview.clone())), connector_range: Some([0.4, 6.2]), audio_message: audio, chirp_stop: None } }
         });
-        assert!(html.contains("Achieved 100 Hz (+0.0 ppm) · 4 samples/period at 0.4000 kS/s · table CRC A7B93781"));
+        assert!(html.contains(
+            "Achieved 100 Hz (+0.0 ppm) · 4 samples/period at 0.4000 kS/s · table CRC A7B93781"
+        ));
         assert!(html.contains("Starting uploads this shape (CRC 79119F9E) first."));
         assert!(html.contains("clipped") && html.contains("GS Clamped: amplitude"));
         assert!(html.contains("<path") && html.contains("Listen (2 s)"));

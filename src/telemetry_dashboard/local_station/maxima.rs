@@ -45,8 +45,18 @@ pub(crate) struct FlightMaxima {
 
 /// (quantity, value, source, precedence) samples one row carries
 /// (GroundStation26 `flight_maxima::samples`).
-pub(crate) fn samples(data_type: &str, values: &[Option<f32>]) -> Vec<(Quantity, f64, &'static str, u8)> {
-    let v = |i: usize| values.get(i).copied().flatten().map(f64::from).filter(|v| v.is_finite());
+pub(crate) fn samples(
+    data_type: &str,
+    values: &[Option<f32>],
+) -> Vec<(Quantity, f64, &'static str, u8)> {
+    let v = |i: usize| {
+        values
+            .get(i)
+            .copied()
+            .flatten()
+            .map(f64::from)
+            .filter(|v| v.is_finite())
+    };
     let mut out = Vec::new();
     match data_type {
         "ASCENT_STATE" => {
@@ -77,12 +87,22 @@ pub(crate) fn samples(data_type: &str, values: &[Option<f32>]) -> Vec<(Quantity,
         }
         "VEHICLE_SPEED" => {
             if let Some(speed) = v(0) {
-                out.push((Quantity::Speed, speed.abs(), "GS vehicle speed (baro/GPS)", 1));
+                out.push((
+                    Quantity::Speed,
+                    speed.abs(),
+                    "GS vehicle speed (baro/GPS)",
+                    1,
+                ));
             }
         }
         "ACCEL_DATA" => {
             if let (Some(x), Some(y), Some(z)) = (v(0), v(1), v(2)) {
-                out.push((Quantity::Acceleration, (x * x + y * y + z * z).sqrt(), "Raw accelerometer", 0));
+                out.push((
+                    Quantity::Acceleration,
+                    (x * x + y * y + z * z).sqrt(),
+                    "Raw accelerometer",
+                    0,
+                ));
             }
         }
         _ => {}
@@ -93,11 +113,21 @@ pub(crate) fn samples(data_type: &str, values: &[Option<f32>]) -> Vec<(Quantity,
 impl FlightMaxima {
     /// A new flight anchored at `anchor_ms` (wall clock of T-0).
     pub(crate) fn flight(anchor_ms: i64) -> Self {
-        Self { flight_anchor_ms: Some(anchor_ms), tracking: true, ..Self::default() }
+        Self {
+            flight_anchor_ms: Some(anchor_ms),
+            tracking: true,
+            ..Self::default()
+        }
     }
 
     /// Folds one row in (GroundStation26 `FlightMaxima::observe` per sample).
-    pub(crate) fn observe_row(&mut self, data_type: &str, values: &[Option<f32>], t_plus_ms: i64, timestamp_ms: i64) {
+    pub(crate) fn observe_row(
+        &mut self,
+        data_type: &str,
+        values: &[Option<f32>],
+        t_plus_ms: i64,
+        timestamp_ms: i64,
+    ) {
         for (quantity, value, source, precedence) in samples(data_type, values) {
             let list = match quantity {
                 Quantity::Altitude => &mut self.altitude,
@@ -112,7 +142,13 @@ impl FlightMaxima {
                     existing.timestamp_ms = timestamp_ms;
                 }
                 None => {
-                    list.push(Extreme { value, source: source.into(), precedence, t_plus_ms: Some(t_plus_ms), timestamp_ms });
+                    list.push(Extreme {
+                        value,
+                        source: source.into(),
+                        precedence,
+                        t_plus_ms: Some(t_plus_ms),
+                        timestamp_ms,
+                    });
                     list.sort_by_key(|e| e.precedence);
                 }
             }

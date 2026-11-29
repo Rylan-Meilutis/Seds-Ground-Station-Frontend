@@ -4,7 +4,12 @@ pub(super) mod board_display;
 /// Recovery content is supplied by the production Connectivity owner. Previews
 /// render health/diagnostics without gaining backend mutation capabilities.
 #[derive(Clone, Copy, PartialEq)]
-pub enum RecoverySlot { Tools, State, Actions, Details }
+pub enum RecoverySlot {
+    Tools,
+    State,
+    Actions,
+    Details,
+}
 pub type RecoveryRenderer = Callback<(RecoverySlot, String, bool, ThemeConfig), Element>;
 
 use super::{
@@ -13,7 +18,7 @@ use super::{
 };
 use dioxus::prelude::*;
 fn healthy(row: &NetworkBoardHealthEntry, connected: bool, _elapsed: u64) -> bool {
-    board_display::network_healthy(connected,row.healthy)
+    board_display::network_healthy(connected, row.healthy)
 }
 fn temperature(row: &NetworkBoardHealthEntry, connected: bool, elapsed: u64) -> String {
     if !connected {
@@ -31,7 +36,8 @@ fn temperature(row: &NetworkBoardHealthEntry, connected: bool, elapsed: u64) -> 
             .saturating_add(elapsed)
             .saturating_add(u64::from(report.die_temperature_sample_age_ms));
         if let Some(value) = report.die_temperature_centi_c
-            && age <= 15_000 && (-4000..=15000).contains(&value)
+            && age <= 15_000
+            && (-4000..=15000).contains(&value)
         {
             return format!("MCU die {:.2} °C", f64::from(value) / 100.0);
         }
@@ -41,7 +47,9 @@ fn temperature(row: &NetworkBoardHealthEntry, connected: bool, elapsed: u64) -> 
 /// The board's own BOARD_HEALTH report. Version 0 carries only the DAQ SD and
 /// launch-log status, published before or without a board health report.
 fn board_health(row: &NetworkBoardHealthEntry) -> Option<&BoardDiagnostics> {
-    row.diagnostics.as_ref().filter(|report| report.version != 0)
+    row.diagnostics
+        .as_ref()
+        .filter(|report| report.version != 0)
 }
 /// Shown in place of the SD status when the DAQ has not reported it yet.
 fn daq_recording_pending(row: &NetworkBoardHealthEntry) -> Option<&'static str> {
@@ -98,17 +106,26 @@ fn launch_log_state(
 /// The card's SD line, only for a board whose diagnostics carry storage
 /// health. A fault or dropped/failed writes are unhealthy; a status that is
 /// stale, starting or pending is stale.
-fn sd_health(row: &NetworkBoardHealthEntry, connected: bool, elapsed: u64) -> Option<(board_display::Health, String)> {
+fn sd_health(
+    row: &NetworkBoardHealthEntry,
+    connected: bool,
+    elapsed: u64,
+) -> Option<(board_display::Health, String)> {
     use board_display::Health;
     let report = row.diagnostics.as_ref()?;
     if report.sd_flags.is_none() && report.sd_status_received_age_ms.is_none() {
         return None;
     }
     let (label, state) = sd_state(report, connected, elapsed);
-    let dropped = report.sd_rejected_records.unwrap_or(0).saturating_add(report.sd_write_errors.unwrap_or(0));
+    let dropped = report
+        .sd_rejected_records
+        .unwrap_or(0)
+        .saturating_add(report.sd_write_errors.unwrap_or(0));
     Some(match state {
         "error" => (Health::Unhealthy, label.to_string()),
-        _ if dropped > 0 && state != "unknown" => (Health::Unhealthy, format!("{label} · {dropped} dropped")),
+        _ if dropped > 0 && state != "unknown" => {
+            (Health::Unhealthy, format!("{label} · {dropped} dropped"))
+        }
         "good" | "idle" => (Health::Healthy, label.to_string()),
         _ => (Health::Stale, label.to_string()),
     })
@@ -120,20 +137,42 @@ fn daq_input_fresh(status: &DaqInputHealthStatus, connected: bool, elapsed: u64)
 /// The card's Inputs line, for a DAQ reporting input health. Any active fault
 /// is unhealthy; a fault seen only briefly in the last second is named but
 /// does not turn the line red. These are warnings: no action is blocked.
-fn daq_input_health(row: &NetworkBoardHealthEntry, connected: bool, elapsed: u64) -> Option<(board_display::Health, String)> {
+fn daq_input_health(
+    row: &NetworkBoardHealthEntry,
+    connected: bool,
+    elapsed: u64,
+) -> Option<(board_display::Health, String)> {
     use board_display::Health;
     let status = row.diagnostics.as_ref()?.daq_input.as_ref()?;
     if !daq_input_fresh(status, connected, elapsed) {
         return Some((Health::Stale, "Input report stale".into()));
     }
-    let active: Vec<&str> = status.faults.iter().filter(|f| f.active).map(|f| f.label.as_str()).collect();
+    let active: Vec<&str> = status
+        .faults
+        .iter()
+        .filter(|f| f.active)
+        .map(|f| f.label.as_str())
+        .collect();
     if let Some(first) = active.first() {
-        let more = if active.len() > 1 { format!(" (+{} more)", active.len() - 1) } else { String::new() };
+        let more = if active.len() > 1 {
+            format!(" (+{} more)", active.len() - 1)
+        } else {
+            String::new()
+        };
         return Some((Health::Unhealthy, format!("{first}{more}")));
     }
-    let over: Vec<&str> = status.adc_channels.iter().filter(|c| c.over_range_now).map(|c| c.label.as_str()).collect();
+    let over: Vec<&str> = status
+        .adc_channels
+        .iter()
+        .filter(|c| c.over_range_now)
+        .map(|c| c.label.as_str())
+        .collect();
     if let Some(first) = over.first() {
-        let more = if over.len() > 1 { format!(" (+{} more)", over.len() - 1) } else { String::new() };
+        let more = if over.len() > 1 {
+            format!(" (+{} more)", over.len() - 1)
+        } else {
+            String::new()
+        };
         return Some((Health::Unhealthy, format!("ADC over range: {first}{more}")));
     }
     match status.faults.iter().find(|f| f.latched) {
@@ -150,13 +189,20 @@ fn millivolts(mv: Option<u16>) -> String {
 }
 /// How the +3V3A (VDDA) reading should look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum VddaLevel { Ok, Warn, Danger }
+enum VddaLevel {
+    Ok,
+    Warn,
+    Danger,
+}
 
 /// VDDA outside 3.15–3.45 V warns; above 3.6 V (the STM32's absolute
 /// maximum) is danger. The highest reading of the interval drives the high
 /// checks so a brief spike is not hidden by a normal latest value.
 fn vdda_level(vdda: Option<f32>, vdda_max: Option<f32>) -> VddaLevel {
-    let high = vdda.into_iter().chain(vdda_max).fold(f32::NEG_INFINITY, f32::max);
+    let high = vdda
+        .into_iter()
+        .chain(vdda_max)
+        .fold(f32::NEG_INFINITY, f32::max);
     if high > 3.6 {
         VddaLevel::Danger
     } else if high > 3.45 || vdda.is_some_and(|v| v < 3.15) {
@@ -185,14 +231,19 @@ fn vdda_text(status: &DaqInputHealthStatus) -> Option<(String, VddaLevel)> {
 /// Nominal is 2.4 V ±2 %; outside 2.35–2.45 V is a drifted part (or a wrong
 /// setting). A DAQ on its default while the station has another value has
 /// not received the station's setting.
-fn mcp_vref_line(status: &DaqInputHealthStatus, station_v: Option<f32>) -> Option<(String, Option<String>)> {
+fn mcp_vref_line(
+    status: &DaqInputHealthStatus,
+    station_v: Option<f32>,
+) -> Option<(String, Option<String>)> {
     let value = status.mcp_vref_v.map(|v| v.0).filter(|v| v.is_finite())?;
     let source = status.mcp_vref_source.as_deref().filter(|s| !s.is_empty());
     let text = match source {
         Some(source) => format!("{value:.3} V ({source})"),
         None => format!("{value:.3} V"),
     };
-    let warning = if source == Some("default") && station_v.is_some_and(|station| (station - value).abs() >= 0.0005) {
+    let warning = if source == Some("default")
+        && station_v.is_some_and(|station| (station - value).abs() >= 0.0005)
+    {
         Some(format!(
             "The DAQ is on its default reference, not the station's {:.3} V setting.",
             station_v.unwrap_or_default()
@@ -234,17 +285,30 @@ fn adc_channel_lines(status: &DaqInputHealthStatus, now_ms: i64) -> Vec<AdcChann
                 (false, _) => "Recently over range",
             },
             now: c.over_range_now,
-            counts: format!("{} in the last 60 s · {} since DAQ boot", c.count_recent, c.count_total),
+            counts: format!(
+                "{} in the last 60 s · {} since DAQ boot",
+                c.count_recent, c.count_total
+            ),
             episode: c
                 .first_over_range_ms
                 .filter(|_| c.over_range_now)
-                .map(|first| format!("Current episode: {}", duration(now_ms.saturating_sub(first).max(0) as u64))),
+                .map(|first| {
+                    format!(
+                        "Current episode: {}",
+                        duration(now_ms.saturating_sub(first).max(0) as u64)
+                    )
+                }),
         })
         .collect()
 }
 
 #[component]
-fn DaqInputHealth(status: DaqInputHealthStatus, connected: bool, elapsed: u64, theme: ThemeConfig) -> Element {
+fn DaqInputHealth(
+    status: DaqInputHealthStatus,
+    connected: bool,
+    elapsed: u64,
+    theme: ThemeConfig,
+) -> Element {
     let fresh = daq_input_fresh(&status, connected, elapsed);
     let adc_lines = adc_channel_lines(&status, super::current_wallclock_ms());
     let vdda = vdda_text(&status);
@@ -258,7 +322,9 @@ fn DaqInputHealth(status: DaqInputHealthStatus, connected: bool, elapsed: u64, t
             return;
         }
         spawn(async move {
-            if let Ok(raw) = settings_owner.get::<serde_json::Value>("/api/calibration").await
+            if let Ok(raw) = settings_owner
+                .get::<serde_json::Value>("/api/calibration")
+                .await
                 && let Some(value) = super::station_settings::mcp_vref_from_calibration(&raw)
             {
                 *super::station_settings::STATION_MCP_VREF_V.write() = Some(value);
@@ -418,8 +484,13 @@ fn SdHealth(
     // Same verdict as the board card: samples refused before the card count
     // as dropped even while the card itself is writing.
     let rejected = report.sd_rejected_records.unwrap_or(0);
-    let dropping = rejected.saturating_add(report.sd_write_errors.unwrap_or(0)) > 0 && state != "unknown";
-    let label = if dropping && state != "error" { format!("{label} · dropping samples") } else { label.to_string() };
+    let dropping =
+        rejected.saturating_add(report.sd_write_errors.unwrap_or(0)) > 0 && state != "unknown";
+    let label = if dropping && state != "error" {
+        format!("{label} · dropping samples")
+    } else {
+        label.to_string()
+    };
     let color = match state {
         "error" => "#9f1239",
         _ if dropping => "#9f1239",
@@ -518,7 +589,7 @@ pub fn NetworkHealthSection(
         super::monotonic_now_ms()
     }));
     let elapsed = (now as f64 - receipt()).max(0.0) as u64;
-    let mut more_info=use_signal(||None::<String>);
+    let mut more_info = use_signal(|| None::<String>);
     rsx! {
         section { class:"gs26-board-recovery gs26-network-health",style: "padding:16px; border:1px solid {theme.border_soft}; border-radius:12px; min-width:0; color:{theme.text_primary}; background:{theme.panel_background};",
             div{style:"display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;",
@@ -665,45 +736,93 @@ fn service_fault_summary(report: &BoardDiagnostics) -> Option<String> {
         .filter(|fault| !fault.is_empty())
         .collect();
     (!faults.is_empty()).then(|| {
-        format!("Service faults (still routing, retrying every 5 s): {}", faults.join(", "))
+        format!(
+            "Service faults (still routing, retrying every 5 s): {}",
+            faults.join(", ")
+        )
     })
 }
 
 /// GB/PB LTC2990 power-monitor lines (read-only); `true` marks a warning.
 /// An absent monitor is named on its own line: its readings are not trusted.
 fn power_monitor_lines(report: &BoardDiagnostics) -> Vec<(String, bool)> {
-    let Some(power) = report.power_monitors.as_ref() else { return Vec::new() };
+    let Some(power) = report.power_monitors.as_ref() else {
+        return Vec::new();
+    };
     let mut lines = Vec::new();
-    for (name, present) in [("Voltage", power.voltage_present), ("Current", power.current_present)] {
+    for (name, present) in [
+        ("Voltage", power.voltage_present),
+        ("Current", power.current_present),
+    ] {
         lines.push(if present {
             (format!("{name} monitor (LTC2990): answering"), false)
         } else {
-            (format!("{name} monitor (LTC2990): monitor absent, readings not trusted"), true)
+            (
+                format!("{name} monitor (LTC2990): monitor absent, readings not trusted"),
+                true,
+            )
         });
     }
     if power.retry_delay_ms > 0 {
-        lines.push((format!("Power monitor I2C retry every {} s", power.retry_delay_ms.div_ceil(1000)), true));
+        lines.push((
+            format!(
+                "Power monitor I2C retry every {} s",
+                power.retry_delay_ms.div_ceil(1000)
+            ),
+            true,
+        ));
     }
     lines.push(match (power.bus_clears, power.failed_bus_clears) {
         (Some(clears), Some(failed)) => (
-            format!("Power monitor I2C retries / bus clears / failed clears: {} / {clears} / {failed}", power.retries),
+            format!(
+                "Power monitor I2C retries / bus clears / failed clears: {} / {clears} / {failed}",
+                power.retries
+            ),
             failed > 0,
         ),
-        _ => (format!("Power monitor I2C retries: {}", power.retries), false),
+        _ => (
+            format!("Power monitor I2C retries: {}", power.retries),
+            false,
+        ),
     });
     lines
 }
 
 /// AB Hall current-sense lines (read-only); `true` marks a warning.
 fn current_sense_lines(report: &BoardDiagnostics) -> Vec<(String, bool)> {
-    let Some(sense) = report.current_sense.as_ref() else { return Vec::new() };
-    let untrusted = if sense.untrusted.is_empty() { "none".to_string() } else { sense.untrusted.join(", ") };
+    let Some(sense) = report.current_sense.as_ref() else {
+        return Vec::new();
+    };
+    let untrusted = if sense.untrusted.is_empty() {
+        "none".to_string()
+    } else {
+        sense.untrusted.join(", ")
+    };
     let mut lines = vec![
-        (format!("Current sense untrusted (not acted on): {untrusted}"), false),
-        (format!("Hall mismatch abort: {}", if sense.mismatch_abort_enabled { "compiled in" } else { "off" }), false),
+        (
+            format!("Current sense untrusted (not acted on): {untrusted}"),
+            false,
+        ),
+        (
+            format!(
+                "Hall mismatch abort: {}",
+                if sense.mismatch_abort_enabled {
+                    "compiled in"
+                } else {
+                    "off"
+                }
+            ),
+            false,
+        ),
     ];
     if !sense.mismatch_latched.is_empty() {
-        lines.push((format!("Current mismatch seen since boot: {}", sense.mismatch_latched.join(", ")), true));
+        lines.push((
+            format!(
+                "Current mismatch seen since boot: {}",
+                sense.mismatch_latched.join(", ")
+            ),
+            true,
+        ));
     }
     lines
 }
@@ -717,37 +836,82 @@ mod tests {
         let mut report = BoardDiagnostics::default();
         assert!(power_monitor_lines(&report).is_empty() && current_sense_lines(&report).is_empty());
         report = serde_json::from_str(r#"{"version":1,"received_age_ms":0,"uptime_ticks":0,"uptime_frequency_hz":1000,"reset_flags":0,"watchdog_missing_mask":0,"heap_live_bytes":null,"heap_peak_bytes":null,"heap_region_bytes":null,"allocation_failures":null,"admission_refusals":0,"can_rx_drops":null,"can_tx_rejected":null,"uart_rx_drops":null,"tx_queue_high_water":null,"sd_accepted_records":null,"sd_processed_records":null,"sd_rejected_records":null,"sd_flushed_records":null,"sd_write_errors":null,"sd_max_write_ms":null,"adc_overruns":null,"diagnostic_send_failures":0,"power_monitors":{"voltage_present":true,"current_present":false,"retry_delay_ms":4000,"retries":9,"bus_clears":2,"failed_bus_clears":0},"current_sense":{"untrusted":["N2O","N2","Igniter","H-bridge"],"mismatch_abort_enabled":false,"mismatch_latched":["N2"]}}"#).unwrap();
-        assert_eq!(power_monitor_lines(&report), vec![
-            ("Voltage monitor (LTC2990): answering".to_string(), false),
-            ("Current monitor (LTC2990): monitor absent, readings not trusted".to_string(), true),
-            ("Power monitor I2C retry every 4 s".to_string(), true),
-            ("Power monitor I2C retries / bus clears / failed clears: 9 / 2 / 0".to_string(), false),
-        ]);
+        assert_eq!(
+            power_monitor_lines(&report),
+            vec![
+                ("Voltage monitor (LTC2990): answering".to_string(), false),
+                (
+                    "Current monitor (LTC2990): monitor absent, readings not trusted".to_string(),
+                    true
+                ),
+                ("Power monitor I2C retry every 4 s".to_string(), true),
+                (
+                    "Power monitor I2C retries / bus clears / failed clears: 9 / 2 / 0".to_string(),
+                    false
+                ),
+            ]
+        );
         // PB: no bus-clear counters.
-        let pb: BoardDiagnostics = serde_json::from_str(&serde_json::to_string(&BoardDiagnostics {
-            power_monitors: Some(crate::telemetry_dashboard::types::PowerMonitorHealth {
-                voltage_present: false, current_present: true, retry_delay_ms: 0, retries: 3,
-                bus_clears: None, failed_bus_clears: None }),
-            ..Default::default()
-        }).unwrap()).unwrap();
-        assert_eq!(power_monitor_lines(&pb), vec![
-            ("Voltage monitor (LTC2990): monitor absent, readings not trusted".to_string(), true),
-            ("Current monitor (LTC2990): answering".to_string(), false),
-            ("Power monitor I2C retries: 3".to_string(), false),
-        ]);
-        assert_eq!(current_sense_lines(&report), vec![
-            ("Current sense untrusted (not acted on): N2O, N2, Igniter, H-bridge".to_string(), false),
-            ("Hall mismatch abort: off".to_string(), false),
-            ("Current mismatch seen since boot: N2".to_string(), true),
-        ]);
+        let pb: BoardDiagnostics = serde_json::from_str(
+            &serde_json::to_string(&BoardDiagnostics {
+                power_monitors: Some(crate::telemetry_dashboard::types::PowerMonitorHealth {
+                    voltage_present: false,
+                    current_present: true,
+                    retry_delay_ms: 0,
+                    retries: 3,
+                    bus_clears: None,
+                    failed_bus_clears: None,
+                }),
+                ..Default::default()
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            power_monitor_lines(&pb),
+            vec![
+                (
+                    "Voltage monitor (LTC2990): monitor absent, readings not trusted".to_string(),
+                    true
+                ),
+                ("Current monitor (LTC2990): answering".to_string(), false),
+                ("Power monitor I2C retries: 3".to_string(), false),
+            ]
+        );
+        assert_eq!(
+            current_sense_lines(&report),
+            vec![
+                (
+                    "Current sense untrusted (not acted on): N2O, N2, Igniter, H-bridge"
+                        .to_string(),
+                    false
+                ),
+                ("Hall mismatch abort: off".to_string(), false),
+                ("Current mismatch seen since boot: N2".to_string(), true),
+            ]
+        );
     }
     #[test]
     fn daq_recording_state_is_never_silently_missing() {
-        let mut row = NetworkBoardHealthEntry { sender_id: "DAQ".into(), healthy: true, ..Default::default() };
-        assert!(daq_recording_pending(&row).is_some(), "an absent report is said out loud");
-        row.diagnostics = Some(BoardDiagnostics { sd_flags: Some(7), sd_status_received_age_ms: Some(0), ..Default::default() });
+        let mut row = NetworkBoardHealthEntry {
+            sender_id: "DAQ".into(),
+            healthy: true,
+            ..Default::default()
+        };
+        assert!(
+            daq_recording_pending(&row).is_some(),
+            "an absent report is said out loud"
+        );
+        row.diagnostics = Some(BoardDiagnostics {
+            sd_flags: Some(7),
+            sd_status_received_age_ms: Some(0),
+            ..Default::default()
+        });
         assert!(daq_recording_pending(&row).is_none());
-        assert!(board_health(&row).is_none(), "an SD-only report is not board health");
+        assert!(
+            board_health(&row).is_none(),
+            "an SD-only report is not board health"
+        );
         row.diagnostics.as_mut().unwrap().version = 1;
         assert!(board_health(&row).is_some());
         row.sender_id = "AB".into();
@@ -836,7 +1000,10 @@ mod tests {
             r#"{"version":1,"received_age_ms":0,"uptime_ticks":0,"uptime_frequency_hz":1000,"reset_flags":0,"watchdog_missing_mask":0,"heap_live_bytes":null,"heap_peak_bytes":null,"heap_region_bytes":null,"allocation_failures":null,"admission_refusals":0,"can_rx_drops":null,"can_tx_rejected":null,"uart_rx_drops":null,"tx_queue_high_water":null,"sd_accepted_records":null,"sd_processed_records":null,"sd_rejected_records":null,"sd_flushed_records":null,"sd_write_errors":null,"sd_max_write_ms":null,"adc_overruns":null,"diagnostic_send_failures":0}"#,
         )
         .unwrap();
-        assert!(old.service_faults.is_empty(), "older backends omit the field");
+        assert!(
+            old.service_faults.is_empty(),
+            "older backends omit the field"
+        );
     }
 
     #[test]
@@ -844,30 +1011,73 @@ mod tests {
         use super::board_display::Health;
         use crate::telemetry_dashboard::types::{DaqInputFaultStatus, DaqInputHealthStatus};
         let fault = |key: &str, label: &str, active, latched| DaqInputFaultStatus {
-            key: key.into(), label: label.into(), active, latched, episodes: 1, advice: String::new(),
+            key: key.into(),
+            label: label.into(),
+            active,
+            latched,
+            episodes: 1,
+            advice: String::new(),
         };
-        let mut row = NetworkBoardHealthEntry { sender_id: "DAQ".into(), ..Default::default() };
-        assert!(daq_input_health(&row, true, 0).is_none(), "no block without a report");
-        let mut status = DaqInputHealthStatus {
-            faults: vec![fault("supply_low", "DAQ supply (VMAIN) low", false, false),
-                         fault("chamber_no_signal", "Chamber pressure transducer no signal", true, true)],
+        let mut row = NetworkBoardHealthEntry {
+            sender_id: "DAQ".into(),
             ..Default::default()
         };
-        row.diagnostics = Some(BoardDiagnostics { daq_input: Some(status.clone()), ..Default::default() });
-        assert_eq!(daq_input_health(&row, true, 0), Some((Health::Unhealthy, "Chamber pressure transducer no signal".into())));
-        assert_eq!(daq_input_health(&row, true, 6_000).unwrap().0, Health::Stale);
+        assert!(
+            daq_input_health(&row, true, 0).is_none(),
+            "no block without a report"
+        );
+        let mut status = DaqInputHealthStatus {
+            faults: vec![
+                fault("supply_low", "DAQ supply (VMAIN) low", false, false),
+                fault(
+                    "chamber_no_signal",
+                    "Chamber pressure transducer no signal",
+                    true,
+                    true,
+                ),
+            ],
+            ..Default::default()
+        };
+        row.diagnostics = Some(BoardDiagnostics {
+            daq_input: Some(status.clone()),
+            ..Default::default()
+        });
+        assert_eq!(
+            daq_input_health(&row, true, 0),
+            Some((
+                Health::Unhealthy,
+                "Chamber pressure transducer no signal".into()
+            ))
+        );
+        assert_eq!(
+            daq_input_health(&row, true, 6_000).unwrap().0,
+            Health::Stale
+        );
         assert_eq!(daq_input_health(&row, false, 0).unwrap().0, Health::Stale);
         status.faults[1].active = false;
         status.faults[1].latched = false;
         status.faults[0].latched = true;
-        row.diagnostics = Some(BoardDiagnostics { daq_input: Some(status), ..Default::default() });
-        assert_eq!(daq_input_health(&row, true, 0), Some((Health::Healthy, "OK · brief: DAQ supply (VMAIN) low".into())));
+        row.diagnostics = Some(BoardDiagnostics {
+            daq_input: Some(status),
+            ..Default::default()
+        });
+        assert_eq!(
+            daq_input_health(&row, true, 0),
+            Some((Health::Healthy, "OK · brief: DAQ supply (VMAIN) low".into()))
+        );
         assert_eq!(millivolts(Some(12)), "0.012 V");
         assert_eq!(millivolts(Some(11_060)), "11.06 V");
         // The backend's JSON for the block.
         let decoded: BoardDiagnostics = serde_json::from_str(r#"{"version":1,"received_age_ms":0,"uptime_ticks":0,"uptime_frequency_hz":1000,"reset_flags":0,"watchdog_missing_mask":0,"heap_live_bytes":null,"heap_peak_bytes":null,"heap_region_bytes":null,"allocation_failures":null,"admission_refusals":0,"can_rx_drops":null,"can_tx_rejected":null,"uart_rx_drops":null,"tx_queue_high_water":null,"sd_accepted_records":null,"sd_processed_records":null,"sd_rejected_records":null,"sd_flushed_records":null,"sd_write_errors":null,"sd_max_write_ms":null,"adc_overruns":null,"diagnostic_send_failures":0,"daq_input":{"received_age_ms":250,"faults":[{"key":"supply_low","label":"DAQ supply (VMAIN) low","active":true,"latched":true,"episodes":14,"advice":"Check the DAQ power/ground connector."}],"kg50_p6":true,"vmain_mv":11100,"vmain_min_mv":11030,"chamber_mv":null,"chamber_min_mv":null,"p6_imbalance_max_mv":4,"p6_common_mv":1137,"supply_low_mv":12500,"chamber_floor_mv":50}}"#).unwrap();
         let input = decoded.daq_input.unwrap();
-        assert_eq!((input.faults[0].episodes, input.vmain_min_mv, input.supply_low_mv), (14, Some(11_030), 12_500));
+        assert_eq!(
+            (
+                input.faults[0].episodes,
+                input.vmain_min_mv,
+                input.supply_low_mv
+            ),
+            (14, Some(11_030), 12_500)
+        );
     }
 
     #[test]
@@ -887,15 +1097,28 @@ mod tests {
         );
         dom.rebuild_in_place();
         let html = dioxus::ssr::render(&dom);
-        assert!(html.contains("data-health-line=\"kalman\"") && html.contains("Running") && html.contains("Ascent · started by the FC itself"), "{html}");
+        assert!(
+            html.contains("data-health-line=\"kalman\"")
+                && html.contains("Running")
+                && html.contains("Ascent · started by the FC itself"),
+            "{html}"
+        );
         // Older stations omit the field; a station with none sends nothing.
         let bare: NetworkBoardHealthEntry = serde_json::from_value(serde_json::json!({
             "sender_id": "DAQ", "healthy": true, "age_ms": 0, "last_seen_ms": 0, "disconnects": 0, "reconnects": 0,
             "rx_observations": 0, "observed_ms": 0, "offline_ms": 0, "longest_outage_ms": 0, "current_outage_ms": 0
         })).unwrap();
         assert!(bare.health_lines.is_empty());
-        assert!(serde_json::to_value(&bare).unwrap().get("health_lines").is_none());
-        assert_eq!(board_display::tone_colors("stale"), board_display::tone_colors("warning"));
+        assert!(
+            serde_json::to_value(&bare)
+                .unwrap()
+                .get("health_lines")
+                .is_none()
+        );
+        assert_eq!(
+            board_display::tone_colors("stale"),
+            board_display::tone_colors("warning")
+        );
     }
 
     fn render_daq_input(status: DaqInputHealthStatus) -> String {
@@ -914,16 +1137,31 @@ mod tests {
     #[test]
     fn v2_daq_input_status_renders_without_adc_or_vdda_lines() {
         let status = v2_status();
-        assert!(status.adc_channels.is_empty() && status.vdda_v.is_none() && status.vdda_max_v.is_none());
+        assert!(
+            status.adc_channels.is_empty()
+                && status.vdda_v.is_none()
+                && status.vdda_max_v.is_none()
+        );
         let html = render_daq_input(status.clone());
-        assert!(!html.contains("ADC over range") && !html.contains("VDDA") && !html.contains("data-adc"), "{html}");
+        assert!(
+            !html.contains("ADC over range")
+                && !html.contains("VDDA")
+                && !html.contains("data-adc"),
+            "{html}"
+        );
         assert!(html.contains("Supply (VMAIN)") && html.contains("DAQ supply (VMAIN) low"));
         let row = NetworkBoardHealthEntry {
             sender_id: "DAQ".into(),
-            diagnostics: Some(BoardDiagnostics { daq_input: Some(status), ..Default::default() }),
+            diagnostics: Some(BoardDiagnostics {
+                daq_input: Some(status),
+                ..Default::default()
+            }),
             ..Default::default()
         };
-        assert_eq!(daq_input_health(&row, true, 0), Some((board_display::Health::Healthy, "OK".into())));
+        assert_eq!(
+            daq_input_health(&row, true, 0),
+            Some((board_display::Health::Healthy, "OK".into()))
+        );
     }
 
     #[test]
@@ -935,14 +1173,24 @@ mod tests {
               {"key":"kg1000","label":"KG1000 load cell","bit":0,"over_range_now":true,"low":true,"latched":true,"count_total":120,"count_recent":95,"first_over_range_ms":10000,"last_over_range_ms":74000}],
             "vdda_v":3.31,"vdda_max_v":3.48}"#).unwrap();
         let lines = adc_channel_lines(&status, 75_000);
-        assert_eq!(lines.iter().map(|l| l.key.as_str()).collect::<Vec<_>>(), ["kg1000", "kg50"], "over range now first");
+        assert_eq!(
+            lines.iter().map(|l| l.key.as_str()).collect::<Vec<_>>(),
+            ["kg1000", "kg50"],
+            "over range now first"
+        );
         assert_eq!(lines[0].state, "Over range (low) now");
         assert_eq!(lines[0].counts, "95 in the last 60 s · 120 since DAQ boot");
         assert_eq!(lines[0].episode.as_deref(), Some("Current episode: 1m 5s"));
         assert_eq!(lines[1].state, "Latched: recently over range");
-        assert_eq!(lines[1].episode, None, "no current episode once it has ended");
+        assert_eq!(
+            lines[1].episode, None,
+            "no current episode once it has ended"
+        );
 
-        assert_eq!(vdda_text(&status), Some(("3.31 V (max 3.48 V)".into(), VddaLevel::Warn)));
+        assert_eq!(
+            vdda_text(&status),
+            Some(("3.31 V (max 3.48 V)".into(), VddaLevel::Warn))
+        );
         assert_eq!(vdda_level(Some(3.30), Some(3.31)), VddaLevel::Ok);
         assert_eq!(vdda_level(Some(3.10), Some(3.20)), VddaLevel::Warn);
         assert_eq!(vdda_level(Some(3.30), Some(3.61)), VddaLevel::Danger);
@@ -952,7 +1200,10 @@ mod tests {
         let html = render_daq_input(status.clone());
         assert!(html.contains("data-adc-channel=\"kg1000\""), "{html}");
         assert!(html.contains("Over range (low) now") && html.contains("gs-badge--danger"));
-        assert!(html.contains("KG50 load cell") && html.contains("3 in the last 60 s · 40 since DAQ boot"));
+        assert!(
+            html.contains("KG50 load cell")
+                && html.contains("3 in the last 60 s · 40 since DAQ boot")
+        );
         assert!(html.contains("+3V3A (VDDA)") && html.contains("3.31 V (max 3.48 V)"));
         assert!(html.contains("data-vdda=\"warn\""));
         status.vdda_max_v = Some(Volts(3.65));
@@ -964,24 +1215,48 @@ mod tests {
         // The card's Inputs line names a channel over range now.
         let row = NetworkBoardHealthEntry {
             sender_id: "DAQ".into(),
-            diagnostics: Some(BoardDiagnostics { daq_input: Some(status.clone()), ..Default::default() }),
+            diagnostics: Some(BoardDiagnostics {
+                daq_input: Some(status.clone()),
+                ..Default::default()
+            }),
             ..Default::default()
         };
-        assert_eq!(daq_input_health(&row, true, 0), Some((board_display::Health::Unhealthy, "ADC over range: KG1000 load cell".into())));
-        status.adc_channels = vec![DaqAdcChannelStatus { key: "kg50".into(), label: "KG50".into(), latched: true, ..Default::default() }];
+        assert_eq!(
+            daq_input_health(&row, true, 0),
+            Some((
+                board_display::Health::Unhealthy,
+                "ADC over range: KG1000 load cell".into()
+            ))
+        );
+        status.adc_channels = vec![DaqAdcChannelStatus {
+            key: "kg50".into(),
+            label: "KG50".into(),
+            latched: true,
+            ..Default::default()
+        }];
         let row = NetworkBoardHealthEntry {
             sender_id: "DAQ".into(),
-            diagnostics: Some(BoardDiagnostics { daq_input: Some(status), ..Default::default() }),
+            diagnostics: Some(BoardDiagnostics {
+                daq_input: Some(status),
+                ..Default::default()
+            }),
             ..Default::default()
         };
-        assert_eq!(daq_input_health(&row, true, 0).unwrap().0, board_display::Health::Healthy, "recent only: named in the panel, not red");
+        assert_eq!(
+            daq_input_health(&row, true, 0).unwrap().0,
+            board_display::Health::Healthy,
+            "recent only: named in the panel, not red"
+        );
     }
 
     #[test]
     fn daq_input_shows_the_mcp_reference_and_warns_on_drift_or_default() {
         use crate::telemetry_dashboard::types::Volts;
         let mut status = v2_status();
-        assert!(status.mcp_vref_v.is_none() && status.mcp_vref_source.is_none(), "serde default when absent");
+        assert!(
+            status.mcp_vref_v.is_none() && status.mcp_vref_source.is_none(),
+            "serde default when absent"
+        );
         assert_eq!(mcp_vref_line(&status, Some(2.2)), None);
         let decoded: DaqInputHealthStatus = serde_json::from_str(
             r#"{"received_age_ms":0,"supply_low_mv":0,"chamber_floor_mv":0,"mcp_vref_v":2.2,"mcp_vref_source":"station"}"#,
@@ -989,16 +1264,39 @@ mod tests {
         assert_eq!(decoded.mcp_vref_source.as_deref(), Some("station"));
         let (text, warning) = mcp_vref_line(&decoded, Some(2.2)).unwrap();
         assert_eq!(text, "2.200 V (station)");
-        assert!(warning.unwrap().contains("2.35–2.45 V"), "2.2 V is a drifted part");
+        assert!(
+            warning.unwrap().contains("2.35–2.45 V"),
+            "2.2 V is a drifted part"
+        );
         status.mcp_vref_v = Some(Volts(2.4));
         status.mcp_vref_source = Some("station".into());
-        assert_eq!(mcp_vref_line(&status, Some(2.4)), Some(("2.400 V (station)".into(), None)));
+        assert_eq!(
+            mcp_vref_line(&status, Some(2.4)),
+            Some(("2.400 V (station)".into(), None))
+        );
         status.mcp_vref_source = Some("default".into());
-        assert_eq!(mcp_vref_line(&status, Some(2.4)).unwrap().1, None, "default equal to the station setting");
-        assert!(mcp_vref_line(&status, Some(2.2)).unwrap().1.unwrap().contains("not the station's 2.200 V"));
-        assert_eq!(mcp_vref_line(&status, None).unwrap().1, None, "station setting unknown");
+        assert_eq!(
+            mcp_vref_line(&status, Some(2.4)).unwrap().1,
+            None,
+            "default equal to the station setting"
+        );
+        assert!(
+            mcp_vref_line(&status, Some(2.2))
+                .unwrap()
+                .1
+                .unwrap()
+                .contains("not the station's 2.200 V")
+        );
+        assert_eq!(
+            mcp_vref_line(&status, None).unwrap().1,
+            None,
+            "station setting unknown"
+        );
         let html = render_daq_input(decoded);
-        assert!(html.contains("MCP3564R reference") && html.contains("2.200 V (station)"), "{html}");
+        assert!(
+            html.contains("MCP3564R reference") && html.contains("2.200 V (station)"),
+            "{html}"
+        );
         assert!(html.contains("data-mcp-vref=\"warn\""));
         assert!(!render_daq_input(v2_status()).contains("MCP3564R"));
     }

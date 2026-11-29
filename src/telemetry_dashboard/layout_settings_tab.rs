@@ -139,7 +139,8 @@ pub fn SettingsPage(
     on_prefetch_map_tiles: EventHandler<()>,
     on_reset_app_data: EventHandler<()>,
     /// Open the layout editor on a target (Settings → Layout).
-    #[props(default)] on_open_layout_editor: EventHandler<String>,
+    #[props(default)]
+    on_open_layout_editor: EventHandler<String>,
     #[props(default)] on_reset_layout: EventHandler<()>,
     #[props(default)] title: Option<String>,
     #[props(default)] station_settings: Option<Element>,
@@ -149,7 +150,8 @@ pub fn SettingsPage(
     let mut confirm_reset = use_signal(|| false);
     // Empty: the section list. Otherwise the open section.
     // Reopens on the last section (also after the layout editor closes).
-    let mut active_settings_tab = use_signal(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
+    let mut active_settings_tab =
+        use_signal(|| persist::get_string(SETTINGS_SECTION_KEY).unwrap_or_default());
     use_effect(move || persist::set_string(SETTINGS_SECTION_KEY, &active_settings_tab.read()));
     // Watch settings: signed-in users of the native phone apps whose watch
     // has the companion app only. Leave the tab if eligibility goes away.
@@ -2162,10 +2164,14 @@ pub fn SettingsPage(
 /// phase changes to Landed, the Map tab opens once for that landing.
 #[component]
 fn MapAfterLandingSetting(theme: ThemeConfig, chip_selected: String, chip_idle: String) -> Element {
-    let mut enabled = use_signal(|| super::persist::get_or(super::MAP_AFTER_LANDING_STORAGE_KEY, "off") == "on");
+    let mut enabled =
+        use_signal(|| super::persist::get_or(super::MAP_AFTER_LANDING_STORAGE_KEY, "off") == "on");
     let value = *enabled.read();
     let mut set = move |on: bool| {
-        super::persist::set_string(super::MAP_AFTER_LANDING_STORAGE_KEY, if on { "on" } else { "off" });
+        super::persist::set_string(
+            super::MAP_AFTER_LANDING_STORAGE_KEY,
+            if on { "on" } else { "off" },
+        );
         enabled.set(on);
     };
     rsx! {

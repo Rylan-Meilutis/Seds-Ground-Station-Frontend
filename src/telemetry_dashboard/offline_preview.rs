@@ -47,7 +47,8 @@ pub(crate) fn open_bytes(name: &str, bytes: &[u8]) -> Result<local_station::Sess
         if bytes.len() > replay_file::MAX_BYTES {
             return Err("Replay exceeds 64 MiB.".into());
         }
-        let text = std::str::from_utf8(bytes).map_err(|_| "The file is neither a .gsreplay bundle nor UTF-8 JSON.".to_string())?;
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| "The file is neither a .gsreplay bundle nor UTF-8 JSON.".to_string())?;
         replay_file::open(name, text)
     }
 }
@@ -79,13 +80,17 @@ pub(crate) fn starting_session(
     opened: Option<Result<(String, Vec<u8>), String>>,
 ) -> Result<local_station::Session, String> {
     if let Some((name, text)) = replay {
-        return replay_file::open(name, text).map_err(|error| format!("Could not open {name}: {error}"));
+        return replay_file::open(name, text)
+            .map_err(|error| format!("Could not open {name}: {error}"));
     }
     if let Some((name, bytes)) = bundle {
-        return local_station::bundle::open(name, bytes).map_err(|error| format!("Could not open {name}: {error}"));
+        return local_station::bundle::open(name, bytes)
+            .map_err(|error| format!("Could not open {name}: {error}"));
     }
     match opened {
-        Some(Ok((name, bytes))) => open_bytes(&name, &bytes).map_err(|error| format!("Could not open {name}: {error}")),
+        Some(Ok((name, bytes))) => {
+            open_bytes(&name, &bytes).map_err(|error| format!("Could not open {name}: {error}"))
+        }
         Some(Err(message)) => Err(message),
         None => Ok(demo::session(0)),
     }
@@ -94,7 +99,10 @@ pub(crate) fn starting_session(
 /// The waiting opened file (another app, or the connection page's **Open
 /// replay file**), or why it could not be read. The location of a desktop
 /// file is remembered once it opens.
-fn take_opened() -> Option<(Result<(String, Vec<u8>), String>, Option<std::path::PathBuf>)> {
+fn take_opened() -> Option<(
+    Result<(String, Vec<u8>), String>,
+    Option<std::path::PathBuf>,
+)> {
     if let Some(message) = crate::opened_file::take_rejection() {
         return Some((Err(message), None));
     }
@@ -103,7 +111,10 @@ fn take_opened() -> Option<(Result<(String, Vec<u8>), String>, Option<std::path:
 
 /// Adds a replay that opened from a desktop path to the connection page's
 /// recent list.
-#[cfg_attr(any(target_arch = "wasm32", target_os = "android", target_os = "ios"), allow(unused_variables))]
+#[cfg_attr(
+    any(target_arch = "wasm32", target_os = "android", target_os = "ios"),
+    allow(unused_variables)
+)]
 fn remember(name: &str, path: Option<&std::path::Path>) {
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     if let Some(path) = path {
@@ -115,7 +126,9 @@ fn remember(name: &str, path: Option<&std::path::Path>) {
 pub(crate) fn banner_title(session: &local_station::Session) -> String {
     match (&session.source, &session.predicted) {
         (local_station::Source::Demo, _) => "Demo mode — no station connected".to_string(),
-        (local_station::Source::Replay { .. }, Some(label)) => format!("Predicted replay — {label}"),
+        (local_station::Source::Replay { .. }, Some(label)) => {
+            format!("Predicted replay — {label}")
+        }
         (local_station::Source::Replay { file_name }, None) => format!("Replay: {file_name}"),
     }
 }
@@ -145,22 +158,32 @@ pub fn OfflinePreview(
     // built only when there is no file at all.
     // Held only until the signals below take it: a replaced station must not
     // stay alive for the life of the route.
-    let initial = use_hook(|| Rc::new(RefCell::new(Some({
-        let (opened, path) = match (&replay, &bundle) {
-            (None, None) => take_opened().map_or((None, None), |(opened, path)| (Some(opened), path)),
-            _ => (None, None),
-        };
-        match starting_session(replay.as_ref(), bundle.as_ref(), opened) {
-            Ok(session) => {
-                if let local_station::Source::Replay { file_name } = &session.source {
-                    remember(file_name, path.as_deref());
+    let initial = use_hook(|| {
+        Rc::new(RefCell::new(Some({
+            let (opened, path) = match (&replay, &bundle) {
+                (None, None) => {
+                    take_opened().map_or((None, None), |(opened, path)| (Some(opened), path))
                 }
-                (Some(new_station(session)), String::new())
+                _ => (None, None),
+            };
+            match starting_session(replay.as_ref(), bundle.as_ref(), opened) {
+                Ok(session) => {
+                    if let local_station::Source::Replay { file_name } = &session.source {
+                        remember(file_name, path.as_deref());
+                    }
+                    (Some(new_station(session)), String::new())
+                }
+                Err(message) => (None, message),
             }
-            Err(message) => (None, message),
-        }
-    }))));
-    let mut file_status = use_signal(|| initial.borrow().as_ref().map(|(_, message)| message.clone()).unwrap_or_default());
+        })))
+    });
+    let mut file_status = use_signal(|| {
+        initial
+            .borrow()
+            .as_ref()
+            .map(|(_, message)| message.clone())
+            .unwrap_or_default()
+    });
     let mut station = use_signal(|| initial.borrow_mut().take().and_then(|(station, _)| station));
     // Demo mode is offered as a way back only to someone who entered it.
     let entered_demo = use_hook(|| station.peek().as_ref().is_some_and(|s| s.session.is_demo()));
@@ -180,7 +203,9 @@ pub fn OfflinePreview(
     let mut generation = use_signal(|| 1u64);
     use_effect(move || {
         let generation = generation();
-        let Some(current) = station.peek().clone() else { return };
+        let Some(current) = station.peek().clone() else {
+            return;
+        };
         {
             let mut slot = selected.0.borrow_mut();
             if !station_link::local().is_some_and(|s| Rc::ptr_eq(&s, &current)) {
@@ -198,7 +223,12 @@ pub fn OfflinePreview(
             ready.set(generation);
         });
     });
-    let mut playback = use_signal(|| station.peek().as_ref().map(|s| s.playback(super::current_wallclock_ms())));
+    let mut playback = use_signal(|| {
+        station
+            .peek()
+            .as_ref()
+            .map(|s| s.playback(super::current_wallclock_ms()))
+    });
     use_future(move || async move {
         loop {
             // The header's T clock moves on every local-station tick (100 ms); the bar keeps pace.
@@ -209,7 +239,10 @@ pub fn OfflinePreview(
             if !super::dashboard_page_visible() {
                 continue;
             }
-            let next = station.peek().as_ref().map(|s| s.playback(super::current_wallclock_ms()));
+            let next = station
+                .peek()
+                .as_ref()
+                .map(|s| s.playback(super::current_wallclock_ms()));
             if *playback.peek() != next {
                 playback.set(next);
             }
@@ -272,7 +305,8 @@ pub fn OfflinePreview(
             "Open replay file"
         }
     };
-    let exit_button = rsx! { button { r#type: "button", onclick: move |_| on_exit.call(()), "{exit_label}" } };
+    let exit_button =
+        rsx! { button { r#type: "button", onclick: move |_| on_exit.call(()), "{exit_label}" } };
 
     // The handed-over file did not open: say why, offer another file and the
     // way back. Nothing runs and no demo is started.
@@ -298,7 +332,11 @@ pub fn OfflinePreview(
     let detail = if demo_mode {
         "Example data. Controls answer here; nothing is sent.".to_string()
     } else {
-        format!("{} · {} · read-only", current.session.mode.label(), current.session.provenance)
+        format!(
+            "{} · {} · read-only",
+            current.session.mode.label(),
+            current.session.provenance
+        )
     };
     let span = (p.end - p.start).max(1);
     let station_for_play = current.clone();

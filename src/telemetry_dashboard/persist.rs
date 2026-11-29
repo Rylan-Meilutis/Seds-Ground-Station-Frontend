@@ -38,7 +38,13 @@ mod scratch {
     pub(super) fn get(key: &str) -> Option<Option<String>> {
         with(|s| match s.values.get(key) {
             Some(value) => Some(value.clone()),
-            None if s.cleared || s.removed_prefixes.iter().any(|p| key.starts_with(p.as_str())) => Some(None),
+            None if s.cleared
+                || s.removed_prefixes
+                    .iter()
+                    .any(|p| key.starts_with(p.as_str())) =>
+            {
+                Some(None)
+            }
             None => None,
         })
         .flatten()

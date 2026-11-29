@@ -83,7 +83,9 @@ pub(super) fn AutoColdFlow(
     let mut busy = use_signal(|| false);
     let mut pending = use_signal(|| None::<RunKey>);
     let alive = super::recording_download::use_export_lifetime();
-    let requests = super::station_settings_request::use_factory_selected(move || alive.load(std::sync::atomic::Ordering::Acquire));
+    let requests = super::station_settings_request::use_factory_selected(move || {
+        alive.load(std::sync::atomic::Ordering::Acquire)
+    });
     let mut message = use_signal(String::new);
     use_future(move || async move {
         loop {

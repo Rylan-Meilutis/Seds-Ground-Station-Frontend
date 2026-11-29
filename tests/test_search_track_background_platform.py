@@ -56,7 +56,7 @@ class SharedGate(unittest.TestCase):
 
     def test_background_needs_sharing_support_and_a_permission(self):
         body = function_body(self.model, "pub(crate) fn background_recording(")
-        self.assertIn("mode == Mode::Sharing && supported", body)
+        self.assertIn("mode == Mode::Sharing && supported", " ".join(body.split()))
         self.assertIn("Permission::Foreground | Permission::Background", body)
         # Sharing itself needs a running search and this device's opt-in.
         mode = function_body(self.model, "pub(crate) fn mode(")

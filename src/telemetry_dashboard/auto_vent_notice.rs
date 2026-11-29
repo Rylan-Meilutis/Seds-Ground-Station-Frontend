@@ -37,7 +37,11 @@ pub(super) fn notice(status: &serde_json::Value) -> Option<Notice> {
             let title = if remaining == 0 {
                 format!("{}: auto-vent due", cause(link, continuity))
             } else {
-                format!("{}: auto-vent in {}", cause(link, continuity), clock(remaining))
+                format!(
+                    "{}: auto-vent in {}",
+                    cause(link, continuity),
+                    clock(remaining)
+                )
             };
             Some(Notice {
                 title,
@@ -50,9 +54,13 @@ pub(super) fn notice(status: &serde_json::Value) -> Option<Notice> {
         "vented" => Some(Notice {
             title: "Auto-vented".into(),
             body: if link || continuity {
-                format!("The Valve Board vented the tank on its own ({}): Vent and Dump open, Pilot closed.", cause(link, continuity).to_lowercase())
+                format!(
+                    "The Valve Board vented the tank on its own ({}): Vent and Dump open, Pilot closed.",
+                    cause(link, continuity).to_lowercase()
+                )
             } else {
-                "The Valve Board vented the tank on its own: Vent and Dump open, Pilot closed.".into()
+                "The Valve Board vented the tank on its own: Vent and Dump open, Pilot closed."
+                    .into()
             },
             vented: true,
         }),
@@ -66,9 +74,17 @@ pub(super) fn AutoVentNotice(status: Signal<StatusObservation>, theme: ThemeConf
         return rsx! {};
     };
     let (border, background, text) = if n.vented {
-        (theme.warning_border.clone(), theme.warning_background.clone(), theme.warning_text.clone())
+        (
+            theme.warning_border.clone(),
+            theme.warning_background.clone(),
+            theme.warning_text.clone(),
+        )
     } else {
-        (theme.error_border.clone(), theme.error_background.clone(), theme.error_text.clone())
+        (
+            theme.error_border.clone(),
+            theme.error_background.clone(),
+            theme.error_text.clone(),
+        )
     };
     rsx! {
         aside {
@@ -97,16 +113,26 @@ mod tests {
         assert_eq!(n.title, "Continuity broken: auto-vent in 1:00");
         let n = notice(&json!({"auto_vent":{"state":"counting","link_lost":true,"continuity_broken":true,"remaining_ms":9_000}})).unwrap();
         assert_eq!(n.title, "Link lost, continuity broken: auto-vent in 0:09");
-        let n = notice(&json!({"auto_vent":{"state":"counting","link_lost":true,"remaining_ms":0}})).unwrap();
+        let n =
+            notice(&json!({"auto_vent":{"state":"counting","link_lost":true,"remaining_ms":0}}))
+                .unwrap();
         assert_eq!(n.title, "Link lost: auto-vent due");
     }
 
     #[test]
     fn vented_and_idle() {
-        let n = notice(&json!({"auto_vent":{"state":"vented","link_lost":true,"continuity_broken":false}})).unwrap();
+        let n = notice(
+            &json!({"auto_vent":{"state":"vented","link_lost":true,"continuity_broken":false}}),
+        )
+        .unwrap();
         assert_eq!(n.title, "Auto-vented");
         assert!(n.vented && n.body.contains("(link lost)"));
-        assert!(notice(&json!({"auto_vent":{"state":"vented"}})).unwrap().body.starts_with("The Valve Board vented the tank on its own:"));
+        assert!(
+            notice(&json!({"auto_vent":{"state":"vented"}}))
+                .unwrap()
+                .body
+                .starts_with("The Valve Board vented the tank on its own:")
+        );
         assert_eq!(notice(&json!({"auto_vent":{"state":"idle"}})), None);
         assert_eq!(notice(&json!({})), None);
         assert_eq!(notice(&serde_json::Value::Null), None);

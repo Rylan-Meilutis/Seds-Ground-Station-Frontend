@@ -196,7 +196,12 @@ impl StateDetail {
         self.fill_phase_label
             .clone()
             .filter(|label| !label.trim().is_empty())
-            .or_else(|| self.fill_phase.as_deref().filter(|p| !p.is_empty()).map(detailed_label))
+            .or_else(|| {
+                self.fill_phase
+                    .as_deref()
+                    .filter(|p| !p.is_empty())
+                    .map(detailed_label)
+            })
     }
     fn fc_label(&self) -> Option<String> {
         self.fc_phase
@@ -210,7 +215,8 @@ impl StateDetail {
 }
 
 /// The detail from the WS `FlightState` message, beside the state signal.
-pub(crate) static FLIGHT_STATE_DETAIL: GlobalSignal<StateDetail> = Signal::global(StateDetail::default);
+pub(crate) static FLIGHT_STATE_DETAIL: GlobalSignal<StateDetail> =
+    Signal::global(StateDetail::default);
 
 #[derive(Deserialize)]
 pub(crate) struct FlightStateWire {
@@ -271,11 +277,20 @@ impl StateView {
         flight_state: &str,
         signal_detail: &StateDetail,
     ) -> StateView {
-        let simulated = signal_detail.simulated || message.is_some_and(|m| m.state_detail.simulated);
+        let simulated =
+            signal_detail.simulated || message.is_some_and(|m| m.state_detail.simulated);
         let (phase, raw, detail_fields, aborted, comms_loss_landed) = match message {
             Some(message) => {
-                let raw = if message.detailed.is_empty() { flight_state } else { &message.detailed };
-                let fields = if message.state_detail.is_empty() { signal_detail } else { &message.state_detail };
+                let raw = if message.detailed.is_empty() {
+                    flight_state
+                } else {
+                    &message.detailed
+                };
+                let fields = if message.state_detail.is_empty() {
+                    signal_detail
+                } else {
+                    &message.state_detail
+                };
                 (
                     Some(message.phase),
                     raw,
@@ -315,7 +330,14 @@ impl StateView {
             }
             None => (raw.to_string(), None),
         };
-        StateView { phase, detailed, detail, aborted, comms_loss_landed, simulated }
+        StateView {
+            phase,
+            detailed,
+            detail,
+            aborted,
+            comms_loss_landed,
+            simulated,
+        }
     }
 
     /// The network state as the operator reads it ("In flight") or "Unknown".
@@ -333,7 +355,11 @@ impl StateView {
             Some(detail) => format!("{} · {detail}", self.label()),
             None => self.label(),
         };
-        if self.simulated { super::igt::tag_simulated(&text) } else { text }
+        if self.simulated {
+            super::igt::tag_simulated(&text)
+        } else {
+            text
+        }
     }
 
     /// Mark a replayed flight from the station's IGT status when the phase
@@ -350,8 +376,12 @@ impl StateView {
 /// The current operator state from the global phase message, the state
 /// signal and the `FlightState` message's detail.
 pub(crate) fn current_state(flight_state: &str) -> StateView {
-    StateView::resolve(MISSION_PHASE.read().as_ref(), flight_state, &FLIGHT_STATE_DETAIL.read())
-        .with_igt_fallback(super::igt::current_simulated_flight())
+    StateView::resolve(
+        MISSION_PHASE.read().as_ref(),
+        flight_state,
+        &FLIGHT_STATE_DETAIL.read(),
+    )
+    .with_igt_fallback(super::igt::current_simulated_flight())
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -540,7 +570,10 @@ impl PhaseProfiles {
     }
     pub(crate) fn valid(&self) -> bool {
         self.profiles.len() <= Phase::ALL.len()
-            && self.profiles.keys().all(|key| Phase::from_key(key).is_some())
+            && self
+                .profiles
+                .keys()
+                .all(|key| Phase::from_key(key).is_some())
             && self
                 .profiles
                 .values()
@@ -636,18 +669,27 @@ mod tests {
             "phase":"in_flight","label":"In flight","detailed":"InFlight","simulated":true,
             "fc_phase":{"value":11,"label":"Descent","source":"fc"}
         }));
-        assert!(flying.state_detail.simulated, "the flag rides beside the state detail");
+        assert!(
+            flying.state_detail.simulated,
+            "the flag rides beside the state detail"
+        );
         let view = StateView::resolve(Some(&flying), "InFlight", &none());
         assert!(view.simulated);
         assert_eq!(view.label(), "In flight");
         assert_eq!(view.text(), "SIMULATED · In flight · Descent");
-        let frame: FlightStateWire = serde_json::from_value(serde_json::json!({"state":"Landed","simulated":true})).unwrap();
+        let frame: FlightStateWire =
+            serde_json::from_value(serde_json::json!({"state":"Landed","simulated":true})).unwrap();
         assert!(StateView::resolve(None, &frame.state, &frame.detail).simulated);
         let real = StateView::resolve(None, "InFlight", &none());
         assert!(!real.simulated && real.text() == "In flight");
         assert!(real.clone().with_igt_fallback(true).simulated);
         assert!(!real.with_igt_fallback(false).simulated);
-        assert!(!StateView::resolve(None, "Fill", &none()).with_igt_fallback(true).simulated, "only In flight / Landed");
+        assert!(
+            !StateView::resolve(None, "Fill", &none())
+                .with_igt_fallback(true)
+                .simulated,
+            "only In flight / Landed"
+        );
     }
 
     #[test]
@@ -661,9 +703,15 @@ mod tests {
         let overlay = message(serde_json::json!({
             "phase":"fill","label":"Fill","detail":"GSE fill active","detailed":"Idle"
         }));
-        assert_eq!(StateView::resolve(Some(&overlay), "Idle", &none()).text(), "Idle");
+        assert_eq!(
+            StateView::resolve(Some(&overlay), "Idle", &none()).text(),
+            "Idle"
+        );
         let idle = message(serde_json::json!({"phase":"idle","detail":null,"detailed":"Idle"}));
-        assert_eq!(StateView::resolve(Some(&idle), "Idle", &none()).text(), "Idle");
+        assert_eq!(
+            StateView::resolve(Some(&idle), "Idle", &none()).text(),
+            "Idle"
+        );
         let aborted = message(serde_json::json!({
             "phase":"in_flight","detail":"Aborted","detailed":"Aborted","aborted":true
         }));
@@ -689,31 +737,50 @@ mod tests {
             "phase":"fill","detail":"Fill · Nitrous fill","detailed":"Fill",
             "fill_phase":"NitrousFill","fill_phase_label":"Nitrous fill","fc_phase":null
         }));
-        assert_eq!(StateView::resolve(Some(&fill), "Fill", &none()).text(), "Fill · Nitrous fill");
+        assert_eq!(
+            StateView::resolve(Some(&fill), "Fill", &none()).text(),
+            "Fill · Nitrous fill"
+        );
         // Without the label the sub-phase name is labelled here.
-        let fill = message(serde_json::json!({"phase":"fill","detailed":"Fill","fill_phase":"FillTest"}));
-        assert_eq!(StateView::resolve(Some(&fill), "Fill", &none()).text(), "Fill · Fill test");
+        let fill =
+            message(serde_json::json!({"phase":"fill","detailed":"Fill","fill_phase":"FillTest"}));
+        assert_eq!(
+            StateView::resolve(Some(&fill), "Fill", &none()).text(),
+            "Fill · Fill test"
+        );
 
         let landed = message(serde_json::json!({
             "phase":"landed","detailed":"Landed",
             "fc_phase":{"value":14,"label":"Recovery","source":"fc_state_report","age_ms":10}
         }));
-        assert_eq!(StateView::resolve(Some(&landed), "Landed", &none()).text(), "Landed · Recovery");
+        assert_eq!(
+            StateView::resolve(Some(&landed), "Landed", &none()).text(),
+            "Landed · Recovery"
+        );
         let landed = message(serde_json::json!({
             "phase":"landed","detailed":"Landed",
             "fc_phase":{"value":13,"label":"Landed","source":"fc_flight_state","age_ms":10}
         }));
-        assert_eq!(StateView::resolve(Some(&landed), "Landed", &none()).text(), "Landed");
+        assert_eq!(
+            StateView::resolve(Some(&landed), "Landed", &none()).text(),
+            "Landed"
+        );
 
         // A FC phase never decorates a state it does not belong to.
         let idle = message(serde_json::json!({
             "phase":"idle","detailed":"Idle","fc_phase":{"value":0,"label":"Startup"}
         }));
-        assert_eq!(StateView::resolve(Some(&idle), "Idle", &none()).text(), "Idle");
+        assert_eq!(
+            StateView::resolve(Some(&idle), "Idle", &none()).text(),
+            "Idle"
+        );
         let aborted = message(serde_json::json!({
             "phase":"in_flight","detailed":"Aborted","aborted":true,"fc_phase":{"label":"Coast"}
         }));
-        assert_eq!(StateView::resolve(Some(&aborted), "Aborted", &none()).text(), "Aborted");
+        assert_eq!(
+            StateView::resolve(Some(&aborted), "Aborted", &none()).text(),
+            "Aborted"
+        );
     }
 
     #[test]
@@ -726,12 +793,18 @@ mod tests {
         let view = StateView::resolve(None, "InFlight", &detail);
         assert_eq!(view.phase, Some(Phase::InFlight));
         assert_eq!(view.text(), "In flight · Coast");
-        assert_eq!(StateView::resolve(None, "InFlight", &none()).text(), "In flight");
+        assert_eq!(
+            StateView::resolve(None, "InFlight", &none()).text(),
+            "In flight"
+        );
         let fill: StateDetail = serde_json::from_value(serde_json::json!({
             "state":"Fill","fill_phase":"NitrogenFill","fill_phase_label":"Nitrogen fill","fc_phase":null
         }))
         .unwrap();
-        assert_eq!(StateView::resolve(None, "Fill", &fill).text(), "Fill · Nitrogen fill");
+        assert_eq!(
+            StateView::resolve(None, "Fill", &fill).text(),
+            "Fill · Nitrogen fill"
+        );
         assert_eq!(StateView::resolve(None, "Fill", &none()).text(), "Fill");
         // A stale fill step from the previous message does not label Launch.
         assert_eq!(StateView::resolve(None, "Launch", &fill).text(), "Launch");
@@ -741,9 +814,15 @@ mod tests {
     fn older_stations_still_show_the_flight_state() {
         // Phase message without `detail`.
         let old = message(serde_json::json!({"phase":"in_flight","detailed":"Coast"}));
-        assert_eq!(StateView::resolve(Some(&old), "Coast", &none()).text(), "In flight · Coast");
+        assert_eq!(
+            StateView::resolve(Some(&old), "Coast", &none()).text(),
+            "In flight · Coast"
+        );
         let old = message(serde_json::json!({"phase":"launch","detailed":"Launch"}));
-        assert_eq!(StateView::resolve(Some(&old), "Launch", &none()).text(), "Launch");
+        assert_eq!(
+            StateView::resolve(Some(&old), "Launch", &none()).text(),
+            "Launch"
+        );
         // No phase message at all: retired values map to their network state.
         for (detailed, shown, phase) in [
             ("Startup", "Startup", Phase::Startup),
@@ -770,7 +849,10 @@ mod tests {
             assert_eq!(view.text(), shown, "{detailed}");
             assert_eq!(view.phase, Some(phase), "{detailed}");
         }
-        assert_eq!(StateView::resolve(None, "Unknown", &none()).text(), "Unknown");
+        assert_eq!(
+            StateView::resolve(None, "Unknown", &none()).text(),
+            "Unknown"
+        );
         assert_eq!(StateView::resolve(None, "", &none()).text(), "Unknown");
     }
 
@@ -783,25 +865,45 @@ mod tests {
         let (state, detail) = reply.into_parts();
         assert_eq!(state, "Fill");
         let detail = detail.unwrap();
-        assert_eq!(StateView::resolve(None, &state, &detail).text(), "Fill · Nitrous fill");
+        assert_eq!(
+            StateView::resolve(None, &state, &detail).text(),
+            "Fill · Nitrous fill"
+        );
         let reply: FlightStateReply = serde_json::from_str(
             r#"{"fc_phase":{"age_ms":0,"label":"Descent","source":"fc_state_report","value":11},"fill_phase":null,"fill_phase_label":null,"label":"In flight","state":"InFlight"}"#,
         )
         .unwrap();
         let (state, detail) = reply.into_parts();
-        assert_eq!(StateView::resolve(None, &state, &detail.unwrap()).text(), "In flight · Descent");
-        let (state, detail) = serde_json::from_str::<FlightStateReply>(r#""Coast""#).unwrap().into_parts();
+        assert_eq!(
+            StateView::resolve(None, &state, &detail.unwrap()).text(),
+            "In flight · Descent"
+        );
+        let (state, detail) = serde_json::from_str::<FlightStateReply>(r#""Coast""#)
+            .unwrap()
+            .into_parts();
         assert_eq!((state.as_str(), detail), ("Coast", None));
     }
 
     #[test]
     fn network_state_numbers_follow_the_contract() {
         for (value, name) in [
-            (0, "Startup"), (1, "Idle"), (2, "Fill"), (6, "Armed"), (7, "Launch"),
-            (13, "Landed"), (15, "Aborted"), (16, "InFlight"),
+            (0, "Startup"),
+            (1, "Idle"),
+            (2, "Fill"),
+            (6, "Armed"),
+            (7, "Launch"),
+            (13, "Landed"),
+            (15, "Aborted"),
+            (16, "InFlight"),
             // Retired values map to the nearest network value.
-            (3, "Fill"), (4, "Fill"), (5, "Fill"),
-            (8, "InFlight"), (9, "InFlight"), (10, "InFlight"), (11, "InFlight"), (12, "InFlight"),
+            (3, "Fill"),
+            (4, "Fill"),
+            (5, "Fill"),
+            (8, "InFlight"),
+            (9, "InFlight"),
+            (10, "InFlight"),
+            (11, "InFlight"),
+            (12, "InFlight"),
             (14, "Landed"),
         ] {
             assert_eq!(network_state_value(value), Some(name), "{value}");
@@ -812,7 +914,13 @@ mod tests {
 
     #[test]
     fn in_flight_default_puts_flight_data_on_top_of_fill_data() {
-        let ids = ["fill-a", "fill-b", "flight-altitude", "flight-accel", "flight-gyro-x"];
+        let ids = [
+            "fill-a",
+            "fill-b",
+            "flight-altitude",
+            "flight-accel",
+            "flight-gyro-x",
+        ];
         let visible = [true, true, false, false, false];
         let profiles = PhaseProfiles::default();
         let order = profile_order(&ids, &visible, profiles.profile(Phase::InFlight));
@@ -856,15 +964,51 @@ mod tests {
     #[test]
     fn map_switch_happens_once_per_landing_and_only_live() {
         let landed = view(Phase::Landed, 100);
-        assert!(should_switch_to_map(Some(Phase::InFlight), &landed, true, true, None));
-        assert!(!should_switch_to_map(Some(Phase::InFlight), &landed, true, true, Some(100)));
-        assert!(!should_switch_to_map(Some(Phase::InFlight), &landed, false, true, None));
-        assert!(!should_switch_to_map(Some(Phase::InFlight), &landed, true, false, None));
+        assert!(should_switch_to_map(
+            Some(Phase::InFlight),
+            &landed,
+            true,
+            true,
+            None
+        ));
+        assert!(!should_switch_to_map(
+            Some(Phase::InFlight),
+            &landed,
+            true,
+            true,
+            Some(100)
+        ));
+        assert!(!should_switch_to_map(
+            Some(Phase::InFlight),
+            &landed,
+            false,
+            true,
+            None
+        ));
+        assert!(!should_switch_to_map(
+            Some(Phase::InFlight),
+            &landed,
+            true,
+            false,
+            None
+        ));
         // A reload while already Landed is not a landing.
         assert!(!should_switch_to_map(None, &landed, true, true, None));
-        assert!(!should_switch_to_map(Some(Phase::Landed), &landed, true, true, None));
+        assert!(!should_switch_to_map(
+            Some(Phase::Landed),
+            &landed,
+            true,
+            true,
+            None
+        ));
         // A later landing episode switches again.
-        assert!(should_switch_to_map(Some(Phase::InFlight), &view(Phase::Landed, 200), true, true, Some(100)));
+        assert!(should_switch_to_map(
+            Some(Phase::InFlight),
+            &view(Phase::Landed, 200),
+            true,
+            true,
+            Some(100)
+        ));
     }
 
     #[test]

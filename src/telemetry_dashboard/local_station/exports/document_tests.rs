@@ -9,10 +9,13 @@ use super::{ExportInputs, answer};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-const BUNDLE: &[u8] = include_bytes!("../../../../tests/fixtures/backend-contract/replay-bundle/flight.gsreplay");
+const BUNDLE: &[u8] =
+    include_bytes!("../../../../tests/fixtures/backend-contract/replay-bundle/flight.gsreplay");
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = crate::backend_contract::dir().join("replay-bundle").join(name);
+    let path = crate::backend_contract::dir()
+        .join("replay-bundle")
+        .join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -23,16 +26,34 @@ fn flight_files() -> BTreeMap<String, Vec<u8>> {
 fn inputs(case: &str, with_reports: bool) -> ExportInputs {
     let mut files = flight_files();
     let (recording, csv) = if case == "flight" {
-        ("groundstation_recording_2026-01-01_00-00-00_000.db", files["data/telemetry.csv"].clone())
+        (
+            "groundstation_recording_2026-01-01_00-00-00_000.db",
+            files["data/telemetry.csv"].clone(),
+        )
     } else {
         files.retain(|path, _| path == "config/report_context.json" || path == "manifest.json");
-        files.insert("derived/calibration_history.json".into(), fixture("exports/cases-calibration-history.json"));
-        ("groundstation_recording_2026-01-02_00-00-00_000.db", fixture("exports/cases-recording.csv"))
+        files.insert(
+            "derived/calibration_history.json".into(),
+            fixture("exports/cases-calibration-history.json"),
+        );
+        (
+            "groundstation_recording_2026-01-02_00-00-00_000.db",
+            fixture("exports/cases-recording.csv"),
+        )
     };
     if with_reports {
-        files.insert("exports/reports.json".into(), fixture("exports/reports.json"));
-        files.insert("exports/report.xlsx".into(), fixture("exports/flight-report.xlsx"));
-        files.insert("exports/report.pdf".into(), fixture("exports/flight-report.pdf"));
+        files.insert(
+            "exports/reports.json".into(),
+            fixture("exports/reports.json"),
+        );
+        files.insert(
+            "exports/report.xlsx".into(),
+            fixture("exports/flight-report.xlsx"),
+        );
+        files.insert(
+            "exports/report.pdf".into(),
+            fixture("exports/flight-report.pdf"),
+        );
     }
     ExportInputs::from_bundle(recording, std::rc::Rc::new(csv), &files)
 }
@@ -50,7 +71,9 @@ fn unescape(text: &str) -> String {
             "gt" => ">".into(),
             "quot" => "\"".into(),
             "apos" => "'".into(),
-            e if e.starts_with("#x") => char::from_u32(u32::from_str_radix(&e[2..], 16).unwrap()).unwrap().to_string(),
+            e if e.starts_with("#x") => char::from_u32(u32::from_str_radix(&e[2..], 16).unwrap())
+                .unwrap()
+                .to_string(),
             e if e.starts_with('#') => char::from_u32(e[1..].parse().unwrap()).unwrap().to_string(),
             e => format!("&{e};"),
         });
@@ -97,14 +120,26 @@ fn attribute(attributes: &str, name: &str) -> Option<String> {
 /// cell as (reference, type, value), and its chart's titles and series.
 fn workbook(bytes: &[u8]) -> Vec<String> {
     let files = bundle::unzip(bytes).unwrap();
-    let text = |path: &str| String::from_utf8(files.get(path.trim_start_matches('/')).unwrap_or_else(|| panic!("no {path}")).clone()).unwrap();
+    let text = |path: &str| {
+        String::from_utf8(
+            files
+                .get(path.trim_start_matches('/'))
+                .unwrap_or_else(|| panic!("no {path}"))
+                .clone(),
+        )
+        .unwrap()
+    };
     let rels = |path: &str| -> BTreeMap<String, String> {
         let (dir, file) = path.rsplit_once('/').unwrap();
         elements(&text(&format!("{dir}/_rels/{file}.rels")), "Relationship")
             .into_iter()
             .map(|(a, _)| {
                 let target = attribute(a, "Target").unwrap();
-                let target = if target.starts_with('/') { target } else { format!("/{dir}/{target}") };
+                let target = if target.starts_with('/') {
+                    target
+                } else {
+                    format!("/{dir}/{target}")
+                };
                 (attribute(a, "Id").unwrap(), target)
             })
             .collect()
@@ -118,7 +153,11 @@ fn workbook(bytes: &[u8]) -> Vec<String> {
     for (a, _) in elements(&text("xl/workbook.xml"), "sheet") {
         let path = &workbook_rels[&attribute(a, "r:id").unwrap()];
         let xml = text(path);
-        out.push(format!("sheet {:?} frozen={}", attribute(a, "name").unwrap(), xml.contains("state=\"frozen\"")));
+        out.push(format!(
+            "sheet {:?} frozen={}",
+            attribute(a, "name").unwrap(),
+            xml.contains("state=\"frozen\"")
+        ));
         for (attributes, inner) in elements(&xml, "c") {
             let kind = attribute(attributes, "t").unwrap_or_else(|| "n".into());
             let value = match kind.as_str() {
@@ -126,13 +165,20 @@ fn workbook(bytes: &[u8]) -> Vec<String> {
                 "n" => format!("{:?}", elements(inner, "v")[0].1.parse::<f64>().unwrap()),
                 _ => elements(inner, "v")[0].1.to_owned(),
             };
-            out.push(format!("{} {kind} {value}", attribute(attributes, "r").unwrap()));
+            out.push(format!(
+                "{} {kind} {value}",
+                attribute(attributes, "r").unwrap()
+            ));
         }
         if let Some((a, _)) = elements(&xml, "drawing").first() {
             let drawing = &rels(path.trim_start_matches('/'))[&attribute(a, "r:id").unwrap()];
             let anchor = text(drawing);
             let from = elements(&anchor, "from")[0].1;
-            out.push(format!("chart at col {} row {}", elements(from, "col")[0].1, elements(from, "row")[0].1));
+            out.push(format!(
+                "chart at col {} row {}",
+                elements(from, "col")[0].1,
+                elements(from, "row")[0].1
+            ));
             let chart_rel = attribute(elements(&anchor, "c:chart")[0].0, "r:id").unwrap();
             let chart = text(&rels(drawing.trim_start_matches('/'))[&chart_rel]);
             for (_, title) in elements(&chart, "a:t") {
@@ -151,8 +197,14 @@ fn pdf_objects(bytes: &[u8]) -> BTreeMap<u32, Vec<u8>> {
     let mut at = 0;
     while let Some(i) = find(&bytes[at..], b" 0 obj") {
         let head = at + i;
-        let start = bytes[..head].iter().rposition(|b| !b.is_ascii_digit()).map_or(0, |p| p + 1);
-        let number: u32 = std::str::from_utf8(&bytes[start..head]).unwrap().parse().unwrap();
+        let start = bytes[..head]
+            .iter()
+            .rposition(|b| !b.is_ascii_digit())
+            .map_or(0, |p| p + 1);
+        let number: u32 = std::str::from_utf8(&bytes[start..head])
+            .unwrap()
+            .parse()
+            .unwrap();
         let body_start = head + 6;
         let end = body_start + find(&bytes[body_start..], b"endobj").unwrap();
         objects.insert(number, bytes[body_start..end].to_vec());
@@ -178,14 +230,21 @@ fn stream(object: &[u8]) -> Vec<u8> {
     // The end-of-line before `endstream` is not part of the data, but a
     // deflate stream may end in those bytes too; zlib ignores what follows it.
     let data = &object[start..end];
-    if find(object, b"FlateDecode").is_some() { miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap() } else { data.to_vec() }
+    if find(object, b"FlateDecode").is_some() {
+        miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap()
+    } else {
+        data.to_vec()
+    }
 }
 
 fn from_cp1252(bytes: &[u8]) -> String {
     bytes
         .iter()
         .map(|&b| match b {
-            0x80..=0x9f => super::pdf::CP1252_HIGH.iter().find(|(_, code)| *code == b).map_or('?', |(c, _)| *c),
+            0x80..=0x9f => super::pdf::CP1252_HIGH
+                .iter()
+                .find(|(_, code)| *code == b)
+                .map_or('?', |(c, _)| *c),
             _ => char::from(b),
         })
         .collect()
@@ -195,11 +254,18 @@ fn from_cp1252(bytes: &[u8]) -> String {
 /// line's points scaled to their bounding box (subpaths kept).
 fn document(bytes: &[u8]) -> Vec<(Vec<String>, Vec<Vec<(f64, f64)>>)> {
     let objects = pdf_objects(bytes);
-    let catalog = objects.values().find(|o| find(o, b"/Type /Catalog").is_some()).unwrap();
+    let catalog = objects
+        .values()
+        .find(|o| find(o, b"/Type /Catalog").is_some())
+        .unwrap();
     let pages = &objects[&reference(catalog, "/Pages")];
     let kids_start = find(pages, b"/Kids").unwrap();
     let kids_end = kids_start + find(&pages[kids_start..], b"]").unwrap();
-    let kids: Vec<u32> = String::from_utf8_lossy(&pages[kids_start + 5..kids_end]).replace('[', " ").split(" R").filter_map(|r| r.split_whitespace().next().and_then(|n| n.parse().ok())).collect();
+    let kids: Vec<u32> = String::from_utf8_lossy(&pages[kids_start + 5..kids_end])
+        .replace('[', " ")
+        .split(" R")
+        .filter_map(|r| r.split_whitespace().next().and_then(|n| n.parse().ok()))
+        .collect();
     let mut out = Vec::new();
     for kid in kids {
         let content = stream(&objects[&reference(&objects[&kid], "/Contents")]);
@@ -264,7 +330,13 @@ fn document(bytes: &[u8]) -> Vec<(Vec<String>, Vec<Vec<(f64, f64)>>)> {
                 let number = |k: usize| operands[operands.len() - k].parse::<f64>().unwrap();
                 match token.as_str() {
                     "Tj" => texts.push(from_cp1252(&strings.pop().unwrap())),
-                    "RG" => color = operands[operands.len() - 3..].iter().map(|n| format!("{:.4}", n.parse::<f64>().unwrap())).collect::<Vec<_>>().join(" "),
+                    "RG" => {
+                        color = operands[operands.len() - 3..]
+                            .iter()
+                            .map(|n| format!("{:.4}", n.parse::<f64>().unwrap()))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    }
                     "q" => saved.push(color.clone()),
                     "Q" => color = saved.pop().unwrap_or_default(),
                     "m" => path.push(vec![(number(2), number(1))]),
@@ -292,10 +364,25 @@ fn document(bytes: &[u8]) -> Vec<(Vec<String>, Vec<Vec<(f64, f64)>>)> {
         }
         texts.sort();
         let points: Vec<&(f64, f64)> = line.iter().flatten().collect();
-        let bound = |f: fn(&(f64, f64)) -> f64| (points.iter().map(|p| f(p)).fold(f64::INFINITY, f64::min), points.iter().map(|p| f(p)).fold(f64::NEG_INFINITY, f64::max));
+        let bound = |f: fn(&(f64, f64)) -> f64| {
+            (
+                points.iter().map(|p| f(p)).fold(f64::INFINITY, f64::min),
+                points
+                    .iter()
+                    .map(|p| f(p))
+                    .fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
         let ((x0, x1), (y0, y1)) = (bound(|p| p.0), bound(|p| p.1));
         let scale = |v: f64, lo: f64, hi: f64| if hi > lo { (v - lo) / (hi - lo) } else { 0.0 };
-        let line = line.into_iter().map(|sub| sub.into_iter().map(|(x, y)| (scale(x, x0, x1), scale(y, y0, y1))).collect()).collect();
+        let line = line
+            .into_iter()
+            .map(|sub| {
+                sub.into_iter()
+                    .map(|(x, y)| (scale(x, x0, x1), scale(y, y0, y1)))
+                    .collect()
+            })
+            .collect();
         out.push((texts, line));
     }
     out
@@ -306,11 +393,20 @@ fn assert_same_document(path: &str, ours: &[u8], station: &[u8]) {
     assert_eq!(ours.len(), station.len(), "{path}: page count");
     for (n, (a, b)) in ours.iter().zip(&station).enumerate() {
         assert_eq!(a.0, b.0, "{path}: text on page {}", n + 1);
-        assert_eq!(a.1.len(), b.1.len(), "{path}: line pieces on page {}", n + 1);
+        assert_eq!(
+            a.1.len(),
+            b.1.len(),
+            "{path}: line pieces on page {}",
+            n + 1
+        );
         for (pa, pb) in a.1.iter().zip(&b.1) {
             assert_eq!(pa.len(), pb.len(), "{path}: points on page {}", n + 1);
             for (p, q) in pa.iter().zip(pb) {
-                assert!((p.0 - q.0).abs() < 1e-4 && (p.1 - q.1).abs() < 1e-4, "{path}: page {} point {p:?} vs {q:?}", n + 1);
+                assert!(
+                    (p.0 - q.0).abs() < 1e-4 && (p.1 - q.1).abs() < 1e-4,
+                    "{path}: page {} point {p:?} vs {q:?}",
+                    n + 1
+                );
             }
         }
     }
@@ -323,14 +419,22 @@ fn excel_and_pdf_reports_match_the_station() {
     for entry in listing.as_array().unwrap() {
         let path = entry["path"].as_str().unwrap();
         let station = fixture(entry["file"].as_str().unwrap());
-        let built = answer(&inputs(entry["case"].as_str().unwrap(), false), path).unwrap().unwrap_or_else(|e| panic!("{path}: {e:?}"));
+        let built = answer(&inputs(entry["case"].as_str().unwrap(), false), path)
+            .unwrap()
+            .unwrap_or_else(|e| panic!("{path}: {e:?}"));
         // REPORT_DUMP_DIR=<dir> keeps the offline files for inspection.
         if let Some(dir) = std::env::var_os("REPORT_DUMP_DIR") {
-            let name = std::path::Path::new(entry["file"].as_str().unwrap()).file_name().unwrap().to_owned();
+            let name = std::path::Path::new(entry["file"].as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_owned();
             std::fs::write(std::path::Path::new(&dir).join(name), &built.bytes).unwrap();
         }
         if entry["file"].as_str().unwrap().ends_with(".xlsx") {
-            assert_eq!(built.content_type, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            assert_eq!(
+                built.content_type,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            );
             assert_eq!(workbook(&built.bytes), workbook(&station), "{path}");
         } else {
             assert_eq!(built.content_type, "application/pdf");
@@ -339,7 +443,10 @@ fn excel_and_pdf_reports_match_the_station() {
         // A bundle with the standard reports hands out the station's own file.
         if entry["case"] == "flight" && entry["standard"] == true {
             let bundled = answer(&inputs("flight", true), path).unwrap().unwrap();
-            assert!(bundled.bytes == station, "{path}: the bundled report is the station's");
+            assert!(
+                bundled.bytes == station,
+                "{path}: the bundled report is the station's"
+            );
         }
         compared += 1;
     }
@@ -351,18 +458,43 @@ fn the_bundled_reports_answer_every_selection_of_everything() {
     let with = inputs("flight", true);
     let id = "groundstation_recording_2026-01-01_00-00-00_000.db";
     let ask = |request: Value| {
-        let encoded: String = request.to_string().bytes().map(|b| format!("%{b:02X}")).collect();
-        answer(&with, &format!("/api/recordings/report?request={encoded}")).unwrap().unwrap().bytes
+        let encoded: String = request
+            .to_string()
+            .bytes()
+            .map(|b| format!("%{b:02X}"))
+            .collect();
+        answer(&with, &format!("/api/recordings/report?request={encoded}"))
+            .unwrap()
+            .unwrap()
+            .bytes
     };
     let bundled = fixture("exports/flight-report.pdf");
     // The report studio's whole loaded window and every channel in preview order.
-    let preview: Value = serde_json::from_slice(&fixture("exports/flight-report-preview.json")).unwrap();
-    let all: Vec<Value> = preview["channels"].as_array().unwrap().iter().map(|c| c["key"].clone()).collect();
-    assert!(ask(serde_json::json!({"recording": id, "format": "pdf", "channels": all, "start_ms": preview["start_ms"], "end_ms": preview["end_ms"]})) == bundled);
-    assert!(ask(serde_json::json!({"recording": "", "format": "pdf", "channels": null})) == bundled);
+    let preview: Value =
+        serde_json::from_slice(&fixture("exports/flight-report-preview.json")).unwrap();
+    let all: Vec<Value> = preview["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["key"].clone())
+        .collect();
+    assert!(
+        ask(
+            serde_json::json!({"recording": id, "format": "pdf", "channels": all, "start_ms": preview["start_ms"], "end_ms": preview["end_ms"]})
+        ) == bundled
+    );
+    assert!(
+        ask(serde_json::json!({"recording": "", "format": "pdf", "channels": null})) == bundled
+    );
     // Fewer channels or another order are built here instead.
     let mut reversed = all.clone();
     reversed.reverse();
-    assert!(ask(serde_json::json!({"recording": id, "format": "pdf", "channels": reversed})) != bundled);
-    assert!(ask(serde_json::json!({"recording": id, "format": "pdf", "channels": null, "start_ms": preview["start_ms"].as_i64().unwrap() + 1})) != bundled);
+    assert!(
+        ask(serde_json::json!({"recording": id, "format": "pdf", "channels": reversed})) != bundled
+    );
+    assert!(
+        ask(
+            serde_json::json!({"recording": id, "format": "pdf", "channels": null, "start_ms": preview["start_ms"].as_i64().unwrap() + 1})
+        ) != bundled
+    );
 }

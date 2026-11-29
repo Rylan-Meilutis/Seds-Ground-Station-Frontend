@@ -45,7 +45,11 @@ struct Status {
 }
 
 fn other(role: &str) -> &'static str {
-    if role == "rrls" { "primary GroundStation" } else { "RRLS" }
+    if role == "rrls" {
+        "primary GroundStation"
+    } else {
+        "RRLS"
+    }
 }
 fn window_open(status: &Status) -> bool {
     status
@@ -66,7 +70,11 @@ fn summary(status: &Status) -> (String, String) {
             "Not paired".into(),
             format!(
                 "Without pairing the {} cannot send signed commands, sync settings or hand over sign-ins.",
-                if status.role == "rrls" { "RRLS" } else { "pair" }
+                if status.role == "rrls" {
+                    "RRLS"
+                } else {
+                    "pair"
+                }
             ),
         );
     }
@@ -74,8 +82,19 @@ fn summary(status: &Status) -> (String, String) {
         .peers
         .first()
         .map(|p| {
-            let url = p.urls.first().map(|u| format!(" at {u}")).unwrap_or_default();
-            format!("{}{url}", if p.id == "rrls" { "RRLS" } else { "primary GroundStation" })
+            let url = p
+                .urls
+                .first()
+                .map(|u| format!(" at {u}"))
+                .unwrap_or_default();
+            format!(
+                "{}{url}",
+                if p.id == "rrls" {
+                    "RRLS"
+                } else {
+                    "primary GroundStation"
+                }
+            )
         })
         .unwrap_or_else(|| other(&status.role).into());
     let mut detail = format!(
@@ -111,7 +130,10 @@ fn send(
 ) {
     busy.set(true);
     authority.spawn(async move {
-        match authority.post::<serde_json::Value, Status>(path, &body).await {
+        match authority
+            .post::<serde_json::Value, Status>(path, &body)
+            .await
+        {
             Ok(value) => {
                 status.set(Some(value));
                 message.set(done.into());
@@ -143,7 +165,8 @@ pub(super) fn StationPairingAdmin() -> Element {
                     Ok(value) => {
                         let open = window_open(&value);
                         status.set(Some(value));
-                        super::sequence_progress_host::delay(if open { 1_000 } else { 5_000 }).await;
+                        super::sequence_progress_host::delay(if open { 1_000 } else { 5_000 })
+                            .await;
                     }
                     Err(error) => {
                         message.set(error);
@@ -246,21 +269,32 @@ mod tests {
     }
     #[test]
     fn states_are_named_plainly_and_broken_pairing_is_not_paired() {
-        let unpaired = parse(r#"{"role":"rrls","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":null,"primary_link":{"connected":true,"available":false,"reason":""}}"#);
+        let unpaired = parse(
+            r#"{"role":"rrls","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":null,"primary_link":{"connected":true,"available":false,"reason":""}}"#,
+        );
         assert_eq!(summary(&unpaired).0, "Not paired");
         assert!(!window_open(&unpaired));
-        let broken = parse(r#"{"role":"primary","paired":false,"source":"ui","error":"invalid station pairing identity","peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":true,"exchange":null,"primary_link":null}"#);
+        let broken = parse(
+            r#"{"role":"primary","paired":false,"source":"ui","error":"invalid station pairing identity","peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":true,"exchange":null,"primary_link":null}"#,
+        );
         let (head, detail) = summary(&broken);
         assert!(head.starts_with("Not paired"));
         assert!(detail.contains("run unpaired"));
-        let paired = parse(r#"{"role":"primary","paired":true,"source":"ui","error":null,"peers":[{"id":"rrls","role":"rrls","urls":["http://rrls.local:3000"]}],"fingerprint":"AB12-CD34-EF56","restart_required":true,"can_manage":true,"radio_available":true,"unpair_available":true,"exchange":{"phase":"saved","code":"123 456","expires_in_ms":1000,"local_confirmed":true,"peer_confirmed":true,"peer_url":"http://rrls.local:3000","message":"Paired."},"primary_link":null}"#);
+        let paired = parse(
+            r#"{"role":"primary","paired":true,"source":"ui","error":null,"peers":[{"id":"rrls","role":"rrls","urls":["http://rrls.local:3000"]}],"fingerprint":"AB12-CD34-EF56","restart_required":true,"can_manage":true,"radio_available":true,"unpair_available":true,"exchange":{"phase":"saved","code":"123 456","expires_in_ms":1000,"local_confirmed":true,"peer_confirmed":true,"peer_url":"http://rrls.local:3000","message":"Paired."},"primary_link":null}"#,
+        );
         let (head, detail) = summary(&paired);
         assert_eq!(head, "Paired");
         assert!(detail.contains("RRLS at http://rrls.local:3000"));
         assert!(detail.contains("AB12-CD34-EF56"));
         assert!(detail.contains("Restart"));
-        assert!(!window_open(&paired), "a saved exchange no longer offers confirm or cancel");
-        let comparing = parse(r#"{"role":"rrls","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":{"phase":"compare","code":"123 456","expires_in_ms":250000,"local_confirmed":false,"peer_confirmed":false,"peer_url":"https://gs.local","message":"Compare"},"primary_link":null}"#);
+        assert!(
+            !window_open(&paired),
+            "a saved exchange no longer offers confirm or cancel"
+        );
+        let comparing = parse(
+            r#"{"role":"rrls","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":{"phase":"compare","code":"123 456","expires_in_ms":250000,"local_confirmed":false,"peer_confirmed":false,"peer_url":"https://gs.local","message":"Compare"},"primary_link":null}"#,
+        );
         assert!(window_open(&comparing));
         assert_eq!(other(&comparing.role), "primary GroundStation");
     }

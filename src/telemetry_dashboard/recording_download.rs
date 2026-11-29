@@ -31,11 +31,29 @@ impl Recording {
     fn option_label(&self) -> String {
         let size = super::recording_store_view::size_label(self.bytes);
         match self.kind.as_deref() {
-            Some("capture") => format!("Capture · {} · {} · {size}", self.event_type.as_deref().unwrap_or("event"), self.label.as_deref().unwrap_or(&self.id)),
-            Some("attachment") => format!("Capture attachment · {} · {size}", self.label.as_deref().unwrap_or(&self.id)),
-            Some("rolling") => format!("Rolling segment · {} · {size}{}", self.id.trim_start_matches("rolling.").trim_end_matches(".db"), if self.active { " · being written" } else { "" }),
+            Some("capture") => format!(
+                "Capture · {} · {} · {size}",
+                self.event_type.as_deref().unwrap_or("event"),
+                self.label.as_deref().unwrap_or(&self.id)
+            ),
+            Some("attachment") => format!(
+                "Capture attachment · {} · {size}",
+                self.label.as_deref().unwrap_or(&self.id)
+            ),
+            Some("rolling") => format!(
+                "Rolling segment · {} · {size}{}",
+                self.id
+                    .trim_start_matches("rolling.")
+                    .trim_end_matches(".db"),
+                if self.active { " · being written" } else { "" }
+            ),
             Some("legacy") => format!("Legacy · {} · {size}", self.id),
-            _ => format!("{} · {} bytes{}", self.id, self.bytes, if self.active { " · active" } else { "" }),
+            _ => format!(
+                "{} · {} bytes{}",
+                self.id,
+                self.bytes,
+                if self.active { " · active" } else { "" }
+            ),
         }
     }
 }
@@ -43,15 +61,27 @@ impl Recording {
 /// Legacy files, rolling segments (`rolling.<file>.db`) and event captures
 /// (`event.<type>.<folder>[.<file>].db`); never a path.
 fn valid_recording_id(id: &str) -> bool {
-    let Some(body) = id.strip_suffix(".db") else { return false };
+    let Some(body) = id.strip_suffix(".db") else {
+        return false;
+    };
     if let Some(stamp) = body.strip_prefix("groundstation_recording_") {
-        return !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'_');
+        return !stamp.is_empty()
+            && stamp
+                .bytes()
+                .all(|b| b.is_ascii_digit() || b == b'-' || b == b'_');
     }
     let parts: Vec<&str> = body.split('.').collect();
-    let part_ok = |p: &str| !p.is_empty() && p.len() <= 120 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let part_ok = |p: &str| {
+        !p.is_empty()
+            && p.len() <= 120
+            && p.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
     match parts.as_slice() {
         ["rolling", file] => file.starts_with("segment_") && part_ok(file),
-        ["event", kind, rest @ ..] => (1..=2).contains(&rest.len()) && part_ok(kind) && rest.iter().all(|p| part_ok(p)),
+        ["event", kind, rest @ ..] => {
+            (1..=2).contains(&rest.len()) && part_ok(kind) && rest.iter().all(|p| part_ok(p))
+        }
         _ => false,
     }
 }
@@ -83,13 +113,20 @@ pub(super) async fn download_csv_path_owned(
     let url = export_url(&owner, path)?;
     if let Some(reply) = super::station_link::request("GET", path, None) {
         if !reply.ok() {
-            return Err(format!("Export failed ({}): {}", reply.status, reply.text().chars().take(200).collect::<String>()));
+            return Err(format!(
+                "Export failed ({}): {}",
+                reply.status,
+                reply.text().chars().take(200).collect::<String>()
+            ));
         }
         let array = js_sys::Uint8Array::from(reply.body.as_slice());
         let options = web_sys::BlobPropertyBag::new();
         options.set_type(&reply.content_type);
-        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&js_sys::Array::of1(&array), &options)
-            .map_err(|_| "Cannot create the export")?;
+        let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(
+            &js_sys::Array::of1(&array),
+            &options,
+        )
+        .map_err(|_| "Cannot create the export")?;
         save_browser_blob(&owner, &blob, filename)?;
         return Ok("Export ready. Check your downloads.".into());
     }
@@ -191,13 +228,20 @@ async fn download_csv_to_directory(
     owner.check()?;
     if let Some(reply) = super::station_link::request("GET", path, None) {
         if !reply.ok() {
-            return Err(format!("Export failed ({}): {}", reply.status, reply.text().chars().take(200).collect::<String>()));
+            return Err(format!(
+                "Export failed ({}): {}",
+                reply.status,
+                reply.text().chars().take(200).collect::<String>()
+            ));
         }
-        let mut output = local_file::Output::create(directory, filename).map_err(|e| e.to_string())?;
+        let mut output =
+            local_file::Output::create(directory, filename).map_err(|e| e.to_string())?;
         output.write(&reply.body).map_err(|e| e.to_string())?;
         let target = output
             .finish(|| owner.check().map_err(std::io::Error::other))
-            .map_err(|e| format!("Cannot publish export without replacing an existing file: {e}"))?;
+            .map_err(|e| {
+                format!("Cannot publish export without replacing an existing file: {e}")
+            })?;
         return Ok(format!("Saved export to {}", target.display()));
     }
     let base = if owner.base().is_empty() {
@@ -248,13 +292,21 @@ async fn download_csv_to_directory(
 
 /// A station GET read into memory (a replay bundle to open in the offline
 /// workspace), with the caller's captured owner. At most `max_bytes`.
-pub(super) async fn saved_bytes(path: &str, owner: std::rc::Rc<ExportOwner>, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub(super) async fn saved_bytes(
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
     owner.check()?;
     let url = export_url(&owner, path)?;
     // A local station (demo, replay file) answers here; nothing is fetched.
     if let Some(reply) = super::station_link::request("GET", path, None) {
         if !reply.ok() {
-            return Err(format!("HTTP {}: {}", reply.status, reply.text().chars().take(200).collect::<String>()));
+            return Err(format!(
+                "HTTP {}: {}",
+                reply.status,
+                reply.text().chars().take(200).collect::<String>()
+            ));
         }
         if reply.body.len() > max_bytes {
             return Err(format!("The download exceeds {} MiB.", max_bytes >> 20));
@@ -263,20 +315,34 @@ pub(super) async fn saved_bytes(path: &str, owner: std::rc::Rc<ExportOwner>, max
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let client = auth::build_native_http_client(owner.skip_tls(), std::time::Duration::from_secs(10), std::time::Duration::from_secs(120))?;
+        let client = auth::build_native_http_client(
+            owner.skip_tls(),
+            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(120),
+        )?;
         let mut request = client.get(url);
         if let Some(token) = owner.token() {
             request = request.bearer_auth(token.to_owned());
         }
-        let mut response = owner.wait(request.send()).await?.map_err(|e| e.to_string())?;
+        let mut response = owner
+            .wait(request.send())
+            .await?
+            .map_err(|e| e.to_string())?;
         owner.check()?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
             let body = owner.wait(response.text()).await?.unwrap_or_default();
-            return Err(format!("HTTP {status}: {}", body.chars().take(200).collect::<String>()));
+            return Err(format!(
+                "HTTP {status}: {}",
+                body.chars().take(200).collect::<String>()
+            ));
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = owner.wait(response.chunk()).await?.map_err(|e| e.to_string())? {
+        while let Some(chunk) = owner
+            .wait(response.chunk())
+            .await?
+            .map_err(|e| e.to_string())?
+        {
             owner.check()?;
             bytes.extend_from_slice(&chunk);
             if bytes.len() > max_bytes {
@@ -287,21 +353,31 @@ pub(super) async fn saved_bytes(path: &str, owner: std::rc::Rc<ExportOwner>, max
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let controller = web_sys::AbortController::new().map_err(|_| "Download cancellation is unavailable")?;
+        let controller =
+            web_sys::AbortController::new().map_err(|_| "Download cancellation is unavailable")?;
         let _cancel = super::HttpAbortOnDrop(controller.clone());
         let signal = controller.signal();
         let mut request = gloo_net::http::Request::get(&url).abort_signal(Some(&signal));
         if let Some(token) = owner.token() {
             request = request.header("Authorization", &format!("Bearer {token}"));
         }
-        let response = owner.wait(request.send()).await?.map_err(|e| e.to_string())?;
+        let response = owner
+            .wait(request.send())
+            .await?
+            .map_err(|e| e.to_string())?;
         owner.check()?;
         if !response.ok() {
             let status = response.status();
             let body = owner.wait(response.text()).await?.unwrap_or_default();
-            return Err(format!("HTTP {status}: {}", body.chars().take(200).collect::<String>()));
+            return Err(format!(
+                "HTTP {status}: {}",
+                body.chars().take(200).collect::<String>()
+            ));
         }
-        let bytes = owner.wait(response.binary()).await?.map_err(|e| e.to_string())?;
+        let bytes = owner
+            .wait(response.binary())
+            .await?
+            .map_err(|e| e.to_string())?;
         owner.check()?;
         if bytes.len() > max_bytes {
             return Err(format!("The download exceeds {} MiB.", max_bytes >> 20));
@@ -359,119 +435,156 @@ impl From<&str> for SavedJsonError {
     }
 }
 pub(super) fn saved_json<T: serde::de::DeserializeOwned>(
-    path: &str, owner: std::rc::Rc<ExportOwner>,
-) -> impl std::future::Future<Output=Result<T,String>> + use<T> {
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+) -> impl std::future::Future<Output = Result<T, String>> + use<T> {
     let request = saved_json_classified(path, owner);
     async move { request.await.map_err(|error| error.message) }
 }
 pub(super) fn saved_json_classified<T: serde::de::DeserializeOwned>(
-    path: &str, owner: std::rc::Rc<ExportOwner>,
-) -> impl std::future::Future<Output=Result<T,SavedJsonError>> + use<T> {
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     // Capture synchronously, before the async function's first poll.
     let context = super::incoming_epoch::context_for_path(path, owner.has_ordinary_policy());
     saved_json_captured(path, owner, context)
 }
 pub(super) fn saved_json_classified_in_context<T: serde::de::DeserializeOwned>(
-    path: &str, owner: std::rc::Rc<ExportOwner>, context: super::incoming_epoch::ReadContext,
-) -> impl std::future::Future<Output=Result<T,SavedJsonError>> + use<T> {
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    context: super::incoming_epoch::ReadContext,
+) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     saved_json_captured(path, owner, Ok(Some(context)))
 }
 pub(super) fn saved_json_in_context<T: serde::de::DeserializeOwned>(
-    path: &str, owner: std::rc::Rc<ExportOwner>, context: super::incoming_epoch::ReadContext,
-) -> impl std::future::Future<Output=Result<T,String>> + use<T> {
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    context: super::incoming_epoch::ReadContext,
+) -> impl std::future::Future<Output = Result<T, String>> + use<T> {
     let request = saved_json_captured(path, owner, Ok(Some(context)));
     async move { request.await.map_err(|error| error.message) }
 }
-async fn read_wait<F: std::future::Future>(owner: &ExportOwner, context: Option<&super::incoming_epoch::ReadContext>, future: F) -> Result<F::Output,String> {
-    match context { Some(context) => context.wait(owner, future).await, None => owner.wait(future).await }
+async fn read_wait<F: std::future::Future>(
+    owner: &ExportOwner,
+    context: Option<&super::incoming_epoch::ReadContext>,
+    future: F,
+) -> Result<F::Output, String> {
+    match context {
+        Some(context) => context.wait(owner, future).await,
+        None => owner.wait(future).await,
+    }
 }
 fn saved_json_captured<T: serde::de::DeserializeOwned>(
-    path: &str, owner: std::rc::Rc<ExportOwner>,
-    context: Result<Option<super::incoming_epoch::ReadContext>,String>,
-) -> impl std::future::Future<Output=Result<T,SavedJsonError>> + use<T> {
+    path: &str,
+    owner: std::rc::Rc<ExportOwner>,
+    context: Result<Option<super::incoming_epoch::ReadContext>, String>,
+) -> impl std::future::Future<Output = Result<T, SavedJsonError>> + use<T> {
     let path = path.to_owned();
     async move {
-    let context = context?;
-    owner.check()?;
-    if let Some(context) = &context { context.check_current()?; }
-    let url = export_url(&owner, &path)?;
-    // A local station (demo, replay file) answers here; nothing is fetched.
-    let local = super::station_link::request("GET", &path, None);
-    #[cfg(not(target_arch = "wasm32"))]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
-        let (connect, timeout) = super::native_http_timeouts(&path);
-        let client = auth::build_native_http_client(owner.skip_tls(), connect, timeout)?;
-        let mut request = client.get(url);
-        if let Some(token) = owner.token() {
-            request = request.bearer_auth(token.to_owned());
-        }
-        if let Some(epoch) = context.as_ref().and_then(super::incoming_epoch::ReadContext::epoch) {
-            request = request.header(super::station_policy_context::HTTP_EPOCH_HEADER, epoch);
-        }
-        let response = read_wait(&owner, context.as_ref(), request.send())
-            .await?
-            .map_err(|e| SavedJsonError::transport(e.to_string()))?;
-        let status = response.status().as_u16();
+        let context = context?;
         owner.check()?;
-        if (200..300).contains(&status) && let Some(context) = &context {
-            context.validate_native_headers(response.headers())?;
+        if let Some(context) = &context {
+            context.check_current()?;
         }
-        let text = read_wait(&owner, context.as_ref(), response.text())
-            .await?
-            .map_err(|e| SavedJsonError {
-                message: e.to_string(),
-                transient: (200..300).contains(&status) || temporary_http_status(status),
-            })?;
-        (status, text)
-    };
-    #[cfg(target_arch = "wasm32")]
-    let (status, text) = if let Some(reply) = &local { (reply.status, reply.text()) } else {
-        let controller =
-            web_sys::AbortController::new().map_err(|_| "Export cancellation is unavailable")?;
-        let _cancel = super::HttpAbortOnDrop(controller.clone());
-        let signal = controller.signal();
-        let mut request = gloo_net::http::Request::get(&url).abort_signal(Some(&signal));
-        if let Some(token) = owner.token() {
-            request = request.header("Authorization", &format!("Bearer {token}"));
-        }
-        if let Some(epoch) = context.as_ref().and_then(super::incoming_epoch::ReadContext::epoch) {
-            request = request.header(super::station_policy_context::HTTP_EPOCH_HEADER, epoch);
-        }
-        let response = read_wait(&owner, context.as_ref(), request.send())
-            .await?
-            .map_err(|e| SavedJsonError::transport(e.to_string()))?;
-        let status = response.status();
+        let url = export_url(&owner, &path)?;
+        // A local station (demo, replay file) answers here; nothing is fetched.
+        let local = super::station_link::request("GET", &path, None);
+        #[cfg(not(target_arch = "wasm32"))]
+        let (status, text) = if let Some(reply) = &local {
+            (reply.status, reply.text())
+        } else {
+            let (connect, timeout) = super::native_http_timeouts(&path);
+            let client = auth::build_native_http_client(owner.skip_tls(), connect, timeout)?;
+            let mut request = client.get(url);
+            if let Some(token) = owner.token() {
+                request = request.bearer_auth(token.to_owned());
+            }
+            if let Some(epoch) = context
+                .as_ref()
+                .and_then(super::incoming_epoch::ReadContext::epoch)
+            {
+                request = request.header(super::station_policy_context::HTTP_EPOCH_HEADER, epoch);
+            }
+            let response = read_wait(&owner, context.as_ref(), request.send())
+                .await?
+                .map_err(|e| SavedJsonError::transport(e.to_string()))?;
+            let status = response.status().as_u16();
+            owner.check()?;
+            if (200..300).contains(&status)
+                && let Some(context) = &context
+            {
+                context.validate_native_headers(response.headers())?;
+            }
+            let text = read_wait(&owner, context.as_ref(), response.text())
+                .await?
+                .map_err(|e| SavedJsonError {
+                    message: e.to_string(),
+                    transient: (200..300).contains(&status) || temporary_http_status(status),
+                })?;
+            (status, text)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let (status, text) = if let Some(reply) = &local {
+            (reply.status, reply.text())
+        } else {
+            let controller = web_sys::AbortController::new()
+                .map_err(|_| "Export cancellation is unavailable")?;
+            let _cancel = super::HttpAbortOnDrop(controller.clone());
+            let signal = controller.signal();
+            let mut request = gloo_net::http::Request::get(&url).abort_signal(Some(&signal));
+            if let Some(token) = owner.token() {
+                request = request.header("Authorization", &format!("Bearer {token}"));
+            }
+            if let Some(epoch) = context
+                .as_ref()
+                .and_then(super::incoming_epoch::ReadContext::epoch)
+            {
+                request = request.header(super::station_policy_context::HTTP_EPOCH_HEADER, epoch);
+            }
+            let response = read_wait(&owner, context.as_ref(), request.send())
+                .await?
+                .map_err(|e| SavedJsonError::transport(e.to_string()))?;
+            let status = response.status();
+            owner.check()?;
+            if (200..300).contains(&status)
+                && let Some(context) = &context
+            {
+                let scope = response.headers().get(super::incoming_epoch::SCOPE_HEADER);
+                let epoch = response
+                    .headers()
+                    .get(super::station_policy_context::HTTP_EPOCH_HEADER);
+                context.validate_mode_headers(scope.as_deref(), epoch.as_deref())?;
+            }
+            let text = read_wait(&owner, context.as_ref(), response.text())
+                .await?
+                .map_err(|e| SavedJsonError {
+                    message: e.to_string(),
+                    transient: (200..300).contains(&status) || temporary_http_status(status),
+                })?;
+            (status, text)
+        };
         owner.check()?;
-        if (200..300).contains(&status) && let Some(context) = &context {
-            let scope = response.headers().get(super::incoming_epoch::SCOPE_HEADER);
-            let epoch = response.headers().get(super::station_policy_context::HTTP_EPOCH_HEADER);
-            context.validate_mode_headers(scope.as_deref(), epoch.as_deref())?;
+        if let Some(context) = &context {
+            context.check_current()?;
         }
-        let text = read_wait(&owner, context.as_ref(), response.text())
-            .await?
-            .map_err(|e| SavedJsonError {
-                message: e.to_string(),
-                transient: (200..300).contains(&status) || temporary_http_status(status),
-            })?;
-        (status, text)
-    };
-    owner.check()?;
-    if let Some(context) = &context { context.check_current()?; }
-    if !(200..300).contains(&status) && local.is_some() {
-        // A local station (demo, replay) says in words why it has no answer.
-        return Err(SavedJsonError { message: text.chars().take(300).collect(), transient: false });
-    }
-    if !(200..300).contains(&status) {
-        // A stale export response must never clear a newer account's session.
-        return Err(SavedJsonError {
-            message: format!(
-                "Export request failed ({status}): {}",
-                text.chars().take(200).collect::<String>()
-            ),
-            transient: temporary_http_status(status),
-        });
-    }
-    serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
+        if !(200..300).contains(&status) && local.is_some() {
+            // A local station (demo, replay) says in words why it has no answer.
+            return Err(SavedJsonError {
+                message: text.chars().take(300).collect(),
+                transient: false,
+            });
+        }
+        if !(200..300).contains(&status) {
+            // A stale export response must never clear a newer account's session.
+            return Err(SavedJsonError {
+                message: format!(
+                    "Export request failed ({status}): {}",
+                    text.chars().take(200).collect::<String>()
+                ),
+                transient: temporary_http_status(status),
+            });
+        }
+        serde_json::from_str(&text).map_err(|e| SavedJsonError::from(e.to_string()))
     }
 }
 
@@ -972,10 +1085,23 @@ mod tests {
             event_type: None,
             label: None,
         }];
-        for id in ["rolling.segment_2026-11-20_12-00-00_000.db", "event.fill.2026-11-20_12-00-00_000_fill.db", "event.launch.f1.groundstation_recording_1.db"] {
-            assert_eq!(download_path(id).unwrap(), format!("/api/recordings/{id}/csv"));
+        for id in [
+            "rolling.segment_2026-11-20_12-00-00_000.db",
+            "event.fill.2026-11-20_12-00-00_000_fill.db",
+            "event.launch.f1.groundstation_recording_1.db",
+        ] {
+            assert_eq!(
+                download_path(id).unwrap(),
+                format!("/api/recordings/{id}/csv")
+            );
         }
-        for bad in ["event.fill..db", "event.fill.a/b.db", "rolling.other.db", "event.fill.a.b.c.db", "x.db"] {
+        for bad in [
+            "event.fill..db",
+            "event.fill.a/b.db",
+            "rolling.other.db",
+            "event.fill.a.b.c.db",
+            "x.db",
+        ] {
             assert!(download_path(bad).is_err(), "{bad}");
         }
         assert_eq!(choose_recording(&records, ""), "");
@@ -1090,12 +1216,19 @@ pub(super) async fn save_replay_file(
 /// replay (`replay_terrain`): the heightmap, then imagery tiles up to the cap.
 /// Returns what it added, in words for the export status. A station without
 /// terrain there, or an unreachable terrain route, leaves the file as it was.
-pub(super) async fn embed_standalone_terrain(file: &mut serde_json::Value, owner: std::rc::Rc<ExportOwner>) -> Result<String, String> {
-    use super::replay_terrain::{STANDALONE_TERRAIN_MAX_BYTES, TILE_MAX_BYTES, embed, heightmap_path};
+pub(super) async fn embed_standalone_terrain(
+    file: &mut serde_json::Value,
+    owner: std::rc::Rc<ExportOwner>,
+) -> Result<String, String> {
+    use super::replay_terrain::{
+        STANDALONE_TERRAIN_MAX_BYTES, TILE_MAX_BYTES, embed, heightmap_path,
+    };
     let Some(path) = heightmap_path(file) else {
         return Ok("No terrain: the recording has no GPS fix.".into());
     };
-    let heightmap = saved_json::<serde_json::Value>(&path, owner.clone()).await.unwrap_or(serde_json::Value::Null);
+    let heightmap = saved_json::<serde_json::Value>(&path, owner.clone())
+        .await
+        .unwrap_or(serde_json::Value::Null);
     owner.check()?;
     let embedded = embed(file, heightmap, STANDALONE_TERRAIN_MAX_BYTES, |tile| {
         let owner = owner.clone();
@@ -1258,35 +1391,82 @@ fn actual_inverted_valve_export_keeps_saved_labels_and_raw_values() {
 #[cfg(test)]
 #[test]
 fn standalone_html_export_carries_terrain_and_imagery() {
-    let mut data: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/backend-contract/replay-export/flight.json")).unwrap();
-    for (field, empty) in [("schema", serde_json::json!({})), ("view_config", serde_json::json!({"stages": [], "ground_systems": []})), ("layout", serde_json::json!({})), ("valve_mappings", serde_json::json!([]))] {
+    let mut data: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/backend-contract/replay-export/flight.json"
+    ))
+    .unwrap();
+    for (field, empty) in [
+        ("schema", serde_json::json!({})),
+        (
+            "view_config",
+            serde_json::json!({"stages": [], "ground_systems": []}),
+        ),
+        ("layout", serde_json::json!({})),
+        ("valve_mappings", serde_json::json!([])),
+    ] {
         if data[field].is_null() {
             data[field] = empty;
         }
     }
-    let heightmap: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/backend-contract/terrain/heightmap.json")).unwrap();
+    let heightmap: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/backend-contract/terrain/heightmap.json"
+    ))
+    .unwrap();
     let path = super::replay_terrain::heightmap_path(&data).unwrap();
-    assert!(path.starts_with("/api/terrain/heightmap?lat=31.757998&lon=-102.046028&extent_m="), "{path}");
+    assert!(
+        path.starts_with("/api/terrain/heightmap?lat=31.757998&lon=-102.046028&extent_m="),
+        "{path}"
+    );
     // A green-brown 256 px PNG with a grid line, as a stand-in for station imagery.
     let mut tile = Vec::new();
-    image::RgbImage::from_fn(256, 256, |x, y| if x == 0 || y == 0 { image::Rgb([60, 60, 40]) } else { image::Rgb([150, 140, 90]) })
-        .write_to(&mut std::io::Cursor::new(&mut tile), image::ImageFormat::Png)
-        .unwrap();
-    let embedded = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(super::replay_terrain::embed(
-        &mut data,
-        heightmap.clone(),
-        super::replay_terrain::STANDALONE_TERRAIN_MAX_BYTES,
-        |_| std::future::ready(Some(tile.clone())),
-    ));
-    assert!(embedded.heightmap && embedded.tiles == super::replay_terrain::imagery_tiles(&heightmap).len());
+    image::RgbImage::from_fn(256, 256, |x, y| {
+        if x == 0 || y == 0 {
+            image::Rgb([60, 60, 40])
+        } else {
+            image::Rgb([150, 140, 90])
+        }
+    })
+    .write_to(
+        &mut std::io::Cursor::new(&mut tile),
+        image::ImageFormat::Png,
+    )
+    .unwrap();
+    let embedded = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(super::replay_terrain::embed(
+            &mut data,
+            heightmap.clone(),
+            super::replay_terrain::STANDALONE_TERRAIN_MAX_BYTES,
+            |_| std::future::ready(Some(tile.clone())),
+        ));
+    assert!(
+        embedded.heightmap
+            && embedded.tiles == super::replay_terrain::imagery_tiles(&heightmap).len()
+    );
     let html = portable_replay_html(&data).unwrap();
-    let encoded = html.split("id=\"recording\">").nth(1).unwrap().split("</script>").next().unwrap();
+    let encoded = html
+        .split("id=\"recording\">")
+        .nth(1)
+        .unwrap()
+        .split("</script>")
+        .next()
+        .unwrap();
     let restored: serde_json::Value = serde_json::from_str(encoded).unwrap();
     assert_eq!(restored["replay_extras"]["terrain"], heightmap);
-    assert_eq!(restored["replay_extras"]["terrain_tiles"].as_object().unwrap().len(), embedded.tiles);
+    assert_eq!(
+        restored["replay_extras"]["terrain_tiles"]
+            .as_object()
+            .unwrap()
+            .len(),
+        embedded.tiles
+    );
     // The scene's terrain module travels in the file too.
     assert!(html.contains("loadTerrain:()=>import(terrain)") && html.contains("decodeHeightmap"));
-    assert!(html.len() < data.to_string().len() + 2 * 1024 * 1024 + 400_000, "terrain stays within its cap");
+    assert!(
+        html.len() < data.to_string().len() + 2 * 1024 * 1024 + 400_000,
+        "terrain stays within its cap"
+    );
     if let Some(path) = std::env::var_os("GS_REPLAY_TERRAIN_HTML_PROOF") {
         std::fs::write(path, html).unwrap();
     }

@@ -85,7 +85,12 @@ pub enum Step {
 }
 
 /// Decides what to do about the watch token.
-pub fn plan(held: Option<&Held>, want: Option<&Want>, now_ms: i64, last_failure_ms: Option<i64>) -> Step {
+pub fn plan(
+    held: Option<&Held>,
+    want: Option<&Want>,
+    now_ms: i64,
+    last_failure_ms: Option<i64>,
+) -> Step {
     let retry_ok = last_failure_ms.is_none_or(|t| now_ms.saturating_sub(t) >= RETRY_MS);
     match (held, want) {
         (None, None) => Step::Keep,
@@ -100,7 +105,11 @@ pub fn plan(held: Option<&Held>, want: Option<&Want>, now_ms: i64, last_failure_
         (Some(held), Some(want)) => {
             let stale = held.want != *want
                 || held.grant.expires_at_ms.saturating_sub(now_ms) < REFRESH_BEFORE_EXPIRY_MS;
-            if stale && retry_ok { Step::Issue } else { Step::Keep }
+            if stale && retry_ok {
+                Step::Issue
+            } else {
+                Step::Keep
+            }
         }
     }
 }
@@ -204,12 +213,24 @@ mod tests {
         assert_eq!(plan(None, None, now, None), Step::Keep);
         assert_eq!(plan(None, Some(&want(&[])), now, None), Step::Issue);
         // Failed recently: wait before retrying.
-        assert_eq!(plan(None, Some(&want(&[])), now, Some(now - 1_000)), Step::Keep);
-        assert_eq!(plan(None, Some(&want(&[])), now, Some(now - RETRY_MS)), Step::Issue);
+        assert_eq!(
+            plan(None, Some(&want(&[])), now, Some(now - 1_000)),
+            Step::Keep
+        );
+        assert_eq!(
+            plan(None, Some(&want(&[])), now, Some(now - RETRY_MS)),
+            Step::Issue
+        );
         let h = held(want(&["Abort"]), now + 10 * DAY);
-        assert_eq!(plan(Some(&h), Some(&want(&["Abort"])), now, None), Step::Keep);
+        assert_eq!(
+            plan(Some(&h), Some(&want(&["Abort"])), now, None),
+            Step::Keep
+        );
         // Page actions changed: the token must carry the new set.
-        assert_eq!(plan(Some(&h), Some(&want(&["Abort", "Dump"])), now, None), Step::Issue);
+        assert_eq!(
+            plan(Some(&h), Some(&want(&["Abort", "Dump"])), now, None),
+            Step::Issue
+        );
         // Another station or account.
         let mut other = want(&["Abort"]);
         other.account = "https://rrls.local:3000|ada".into();
@@ -220,7 +241,10 @@ mod tests {
         assert_eq!(plan(Some(&h), Some(&voice), now, None), Step::Issue);
         // Close to expiry.
         let expiring = held(want(&["Abort"]), now + 2 * DAY);
-        assert_eq!(plan(Some(&expiring), Some(&want(&["Abort"])), now, None), Step::Issue);
+        assert_eq!(
+            plan(Some(&expiring), Some(&want(&["Abort"])), now, None),
+            Step::Issue
+        );
         // Signed out, not eligible or direct link off.
         assert_eq!(plan(Some(&h), None, now, None), Step::Drop);
     }
@@ -232,15 +256,23 @@ mod tests {
         let json = serde_json::to_value(&p).unwrap();
         assert_eq!(json["type"], "direct");
         assert_eq!(json["enabled"], true);
-        assert_eq!(json["addresses"], serde_json::json!(["https://gs.local:3000"]));
+        assert_eq!(
+            json["addresses"],
+            serde_json::json!(["https://gs.local:3000"])
+        );
         assert_eq!(json["token"], "gsw1.abc");
         assert_eq!(json["commands"], serde_json::json!(["Abort"]));
         assert_eq!(json["voice"], false);
         let mut w = want(&[]);
         w.voice = true;
-        assert_eq!(serde_json::to_value(provision(Some(&held(w, 5)))).unwrap()["voice"], true);
+        assert_eq!(
+            serde_json::to_value(provision(Some(&held(w, 5)))).unwrap()["voice"],
+            true
+        );
         // An older station's grant has no voice field.
-        let old: Grant = serde_json::from_str(r#"{"token":"gsw1.x","device_id":"p","expires_at_ms":1}"#).unwrap();
+        let old: Grant =
+            serde_json::from_str(r#"{"token":"gsw1.x","device_id":"p","expires_at_ms":1}"#)
+                .unwrap();
         assert!(!old.voice);
         let text = json.to_string();
         assert!(!text.contains("password") && !text.contains("proof"));

@@ -62,7 +62,9 @@ pub(crate) fn health_line(key: &'static str, name: &str, health: Health, value: 
     let badge = match health {
         Health::Healthy => health_badge(true),
         Health::Unhealthy => health_badge(false),
-        Health::Stale => rsx! { strong { class: "gs26-board-health", style: "color:#ffdc8a;background:#3b2c11;padding:3px 9px;border-radius:999px;font-size:0.85em;", "Stale" } },
+        Health::Stale => {
+            rsx! { strong { class: "gs26-board-health", style: "color:#ffdc8a;background:#3b2c11;padding:3px 9px;border-radius:999px;font-size:0.85em;", "Stale" } }
+        }
     };
     rsx! {
         div { class: "gs26-health-line", "data-health-line": key, "data-health": health.key(),

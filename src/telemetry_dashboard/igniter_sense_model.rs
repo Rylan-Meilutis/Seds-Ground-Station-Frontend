@@ -171,9 +171,14 @@ mod tests {
                 .starts_with("Recorded")
         );
         assert!(
-            view(&report, &[], Some(super::super::FILL_DATA_STALE_MS + 1), Some(NOW))
-                .label
-                .starts_with("Stale")
+            view(
+                &report,
+                &[],
+                Some(super::super::FILL_DATA_STALE_MS + 1),
+                Some(NOW)
+            )
+            .label
+            .starts_with("Stale")
         );
         report[8] = Some(0.0);
         assert_eq!(
@@ -194,7 +199,12 @@ mod tests {
         assert_eq!(a.counts, "2048 counts");
         assert_eq!(a.volts, "1.6504 V");
         assert_eq!(a.amps, "—", "no estimate in the signal row stays unknown");
-        let estimated = view(&status(1.0, 0.0), &tagged(&[Some(2084.0), Some(1.68), Some(1.004)]), Some(0), Some(NOW));
+        let estimated = view(
+            &status(1.0, 0.0),
+            &tagged(&[Some(2084.0), Some(1.68), Some(1.004)]),
+            Some(0),
+            Some(NOW),
+        );
         assert_eq!(estimated.amps, "1.00 A (est.)");
         assert!(CAPABILITY.contains("no supported current conversion"));
         assert!(CAPABILITY.contains("uncalibrated estimate"));
@@ -208,7 +218,12 @@ mod tests {
                 .label
                 .contains("Recorded")
         );
-        let a = view(&status(1.0, 100.0), &[], Some(super::super::FILL_DATA_STALE_MS - 99), Some(NOW));
+        let a = view(
+            &status(1.0, 100.0),
+            &[],
+            Some(super::super::FILL_DATA_STALE_MS - 99),
+            Some(NOW),
+        );
         assert!(a.label.starts_with("Stale"));
         assert_eq!(a.counts, "—");
         assert_eq!(a.volts, "—");
@@ -287,9 +302,14 @@ mod tests {
     #[test]
     fn delayed_or_clock_skewed_network_delivery_is_not_fresh_on_arrival() {
         assert!(
-            view(&status(1.0, 0.0), &signal(), Some(0), Some(NOW + super::super::FILL_DATA_STALE_MS + 1))
-                .label
-                .starts_with("Stale")
+            view(
+                &status(1.0, 0.0),
+                &signal(),
+                Some(0),
+                Some(NOW + super::super::FILL_DATA_STALE_MS + 1)
+            )
+            .label
+            .starts_with("Stale")
         );
         assert!(
             view(&status(1.0, 0.0), &signal(), Some(0), Some(NOW - 1000))

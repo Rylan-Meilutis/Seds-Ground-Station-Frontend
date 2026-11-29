@@ -211,7 +211,10 @@ pub(crate) fn motor_rows(m: &MotorView) -> Vec<(String, String)> {
     };
     let s = &r.summary;
     let mut rows = vec![
-        ("Total impulse".to_owned(), super::burn_report_view::impulse_text(r)),
+        (
+            "Total impulse".to_owned(),
+            super::burn_report_view::impulse_text(r),
+        ),
         (
             "Burn time (5 % of peak)".to_owned(),
             format!("{:.2} s", s.burn_time_s),

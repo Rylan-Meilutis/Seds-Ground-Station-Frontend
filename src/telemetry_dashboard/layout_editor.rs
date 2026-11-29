@@ -92,7 +92,10 @@ impl std::ops::Deref for LayoutTarget {
 impl LayoutModel {
     pub(super) fn item(&self, id: &str) -> Option<EditorItem> {
         let base = template_base(id);
-        self.catalog.iter().find(|item| item.id == id || item.id == base).cloned()
+        self.catalog
+            .iter()
+            .find(|item| item.id == id || item.id == base)
+            .cloned()
     }
 }
 
@@ -115,21 +118,33 @@ fn locked(target: &LayoutModel, id: &str) -> bool {
 
 /// Where an item is: (slot, index).
 fn position(arrangement: &Arrangement, id: &str) -> Option<(usize, usize)> {
-    arrangement
-        .iter()
-        .enumerate()
-        .find_map(|(slot, ids)| ids.iter().position(|other| other == id).map(|index| (slot, index)))
+    arrangement.iter().enumerate().find_map(|(slot, ids)| {
+        ids.iter()
+            .position(|other| other == id)
+            .map(|index| (slot, index))
+    })
 }
 
 /// Move `id` to `index` of `slot` (index counted without the item itself).
-pub(super) fn move_item(target: &LayoutModel, arrangement: &mut Arrangement, id: &str, slot: usize, index: usize) -> bool {
+pub(super) fn move_item(
+    target: &LayoutModel,
+    arrangement: &mut Arrangement,
+    id: &str,
+    slot: usize,
+    index: usize,
+) -> bool {
     if slot >= arrangement.len() || locked(target, id) {
         return false;
     }
-    if !target.item(id).is_some_and(|item| target.slots[slot].takes(&item)) {
+    if !target
+        .item(id)
+        .is_some_and(|item| target.slots[slot].takes(&item))
+    {
         return false;
     }
-    let Some((from_slot, from_index)) = position(arrangement, id) else { return false };
+    let Some((from_slot, from_index)) = position(arrangement, id) else {
+        return false;
+    };
     if let Some(max) = target.slots[slot].max
         && slot != from_slot
         && arrangement[slot].len() >= max
@@ -138,18 +153,33 @@ pub(super) fn move_item(target: &LayoutModel, arrangement: &mut Arrangement, id:
     }
     let item = arrangement[from_slot].remove(from_index);
     // Locked items stay first in their slot.
-    let floor = arrangement[slot].iter().take_while(|other| locked(target, other)).count();
+    let floor = arrangement[slot]
+        .iter()
+        .take_while(|other| locked(target, other))
+        .count();
     let index = index.clamp(floor, arrangement[slot].len());
     arrangement[slot].insert(index, item);
     (from_slot, from_index) != (slot, index)
 }
 
 /// Add a catalog item (or a fresh copy of a template) to the end of `slot`.
-pub(super) fn add_item(target: &LayoutModel, arrangement: &mut Arrangement, id: &str, slot: usize) -> Option<String> {
-    if slot >= arrangement.len() || target.slots[slot].max.is_some_and(|max| arrangement[slot].len() >= max) {
+pub(super) fn add_item(
+    target: &LayoutModel,
+    arrangement: &mut Arrangement,
+    id: &str,
+    slot: usize,
+) -> Option<String> {
+    if slot >= arrangement.len()
+        || target.slots[slot]
+            .max
+            .is_some_and(|max| arrangement[slot].len() >= max)
+    {
         return None;
     }
-    if !target.item(id).is_some_and(|item| target.slots[slot].takes(&item)) {
+    if !target
+        .item(id)
+        .is_some_and(|item| target.slots[slot].takes(&item))
+    {
         return None;
     }
     let placed = if is_template(id) {
@@ -184,12 +214,20 @@ pub(super) fn remove_item(target: &LayoutModel, arrangement: &mut Arrangement, i
 
 /// Catalog items `slot` takes that are not placed anywhere, plus every
 /// template it takes.
-pub(super) fn unplaced(target: &LayoutModel, arrangement: &Arrangement, slot: usize) -> Vec<EditorItem> {
-    let Some(slot) = target.slots.get(slot) else { return Vec::new() };
+pub(super) fn unplaced(
+    target: &LayoutModel,
+    arrangement: &Arrangement,
+    slot: usize,
+) -> Vec<EditorItem> {
+    let Some(slot) = target.slots.get(slot) else {
+        return Vec::new();
+    };
     target
         .catalog
         .iter()
-        .filter(|item| slot.takes(item) && (is_template(&item.id) || position(arrangement, &item.id).is_none()))
+        .filter(|item| {
+            slot.takes(item) && (is_template(&item.id) || position(arrangement, &item.id).is_none())
+        })
         .cloned()
         .collect()
 }
@@ -203,15 +241,32 @@ pub(super) fn missing(target: &LayoutModel, arrangement: &Arrangement) -> Option
 }
 
 /// Plain-language list of what saving would change.
-pub(super) fn summarize(target: &LayoutModel, before: &Arrangement, after: &Arrangement) -> Vec<String> {
-    let label = |id: &str| target.item(id).map(|item| item.label).unwrap_or_else(|| id.to_string());
-    let slot_title = |slot: usize| target.slots.get(slot).map(|s| s.title.clone()).unwrap_or_default();
+pub(super) fn summarize(
+    target: &LayoutModel,
+    before: &Arrangement,
+    after: &Arrangement,
+) -> Vec<String> {
+    let label = |id: &str| {
+        target
+            .item(id)
+            .map(|item| item.label)
+            .unwrap_or_else(|| id.to_string())
+    };
+    let slot_title = |slot: usize| {
+        target
+            .slots
+            .get(slot)
+            .map(|s| s.title.clone())
+            .unwrap_or_default()
+    };
     let mut lines = Vec::new();
     for (slot, ids) in after.iter().enumerate() {
         for id in ids {
             match position(before, id) {
                 None => lines.push(format!("Add {} to {}", label(id), slot_title(slot))),
-                Some((old_slot, _)) if old_slot != slot => lines.push(format!("Move {} to {}", label(id), slot_title(slot))),
+                Some((old_slot, _)) if old_slot != slot => {
+                    lines.push(format!("Move {} to {}", label(id), slot_title(slot)))
+                }
                 _ => {}
             }
         }
@@ -224,7 +279,9 @@ pub(super) fn summarize(target: &LayoutModel, before: &Arrangement, after: &Arra
         }
     }
     for (slot, ids) in after.iter().enumerate() {
-        let Some(old) = before.get(slot) else { continue };
+        let Some(old) = before.get(slot) else {
+            continue;
+        };
         let kept_after: Vec<&String> = ids.iter().filter(|id| old.contains(id)).collect();
         let kept_before: Vec<&String> = old.iter().filter(|id| ids.contains(id)).collect();
         if kept_after != kept_before {
@@ -250,10 +307,26 @@ struct GuideStep {
 }
 
 const GUIDE: [GuideStep; 4] = [
-    GuideStep { focus: "list", title: "Drag to arrange", text: "Drag a row by its ⠿ handle. On a phone, press and hold a row, then drag. The ↑ ↓ buttons move one step." },
-    GuideStep { focus: "add", title: "Add with +", text: "Tap + Add to pick a page or card that is not shown yet." },
-    GuideStep { focus: "list", title: "Remove with ×", text: "Tap × to take an item off. It goes back to the + Add list, nothing is lost." },
-    GuideStep { focus: "footer", title: "Check, then save", text: "The preview follows every change. Save shows what will change before anything is saved; Cancel leaves everything as it was." },
+    GuideStep {
+        focus: "list",
+        title: "Drag to arrange",
+        text: "Drag a row by its ⠿ handle. On a phone, press and hold a row, then drag. The ↑ ↓ buttons move one step.",
+    },
+    GuideStep {
+        focus: "add",
+        title: "Add with +",
+        text: "Tap + Add to pick a page or card that is not shown yet.",
+    },
+    GuideStep {
+        focus: "list",
+        title: "Remove with ×",
+        text: "Tap × to take an item off. It goes back to the + Add list, nothing is lost.",
+    },
+    GuideStep {
+        focus: "footer",
+        title: "Check, then save",
+        text: "The preview follows every change. Save shows what will change before anything is saved; Cancel leaves everything as it was.",
+    },
 ];
 
 const DND_JS: &str = r#"
@@ -379,19 +452,32 @@ const EDITOR_CSS: &str = r#"
 
 /// Full-screen editor over Settings. `on_close` returns to Settings.
 #[component]
-pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: ThemeConfig, on_close: EventHandler<()>) -> Element {
+pub(super) fn LayoutEditor(
+    targets: Vec<LayoutTarget>,
+    start: String,
+    theme: ThemeConfig,
+    on_close: EventHandler<()>,
+) -> Element {
     let start_index = targets.iter().position(|t| t.id == start).unwrap_or(0);
     let mut active = use_signal(|| start_index);
-    let mut draft = use_signal(|| targets.get(start_index).map(|t| t.initial.clone()).unwrap_or_default());
+    let mut draft = use_signal(|| {
+        targets
+            .get(start_index)
+            .map(|t| t.initial.clone())
+            .unwrap_or_default()
+    });
     let mut picker_slot = use_signal(|| None::<usize>);
     let mut details_for = use_signal(|| None::<String>);
     let mut confirming = use_signal(|| false);
     let mut confirm_discard = use_signal(|| false);
     let mut saved = use_signal(|| None::<Vec<String>>);
-    let mut guide = use_signal(|| (super::persist::get_string(GUIDE_KEY).as_deref() != Some("done")).then_some(0usize));
+    let mut guide = use_signal(|| {
+        (super::persist::get_string(GUIDE_KEY).as_deref() != Some("done")).then_some(0usize)
+    });
     let current = targets.get(*active.read()).cloned();
     // Drag and drop: the page script reports drops; the arrangement lives here.
-    let shared_target = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<LayoutTarget>)));
+    let shared_target =
+        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<LayoutTarget>)));
     *shared_target.borrow_mut() = current.clone();
     {
         let shared_target = shared_target.clone();
@@ -400,9 +486,17 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
             async move {
                 let mut eval = document::eval(DND_JS);
                 while let Ok(message) = eval.recv::<DropMessage>().await {
-                    let Some(target) = shared_target.borrow().clone() else { continue };
+                    let Some(target) = shared_target.borrow().clone() else {
+                        continue;
+                    };
                     let mut next = draft.peek().clone();
-                    if move_item(&target, &mut next, &message.item, message.slot, message.index) {
+                    if move_item(
+                        &target,
+                        &mut next,
+                        &message.item,
+                        message.slot,
+                        message.index,
+                    ) {
                         draft.set(next);
                     }
                 }
@@ -418,7 +512,11 @@ pub(super) fn LayoutEditor(targets: Vec<LayoutTarget>, start: String, theme: The
     let dirty = arrangement != target.initial;
     let blocked = missing(&target, &arrangement);
     let guide_step = *guide.read();
-    let focus = |key: &str| guide_step.is_some_and(|step| GUIDE[step].focus == key).to_string();
+    let focus = |key: &str| {
+        guide_step
+            .is_some_and(|step| GUIDE[step].focus == key)
+            .to_string()
+    };
     let mut finish_guide = move || {
         super::persist::set_string(GUIDE_KEY, "done");
         guide.set(None);
@@ -673,15 +771,34 @@ mod tests {
     use super::*;
 
     fn target() -> LayoutModel {
-        let item = |id: &str, locked: bool| EditorItem { id: id.into(), label: id.to_uppercase(), group: "G".into(), locked, ..Default::default() };
+        let item = |id: &str, locked: bool| EditorItem {
+            id: id.into(),
+            label: id.to_uppercase(),
+            group: "G".into(),
+            locked,
+            ..Default::default()
+        };
         LayoutModel {
             id: "t".into(),
             title: "Pages".into(),
             slots: vec![
-                EditorSlot { title: "Top bar".into(), max: Some(3), ..Default::default() },
-                EditorSlot { title: "More".into(), ..Default::default() },
+                EditorSlot {
+                    title: "Top bar".into(),
+                    max: Some(3),
+                    ..Default::default()
+                },
+                EditorSlot {
+                    title: "More".into(),
+                    ..Default::default()
+                },
             ],
-            catalog: vec![item("home", true), item("a", false), item("b", false), item("c", false), item("new:card", false)],
+            catalog: vec![
+                item("home", true),
+                item("a", false),
+                item("b", false),
+                item("c", false),
+                item("new:card", false),
+            ],
             initial: vec![vec!["home".into(), "a".into()], vec!["b".into()]],
             defaults: vec![vec!["home".into()], vec![]],
         }
@@ -693,7 +810,11 @@ mod tests {
         let mut a = t.initial.clone();
         assert!(!move_item(&t, &mut a, "home", 1, 0), "locked stays");
         assert!(move_item(&t, &mut a, "b", 0, 0));
-        assert_eq!(a[0], ["home", "b", "a"], "nothing goes before a locked item");
+        assert_eq!(
+            a[0],
+            ["home", "b", "a"],
+            "nothing goes before a locked item"
+        );
         assert!(!move_item(&t, &mut a, "c", 0, 0), "c is not placed");
         assert_eq!(add_item(&t, &mut a, "c", 0), None, "top bar is full");
         assert_eq!(add_item(&t, &mut a, "c", 1).as_deref(), Some("c"));
@@ -707,23 +828,56 @@ mod tests {
 
     #[test]
     fn typed_slots_take_only_their_kind_and_minimums_block_save() {
-        let kind = |id: &str, kind: &str| EditorItem { id: id.into(), label: id.into(), kind: kind.into(), ..Default::default() };
+        let kind = |id: &str, kind: &str| EditorItem {
+            id: id.into(),
+            label: id.into(),
+            kind: kind.into(),
+            ..Default::default()
+        };
         let t = LayoutModel {
             id: "w".into(),
             title: "Watch".into(),
             slots: vec![
-                EditorSlot { title: "Data".into(), accepts: "item".into(), min: 1, ..Default::default() },
-                EditorSlot { title: "Actions".into(), accepts: "action".into(), ..Default::default() },
+                EditorSlot {
+                    title: "Data".into(),
+                    accepts: "item".into(),
+                    min: 1,
+                    ..Default::default()
+                },
+                EditorSlot {
+                    title: "Actions".into(),
+                    accepts: "action".into(),
+                    ..Default::default()
+                },
             ],
-            catalog: vec![kind("alt", "item"), kind("Abort", "action"), kind("vel", "item")],
+            catalog: vec![
+                kind("alt", "item"),
+                kind("Abort", "action"),
+                kind("vel", "item"),
+            ],
             initial: vec![vec!["alt".into()], vec![]],
             defaults: vec![vec!["alt".into()], vec![]],
         };
         let mut a = t.initial.clone();
-        assert!(!move_item(&t, &mut a, "alt", 1, 0), "data cannot go to actions");
+        assert!(
+            !move_item(&t, &mut a, "alt", 1, 0),
+            "data cannot go to actions"
+        );
         assert_eq!(add_item(&t, &mut a, "vel", 1), None);
-        assert_eq!(unplaced(&t, &a, 1).iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["Abort"]);
-        assert_eq!(unplaced(&t, &a, 0).iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["vel"]);
+        assert_eq!(
+            unplaced(&t, &a, 1)
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            ["Abort"]
+        );
+        assert_eq!(
+            unplaced(&t, &a, 0)
+                .iter()
+                .map(|i| i.id.as_str())
+                .collect::<Vec<_>>(),
+            ["vel"]
+        );
         assert_eq!(missing(&t, &a), None);
         remove_item(&t, &mut a, "alt");
         assert_eq!(missing(&t, &a).as_deref(), Some("Data needs at least 1"));
@@ -733,13 +887,22 @@ mod tests {
     fn templates_get_fresh_ids_and_summary_lists_each_change() {
         let t = target();
         let mut a = t.initial.clone();
-        assert_eq!(add_item(&t, &mut a, "new:card", 1).as_deref(), Some("new:card#1"));
-        assert_eq!(add_item(&t, &mut a, "new:card", 1).as_deref(), Some("new:card#2"));
+        assert_eq!(
+            add_item(&t, &mut a, "new:card", 1).as_deref(),
+            Some("new:card#1")
+        );
+        assert_eq!(
+            add_item(&t, &mut a, "new:card", 1).as_deref(),
+            Some("new:card#2")
+        );
         assert_eq!(t.item("new:card#2").unwrap().label, "NEW:CARD");
         move_item(&t, &mut a, "b", 0, 1);
         remove_item(&t, &mut a, "a");
         let lines = summarize(&t, &t.initial, &a);
-        assert!(lines.contains(&"Move B to Top bar".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&"Move B to Top bar".to_string()),
+            "{lines:?}"
+        );
         assert!(lines.contains(&"Remove A".to_string()));
         assert!(lines.iter().any(|l| l.starts_with("Add NEW:CARD to More")));
         let mut reordered = vec![vec!["home".into(), "a".into(), "b".into()], vec![]];

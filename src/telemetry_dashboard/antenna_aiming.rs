@@ -40,10 +40,11 @@ impl Fix {
             _ => AltitudeReference::Unknown,
         };
         if datum == AltitudeReference::Ellipsoid
-            && let Some(offset) = geoid {
-                altitude = altitude.map(|v| v - offset);
-                datum = AltitudeReference::MeanSeaLevel;
-            }
+            && let Some(offset) = geoid
+        {
+            altitude = altitude.map(|v| v - offset);
+            datum = AltitudeReference::MeanSeaLevel;
+        }
         Position {
             latitude: self.latitude,
             longitude: self.longitude,
@@ -100,7 +101,10 @@ fn degrees(value: Option<f64>) -> String {
 }
 /// Standalone adapter; real dashboard mounts always register the actual
 /// applied-context reset. The component owns its exact lifetime and reset.
-pub type RetirementRegistration = (std::sync::Arc<std::sync::atomic::AtomicBool>, EventHandler<()>);
+pub type RetirementRegistration = (
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+    EventHandler<()>,
+);
 #[component]
 pub fn AntennaAiming(
     on_exit: EventHandler<()>,
@@ -123,13 +127,19 @@ pub fn AntennaAiming(
     let drop_alive = mode_alive.clone();
     use_drop(move || drop_alive.store(false, std::sync::atomic::Ordering::Release));
     let reset = EventHandler::new(move |()| {
-        let mut snapshot = snapshot; let mut best_rssi = best_rssi;
-        if snapshot.try_peek().is_err() { return; }
-        snapshot.set(Snapshot::default()); best_rssi.set(None);
+        let mut snapshot = snapshot;
+        let mut best_rssi = best_rssi;
+        if snapshot.try_peek().is_err() {
+            return;
+        }
+        snapshot.set(Snapshot::default());
+        best_rssi.set(None);
         // Device orientation/manual inputs are independent client facts.
     });
     use_hook(move || {
-        if let Some(register) = on_register_retirement { register.call((mode_alive, reset)); }
+        if let Some(register) = on_register_retirement {
+            register.call((mode_alive, reset));
+        }
     });
     use_future(move || async move {
         loop {
@@ -155,9 +165,11 @@ pub fn AntennaAiming(
     });
     use_future(move || async move {
         loop {
-            let result = document::eval(include_str!("../../assets/browser/antenna_sensor_snapshot.js"))
-                .recv::<Sensors>()
-                .await;
+            let result = document::eval(include_str!(
+                "../../assets/browser/antenna_sensor_snapshot.js"
+            ))
+            .recv::<Sensors>()
+            .await;
             sensors.set(result.unwrap_or_default());
             clock.set(monotonic_now_ms());
             sleep(100).await;

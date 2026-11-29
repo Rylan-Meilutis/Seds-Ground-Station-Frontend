@@ -19,7 +19,10 @@ pub(crate) struct Site {
 
 impl Site {
     pub(crate) fn label(&self) -> String {
-        format!("{:.6}°, {:.6}°, {:.1} m MSL", self.lat_deg, self.lon_deg, self.alt_msl_m)
+        format!(
+            "{:.6}°, {:.6}°, {:.1} m MSL",
+            self.lat_deg, self.lon_deg, self.alt_msl_m
+        )
     }
 }
 
@@ -63,7 +66,9 @@ pub(crate) fn validate(site: &Site) -> Result<(), String> {
 /// The typed fields as a valid site.
 pub(crate) fn parse(lat: &str, lon: &str, alt: &str) -> Result<Site, String> {
     let number = |text: &str, name: &str| {
-        text.trim().parse::<f64>().map_err(|_| format!("{name} must be a number."))
+        text.trim()
+            .parse::<f64>()
+            .map_err(|_| format!("{name} must be a number."))
     };
     let site = Site {
         lat_deg: number(lat, "Latitude")?,
@@ -76,7 +81,11 @@ pub(crate) fn parse(lat: &str, lon: &str, alt: &str) -> Result<Site, String> {
 
 /// The site the FC uses or will use, in words.
 pub(crate) fn state_label(status: &Status) -> String {
-    match (status.configured.is_some(), status.confirmed, status.pending) {
+    match (
+        status.configured.is_some(),
+        status.confirmed,
+        status.pending,
+    ) {
         (false, _, _) => "No setting: the FC uses its compiled default".into(),
         (true, true, _) => "Confirmed: the FC reports the configured site".into(),
         (true, false, true) => "Pending: resending until the FC reports the configured site".into(),
@@ -113,7 +122,10 @@ pub(super) fn LaunchSiteSettings(theme: super::layout::ThemeConfig) -> Element {
 }
 
 #[component]
-pub(super) fn LaunchSiteView(theme: super::layout::ThemeConfig, edit_disabled_reason: Option<String>) -> Element {
+pub(super) fn LaunchSiteView(
+    theme: super::layout::ThemeConfig,
+    edit_disabled_reason: Option<String>,
+) -> Element {
     let factory = super::station_settings_request::use_factory();
     let mut status = use_signal(|| None::<Result<Status, String>>);
     let mut revision = use_signal(|| 0u64);
@@ -154,7 +166,10 @@ pub(super) fn LaunchSiteView(theme: super::layout::ThemeConfig, edit_disabled_re
     let editable = edit_disabled_reason.is_none();
     let parsed = parse(&lat.read(), &lon.read(), &alt.read());
     let row = |label: &str, site: Option<Site>| {
-        (label.to_owned(), site.map_or_else(|| "—".to_owned(), |s| s.label()))
+        (
+            label.to_owned(),
+            site.map_or_else(|| "—".to_owned(), |s| s.label()),
+        )
     };
     let mut send = move |request: Request| {
         if *sending.peek() {
@@ -163,7 +178,10 @@ pub(super) fn LaunchSiteView(theme: super::layout::ThemeConfig, edit_disabled_re
         let owner = factory.capture();
         sending.set(true);
         spawn(async move {
-            let reply = super::station_settings_request::put_captured::<_, serde_json::Value>(PATH, &request, owner).await;
+            let reply = super::station_settings_request::put_captured::<_, serde_json::Value>(
+                PATH, &request, owner,
+            )
+            .await;
             sending.set(false);
             confirming.set(None);
             match reply {
@@ -173,13 +191,23 @@ pub(super) fn LaunchSiteView(theme: super::layout::ThemeConfig, edit_disabled_re
                             status.set(Some(Ok(s)));
                         }
                     }
-                    result.set(Some((true, match request {
-                        Request::Set(_) => "Launch site saved. The station sends it to the FC.".into(),
-                        Request::Reset { .. } => "Launch site reset to the compiled default.".into(),
-                    })));
+                    result.set(Some((
+                        true,
+                        match request {
+                            Request::Set(_) => {
+                                "Launch site saved. The station sends it to the FC.".into()
+                            }
+                            Request::Reset { .. } => {
+                                "Launch site reset to the compiled default.".into()
+                            }
+                        },
+                    )));
                     revision += 1;
                 }
-                Err(e) => result.set(Some((false, format!("Launch site not changed: {}", super::igt::refusal(&e))))),
+                Err(e) => result.set(Some((
+                    false,
+                    format!("Launch site not changed: {}", super::igt::refusal(&e)),
+                ))),
             }
         });
     };
@@ -276,13 +304,24 @@ mod tests {
             "fc_reported": null, "confirmed": false, "pending": true
         }))
         .unwrap();
-        assert_eq!(s.compiled_default, Some(Site { lat_deg: 31.758, lon_deg: -102.046, alt_msl_m: 890.016 }));
+        assert_eq!(
+            s.compiled_default,
+            Some(Site {
+                lat_deg: 31.758,
+                lon_deg: -102.046,
+                alt_msl_m: 890.016
+            })
+        );
         assert_eq!(s.fc_reported, None);
         assert!(state_label(&s).starts_with("Pending"));
         let empty: Status = serde_json::from_value(json!({})).unwrap();
         assert_eq!(empty, Status::default());
         assert!(state_label(&empty).contains("compiled default"));
-        let confirmed = Status { configured: s.configured, confirmed: true, ..Status::default() };
+        let confirmed = Status {
+            configured: s.configured,
+            confirmed: true,
+            ..Status::default()
+        };
         assert!(state_label(&confirmed).starts_with("Confirmed"));
     }
 
@@ -304,14 +343,24 @@ mod tests {
     #[test]
     fn request_bodies() {
         let site = parse(" 32.5 ", "-106.9", "1400").unwrap();
-        assert_eq!(serde_json::to_value(Request::Set(site)).unwrap(), json!({"lat_deg": 32.5, "lon_deg": -106.9, "alt_msl_m": 1400.0}));
-        assert_eq!(serde_json::to_value(reset_request()).unwrap(), json!({"reset": true}));
+        assert_eq!(
+            serde_json::to_value(Request::Set(site)).unwrap(),
+            json!({"lat_deg": 32.5, "lon_deg": -106.9, "alt_msl_m": 1400.0})
+        );
+        assert_eq!(
+            serde_json::to_value(reset_request()).unwrap(),
+            json!({"reset": true})
+        );
     }
 
     #[test]
     fn only_admins_edit() {
         assert_eq!(edit_disabled_reason(true, false), None);
-        assert!(edit_disabled_reason(false, false).unwrap().contains("Administrator"));
+        assert!(
+            edit_disabled_reason(false, false)
+                .unwrap()
+                .contains("Administrator")
+        );
         assert!(edit_disabled_reason(true, true).is_some());
     }
 
@@ -330,6 +379,9 @@ mod tests {
         assert!(page.contains("Read only: Administrator required"), "{page}");
         assert!(!page.contains("Set launch site") && !page.contains("Reset to compiled default"));
         let admin = render(None);
-        assert!(admin.contains("Set launch site") && admin.contains("Reset to compiled default"), "{admin}");
+        assert!(
+            admin.contains("Set launch site") && admin.contains("Reset to compiled default"),
+            "{admin}"
+        );
     }
 }

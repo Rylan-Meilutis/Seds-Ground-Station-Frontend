@@ -1,4 +1,4 @@
-use super::recording_download::{ExportOwner, saved_json, download_csv_path_owned};
+use super::recording_download::{ExportOwner, download_csv_path_owned, saved_json};
 use dioxus::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -17,15 +17,15 @@ struct Channel {
     label: String,
     count: usize,
     #[serde(default)]
-    finite_count:Option<usize>,
+    finite_count: Option<usize>,
     #[serde(default)]
-    sender:String,
+    sender: String,
     #[serde(default)]
-    data_type:String,
+    data_type: String,
     #[serde(default)]
-    unit:Option<String>,
+    unit: Option<String>,
     #[serde(default)]
-    value_kind:String,
+    value_kind: String,
     points: Vec<(i64, Option<f64>)>,
     regression: serde_json::Value,
 }
@@ -48,16 +48,35 @@ fn report_path(
         .collect();
     format!("/api/recordings/report?request={encoded}")
 }
-fn visible(channel:&Channel,focus:&str)->bool {
-    let focus=focus.trim().to_lowercase();
-    focus.is_empty() || format!("{} {} {} {} {}",channel.label,channel.key,channel.sender,channel.data_type,channel.unit.as_deref().unwrap_or("")).to_lowercase().contains(&focus)
+fn visible(channel: &Channel, focus: &str) -> bool {
+    let focus = focus.trim().to_lowercase();
+    focus.is_empty()
+        || format!(
+            "{} {} {} {} {}",
+            channel.label,
+            channel.key,
+            channel.sender,
+            channel.data_type,
+            channel.unit.as_deref().unwrap_or("")
+        )
+        .to_lowercase()
+        .contains(&focus)
 }
-fn value_kind_label(kind:&str)->&str {
-    match kind {"recorded_derived"=>"Derived saved value","recorded_raw_input"=>"Raw saved input","recorded_state"=>"Saved state",_=>"Saved value; provenance unclassified"}
+fn value_kind_label(kind: &str) -> &str {
+    match kind {
+        "recorded_derived" => "Derived saved value",
+        "recorded_raw_input" => "Raw saved input",
+        "recorded_state" => "Saved state",
+        _ => "Saved value; provenance unclassified",
+    }
 }
 
-fn report_filename(format:&str)->String {
-    match format {"daq_csv"=>"telemetry-daq-sd.csv".into(),"daq_tsv"=>"telemetry-daq-sd.tsv".into(),_=>format!("telemetry-report.{format}")}
+fn report_filename(format: &str) -> String {
+    match format {
+        "daq_csv" => "telemetry-daq-sd.csv".into(),
+        "daq_tsv" => "telemetry-daq-sd.tsv".into(),
+        _ => format!("telemetry-report.{format}"),
+    }
 }
 
 fn utc(ms: i64) -> String {
@@ -107,7 +126,7 @@ pub(super) fn ReportStudio(recording: String) -> Element {
     let mut busy = use_signal(|| false);
     let mut status = use_signal(String::new);
     let mut format = use_signal(|| "csv".to_string());
-    let mut focus=use_signal(String::new);
+    let mut focus = use_signal(String::new);
     let mut query_epoch = use_signal(|| 1u64);
     let mut owner_state = use_signal(|| None::<std::rc::Rc<ExportOwner>>);
     let mut current_recording = use_signal(|| recording.clone());
@@ -118,9 +137,15 @@ pub(super) fn ReportStudio(recording: String) -> Element {
         if *current_recording.peek() != next {
             current_recording.set(next);
             query_epoch.set(query_epoch.with_peek(|epoch| epoch.saturating_add(1)));
-            owner_state.set(None); preview.set(None); selected.set(BTreeSet::new());
-            loaded_window.set(None); from.set(String::new()); to.set(String::new());
-            start.set(0); end.set(0); busy.set(false);
+            owner_state.set(None);
+            preview.set(None);
+            selected.set(BTreeSet::new());
+            loaded_window.set(None);
+            from.set(String::new());
+            to.set(String::new());
+            start.set(0);
+            end.set(0);
+            busy.set(false);
         }
     }));
     use_future(move || async move {
@@ -129,20 +154,41 @@ pub(super) fn ReportStudio(recording: String) -> Element {
             gloo_timers::future::TimeoutFuture::new(200).await;
             #[cfg(not(target_arch = "wasm32"))]
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            let retired = owner_state.peek().as_ref().is_some_and(|owner| !owner.is_current());
+            let retired = owner_state
+                .peek()
+                .as_ref()
+                .is_some_and(|owner| !owner.is_current());
             if retired {
-                owner_state.set(None); preview.set(None); selected.set(BTreeSet::new());
-                loaded_window.set(None); from.set(String::new()); to.set(String::new());
-                start.set(0); end.set(0); busy.set(false);
-                status.set("Recording or station session changed. Load the selected recording again.".into());
+                owner_state.set(None);
+                preview.set(None);
+                selected.set(BTreeSet::new());
+                loaded_window.set(None);
+                from.set(String::new());
+                to.set(String::new());
+                start.set(0);
+                end.set(0);
+                busy.set(false);
+                status.set(
+                    "Recording or station session changed. Load the selected recording again."
+                        .into(),
+                );
             }
         }
     });
     #[cfg(all(test, not(target_arch = "wasm32")))]
-    renderer_tests::capture(renderer_tests::Handle { preview, selected, loaded_window, owner_state, busy });
+    renderer_tests::capture(renderer_tests::Handle {
+        preview,
+        selected,
+        loaded_window,
+        owner_state,
+        busy,
+    });
     let load_recording = recording.clone();
     let load = move |_| {
-        if load_recording.is_empty() { status.set("Select a recording first.".into()); return; }
+        if load_recording.is_empty() {
+            status.set("Select a recording first.".into());
+            return;
+        }
         let window = if from.read().is_empty() && to.read().is_empty() {
             None
         } else {
@@ -162,18 +208,33 @@ pub(super) fn ReportStudio(recording: String) -> Element {
         let original_recording = load_recording.clone();
         let alive = alive.clone();
         let owner = match ExportOwner::capture_selected(move || {
-            alive.load(std::sync::atomic::Ordering::Acquire) && expected_query != u64::MAX
-                && query_epoch.try_peek().is_ok_and(|epoch| *epoch == expected_query)
-                && current_recording.try_peek().is_ok_and(|current| *current == original_recording)
-        }) { Ok(owner) => owner, Err(error) => {status.set(error);return;} };
-        owner_state.set(Some(owner.clone())); preview.set(None); selected.set(BTreeSet::new());
+            alive.load(std::sync::atomic::Ordering::Acquire)
+                && expected_query != u64::MAX
+                && query_epoch
+                    .try_peek()
+                    .is_ok_and(|epoch| *epoch == expected_query)
+                && current_recording
+                    .try_peek()
+                    .is_ok_and(|current| *current == original_recording)
+        }) {
+            Ok(owner) => owner,
+            Err(error) => {
+                status.set(error);
+                return;
+            }
+        };
+        owner_state.set(Some(owner.clone()));
+        preview.set(None);
+        selected.set(BTreeSet::new());
         loaded_window.set(None);
         let path = report_path(&load_recording, "preview", window, None);
         busy.set(true);
         status.set("Loading recorded data…".into());
         spawn(async move {
             let result = saved_json::<Preview>(&path, owner.clone()).await;
-            if !owner.is_current() { return; }
+            if !owner.is_current() {
+                return;
+            }
             match result {
                 Ok(next) => {
                     loaded_window.set(window);
@@ -259,13 +320,17 @@ mod tests {
     }
     #[test]
     fn daq_download_extensions_remain_standard_and_selection_is_exact() {
-        assert_eq!(report_filename("daq_csv"),"telemetry-daq-sd.csv");
-        assert_eq!(report_filename("daq_tsv"),"telemetry-daq-sd.tsv");
-        let path=report_path("groundstation_recording_1.db","daq_tsv",Some((10,20)),Some(vec!["[\"DAQ\",\"KG1000\",0]".into()]));
+        assert_eq!(report_filename("daq_csv"), "telemetry-daq-sd.csv");
+        assert_eq!(report_filename("daq_tsv"), "telemetry-daq-sd.tsv");
+        let path = report_path(
+            "groundstation_recording_1.db",
+            "daq_tsv",
+            Some((10, 20)),
+            Some(vec!["[\"DAQ\",\"KG1000\",0]".into()]),
+        );
         assert!(path.contains("%64%61%71%5F%74%73%76"));
         assert!(!path.contains("[\"DAQ\""));
     }
-
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

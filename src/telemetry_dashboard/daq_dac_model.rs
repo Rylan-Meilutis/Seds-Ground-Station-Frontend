@@ -400,7 +400,11 @@ impl Waveform {
         }
     }
     pub(super) fn frequency_max(self) -> f64 {
-        if self == Waveform::Noise { 200_000.0 } else { 10_000.0 }
+        if self == Waveform::Noise {
+            200_000.0
+        } else {
+            10_000.0
+        }
     }
 }
 
@@ -542,7 +546,10 @@ impl ConfigDraft {
             if let Some(v) = num(desired, "sweep_s") {
                 draft.sweep_s = number_text(v);
             }
-            draft.ramp_down = desired.get("ramp_down").and_then(Value::as_bool).unwrap_or(false);
+            draft.ramp_down = desired
+                .get("ramp_down")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if let Some(v) = desired.get("log_sweep").and_then(Value::as_bool) {
                 draft.log_sweep = v;
             }
@@ -644,9 +651,16 @@ pub(super) fn config_body(channel: u8, draft: &ConfigDraft) -> Result<Value, Str
         None => {}
     }
     if !fields.custom {
-        body["steps"] = json!(if fields.steps { parse_whole(&draft.steps, "Steps", 2, 256)? } else { 2 });
-        body["dwell_ms"] =
-            json!(if fields.dwell { parse_whole(&draft.dwell_ms, "Dwell", 10, 20_000)? } else { 1000 });
+        body["steps"] = json!(if fields.steps {
+            parse_whole(&draft.steps, "Steps", 2, 256)?
+        } else {
+            2
+        });
+        body["dwell_ms"] = json!(if fields.dwell {
+            parse_whole(&draft.dwell_ms, "Dwell", 10, 20_000)?
+        } else {
+            1000
+        });
     }
     if fields.phase {
         body["phase_deg"] = json!(parse_finite(&draft.phase_deg, "Phase")?);
@@ -844,7 +858,8 @@ pub(super) enum SweepPreset {
 }
 
 impl SweepPreset {
-    pub(super) const ALL: [SweepPreset; 2] = [SweepPreset::Linearity, SweepPreset::FrequencyResponse];
+    pub(super) const ALL: [SweepPreset; 2] =
+        [SweepPreset::Linearity, SweepPreset::FrequencyResponse];
     pub(super) fn wire(self) -> &'static str {
         match self {
             SweepPreset::Linearity => "linearity",
@@ -858,7 +873,10 @@ impl SweepPreset {
         }
     }
     pub(super) fn from_wire(value: &str) -> Self {
-        Self::ALL.into_iter().find(|p| p.wire() == value).unwrap_or_default()
+        Self::ALL
+            .into_iter()
+            .find(|p| p.wire() == value)
+            .unwrap_or_default()
     }
 }
 
@@ -1303,16 +1321,48 @@ mod tests {
         );
         assert!(validation_body(Some("sar1"), 0, "0", Polarity::SMinus).is_err());
         assert_eq!(
-            sweep_body("sar1", 0, "1", Polarity::SMinus, "", " ", SweepPreset::Linearity).unwrap(),
+            sweep_body(
+                "sar1",
+                0,
+                "1",
+                Polarity::SMinus,
+                "",
+                " ",
+                SweepPreset::Linearity
+            )
+            .unwrap(),
             json!({"target": "sar1", "channel": 0, "attenuation": 1.0, "preset": "linearity"})
         );
         assert_eq!(
-            sweep_body("sar1", 1, "1", Polarity::SMinus, "11", "3000", SweepPreset::FrequencyResponse).unwrap(),
+            sweep_body(
+                "sar1",
+                1,
+                "1",
+                Polarity::SMinus,
+                "11",
+                "3000",
+                SweepPreset::FrequencyResponse
+            )
+            .unwrap(),
             json!({"target": "sar1", "channel": 1, "attenuation": 1.0, "steps": 11, "dwell_ms": 3000, "preset": "frequency_response"})
         );
         assert!(sweep_body("", 0, "1", Polarity::SMinus, "", "", SweepPreset::Linearity).is_err());
-        assert!(sweep_body("sar1", 0, "1", Polarity::SMinus, "1", "", SweepPreset::Linearity).is_err());
-        assert_eq!(SweepPreset::from_wire("frequency_response"), SweepPreset::FrequencyResponse);
+        assert!(
+            sweep_body(
+                "sar1",
+                0,
+                "1",
+                Polarity::SMinus,
+                "1",
+                "",
+                SweepPreset::Linearity
+            )
+            .is_err()
+        );
+        assert_eq!(
+            SweepPreset::from_wire("frequency_response"),
+            SweepPreset::FrequencyResponse
+        );
         assert_eq!(SweepPreset::from_wire("?"), SweepPreset::Linearity);
         assert_eq!(Polarity::from_wire("s_plus"), Polarity::SPlus);
         assert_eq!(Polarity::from_wire("anything"), Polarity::SMinus);
@@ -1464,23 +1514,83 @@ mod tests {
 
     #[test]
     fn new_waveforms_send_their_parameters() {
-        let square = ConfigDraft { waveform: Waveform::Square, duty_pct: "25".into(), phase_deg: "90".into(), ..ConfigDraft::default() };
+        let square = ConfigDraft {
+            waveform: Waveform::Square,
+            duty_pct: "25".into(),
+            phase_deg: "90".into(),
+            ..ConfigDraft::default()
+        };
         let body = config_body(0, &square).unwrap();
-        assert_eq!((body["duty_pct"].as_f64(), body["phase_deg"].as_f64()), (Some(25.0), Some(90.0)));
-        assert!(config_body(0, &ConfigDraft { duty_pct: "0".into(), ..square.clone() }).is_err());
-        let saw = ConfigDraft { waveform: Waveform::Sawtooth, ramp_down: true, ..ConfigDraft::default() };
+        assert_eq!(
+            (body["duty_pct"].as_f64(), body["phase_deg"].as_f64()),
+            (Some(25.0), Some(90.0))
+        );
+        assert!(
+            config_body(
+                0,
+                &ConfigDraft {
+                    duty_pct: "0".into(),
+                    ..square.clone()
+                }
+            )
+            .is_err()
+        );
+        let saw = ConfigDraft {
+            waveform: Waveform::Sawtooth,
+            ramp_down: true,
+            ..ConfigDraft::default()
+        };
         assert_eq!(config_body(0, &saw).unwrap()["ramp_down"], true);
-        let chirp = ConfigDraft { waveform: Waveform::Chirp, frequency_hz: "10".into(), frequency_stop_hz: "1000".into(), sweep_s: "5".into(), ..ConfigDraft::default() };
+        let chirp = ConfigDraft {
+            waveform: Waveform::Chirp,
+            frequency_hz: "10".into(),
+            frequency_stop_hz: "1000".into(),
+            sweep_s: "5".into(),
+            ..ConfigDraft::default()
+        };
         let body = config_body(1, &chirp).unwrap();
-        assert_eq!((body["frequency_stop_hz"].as_f64(), body["sweep_s"].as_f64(), body["log_sweep"].as_bool()), (Some(1000.0), Some(5.0), Some(true)));
-        assert!(config_body(1, &ConfigDraft { sweep_s: "0".into(), ..chirp }).is_err());
-        let noise = ConfigDraft { waveform: Waveform::Noise, frequency_hz: "50000".into(), ..ConfigDraft::default() };
+        assert_eq!(
+            (
+                body["frequency_stop_hz"].as_f64(),
+                body["sweep_s"].as_f64(),
+                body["log_sweep"].as_bool()
+            ),
+            (Some(1000.0), Some(5.0), Some(true))
+        );
+        assert!(
+            config_body(
+                1,
+                &ConfigDraft {
+                    sweep_s: "0".into(),
+                    ..chirp
+                }
+            )
+            .is_err()
+        );
+        let noise = ConfigDraft {
+            waveform: Waveform::Noise,
+            frequency_hz: "50000".into(),
+            ..ConfigDraft::default()
+        };
         assert_eq!(config_body(0, &noise).unwrap()["frequency_hz"], 50000.0);
         assert_eq!(Waveform::Noise.frequency_max(), 200_000.0);
         assert_eq!(Waveform::Noise.frequency_label(), "Sample rate (S/s)");
-        let stairs = ConfigDraft { waveform: Waveform::Staircase, steps: "256".into(), ..ConfigDraft::default() };
+        let stairs = ConfigDraft {
+            waveform: Waveform::Staircase,
+            steps: "256".into(),
+            ..ConfigDraft::default()
+        };
         assert_eq!(config_body(0, &stairs).unwrap()["steps"], 256);
-        assert!(config_body(0, &ConfigDraft { steps: "257".into(), ..stairs }).is_err());
+        assert!(
+            config_body(
+                0,
+                &ConfigDraft {
+                    steps: "257".into(),
+                    ..stairs
+                }
+            )
+            .is_err()
+        );
         for w in Waveform::ALL {
             assert_eq!(Waveform::from_wire(w.wire()), Some(w));
         }
@@ -1498,7 +1608,15 @@ mod tests {
         };
         let body = config_body(0, &draft).unwrap();
         assert_eq!(body["waveform"], "arbitrary");
-        assert_eq!((body["amplitude_v"].as_f64(), body["offset_v"].as_f64(), body["frequency_hz"].as_f64(), body["phase_deg"].as_f64()), (Some(2.0), Some(3.2), Some(50.0), Some(45.0)));
+        assert_eq!(
+            (
+                body["amplitude_v"].as_f64(),
+                body["offset_v"].as_f64(),
+                body["frequency_hz"].as_f64(),
+                body["phase_deg"].as_f64()
+            ),
+            (Some(2.0), Some(3.2), Some(50.0), Some(45.0))
+        );
         assert_eq!(body["custom"]["kind"], "expression");
         assert!(body.get("steps").is_none() && body.get("duty_pct").is_none());
         let mut blank = draft.clone();
@@ -1520,7 +1638,10 @@ mod tests {
         wav.custom.wav_rate = "8000".into();
         let body = config_body(0, &wav).unwrap();
         assert!(body.get("frequency_hz").is_none());
-        assert_eq!(body["custom"], json!({"kind": "wav", "data_base64": "UklGRg==", "normalize": true, "playback_rate_hz": 8000.0}));
+        assert_eq!(
+            body["custom"],
+            json!({"kind": "wav", "data_base64": "UklGRg==", "normalize": true, "playback_rate_hz": 8000.0})
+        );
         wav.custom.wav_rate = "300000".into();
         assert!(config_body(0, &wav).is_err());
         // A kept-alive custom request reloads into the draft (no WAV data is kept).
@@ -1531,7 +1652,14 @@ mod tests {
             "samples": 512, "update_hz": 2560.0, "table_crc": "A7B93781", "table_crc_ok": true
         })).unwrap();
         let d = ConfigDraft::from_channel(&channel);
-        assert_eq!((d.waveform, d.custom.expression.as_str(), d.phase_deg.as_str()), (Waveform::Arbitrary, "sin(2*pi*x)", "30"));
+        assert_eq!(
+            (
+                d.waveform,
+                d.custom.expression.as_str(),
+                d.phase_deg.as_str()
+            ),
+            (Waveform::Arbitrary, "sin(2*pi*x)", "30")
+        );
         assert_eq!((channel.samples, channel.table_crc_ok), (512, Some(true)));
     }
 }
