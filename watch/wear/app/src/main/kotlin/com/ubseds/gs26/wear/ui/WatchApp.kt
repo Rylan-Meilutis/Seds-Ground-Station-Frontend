@@ -61,13 +61,13 @@ import com.ubseds.gs26.wear.core.ConnectionStatus
 import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectInfo
 import com.ubseds.gs26.wear.core.LinkRoute
-import com.ubseds.gs26.wear.core.PageAction
 import com.ubseds.gs26.wear.core.ItemDisplay
 import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.Page
 import com.ubseds.gs26.wear.core.PageKind
 import com.ubseds.gs26.wear.core.StatusLine
 import com.ubseds.gs26.wear.core.StatusTone
+import com.ubseds.gs26.wear.core.Resume
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.alertRows
 import kotlinx.coroutines.delay
@@ -77,7 +77,7 @@ val AlertRed = Color(0xFFFF5252)
 val Dim = Color(0xFF9E9E9E)
 
 @Composable
-fun WatchApp(link: PhoneLink) {
+fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
     val state by link.state.collectAsStateWithLifecycle()
     val phoneReachable by link.phoneReachable.collectAsStateWithLifecycle()
     // One shared tick drives T-clocks, ages and link-loss detection.
@@ -89,7 +89,8 @@ fun WatchApp(link: PhoneLink) {
     }
     val direct by link.direct.state.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf<PageAction?>(null) }
+    // Layout editor on screen: "dashboard", "cards" or "tabs".
+    var editor by rememberSaveable { mutableStateOf<String?>(null) }
     val watchFix = remember { mutableStateOf<Location?>(null) }
     // Recovery search: location runs while this watch shares its track.
     val search by link.search.collectAsStateWithLifecycle()
@@ -126,11 +127,21 @@ fun WatchApp(link: PhoneLink) {
         freshMs = Direct.phoneFreshMs(state.settings.power),
     )
     val view = state.viewing(route, direct.snapshot, direct.receivedAtMs, direct.provision?.address.orEmpty())
-    val status = ConnectionStatus.of(
-        view.snapshot, view.elapsedMs(now), phoneReachable, route,
-        DirectInfo(direct.configured, direct.polling, direct.error),
+    // Just back on screen: "Updating · last data … ago" instead of an alert
+    // while the first live snapshot or poll is on its way (core Resume).
+    val resumedAt by link.resumedAtMs.collectAsStateWithLifecycle()
+    val status = Resume.status(
+        ConnectionStatus.of(
+            view.snapshot, view.elapsedMs(now), phoneReachable, route,
+            DirectInfo(direct.configured, direct.polling, direct.error),
+        ),
+        resumedAtMs = resumedAt,
+        nowMs = now,
+        hasSnapshot = view.snapshot != null,
+        canAnswer = phoneReachable || direct.configured,
+        ageMs = view.elapsedMs(now),
     )
-    val actions = PageActions(view, now, direct, onPress = { confirming = it })
+    val actions = PageActions(view, now, direct, link)
     // The tile / notification asks for the voice page (and to join).
     val openPage by MainActivity.openPage.collectAsStateWithLifecycle()
     var joinRequest by remember { mutableIntStateOf(0) }
@@ -138,7 +149,7 @@ fun WatchApp(link: PhoneLink) {
     LaunchedEffect(openPage) {
         if (openPage == "voice") {
             joinRequest++
-            confirming = null
+            editor = null
             showSettings = false
             // Without a voice page in the layout, show it on its own.
             voiceOverlay = view.pages().none { it.kind == PageKind.VOICE }
@@ -147,30 +158,36 @@ fun WatchApp(link: PhoneLink) {
     }
 
     MaterialTheme {
-        Scaffold(timeText = { TimeText() }) {
-            val pending = confirming
+        Scaffold(timeText = { if (!ambient) TimeText() }) {
+            val open = editor
             when {
-                pending != null -> {
-                    BackHandler { confirming = null }
-                    ActionConfirmScreen(pending, view, link, onDone = { confirming = null })
-                }
+                ambient -> AmbientScreen(view, status, now)
+                open != null && state.snapshot != null -> LayoutEditor(open, state, link, onClose = { editor = null })
                 voiceOverlay -> {
                     BackHandler { voiceOverlay = false }
                     VoicePage(link, visible = true, joinRequest = joinRequest)
                 }
                 showSettings && state.snapshot != null -> {
                     BackHandler { showSettings = false }
-                    SettingsScreen(state, link, onDone = { showSettings = false })
+                    SettingsScreen(state, link, onEdit = { editor = it }, onDone = { showSettings = false })
                 }
-                else -> MainPager(view, status, route, now, link, watchFix, actions, joinRequest, onOpenSettings = { showSettings = true })
+                else -> MainPager(
+                    view, status, route, now, link, watchFix, actions, joinRequest,
+                    onOpenSettings = { showSettings = true },
+                    onEdit = { if (state.snapshot != null) editor = it },
+                )
             }
         }
     }
 }
 
 /**
- * Horizontal pages: Status (the landing page), Alerts, the pages chosen in
- * the watch settings (the cycle page pages vertically), Settings last.
+ * A few horizontal tabs, each scrolling or paging vertically, like the
+ * Apple Watch: Dashboard first (the landing tab: state, T-clock, link,
+ * alerts and the highlighted data and actions), Data (every items page as
+ * a card), then the other pages chosen in the watch settings in their order
+ * (Actions, Cycle, Recovery, Voice), Settings last. Touch and hold the
+ * Dashboard or Data tab to rearrange it; elsewhere it opens the settings.
  */
 @Composable
 private fun MainPager(
@@ -183,26 +200,29 @@ private fun MainPager(
     actions: PageActions,
     joinRequest: Int,
     onOpenSettings: () -> Unit,
+    onEdit: (String) -> Unit,
 ) {
-    val pages = state.pages()
-    val count = FIXED_PAGES + pages.size + 1 // final page opens settings
+    val tabs = tabPages(state.pages())
+    val count = FIXED_TABS + tabs.size + 1 // final tab opens settings
     val pager = rememberPagerState { count }
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val current: Page? = pages.getOrNull(pager.currentPage - FIXED_PAGES)
+    val current: Page? = tabs.getOrNull(pager.currentPage - FIXED_TABS)
     val currentName = when (pager.currentPage) {
-        0 -> "status"
-        1 -> "alerts"
+        DASHBOARD_TAB -> "dashboard"
+        DATA_TAB -> "data"
         count - 1 -> "settings"
         else -> current?.id
     }
 
     val openPage by MainActivity.openPage.collectAsStateWithLifecycle()
-    LaunchedEffect(openPage, pages.map { it.id }) {
+    LaunchedEffect(openPage, tabs.map { it.id }) {
         val target = openPage ?: return@LaunchedEffect
-        val index = pages.indexOfFirst { it.id == target || (target == "voice" && it.kind == PageKind.VOICE) }
-        if (index >= 0) pager.scrollToPage(FIXED_PAGES + index)
+        val index = tabs.indexOfFirst { it.id == target || (target == "voice" && it.kind == PageKind.VOICE) }
+        if (index >= 0) pager.scrollToPage(FIXED_TABS + index)
         MainActivity.openPage.value = null
     }
+    // A tab that disappeared (turned off) falls back to the dashboard, never to Settings.
+    LaunchedEffect(count) { if (pager.currentPage >= count - 1 && count > FIXED_TABS + 1) pager.scrollToPage(DASHBOARD_TAB) }
 
     LaunchedEffect(currentName) {
         link.currentPage = currentName
@@ -211,19 +231,26 @@ private fun MainPager(
 
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
-            val page = pages.getOrNull(index - FIXED_PAGES)
+            val page = tabs.getOrNull(index - FIXED_TABS)
             val visible = index == pager.currentPage && resumed.isAtLeast(Lifecycle.State.RESUMED)
+            val longPress: () -> Unit = when (index) {
+                DASHBOARD_TAB -> ({ onEdit(EDIT_DASHBOARD) })
+                DATA_TAB -> ({ onEdit(EDIT_CARDS) })
+                else -> onOpenSettings
+            }
             Column(
-                Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onOpenSettings() }) },
+                Modifier.fillMaxSize().pointerInput(index) { detectTapGestures(onLongPress = { longPress() }) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (index >= FIXED_PAGES) Banners(state, status)
+                // The Actions tab has no banners: its six buttons fill the
+                // screen and each says when the link or the station stops it.
+                if (page != null && page.kind != PageKind.ACTIONS) Banners(state, status)
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
-                        index == 0 -> StatusPage(state, status, route, now, link)
-                        index == 1 -> AlertsPage(state, status)
+                        index == DASHBOARD_TAB -> DashboardTab(state, status, route, now, link, actions, visible, onEdit = { onEdit(EDIT_DASHBOARD) })
+                        index == DATA_TAB -> DataTab(state, status, now, actions, visible, onEdit = { onEdit(EDIT_CARDS) })
                         page == null -> SettingsEntry(onOpenSettings, enabled = state.snapshot != null)
-                        page.kind == PageKind.ITEMS -> ItemsPage(page, state, now)
+                        page.kind == PageKind.ACTIONS -> ActionsTab(page, actions, visible)
                         page.kind == PageKind.CYCLE -> CyclePage(state, now, visible, onLongPress = onOpenSettings)
                         page.kind == PageKind.VOICE -> VoicePage(link, visible, joinRequest)
                         page.kind == PageKind.COMPASS -> CompassPage(
@@ -237,16 +264,26 @@ private fun MainPager(
                         else -> Message("Update the watch app")
                     }
                 }
-                // Opt-in page actions stay pinned below the content.
-                if (page != null && page.actions.isNotEmpty()) ActionsRow(page.actions, actions)
+                // Opt-in buttons of a page with a tab of its own stay pinned below it.
+                if (page != null && page.kind != PageKind.ACTIONS && page.actions.isNotEmpty()) {
+                    ActionsGrid(page.actions, actions, active = visible, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp))
+                }
             }
         }
         PageDots(count, pager.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
     }
 }
 
-/** Status and Alerts come before the configured pages. */
-private const val FIXED_PAGES = 2
+/** Pages with a tab of their own: everything but the dashboard and the items pages (the Dashboard and Data tabs). */
+fun tabPages(pages: List<Page>): List<Page> = pages.filter { it.kind != PageKind.ITEMS && it.kind != PageKind.DASHBOARD }
+
+/** Dashboard and Data come before the configured tabs. */
+private const val DASHBOARD_TAB = 0
+private const val DATA_TAB = 1
+private const val FIXED_TABS = 2
+const val EDIT_DASHBOARD = "dashboard"
+const val EDIT_CARDS = "cards"
+const val EDIT_TABS = "tabs"
 
 fun toneColor(tone: StatusTone): Color = when (tone) {
     StatusTone.OK -> Color(0xFF66BB6A)
@@ -288,31 +325,9 @@ private fun Banners(state: WatchState, status: ConnectionStatus) {
     }
 }
 
-/** Landing page: flight state, T-clock, the data path ("Via phone" / "Direct to GS") and the station. */
-@Composable
-private fun StatusPage(state: WatchState, status: ConnectionStatus, route: LinkRoute, now: Long, link: PhoneLink) {
-    val listState = rememberScalingLazyListState()
-    val search by link.search.collectAsStateWithLifecycle()
-    val searchInfo = state.snapshot?.search
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        if (searchInfo?.active == true || search.pending.isNotEmpty()) item { SearchSection(link, searchInfo, search) }
-        if (state.snapshot?.mode == Mode.DEMO) item { Text("DEMO", fontSize = 11.sp, color = Amber) }
-        for (id in listOf("flight_state", "t_clock")) {
-            if (state.snapshot?.items?.containsKey(id) == true) item { StatusItem(state.item(id, now)) }
-        }
-        item { StatusText(status.phone) }
-        status.station?.let { item { StatusText(it) } }
-        status.direct?.let { item { StatusText(it) } }
-        if (route == LinkRoute.DIRECT) item { Text("Phone app not needed right now", fontSize = 10.sp, color = Dim) }
-        if (status.openPhoneApp && status.phone.text != ConnectionStatus.OPEN_PHONE_APP) {
-            item { Text(ConnectionStatus.OPEN_PHONE_APP, fontSize = 11.sp, color = Dim, textAlign = TextAlign.Center) }
-        }
-    }
-}
-
 /** Recovery search on the watch: the explicit opt-in, a clear indicator while sharing, stop. */
 @Composable
-private fun SearchSection(link: PhoneLink, info: SearchInfo?, search: SearchRecorder) {
+fun SearchSection(link: PhoneLink, info: SearchInfo?, search: SearchRecorder) {
     var confirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -346,7 +361,7 @@ private fun SearchSection(link: PhoneLink, info: SearchInfo?, search: SearchReco
 }
 
 @Composable
-private fun StatusItem(item: ItemDisplay) {
+fun StatusItem(item: ItemDisplay) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(item.label, fontSize = 11.sp, color = Dim, maxLines = 1)
         Text(
@@ -361,36 +376,11 @@ private fun StatusItem(item: ItemDisplay) {
 }
 
 @Composable
-private fun StatusText(line: StatusLine) {
+fun StatusText(line: StatusLine) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.size(6.dp).background(toneColor(line.tone), CircleShape))
         Spacer(Modifier.width(6.dp))
         Text(line.text, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Items the phone flags at warn or alert level, plus link problems. */
-@Composable
-private fun AlertsPage(state: WatchState, status: ConnectionStatus) {
-    val rows = alertRows(state.snapshot)
-    val listState = rememberScalingLazyListState()
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-        item { Text("Alerts", style = MaterialTheme.typography.caption1, color = Dim) }
-        if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) item { StatusText(status.phone) }
-        status.station?.takeIf { it.tone == StatusTone.WARN || it.tone == StatusTone.ALERT }?.let { item { StatusText(it) } }
-        status.direct?.takeIf { it.tone == StatusTone.ALERT }?.let { item { StatusText(it) } }
-        items(rows.size) { i ->
-            val row = rows[i]
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(row.label, fontSize = 11.sp, color = Dim, maxLines = 1)
-                Text(row.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = levelColor(row.level), maxLines = 1)
-            }
-        }
-        if (rows.isEmpty()) {
-            item {
-                Text(if (state.snapshot == null) "No data from the phone yet" else "No alerts", fontSize = 12.sp, color = Dim)
-            }
-        }
     }
 }
 

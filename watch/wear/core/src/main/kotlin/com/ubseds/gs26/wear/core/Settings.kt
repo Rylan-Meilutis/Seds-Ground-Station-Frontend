@@ -82,6 +82,39 @@ data class WatchSettings(
             if (p.id != page) p else p.copy(items = moveIn(p.items.ifEmpty { defaults }, up) { it == item })
         })
 
+    /**
+     * Replaces a page's rows (the layout editor's result): duplicates
+     * dropped, at most [MAX_PAGE_ITEMS]. An empty dashboard list means the
+     * station's defaults; an items page keeps its rows instead of emptying.
+     */
+    fun setPageItems(page: String, items: List<String>): WatchSettings {
+        val rows = items.distinct().take(MAX_PAGE_ITEMS)
+        if (rows.isEmpty() && page != DASHBOARD_PAGE_ID) return this
+        return copy(pages = pages.map { if (it.id == page) it.copy(items = rows) else it })
+    }
+
+    /** Replaces the dashboard's highlighted actions (empty: the station's defaults), at most [MAX_DASHBOARD_ACTIONS]. */
+    fun setDashboardActions(cmds: List<String>): WatchSettings {
+        val list = cmds.distinct().take(MAX_DASHBOARD_ACTIONS)
+        return copy(pages = pages.map { if (it.id == DASHBOARD_PAGE_ID) it.copy(actions = list) else it })
+    }
+
+    /**
+     * Shows [shown] (in that order) out of the pages in [among] and turns the
+     * rest of [among] off. Those pages keep the slots they hold among the
+     * others: arranging the Data tab's cards (items pages) leaves the tab
+     * order alone, and arranging the tabs leaves the cards alone.
+     */
+    fun arrangePages(shown: List<String>, among: Set<String>): WatchSettings {
+        val slots = pages.indices.filter { pages[it].id in among }
+        val current = slots.map { pages[it] }
+        val ordered = shown.mapNotNull { id -> current.firstOrNull { it.id == id }?.copy(enabled = true) } +
+            current.filter { it.id !in shown }.map { it.copy(enabled = false) }
+        val next = pages.toMutableList()
+        for ((slot, page) in slots.zip(ordered)) next[slot] = page
+        return copy(pages = next)
+    }
+
     /** Removes an action button (adding is done on the phone, which knows what the station permits). */
     fun removePageAction(page: String, cmd: String): WatchSettings =
         copy(pages = pages.map { p -> if (p.id != page) p else p.copy(actions = p.actions - cmd) })
@@ -106,7 +139,14 @@ data class WatchSettings(
         const val MAX_STALE_S = 600
         const val MAX_CYCLE_ITEMS = 12
         const val MAX_PAGE_ITEMS = 8
+        /** Action buttons on one items page. */
         const val MAX_PAGE_ACTIONS = 2
+        /** Highlighted actions on the dashboard. */
+        const val MAX_DASHBOARD_ACTIONS = 6
+        /** Actions on the Actions page (the station's watch token limit). */
+        const val MAX_ACTIONS_PAGE_ACTIONS = 64
+        /** Settings id of the landing dashboard. */
+        const val DASHBOARD_PAGE_ID = "dashboard"
 
         const val NORTH_TRUE = "true"
         const val NORTH_MAGNETIC = "magnetic"
@@ -142,19 +182,48 @@ data class PageSetting(
 )
 
 /**
+ * How many actions a page of this kind shows: six highlighted on the
+ * dashboard, every offered one on the Actions page, two elsewhere.
+ */
+fun actionLimit(kind: String): Int = when (kind) {
+    PageKind.DASHBOARD -> WatchSettings.MAX_DASHBOARD_ACTIONS
+    PageKind.ACTIONS -> WatchSettings.MAX_ACTIONS_PAGE_ACTIONS
+    else -> WatchSettings.MAX_PAGE_ACTIONS
+}
+
+/**
  * Pages to show for [settings], resolved against the phone's catalog (used
- * while a local edit has not been echoed yet). Rows come from the settings
- * (the catalog's when none are set); actions are truncated to two, then
- * limited to those the phone published on some page, i.e. the ones the
- * station permits. Checked against the `page_layout` vectors.
+ * while a local edit has not been echoed yet; otherwise the snapshot's
+ * `pages` are authoritative). Rows come from the settings (the catalog's
+ * when none are set); actions are truncated to the page kind's limit, then
+ * limited to those the phone published on some page or lists on the
+ * catalog's Actions page, i.e. the ones the station permits. The dashboard
+ * follows the station's defaults (the catalog page) until the user arranges
+ * their own; the Actions page follows the published one. Checked against
+ * the `page_layout` vectors; mirrors WatchCore `resolvedPages`.
  */
 fun resolvedPages(settings: WatchSettings, catalog: List<Page>, published: List<Page> = emptyList()): List<Page> {
     val permitted = LinkedHashMap<String, PageAction>()
     for (page in published) for (action in page.actions) permitted.putIfAbsent(action.cmd, action)
+    // The catalog's Actions page lists every offered action (without
+    // confirmation text): a dashboard highlight just added on the watch.
+    for (page in catalog) if (page.kind == PageKind.ACTIONS) for (action in page.actions) permitted.putIfAbsent(action.cmd, action)
     return settings.pages.filter { it.enabled }.mapNotNull { s ->
         val page = catalog.firstOrNull { it.id == s.id } ?: return@mapNotNull null
-        val items = if (page.kind == PageKind.ITEMS && s.items.isNotEmpty()) s.items.take(WatchSettings.MAX_PAGE_ITEMS) else page.items
-        val actions = s.actions.take(WatchSettings.MAX_PAGE_ACTIONS).mapNotNull { permitted[it] }.distinctBy { it.cmd }
+        var items = page.items
+        val wanted = when (page.kind) {
+            PageKind.ITEMS -> {
+                if (s.items.isNotEmpty()) items = s.items.take(WatchSettings.MAX_PAGE_ITEMS)
+                s.actions
+            }
+            PageKind.DASHBOARD -> {
+                if (s.items.isNotEmpty()) items = s.items.take(WatchSettings.MAX_PAGE_ITEMS)
+                s.actions.ifEmpty { page.actions.map { it.cmd } }
+            }
+            PageKind.ACTIONS -> (published.firstOrNull { it.id == s.id } ?: page).actions.map { it.cmd }
+            else -> s.actions
+        }
+        val actions = wanted.take(actionLimit(page.kind)).distinct().mapNotNull { permitted[it] }
         page.copy(items = items, actions = actions)
     }
 }

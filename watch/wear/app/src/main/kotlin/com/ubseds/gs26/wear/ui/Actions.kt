@@ -1,59 +1,76 @@
 package com.ubseds.gs26.wear.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
-import androidx.wear.compose.material.CompactChip
 import androidx.wear.compose.material.Text
 import com.ubseds.gs26.wear.DirectLink
+import com.ubseds.gs26.wear.Haptics
 import com.ubseds.gs26.wear.PhoneLink
+import com.ubseds.gs26.wear.core.ActionButtonState
+import com.ubseds.gs26.wear.core.ActionGridPage
+import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
-import com.ubseds.gs26.wear.core.ConfirmStyle
+import com.ubseds.gs26.wear.core.ConfirmText
 import com.ubseds.gs26.wear.core.Mode
+import com.ubseds.gs26.wear.core.Page
 import com.ubseds.gs26.wear.core.PageAction
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.actionButton
+import com.ubseds.gs26.wear.core.actionGridPages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** What the action buttons need: the shown state, the direct link, and where a press goes. */
+/** What the action buttons need: the shown state, the direct link, and the link that sends. */
 class PageActions(
     val view: WatchState,
     val now: Long,
     val direct: DirectLink.State,
-    val onPress: (PageAction) -> Unit,
+    val link: PhoneLink,
 ) {
     /** The shown data is recent enough to act on. */
     val fresh: Boolean
@@ -61,145 +78,321 @@ class PageActions(
             val snap = view.snapshot ?: return false
             return snap.mode == Mode.LIVE && view.elapsedMs(now) <= snap.linkTimeoutS * 1000
         }
+
+    fun state(action: PageAction): ActionButtonState =
+        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured)
 }
 
-/**
- * The page's opt-in action buttons (at most two), with the station's enable
- * state and reason. A press only opens the confirmation. Logic: core
- * `actionButton`.
- */
-@Composable
-fun ActionsRow(actions: List<PageAction>, ctx: PageActions) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (action in actions) {
-            val state = actionButton(action.abort, ctx.view.snapshot?.actions?.get(action.cmd), ctx.fresh, ctx.direct.configured)
-            CompactChip(
-                onClick = { ctx.onPress(action) },
-                enabled = state.enabled,
-                label = {
-                    Text(
-                        if (state.note != null && !state.enabled) "${action.title} · ${state.note}" else action.title,
-                        fontSize = 10.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                colors = if (action.abort) {
-                    ChipDefaults.chipColors(backgroundColor = AlertRed, contentColor = Color.White)
-                } else {
-                    ChipDefaults.secondaryChipColors()
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
+private val AbortRed = Color(0xFFD32F2F)
+private val TileBlue = Color(0xFF263D52)
+private val ConfirmOrange = Color(0xFFEF6C00)
+private val PanelGrey = Color(0xFF1E2327)
+private val Ok = Color(0xFF66BB6A)
 
 /**
- * Confirmation and result for one press: Abort needs a tap on "Confirm
- * ABORT"; everything else a press-and-hold until the ring fills. The result
- * shows accepted, refused with the station's reason, or outcome unknown.
+ * Action buttons with a confirm step, used by the Actions tab (a fixed 2 x 3
+ * grid per screen), the dashboard's highlighted actions and a data card's
+ * buttons; the same behaviour as the Apple Watch (`ActionsGrid`).
+ *
+ * Tapping a button expands it into Cancel and Confirm with the exact
+ * command that will be sent and the station's confirmation text. Only
+ * Confirm sends; it is inert for half a second (an accidental double tap
+ * cannot send) except for Abort, whose Confirm is live at once. The step
+ * closes by itself after 6 s without a tap (a shown result after 4 s) and
+ * when the grid leaves the screen. A button shows the station's enable
+ * state and reason; Abort is never disabled. The press goes to the
+ * station's ordinary POST /api/command with the watch token (never
+ * retried), with a haptic on send and on the result. Logic: core
+ * `actionButton`, `ConfirmText`, `ActionLayout`.
+ *
+ * [fixedRows]: rows of a grid that fills the given height (Actions tab);
+ * null sizes the rows to their content (inside a scrolling list).
  */
 @Composable
-fun ActionConfirmScreen(action: PageAction, view: WatchState, link: PhoneLink, onDone: () -> Unit) {
+fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fixedRows: Int? = null, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf<PageAction?>(null) }
+    var armed by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ActionResult?>(null) }
-    val style = if (action.abort) ConfirmStyle.TAP else ConfirmStyle.HOLD
-    val reason = view.snapshot?.actions?.get(action.cmd)?.reason
-    val send: () -> Unit = {
-        if (!sending && result == null) {
-            sending = true
-            scope.launch {
-                result = link.direct.send(action.cmd)
-                sending = false
+    // Restarts the auto-close wait (expand, result).
+    var interaction by remember { mutableIntStateOf(0) }
+
+    val collapse: () -> Unit = {
+        open = null
+        result = null
+        armed = false
+        interaction++
+    }
+    LaunchedEffect(active) { if (!active && open != null) collapse() }
+    // An action that disappeared (the station stopped offering it) closes its step.
+    LaunchedEffect(actions.map { it.cmd }) { if (open != null && actions.none { it.cmd == open?.cmd }) collapse() }
+    LaunchedEffect(interaction) {
+        if (open == null) return@LaunchedEffect
+        delay(if (result != null) ActionLayout.RESULT_SHOW_MS else ActionLayout.CONFIRM_TIMEOUT_MS)
+        if (!sending) collapse()
+    }
+    val pending = open
+    LaunchedEffect(pending?.cmd) {
+        val action = pending ?: return@LaunchedEffect
+        val wait = ActionLayout.confirmArmDelayMs(action.abort)
+        armed = wait == 0L
+        if (!armed) {
+            delay(wait)
+            armed = true
+        }
+    }
+    val expand: (PageAction) -> Unit = { action ->
+        open = action
+        result = null
+        sending = false
+        interaction++
+    }
+    val send: (PageAction) -> Unit = send@{ action ->
+        if (!armed || sending || result != null || open?.cmd != action.cmd) return@send
+        sending = true
+        Haptics.play(context, Haptics.Kind.CLICK)
+        scope.launch {
+            val outcome = ctx.link.direct.send(action.cmd)
+            sending = false
+            Haptics.play(
+                context,
+                when (outcome.outcome) {
+                    ActionOutcome.ACCEPTED -> Haptics.Kind.SUCCESS
+                    ActionOutcome.REFUSED -> Haptics.Kind.FAILURE
+                    ActionOutcome.UNKNOWN -> Haptics.Kind.RETRY
+                },
+            )
+            // Shown only while this action's step is still open.
+            if (open?.cmd == action.cmd) {
+                result = outcome
+                interaction++
             }
         }
     }
-    val listState = rememberScalingLazyListState()
-    ScalingLazyColumn(state = listState, horizontalAlignment = Alignment.CenterHorizontally) {
-        item { Text(action.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center) }
-        val done = result
-        when {
-            done != null -> {
-                item { ResultText(done) }
-                item { Chip(onClick = onDone, label = { Text("Done") }, colors = ChipDefaults.primaryChipColors()) }
-            }
-            sending -> item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
-                    Text("Sending to the station…", fontSize = 11.sp, color = Dim)
-                }
-            }
-            else -> {
-                reason?.let { item { Text(it, fontSize = 11.sp, color = Dim, textAlign = TextAlign.Center) } }
-                link.direct.state.value.provision?.let { p ->
-                    item { Text("Station: ${p.address}", fontSize = 10.sp, color = Dim) }
-                }
-                if (style == ConfirmStyle.TAP) {
-                    item {
-                        Button(
-                            onClick = send,
-                            colors = ButtonDefaults.buttonColors(backgroundColor = AlertRed),
-                            modifier = Modifier.size(72.dp),
-                        ) { Text("Confirm\nABORT", fontSize = 11.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold) }
+
+    Box(modifier) {
+        if (pending != null) {
+            ConfirmPanel(
+                action = pending,
+                state = ctx.state(pending),
+                armed = armed,
+                sending = sending,
+                result = result,
+                fill = fixedRows != null,
+                confirm = { send(pending) },
+                cancel = collapse,
+            )
+        } else if (fixedRows != null) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                for (row in 0 until fixedRows) {
+                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                        for (column in 0 until GRID_COLUMNS) {
+                            val action = actions.getOrNull(row * GRID_COLUMNS + column)
+                            if (action != null) {
+                                ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight()) { expand(action) }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
-                } else {
-                    item { HoldToConfirm(onConfirmed = send) }
                 }
-                item { Chip(onClick = onDone, label = { Text("Cancel") }, colors = ChipDefaults.secondaryChipColors()) }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                for (pair in actions.chunked(GRID_COLUMNS)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                        for (action in pair) {
+                            ActionTile(action, ctx.state(action), Modifier.weight(1f).heightIn(min = 44.dp)) { expand(action) }
+                        }
+                        if (pair.size < GRID_COLUMNS) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }
 }
 
-/** Press and hold until the ring fills (1.5 s); releasing early cancels. */
+/** One button: the action's label and, when the station disables it, its reason. */
 @Composable
-private fun HoldToConfirm(onConfirmed: () -> Unit) {
-    var holding by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(holding) {
-        if (!holding) {
-            progress = 0f
-            return@LaunchedEffect
-        }
-        val start = System.currentTimeMillis()
-        while (holding) {
-            progress = ((System.currentTimeMillis() - start) / HOLD_MS.toFloat()).coerceAtMost(1f)
-            if (progress >= 1f) {
-                holding = false
-                onConfirmed()
-                break
+private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, tap: () -> Unit) {
+    Button(
+        onClick = tap,
+        enabled = state.enabled,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(backgroundColor = if (action.abort) AbortRed else TileBlue, contentColor = Color.White),
+        modifier = modifier.semantics { contentDescription = action.title + (state.note?.let { ", $it" } ?: ", opens Confirm and Cancel") },
+    ) {
+        Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                action.title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            state.note?.let {
+                Text(it, fontSize = 8.sp, color = Color(0xFFCFD8DC), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            delay(30)
         }
     }
-    Box(
-        Modifier.size(80.dp).background(Color(0xFF263238), CircleShape).pointerInput(Unit) {
-            detectTapGestures(onPress = {
-                holding = true
-                tryAwaitRelease()
-                holding = false
-            })
-        },
-        contentAlignment = Alignment.Center,
+}
+
+/** The expanded step: what will be sent, then Cancel and Confirm (or the station's answer and Done). */
+@Composable
+private fun ConfirmPanel(
+    action: PageAction,
+    state: ActionButtonState,
+    armed: Boolean,
+    sending: Boolean,
+    result: ActionResult?,
+    fill: Boolean,
+    confirm: () -> Unit,
+    cancel: () -> Unit,
+) {
+    val text = ConfirmText.of(action)
+    Column(
+        (if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+            .background(PanelGrey, RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(progress = progress, modifier = Modifier.size(78.dp), indicatorColor = Amber, strokeWidth = 5.dp)
-        Text(if (holding) "Keep\nholding" else "Hold to\nsend", fontSize = 11.sp, textAlign = TextAlign.Center)
+        Column(
+            (if (fill) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text.label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (action.abort) Color(0xFFFF5252) else Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(text.command, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            text.title?.let { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
+            text.message?.let { Text(it, fontSize = 10.sp, textAlign = TextAlign.Center) }
+            when {
+                result != null -> ResultText(result)
+                sending -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Text(" Sending to the station…", fontSize = 10.sp, color = Dim)
+                }
+                !state.enabled && state.note != null -> Text(state.note!!, fontSize = 10.sp, color = Amber, textAlign = TextAlign.Center)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        if (result != null) {
+            Button(
+                onClick = cancel,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.secondaryButtonColors(),
+                modifier = Modifier.fillMaxWidth(0.7f).height(34.dp),
+            ) { Text("Done", fontSize = 12.sp) }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(
+                    onClick = cancel,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.secondaryButtonColors(),
+                    modifier = Modifier.weight(1f).height(36.dp).semantics { contentDescription = "Cancel" },
+                ) { Text("✕", fontSize = 14.sp) }
+                Button(
+                    onClick = confirm,
+                    enabled = armed && state.enabled && !sending,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = if (action.abort) AbortRed else ConfirmOrange, contentColor = Color.White),
+                    modifier = Modifier.weight(1.6f).height(36.dp).semantics { contentDescription = "Confirm ${text.label}" },
+                ) { Text(text.button, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
     }
 }
 
 @Composable
 private fun ResultText(result: ActionResult) {
-    val color = when (result.outcome) {
-        ActionOutcome.ACCEPTED -> Color(0xFF66BB6A)
-        ActionOutcome.REFUSED -> AlertRed
-        ActionOutcome.UNKNOWN -> Amber
+    val (mark, color) = when (result.outcome) {
+        ActionOutcome.ACCEPTED -> "✓" to Ok
+        ActionOutcome.REFUSED -> "✕" to AlertRed
+        ActionOutcome.UNKNOWN -> "?" to Amber
     }
-    Text(result.text, color = color, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
+    Text("$mark ${result.text}", color = color, fontSize = 11.sp, textAlign = TextAlign.Center)
 }
 
-private const val HOLD_MS = 1_500L
+/**
+ * The Actions tab: every watch action the station offers this account,
+ * grouped and ordered like the phone's Actions tab (the phone sends them
+ * that way). Six per screen in a 2 x 3 grid that never scrolls; more
+ * actions, or the next section, are on the next screen (vertical pager:
+ * rotary input or swipe). Logic: core `actionGridPages`.
+ */
+@Composable
+fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
+    val screens = actionGridPages(page.actions)
+    if (screens.isEmpty()) {
+        return Message("${page.title}\n\nThe station offers no watch actions for your account, or the list has not arrived yet.")
+    }
+    val pager = rememberPagerState { screens.size }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    var rotary by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
+    Box(
+        Modifier.fillMaxSize()
+            .onRotaryScrollEvent { event ->
+                rotary += event.verticalScrollPixels
+                val step = when {
+                    rotary > ROTARY_PAGE_PX -> 1
+                    rotary < -ROTARY_PAGE_PX -> -1
+                    else -> 0
+                }
+                if (step != 0) {
+                    rotary = 0f
+                    val target = (pager.currentPage + step).coerceIn(0, screens.size - 1)
+                    scope.launch { pager.animateScrollToPage(target) }
+                }
+                true
+            }
+            .focusRequester(focus)
+            .focusable(),
+    ) {
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = true) { index ->
+            ActionScreen(screens[index], screens.size, ctx, active = visible && pager.currentPage == index)
+        }
+    }
+}
+
+/** One screen: the section title and up to six buttons, inset to fit a round face. */
+@Composable
+private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 34.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Dim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(3.dp))
+        ActionsGrid(
+            screen.actions,
+            ctx,
+            active = active,
+            fixedRows = ActionLayout.PER_GRID_PAGE / GRID_COLUMNS,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+    }
+}
+
+private const val GRID_COLUMNS = 2
+private val GRID_SPACING = 4.dp
+
+/** Rotary pixels per Actions screen. */
+private const val ROTARY_PAGE_PX = 60f

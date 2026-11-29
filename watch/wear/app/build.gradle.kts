@@ -65,4 +65,8 @@ dependencies {
     implementation(libs.wear.tiles)
     implementation(libs.wear.protolayout)
     implementation(libs.concurrent.futures)
+    // Ambient (always-on) support and the Ongoing Activity watch-face chip
+    // while voice chat or a shared search track runs in the background.
+    implementation(libs.wear)
+    implementation(libs.wear.ongoing)
 }

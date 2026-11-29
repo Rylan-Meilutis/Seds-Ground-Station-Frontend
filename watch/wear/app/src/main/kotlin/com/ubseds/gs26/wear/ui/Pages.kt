@@ -60,7 +60,7 @@ fun ItemsPage(page: Page, state: WatchState, now: Long) {
 }
 
 @Composable
-private fun ItemRow(item: ItemDisplay) {
+fun ItemRow(item: ItemDisplay) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).alpha(if (item.stale) 0.5f else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,

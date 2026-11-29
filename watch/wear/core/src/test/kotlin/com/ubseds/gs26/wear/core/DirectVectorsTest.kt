@@ -102,7 +102,7 @@ class DirectVectorsTest {
                 assertEquals("$name ${page.id}", want.str("kind"), page.kind)
                 assertEquals("$name ${page.id}", want["items"]!!.jsonArray.map { it.jsonPrimitive.content }, page.items)
                 assertEquals("$name ${page.id}", want["actions"]!!.jsonArray.map { it.jsonPrimitive.content }, page.actions.map { it.cmd })
-                assertTrue(page.actions.size <= WatchSettings.MAX_PAGE_ACTIONS)
+                assertTrue(page.actions.size <= actionLimit(page.kind))
             }
         }
     }
