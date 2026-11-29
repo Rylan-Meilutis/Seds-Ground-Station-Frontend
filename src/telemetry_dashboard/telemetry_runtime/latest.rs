@@ -1,0 +1,656 @@
+//! Latest-value caches, sender activity and dashboard trends.
+use super::*;
+
+pub(in crate::telemetry_dashboard) static UI_TELEMETRY_STORE: Lazy<Mutex<UiTelemetryStore>> =
+    Lazy::new(|| Mutex::new(UiTelemetryStore::default()));
+
+pub(in crate::telemetry_dashboard) static LATEST_TELEMETRY: Lazy<
+    Mutex<HashMap<LatestTelemetryKey, LatestTelemetrySample>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(in crate::telemetry_dashboard) static LATEST_TELEMETRY_BY_TYPE: Lazy<
+    Mutex<HashMap<TelemetryTextId, LatestTelemetrySample>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(in crate::telemetry_dashboard) static TELEMETRY_PACKET_COUNTS_BY_SENDER: Lazy<
+    Mutex<HashMap<TelemetryTextId, u64>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(in crate::telemetry_dashboard) struct SenderTelemetryActivity {
+    pub(in crate::telemetry_dashboard) last_mono_ms: i64,
+    pub(in crate::telemetry_dashboard) ws_epoch: u64,
+}
+
+pub(in crate::telemetry_dashboard) static TELEMETRY_ACTIVITY_BY_SENDER: Lazy<
+    Mutex<HashMap<TelemetryTextId, SenderTelemetryActivity>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(in crate::telemetry_dashboard) static LAST_TELEMETRY_CACHE_PERSIST_MS: AtomicI64 =
+    AtomicI64::new(0);
+
+pub(in crate::telemetry_dashboard) static RESTORED_TELEMETRY_CACHE_NEEDS_CHART_REBUILD: AtomicBool =
+    AtomicBool::new(false);
+
+pub(in crate::telemetry_dashboard) static TELEMETRY_RETENTION_MS: AtomicU64 =
+    AtomicU64::new(DEFAULT_TELEMETRY_RETENTION_MS);
+
+pub(in crate::telemetry_dashboard) static TELEMETRY_VIEW_WINDOW_MS: AtomicU64 =
+    AtomicU64::new(DEFAULT_TELEMETRY_VIEW_WINDOW_MS);
+
+pub(crate) fn telemetry_history_retention_ms() -> i64 {
+    TELEMETRY_RETENTION_MS.load(Ordering::Relaxed) as i64
+}
+
+pub(crate) fn telemetry_view_window_ms() -> i64 {
+    TELEMETRY_VIEW_WINDOW_MS.load(Ordering::Relaxed) as i64
+}
+
+/// Sorts telemetry rows into a stable UI presentation order.
+pub(in crate::telemetry_dashboard) fn sort_rows(rows: &mut [TelemetryRow]) {
+    rows.sort_by(|a, b| {
+        telemetry_row_received_ms(a)
+            .cmp(&telemetry_row_received_ms(b))
+            .then_with(|| a.timestamp_ms.cmp(&b.timestamp_ms))
+            .then_with(|| a.sender_id.cmp(&b.sender_id))
+            .then_with(|| a.data_type.cmp(&b.data_type))
+    });
+}
+
+/// Trims a telemetry vector down to the retained history window.
+pub(in crate::telemetry_dashboard) fn prune_history(rows: &mut Vec<TelemetryRow>) {
+    if let Some(last_received_ms) = rows.iter().map(telemetry_row_received_ms).max() {
+        let cutoff = last_received_ms - telemetry_history_retention_ms();
+        rows.retain(|row| telemetry_row_received_ms(row) >= cutoff);
+        sort_rows(rows);
+    }
+}
+
+/// Compacts raw telemetry rows down to the newest row per UI bucket.
+pub(in crate::telemetry_dashboard) fn compact_rows_for_ui(
+    rows: Vec<TelemetryRow>,
+) -> Vec<TelemetryRow> {
+    let mut by_key: HashMap<(TelemetryTextId, TelemetryTextId, i64), TelemetryRow> = HashMap::new();
+    for row in rows {
+        let bucket = telemetry_row_received_ms(&row).div_euclid(UI_ROW_BUCKET_MS);
+        let key = (
+            row.interned_data_type_id(),
+            row.interned_sender_id(),
+            bucket,
+        );
+        by_key.insert(key, row);
+    }
+    let mut out: Vec<TelemetryRow> = by_key.into_values().collect();
+    sort_rows(&mut out);
+    prune_history(&mut out);
+    out
+}
+
+/// Local observations are a display floor, not newly received samples. REST
+/// wins exact ties; sorting before the existing compactor makes newer rows win.
+pub(in crate::telemetry_dashboard) fn merge_reseed_with_local_rows(
+    db_rows: Vec<TelemetryRow>,
+    mut local_rows: Vec<TelemetryRow>,
+) -> Vec<TelemetryRow> {
+    local_rows.extend(db_rows);
+    sort_rows(&mut local_rows);
+    compact_rows_for_ui(local_rows)
+}
+
+/// Rebuilds the latest-row indexes from a full telemetry snapshot.
+pub(in crate::telemetry_dashboard) fn reset_latest_telemetry(rows: &[TelemetryRow]) {
+    if let Ok(mut latest) = LATEST_TELEMETRY.lock()
+        && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
+    {
+        latest.clear();
+        latest_by_type.clear();
+        for row in rows {
+            update_latest_telemetry_locked(&mut latest, &mut latest_by_type, row);
+        }
+    }
+    reset_telemetry_packet_counts(rows);
+}
+
+/// Inserts a batch of rows into the latest-row indexes under a single lock.
+pub(in crate::telemetry_dashboard) fn update_latest_telemetry_batch(rows: &[TelemetryRow]) {
+    if let Ok(mut latest) = LATEST_TELEMETRY.lock()
+        && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
+    {
+        let arrival_mono_ms = monotonic_now_ms() as i64;
+        for row in rows {
+            update_latest_telemetry_with_provenance(
+                &mut latest,
+                &mut latest_by_type,
+                row,
+                Some(arrival_mono_ms),
+            );
+        }
+    }
+    note_sender_packet_count_batch(rows);
+}
+
+// History snapshots must not roll back values received live while they load.
+pub(in crate::telemetry_dashboard) fn rebuild_latest_preserving_live(
+    latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
+    latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
+    rows: &[TelemetryRow],
+    now_mono_ms: i64,
+) {
+    let known_live = |sample: &LatestTelemetrySample| {
+        sample
+            .live_received_mono_ms
+            .is_some_and(|received| received <= now_mono_ms)
+    };
+    let live: Vec<_> = latest
+        .iter()
+        .filter(|(_, sample)| known_live(sample))
+        .map(|(key, sample)| (key.clone(), sample.clone()))
+        .collect();
+    let live_by_type: Vec<_> = latest_by_type
+        .iter()
+        .filter(|(_, sample)| known_live(sample))
+        .map(|(key, sample)| (*key, sample.clone()))
+        .collect();
+    latest.clear();
+    latest_by_type.clear();
+    for row in rows {
+        update_latest_telemetry_locked(latest, latest_by_type, row);
+    }
+    let keep_original = |original: &LatestTelemetrySample,
+                         candidate: Option<&LatestTelemetrySample>| {
+        candidate.is_none_or(|next| {
+            next.received_timestamp_ms < original.received_timestamp_ms
+                || (next.received_timestamp_ms == original.received_timestamp_ms
+                    && next.timestamp_ms == original.timestamp_ms
+                    && next.sender_id == original.sender_id
+                    && next.values == original.values
+                    && next.over_range == original.over_range
+                    && next.over_range_low == original.over_range_low)
+        })
+    };
+    for (key, original) in live {
+        if keep_original(&original, latest.get(&key)) {
+            latest.insert(key, original);
+        }
+    }
+    for (key, original) in live_by_type {
+        if keep_original(&original, latest_by_type.get(&key)) {
+            latest_by_type.insert(key, original);
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn reseed_latest_telemetry(rows: &[TelemetryRow]) {
+    if let Ok(mut latest) = LATEST_TELEMETRY.lock()
+        && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
+    {
+        rebuild_latest_preserving_live(
+            &mut latest,
+            &mut latest_by_type,
+            rows,
+            monotonic_now_ms() as i64,
+        );
+    }
+    reset_telemetry_packet_counts(rows);
+}
+
+pub(in crate::telemetry_dashboard) fn reset_telemetry_packet_counts(rows: &[TelemetryRow]) {
+    if let Ok(mut counts) = TELEMETRY_PACKET_COUNTS_BY_SENDER.lock() {
+        counts.clear();
+        for row in rows {
+            let sender_id = row.interned_sender_id();
+            if !sender_id.is_empty() {
+                *counts.entry(sender_id).or_insert(0) += 1;
+            }
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn note_sender_packet_count_batch(rows: &[TelemetryRow]) {
+    if let Ok(mut counts) = TELEMETRY_PACKET_COUNTS_BY_SENDER.lock() {
+        for row in rows {
+            let sender_id = row.interned_sender_id();
+            if !sender_id.is_empty() {
+                *counts.entry(sender_id).or_insert(0) += 1;
+            }
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn note_sender_telemetry_activity_batch(rows: &[TelemetryRow]) {
+    let now_ms = monotonic_now_ms() as i64;
+    let ws_epoch = *WS_EPOCH.read();
+    if let Ok(mut activity) = TELEMETRY_ACTIVITY_BY_SENDER.lock() {
+        for row in rows {
+            let sender_id = row.interned_sender_id();
+            if sender_id.is_empty() {
+                continue;
+            }
+            activity.insert(
+                sender_id,
+                SenderTelemetryActivity {
+                    last_mono_ms: now_ms,
+                    ws_epoch,
+                },
+            );
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn ingest_telemetry_rows_into_runtime_caches_with_chart_mode(
+    rows: Vec<TelemetryRow>,
+    charts_live_enabled: bool,
+) -> Option<RocketPositionUpdate> {
+    if rows.is_empty() {
+        return None;
+    }
+
+    note_sender_telemetry_activity_batch(&rows);
+    update_latest_telemetry_batch(&rows);
+    if charts_live_enabled {
+        data_chart::charts_cache_ingest_rows(&rows);
+    } else {
+        data_chart::charts_cache_store_rows_for_later(&rows);
+    }
+    if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
+        store.apply_live_rows(rows);
+        return Some((
+            store.latest_rocket_gps(),
+            store.latest_rocket_gps_altitude_m(),
+        ));
+    }
+    None
+}
+
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) fn ingest_telemetry_rows_profile_only(
+    rows: Vec<TelemetryRow>,
+) -> Option<RocketPositionUpdate> {
+    if rows.is_empty() {
+        return None;
+    }
+
+    update_latest_telemetry_batch(&rows);
+    for row in &rows {
+        charts_cache_ingest_row(row);
+    }
+    if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
+        store.apply_rows(rows);
+        return Some((
+            store.latest_rocket_gps(),
+            store.latest_rocket_gps_altitude_m(),
+        ));
+    }
+    None
+}
+
+#[allow(dead_code)]
+pub(in crate::telemetry_dashboard) fn stale_sender_telemetry_for_epoch(
+    activity: &HashMap<TelemetryTextId, SenderTelemetryActivity>,
+    ws_epoch: u64,
+    now_ms: i64,
+    stale_limit_ms: i64,
+    active_recent_limit_ms: i64,
+) -> Vec<String> {
+    if stale_limit_ms <= 0 || active_recent_limit_ms <= 0 {
+        return Vec::new();
+    }
+
+    let mut current_epoch_senders = 0_usize;
+    let mut active_sender_present = false;
+    let mut stale_senders = Vec::new();
+
+    for (sender_id, entry) in activity.iter() {
+        if entry.ws_epoch != ws_epoch || sender_id.is_empty() {
+            continue;
+        }
+        current_epoch_senders += 1;
+        let idle_ms = now_ms.saturating_sub(entry.last_mono_ms);
+        if idle_ms <= active_recent_limit_ms {
+            active_sender_present = true;
+        } else if idle_ms >= stale_limit_ms {
+            stale_senders.push(resolve_telemetry_text(*sender_id).to_string());
+        }
+    }
+
+    if active_sender_present && current_epoch_senders >= 2 {
+        stale_senders.sort();
+        stale_senders
+    } else {
+        Vec::new()
+    }
+}
+
+#[allow(dead_code)]
+pub(in crate::telemetry_dashboard) fn stale_sender_telemetry_for_current_ws_epoch(
+    now_ms: i64,
+    stale_limit_ms: i64,
+    active_recent_limit_ms: i64,
+) -> Vec<String> {
+    let ws_epoch = *WS_EPOCH.read();
+    let Ok(activity) = TELEMETRY_ACTIVITY_BY_SENDER.lock() else {
+        return Vec::new();
+    };
+    stale_sender_telemetry_for_epoch(
+        &activity,
+        ws_epoch,
+        now_ms,
+        stale_limit_ms,
+        active_recent_limit_ms,
+    )
+}
+
+pub(crate) fn latest_rocket_gps_from_store() -> Option<(f64, f64)> {
+    UI_TELEMETRY_STORE
+        .lock()
+        .ok()
+        .and_then(|store| store.latest_rocket_gps())
+}
+
+/// The newest rocket fix and when it was received (client wall clock, ms),
+/// for the proximity lock's freshness check.
+pub(crate) fn latest_rocket_gps_fix_from_store() -> Option<((f64, f64), i64)> {
+    UI_TELEMETRY_STORE
+        .lock()
+        .ok()
+        .and_then(|store| store.latest_rocket_gps_with_time())
+}
+
+pub(crate) fn latest_rocket_gps_altitude_m_from_store() -> Option<f64> {
+    UI_TELEMETRY_STORE
+        .lock()
+        .ok()
+        .and_then(|store| store.latest_rocket_gps_altitude_m())
+}
+
+/// Applies latest-row replacement rules while both latest-row maps are already locked.
+pub(in crate::telemetry_dashboard) fn update_latest_telemetry_locked(
+    latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
+    latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
+    row: &TelemetryRow,
+) {
+    update_latest_telemetry_with_provenance(latest, latest_by_type, row, None);
+}
+
+pub(in crate::telemetry_dashboard) fn update_latest_telemetry_with_provenance(
+    latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
+    latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
+    row: &TelemetryRow,
+    live_received_mono_ms: Option<i64>,
+) {
+    let row_received_ms = telemetry_row_received_ms(row);
+    let data_type_id = row.interned_data_type_id();
+    let sender_id = row.interned_sender_id();
+    let key = LatestTelemetryKey::new(data_type_id, sender_id);
+    let should_replace = latest.get(&key).is_none_or(|existing| {
+        live_received_mono_ms.is_some()
+            || (existing.live_received_mono_ms.is_none()
+                && existing.received_timestamp_ms <= row_received_ms)
+    });
+    let should_replace_type = latest_by_type.get(&data_type_id).is_none_or(|existing| {
+        live_received_mono_ms.is_some()
+            || (existing.live_received_mono_ms.is_none()
+                && existing.received_timestamp_ms <= row_received_ms)
+    });
+    if !should_replace && !should_replace_type {
+        return;
+    }
+
+    let values = Arc::<[Option<f32>]>::from(row.values.clone());
+    if should_replace {
+        latest.insert(
+            key,
+            LatestTelemetrySample {
+                timestamp_ms: row.timestamp_ms,
+                received_timestamp_ms: row_received_ms,
+                live_received_mono_ms,
+                data_type: data_type_id,
+                sender_id,
+                values: values.clone(),
+                over_range: row.over_range,
+                over_range_low: row.over_range_low,
+            },
+        );
+    }
+
+    if should_replace_type {
+        latest_by_type.insert(
+            data_type_id,
+            LatestTelemetrySample {
+                timestamp_ms: row.timestamp_ms,
+                received_timestamp_ms: row_received_ms,
+                live_received_mono_ms,
+                data_type: data_type_id,
+                sender_id,
+                values,
+                over_range: row.over_range,
+                over_range_low: row.over_range_low,
+            },
+        );
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn normalize_alert_list(alerts: &mut Vec<AlertMsg>) {
+    let mut seen = HashSet::<(i64, String, Option<alert_conditions::ConditionLink>)>::new();
+    alerts.retain(|alert| {
+        seen.insert((
+            alert.timestamp_ms,
+            alert.message.clone(),
+            alert.condition.clone(),
+        ))
+    });
+    alerts.sort_by_key(|alert| -alert.timestamp_ms);
+    if alerts.len() > 500 {
+        alerts.truncate(500);
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn push_alert_deduped(
+    alerts: &mut Vec<AlertMsg>,
+    next: AlertMsg,
+) -> bool {
+    if alerts.iter().any(|existing| {
+        existing.timestamp_ms == next.timestamp_ms
+            && existing.message == next.message
+            && existing.condition == next.condition
+    }) {
+        return false;
+    }
+    alerts.push(next);
+    normalize_alert_list(alerts);
+    true
+}
+
+/// Returns the latest telemetry row for a given data type and optional sender.
+pub(crate) fn latest_telemetry_row(
+    data_type: &str,
+    sender_id: Option<&str>,
+) -> Option<TelemetryRow> {
+    let data_type_id = intern_telemetry_text(data_type);
+    match sender_id {
+        Some(sender_id) => {
+            let sender_id = intern_telemetry_text(sender_id);
+            if let Ok(latest) = LATEST_TELEMETRY.lock() {
+                latest
+                    .get(&LatestTelemetryKey::new(data_type_id, sender_id))
+                    .map(|sample| TelemetryRow {
+                        over_range: sample.over_range,
+                        over_range_low: sample.over_range_low,
+                        source_timestamp_ms: None,
+                        timestamp_ms: sample.timestamp_ms,
+                        received_timestamp_ms: sample.received_timestamp_ms,
+                        data_type: resolve_telemetry_text(sample.data_type).to_string(),
+                        data_type_id: sample.data_type,
+                        sender_id: resolve_telemetry_text(sample.sender_id).to_string(),
+                        sender_id_id: sample.sender_id,
+                        values: sample.values.as_ref().to_vec(),
+                    })
+            } else {
+                None
+            }
+        }
+        None => {
+            if let Ok(latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock() {
+                latest_by_type
+                    .get(&data_type_id)
+                    .map(|sample| TelemetryRow {
+                        over_range: sample.over_range,
+                        over_range_low: sample.over_range_low,
+                        source_timestamp_ms: None,
+                        timestamp_ms: sample.timestamp_ms,
+                        received_timestamp_ms: sample.received_timestamp_ms,
+                        data_type: resolve_telemetry_text(sample.data_type).to_string(),
+                        data_type_id: sample.data_type,
+                        sender_id: resolve_telemetry_text(sample.sender_id).to_string(),
+                        sender_id_id: sample.sender_id,
+                        values: sample.values.as_ref().to_vec(),
+                    })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Returns a single channel from the latest telemetry row for the given key.
+pub(crate) fn latest_telemetry_value(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<f32> {
+    latest_telemetry_value_direct(data_type, sender_id, index)
+        .or_else(|| fallback_latest_telemetry_value(data_type, sender_id, index))
+}
+
+/// A single channel of the latest row as a view shows it: an over-range
+/// channel is [`Reading::OverRange`](over_range::Reading), never the
+/// previous number.
+pub(crate) fn latest_telemetry_reading(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> over_range::Reading {
+    use over_range::Reading;
+    let data_type_id = intern_telemetry_text(data_type);
+    let read = |sample: &LatestTelemetrySample| {
+        Reading::of(
+            &sample.values,
+            sample.over_range,
+            sample.over_range_low,
+            index,
+        )
+    };
+    let reading = match sender_id {
+        Some(sender_id) => {
+            let key = LatestTelemetryKey::new(data_type_id, intern_telemetry_text(sender_id));
+            LATEST_TELEMETRY
+                .lock()
+                .ok()
+                .and_then(|latest| latest.get(&key).map(read))
+        }
+        None => LATEST_TELEMETRY_BY_TYPE
+            .lock()
+            .ok()
+            .and_then(|latest| latest.get(&data_type_id).map(read)),
+    };
+    match reading {
+        Some(reading @ Reading::OverRange(_)) => reading,
+        _ => latest_telemetry_value(data_type, sender_id, index)
+            .map_or(Reading::Missing, Reading::Value),
+    }
+}
+
+/// Uses the same ingress/store lifetime as Data; never samples component renders.
+pub(crate) fn dashboard_trend_samples(
+    data_type: &str,
+    sender: &str,
+    index: usize,
+    aggregate: bool,
+) -> Vec<dashboard_history::Sample> {
+    let Ok(store) = UI_TELEMETRY_STORE.lock() else {
+        return Vec::new();
+    };
+    let data_type = intern_telemetry_text(data_type);
+    let sender = if sender.is_empty() {
+        None
+    } else {
+        Some(intern_telemetry_text(sender))
+    };
+    store.dashboard_history.matching_samples(
+        |&(kind, source, channel)| {
+            kind == data_type && sender.is_none_or(|sender| sender == source) && index == channel
+        },
+        aggregate,
+    )
+}
+
+pub(in crate::telemetry_dashboard) fn observe_dashboard_launch(
+    session: String,
+    anchor: Option<i64>,
+    test_fire: bool,
+) {
+    if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
+        store
+            .dashboard_history
+            .observe_launch(session, anchor, test_fire);
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn dashboard_launch_window() -> Option<(i64, i64)> {
+    UI_TELEMETRY_STORE
+        .lock()
+        .ok()
+        .and_then(|store| store.dashboard_history.launch)
+}
+
+pub(crate) fn telemetry_channel_minmax(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<(f32, f32)> {
+    let Ok(mut store) = UI_TELEMETRY_STORE.lock() else {
+        return None;
+    };
+    let data_type_id = intern_telemetry_text(data_type);
+    let sender_id = sender_id.map(intern_telemetry_text);
+    store.channel_minmax(data_type_id, sender_id, index)
+}
+
+pub(in crate::telemetry_dashboard) fn latest_telemetry_value_direct(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<f32> {
+    let data_type_id = intern_telemetry_text(data_type);
+    match sender_id {
+        Some(sender_id) => {
+            let sender_id = intern_telemetry_text(sender_id);
+            if let Ok(latest) = LATEST_TELEMETRY.lock() {
+                latest
+                    .get(&LatestTelemetryKey::new(data_type_id, sender_id))
+                    .and_then(|row| row.values.get(index).copied().flatten())
+            } else {
+                None
+            }
+        }
+        None => {
+            if let Ok(latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock() {
+                latest_by_type
+                    .get(&data_type_id)
+                    .and_then(|row| row.values.get(index).copied().flatten())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub(in crate::telemetry_dashboard) fn fallback_latest_telemetry_value(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<f32> {
+    let _ = (data_type, sender_id, index);
+    None
+}

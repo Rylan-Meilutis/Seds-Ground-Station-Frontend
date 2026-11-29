@@ -574,7 +574,7 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
         build = (ROOT / "build.rs").read_text()
         self.assertIn('.join("presets.json")', build)
         self.assertIn('out_dir.join("theme_presets.json")', build)
-        self.assertIn('"/theme_presets.json"', (ROOT / "src/telemetry_dashboard/mod.rs").read_text())
+        self.assertIn('"/theme_presets.json"', (ROOT / "src/telemetry_dashboard/signals.rs").read_text())
         ios = (ROOT / "scripts/patch_plist.sh").read_text()
         self.assertIn('cp -f "$ASSETS_CAR_SRC" "$APP_DIR/Assets.car"', ios)
 
