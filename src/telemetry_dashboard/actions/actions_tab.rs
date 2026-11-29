@@ -1,5 +1,3 @@
-// frontend/src/telemetry_dashboard/actions_tab.rs
-
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

@@ -1,7 +1,5 @@
 #![allow(clippy::redundant_locals)]
 
-// frontend/src/telemetry_dashboard/mod.rs
-
 mod actions;
 mod admin;
 mod alerts;
@@ -175,9 +173,6 @@ pub(crate) use runtime_pump::*;
 mod connection_state;
 pub use connection_state::*;
 
-// ----------------------------
-// Cross-platform persistence
-// ----------------------------
 mod persist;
 
 mod dashboard_messages;
@@ -190,11 +185,9 @@ use network_metrics::{
     note_ws_connection_state, reset_frontend_network_metrics_state,
 };
 
-// Live telemetry stores, queue budgeting, cache persistence, and tests.
 mod telemetry_runtime;
 pub use telemetry_runtime::*;
 
-// Persisted dashboard settings, cache maintenance, and local clear/reseed actions.
 mod dashboard_storage;
 pub(crate) use dashboard_storage::*;
 

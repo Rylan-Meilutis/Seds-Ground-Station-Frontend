@@ -1,6 +1,5 @@
+//! Dashboard tab selection, backend URL configuration, reconnect and reset state.
 use super::*;
-
-// Dashboard tab selection, backend URL configuration, reconnect, and reset state.
 
 // tab <-> string
 /// Converts a dashboard tab enum into its persisted string id.

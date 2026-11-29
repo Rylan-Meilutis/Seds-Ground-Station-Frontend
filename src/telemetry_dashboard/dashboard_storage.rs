@@ -1,10 +1,9 @@
+//! Dashboard storage and cache maintenance.
+//!
+//! These keys and helpers coordinate browser/native persistence, tile/data cache
+//! clearing, and reseed triggers. They are kept together because most callers
+//! need to reason about what survives reconnects and explicit data clears.
 use super::*;
-
-// Dashboard storage and cache maintenance.
-//
-// These keys and helpers coordinate browser/native persistence, tile/data cache
-// clearing, and reseed triggers. They are kept together because most callers
-// need to reason about what survives reconnects and explicit data clears.
 
 pub(super) const WARNING_ACK_STORAGE_KEY: &str = "gs_last_warning_ack_ts";
 

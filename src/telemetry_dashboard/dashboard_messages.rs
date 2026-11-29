@@ -1,3 +1,4 @@
+//! Messages the station sends over the WebSocket, and their decoding.
 use super::*;
 
 #[derive(Deserialize, Debug)]

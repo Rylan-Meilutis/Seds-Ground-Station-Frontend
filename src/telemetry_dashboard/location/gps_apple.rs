@@ -1,5 +1,3 @@
-// frontend/src/telemetry_dashboard/gps_apple.rs
-
 use dioxus_signals::{Signal, WritableExt};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,8 +7,6 @@ unsafe extern "C" {
     fn gs26_location_auth_status() -> i32;
     fn gs26_last_horizontal_accuracy() -> f64;
     fn gs26_last_location_unix_s() -> f64;
-    // Optional if you have it:
-    // fn gs26_location_stop();
 }
 
 // NOTE:

@@ -1,3 +1,4 @@
+//! Localization, the settings UI, theme normalization and header badges.
 use super::*;
 
 mod translation;

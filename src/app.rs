@@ -1,5 +1,3 @@
-// frontend/src/app.rs
-//
 const ACTIVATION_GESTURE_GUARD: &str = include_str!("../static/activation_gesture_guard.js");
 
 const _CONNECTION_TIMEOUT_MS: u64 = 8000;

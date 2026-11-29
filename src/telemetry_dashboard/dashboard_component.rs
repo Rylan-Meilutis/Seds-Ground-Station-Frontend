@@ -1,11 +1,10 @@
+//! The dashboard component tree and its operator command interaction.
 use super::*;
 
 mod commands;
 pub(crate) use commands::*;
 mod status;
 pub(in crate::telemetry_dashboard) use status::*;
-
-// Dashboard component tree and operator command interaction.
 
 // ============================================================================
 // OUTER component: owns “real mount” lifetime & publishes it into DASHBOARD_LIFE
@@ -2425,7 +2424,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     ", theme.button_border, theme.button_background, theme.button_text),
                     onclick: move |_| {
                         header_actions_expanded.set(false);
-                        // KEY CHANGE:
                         // Mark dashboard "not alive" *before* bumping WS_EPOCH.
                         // That prevents the dashboard's WS supervisor effect from spawning
                         // a new epoch while we're navigating away.
