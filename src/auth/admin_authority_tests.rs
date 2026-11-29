@@ -1,0 +1,65 @@
+use super::*;
+fn admin(permissions: Permissions) -> SessionStatus {
+    SessionStatus {
+        authenticated: true,
+        roles: vec!["admin".into()],
+        permissions,
+        allowed_commands: vec!["Pilot".into()],
+        can_view_calibration: Some(false),
+        can_edit_calibration: None,
+        ..Default::default()
+    }
+}
+#[test]
+fn permission_names_cover_every_serialized_flag() {
+    let value = serde_json::to_value(Permissions::default()).unwrap();
+    let mut stored: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+    let mut listed: Vec<_> = PERMISSION_NAMES.iter().map(|n| n.to_string()).collect();
+    stored.sort();
+    listed.sort();
+    assert_eq!(stored, listed);
+    let all = serde_json::to_value(Permissions::all()).unwrap();
+    assert!(
+        all.as_object()
+            .unwrap()
+            .values()
+            .all(|v| v == &serde_json::Value::Bool(true))
+    );
+}
+#[test]
+fn admin_status_holds_every_permission_whatever_was_reported() {
+    let mut variants = vec![Permissions::default(), Permissions::all()];
+    for name in PERMISSION_NAMES {
+        let mut only = serde_json::to_value(Permissions::default()).unwrap();
+        only[*name] = true.into();
+        variants.push(serde_json::from_value(only).unwrap());
+    }
+    for reported in variants {
+        let status = admin(reported).with_role_authority();
+        assert_eq!(status.permissions, Permissions::all());
+        let value = serde_json::to_value(status.permissions).unwrap();
+        for name in PERMISSION_NAMES {
+            assert_eq!(value[*name], true, "{name}");
+        }
+        assert!(status.allowed_commands.is_empty());
+        assert_eq!(status.can_edit_calibration, Some(true));
+        assert!(camera_permission(&status) && voice_permission(&status));
+        assert!(can_send_command_for_status(&status, "FirmwareUpdate"));
+    }
+}
+#[test]
+fn non_admin_and_anonymous_status_is_unchanged() {
+    let operator = Permissions {
+        view_data: true,
+        ..Default::default()
+    };
+    let mut status = admin(operator);
+    status.roles = vec!["stream_admin".into()];
+    assert_eq!(status.clone().with_role_authority().permissions, operator);
+    let mut status = admin(operator);
+    status.anonymous = true;
+    assert_eq!(status.with_role_authority().permissions, operator);
+    let mut status = admin(operator);
+    status.authenticated = false;
+    assert_eq!(status.with_role_authority().permissions, operator);
+}

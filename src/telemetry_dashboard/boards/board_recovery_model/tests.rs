@@ -1,0 +1,1288 @@
+use super::*;
+#[test]
+fn finish_without_absent_is_offered_only_for_absent_boards_once_the_rest_are_healthy() {
+    let mut s = status();
+    assert_eq!(s.finish_without_absent(true), FinishWithoutAbsent::None);
+    s.host_recovery = Some(HostRecovery {
+        pending: true,
+        targets: vec!["FC".into(), "AB".into(), "DAQ".into()],
+        unsatisfied: vec!["FC".into(), "DAQ".into()],
+        absent: vec!["FC".into()],
+        ..Default::default()
+    });
+    // DAQ is on the network and still unhealthy.
+    assert_eq!(
+        s.finish_without_absent(true),
+        FinishWithoutAbsent::Blocked {
+            absent: vec!["FC".into()],
+            reason: "DAQ on the network still needs recovery. Recover it first.".into()
+        }
+    );
+    s.host_recovery.as_mut().unwrap().unsatisfied = vec!["FC".into()];
+    assert_eq!(
+        s.finish_without_absent(true),
+        FinishWithoutAbsent::Ready {
+            absent: vec!["FC".into()]
+        }
+    );
+    assert!(
+        matches!(s.finish_without_absent(false), FinishWithoutAbsent::Blocked { reason, .. } if reason.contains("administrator"))
+    );
+    // Nothing absent, or the recovery already published: nothing offered.
+    s.host_recovery.as_mut().unwrap().absent.clear();
+    assert_eq!(s.finish_without_absent(true), FinishWithoutAbsent::None);
+    s.host_recovery.as_mut().unwrap().absent = vec!["FC".into()];
+    s.host_recovery.as_mut().unwrap().publication_acknowledged = true;
+    assert_eq!(s.finish_without_absent(true), FinishWithoutAbsent::None);
+}
+#[test]
+fn host_recovery_reads_unsatisfied_and_absent_boards_and_tolerates_older_servers() {
+    let new: HostRecovery = serde_json::from_value(serde_json::json!({"pending":true,"verified":false,"publication_acknowledged":false,"targets":["FC","AB"],"unsatisfied":["FC"],"absent":["FC"]})).unwrap();
+    assert_eq!(
+        (new.unsatisfied, new.absent),
+        (vec!["FC".to_string()], vec!["FC".to_string()])
+    );
+    let old: HostRecovery = serde_json::from_value(serde_json::json!({"pending":true,"verified":false,"publication_acknowledged":false,"targets":["FC"]})).unwrap();
+    assert!(old.absent.is_empty() && old.unsatisfied.is_empty());
+}
+fn status() -> Status {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/board-recovery/status-example.json"
+    ))
+    .unwrap()
+}
+fn challenge() -> Challenge {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/board-recovery/prepare-example.json"
+    ))
+    .unwrap()
+}
+#[test]
+fn the_av_bay_query_pause_reason_is_read_from_status() {
+    assert_eq!(status().av_bay_status_queries_paused, None);
+    let mut value: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/board-recovery/status-example.json"
+    ))
+    .unwrap();
+    value["av_bay_status_queries_paused"] = "an AV-bay status query went unanswered".into();
+    let paused: Status = serde_json::from_value(value).unwrap();
+    assert_eq!(
+        paused.av_bay_status_queries_paused.as_deref(),
+        Some("an AV-bay status query went unanswered")
+    );
+}
+#[test]
+fn targeted_recovery_labels_and_confirmation_remain_exact_board_scopes() {
+    for id in BOARD_IDS {
+        let (label, description) = targeted_recovery_label(id).unwrap();
+        match id {
+            "AB" | "VB" => assert_eq!(label, "Recover to Idle…"),
+            "FC" => {
+                assert_eq!(label, "Recover to Startup…");
+                assert!(description.contains("history is preserved"));
+            }
+            _ => {
+                assert_eq!(label, "Reset metadata to Startup…");
+                assert!(description.contains("no physical recovery"));
+            }
+        }
+        let mut status = all_boards();
+        let mut ticket = challenge();
+        ticket.action = "recover_abort".into();
+        ticket.targets = vec![id.into()];
+        ticket.confirmation = format!("RECOVER {id}");
+        let identity = status.confirmation.as_mut().unwrap();
+        identity.action = ticket.action.clone();
+        identity.targets = ticket.targets.clone();
+        assert!(ticket.matches(&status, "recover_abort", Some(id), None));
+        assert!(!ticket.matches(&status, "recover_abort", Some("GS"), None));
+        ticket.confirmation.push_str(" COMMISSION");
+        assert!(ticket.matches(&status, "recover_abort", Some(id), None));
+        ticket.targets.push("AB".into());
+        assert!(!ticket.matches(&status, "recover_abort", Some(id), None));
+    }
+    for id in ["GS", "GW", "DAQB", "", "fc", "unknown"] {
+        assert!(targeted_recovery_label(id).is_none());
+    }
+}
+
+/// Resync follows the server's own window and reason, not the Startup/Idle/
+/// Aborted recovery permission, and accepts only a phrase naming the board
+/// and the frozen phase with the no-output promise.
+#[test]
+fn resync_uses_server_reason_and_phase_bound_phrase() {
+    let mut s = all_boards();
+    s.flight_state = Some(5);
+    s.permissions.recover = false;
+    s.resync_target_state = Some(5);
+    s.resync_target_label = Some("NitrousFill".into());
+    let ab = s.board("AB").unwrap().clone();
+    assert_eq!(s.prepare_board_reason(&ab, "resync", 0), None);
+    let mut blocked = ab.clone();
+    blocked.resync_blocked_reason =
+        Some("A tank overpressure is latched; use Review recovery or Reset all boards.".into());
+    assert_eq!(
+        s.prepare_board_reason(&blocked, "resync", 0).as_deref(),
+        Some("A tank overpressure is latched; use Review recovery or Reset all boards.")
+    );
+    let mut unsupported = ab.clone();
+    unsupported.capabilities.resync = Some(false);
+    assert!(
+        s.prepare_board_reason(&unsupported, "resync", 0)
+            .unwrap()
+            .contains("does not support Resync")
+    );
+    let mut idle = s.clone();
+    idle.resync_target_state = None;
+    assert!(
+        idle.prepare_board_reason(&ab, "resync", 0)
+            .unwrap()
+            .contains("current phase")
+    );
+    let mut station_idle = s.clone();
+    station_idle.resync_target_state = Some(1);
+    station_idle.resync_target_label = Some("Idle".into());
+    assert_eq!(
+        station_idle.prepare_board_reason(&ab, "resync", 0),
+        None,
+        "Resync to Idle is offered"
+    );
+
+    let mut ticket = challenge();
+    ticket.action = "resync".into();
+    ticket.targets = vec!["AB".into()];
+    ticket.confirmation = "RESYNC AB TO NITROUSFILL".into();
+    ticket.resync_target_state = Some(5);
+    ticket.resync_target_label = Some("NitrousFill".into());
+    ticket.outputs_unchanged = Some(true);
+    let identity = s.confirmation.as_mut().unwrap();
+    identity.action = ticket.action.clone();
+    identity.targets = ticket.targets.clone();
+    assert!(ticket.matches(&s, "resync", Some("AB"), None));
+    let mut other = ticket.clone();
+    other.confirmation = "RESYNC AB".into();
+    assert!(
+        !other.matches(&s, "resync", Some("AB"), None),
+        "phrase must name the phase"
+    );
+    let mut other = ticket.clone();
+    other.outputs_unchanged = None;
+    assert!(
+        !other.matches(&s, "resync", Some("AB"), None),
+        "no-output promise required"
+    );
+    let mut moved = s.clone();
+    moved.resync_target_state = Some(6);
+    assert!(
+        !ticket.matches(&moved, "resync", Some("AB"), None),
+        "station left the reviewed phase"
+    );
+    assert!(!ticket.matches(&s, "resync", Some("VB"), None));
+}
+
+#[test]
+fn preparation_capability_refreshes_stale_proof_without_authorizing_recovery() {
+    let mut s = status();
+    let board = s.boards.iter_mut().find(|b| b.id == "AB").unwrap();
+    board.capabilities.prepare_recover = Some(true);
+    board.capabilities.recover = Some(false);
+    board.age_ms = Some(20_000);
+    board.readback_valid_for_ms = Some(0);
+    let board = s.board("AB").unwrap();
+    assert!(!board.fresh(60_000));
+    assert!(
+        s.prepare_board_reason(board, "recover_abort", 60_000)
+            .is_none()
+    );
+    assert!(s.board_reason(board, "recover_abort", 0).is_some());
+    assert!(s.prepare_board_reason(board, "resync", 0).is_some());
+    assert!(
+        s.confirmation.is_none(),
+        "Preparation capability is not a challenge/ticket"
+    );
+}
+
+#[test]
+fn missing_or_denied_preparation_capability_stays_closed_even_with_fresh_recovery() {
+    for capability in [None, Some(false)] {
+        let mut s = status();
+        let board = s.boards.iter_mut().find(|b| b.id == "AB").unwrap();
+        board.capabilities.prepare_recover = capability;
+        assert!(board.fresh(0));
+        assert_eq!(board.capabilities.recover, Some(true));
+        assert!(
+            s.prepare_board_reason(s.board("AB").unwrap(), "recover_abort", 0)
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn preparation_capability_retains_session_permission_safe_state_and_query_guards() {
+    for rejected in 0..7 {
+        let mut s = status();
+        s.boards
+            .iter_mut()
+            .find(|b| b.id == "AB")
+            .unwrap()
+            .capabilities
+            .prepare_recover = Some(true);
+        match rejected {
+            0 => s.permissions.recover = false,
+            1 => s.flight_state = Some(8),
+            2 => s.backend_instance = "0".repeat(32),
+            3 => {
+                s.boards
+                    .iter_mut()
+                    .find(|b| b.id == "AB")
+                    .unwrap()
+                    .capabilities
+                    .endpoint_verified = false
+            }
+            4 => {
+                s.boards
+                    .iter_mut()
+                    .find(|b| b.id == "AB")
+                    .unwrap()
+                    .capabilities
+                    .query = Some(false)
+            }
+            5 => {
+                s.host_recovery = Some(HostRecovery {
+                    pending: true,
+                    verified: false,
+                    publication_acknowledged: false,
+                    targets: vec!["AB".into(), "VB".into()],
+                    ..Default::default()
+                });
+                s.boards
+                    .iter_mut()
+                    .find(|b| b.id == "VB")
+                    .unwrap()
+                    .recovery_reason = Some("unfinished_recovery".into());
+            }
+            _ => {
+                s.operation = Some(Operation {
+                    action: "recover_abort".into(),
+                    phase: "querying".into(),
+                    ..Default::default()
+                })
+            }
+        }
+        assert!(
+            s.prepare_board_reason(s.board("AB").unwrap(), "recover_abort", 0)
+                .is_some(),
+            "guard {rejected}"
+        );
+    }
+}
+
+#[test]
+fn actual_v1_unknown_boards_do_not_inherit_global_startup_or_capabilities() {
+    let s = status();
+    assert!(s.valid());
+    assert_eq!(s.boards.len(), 7);
+    assert_eq!(s.flight_state, Some(0));
+    let rf = s.board("RF").unwrap();
+    assert!(rf.state.is_none());
+    assert!(!rf.known_context());
+    assert!(!rf.query_allowed());
+    assert!(s.board("AB").unwrap().query_allowed());
+    assert!(s.board("AB").unwrap().fresh(4949));
+    assert!(!s.board("AB").unwrap().fresh(4950));
+    assert!(s.reset_reason(0).unwrap().contains("RF"));
+    assert!(!serde_json::from_str::<Status>("{}").unwrap().valid());
+}
+#[test]
+fn board_readback_uses_only_the_server_issued_remaining_lease() {
+    let mut board = status().board("AB").unwrap().clone();
+    board.readback_valid_for_ms = Some(123);
+    assert!(board.fresh(122));
+    assert!(!board.fresh(123));
+    // The server owns TTL and transport-age accounting; the browser must
+    // neither impose its own fixed window nor re-add diagnostic age.
+    board.age_ms = Some(90_000);
+    board.readback_valid_for_ms = Some(12_345);
+    assert!(board.fresh(12_344));
+    assert!(!board.fresh(12_345));
+    board.readback_valid_for_ms = Some(0);
+    assert!(!board.fresh(0));
+    board.readback_valid_for_ms = None;
+    assert!(!board.fresh(0));
+    board.readback_valid_for_ms = Some(u64::MAX);
+    assert!(!board.fresh(u64::MAX));
+}
+
+#[test]
+fn unpublished_or_invalid_board_identity_never_authorizes_recovery() {
+    let original = status().board("AB").unwrap().clone();
+    assert!(original.known_context());
+    for invalid in [
+        Board {
+            boot: Some("0".repeat(16)),
+            ..original.clone()
+        },
+        Board {
+            nonce: Some("0".repeat(16)),
+            ..original.clone()
+        },
+        Board {
+            epoch: Some(0),
+            ..original.clone()
+        },
+        Board {
+            state: Some(255),
+            ..original.clone()
+        },
+    ] {
+        assert!(!invalid.known_context());
+        assert!(!invalid.fresh(0));
+        assert!(
+            status()
+                .board_reason(&invalid, "recover_abort", 0)
+                .is_some()
+        );
+    }
+    let mut invalid = status();
+    invalid.reset_epoch = "0".repeat(16);
+    assert!(!invalid.valid());
+    invalid = status();
+    invalid.backend_instance = "0".repeat(32);
+    assert!(!invalid.valid());
+}
+
+#[test]
+fn query_requires_dedicated_endpoint_and_explicit_advertisement() {
+    let mut b = status().board("AB").unwrap().clone();
+    assert!(b.query_allowed());
+    b.capabilities.endpoint_verified = false;
+    assert!(!b.query_allowed());
+    b.capabilities.endpoint_verified = true;
+    b.capabilities.query = None;
+    assert!(!b.query_allowed());
+    b.capabilities.query = Some(false);
+    assert!(!b.query_allowed());
+}
+#[test]
+fn mode_capabilities_never_relabel_compiled_normal_as_hitl() {
+    let mut s = status();
+    assert!(s.mode_reason("hitl").is_some());
+    assert!(s.mode_reason("normal").is_some());
+    s.mode_capability.supported_modes.push("testing".into());
+    assert!(s.mode_reason("testing").is_some());
+    s.mode_capability.runtime_switch_supported = true;
+    assert!(s.mode_reason("testing").is_none());
+    s.permissions.change_mode = false;
+    assert!(s.mode_reason("testing").is_some());
+}
+fn all_boards() -> Status {
+    let mut s = status();
+    let ab = s.board("AB").unwrap().clone();
+    s.boards = BOARD_IDS
+        .into_iter()
+        .map(|id| {
+            let mut b = ab.clone();
+            b.id = id.into();
+            b
+        })
+        .collect();
+    s.confirmation = Some(identity(&challenge()));
+    s
+}
+fn identity(c: &Challenge) -> ConfirmationIdentity {
+    ConfirmationIdentity {
+        ticket: c.ticket.clone(),
+        backend_instance: c.backend_instance.clone(),
+        principal_context: c.principal_context.clone(),
+        reset_epoch: c.reset_epoch.clone(),
+        action: c.action.clone(),
+        targets: c.targets.clone(),
+        expires_in_ms: c.expires_in_ms,
+    }
+}
+#[test]
+fn reset_all_requires_every_board_actual_context_not_partial_ack() {
+    let mut s = all_boards();
+    assert!(s.reset_reason(0).is_none());
+    s.boards[0].nonce = None;
+    assert!(s.reset_reason(0).is_some());
+    s = all_boards();
+    s.boards[3].age_ms = Some(5001);
+    s.boards[3].readback_valid_for_ms = Some(0);
+    assert!(s.reset_reason(0).is_some());
+    s = all_boards();
+    s.boards[1].capabilities.endpoint_verified = false;
+    assert!(s.reset_reason(0).is_some());
+    s = all_boards();
+    s.boards[1].capabilities.reset_startup = None;
+    assert!(s.boards[1].query_allowed());
+    assert!(s.reset_reason(0).is_some());
+    s.boards[1].capabilities.reset_startup = Some(false);
+    assert!(s.reset_reason(0).is_some());
+}
+#[test]
+fn confirmation_rejects_server_ticket_identity_auth_and_generation_changes() {
+    let original = all_boards();
+    let c = challenge();
+    assert!(c.matches(&original, "reset_startup", None, None));
+    assert!(c.context_unchanged(&original, &original));
+    let mut changed = original.clone();
+    changed.backend_instance = "ffffffffffffffffffffffffffffffff".into();
+    assert!(!c.context_unchanged(&original, &changed));
+    changed = original.clone();
+    changed.principal.context = "ffffffffffffffffffffffffffffffff".into();
+    assert!(!c.context_unchanged(&original, &changed));
+    changed = original.clone();
+    changed.reset_epoch = "0000000000000002".into();
+    assert!(!c.context_unchanged(&original, &changed));
+    for field in 0..6 {
+        changed = original.clone();
+        let ticket = changed.confirmation.as_mut().unwrap();
+        match field {
+            0 => ticket.ticket = "f".repeat(32),
+            1 => ticket.action = "recover_abort".into(),
+            2 => ticket.targets = vec!["AB".into()],
+            3 => ticket.expires_in_ms = 0,
+            4 => ticket.expires_in_ms = 30_001,
+            _ => {
+                changed.confirmation = None;
+            }
+        }
+        assert!(!c.context_unchanged(&original, &changed), "field {field}");
+    }
+    changed = original.clone();
+    changed.permissions.reset_startup = false;
+    assert!(!c.context_unchanged(&original, &changed));
+}
+#[test]
+fn thirty_second_confirmation_does_not_claim_expired_readback_stays_fresh() {
+    let original = all_boards();
+    let c = challenge();
+    let mut later = original.clone();
+    for board in &mut later.boards {
+        board.age_ms = Some(15_000);
+        board.readback_valid_for_ms = Some(0);
+        board.state = None;
+        board.abort_latched = None;
+        board.safe_outputs = None;
+        board.commanded_outputs = None;
+        board.result = None;
+        board.capabilities.recover = Some(false);
+        board.capabilities.reset_startup = Some(false);
+    }
+    assert!(!later.board("AB").unwrap().fresh(0));
+    assert!(c.context_unchanged(&original, &later));
+    // Server must issue a new query/revalidate after Confirm; UI ticket
+    // identity validity does not certify this stale output readback.
+    assert!(super::super::board_recovery_guard::challenge_unexpired(
+        100.0, 30_000, 30_099.0
+    ));
+    assert!(!super::super::board_recovery_guard::challenge_unexpired(
+        100.0, 30_000, 30_100.0
+    ));
+}
+#[test]
+fn all_declared_modes_require_actual_runtime_capability_and_frozen_phrase() {
+    for mode in ["normal", "hitl", "test_fire", "testing"] {
+        let mut s = all_boards();
+        s.mode_capability.current = if mode == "normal" {
+            "testing"
+        } else {
+            "normal"
+        }
+        .into();
+        s.mode_capability.supported_modes = ["normal", "hitl", "test_fire", "testing"]
+            .map(str::to_owned)
+            .into();
+        assert!(s.mode_reason(mode).is_some());
+        s.mode_capability.runtime_switch_supported = true;
+        assert!(s.mode_reason(mode).is_none());
+        let mut c = challenge();
+        c.action = "change_mode".into();
+        c.confirmation = format!("CHANGE MODE {}", mode.to_ascii_uppercase());
+        s.confirmation = Some(identity(&c));
+        assert!(c.matches(&s, "change_mode", None, Some(mode)));
+        c.confirmation = "CHANGE MODE UNSUPPORTED".into();
+        assert!(!c.matches(&s, "change_mode", None, Some(mode)));
+    }
+}
+#[test]
+fn server_challenge_cannot_silently_retarget_or_change_action() {
+    let s = all_boards();
+    let mut c = challenge();
+    c.targets.pop();
+    assert!(!c.matches(&s, "reset_startup", None, None));
+    c = challenge();
+    c.action = "recover_abort".into();
+    assert!(!c.matches(&s, "reset_startup", None, None));
+    c = challenge();
+    c.confirmation = "ABORT".into();
+    assert!(!c.matches(&s, "reset_startup", None, None));
+    c = challenge();
+    c.expires_in_ms = 30_001;
+    assert!(!c.matches(&s, "reset_startup", None, None));
+}
+#[test]
+fn confirm_body_contains_only_frozen_ticket_context_and_phrase() {
+    let c = challenge();
+    let body = Confirm {
+        ticket: &c.ticket,
+        backend_instance: &c.backend_instance,
+        principal_context: &c.principal_context,
+        reset_epoch: &c.reset_epoch,
+        confirmation: &c.confirmation,
+    };
+    let json = serde_json::to_value(body).unwrap();
+    assert_eq!(json.as_object().unwrap().len(), 5);
+    assert!(json.get("board").is_none());
+    assert!(json.get("mode").is_none());
+    assert!(json.get("action").is_none());
+}
+#[test]
+fn acceptance_and_pending_never_claim_confirmed_safe_outputs() {
+    let mut op: Operation = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/board-recovery/operation-example.json"
+    ))
+    .unwrap();
+    assert!(op.pending());
+    assert_eq!(op.label(&BOARD_IDS), "Pending / not confirmed");
+    op.completed = true;
+    assert_eq!(op.label(&BOARD_IDS), "Pending / not confirmed");
+    op.success = Some(true);
+    assert_eq!(op.label(&BOARD_IDS), "Reset result is not confirmed");
+    op.reset_applied_state = Some(0);
+    assert_eq!(op.label(&BOARD_IDS), "Confirmed by board readbacks");
+    op.phase = "cancelled".into();
+    assert_eq!(op.label(&BOARD_IDS), "Cancelled");
+}
+#[test]
+fn actual_server_readback_expiry_must_not_cancel_live_confirmation_identity() {
+    let original = all_boards();
+    let c = challenge();
+    let mut later = original.clone();
+    for board in &mut later.boards {
+        board.age_ms = Some(15_000);
+        board.readback_valid_for_ms = Some(0);
+        board.state = None;
+        board.abort_latched = None;
+        board.safe_outputs = None;
+        board.commanded_outputs = None;
+        board.capabilities.recover = Some(false);
+        board.capabilities.reset_startup = Some(false);
+    }
+    assert!(!later.board("AB").unwrap().fresh(0));
+    assert!(
+        c.context_unchanged(&original, &later),
+        "Transient actual readback expiry is not a change to the server-owned 30s ticket"
+    );
+}
+#[test]
+fn commissioning_sentinel_is_explicit_and_never_an_ordinary_boot_proof() {
+    let mut b = status().board("AB").unwrap().clone();
+    b.boot = Some("ffffffffffffffff".into());
+    assert!(!b.known_context());
+    b.identity_kind = "commissioning_sentinel".into();
+    b.result = Some(7);
+    b.commissioning_required = true;
+    b.capabilities.hardened_transport = Some(true);
+    b.state = None;
+    assert!(b.commissioning_context());
+    assert!(b.known_context());
+    assert!(b.fresh(0));
+    for field in 0..6 {
+        let mut bad = b.clone();
+        match field {
+            0 => bad.result = Some(0),
+            1 => bad.commissioning_required = false,
+            2 => bad.capabilities.hardened_transport = None,
+            3 => bad.boot = Some("0000000000000000".into()),
+            4 => bad.epoch = Some(u32::MAX),
+            _ => bad.identity_kind = "unknown".into(),
+        }
+        assert!(!bad.known_context(), "field {field}");
+    }
+}
+
+#[test]
+fn zero_generation_needs_explicit_retained_first_binding_and_never_becomes_normal() {
+    let mut b = status().board("AB").unwrap().clone();
+    b.boot = Some("0000000000000000".into());
+    b.result = Some(7);
+    b.commissioning_required = true;
+    b.capabilities.hardened_transport = Some(true);
+    b.identity_kind = "retained_first_uncertainty".into();
+    b.state = None;
+    assert!(!b.known_context());
+    b.first_uncertainty_reconcilable = true;
+    assert!(b.known_context());
+    assert!(b.first_uncertainty_context());
+    assert!(!b.commissioning_context());
+    assert!(b.fresh(0));
+    assert!(b.fresh(4_949));
+    assert!(!b.fresh(4_950));
+    for field in 0..5 {
+        let mut bad = b.clone();
+        match field {
+            0 => bad.result = Some(0),
+            1 => bad.identity_kind = "unknown".into(),
+            2 => bad.commissioning_required = false,
+            3 => bad.capabilities.hardened_transport = None,
+            _ => bad.nonce = None,
+        }
+        assert!(!bad.known_context(), "field {field}");
+    }
+}
+
+#[test]
+fn aborted_station_can_review_reset_but_partial_recovery_cannot_drop_old_targets() {
+    let mut s = all_boards();
+    s.flight_state = Some(15);
+    assert!(s.reset_reason(0).is_none());
+    assert!(
+        s.board_reason(s.board("AB").unwrap(), "recover_abort", 0)
+            .is_none()
+    );
+    s.host_recovery = Some(HostRecovery {
+        pending: true,
+        verified: false,
+        publication_acknowledged: false,
+        targets: vec!["AB".into(), "VB".into()],
+        ..Default::default()
+    });
+    // VB read back healthy since: the server no longer lists it, so AB
+    // alone may be retried.
+    assert!(
+        s.board_reason(s.board("AB").unwrap(), "recover_abort", 0)
+            .is_none(),
+        "a pending board that reads back healthy does not block"
+    );
+    s.boards
+        .iter_mut()
+        .find(|b| b.id == "VB")
+        .unwrap()
+        .recovery_reason = Some("unfinished_recovery".into());
+    assert_eq!(s.unfinished_boards(), vec!["VB".to_string()]);
+    assert!(
+        s.board_reason(s.board("AB").unwrap(), "recover_abort", 0)
+            .is_some_and(|reason| reason.contains("VB"))
+    );
+    assert!(
+        s.board_reason(s.board("VB").unwrap(), "recover_abort", 0)
+            .is_none(),
+        "the board that still needs recovery can be retried alone"
+    );
+    assert!(
+        s.reset_reason(0).is_none(),
+        "Explicit ALL includes all retained targets"
+    );
+    s.flight_state = Some(8);
+    s.permissions.reset_startup = false;
+    assert!(
+        s.reset_reason(0).is_some(),
+        "Server must withhold reset permission for an active operation"
+    );
+}
+
+/// The board set comes from the station's status (`boards[].id`); the
+/// SEDS station lists exactly the seven built-in boards, in that order.
+#[test]
+fn the_board_set_and_reset_phrase_come_from_the_station_status() {
+    assert_eq!(status().board_ids(), BOARD_IDS);
+    let backend: Status = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/backend-contract/board-recovery/status-operator.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        backend.board_ids(),
+        BOARD_IDS,
+        "GroundStation26 lists the SEDS boards"
+    );
+    let mut empty = status();
+    empty.boards.clear();
+    assert_eq!(
+        empty.board_ids(),
+        BOARD_IDS,
+        "built-in only while the station lists none"
+    );
+
+    let mut s = all_boards();
+    let ab = s.board("AB").unwrap().clone();
+    s.boards = ["EB", "AB", "TB"]
+        .into_iter()
+        .map(|id| {
+            let mut b = ab.clone();
+            b.id = id.into();
+            b
+        })
+        .collect();
+    assert_eq!(s.board_ids(), ["EB", "AB", "TB"]);
+    let mut c = challenge();
+    c.targets = vec!["EB".into(), "AB".into(), "TB".into()];
+    c.confirmation = "RESET STARTUP EB AB TB".into();
+    s.confirmation = Some(identity(&c));
+    assert!(
+        c.matches(&s, "reset_startup", None, None),
+        "another vehicle's boards are not refused"
+    );
+    c.confirmation = format!("RESET STARTUP {}", BOARD_IDS.join(" "));
+    assert!(
+        !c.matches(&s, "reset_startup", None, None),
+        "the SEDS phrase is not this station's"
+    );
+    let mut op: Operation = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/board-recovery/operation-example.json"
+    ))
+    .unwrap();
+    op.action = "reset_startup".into();
+    op.completed = true;
+    op.success = Some(true);
+    op.reset_applied_state = Some(0);
+    op.targets = vec!["EB".into(), "AB".into(), "TB".into()];
+    assert_eq!(op.label(&s.board_ids()), "Confirmed by board readbacks");
+    assert_eq!(op.label(&BOARD_IDS), "Reset result is not confirmed");
+    op.targets = vec!["AB".into(), "EB".into(), "TB".into()];
+    assert_eq!(
+        op.label(&s.board_ids()),
+        "Reset result is not confirmed",
+        "out of the station's order"
+    );
+}
+
+#[test]
+fn server_commission_phrase_is_preserved_and_bound_to_exact_target_identity() {
+    let mut s = all_boards();
+    let mut c = challenge();
+    c.confirmation = format!("RESET STARTUP {} COMMISSION", BOARD_IDS.join(" "));
+    assert!(c.matches(&s, "reset_startup", None, None));
+    let phrase = c.confirmation.clone();
+    s.boards[0].state = None;
+    assert!(c.matches(&s, "reset_startup", None, None));
+    assert_eq!(
+        c.confirmation, phrase,
+        "Never substitute a new confirmation string"
+    );
+    s.confirmation.as_mut().unwrap().targets.pop();
+    assert!(!c.matches(&s, "reset_startup", None, None));
+}
+
+#[test]
+fn all_compiled_modes_can_reset_without_optimistic_mode_switch_or_clock_claim() {
+    for mode in ["normal", "hitl", "test_fire", "testing"] {
+        let mut s = all_boards();
+        s.mode_capability.current = mode.into();
+        s.mode_capability.build_mode = mode.into();
+        s.mode_capability.supported_modes = vec![mode.into()];
+        assert!(s.reset_reason(0).is_none());
+        assert!(!s.mode_capability.runtime_switch_supported);
+        assert!(s.mode_reason("hitl").is_some());
+    }
+}
+fn scoped_reset(mode: &str) -> (Status, Challenge) {
+    let mut status = all_boards();
+    status.mode_capability.current = mode.into();
+    status.mode_capability.build_mode = mode.into();
+    status.mode_capability.supported_modes = vec![mode.into()];
+    let required: Vec<String> = match mode {
+        "normal" | "testing" => BOARD_IDS.iter().map(|x| (*x).into()).collect(),
+        "test_fire" => ["AB", "VB", "GB", "DAQ"]
+            .iter()
+            .map(|x| (*x).into())
+            .collect(),
+        "hitl" => vec![],
+        _ => panic!("test mode"),
+    };
+    status.reset_startup_policy = Some(
+        serde_json::from_value(serde_json::json!({
+            "version":1,"global_startup_best_effort":true,"mode":mode,
+            "base_required_boards":[],"optional_proofs":true
+        }))
+        .unwrap(),
+    );
+    let mut ticket = challenge();
+    ticket.targets = required.clone();
+    ticket.global_startup_best_effort = Some(true);
+    ticket.required_proof_boards = Some(Vec::new());
+    ticket.unselected_board_verification = Some("unverified_best_effort".into());
+    ticket.confirmation = format!(
+        "RESET ALL STARTUP; VERIFY {}",
+        if ticket.targets.is_empty() {
+            "NONE".into()
+        } else {
+            ticket.targets.join(" ")
+        }
+    );
+    status.confirmation.as_mut().unwrap().targets = ticket.targets.clone();
+    (status, ticket)
+}
+#[test]
+fn recovery_notice_requires_explicit_server_metadata_not_age_state_or_health() {
+    let mut board = status().board("VB").unwrap().clone();
+    board.state = Some(15);
+    board.abort_latched = Some(true);
+    board.age_ms = Some(u64::MAX);
+    board.network.healthy = false;
+    assert!(board.recovery_notice().is_none());
+    board.recovery_required = true;
+    board.recovery_reason = Some("abort_latched".into());
+    assert!(board.recovery_notice().unwrap().contains("reports Abort"));
+    board.recovery_reason = Some("unfinished_recovery".into());
+    assert!(board.recovery_notice().unwrap().contains("incomplete"));
+    board.recovery_required = false;
+    assert!(board.recovery_notice().is_none());
+}
+#[test]
+fn global_station_state_does_not_require_a_board_identity_or_other_board_agreement() {
+    let mut current = status();
+    current.boards.clear();
+    current.flight_state = Some(7);
+    assert_eq!(current.global_state_label(), "Launch");
+    current.flight_state = Some(1);
+    assert_eq!(current.global_state_label(), "Idle");
+    current.flight_state = Some(255);
+    assert_eq!(current.global_state_label(), "Unknown");
+}
+#[test]
+fn server_granted_launch_reset_keeps_review_and_confirmation_available() {
+    let (mut current, ticket) = scoped_reset("hitl");
+    current.flight_state = Some(7);
+    assert!(current.reset_reason(0).is_none());
+    assert!(ticket.matches(&current, "reset_startup", None, None));
+    assert!(ticket.context_unchanged(&current, &current));
+    // A grant to reset host metadata is not a grant for targeted recovery.
+    assert!(
+        current
+            .prepare_board_reason(current.board("VB").unwrap(), "recover_abort", 0)
+            .is_some()
+    );
+    let original = current.clone();
+    current.permissions.reset_startup = false;
+    assert!(current.reset_reason(0).is_some());
+    assert!(!ticket.matches(&current, "reset_startup", None, None));
+    assert!(!ticket.context_unchanged(&original, &current));
+}
+#[test]
+fn background_queries_do_not_lock_preparation_but_real_mutations_do() {
+    let (mut status, ticket) = scoped_reset("hitl");
+    let original = status.clone();
+    status.boards[0].operation = Some(Operation {
+        action: "query".into(),
+        phase: "querying".into(),
+        ..Default::default()
+    });
+    status.operation = status.boards[0].operation.clone();
+    assert!(!status.mutating_pending());
+    assert!(status.reset_reason(20_000).is_none());
+    let board = status
+        .boards
+        .iter_mut()
+        .find(|board| board.id == "AB")
+        .unwrap();
+    board.capabilities.prepare_recover = Some(true);
+    assert!(
+        status
+            .prepare_board_reason(status.board("AB").unwrap(), "recover_abort", 0)
+            .is_none()
+    );
+    assert!(ticket.context_unchanged(&original, &status));
+    status.operation.as_mut().unwrap().action = "recover_abort".into();
+    assert!(status.mutating_pending());
+    assert!(status.reset_reason(0).is_some());
+    assert!(
+        status
+            .prepare_board_reason(status.board("AB").unwrap(), "recover_abort", 0)
+            .is_some()
+    );
+    assert!(!ticket.context_unchanged(&original, &status));
+    status.operation = None;
+    status.boards[0].operation.as_mut().unwrap().action = "reset_startup".into();
+    assert!(status.mutating_pending());
+}
+#[test]
+fn explicit_mode_policy_allows_preparation_then_exact_scoped_confirmation() {
+    for mode in ["normal", "test_fire", "hitl", "testing"] {
+        let (mut status, ticket) = scoped_reset(mode);
+        for board in &mut status.boards {
+            board.age_ms = None;
+            board.readback_valid_for_ms = None;
+            board.capabilities.reset_startup = None;
+        }
+        assert!(
+            status.reset_reason(0).is_none(),
+            "prepare queries must be allowed under explicit {mode} capability"
+        );
+        assert!(
+            status.reset_reason(20_000).is_none(),
+            "server permission and scoped policy govern preparation, not a client age threshold"
+        );
+        assert!(ticket.matches(&status, "reset_startup", None, None));
+        assert!(ticket.context_unchanged(&status, &status));
+    }
+    let mut legacy = all_boards();
+    legacy.boards[0].age_ms = None;
+    legacy.boards[0].readback_valid_for_ms = None;
+    assert!(
+        legacy.reset_reason(0).is_some(),
+        "legacy all-seven freshness stays required"
+    );
+}
+#[test]
+fn scoped_optional_abort_proofs_are_exact_unique_canonical_supersets() {
+    let (mut status, mut ticket) = scoped_reset("test_fire");
+    ticket.targets = vec![
+        "FC".into(),
+        "AB".into(),
+        "VB".into(),
+        "GB".into(),
+        "DAQ".into(),
+    ];
+    status.confirmation.as_mut().unwrap().targets = ticket.targets.clone();
+    ticket.confirmation = format!("RESET ALL STARTUP; VERIFY {}", ticket.targets.join(" "));
+    assert!(ticket.matches(&status, "reset_startup", None, None));
+    for targets in [
+        vec!["AB", "VB", "GB", "DAQ", "DAQ"],
+        vec!["VB", "AB", "GB", "DAQ"],
+        vec!["AB", "VB", "GB", "UNKNOWN"],
+    ] {
+        ticket.targets = targets.into_iter().map(str::to_string).collect();
+        status.confirmation.as_mut().unwrap().targets = ticket.targets.clone();
+        ticket.confirmation = format!("RESET ALL STARTUP; VERIFY {}", ticket.targets.join(" "));
+        assert!(!ticket.matches(&status, "reset_startup", None, None));
+    }
+}
+#[test]
+fn incomplete_or_changed_policy_never_falls_back_to_legacy() {
+    for change in 0..9 {
+        let (mut status, mut ticket) = scoped_reset("normal");
+        match change {
+            0 => status.reset_startup_policy.as_mut().unwrap().version = 2,
+            1 => {
+                status
+                    .reset_startup_policy
+                    .as_mut()
+                    .unwrap()
+                    .global_startup_best_effort = false
+            }
+            2 => {
+                status
+                    .reset_startup_policy
+                    .as_mut()
+                    .unwrap()
+                    .optional_proofs = false
+            }
+            3 => status.reset_startup_policy.as_mut().unwrap().mode = "unknown".into(),
+            4 => {
+                status
+                    .reset_startup_policy
+                    .as_mut()
+                    .unwrap()
+                    .base_required_boards
+                    .push("AB".into());
+            }
+            5 => status.mode_capability.build_mode = "hitl".into(),
+            6 => ticket.global_startup_best_effort = None,
+            7 => ticket.required_proof_boards = None,
+            _ => ticket.unselected_board_verification = Some("verified".into()),
+        }
+        assert!(
+            !ticket.matches(&status, "reset_startup", None, None),
+            "mutation {change}"
+        );
+    }
+    let (status, mut ticket) = scoped_reset("normal");
+    for phrase in [
+        "RESET ALL STARTUP",
+        "RESET STARTUP RF FC PB AB VB GB DAQ",
+        "RESET ALL STARTUP; VERIFY NONE",
+        "RESET ALL STARTUP; VERIFY RF FC PB AB VB GB DAQ EXTRA",
+    ] {
+        ticket.confirmation = phrase.into();
+        assert!(!ticket.matches(&status, "reset_startup", None, None));
+    }
+}
+#[test]
+fn empty_scope_is_only_explicit_hitl_none_and_no_phantom_c11_space() {
+    let (status, mut ticket) = scoped_reset("hitl");
+    assert!(ticket.matches(&status, "reset_startup", None, None));
+    for phrase in [
+        "RESET ALL STARTUP; VERIFY ",
+        "RESET ALL STARTUP; VERIFY",
+        "RESET ALL STARTUP; VERIFY NONE COMMISSION",
+        "anything",
+    ] {
+        ticket.confirmation = phrase.into();
+        assert!(!ticket.matches(&status, "reset_startup", None, None));
+    }
+    let (mut status, mut ticket) = scoped_reset("hitl");
+    status.reset_startup_policy = None;
+    assert!(!ticket.matches(&status, "reset_startup", None, None));
+    ticket.global_startup_best_effort = None;
+    ticket.required_proof_boards = None;
+    ticket.unselected_board_verification = None;
+    ticket.confirmation = "RESET ALL STARTUP".into();
+    assert!(!ticket.matches(&status, "reset_startup", None, None));
+}
+#[test]
+fn scoped_policy_remains_bound_to_current_identity_auth_mode_and_safe_state() {
+    let (original, ticket) = scoped_reset("test_fire");
+    for change in 0..7 {
+        let mut current = original.clone();
+        match change {
+            0 => current.backend_instance = "ffffffffffffffffffffffffffffffff".into(),
+            1 => current.principal.context = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+            2 => current.reset_epoch = "0000000000000002".into(),
+            3 => current.permissions.reset_startup = false,
+            4 => current.mode_capability.current = "normal".into(),
+            5 => {
+                current
+                    .reset_startup_policy
+                    .as_mut()
+                    .unwrap()
+                    .optional_proofs = false
+            }
+            _ => {
+                current.flight_state = Some(8);
+                current.permissions.reset_startup = false;
+            }
+        }
+        assert!(!ticket.matches(&current, "reset_startup", None, None));
+        assert!(!ticket.context_unchanged(&original, &current));
+    }
+}
+#[test]
+fn host_only_and_selected_results_never_claim_unselected_board_readbacks() {
+    let mut operation: Operation = serde_json::from_value(serde_json::json!({
+        "action":"reset_startup","completed":true,"success":true,"phase":"completed",
+        "targets":[],"reset_applied_state":0,"global_startup_best_effort":true,
+        "selected_proof_count":0,"unselected_board_verification":"unverified_best_effort"
+    }))
+    .unwrap();
+    assert_eq!(
+        operation.label(&BOARD_IDS),
+        "Host Startup reset; no board proof"
+    );
+    operation.targets = vec!["AB".into(), "VB".into(), "GB".into(), "DAQ".into()];
+    operation.selected_proof_count = Some(4);
+    assert_eq!(
+        operation.label(&BOARD_IDS),
+        "Selected boards verified; global broadcast best effort"
+    );
+    operation.selected_proof_count = Some(0);
+    assert_eq!(operation.label(&BOARD_IDS), "Reset result is not confirmed");
+    operation.targets.clear();
+    operation.global_startup_best_effort = None;
+    operation.selected_proof_count = None;
+    operation.unselected_board_verification = None;
+    assert_eq!(operation.label(&BOARD_IDS), "Reset result is not confirmed");
+}
+#[test]
+fn present_hitl_capability_requires_every_field_without_guessing_empty_base() {
+    let complete = serde_json::json!({"version":1,"global_startup_best_effort":true,"mode":"hitl","base_required_boards":[],"optional_proofs":true});
+    for field in [
+        "base_required_boards",
+        "version",
+        "global_startup_best_effort",
+        "mode",
+        "optional_proofs",
+    ] {
+        let mut partial = complete.clone();
+        partial.as_object_mut().unwrap().remove(field);
+        assert!(
+            serde_json::from_value::<ResetStartupPolicy>(partial).is_err(),
+            "present capability must explicitly include {field}"
+        );
+    }
+}
+fn fc_status() -> Status {
+    let mut s = all_boards();
+    let fc = s.boards.iter_mut().find(|b| b.id == "FC").unwrap();
+    fc.capabilities.reset_startup_any_state = Some(true);
+    s
+}
+#[test]
+fn station_state_shows_network_state_with_fill_step_or_fc_phase() {
+    let mut s: Status = serde_json::from_value({
+        let mut value = serde_json::to_value(serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../../../tests/fixtures/board-recovery/status-example.json"
+        )).unwrap()).unwrap();
+        value["flight_state"] = 16.into();
+        value["flight_state_label"] = "In flight".into();
+        value["fill_phase"] = serde_json::Value::Null;
+        let fc = value["boards"].as_array_mut().unwrap().iter_mut().find(|b| b["id"] == "FC").unwrap();
+        fc["fc_phase"] = serde_json::json!({"value":11,"label":"Descent","source":"fc_state_report","age_ms":1200});
+        value
+    }).unwrap();
+    assert_eq!(s.global_state_label(), "In flight · Descent");
+    s.flight_state = Some(2);
+    s.fill_phase = Some("NitrousFill".into());
+    s.fill_phase_label = Some("Nitrous fill".into());
+    assert_eq!(s.global_state_label(), "Fill · Nitrous fill");
+    s.flight_state = Some(13);
+    s.boards.iter_mut().find(|b| b.id == "FC").unwrap().fc_phase =
+        Some(super::super::mission_phase::FcPhase {
+            value: Some(14),
+            label: "Recovery".into(),
+            ..Default::default()
+        });
+    assert_eq!(s.global_state_label(), "Landed · Recovery");
+    // Retired values from an older station map to their network state.
+    s.flight_state = Some(9);
+    s.boards.iter_mut().find(|b| b.id == "FC").unwrap().fc_phase = None;
+    assert_eq!(s.global_state_label(), "In flight");
+    s.flight_state = Some(4);
+    s.fill_phase = None;
+    s.fill_phase_label = None;
+    assert_eq!(s.global_state_label(), "Fill");
+    s.flight_state = Some(15);
+    assert_eq!(s.global_state_label(), "Aborted");
+}
+#[test]
+fn fc_reset_from_any_state_follows_the_station_capability_not_the_flight_state() {
+    let mut s = fc_status();
+    for state in [0, 1, 2, 6, 7, 13, 15, 16] {
+        s.flight_state = Some(state);
+        let fc = s.board("FC").unwrap().clone();
+        assert!(s.fc_reset_advertised(&fc));
+        assert_eq!(s.fc_reset_reason(&fc), None, "state {state}");
+        assert_eq!(
+            s.prepare_board_reason(&fc, FC_RESET_ACTION, 0),
+            None,
+            "state {state}"
+        );
+    }
+    // The station's reason is shown as given.
+    let fc = s.boards.iter_mut().find(|b| b.id == "FC").unwrap();
+    fc.capabilities.reset_startup_any_state = Some(false);
+    fc.reset_startup_any_state_blocked_reason = Some("A recovery charge is firing.".into());
+    let fc = s.board("FC").unwrap().clone();
+    assert_eq!(
+        s.fc_reset_reason(&fc).as_deref(),
+        Some("A recovery charge is firing.")
+    );
+    let fc = s.boards.iter_mut().find(|b| b.id == "FC").unwrap();
+    fc.reset_startup_any_state_blocked_reason = None;
+    fc.blocked_reasons.reset_startup_any_state = Some("FC firmware lacks the reset.".into());
+    let fc = s.board("FC").unwrap().clone();
+    assert_eq!(
+        s.fc_reset_reason(&fc).as_deref(),
+        Some("FC firmware lacks the reset.")
+    );
+    // FC firmware without the reset keeps abort recovery while that is offered;
+    // with neither, the reset is shown with the station's reason.
+    let mut legacy = fc_status();
+    let fc = legacy.boards.iter_mut().find(|b| b.id == "FC").unwrap();
+    fc.capabilities.reset_startup_any_state = Some(false);
+    fc.capabilities.prepare_recover = Some(true);
+    assert!(legacy.abort_recovery_shown(legacy.board("FC").unwrap()));
+    legacy
+        .boards
+        .iter_mut()
+        .find(|b| b.id == "FC")
+        .unwrap()
+        .capabilities
+        .prepare_recover = Some(false);
+    assert!(!legacy.abort_recovery_shown(legacy.board("FC").unwrap()));
+    let mut current = fc_status();
+    current
+        .boards
+        .iter_mut()
+        .find(|b| b.id == "FC")
+        .unwrap()
+        .capabilities
+        .prepare_recover = Some(true);
+    assert!(
+        !current.abort_recovery_shown(current.board("FC").unwrap()),
+        "one FC button while the reset is available"
+    );
+    // Every row carries the field, but only the FC has the reset.
+    let mut ab_row = fc_status();
+    ab_row
+        .boards
+        .iter_mut()
+        .find(|b| b.id == "AB")
+        .unwrap()
+        .capabilities
+        .reset_startup_any_state = Some(false);
+    assert!(!ab_row.fc_reset_advertised(ab_row.board("AB").unwrap()));
+    assert!(ab_row.abort_recovery_shown(ab_row.board("AB").unwrap()));
+    // A station without the reset never shows it.
+    let mut old = fc_status();
+    old.boards
+        .iter_mut()
+        .find(|b| b.id == "FC")
+        .unwrap()
+        .capabilities
+        .reset_startup_any_state = None;
+    assert!(!old.fc_reset_advertised(old.board("FC").unwrap()));
+    // A pending mutation still owns admission.
+    let mut busy = fc_status();
+    busy.operation = Some(Operation {
+        action: "recover_abort".into(),
+        phase: "applying".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        busy.fc_reset_reason(busy.board("FC").unwrap()).as_deref(),
+        Some("Another operation is pending.")
+    );
+}
+#[test]
+fn fc_reset_challenge_binds_the_fc_and_the_single_station_phrase() {
+    let s = fc_status();
+    let mut c = challenge();
+    c.action = FC_RESET_ACTION.into();
+    c.targets = vec!["FC".into()];
+    c.confirmation = FC_RESET_PHRASE.into();
+    let mut s = s;
+    s.confirmation = Some(identity(&c));
+    assert!(c.matches(&s, FC_RESET_ACTION, Some("FC"), None));
+    assert!(!c.matches(&s, FC_RESET_ACTION, Some("AB"), None));
+    assert!(!c.matches(&s, "recover_abort", Some("FC"), None));
+    let mut wrong = c.clone();
+    wrong.confirmation = "RECOVER FC".into();
+    assert!(!wrong.matches(&s, FC_RESET_ACTION, Some("FC"), None));
+    let mut wide = c.clone();
+    wide.targets = vec!["FC".into(), "AB".into()];
+    s.confirmation = Some(identity(&wide));
+    assert!(!wide.matches(&s, FC_RESET_ACTION, Some("FC"), None));
+}
+#[test]
+fn station_blocked_reasons_replace_generic_text() {
+    let mut s = all_boards();
+    let ab = s.boards.iter_mut().find(|b| b.id == "AB").unwrap();
+    ab.capabilities.query = Some(false);
+    ab.capabilities.prepare_recover = Some(false);
+    ab.capabilities.resync = Some(false);
+    ab.blocked_reasons = BlockedReasons {
+        query: Some("Board is powered off.".into()),
+        prepare_recover: Some("Board is powered off.".into()),
+        resync: Some("Not available on this board.".into()),
+        ..Default::default()
+    };
+    s.flight_state = Some(1);
+    s.permissions.recover = true;
+    s.permissions.query = true;
+    let ab = s.board("AB").unwrap().clone();
+    assert_eq!(
+        s.query_reason(&ab).as_deref(),
+        Some("Board is powered off.")
+    );
+    assert_eq!(
+        s.prepare_board_reason(&ab, "recover_abort", 0).as_deref(),
+        Some("Board is powered off.")
+    );
+    assert_eq!(
+        s.resync_reason(&ab).as_deref(),
+        Some("Not available on this board.")
+    );
+    // Without the station's words, a short generic reason is still given.
+    let mut plain = s.clone();
+    plain
+        .boards
+        .iter_mut()
+        .for_each(|b| b.blocked_reasons = BlockedReasons::default());
+    let ab = plain.board("AB").unwrap().clone();
+    assert_eq!(
+        plain.query_reason(&ab).as_deref(),
+        Some("No verified dedicated recovery endpoint.")
+    );
+}
