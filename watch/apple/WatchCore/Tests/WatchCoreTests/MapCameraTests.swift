@@ -1,0 +1,160 @@
+import Foundation
+import XCTest
+@testable import WatchCore
+
+/// The compass map camera against the `map_view` vectors (the Kotlin
+/// MapViewVectorsTest checks the same ones).
+final class MapCameraTests: XCTestCase {
+    static func vectors() throws -> [String: Any] {
+        let packageDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // WatchCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // WatchCore
+        let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        return try XCTUnwrap(root?["map_view"] as? [String: Any])
+    }
+
+    private func cases(_ name: String) throws -> [[String: Any]] {
+        try XCTUnwrap(Self.vectors()[name] as? [[String: Any]], name)
+    }
+
+    private func d(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? .nan }
+    private func dOpt(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+    private func point(_ v: Any?) -> (x: Double, y: Double) {
+        let a = (v as? [NSNumber]) ?? []
+        return (a.first?.doubleValue ?? .nan, a.dropFirst().first?.doubleValue ?? .nan)
+    }
+    private func latLon(_ v: Any?) -> LatLon? {
+        guard let a = v as? [NSNumber], a.count == 2 else { return nil }
+        return LatLon(lat: a[0].doubleValue, lon: a[1].doubleValue)
+    }
+    private func assertLatLon(_ got: LatLon?, _ want: LatLon?, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard let got, let want else { return XCTFail("\(name): missing position", file: file, line: line) }
+        XCTAssertEqual(got.lat, want.lat, accuracy: 1e-9, name, file: file, line: line)
+        XCTAssertEqual(got.lon, want.lon, accuracy: 1e-9, name, file: file, line: line)
+    }
+
+    func testScreenAndBack() throws {
+        for c in try cases("screen") {
+            let name = c["name"] as? String ?? ""
+            let center = try XCTUnwrap(latLon(c["center"]))
+            let p = MapTiles.screenOffset(lat: d(c["lat"]), lon: d(c["lon"]), centerLat: center.lat, centerLon: center.lon,
+                                          zoom: d(c["zoom"]), rotationDeg: d(c["rotation"]))
+            XCTAssertEqual(p.x, d(c["x"]), accuracy: 1e-6, name)
+            XCTAssertEqual(p.y, d(c["y"]), accuracy: 1e-6, name)
+            let back = MapTiles.unproject(x: p.x, y: p.y, centerLat: center.lat, centerLon: center.lon,
+                                          zoom: d(c["zoom"]), rotationDeg: d(c["rotation"]))
+            assertLatLon(back, LatLon(lat: d(c["lat"]), lon: d(c["lon"])), name)
+        }
+    }
+
+    func testPan() throws {
+        for c in try cases("pan") {
+            let center = try XCTUnwrap(latLon(c["center"]))
+            let got = MapTiles.panned(centerLat: center.lat, centerLon: center.lon, zoom: d(c["zoom"]),
+                                      rotationDeg: d(c["rotation"]), dx: d(c["dx"]), dy: d(c["dy"]))
+            assertLatLon(got, latLon(c["new_center"]), c["name"] as? String ?? "")
+        }
+    }
+
+    func testAngles() throws {
+        for c in try cases("twist") {
+            let got = MapTiles.twistDeg(a1: point(c["a1"]), a2: point(c["a2"]), b1: point(c["b1"]), b2: point(c["b2"]))
+            XCTAssertEqual(got, d(c["deg"]), accuracy: 1e-9, c["name"] as? String ?? "")
+        }
+        for c in try cases("turn") {
+            let got = MapTiles.turnDeg(pivot: point(c["pivot"]), from: point(c["from"]), to: point(c["to"]))
+            XCTAssertEqual(got, d(c["deg"]), accuracy: 1e-9, c["name"] as? String ?? "")
+        }
+        for c in try cases("screen_bearing") {
+            XCTAssertEqual(MapTiles.screenAngleDeg(dx: d(c["dx"]), dy: d(c["dy"])), d(c["deg"]), accuracy: 1e-9,
+                           c["name"] as? String ?? "")
+        }
+    }
+
+    func testZoom() throws {
+        for c in try cases("zoom_range") {
+            let r = MapTiles.viewZoomRange(keys: (c["keys"] as? [String]) ?? [])
+            XCTAssertEqual(r.lowerBound, d(c["min"]), accuracy: 1e-9, c["name"] as? String ?? "")
+            XCTAssertEqual(r.upperBound, d(c["max"]), accuracy: 1e-9, c["name"] as? String ?? "")
+        }
+        for c in try cases("view_zoom") {
+            let range = d(c["min"])...d(c["max"])
+            let camera = MapCamera(zoomOffset: d(c["zoom_offset"]))
+            XCTAssertEqual(camera.viewZoom(fit: d(c["fit"]), range: range), d(c["zoom"]), accuracy: 1e-9)
+            XCTAssertEqual(MapCamera.clampedOffset(camera.zoomOffset, fit: d(c["fit"]), range: range),
+                           d(c["clamped_offset"]), accuracy: 1e-9)
+        }
+    }
+
+    private func camera(_ o: [String: Any]) -> MapCamera {
+        MapCamera(follow: o["follow"] as? Bool ?? false,
+                  orientation: MapOrientation(rawValue: o["orientation"] as? String ?? "") ?? .north,
+                  center: latLon(o["center"]),
+                  heldRotationDeg: d(o["held"]),
+                  zoomOffset: d(o["zoom_offset"]))
+    }
+
+    func testCameraSequences() throws {
+        for c in try cases("camera") {
+            let name = c["name"] as? String ?? ""
+            let heading = dOpt(c["heading"])
+            let available = c["heading_available"] as? Bool ?? false
+            var cam = camera(try XCTUnwrap(c["start"] as? [String: Any]))
+            for op in (c["ops"] as? [[String: Any]]) ?? [] {
+                switch op["op"] as? String {
+                case "pan":
+                    cam.pan(dx: d(op["dx"]), dy: d(op["dy"]), from: try XCTUnwrap(latLon(op["from"])),
+                            zoom: d(op["zoom"]), headingTrue: heading)
+                case "rotate": cam.rotate(byDeg: d(op["deg"]), headingTrue: heading)
+                case "orientation": cam.tapOrientation(headingAvailable: available)
+                case "locate": cam.tapLocate()
+                case "zoom": cam.zoomOffset += d(op["by"])
+                case "target": cam.targetChanged()
+                default: XCTFail("\(name): unknown op")
+                }
+            }
+            let want = try XCTUnwrap(c["expect"] as? [String: Any])
+            XCTAssertEqual(cam.follow, want["follow"] as? Bool, name)
+            XCTAssertEqual(cam.orientation.rawValue, want["orientation"] as? String, name)
+            XCTAssertEqual(cam.heldRotationDeg, d(want["held"]), accuracy: 1e-9, name)
+            XCTAssertEqual(cam.zoomOffset, d(want["zoom_offset"]), accuracy: 1e-9, name)
+            XCTAssertEqual(cam.rotationDeg(headingTrue: heading), d(want["rotation"]), accuracy: 1e-9, name)
+            if let center = latLon(want["center"]) {
+                assertLatLon(cam.center, center, name)
+            } else {
+                XCTAssertNil(cam.center, name)
+            }
+        }
+    }
+
+    func testUserPosition() throws {
+        for c in try cases("user_position") {
+            let name = c["name"] as? String ?? ""
+            var fix: PhoneFix?
+            if let raw = c["phone_fix"] as? [String: Any] {
+                fix = try JSONDecoder().decode(PhoneFix.self, from: JSONSerialization.data(withJSONObject: raw))
+            }
+            let got = Compass.userPosition(watch: latLon(c["watch"]), phoneFix: fix,
+                                           receivedAtMs: (c["received_ms"] as? NSNumber)?.int64Value ?? 0,
+                                           nowMs: (c["now_ms"] as? NSNumber)?.int64Value ?? 0)
+            guard let want = c["expect"] as? [String: Any] else {
+                XCTAssertNil(got, name)
+                continue
+            }
+            assertLatLon(got?.position, LatLon(lat: d(want["lat"]), lon: d(want["lon"])), name)
+            XCTAssertEqual(got?.source.rawValue, want["source"] as? String, name)
+            if let age = want["age_ms"] as? NSNumber { XCTAssertEqual(got?.ageMs, age.int64Value, name) }
+        }
+    }
+
+    func testSnapshotCarriesPhoneFix() throws {
+        let s = try XCTUnwrap(Snapshot.parse(#"{"v":1,"phone_fix":{"lat":32.99,"lon":-106.97,"age_ms":1500,"acc_m":4.5}}"#))
+        XCTAssertEqual(s.phoneFix, PhoneFix(lat: 32.99, lon: -106.97, ageMs: 1500, accM: 4.5))
+        XCTAssertNil(Snapshot.parse(#"{"v":1}"#)?.phoneFix)
+        // A broken fix never breaks the snapshot.
+        let broken = try XCTUnwrap(Snapshot.parse(#"{"v":1,"phone_fix":{"age_ms":3}}"#))
+        XCTAssertNil(broken.phoneFix)
+    }
+}

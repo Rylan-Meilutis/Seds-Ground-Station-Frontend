@@ -1,0 +1,179 @@
+package com.ubseds.gs26.wear.core
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import kotlin.math.abs
+
+/** The compass map camera against the `map_view` vectors (the Swift core checks the same ones). */
+class MapViewVectorsTest {
+    private val vectors: JsonObject by lazy {
+        Json.parseToJsonElement(vectorFile().readText()).jsonObject["map_view"]!!.jsonObject
+    }
+
+    private fun vectorFile(): File {
+        System.getProperty("gs26.testVectors")?.let { File(it) }?.takeIf { it.isFile }?.let { return it }
+        var dir: File? = File("").absoluteFile
+        while (dir != null) {
+            listOf(File(dir, "test-vectors.json"), File(dir, "watch/test-vectors.json"))
+                .firstOrNull { it.isFile }?.let { return it }
+            dir = dir.parentFile
+        }
+        error("watch/test-vectors.json not found")
+    }
+
+    private fun cases(name: String) = vectors[name]!!.jsonArray.map { it.jsonObject }
+    private fun JsonElement.d() = jsonPrimitive.double
+    private fun JsonElement?.dOrNull() = if (this == null || this is JsonNull) null else jsonPrimitive.double
+    private fun JsonElement.point() = (this as JsonArray).let { ScreenOffset(it[0].d(), it[1].d()) }
+    private fun JsonElement.latLon() = (this as JsonArray).let { LatLon(it[0].d(), it[1].d()) }
+    private fun JsonObject.name() = this["name"]!!.jsonPrimitive.content
+    private fun close(a: Double, b: Double, tol: Double) = abs(a - b) <= tol
+    private fun assertLatLon(name: String, want: LatLon, got: LatLon, tol: Double = 1e-9) {
+        assertTrue("$name lat ${got.lat} != ${want.lat}", close(got.lat, want.lat, tol))
+        assertTrue("$name lon ${got.lon} != ${want.lon}", close(got.lon, want.lon, tol))
+    }
+
+    @Test
+    fun screenAndBack() {
+        for (c in cases("screen")) {
+            val center = c["center"]!!.latLon()
+            val zoom = c["zoom"]!!.d()
+            val rot = c["rotation"]!!.d()
+            val p = MapGeometry.screenOffset(c["lat"]!!.d(), c["lon"]!!.d(), center.lat, center.lon, zoom, rot)
+            assertTrue(c.name(), close(p.x, c["x"]!!.d(), 1e-6))
+            assertTrue(c.name(), close(p.y, c["y"]!!.d(), 1e-6))
+            val back = MapGeometry.unproject(p.x, p.y, center.lat, center.lon, zoom, rot)
+            assertLatLon(c.name(), LatLon(c["lat"]!!.d(), c["lon"]!!.d()), back)
+        }
+    }
+
+    @Test
+    fun pan() {
+        for (c in cases("pan")) {
+            val center = c["center"]!!.latLon()
+            val got = MapGeometry.panned(center.lat, center.lon, c["zoom"]!!.d(), c["rotation"]!!.d(), c["dx"]!!.d(), c["dy"]!!.d())
+            assertLatLon(c.name(), c["new_center"]!!.latLon(), got)
+        }
+    }
+
+    @Test
+    fun anglesTwistAndTurn() {
+        for (c in cases("twist")) {
+            val got = MapGeometry.twistDeg(c["a1"]!!.point(), c["a2"]!!.point(), c["b1"]!!.point(), c["b2"]!!.point())
+            assertTrue("${c.name()} $got", close(got, c["deg"]!!.d(), 1e-9))
+        }
+        for (c in cases("turn")) {
+            val got = MapGeometry.turnDeg(c["pivot"]!!.point(), c["from"]!!.point(), c["to"]!!.point())
+            assertTrue("${c.name()} $got", close(got, c["deg"]!!.d(), 1e-9))
+        }
+        for (c in cases("screen_bearing")) {
+            assertTrue(c.name(), close(MapGeometry.screenAngleDeg(c["dx"]!!.d(), c["dy"]!!.d()), c["deg"]!!.d(), 1e-9))
+        }
+    }
+
+    @Test
+    fun zoom() {
+        for (c in cases("zoom_range")) {
+            val r = MapGeometry.viewZoomRange(c["keys"]!!.jsonArray.map { it.jsonPrimitive.content })
+            assertEquals(c.name(), c["min"]!!.d(), r.start, 1e-9)
+            assertEquals(c.name(), c["max"]!!.d(), r.endInclusive, 1e-9)
+        }
+        for (c in cases("view_zoom")) {
+            val range = c["min"]!!.d()..c["max"]!!.d()
+            val fit = c["fit"]!!.d()
+            val cam = MapCamera(zoomOffset = c["zoom_offset"]!!.d())
+            assertEquals(c.name(), c["zoom"]!!.d(), cam.viewZoom(fit, range), 1e-9)
+            assertEquals(c.name(), c["clamped_offset"]!!.d(), MapCamera.clampedOffset(cam.zoomOffset, fit, range), 1e-9)
+        }
+    }
+
+    private fun camera(o: JsonObject) = MapCamera(
+        follow = o["follow"]!!.jsonPrimitive.boolean,
+        orientation = MapOrientation.valueOf(o["orientation"]!!.jsonPrimitive.content.uppercase()),
+        center = o["center"]?.takeIf { it !is JsonNull }?.latLon(),
+        heldRotationDeg = o["held"]!!.d(),
+        zoomOffset = o["zoom_offset"]!!.d(),
+    )
+
+    @Test
+    fun cameraSequences() {
+        for (c in cases("camera")) {
+            val heading = c["heading"].dOrNull()
+            val available = c["heading_available"]!!.jsonPrimitive.boolean
+            var cam = camera(c["start"]!!.jsonObject)
+            for (op in c["ops"]!!.jsonArray.map { it.jsonObject }) {
+                cam = when (val kind = op["op"]!!.jsonPrimitive.content) {
+                    "pan" -> cam.pan(op["dx"]!!.d(), op["dy"]!!.d(), op["from"]!!.latLon(), op["zoom"]!!.d(), heading)
+                    "rotate" -> cam.rotate(op["deg"]!!.d(), heading)
+                    "orientation" -> cam.tapOrientation(available)
+                    "locate" -> cam.tapLocate()
+                    "zoom" -> cam.copy(zoomOffset = cam.zoomOffset + op["by"]!!.d())
+                    "target" -> cam.targetChanged()
+                    else -> error("unknown op $kind")
+                }
+            }
+            val want = c["expect"]!!.jsonObject
+            val name = c.name()
+            assertEquals(name, want["follow"]!!.jsonPrimitive.boolean, cam.follow)
+            assertEquals(name, want["orientation"]!!.jsonPrimitive.content, cam.orientation.name.lowercase())
+            assertEquals(name, want["held"]!!.d(), cam.heldRotationDeg, 1e-9)
+            assertEquals(name, want["zoom_offset"]!!.d(), cam.zoomOffset, 1e-9)
+            assertEquals(name, want["rotation"]!!.d(), cam.rotationDeg(heading), 1e-9)
+            val center = want["center"]
+            if (center == null || center is JsonNull) {
+                assertNull(name, cam.center)
+            } else {
+                assertLatLon(name, center.latLon(), cam.center!!)
+            }
+        }
+    }
+
+    @Test
+    fun userPosition() {
+        for (c in cases("user_position")) {
+            val watch = c["watch"]?.takeIf { it !is JsonNull }?.latLon()
+            val phone = c["phone_fix"]?.takeIf { it !is JsonNull }?.let {
+                Protocol.json.decodeFromJsonElement(PhoneFix.serializer(), it)
+            }
+            val got = MapGeometry.userPosition(watch, phone, c["received_ms"]!!.jsonPrimitive.long, c["now_ms"]!!.jsonPrimitive.long)
+            val want = c["expect"]
+            if (want == null || want is JsonNull) {
+                assertNull(c.name(), got)
+                continue
+            }
+            val w = want.jsonObject
+            assertNotNull(c.name(), got)
+            assertLatLon(c.name(), LatLon(w["lat"]!!.d(), w["lon"]!!.d()), got!!.position)
+            assertEquals(c.name(), w["source"]!!.jsonPrimitive.content, got.source.name.lowercase())
+            w["age_ms"]?.let { assertEquals(c.name(), it.jsonPrimitive.long, got.ageMs) }
+        }
+    }
+
+    @Test
+    fun snapshotCarriesPhoneFix() {
+        val s = Protocol.json.decodeFromString(
+            Snapshot.serializer(),
+            """{"v":1,"phone_fix":{"lat":32.99,"lon":-106.97,"age_ms":1500,"acc_m":4.5}}""",
+        )
+        assertEquals(PhoneFix(32.99, -106.97, 1500, 4.5), s.phoneFix)
+        assertNull(Protocol.json.decodeFromString(Snapshot.serializer(), """{"v":1}""").phoneFix)
+        // A broken fix never breaks the snapshot and is never used.
+        val broken = Protocol.json.decodeFromString(Snapshot.serializer(), """{"v":1,"phone_fix":{"age_ms":3}}""")
+        assertNull(MapGeometry.userPosition(null, broken.phoneFix, 0, 0))
+    }
+}

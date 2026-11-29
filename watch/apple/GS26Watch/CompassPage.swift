@@ -2,17 +2,27 @@ import SwiftUI
 import WatchCore
 
 /// Recovery compass: arrow to the selected target, distance, bearing and
-/// fix age. Tap the target name to switch target.
+/// fix age. Tap the target name to switch target. Location and heading are
+/// the watch's own (CoreLocation, run by RootView only while this page is
+/// on screen and the app is active, or while a search track is shared);
+/// while the watch has no fix, the phone's relayed location (`phone_fix`,
+/// at most 2 min old) stands in, labelled "Phone GPS".
 ///
 /// With "Map background" on and tiles cached, the station map fills the
-/// screen edge to edge (under the time, the banners and the page dots):
-/// heading-up while the watch has a heading, north-up otherwise, centred on
-/// the watch (or the target before the first fix) and zoomed to fit the
-/// watch and the target. The watch dot carries a wedge for the way the watch
-/// faces and an arrow toward the target (WatchCore `Compass.mapCue`); the
-/// text sits on dark plates at the top and the bottom, inside the safe area.
-/// The Digital Crown zooms in and out from the fitted zoom; switching target
-/// returns to it. Without the map, a large arrow sits in the middle.
+/// screen edge to edge (under the time, the banners and the page dots),
+/// with the station map's controls (WatchCore `MapCamera`): it follows the
+/// watch (kept in the middle of the safe area) and turns heading-up with
+/// the watch's compass, or north-up, or by hand. The Digital Crown zooms
+/// (a detent and a haptic tick per zoom level, within the cached levels);
+/// a drag pans and stops following; a drag from the left or right edge
+/// still changes page. The button at 9 o'clock shows north and switches
+/// north-up / heading-up; drag it around the face to turn the map (watchOS
+/// has no two-finger rotation). The button at 3 o'clock re-centres on the
+/// watch (while following: back to the fitted zoom). The watch dot carries
+/// a wedge for the way the watch faces and an arrow toward the target on
+/// screen; the text sits on dark plates at the top and the bottom, inside
+/// the safe area. Switching target returns to the fitted zoom. Without the
+/// map, a large arrow sits in the middle.
 ///
 /// While the station predicts the rocket position after losing its signal,
 /// `rocket_predicted` follows the rocket: pink, a hollow arrow and a dashed
@@ -27,36 +37,55 @@ struct CompassPage: View {
     @EnvironmentObject private var link: PhoneLink
     @EnvironmentObject private var location: LocationService
     @State private var selectedId: String?
-    /// Crown zoom offset from the fitted zoom, in zoom levels.
-    @State private var zoomOffset = 0.0
+    @State private var camera = MapCamera()
+    /// The crown: zoom levels from the fitted zoom, one detent per level.
+    @State private var crownOffset = 0.0
+    /// Pan: the drag's translation already applied.
+    @State private var appliedDrag = CGSize.zero
+    /// Rotate control: where the finger was last, nil before it moves.
+    @State private var turnFrom: CGPoint?
     @FocusState private var crownFocused: Bool
+
+    /// A drag starting this close to the left or right edge changes page.
+    private static let pagerEdge: CGFloat = 22
+    private static let controlSize: CGFloat = 30
+    private static let space = "compassMap"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let targets = link.compassDisplays(reading: location.reading, nowMs: currentTimeMs(context.date))
+            let nowMs = currentTimeMs(context.date)
+            let user = userPosition(nowMs: nowMs)
+            let targets = link.compassDisplays(reading: reading(user), nowMs: nowMs)
             let target = targets.first(where: { $0.id == selectedId }) ?? targets.first
+            let onMap = target.map { mapDrawn(selected: $0, user: user) } ?? false
             ZStack {
                 // Edge to edge; the text below stays in the safe area. The
                 // watch dot sits in the middle of the safe area.
-                if let target {
+                if let target, onMap {
                     GeometryReader { geo in
-                        map(selected: target,
-                            centerOffsetY: Double(geo.safeAreaInsets.top - geo.safeAreaInsets.bottom) / 2)
+                        let offsetY = Double(geo.safeAreaInsets.top - geo.safeAreaInsets.bottom) / 2
+                        map(selected: target, user: user, size: geo.size, centerOffsetY: offsetY,
+                            targets: targets)
                     }
                     .ignoresSafeArea()
                 }
                 VStack(spacing: 2) {
-                    StatusBanners()
-                    if let target {
-                        content(target, count: targets.count, onMap: mapDrawn(selected: target))
-                            .contentShape(Rectangle())
-                            .onTapGesture { selectNext(after: target.id, in: targets) }
-                    } else {
-                        Text("No target positions yet")
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
-                            .frame(maxHeight: .infinity)
+                    Group {
+                        StatusBanners()
+                        if let target {
+                            content(target, count: targets.count, onMap: onMap, user: user)
+                                .contentShape(Rectangle())
+                                .onTapGesture { selectNext(after: target.id, in: targets) }
+                        } else {
+                            Text("No target positions yet")
+                                .multilineTextAlignment(.center)
+                                .foregroundStyle(.secondary)
+                                .frame(maxHeight: .infinity)
+                        }
                     }
+                    // On the map, touches go through the text to the map
+                    // (pan, tap for the next target) and its buttons.
+                    .allowsHitTesting(!onMap)
                     if !actions.isEmpty {
                         ActionsRow(actions: actions, active: visible)
                     }
@@ -65,9 +94,18 @@ struct CompassPage: View {
         }
         .focusable(showsMap)
         .focused($crownFocused)
-        .digitalCrownRotation($zoomOffset, from: MapTiles.minViewZoom - MapTiles.maxFitZoom,
-                              through: MapTiles.maxViewZoom - MapTiles.minFitZoom, by: nil,
-                              sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: false)
+        .digitalCrownRotation($crownOffset, from: zoomRange.lowerBound - MapTiles.maxFitZoom,
+                              through: zoomRange.upperBound - MapTiles.minFitZoom, by: 1,
+                              sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: crownOffset) {
+            // Only as far as the zoom still changes.
+            camera.zoomOffset = MapCamera.clampedOffset(crownOffset, fit: fittedZoom(nowMs: currentTimeMs()),
+                                                        range: zoomRange)
+        }
+        .onChange(of: camera.zoomOffset) {
+            // Back to the fitted zoom (new target, locate): the crown too.
+            if camera.zoomOffset == 0 { crownOffset = 0 }
+        }
         .onAppear { crownFocused = visible }
         .onChange(of: visible) { crownFocused = visible }
     }
@@ -75,7 +113,7 @@ struct CompassPage: View {
     private func selectNext(after id: String, in targets: [TargetDisplay]) {
         guard let i = targets.firstIndex(where: { $0.id == id }), targets.count > 1 else { return }
         selectedId = targets[(i + 1) % targets.count].id
-        zoomOffset = 0
+        camera.targetChanged()
     }
 
     /// The map is on and some tiles are cached.
@@ -83,54 +121,166 @@ struct CompassPage: View {
         (link.settings?.map.enabled ?? true) && !link.tiles.keys.isEmpty
     }
 
+    /// Crown range: the cached tile levels (WatchCore `viewZoomRange`).
+    private var zoomRange: ClosedRange<Double> {
+        MapTiles.viewZoomRange(keys: link.tiles.keys)
+    }
+
     /// The watch's true heading, nil without a compass or a reading yet.
     private var heading: Double? {
         location.headingAvailable ? location.trueHeading : nil
     }
 
-    /// Where the map centres: the watch, or the target before the first fix.
-    private func mapCenter(selected: TargetDisplay) -> LatLon? {
-        let watch = location.reading.position
-        let selectedTarget = link.snapshot?.targets.first { $0.id == selected.id }
-        return watch ?? selectedTarget.flatMap { Compass.position(of: $0, watch: watch) }
+    /// The watch's own fix, else the phone's relayed one (labelled).
+    private func userPosition(nowMs: Int64) -> UserPosition? {
+        Compass.userPosition(watch: location.reading.position, phoneFix: link.snapshot?.phoneFix,
+                             receivedAtMs: link.receivedAtMs ?? nowMs, nowMs: nowMs)
+    }
+
+    private func reading(_ user: UserPosition?) -> CompassReading {
+        var reading = location.reading
+        reading.position = user?.position
+        return reading
+    }
+
+    private func targetPosition(_ id: String, user: UserPosition?) -> LatLon? {
+        link.snapshot?.targets.first { $0.id == id }.flatMap { Compass.position(of: $0, watch: user?.position) }
+    }
+
+    /// The point the camera follows: the watch, or the target before the first fix.
+    private func followPoint(selected id: String, user: UserPosition?) -> LatLon? {
+        user?.position ?? targetPosition(id, user: user)
     }
 
     /// The map sits under the text (then the text goes on plates).
-    private func mapDrawn(selected: TargetDisplay) -> Bool {
-        showsMap && mapCenter(selected: selected) != nil
+    private func mapDrawn(selected: TargetDisplay, user: UserPosition?) -> Bool {
+        showsMap && camera.viewCenter(user: followPoint(selected: selected.id, user: user)) != nil
+    }
+
+    /// The target 36 pt (about 70 px, as on Wear OS) from the watch dot:
+    /// inside the band between the text plates.
+    private func fittedZoom(distanceM: Double?, user: UserPosition?) -> Double {
+        guard let user, let distanceM else { return 15 }
+        return MapTiles.autoFitZoom(distanceM: distanceM, lat: user.position.lat, radiusPx: 36,
+                                    minZ: MapTiles.minFitZoom, maxZ: MapTiles.maxFitZoom)
+    }
+
+    /// The fitted zoom for the selected target now (crown clamping).
+    private func fittedZoom(nowMs: Int64) -> Double {
+        let user = userPosition(nowMs: nowMs)
+        let targets = link.compassDisplays(reading: reading(user), nowMs: nowMs)
+        let target = targets.first(where: { $0.id == selectedId }) ?? targets.first
+        return fittedZoom(distanceM: target?.distanceM, user: user)
     }
 
     @ViewBuilder
-    private func map(selected: TargetDisplay, centerOffsetY: Double) -> some View {
-        let watch = location.reading.position
-        let targets = link.snapshot?.targets ?? []
-        if showsMap, let center = mapCenter(selected: selected) {
-            // The target 36 pt (about 70 px, as on Wear OS) from the watch
-            // dot: inside the band between the text plates.
-            let fit = (watch != nil ? selected.distanceM : nil).map {
-                MapTiles.autoFitZoom(distanceM: $0, lat: center.lat, radiusPx: 36,
-                                     minZ: MapTiles.minFitZoom, maxZ: MapTiles.maxFitZoom)
-            } ?? 15
-            let zoom = min(max(fit + zoomOffset, MapTiles.minViewZoom), MapTiles.maxViewZoom)
+    private func map(selected: TargetDisplay, user: UserPosition?, size: CGSize, centerOffsetY: Double,
+                     targets: [TargetDisplay]) -> some View {
+        let follow = followPoint(selected: selected.id, user: user)
+        if let center = camera.viewCenter(user: follow) {
+            let zoom = camera.viewZoom(fit: fittedZoom(distanceM: selected.distanceM, user: user), range: zoomRange)
+            let rotation = camera.rotationDeg(headingTrue: heading)
             let wanted = link.settings?.compass.targets ?? []
-            let markers = targets.compactMap { t -> MapMarker? in
-                guard Compass.wants(t.id, wanted: wanted), let p = Compass.position(of: t, watch: watch) else { return nil }
+            let markers = (link.snapshot?.targets ?? []).compactMap { t -> MapMarker? in
+                guard Compass.wants(t.id, wanted: wanted), let p = Compass.position(of: t, watch: user?.position)
+                else { return nil }
                 return MapMarker(id: t.id, position: p, selected: t.id == selected.id, stale: t.stale,
                                  predicted: t.predicted)
             }
-            MapBackground(
-                tiles: link.tiles,
-                state: MapViewState(center: center, zoom: zoom, rotationDeg: -(heading ?? 0), user: watch,
-                                    bearingTrue: selected.bearingTrue, headingTrue: heading,
-                                    centerOffsetY: centerOffsetY),
-                markers: markers,
-                onVisible: { keys in if visible { link.fetchMissingTiles(keys) } }
-            )
+            let pivot = CGPoint(x: size.width / 2, y: size.height / 2 + centerOffsetY)
+            ZStack {
+                MapBackground(
+                    tiles: link.tiles,
+                    state: MapViewState(center: center, zoom: zoom, rotationDeg: rotation, user: user?.position,
+                                        bearingTrue: selected.bearingTrue, headingTrue: heading,
+                                        centerOffsetY: centerOffsetY, userFromPhone: user?.source == .phone),
+                    markers: markers,
+                    onVisible: { keys in if visible { link.fetchMissingTiles(keys) } }
+                )
+                // Pan and tap (next target) on the map, clear of the edges
+                // so a swipe from there still changes page.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .padding(.horizontal, Self.pagerEdge)
+                    .gesture(
+                        DragGesture(minimumDistance: 6)
+                            .onChanged { value in
+                                let dx = value.translation.width - appliedDrag.width
+                                let dy = value.translation.height - appliedDrag.height
+                                appliedDrag = value.translation
+                                camera.pan(dx: Double(dx), dy: Double(dy),
+                                           from: camera.viewCenter(user: follow) ?? center, zoom: zoom,
+                                           headingTrue: heading)
+                            }
+                            .onEnded { _ in appliedDrag = .zero }
+                    )
+                    .onTapGesture { selectNext(after: selected.id, in: targets) }
+                orientationButton(rotation: rotation, pivot: pivot)
+                    .position(x: 6 + Self.controlSize / 2, y: pivot.y)
+                locateButton
+                    .position(x: size.width - 6 - Self.controlSize / 2, y: pivot.y)
+            }
+            .coordinateSpace(name: Self.space)
         }
     }
 
+    /// North on screen (red tip); tap: north-up ↔ heading-up, free →
+    /// north-up; drag around the face: the map turns with the finger.
+    private func orientationButton(rotation: Double, pivot: CGPoint) -> some View {
+        let headingUp = camera.orientation == .heading && heading != nil
+        return ZStack {
+            Circle().fill(Color.black.opacity(0.75))
+            Circle().strokeBorder(headingUp ? Color.userBlue : Color.white.opacity(0.5), lineWidth: headingUp ? 2 : 1)
+            Needle()
+                .padding(6)
+                .rotationEffect(.degrees(rotation))
+        }
+        .frame(width: Self.controlSize, height: Self.controlSize)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                .onChanged { value in
+                    let moved = hypot(value.location.x - value.startLocation.x,
+                                      value.location.y - value.startLocation.y) > 4
+                    guard moved || turnFrom != nil else { return }
+                    let from = turnFrom ?? value.startLocation
+                    let deg = MapTiles.turnDeg(pivot: (Double(pivot.x), Double(pivot.y)),
+                                               from: (Double(from.x), Double(from.y)),
+                                               to: (Double(value.location.x), Double(value.location.y)))
+                    camera.rotate(byDeg: deg, headingTrue: heading)
+                    turnFrom = value.location
+                }
+                .onEnded { _ in
+                    if turnFrom == nil { camera.tapOrientation(headingAvailable: location.headingAvailable) }
+                    turnFrom = nil
+                }
+        )
+        .accessibilityElement()
+        .accessibilityLabel(headingUp ? "Heading up" : camera.orientation == .free ? "Map turned" : "North up")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { camera.tapOrientation(headingAvailable: location.headingAvailable) }
+    }
+
+    /// Filled while following the watch; tap: re-centre and follow, or
+    /// (already following) back to the fitted zoom.
+    private var locateButton: some View {
+        Button { camera.tapLocate() } label: {
+            ZStack {
+                Circle().fill(Color.black.opacity(0.75))
+                Circle().strokeBorder(camera.follow ? Color.userBlue : Color.white.opacity(0.5),
+                                      lineWidth: camera.follow ? 2 : 1)
+                Image(systemName: camera.follow ? "location.fill" : "location")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(camera.follow ? Color.userBlue : Color.white)
+            }
+            .frame(width: Self.controlSize, height: Self.controlSize)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(camera.follow ? "Following the watch, fit the target" : "Re-centre on the watch")
+    }
+
     @ViewBuilder
-    private func content(_ t: TargetDisplay, count: Int, onMap: Bool) -> some View {
+    private func content(_ t: TargetDisplay, count: Int, onMap: Bool, user: UserPosition?) -> some View {
         if onMap {
             // On the map: dark plates at the top and the bottom, the middle
             // left to the watch dot and its direction cue.
@@ -143,7 +293,7 @@ struct CompassPage: View {
                 }
                 .plate()
                 Spacer(minLength: 0)
-                if let hint = mapHint(t) {
+                if let hint = mapHint(t, user: user) {
                     Text(hint.text)
                         .font(.footnote)
                         .multilineTextAlignment(.center)
@@ -164,7 +314,7 @@ struct CompassPage: View {
                 if let saved = t.savedPositionLabel {
                     Text(saved).font(.caption2).foregroundStyle(.secondary)
                 }
-                center(t).frame(maxHeight: .infinity)
+                center(t, user: user).frame(maxHeight: .infinity)
                 Text(t.distanceText).font(.title3.monospacedDigit().weight(.semibold))
                 bearingLine(t).foregroundStyle(.secondary)
             }
@@ -200,20 +350,23 @@ struct CompassPage: View {
 
     /// The one hint shown above the distance on the map (the cue on the
     /// map replaces the big arrow).
-    private func mapHint(_ t: TargetDisplay) -> (text: String, warn: Bool)? {
+    private func mapHint(_ t: TargetDisplay, user: UserPosition?) -> (text: String, warn: Bool)? {
+        if user?.source == .phone {
+            return (location.denied ? "Phone GPS · allow watch location in Settings" : "Phone GPS · no watch fix", true)
+        }
         if location.denied { return ("Allow location for GS26 in Settings › Privacy & Security", false) }
-        if location.location == nil { return ("Waiting for watch GPS", false) }
+        if user == nil { return ("Waiting for watch GPS", false) }
         if let near = t.nearText { return (near, true) }
-        if !location.headingAvailable { return ("No compass · map north up", false) }
+        if !location.headingAvailable && camera.orientation == .heading { return ("No compass · map north up", false) }
         if location.needsCalibration { return ("Move your wrist in a figure-8", true) }
         return nil
     }
 
     @ViewBuilder
-    private func center(_ t: TargetDisplay) -> some View {
-        if location.denied {
+    private func center(_ t: TargetDisplay, user: UserPosition?) -> some View {
+        if location.denied && user == nil {
             HintText("Allow location for GS26 in Settings › Privacy & Security")
-        } else if location.location == nil {
+        } else if user == nil {
             HintText("Waiting for watch GPS")
         } else if let near = t.nearText {
             HintText(near)
@@ -227,6 +380,9 @@ struct CompassPage: View {
                 }
                 if location.needsCalibration {
                     HintText("Move your wrist in a figure-8")
+                }
+                if user?.source == .phone {
+                    HintText("Phone GPS · no watch fix")
                 }
             }
         }
@@ -261,6 +417,31 @@ extension Color {
     /// Secondary text on a map plate (lighter than `.secondary`, which is
     /// for black backgrounds).
     static let onPlateSecondary = Color(white: 0.82)
+    /// The watch dot and the active map controls.
+    static let userBlue = Color(red: 0.31, green: 0.76, blue: 0.97)
+}
+
+/// Compass needle for the orientation button: red tip to north.
+private struct Needle: View {
+    var body: some View {
+        Canvas { context, size in
+            let c = CGPoint(x: size.width / 2, y: size.height / 2)
+            let half = min(size.width, size.height) / 2
+            let w = half * 0.42
+            var north = Path()
+            north.move(to: CGPoint(x: c.x, y: c.y - half))
+            north.addLine(to: CGPoint(x: c.x + w, y: c.y))
+            north.addLine(to: CGPoint(x: c.x - w, y: c.y))
+            north.closeSubpath()
+            var south = Path()
+            south.move(to: CGPoint(x: c.x, y: c.y + half))
+            south.addLine(to: CGPoint(x: c.x + w, y: c.y))
+            south.addLine(to: CGPoint(x: c.x - w, y: c.y))
+            south.closeSubpath()
+            context.fill(north, with: .color(Color(red: 1, green: 0.32, blue: 0.32)))
+            context.fill(south, with: .color(.white))
+        }
+    }
 }
 
 /// Arrow that turns the short way round instead of spinning through 360.

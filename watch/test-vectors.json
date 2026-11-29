@@ -4180,5 +4180,76 @@
     ]
    }
   ]
+ },
+ "_comment_map_view": "Compass map camera (docs/watch-companion.md \"Map background\"). Screen offsets are px from the view centre, x right, y down, on a map turned `rotation` degrees clockwise: (x, y) = R(rotation) * project(point) with project as in map_tiles; tolerance 1e-6 px, and unproject(x, y) must give the point back (1e-9 deg). pan: dragging the finger (dx, dy) moves the map with it, new_center = unproject(-dx, -dy) (1e-9 deg; lat clamped to the Mercator range, lon wrapped to [-180, 180)). Angles are clockwise from the top of the screen, atan2(dx, -dy) mod 360. twist (two fingers): the signed change (-180, 180] of the angle of the line a1->a2 to b1->b2; turn (one finger on the rotate control): the signed change of the finger's angle around the pivot; both add to the map rotation, so the map turns with the fingers. screen_bearing: the angle of (dx, dy), 0 for no offset (the arrow from the watch dot to the target on screen). zoom_range: crown/rotary range from the cached tile levels, [min z - 0.5, max z + 2] within [1, 20], 10-17 with nothing cached. view_zoom: clamp(fit + zoom_offset, min, max); clamped_offset = clamp(zoom_offset, min - fit, max - fit). camera: start state, ops applied in order with the given heading (true, null = none), expected state and drawn rotation (tolerances 1e-9). rotation: north 0; free held; heading -heading while following (0 without a heading), held while not following. pan: when following, held = the rotation drawn and follow stops; center = the pan result from `from` at `zoom`. rotate: held = rotation + deg, orientation free (follow unchanged). orientation: north -> heading (only with heading_available; follow on, center cleared); heading or free -> north. locate: following -> zoom_offset 0; else follow on, center cleared. zoom: zoom_offset += by. target: zoom_offset 0. user_position: the watch's own fix, else the phone's relayed `phone_fix` while its age (age_ms + now_ms - received_ms) is at most 120000 ms and the position is valid, else null.",
+ "map_view": {
+  "screen": [
+   {"name": "north-up, north east of centre", "lat": 42.89, "lon": -78.87, "center": [42.8864, -78.8784], "zoom": 15.0, "rotation": 0.0, "x": 195.73418666655198, "y": -114.4916303907521},
+   {"name": "heading-up facing east: east is up", "lat": 32.99, "lon": -106.96, "center": [32.99, -106.97], "zoom": 14.0, "rotation": -90.0, "x": 7.134084678130272e-15, "y": -116.50844444450922},
+   {"name": "turned 30 clockwise, point to the south west", "lat": 32.985, "lon": -106.975, "center": [32.99, -106.97], "zoom": 16.25, "rotation": 30.0, "x": -405.16198627443714, "y": 147.5504611587185},
+   {"name": "turned 200, fractional zoom", "lat": 32.9912, "lon": -106.9655, "center": [32.99, -106.97], "zoom": 13.4, "rotation": 200.0, "x": -36.265340811271805, "y": -1.496505499781735},
+   {"name": "centre stays put", "lat": 32.99, "lon": -106.97, "center": [32.99, -106.97], "zoom": 12.0, "rotation": 123.0, "x": -0.0, "y": 0.0},
+   {"name": "across the antimeridian", "lat": -17.7, "lon": -179.99, "center": [-17.71, 179.995], "zoom": 14.0, "rotation": -45.0, "x": -2965783.70493436, "y": 2965610.7448479654}
+  ],
+  "pan": [
+   {"name": "drag right moves the view west", "center": [32.99, -106.97], "zoom": 15.0, "rotation": 0.0, "dx": 40.0, "dy": 0.0, "new_center": [32.99, -106.97171661376953]},
+   {"name": "drag down moves the view north", "center": [32.99, -106.97], "zoom": 15.0, "rotation": 0.0, "dx": 0.0, "dy": 30.0, "new_center": [32.99107987084384, -106.97]},
+   {"name": "heading-up facing east, drag down moves the view east", "center": [32.99, -106.97], "zoom": 15.0, "rotation": -90.0, "dx": 0.0, "dy": 30.0, "new_center": [32.99, -106.96871253967285]},
+   {"name": "turned 135, diagonal drag", "center": [42.8864, -78.8784], "zoom": 13.7, "rotation": 135.0, "dx": -25.5, "dy": 60.25, "new_center": [42.88449749005156, -78.88480723607276]},
+   {"name": "no movement", "center": [42.8864, -78.8784], "zoom": 11.0, "rotation": 17.0, "dx": 0.0, "dy": 0.0, "new_center": [42.8864, -78.8784]}
+  ],
+  "twist": [
+   {"name": "fingers turn clockwise 90: the map turns clockwise", "a1": [100, 100], "a2": [200, 100], "b1": [150, 50], "b2": [150, 150], "deg": 90.0},
+   {"name": "fingers turn counter-clockwise", "a1": [0, 0], "a2": [0, -100], "b1": [0, 0], "b2": [-50, -86.60254037844386], "deg": -30.0},
+   {"name": "across the 180 line takes the short way", "a1": [0, 0], "a2": [-10, 100], "b1": [0, 0], "b2": [10, 100], "deg": -11.421186274999286},
+   {"name": "moved without turning", "a1": [10, 10], "a2": [60, 10], "b1": [40, 90], "b2": [90, 90], "deg": 0.0}
+  ],
+  "turn": [
+   {"name": "drag from 9 to 12 o'clock turns clockwise", "pivot": [227, 227], "from": [27, 227], "to": [227, 27], "deg": 90.0},
+   {"name": "drag from 3 down to 6 o'clock", "pivot": [99, 121], "from": [190, 121], "to": [99, 210], "deg": 90.0},
+   {"name": "drag along the left edge upwards turns clockwise", "pivot": [227, 227], "from": [20, 260], "to": [22, 200], "deg": 16.560975519667238},
+   {"name": "drag along the left edge downwards turns counter-clockwise", "pivot": [227, 227], "from": [22, 200], "to": [20, 260], "deg": -16.560975519667238}
+  ],
+  "screen_bearing": [
+   {"name": "straight up", "dx": 0.0, "dy": -10.0, "deg": 0.0},
+   {"name": "right", "dx": 10.0, "dy": 0.0, "deg": 90.0},
+   {"name": "down", "dx": 0.0, "dy": 5.0, "deg": 180.0},
+   {"name": "left and up", "dx": -3.0, "dy": -3.0, "deg": 315.0},
+   {"name": "same point", "dx": 0.0, "dy": 0.0, "deg": 180.0}
+  ],
+  "zoom_range": [
+   {"name": "the usual set 11-15", "keys": ["11/449/824", "13/1797/3299", "15/7190/13197"], "min": 10.5, "max": 17.0},
+   {"name": "nothing cached", "keys": [], "min": 10.0, "max": 17.0},
+   {"name": "one level", "keys": ["14/3000/6000"], "min": 13.5, "max": 16.0},
+   {"name": "deep levels capped", "keys": ["2/1/1", "19/1/1"], "min": 1.5, "max": 20.0}
+  ],
+  "view_zoom": [
+   {"name": "fitted", "fit": 12.7, "zoom_offset": 0.0, "min": 10.5, "max": 17.0, "zoom": 12.7, "clamped_offset": 0.0},
+   {"name": "two in", "fit": 12.7, "zoom_offset": 2.0, "min": 10.5, "max": 17.0, "zoom": 14.7, "clamped_offset": 2.0},
+   {"name": "clamped out", "fit": 11.0, "zoom_offset": -3.0, "min": 10.5, "max": 17.0, "zoom": 10.5, "clamped_offset": -0.5},
+   {"name": "clamped in", "fit": 16.0, "zoom_offset": 4.0, "min": 10.5, "max": 17.0, "zoom": 17.0, "clamped_offset": 1.0}
+  ],
+  "camera": [
+   {"name": "pan while heading-up holds the rotation and stops following", "heading": 80.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "pan", "dx": 20.0, "dy": 0.0, "from": [32.99, -106.97], "zoom": 15.0}], "expect": {"follow": false, "orientation": "heading", "center": [32.99070897827585, -106.97014904342642], "held": 280.0, "zoom_offset": 0.0, "rotation": 280.0}},
+   {"name": "locate after a pan follows again and turns with the heading", "heading": 80.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "pan", "dx": 20.0, "dy": 0.0, "from": [32.99, -106.97], "zoom": 15.0}, {"op": "locate"}], "expect": {"follow": true, "orientation": "heading", "center": null, "held": 280.0, "zoom_offset": 0.0, "rotation": 280.0}},
+   {"name": "rotate by hand goes free and keeps following", "heading": 80.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "rotate", "deg": 30.0}], "expect": {"follow": true, "orientation": "free", "center": null, "held": 310.0, "zoom_offset": 0.0, "rotation": 310.0}},
+   {"name": "orientation button: free to north", "heading": 80.0, "heading_available": true, "start": {"follow": true, "orientation": "free", "center": null, "held": 45.0, "zoom_offset": 0.0}, "ops": [{"op": "orientation"}], "expect": {"follow": true, "orientation": "north", "center": null, "held": 45.0, "zoom_offset": 0.0, "rotation": 0.0}},
+   {"name": "orientation button: north to heading follows", "heading": 10.0, "heading_available": true, "start": {"follow": false, "orientation": "north", "center": [32.99, -106.97], "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "orientation"}], "expect": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 350.0}},
+   {"name": "orientation button: heading to north", "heading": 10.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "orientation"}], "expect": {"follow": true, "orientation": "north", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 0.0}},
+   {"name": "no compass: north stays north", "heading": null, "heading_available": false, "start": {"follow": true, "orientation": "north", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "orientation"}], "expect": {"follow": true, "orientation": "north", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 0.0}},
+   {"name": "heading mode without a heading draws north-up", "heading": null, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [], "expect": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 0.0}},
+   {"name": "pan north-up keeps north-up", "heading": 200.0, "heading_available": true, "start": {"follow": true, "orientation": "north", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "pan", "dx": 0.0, "dy": -50.0, "from": [42.8864, -78.8784], "zoom": 13.0}], "expect": {"follow": false, "orientation": "north", "center": [42.88011082663217, -78.8784], "held": 0.0, "zoom_offset": 0.0, "rotation": 0.0}},
+   {"name": "locate while following refits the zoom", "heading": 200.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 2.0}, "ops": [{"op": "locate"}], "expect": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 160.0}},
+   {"name": "crown zoom then a new target refits", "heading": 200.0, "heading_available": true, "start": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0}, "ops": [{"op": "zoom", "by": 1.0}, {"op": "zoom", "by": 1.0}, {"op": "target"}], "expect": {"follow": true, "orientation": "heading", "center": null, "held": 0.0, "zoom_offset": 0.0, "rotation": 160.0}},
+   {"name": "rotate while panned in free mode", "heading": null, "heading_available": false, "start": {"follow": false, "orientation": "free", "center": [42.8864, -78.8784], "held": 350.0, "zoom_offset": 0.0}, "ops": [{"op": "rotate", "deg": 20.0}], "expect": {"follow": false, "orientation": "free", "center": [42.8864, -78.8784], "held": 10.0, "zoom_offset": 0.0, "rotation": 10.0}}
+  ],
+  "user_position": [
+   {"name": "watch fix wins", "watch": [32.99, -106.97], "phone_fix": {"lat": 33.0, "lon": -107.0, "age_ms": 1000}, "received_ms": 0, "now_ms": 5000, "expect": {"lat": 32.99, "lon": -106.97, "source": "watch"}},
+   {"name": "no watch fix: the phone's, labelled", "watch": null, "phone_fix": {"lat": 33.0, "lon": -107.0, "age_ms": 1000}, "received_ms": 10000, "now_ms": 15000, "expect": {"lat": 33.0, "lon": -107.0, "source": "phone", "age_ms": 6000}},
+   {"name": "phone fix too old", "watch": null, "phone_fix": {"lat": 33.0, "lon": -107.0, "age_ms": 100000}, "received_ms": 0, "now_ms": 20001, "expect": null},
+   {"name": "phone fix exactly at the limit", "watch": null, "phone_fix": {"lat": 33.0, "lon": -107.0, "age_ms": 100000}, "received_ms": 0, "now_ms": 20000, "expect": {"lat": 33.0, "lon": -107.0, "source": "phone", "age_ms": 120000}},
+   {"name": "nothing", "watch": null, "phone_fix": null, "received_ms": 0, "now_ms": 0, "expect": null},
+   {"name": "invalid phone fix", "watch": null, "phone_fix": {"lat": 91.0, "lon": 0.0, "age_ms": 0}, "received_ms": 0, "now_ms": 0, "expect": null}
+  ]
  }
 }

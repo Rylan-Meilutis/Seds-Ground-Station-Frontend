@@ -13,7 +13,8 @@ struct MapMarker: Equatable {
 }
 
 /// What the map shows: centre, zoom, rotation (degrees clockwise; the
-/// negated heading for heading-up), the watch position and, for the
+/// negated heading for heading-up, WatchCore `MapCamera`), the watch
+/// position and, for the
 /// direction cue, the true bearing to the selected target and the watch's
 /// true heading (nil without one).
 struct MapViewState: Equatable {
@@ -27,6 +28,9 @@ struct MapViewState: Equatable {
     /// the middle of the safe area, between the text at the top and the
     /// bottom, when the map runs under unequal insets.
     var centerOffsetY: Double = 0
+    /// `user` is the phone's relayed location (the watch has no fix): a
+    /// grey dot.
+    var userFromPhone = false
 }
 
 /// Station map tiles under the compass (docs/watch-companion.md "Map
@@ -123,11 +127,10 @@ struct MapBackground: View {
             ]),
             startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
 
-        let r = state.rotationDeg * Double.pi / 180
         func screen(_ p: LatLon) -> CGPoint {
-            let d = MapTiles.project(lat: p.lat, lon: p.lon, centerLat: state.center.lat, centerLon: state.center.lon,
-                                     zoom: state.zoom)
-            return CGPoint(x: c.x + d.dx * cos(r) - d.dy * sin(r), y: c.y + d.dx * sin(r) + d.dy * cos(r))
+            let d = MapTiles.screenOffset(lat: p.lat, lon: p.lon, centerLat: state.center.lat,
+                                          centerLon: state.center.lon, zoom: state.zoom, rotationDeg: state.rotationDeg)
+            return CGPoint(x: c.x + d.x, y: c.y + d.y)
         }
         let user = state.user.map(screen)
         let face = Double(min(size.width, size.height))
@@ -141,11 +144,14 @@ struct MapBackground: View {
         if let user {
             if chosen == nil { cue(&context, user: user, target: nil, marker: nil, face: face) }
             context.fill(Path(ellipseIn: CGRect(x: user.x - 5.5, y: user.y - 5.5, width: 11, height: 11)), with: .color(.white))
-            context.fill(Path(ellipseIn: CGRect(x: user.x - 4, y: user.y - 4, width: 8, height: 8)), with: .color(Self.userBlue))
+            context.fill(Path(ellipseIn: CGRect(x: user.x - 4, y: user.y - 4, width: 8, height: 8)),
+                         with: .color(state.userFromPhone ? Self.phoneGrey : Self.userBlue))
         }
     }
 
-    private static let userBlue = Color(red: 0.31, green: 0.76, blue: 0.97)
+    private static let userBlue = Color.userBlue
+    /// The dot while it shows the phone's location.
+    private static let phoneGrey = Color(white: 0.62)
     private static let wedgeHalfDeg = 28.0
 
     private func drawMarker(_ context: inout GraphicsContext, _ m: MapMarker, at: CGPoint) {
@@ -166,9 +172,10 @@ struct MapBackground: View {
         if m.selected { context.stroke(dot, with: .color(.white), lineWidth: 1.5) }
     }
 
-    /// The wedge (the way the watch faces, only with a heading) and the
-    /// arrow from the watch dot toward `target` (the selected marker on
-    /// screen), at their `Compass.mapCue` screen angles.
+    /// The wedge (the way the watch faces, only with a heading, at its
+    /// `Compass.mapCue` angle) and the arrow from the watch dot toward
+    /// `target` (the selected marker on screen) along the line between them
+    /// on screen, so both stay right however the map is turned or panned.
     private func cue(_ context: inout GraphicsContext, user: CGPoint, target: CGPoint?, marker: MapMarker?, face: Double) {
         let cue = Compass.mapCue(bearingTrue: state.bearingTrue, headingTrue: state.headingTrue,
                                  mapRotationDeg: state.rotationDeg)
@@ -184,7 +191,8 @@ struct MapBackground: View {
                 Gradient(colors: [Self.userBlue.opacity(0.9), Self.userBlue.opacity(0.15)]),
                 center: user, startRadius: 0, endRadius: reach))
         }
-        guard let deg = cue.arrowDeg, let target, let marker else { return }
+        guard cue.arrowDeg != nil, let target, let marker else { return }
+        let deg = MapTiles.screenAngleDeg(dx: Double(target.x - user.x), dy: Double(target.y - user.y))
         let targetPx = hypot(Double(target.x - user.x), Double(target.y - user.y))
         let length = Compass.cueLengthPx(targetPx: targetPx, facePx: face)
         let a = deg * Double.pi / 180

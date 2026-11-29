@@ -61,18 +61,36 @@ import com.ubseds.gs26.wear.declinationAt
 import com.ubseds.gs26.wear.hasLocationPermission
 import com.ubseds.gs26.wear.rememberHeading
 import kotlin.math.abs
+import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import com.ubseds.gs26.wear.core.MapCamera
+import com.ubseds.gs26.wear.core.MapGeometry
+import com.ubseds.gs26.wear.core.MapOrientation
+import com.ubseds.gs26.wear.core.PositionSource
+import com.ubseds.gs26.wear.hasHeadingSensor
+import kotlin.math.floor
 
 /**
- * Recovery compass. GPS and the rotation-vector sensor run only while this
- * page is [visible]; the arrow is target bearing minus true heading.
+ * Recovery compass. The watch's own GPS and rotation-vector sensor run only
+ * while this page is [visible] (the background search-track service keeps
+ * its own location while sharing); the arrow is target bearing minus true
+ * heading. While the watch has no fix, the phone's relayed location
+ * (`phone_fix`, at most 2 min old) stands in, labelled "Phone GPS".
  *
  * With "Map background" on and tiles cached, the station map fills the
- * screen edge to edge, under the banners: heading-up while the watch has a
- * heading, north-up otherwise, centred on the watch (or the target before
- * the first fix) and zoomed to fit the watch and the target. The watch dot
- * carries a wedge for the way the watch faces and an arrow toward the target
- * (core `Compass.mapCue`); the text sits on dark plates at the top and the
- * bottom. Rotary input zooms; switching target returns to the fitted zoom.
+ * screen edge to edge, under the banners, with the station map's controls
+ * (core `MapCamera`): it follows the watch (kept in the middle) and turns
+ * heading-up with the watch's compass, or north-up, or by hand. Rotary
+ * input zooms (a tick at every whole level, within the cached levels); a
+ * drag pans (and stops following), two fingers turn and pinch, a drag from
+ * the left or right edge changes tab. The button at 9 o'clock shows north
+ * and switches north-up / heading-up (drag it around to turn the map); the
+ * one at 3 o'clock re-centres. The watch dot carries a wedge for the way
+ * the watch faces and an arrow toward the target on screen; the text sits
+ * on dark plates at the top and the bottom. Switching target returns to
+ * the fitted zoom.
  *
  * While the station predicts the rocket position after losing its signal,
  * `rocket_predicted` follows the rocket: pink, a hollow arrow and a dashed
@@ -106,8 +124,10 @@ fun CompassPage(
         if (visible && !permitted && !asked) { asked = true; requestPermission() }
     }
 
+    // The watch's own GPS and compass, only while this page is on screen.
     WatchLocationEffect(visible, settings.power == WatchSettings.POWER_RECOVERY, permitted, watchFix)
     val heading by rememberHeading(visible)
+    val headingAvailable = remember { hasHeadingSensor(context) }
 
     val targets = Compass.orderedTargets(snapshot, settings)
     if (targets.isEmpty()) {
@@ -119,36 +139,66 @@ fun CompassPage(
         return
     }
     var selectedId by rememberSaveable { mutableStateOf(targets.first().id) }
+    var camera by rememberSaveable(stateSaver = CameraSaver) { mutableStateOf(MapCamera()) }
     val selected = targets.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-    fun step(by: Int) { selectedId = targets[(selected + by).mod(targets.size)].id }
+    fun step(by: Int) {
+        selectedId = targets[(selected + by).mod(targets.size)].id
+        camera = camera.targetChanged()
+    }
 
     val fix = watchFix.value
     val declination = declinationAt(fix)
     val headingTrue = heading?.let { Geodesy.magneticToTrueDeg(it.magneticDeg, declination) }
-    val watchPos = fix?.let { LatLon(it.latitude, it.longitude) }
+    // The watch's own fix; the phone's relayed one only while the watch has none.
+    val user = MapGeometry.userPosition(fix?.let { LatLon(it.latitude, it.longitude) }, snapshot.phoneFix, state.receivedAtMs, now)
+    val userPos = user?.position
+    val fromPhone = user?.source == PositionSource.PHONE
     val view = Compass.view(
-        targets[selected], watchPos, headingTrue, declination,
+        targets[selected], userPos, headingTrue, declination,
         settings, state.receivedAtMs, now,
     )
 
-    // Map background: manual zoom from rotary input until the target changes.
+    // Map background: the camera (follow, orientation, pan, rotary zoom).
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
-    var manualZoom by remember(selectedId) { mutableStateOf<Double?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
-    val selectedPos = Compass.position(targets[selected], watchPos)
-    val mapCenter = watchPos ?: selectedPos
-    val fitZoom = if (watchPos != null && view.distanceM != null) {
-        MapTiles.autoFitZoom(view.distanceM!!, watchPos.lat, 70.0, MapTiles.MIN_FIT_ZOOM, MapTiles.MAX_FIT_ZOOM)
+    val selectedPos = Compass.position(targets[selected], userPos)
+    val zoomRange = remember(cachedKeys) { MapGeometry.viewZoomRange(cachedKeys) }
+    val fitZoom = if (userPos != null && view.distanceM != null) {
+        MapTiles.autoFitZoom(view.distanceM!!, userPos.lat, 70.0, MapTiles.MIN_FIT_ZOOM, MapTiles.MAX_FIT_ZOOM)
     } else 15.0
+    val mapCenter = camera.viewCenter(userPos ?: selectedPos)
+    val zoom = camera.viewZoom(fitZoom, zoomRange)
+    val rotation = camera.rotationDeg(headingTrue)
     val showMap = settings.map.enabled && mapCenter != null && cachedKeys.isNotEmpty()
+    val haptics = LocalView.current
+    fun zoomBy(levels: Double) {
+        val offset = MapCamera.clampedOffset(camera.zoomOffset + levels, fitZoom, zoomRange)
+        val before = camera.viewZoom(fitZoom, zoomRange)
+        camera = camera.copy(zoomOffset = offset)
+        // A tick at every whole zoom level, like the crown's detents.
+        if (floor(before) != floor(camera.viewZoom(fitZoom, zoomRange))) {
+            haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+    val edgePx = with(LocalDensity.current) { PAGER_EDGE.toPx() }
+    // The gesture handlers read the camera state when they run, so every
+    // move builds on the previous one.
+    val onPan by rememberUpdatedState { d: Offset ->
+        camera.viewCenter(userPos ?: selectedPos)?.let { from ->
+            camera = camera.pan(d.x.toDouble(), d.y.toDouble(), from, camera.viewZoom(fitZoom, zoomRange), headingTrue)
+        }
+    }
+    val onTwist by rememberUpdatedState { deg: Double, levels: Double ->
+        if (deg != 0.0) camera = camera.rotate(deg, headingTrue)
+        if (levels != 0.0) zoomBy(levels)
+    }
 
     Box(
         Modifier.fillMaxSize()
             .onRotaryScrollEvent { event ->
                 if (!showMap) return@onRotaryScrollEvent false
-                manualZoom = ((manualZoom ?: fitZoom) + event.verticalScrollPixels / 240.0)
-                    .coerceIn(MapTiles.MIN_VIEW_ZOOM, MapTiles.MAX_VIEW_ZOOM)
+                zoomBy(event.verticalScrollPixels / 240.0)
                 true
             }
             .focusRequester(focus)
@@ -156,18 +206,32 @@ fun CompassPage(
             .pointerInput(targets.size, selected) {
                 detectTapGestures(onTap = { step(1) }, onLongPress = { onLongPress() })
             }
-            .pointerInput(targets.size, selected) {
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
-                    onDragEnd = { if (abs(total) > 40f) step(if (total < 0) 1 else -1) },
-                    onVerticalDrag = { _, dy -> total += dy },
-                )
-            },
+            .then(
+                if (showMap) {
+                    // Drag pans, two fingers turn and pinch; a drag from the
+                    // left or right edge still changes tab.
+                    Modifier.pointerInput(Unit) {
+                        mapGestures(
+                            edgePx = edgePx,
+                            onPan = { d -> onPan(d) },
+                            onTwist = { deg, levels -> onTwist(deg, levels) },
+                        )
+                    }
+                } else {
+                    Modifier.pointerInput(targets.size, selected) {
+                        var total = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (abs(total) > 40f) step(if (total < 0) 1 else -1) },
+                            onVerticalDrag = { _, dy -> total += dy },
+                        )
+                    }
+                },
+            ),
     ) {
         if (showMap) {
             val markers = targets.mapNotNull { t ->
-                Compass.position(t, watchPos)?.let {
+                Compass.position(t, userPos)?.let {
                     MapMarker(t.id, it, t.id == targets[selected].id, t.stale, predicted = t.predicted)
                 }
             }
@@ -175,8 +239,8 @@ fun CompassPage(
                 cache = link.tiles,
                 cachedKeys = cachedKeys,
                 view = MapView(
-                    mapCenter, manualZoom ?: fitZoom, -(headingTrue ?: 0.0), watchPos,
-                    bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = headingTrue,
+                    mapCenter!!, zoom, rotation, userPos,
+                    bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = headingTrue, userFromPhone = fromPhone,
                 ),
                 markers = markers,
                 onVisible = { keys -> if (visible) link.fetchMissingTiles(keys) },
@@ -187,10 +251,12 @@ fun CompassPage(
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val hints = buildList {
                     when {
-                        !permitted -> Unit
-                        fix == null -> add("Waiting for watch GPS" to Dim)
+                        !permitted && !fromPhone -> Unit
+                        fromPhone -> add("Phone GPS · no watch fix" to Amber)
+                        userPos == null -> add("Waiting for watch GPS" to Dim)
                         view.nearText != null -> add(view.nearText!! to Amber)
-                        showMap && heading == null -> add("No compass · map north up" to Dim)
+                        showMap && heading == null && camera.orientation == MapOrientation.HEADING ->
+                            add("No compass · map north up" to Dim)
                     }
                     if (heading?.needsCalibration == true) add("Move watch in a figure-8" to Amber)
                 }
@@ -210,6 +276,16 @@ fun CompassPage(
                 }
             }
             footer()
+        }
+        if (showMap) {
+            MapControls(
+                camera = camera,
+                rotationDeg = rotation,
+                headingActive = headingAvailable && heading != null,
+                onOrientation = { camera = camera.tapOrientation(headingAvailable) },
+                onTurn = { deg -> camera = camera.rotate(deg, headingTrue) },
+                onLocate = { camera = camera.tapLocate() },
+            )
         }
     }
 }

@@ -107,6 +107,8 @@ data class Snapshot(
     @SerialName("link_timeout_s") val linkTimeoutS: Long = 15,
     /** Recovery search state for this watch (absent: no search data). */
     val search: SearchInfo? = null,
+    /** The phone's location, for the compass map while the watch has no fix. */
+    @SerialName("phone_fix") val phoneFix: PhoneFix? = null,
 ) {
     /**
      * A status read from the station itself (`GET /api/watch/status`), shown
@@ -186,6 +188,16 @@ data class ItemValue(
     val stale: Boolean = false,
     val level: String = Level.UNKNOWN,
     val clock: Clock? = null,
+)
+
+/** The phone's own location (`phone_fix`), relayed for the compass map while the watch has no GPS fix. */
+@Serializable
+data class PhoneFix(
+    val lat: Double = Double.NaN,
+    val lon: Double = Double.NaN,
+    /** Age when the phone sent the snapshot. */
+    @SerialName("age_ms") val ageMs: Long = 0,
+    @SerialName("acc_m") val accM: Double? = null,
 )
 
 @Serializable
