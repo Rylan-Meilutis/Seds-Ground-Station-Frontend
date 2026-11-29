@@ -236,11 +236,13 @@ A minimal backend should implement at least:
 - `GET /api/map_config`
 - `GET /tiles/{z}/{x}/{y}.jpg`
 - `GET /flightstate`
-- `GET /api/gps`
 - `GET /api/auth/session`
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /ws` or equivalent WebSocket upgrade on `/ws`
+
+`GET /api/gps` is not required: only the native connection test probes it
+(`{"rocket": null}` is a valid answer).
 
 The current model dashboard additionally requires `GET /api/vehicle_visualization`
 and `GET /api/dashboard_status`; missing endpoints display unavailable state. Mission

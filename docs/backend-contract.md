@@ -33,7 +33,9 @@ Contents:
 9. [Related documents](#9-related-documents)
 10. [Offline replay files](#10-offline-replay-files) (bundle format: [replay-bundle.md](replay-bundle.md))
 11. [Demo mode: a local reference station](#11-demo-mode-a-local-reference-station)
-10. [Appendix: route index](#appendix-route-index)
+12. [Terrain and the 3D map](#12-terrain-and-the-3d-map)
+
+[Appendix: route index](#appendix-route-index)
 
 ---
 
@@ -139,7 +141,7 @@ and the board list:
 
 | Need | Routes / messages |
 | --- | --- |
-| Session | `GET /api/auth/session` (anonymous allowed: `{"authenticated":true,"anonymous":true,"permissions":{"view_data":true}}`) |
+| Session | `GET /api/auth/session` (anonymous allowed: `{"authenticated":false,"anonymous":true,"permissions":{"view_data":true}}`; the dashboard opens whenever `permissions.view_data` is true) |
 | Sign-in (optional if anonymous is enough) | `POST /api/auth/challenge`, `POST /api/auth/login`, `POST /api/auth/logout` |
 | Layout | `GET /api/layout` |
 | History seed | `GET /api/recent` (may return `[]`), `GET /api/system/time` (optional, aligns clocks) |
@@ -386,11 +388,11 @@ schema. Where the path is built at run time, the variable segment is shown as
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command, after its own copy for the few commands it confirms itself); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
+| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command. For the commands with built-in confirmation text, `ResetFlightState`, `ResetTClock` and `IgtExit`, the app's own text is shown instead and the layout's is ignored (`command_confirmation.rs`); the watch does the opposite and prefers the layout's text (`watch_companion/protocol.rs`). `IgtEnter` and `IgtLivePyro` never use this dialog: they go through their own ticketed confirmation); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
 | GET | `/api/diagrams` | → `{diagrams:[topology], errors:[{file, error}]}`: one view per station mode (`flight`, `test_fire`, `ground_test`) and `network`; an older station or bundle may serve `fill`, `av_bay`, `stand` (still shown) | Live diagrams tab ([live-diagrams.md](live-diagrams.md)) | view_data | H (bundled copies) |
 | GET | `/api/vehicle_visualization` | → `VehicleVisualizationConfig` ([detail](backend-api.md#get-apivehicle_visualization), [example](api-examples/vehicle-visualization.json)) | Vehicle tab, replay export | view_data | H |
 | GET | `/api/map_config` | → `{max_native_zoom, max_display_zoom, default_center_lat, default_center_lon, default_zoom, map_title, tracked_asset_label}` ([detail](backend-api.md#get-apimap_config), [example](api-examples/map-config.json)) | Map tab, watch map sync, connect test | view_data | cached config; watch plans z15 |
-| GET | `/tiles/{z}/{x}/{y}.jpg` | JPEG tile ([detail](backend-api.md#get-tileszxyjpg)) | map (browser direct; native via local `gs26://` / `gs26.localhost` proxy in `main.rs`), watch direct | view_data / watch token | blank tile |
+| GET | `/tiles/{z}/{x}/{y}.jpg` | JPEG tile ([detail](backend-api.md#get-tileszxyjpg)) | map (browser direct; native via local `gs26://` / `gs26.localhost` proxy in `main.rs`), watch direct | none: the browser loads tiles as images without a token, so tiles must not require sign-in (like `/terrain`); watch direct sends its watch token | blank tile (204 or 404 for a missing tile) |
 | GET | `/terrain/{z}/{x}/{y}.png` | cached Terrarium DEM tile, 404 when not cached ([section 12](#12-terrain-and-the-3d-map)) | tools; the UI reads the decoded grid below | none (like `/tiles`) | — |
 | GET | `/api/terrain/heightmap` | query `lat`, `lon`, `extent_m` (200–60,000, default 12,000), `size` (2–257, default 129) → `gs26.heightmap` grid or `{available:false, reason}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab 3D view | view_data | flat ground at pad altitude, then the plain reference ground |
 | GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check}` coverage | Map tab 3D view (coverage line) | view_data | no coverage line |
@@ -461,7 +463,7 @@ GroundStation26 detail: `docs/backend/gse-sequences.md`,
 | GET | `/api/rrls/status` | → `{enabled, role?, forwarding, relay_requested}` | recovery status strip | view_data | H |
 | GET | `/api/board_abort` | → `BoardAbortSnapshot` | board abort readiness | view_data | K |
 | POST | `/api/board_abort/refresh` | `{}` → reply | same | send_commands | M |
-| GET | `/api/watch/actions` | → `ActionCatalog` `{actions:[{cmd, label, section?, abort, watch_safe, enabled, reason?, confirm?:{title, message, button}}], excluded:[{cmd, reason}], max_per_page, dashboard?:{items:[watch item id], actions:[cmd]}}`: the watch-eligible commands the account may send, in the layout's Actions-tab order with the layout's `label`/`confirm`; `dashboard` is the default watch dashboard (highlighted items and actions) until the user arranges their own ([watch-companion.md, "Apple Watch tabs"](watch-companion.md#apple-watch-tabs)). Older stations omit `confirm`/`dashboard`: no confirmation text, no default highlights | watch Actions tab, dashboard, page buttons, watch settings | session | watch actions empty |
+| GET | `/api/watch/actions` | → `ActionCatalog` `{actions:[{cmd, label, section?, abort, watch_safe, enabled, reason?, confirm?:{title, message, button}}], excluded:[{cmd, reason}], dashboard?:{items:[watch item id], actions:[cmd]}}` (a `max_per_page` field from the station is ignored: the UI's `ActionCatalog` has no such field): the watch-eligible commands the account may send, in the layout's Actions-tab order with the layout's `label`/`confirm`; `dashboard` is the default watch dashboard (highlighted items and actions) until the user arranges their own ([watch-companion.md, "Apple Watch tabs"](watch-companion.md#apple-watch-tabs)). Older stations omit `confirm`/`dashboard`: no confirmation text, no default highlights | watch Actions tab, dashboard, page buttons, watch settings | session | watch actions empty |
 
 The command vocabulary is backend-defined (`layout.actions_tab`,
 `action_policy.controls`). GroundStation26 `docs/frontend/api.md`
@@ -574,19 +576,12 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
 | GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory, with `phases`, `events` and a `phase` per point ([section 12](#12-terrain-and-the-3d-map)) | vehicle replay, 3D map | view_data | M |
 | GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | vehicle replay export; 3D replay → Flight replay (whole recording) | view_data | M |
-| GET | `/api/recordings/{id}/bundle` | query `tiles` (bool), `tiles_max_mb` (≤32), `terrain` (bool, default = `tiles`) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md)) | Recordings panel → Download replay bundle | view_data | M |
-| GET | `/api/recordings/{id}/replay/trajectory` | query `upper_id` → trajectory | vehicle replay | view_data | M |
-| GET | `/api/recordings/{id}/replay/export` | → portable replay file ([section 10](#10-offline-replay-files)) | vehicle replay export | view_data | M |
-| GET | `/api/recordings/{id}/bundle` | query `tiles` (bool), `tiles_max_mb` (≤32), `records` (bool, default true: checklists and recovery history), `sd_files` (bool), `sd_files_max_mb` (≤64; original SD files of an SD-resolved recording) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md)) | Recordings panel → Download replay bundle | view_data | M |
-| GET | `/api/recordings/{id}/bundle` | query `tiles` (bool), `tiles_max_mb` (≤32), `video` (bool), `video_max_mb` (≤64), `voice` (bool), `voice_max_mb` (≤16); flags take `1`/`true` → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md), [recorded media](replay-bundle.md#recorded-media)) | Recordings panel → Download replay bundle (with the Camera video / Voice chat checkboxes) | view_data | M |
-| GET | `/api/recordings/{id}/bundle` | query `tiles` (bool), `tiles_max_mb` (≤32), `reports` (bool: standard Excel/PDF reports), `reports_max_mb` (≤64) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md)) | Recordings panel → Download replay bundle | view_data | M |
+| GET | `/api/recordings/{id}/bundle` | query (all optional; flags take `1`/`true`): `tiles` (bool), `tiles_max_mb` (≤32), `terrain` (bool, default = `tiles`), `records` (bool, default true: checklists and recovery history), `sd_files` (bool), `sd_files_max_mb` (≤64; original SD files of an SD-resolved recording), `review` (bool, default true: the review inputs), `video` (bool), `video_max_mb` (≤64), `voice` (bool), `voice_max_mb` (≤16), `reports` (bool: standard Excel/PDF reports), `reports_max_mb` (≤64) → `.gsreplay` ZIP ([replay-bundle.md](replay-bundle.md), [recorded media](replay-bundle.md#recorded-media)). The UI sends only `video`/`video_max_mb`, `voice`/`voice_max_mb` and `reports=true`, from the checkboxes beside the button (`recording_store_view.rs`, `bundle_media_options.rs`) | Recordings panel → Download replay bundle | view_data | M |
 | POST | `/api/recordings/import` | `.gsreplay` bytes (≤256 MiB) → 201 `{id, label, rows, alerts, start_ms, end_ms, source, csv_sha256}`; 409 `{error, id}` duplicate; 400/413/422 ([replay-bundle.md](replay-bundle.md#import-into-a-station)) | not yet in the UI | admin | M |
 | GET | `/api/vehicle/geometry` | → vehicle geometry (GroundStation26 `docs/vehicle-geometry.md`) | attached to portable replay files as `vehicle_geometry` | view_data | K (file falls back to the generic rocket) |
 | GET | `/api/recordings/{id}/sd/sources` | query `after_id` → `SourcePage` | SD recording import; offline from a bundle (every page) | view_data | M |
 | GET | `/api/recordings/{id}/sd/sources/{sha256}` | file | SD recording import; offline from a bundle made with `sd_files` | view_data | M |
-| GET | `/api/recordings/{id}/sd/sources` | query `after_id` → `SourcePage` | SD recording import | view_data | M |
 | GET | `/api/recordings/{id}/firmware` | → `{recording, provenance, station, firmware_simulator, sedsnet, identity_note, boards[{sender_id, board_label, rows, first_ms, last_ms, firmware, firmware_source, health{reports, undecoded_reports, first_ms, last_ms, first_uptime_s, last_uptime_s, resets_observed, watchdog_missing_mask, last}}], updates[]}` (GroundStation26 `docs/backend/replay-bundle.md`, "Recorded firmware and board health") | Firmware tab offline (bundle `derived/firmware.json`) | view_data | K (the tab says no record) |
-| GET | `/api/recordings/{id}/sd/sources/{sha256}` | file | SD recording import | view_data | M |
 | POST | `/api/recordings/{id}/sd/imports` | `{manifest, filename}` → `{upload_id}` (`station_ui/sd-recording-upload.js`) | SD recording import | send_commands | M |
 | PUT | `/api/recordings/{id}/sd/imports/{token}` | CSV body | same | send_commands | M |
 | DELETE | `/api/recordings/{id}/sd/imports/{token}` | none (abort) | same | send_commands | M |
@@ -595,12 +590,8 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | POST | `/api/recovery/reached` | `{launch_session}` → `Event` | recovery marker | send_commands | M |
 | GET | `/api/recovery/export.{kind}` | `kind` = `csv` or `json`: `/api/recovery/export.csv`, `/api/recovery/export.json` | Recordings → exports | view_data | M |
 | GET | `/api/flight_review/live` | → `LiveReview` | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}` | → `RecordingReview` | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
-| GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms`; ZIP | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview` | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms`, `raster` (default `true`; `false` leaves the PNG charts and PDF report out); ZIP | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}/motor_export` | concrete form of the row above | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}/flight_export` | concrete form of the row above | Flight review | view_data | M |
+| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview` | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
+| GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms` (optional window), `raster` (default `true`; `false` leaves the PNG charts and PDF report out; the UI does not send it, and an offline replay answers as the station does with `false`); ZIP | Flight review | view_data | M |
 | GET | `/api/burn_reports` | → `List` | Burn reports | view_data | M |
 | GET | `/api/burn_reports/{id}` | → `Report` | Burn reports | view_data | M |
 | GET | `/api/fire_archive` | → `Archive` | Fire archive | view_data | M |
@@ -1694,8 +1685,6 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/flight_review/live`
 - `GET /api/flight_review/recording/{id}`
 - `GET /api/flight_review/recording/{id}/{kind}`
-- `GET /api/flight_review/recording/{id}/motor_export`
-- `GET /api/flight_review/recording/{id}/flight_export`
 - `GET /api/burn_reports`
 - `GET /api/burn_reports/{id}`
 - `GET /api/fire_archive`
