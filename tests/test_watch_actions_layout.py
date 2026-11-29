@@ -138,7 +138,8 @@ class LayoutEditor(unittest.TestCase):
 class Docs(unittest.TestCase):
     def test_format_and_sync_are_documented(self):
         doc = read(ROOT / "docs/watch-companion.md")
-        self.assertIn("## Apple Watch tabs", doc)
+        self.assertIn("## Watch tabs", doc)
+        self.assertIn("### Wear OS tabs", doc)
         self.assertIn("### Format and storage", doc)
         self.assertIn("/api/account/client-settings/watch", doc)
         contract = read(ROOT / "docs/backend-contract.md")

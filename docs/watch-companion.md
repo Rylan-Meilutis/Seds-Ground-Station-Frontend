@@ -2,10 +2,9 @@
 
 Companion apps that show a dashboard, configurable data cards, an Actions
 tab with every watch action the station offers, an auto-cycle page and a
-recovery compass (over a station map background). The Apple Watch app
-arranges them as a few horizontal tabs that each scroll or page vertically
-(see "Apple Watch tabs"); Wear OS shows the data pages as before and does not
-show the dashboard and Actions tabs yet.
+recovery compass (over a station map background). Both watch apps arrange
+them as a few horizontal tabs that each scroll or page vertically (see
+"Watch tabs"; Wear OS differences in "Wear OS tabs").
 
 ```
 Apple Watch ──WatchConnectivity──┐
@@ -97,7 +96,11 @@ The Apple Watch counts as foreground (`activity` with `foreground: true`,
 the 15 s activity heartbeat, direct polling) whenever its link is kept up:
 on screen, also with the wrist down (scene phase `inactive`, Always On,
 for the "Return to Clock" time of the app), and in the background while a
-voice call or a shared search track keeps it running. Build 41 sent
+voice call or a shared search track keeps it running. Wear OS does the
+same (`PhoneLink.start`/`stop` holders): the activity from onStart to
+onStop, which with ambient support includes the wrist-down always-on
+screen, plus the voice and search-track foreground services (both
+Ongoing Activities on the watch face). Build 41 sent
 `foreground: false` as soon as the wrist went down, so the phone fell back
 to its 30 s background rate and the 15 s link timeout showed "Phone not
 reachable" / "no update" every time. Coming back from the background the
@@ -397,14 +400,8 @@ Both watches use the same pages and the same logic, checked against the
 `connection_status`, `auto_cycle` and `alerts` vectors in
 `watch/test-vectors.json` (`WatchCore/Status.swift`, `core/.../Status.kt`):
 
-* Wear OS, horizontal pages: **Status** (always the landing page: flight
-  state, T-clock, the data path and the station connection), **Alerts**
-  (items at alert, then warn level, plus link problems), the pages enabled
-  in the watch settings, and **Settings** last. Settings is never selected
-  automatically; a page that disappears falls back to Status. A page's
-  action buttons (if any) sit below its content.
-* Apple Watch: the same content in a few tabs, Status and Alerts as the
-  Dashboard's first cards; see "Apple Watch tabs" below.
+* Both watches: Status and Alerts are the Dashboard's first cards; see
+  "Watch tabs" below.
 * Path line: "Via phone · updated 3s ago" or "Direct to GS · updated 2s
   ago"; on the phone path with no data for longer
   than `link_timeout_s`, "Phone reachable · no update for 2m 05s" or "Phone
@@ -422,9 +419,10 @@ Both watches use the same pages and the same logic, checked against the
   restarts the wait so the item stays for a full interval. Tap pauses or
   resumes. A small footer shows "2/5 · next in 3s" or "2/5 · paused".
 
-## Apple Watch tabs
+## Watch tabs
 
-A few horizontal tabs (`RootView`, `.tabViewStyle(.page)`), each scrolling
+A few horizontal tabs (Apple: `RootView`, `.tabViewStyle(.page)`; Wear OS:
+`WatchApp.kt` `HorizontalPager`), each scrolling (Wear: `ScalingLazyColumn`)
 or paging vertically:
 
 | Tab | Content |
@@ -438,7 +436,42 @@ or paging vertically:
 The Actions tab is a vertical pager (`.verticalPage`, Digital Crown or
 swipe) of screens with at most six buttons in a 2 x 3 grid that fills a
 41-49 mm screen without scrolling; a new section starts a new screen,
-titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`.
+titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`
+(Wear core `ActionLayout.kt`, unit-tested with the same vectors as
+`ActionLayoutTests.swift`).
+
+Tapping a button expands it into Cancel and Confirm with the exact command
+("Sends Dump") and the station's confirmation title, message and button
+text. Confirm is inert for 0.5 s so a double tap cannot send, except
+Abort's, which is live at once; Abort is never disabled. Haptics on send
+and on the station's answer; the step closes by itself after 6 s (a shown
+result after 4 s) and when its screen leaves.
+
+### Wear OS tabs
+
+Same tabs, layout format and editors as the Apple Watch, with these Wear
+OS forms:
+
+* The Actions tab is a `VerticalPager` (rotary input or swipe) of 2 x 3
+  grids inset for a round screen; the Actions tab shows no banners.
+* Touch and hold the Dashboard or Data tab (or "Edit dashboard" / "Edit
+  cards" at its end, or Settings → Layout) to open its editor; Settings →
+  Layout → Tabs edits the tabs. Rows are reordered by tapping a row and
+  using its large ▲ / ▼ buttons (round-screen friendly, with a tick
+  haptic); ✕ removes; "Add …" lists what can be added; Done asks "Save …?"
+  (Save, Discard changes, Keep editing) and back/Cancel asks before
+  discarding. No checkboxes or order numbers. Same core helpers
+  (`setPageItems`, `setDashboardActions`, `arrangePages`, `moved`,
+  `addableEntries`) and the same `WatchSettings.pages[]` sent through the
+  phone link.
+* Ambient (always-on, `AmbientLifecycleObserver`): a dimmed screen with the
+  state, T-clock and data line; the activity stays started, so the link
+  stays up with the wrist down.
+* Status tile ("GS flight status"): the state and a T-clock that ticks on
+  the tile itself (ProtoLayout dynamic time from its T-0), the data age,
+  tap to open; updated when the state or clock kind changes, otherwise
+  every minute. The watch's counterpart of the phone's Live Activity /
+  Live Update.
 
 ### Format and storage
 
@@ -724,14 +757,19 @@ people's phones is a different group and unaffected.
 * **Background**: watchOS keeps voice running with the wrist down as a
   CallKit call ("GS voice chat"), which is what lets a watch app record,
   play and use a socket in the background; Wear OS runs a foreground
-  service of type `microphone`. Leaving voice ends both. While the call
-  runs the Apple Watch also keeps its data link up (see "Rates").
-* **Liveness** (Apple Watch): the station sends the roster every second;
-  12 s without any station message (direct or relayed) counts as a lost
-  connection and redials with the backoff above, as does a relay message
-  the phone cannot take (it redials direct). A route change (AirPods, the
-  call UI) or an ended interruption rebuilds the audio engine, which
-  watchOS otherwise leaves stopped.
+  service of type `microphone`, shown on the watch face as an Ongoing
+  Activity (`androidx.wear.ongoing`). Leaving voice ends both. While the
+  call runs both watches also keep their data link up (see "Rates").
+* **Liveness**: the station sends the roster every second; 12 s without
+  any station message (direct or relayed) counts as a lost connection and
+  redials with the backoff above (Apple Watch also: a relay message the
+  phone cannot take redials direct). A route change (AirPods or another
+  headset, the call UI) or an ended interruption rebuilds the audio
+  engine, which the OS otherwise leaves stopped (Wear OS: an
+  `AudioDeviceCallback`, regained audio focus, or a failed microphone or
+  speaker stream rebuilds the streams). Never two connections: Wear OS
+  runs one session at a time and closes a socket opened by a superseded
+  one.
 * **Audio route** (`route`): `auto` (a connected Bluetooth headset, else
   the watch), `speaker` (always the watch) or `bluetooth` (prefer the
   headset).
@@ -887,7 +925,8 @@ without the complication. The embedded watch app and widget get the iPhone
 app's version and build. The owner steps (making the two profiles in the
 developer portal and adding the secrets from the Mac), the checks and the
 verification of the IPA are in `docs/releasing.md` → "The Apple Watch app in
-the IPA". The Wear OS app is not released.
+the IPA". The Wear OS app goes to the same Play listing's Wear OS track
+(`docs/releasing.md`).
 
 ## Deploy to a watch for testing
 
