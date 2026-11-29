@@ -573,6 +573,61 @@ mod hidden_telemetry_ingest_tests {
         assert!(!hidden_telemetry_ingest_due(&last, 11_400));
         assert!(hidden_telemetry_ingest_due(&last, 15_000), "after a quiet spell, at once");
     }
+
+    /// Only bulk telemetry takes the throttled hidden-page path. Flight state,
+    /// aborts, alerts, notifications, the action policy and the T-clock never
+    /// parse as telemetry ingress, so they reach `handle_ws_message` and are
+    /// applied as they arrive, hidden or not.
+    #[test]
+    fn safety_frames_bypass_the_hidden_telemetry_throttle() {
+        for ty in [
+            "FlightState",
+            "BoardAbort",
+            "Warning",
+            "Error",
+            "AlertAckState",
+            "AlertConditions",
+            "Notification",
+            "Notifications",
+            "ActionPolicy",
+            "LaunchClock",
+            "StationModeChanged",
+        ] {
+            let frame = format!(r#"{{"ty":"{ty}","data":{{}}}}"#);
+            assert!(
+                serde_json::from_str::<WsTelemetryIngressMsg>(&frame).is_err(),
+                "{ty} must not be routed through the throttled telemetry path"
+            );
+        }
+
+        let examples: Vec<serde_json::Value> = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/docs/api-examples/websocket-messages.json"
+        )))
+        .expect("websocket examples parse");
+        let mut checked = 0;
+        for example in examples {
+            let ty = example["ty"].as_str().unwrap_or_default().to_string();
+            let raw = example.to_string();
+            let throttled = serde_json::from_str::<WsTelemetryIngressMsg>(&raw).is_ok();
+            assert_eq!(
+                throttled,
+                matches!(ty.as_str(), "Telemetry" | "TelemetryBatch"),
+                "{ty}: only telemetry is throttled while hidden"
+            );
+            if matches!(
+                ty.as_str(),
+                "FlightState" | "Warning" | "Error" | "Notifications" | "ActionPolicy"
+            ) {
+                assert!(
+                    serde_json::from_str::<WsInMsg>(&raw).is_ok(),
+                    "{ty} is handled by handle_ws_message"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 5, "the examples cover the safety frames");
+    }
 }
 
 /// The native page was shown or hidden (`app_visibility`). Showing it redraws
