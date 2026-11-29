@@ -1,5 +1,11 @@
 # Backend contract for the ground-station UI
 
+> **New here?** Start with [Building a backend for this UI](building-a-backend.md).
+> It is a friendly, step-by-step guide for teams writing their own backend:
+> the minimum routes to get a dashboard on screen, a small runnable example,
+> each optional feature in turn and a troubleshooting list. Come back to this
+> page when you need the exact details of a route or message.
+
 This is the entry point for anyone building, replacing or extending a backend
 for this UI, or reusing the UI for a different vehicle. It lists every backend
 interaction the code makes (HTTP routes, WebSocket channels, station-served
