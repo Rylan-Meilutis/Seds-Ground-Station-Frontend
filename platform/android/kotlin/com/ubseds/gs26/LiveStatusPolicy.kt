@@ -17,6 +17,22 @@ object LiveStatusPolicy {
     /** Android 13 (Tiramisu) made notifications a runtime permission. */
     const val SDK_NOTIFICATION_PERMISSION = 33
 
+    /**
+     * Android 16 (Baklava) promotes an ongoing notification that asks for it
+     * to a Live Update: expanded at the top of the shade and the lock screen,
+     * with a status-bar chip. Older versions show the plain ongoing one.
+     */
+    const val SDK_LIVE_UPDATES = 36
+
+    /**
+     * [android.app.Notification.EXTRA_REQUEST_PROMOTED_ONGOING]. The constant
+     * is public from API 36.1; android-36 (the compile SDK) only has the value.
+     */
+    const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
+
+    /** The status-bar chip fits about 7 characters before it shows only the icon. */
+    const val CHIP_TEXT_MAX = 7
+
     /** The parts of a status this notification shows. */
     data class Status(
         val station: String,
@@ -79,6 +95,29 @@ object LiveStatusPolicy {
 
     /** What counts as a new situation for [repost]. */
     fun key(status: Status): String = listOf(status.title, status.clockKind, status.abort ?: "").joinToString("|")
+
+    /** Whether to ask Android to promote the status to a Live Update. */
+    fun requestPromotion(sdk: Int): Boolean = sdk >= SDK_LIVE_UPDATES
+
+    /**
+     * The Live Update chip text (setShortCriticalText), or null to let the
+     * chip show the running chronometer (or just the icon). An abort wins; a
+     * held clock shows its text; otherwise the state's first part ("In
+     * flight" of "In flight · Descent"). Text the chip cannot show at least
+     * half of becomes the icon alone, so nothing longer is sent.
+     */
+    fun chipText(status: Status): String? {
+        if (!status.abort.isNullOrBlank()) return "Abort"
+        if (chronometer(status) != null) return null
+        if (status.link == "reconnecting") return null
+        val held = status.clockText.trim()
+        if (status.clockKind != "idle" && held.isNotEmpty()) return compactClock(held)
+        val state = status.title.substringBefore(" · ").trim()
+        return state.takeIf { it.isNotEmpty() && it.length <= CHIP_TEXT_MAX * 2 }
+    }
+
+    /** "T- 01:00" → "T-01:00" so a held clock fits the chip. */
+    fun compactClock(text: String): String = text.replace(Regex("^(T[-+])\\s+"), "$1")
 
     /** Availability for Rust: 2 shown, 1 notifications off for this app. */
     fun availability(notificationsEnabled: Boolean): Int = if (notificationsEnabled) 2 else 1

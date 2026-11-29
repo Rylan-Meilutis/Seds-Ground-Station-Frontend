@@ -66,4 +66,26 @@ class LiveStatusPolicyTest {
         assertEquals(2, LiveStatusPolicy.availability(true))
         assertEquals(1, LiveStatusPolicy.availability(false))
     }
+
+    @Test
+    fun liveUpdatesAreRequestedFromAndroid16() {
+        assertFalse(LiveStatusPolicy.requestPromotion(35))
+        assertTrue(LiveStatusPolicy.requestPromotion(36))
+        assertEquals("android.requestPromotedOngoing", LiveStatusPolicy.EXTRA_REQUEST_PROMOTED_ONGOING)
+    }
+
+    @Test
+    fun chipShowsAbortHeldClockOrStateAndLeavesRunningClocksToTheChronometer() {
+        // A running clock: the chip shows the chronometer itself.
+        assertNull(LiveStatusPolicy.chipText(status()))
+        assertEquals("Abort", LiveStatusPolicy.chipText(status(abort = "Abort: Flight computer")))
+        assertEquals("T-01:00", LiveStatusPolicy.chipText(status(target = null)))
+        assertEquals("Launch", LiveStatusPolicy.chipText(status(clockKind = "idle", target = null, clockText = "")))
+        assertNull(LiveStatusPolicy.chipText(status(target = null, link = "reconnecting")))
+        val descent = status(clockKind = "idle", target = null, clockText = "").copy(title = "In flight · Descent")
+        assertEquals("In flight", LiveStatusPolicy.chipText(descent))
+        val long = descent.copy(title = "A very long operator state name")
+        assertNull(LiveStatusPolicy.chipText(long))
+        assertEquals("T+12:03", LiveStatusPolicy.compactClock("T+ 12:03"))
+    }
 }

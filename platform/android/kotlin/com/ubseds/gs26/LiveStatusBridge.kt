@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import org.json.JSONObject
 
@@ -16,7 +17,10 @@ import org.json.JSONObject
  * Rust's entry points for the lock-screen live status
  * (src/telemetry_dashboard/live_activity/native.rs): an ongoing, silent, low
  * priority notification with the flight state, a chronometer for the T-clock,
- * the abort state and the station's key readings. The app keeps running in
+ * the abort state and the station's key readings. On Android 16+ it asks to
+ * be promoted to a Live Update (status-bar chip with the T-clock, abort or
+ * state; expanded on the lock screen); the user can turn that off per app,
+ * and then it stays the plain ongoing notification. The app keeps running in
  * the background while connected, so Rust updates it directly; nothing here
  * talks to the station.
  */
@@ -154,6 +158,7 @@ object LiveStatusBridge {
         } else {
             builder.setShowWhen(false)
         }
+        if (LiveStatusPolicy.requestPromotion(Build.VERSION.SDK_INT)) promote(builder, status)
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
             builder.setContentIntent(
                 PendingIntent.getActivity(
@@ -166,5 +171,17 @@ object LiveStatusBridge {
             )
         }
         return builder.build()
+    }
+
+    /**
+     * Android 16 Live Update: ask for promotion and give the chip its text.
+     * The notification already meets the rules (ongoing, a title, BigTextStyle,
+     * not colorized, no custom views, a LOW channel); the system decides, and
+     * a user who turned Live Updates off for the app keeps the plain one.
+     */
+    private fun promote(builder: Notification.Builder, status: LiveStatusPolicy.Status) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        builder.addExtras(Bundle().apply { putBoolean(LiveStatusPolicy.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        LiveStatusPolicy.chipText(status)?.let(builder::setShortCriticalText)
     }
 }
