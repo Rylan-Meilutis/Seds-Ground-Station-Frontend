@@ -156,3 +156,36 @@ class AutoCycle(nowMs: Long, autostart: Boolean) {
         return "$position · next in ${s}s"
     }
 }
+
+/**
+ * Just back on screen (from the background or the watch face), the shown
+ * data is old by design: for [GRACE_MS] say it is updating, still showing
+ * it, instead of flashing "lost" while the first live snapshot or poll is on
+ * its way. Same rule as the Apple Watch (`PhoneLink.connectionStatus`).
+ */
+object Resume {
+    const val GRACE_MS = 10_000L
+
+    /**
+     * [resumedAtMs]: when the app came back on screen (null: not since
+     * launch). [canAnswer]: the phone is reachable or the direct link is set
+     * up. [ageMs]: the shown data's age.
+     */
+    fun status(
+        status: ConnectionStatus,
+        resumedAtMs: Long?,
+        nowMs: Long,
+        hasSnapshot: Boolean,
+        canAnswer: Boolean,
+        ageMs: Long,
+    ): ConnectionStatus {
+        val at = resumedAtMs ?: return status
+        if (nowMs - at >= GRACE_MS || !canAnswer || !hasSnapshot) return status
+        if (status.phone.tone != StatusTone.ALERT && status.phone.tone != StatusTone.WARN) return status
+        return status.copy(
+            phone = StatusLine("Updating · last data ${Format.age(ageMs.coerceAtLeast(0))} ago", StatusTone.WAITING),
+            openPhoneApp = false,
+            direct = null,
+        )
+    }
+}

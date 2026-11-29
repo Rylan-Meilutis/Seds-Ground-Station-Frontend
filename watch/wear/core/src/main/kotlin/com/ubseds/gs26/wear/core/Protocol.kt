@@ -40,7 +40,8 @@ object Protocol {
     fun parseSnapshot(text: String): Snapshot? {
         if (text.length > MAX_MESSAGE_BYTES) return null
         val s = runCatching { json.decodeFromString(Snapshot.serializer(), text) }.getOrNull() ?: return null
-        return if (s.v == VERSION) s else null
+        if (s.v != VERSION) return null
+        return s.copy(pages = s.pages.map(Page::limited), catalog = s.catalog.copy(pages = s.catalog.pages.map(Page::limited)))
     }
 
     // The watch only ever sends these four messages.
@@ -80,11 +81,11 @@ object PageKind {
     const val CYCLE = "cycle"
     const val COMPASS = "compass"
     const val VOICE = "voice"
-    val KNOWN = setOf(ITEMS, CYCLE, COMPASS, VOICE)
-    /** Apple Watch tabs (dashboard, all actions) this app does not show yet. */
+    /** Landing tab: state, T-clock, link, alerts, highlighted items/actions. */
     const val DASHBOARD = "dashboard"
+    /** Every watch action the station offers, grouped by section. */
     const val ACTIONS = "actions"
-    val APPLE_ONLY = setOf(DASHBOARD, ACTIONS)
+    val KNOWN = setOf(ITEMS, CYCLE, COMPASS, VOICE, DASHBOARD, ACTIONS)
 }
 
 @Serializable
@@ -122,13 +123,24 @@ data class Snapshot(
     )
 }
 
-/** An opt-in action button on a page (at most two per page). */
+/** The station's confirmation text for a command (layout `confirm`). */
+@Serializable
+data class ActionConfirm(val title: String = "", val message: String = "", val button: String = "")
+
+/**
+ * An action button: opt-in on an items page (at most two), highlighted on
+ * the dashboard (at most six), or one of the Actions page's.
+ */
 @Serializable
 data class PageAction(
     val cmd: String,
     val label: String = "",
-    /** Abort: one tap plus confirm, never disabled on the watch. */
+    /** Abort: never disabled on the watch; its Confirm needs no wait. */
     val abort: Boolean = false,
+    /** Actions-tab section label ("Fill system"); null from older phones. */
+    val section: String? = null,
+    /** The station's (or phone's) confirmation text, shown in the confirm step. */
+    val confirm: ActionConfirm? = null,
 ) {
     val title: String get() = label.ifBlank { cmd }
 }
@@ -209,7 +221,10 @@ data class Page(
     val title: String = "",
     val items: List<String> = emptyList(),
     val actions: List<PageAction> = emptyList(),
-)
+) {
+    /** As decoded: at most [actionLimit] actions for the page's kind. */
+    fun limited(): Page = if (actions.size <= actionLimit(kind)) this else copy(actions = actions.take(actionLimit(kind)))
+}
 
 @Serializable
 data class CatalogItem(val id: String, val label: String = "", val group: String = "")

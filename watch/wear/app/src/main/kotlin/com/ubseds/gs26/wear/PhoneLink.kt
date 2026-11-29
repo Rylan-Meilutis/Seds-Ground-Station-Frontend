@@ -159,8 +159,31 @@ class PhoneLink private constructor(context: Context) :
         }
     }
 
-    /** Users of the Data Layer listeners: the activity while started, [SearchTrackService] while it runs. */
+    /**
+     * Users that keep the link up: the activity while started (on screen,
+     * also ambient with the wrist down), [VoiceService] during a voice call
+     * and [SearchTrackService] while this watch shares its search track.
+     * While any holds it, the phone gets the 15 s `activity` heartbeat with
+     * `foreground: true` (so it keeps its live snapshot rate) and the watch
+     * reads the station directly whenever the phone's data is not fresh,
+     * like the Apple Watch's "link kept up".
+     */
     private var users = 0
+    private var alive: Job? = null
+
+    private val _resumedAtMs = MutableStateFlow<Long?>(null)
+
+    /** When the app last came back on screen from the background (core `Resume`). */
+    val resumedAtMs: StateFlow<Long?> = _resumedAtMs.asStateFlow()
+
+    /** The app launched with a stored snapshot, or went off screen, and has not been on screen since. */
+    private var offScreen = true
+
+    /** The activity came on screen (onStart) or left it (onStop). */
+    fun onScreen(visible: Boolean) {
+        if (visible && offScreen && _state.value.snapshot != null) _resumedAtMs.value = System.currentTimeMillis()
+        offScreen = !visible
+    }
 
     @Synchronized
     fun start() {
@@ -168,6 +191,7 @@ class PhoneLink private constructor(context: Context) :
         if (users == 1) {
             dataClient.addListener(this)
             capabilityClient.addListener(this, Protocol.PHONE_CAPABILITY)
+            alive = scope.launch { keepAlive() }
         }
         scope.launch { readCurrentSnapshot() }
         scope.launch { readDirectProvision() }
@@ -183,6 +207,27 @@ class PhoneLink private constructor(context: Context) :
         if (users == 0) {
             dataClient.removeListener(this)
             capabilityClient.removeListener(this, Protocol.PHONE_CAPABILITY)
+            alive?.cancel()
+            alive = null
+            direct.setPolling(false)
+            sendActivity(foreground = false)
+        }
+    }
+
+    /** While the link is kept up: the activity heartbeat and direct polls. */
+    private suspend fun keepAlive() = kotlinx.coroutines.coroutineScope {
+        launch {
+            while (true) {
+                sendActivity(foreground = true)
+                delay(ACTIVITY_PERIOD_MS)
+            }
+        }
+        launch {
+            try {
+                while (true) delay(pollDirectIfNeeded())
+            } finally {
+                direct.setPolling(false)
+            }
         }
     }
 
@@ -369,6 +414,8 @@ class PhoneLink private constructor(context: Context) :
         private const val KEY_PENDING = "pending_settings_json"
         private const val KEY_SEARCH = "search_recorder_json"
         private const val REPORT_DELAY_MS = 5_000L
+        /** The phone holds its live rate for 30 s after an `activity` message. */
+        private const val ACTIVITY_PERIOD_MS = 15_000L
         private const val MAX_DIRECT_TILES = 6
 
         // Holds only the application context.

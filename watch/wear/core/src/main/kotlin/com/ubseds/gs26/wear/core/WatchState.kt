@@ -62,9 +62,8 @@ data class WatchState(
     fun pages(): List<Page> {
         val s = snapshot ?: return emptyList()
         val pending = pendingSettings
-        val all = if (pending == null || s.catalog.pages.isEmpty()) s.pages
+        return if (pending == null || s.catalog.pages.isEmpty()) s.pages
         else resolvedPages(pending, s.catalog.pages, published = s.pages)
-        return all.filter { it.kind !in PageKind.APPLE_ONLY }
     }
 
     /**

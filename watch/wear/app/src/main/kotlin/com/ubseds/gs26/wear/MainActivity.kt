@@ -4,40 +4,50 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.ambient.AmbientLifecycleObserver
 import com.ubseds.gs26.wear.ui.WatchApp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * The app on screen. The phone link ([PhoneLink]) is kept up from onStart
+ * to onStop, which with ambient support includes the wrist-down always-on
+ * screen ([AmbientLifecycleObserver]): the activity stays started, the
+ * phone keeps its live rate and the watch keeps reading the station when
+ * the phone's data is not fresh. A voice call or a shared search track keeps
+ * it up in the background (their foreground services hold the link too).
+ */
 class MainActivity : ComponentActivity() {
     private val link by lazy { PhoneLink.get(this) }
+    private val ambient = MutableStateFlow(false)
+
+    private val ambientObserver = AmbientLifecycleObserver(
+        this,
+        object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+            override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+                ambient.value = true
+            }
+
+            override fun onExitAmbient() {
+                ambient.value = false
+                // Back from the dim screen: say "Updating" while fresh data arrives.
+                link.onScreen(false)
+                link.onScreen(true)
+                lifecycleScope.launch { link.sendActivity(foreground = true) }
+            }
+        },
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(ambientObserver)
         takeOpenPage(intent)
-        setContent { WatchApp(link) }
-        // While foreground, tell the phone every 15 s so it keeps the fast rate.
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (true) {
-                    link.sendActivity(foreground = true)
-                    delay(ACTIVITY_PERIOD_MS)
-                }
-            }
-        }
-        // While foreground and the phone's data is not fresh, read the
-        // station directly (plain HTTP polls, nothing in the background).
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                try {
-                    while (true) delay(link.pollDirectIfNeeded())
-                } finally {
-                    link.direct.setPolling(false)
-                }
-            }
+        setContent {
+            val dim by ambient.collectAsStateWithLifecycle()
+            WatchApp(link, ambient = dim)
         }
     }
 
@@ -55,21 +65,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        link.onScreen(true)
         link.start()
     }
 
-    override fun onPause() {
-        link.sendActivity(foreground = false)
-        super.onPause()
-    }
-
     override fun onStop() {
+        link.onScreen(false)
         link.stop()
         super.onStop()
     }
 
     companion object {
-        private const val ACTIVITY_PERIOD_MS = 15_000L
         const val EXTRA_OPEN_PAGE = "open_page"
 
         /** A page to select once (set by the tile / notification, consumed by the pager). */
