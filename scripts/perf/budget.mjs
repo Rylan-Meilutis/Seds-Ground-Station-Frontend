@@ -24,7 +24,8 @@ const ALL = {...COUNT_SLACK, ...GROWTH_SLACK, ...TIME_SLACK};
 export function limitFor(metric, base, tolerance) {
   const slack = ALL[metric] ?? 0;
   const rel = metric in TIME_SLACK ? tolerance * 2 : tolerance;
-  return base * (1 + rel) + slack;
+  // A window whose heap shrank (garbage collected) is not a budget below zero.
+  return Math.max(0, base) * (1 + rel) + slack;
 }
 
 /**
