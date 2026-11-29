@@ -14,7 +14,7 @@
 export const COUNT_SLACK = {
   raf: 3, timers: 4, mutations: 20, gl: 6, canvas2d: 60, layouts: 2, styles: 2,
 };
-/** Growth metrics over the window (garbage collection timing moves the heap). */
+/** Growth metrics over the window (heap measured after a full collection). */
 export const GROWTH_SLACK = {heapGrowthMB: 8, nodes: 300};
 /** Durations, gated only with gateTime. */
 export const TIME_SLACK = {taskMs: 25, scriptMs: 20, layoutMs: 5, styleMs: 5, msPerFrame: 4};
