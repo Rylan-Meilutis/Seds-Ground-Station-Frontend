@@ -168,7 +168,11 @@ impl Reply {
 /// The local station's answer to `method path` (path with query), or `None`
 /// when the remote station is selected.
 pub(crate) fn request(method: &str, path: &str, body: Option<&[u8]>) -> Option<Reply> {
-    let station = local()?;
+    let Some(station) = local() else {
+        // A status the station pushes over `/ws` is answered from its last
+        // update instead of being fetched (`status_push`).
+        return if method == "GET" && body.is_none() { super::status_push::reply(path) } else { None };
+    };
     Some(station.request(method, path, body))
 }
 

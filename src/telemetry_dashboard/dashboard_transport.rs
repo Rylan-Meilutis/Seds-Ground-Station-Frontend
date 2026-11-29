@@ -1599,8 +1599,11 @@ async fn connect_ws_once_wasm(
             }
             last_activity_ms.set(monotonic_now_ms());
             LAST_WS_ACTIVITY_MONO_MS.store(monotonic_now_ms() as i64, Ordering::Relaxed);
+            // Pushed status routes go straight to their store, so they stay
+            // current even while a hidden page's runtime pump is throttled.
             if let Some(s) = e.data().as_string()
                 && !queue_live_telemetry_from_ws_message(&s)
+                && !status_push::handle_message(&s, epoch)
             {
                 queue_ws_message_event(epoch, condition_connection, s);
             }
@@ -2256,6 +2259,9 @@ fn handle_ws_message(
         unread_notification_ids,
     );
     LAST_WS_ACTIVITY_MONO_MS.store(monotonic_now_ms() as i64, Ordering::Relaxed);
+    if status_push::handle_message(s, *WS_EPOCH.peek()) {
+        return;
+    }
     let mut warnings = warnings;
     let mut errors = errors;
     let mut ack_warning_ts = ack_warning_ts;
