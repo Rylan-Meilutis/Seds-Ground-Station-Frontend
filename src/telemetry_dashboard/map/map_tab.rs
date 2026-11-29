@@ -1,5 +1,3 @@
-// frontend/src/telemetry_dashboard/map_tab.rs
-
 #[cfg(target_os = "android")]
 use crate::telemetry_dashboard::gps_android;
 #[cfg(target_os = "ios")]

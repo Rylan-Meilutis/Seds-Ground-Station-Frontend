@@ -1,7 +1,5 @@
 #![allow(clippy::missing_const_for_thread_local)]
 
-// frontend/src/telemetry_dashboard/data_chart.rs
-//
 // Stable chart buckets (artifact-free):
 // - Fixed bucket grid in absolute time (epoch-aligned).
 // - Historical bucket values NEVER change (only newest bucket is "live").
@@ -126,7 +124,6 @@ const X_SHRINK_EPS_MS: i64 = 250;
 
 // Y-range tuning
 const Y_SHRINK_ALPHA: f32 = 0.10; // used only during refit_pending
-// used only during refit_pending
 const Y_PAD_FRAC: f32 = 0.06;
 // Preserve microvolt-scale input detail. Relative padding also keeps f32
 // endpoints distinct for large values; a fixed millivolt floor hid P6 data.

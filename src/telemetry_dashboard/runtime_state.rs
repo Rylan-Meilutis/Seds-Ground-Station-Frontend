@@ -77,14 +77,11 @@ pub(super) const COMMAND_VISUAL_FEEDBACK_MS: f64 = 700.0;
 #[cfg(target_arch = "wasm32")]
 pub(super) const PAGE_VISIBILITY_POLL_INTERVAL_MS: i64 = 750;
 
-// ============================================================================
-// Dashboard lifetime: STATIC + ALWAYS PRESENT (never Option)
-// - Solves: Inner reads before Outer writes -> false Arc -> tasks early-exit
-//
-// CHANGE: we make "unmount" idempotent (swap) and we also let the CONNECT button
-//         explicitly flip alive=false *before* bumping WS_EPOCH, so the WS
-//         supervisor won't spawn a new epoch while we're leaving the dashboard.
-// ============================================================================
+// The dashboard lifetime is a static that is always present (never an Option),
+// so the inner component cannot read it before the outer one writes it and
+// hand its tasks a stale flag. Unmounting is idempotent (a swap), and the
+// Connect button clears `alive` before bumping WS_EPOCH so the WebSocket
+// supervisor does not start a new epoch while the dashboard is being left.
 #[derive(Clone)]
 pub(super) struct DashboardLife {
     pub(super) alive: Arc<AtomicBool>,

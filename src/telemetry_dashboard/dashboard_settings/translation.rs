@@ -1,8 +1,6 @@
 //! Localized copy, translations and data filter rows.
 use super::*;
 
-// Dashboard localization, settings UI, theme normalization, and header badges.
-
 pub(crate) fn localized_copy(lang: &str, en: &str, es: &str, fr: &str) -> String {
     match lang {
         "es" => es.to_string(),

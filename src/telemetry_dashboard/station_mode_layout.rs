@@ -1,6 +1,6 @@
+//! Mode-epoch-bound presentation refresh; never restarts the session or transport.
 use super::*;
 
-// Mode-epoch-bound presentation refresh; never restarts the session or transport.
 #[derive(Clone, Copy)]
 pub(super) struct RuntimeLayoutSignals {
     pub(super) layout_config: Signal<Option<LayoutConfig>>,

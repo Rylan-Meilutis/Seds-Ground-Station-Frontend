@@ -1,3 +1,4 @@
+//! HTTP seeding, notification synchronization, WebSocket transport and JS bridges.
 use super::*;
 
 mod http;
@@ -16,8 +17,6 @@ mod ws_native;
 pub(in crate::telemetry_dashboard) use ws_native::*;
 mod ws_messages;
 pub(in crate::telemetry_dashboard) use ws_messages::*;
-
-// HTTP seeding, notification synchronization, WebSocket transport, and JS bridges.
 
 pub(super) fn ws_activity_expired(elapsed_ms: f64) -> bool {
     elapsed_ms > 15_000.0

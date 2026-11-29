@@ -1,4 +1,3 @@
-// frontend/src/telemetry_dashboard/gps.rs
 #![allow(dead_code)]
 
 use dioxus::prelude::*;
