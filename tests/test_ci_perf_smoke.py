@@ -51,6 +51,21 @@ class PerfSmokeCi(unittest.TestCase):
         for kind in ("idle", "hidden"):
             self.assertIn(kind, baseline["ceilings"])
 
+    def test_ci_checks_against_its_own_baseline_with_the_same_ceilings(self):
+        run = "\n".join(s.get("run", "") for s in self.job["steps"])
+        # One shell command: the option reaches the script, not a new line.
+        self.assertRegex(run, r"scripts/run-perf-smoke\.sh [^\n]*--baseline scripts/perf/baseline-ci\.json")
+        harness = (ROOT / "scripts/perf/perf-smoke.mjs").read_text()
+        self.assertIn("opt('baseline'", harness)
+        local = json.loads((ROOT / "scripts/perf/baseline.json").read_text())
+        ci = json.loads((ROOT / "scripts/perf/baseline-ci.json").read_text())
+        # The absolute ceilings hold on any machine: identical in both.
+        self.assertEqual(ci["ceilings"], local["ceilings"])
+        self.assertEqual(set(ci["scenarios"]), set(local["scenarios"]), "refresh baseline-ci.json from CI results")
+        self.assertIn("update-ci-baseline.mjs", ci["meta"]["note"])
+        self.assertTrue((ROOT / "scripts/perf/update-ci-baseline.mjs").is_file())
+        self.assertIn("baseline-ci.json", (ROOT / "scripts/run-perf-smoke.sh").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

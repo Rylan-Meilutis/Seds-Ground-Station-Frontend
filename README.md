@@ -534,7 +534,14 @@ frames, timer callbacks, DOM mutations, WebGL and canvas draws, layouts, style
 recalcs) rather than wall time, so a busy machine does not fail it, and compares
 them with `scripts/perf/baseline.json`; idle and hidden pages also have absolute
 ceilings. `--timers` and `--mutations` show which loops and elements the work
-comes from. The `perf-smoke` CI job runs it on the web release build.
+comes from. The `perf-smoke` CI job runs it on the web release build with
+`--baseline scripts/perf/baseline-ci.json`: the runner draws WebGL in software
+with its own Chrome, so GL-heavy windows (maps, orbit) cost differently there
+than on a developer machine. That file holds the medians of the job's own
+`perf-smoke` artifacts and the same absolute ceilings as `baseline.json`. After
+an intended change in cost, download the artifact of a few CI runs
+(`gh run download RUN_ID -n perf-smoke -D ci-perf/RUN_ID`) and rebuild it with
+`node scripts/perf/update-ci-baseline.mjs ci-perf`.
 `cargo test alloc_budget -- --nocapture` prints the allocation counts of the
 hot telemetry decode and trend paths, which have budgets of their own.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Performance and battery smoke of the web build against a synthetic station.
 #
-#   scripts/run-perf-smoke.sh [--skip-build] [--bundle DIR] [perf-smoke options]
+#   scripts/run-perf-smoke.sh [--skip-build] [--bundle DIR] [--baseline FILE] [perf-smoke options]
 #
 # Builds the release web bundle (unless --skip-build or --bundle), then runs
 # scripts/perf/perf-smoke.mjs with --check: every scenario (dashboard with live
@@ -18,6 +18,13 @@
 #   scripts/run-perf-smoke.sh --skip-build --runs 2 --update-baseline
 # and commit scripts/perf/baseline.json with the change.
 #
+# The perf-smoke CI job checks against --baseline scripts/perf/baseline-ci.json
+# instead: the runner draws WebGL in software with its own Chrome, so GL-heavy
+# windows differ from a developer machine. The ceilings are the same. Refresh
+# it from the job's perf-smoke artifacts (perf-results.json) of a few runs:
+#   gh run download RUN_ID -R OWNER/REPO -n perf-smoke -D ci-perf/RUN_ID
+#   node scripts/perf/update-ci-baseline.mjs ci-perf
+#
 # Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs) and
 # CHROME_BINARY (a Chrome/Chromium executable) are required. Loopback only;
 # no station, radio or hardware is contacted.
@@ -29,7 +36,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) build=0 ;;
     --bundle) build=0; args+=("$1" "$2"); shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) args+=("$1") ;;
   esac
   shift

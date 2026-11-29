@@ -2,6 +2,7 @@
 //
 //   node scripts/perf/perf-smoke.mjs [--bundle DIR] [--scenarios a,b] [--seconds N]
 //        [--runs N] [--rate ROWS_PER_S] [--out FILE] [--check] [--update-baseline]
+//        [--baseline FILE]
 //        [--tolerance F] [--gate-time] [--trace] [--timers] [--mutations]
 //
 // Drives the release web bundle (default target/dx/.../release/web/public)
@@ -23,6 +24,8 @@
 //
 // --check compares the medians with scripts/perf/baseline.json (see
 // budget.mjs) and exits 1 on a regression; --update-baseline rewrites it.
+// --baseline FILE uses another baseline for both, e.g. the CI runner's
+// scripts/perf/baseline-ci.json (built by update-ci-baseline.mjs).
 // Environment: PLAYWRIGHT_MODULE (Playwright's index.mjs) and CHROME_BINARY.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,8 +44,9 @@ const seconds = Number(opt('seconds', 5));
 const runs = Number(opt('runs', 1));
 const rate = Number(opt('rate', 400));
 const tolerance = Number(opt('tolerance', 0.5));
-const baselinePath = path.join(here, 'baseline.json');
+const baselinePath = path.resolve(opt('baseline', path.join(here, 'baseline.json')));
 const trace = flag('trace');
+if (flag('check') && !fs.existsSync(baselinePath)) { console.error(`No baseline at ${baselinePath}`); process.exit(2); }
 if (!fs.existsSync(path.join(bundle, 'index.html'))) { console.error(`No web bundle at ${bundle}; build it with: dx build --platform web --release`); process.exit(2); }
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {openLayoutEditor} = await import(pathToFileURL(path.join(ui, 'tests/layout-editor-helpers.mjs')).href);
@@ -384,7 +388,7 @@ if (flag('update-baseline')) {
 if (flag('check')) {
   const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
   const {failures} = compare(baseline, summary, {tolerance, gateTime: flag('gate-time')});
-  if (failures.length) { console.error('\nPerformance regressions:\n  ' + failures.join('\n  ')); failed = true; }
-  else console.log(`\nwithin budget (tolerance ${tolerance}${flag('gate-time') ? ', times gated' : ''})`);
+  if (failures.length) { console.error(`\nPerformance regressions (against ${path.relative(ui, baselinePath)}):\n  ` + failures.join('\n  ')); failed = true; }
+  else console.log(`\nwithin budget of ${path.relative(ui, baselinePath)} (tolerance ${tolerance}${flag('gate-time') ? ', times gated' : ''})`);
 }
 process.exit(failed ? 1 : 0);

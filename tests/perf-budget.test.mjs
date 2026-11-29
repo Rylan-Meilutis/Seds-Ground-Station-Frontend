@@ -47,3 +47,44 @@ test('the stored baseline covers every scenario window and is internally within 
   assert(baseline.ceilings?.hidden && baseline.ceilings?.idle, 'idle and hidden ceilings');
   assert.deepEqual(compare(baseline, baseline).failures, [], 'the baseline passes its own ceilings');
 });
+
+test('the CI baseline is the median of CI results, with the local ceilings', async () => {
+  const {buildCiBaseline} = await import('../scripts/perf/update-ci-baseline.mjs');
+  const local = {ceilings: {hidden: {mutations: 1}}, scenarios: {s: {windows: {live: {gl: 900}}}}};
+  const result = (gl, mutations) => ({meta: {seconds: 5, rate: 400, runs: 3, at: 't'}, scenarios: {s: {windows: {live: {gl}, hidden: {mutations}}}}});
+  const ci = buildCiBaseline([result(200, 0), result(260, 0), result(240, 4)], local);
+  assert.equal(ci.scenarios.s.windows.live.gl, 240);
+  assert.equal(ci.scenarios.s.windows.hidden.mutations, 0);
+  assert.deepEqual(ci.ceilings, local.ceilings);
+  assert.equal(ci.meta.results, 3);
+  // A median above a ceiling (runs from before a fix) is recorded as the ceiling.
+  assert.equal(buildCiBaseline([result(1, 4), result(1, 5)], local).scenarios.s.windows.hidden.mutations, 1);
+  assert.throws(() => buildCiBaseline([], local));
+});
+
+test('the stored CI baseline has the local ceilings and scenarios and is within its own budget', () => {
+  const read = name => JSON.parse(fs.readFileSync(new URL('../scripts/perf/' + name, import.meta.url), 'utf8'));
+  const local = read('baseline.json'), ci = read('baseline-ci.json');
+  assert.deepEqual(ci.ceilings, local.ceilings);
+  assert.deepEqual(Object.keys(ci.scenarios).sort(), Object.keys(local.scenarios).sort());
+  assert.deepEqual(compare(ci, ci).failures, []);
+});
+
+test('update-ci-baseline.mjs writes the baseline from result files and directories', async () => {
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const {execFileSync} = await import('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-baseline-'));
+  try {
+    for (const [run, gl] of [['1', 10], ['2', 30], ['3', 20]]) {
+      fs.mkdirSync(path.join(dir, 'in', run), {recursive: true});
+      fs.writeFileSync(path.join(dir, 'in', run, 'perf-results.json'), JSON.stringify({meta: {runs: 3}, scenarios: {s: {windows: {live: {gl}}}}}));
+    }
+    const out = path.join(dir, 'baseline-ci.json');
+    execFileSync(process.execPath, [new URL('../scripts/perf/update-ci-baseline.mjs', import.meta.url).pathname, '--out', out, path.join(dir, 'in')], {stdio: 'pipe'});
+    const written = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(written.scenarios.s.windows.live.gl, 20);
+    assert.equal(written.meta.results, 3);
+    assert(written.ceilings.hidden, 'ceilings copied from baseline.json');
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});

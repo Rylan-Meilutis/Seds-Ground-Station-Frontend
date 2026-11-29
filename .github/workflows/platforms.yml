@@ -399,7 +399,10 @@ jobs:
         retention-days: 7
   # The performance and battery smoke (scripts/perf/perf-smoke.mjs) on the web
   # release build: every scenario live, idle and hidden against a synthetic
-  # station, compared with scripts/perf/baseline.json. It gates counts (frames,
+  # station, compared with scripts/perf/baseline-ci.json: medians of this job's
+  # own earlier results, since the runner draws WebGL in software and GL-heavy
+  # windows differ from the local baseline.json (same absolute ceilings;
+  # refresh with scripts/perf/update-ci-baseline.mjs). It gates counts (frames,
   # timers, DOM mutations, draws), not wall time, so a slow runner does not
   # fail it. The runner's own Google Chrome drives it; no secrets are used.
   perf-smoke:
@@ -427,7 +430,8 @@ jobs:
         # names the elements that changed, so a failure says what moved.
         PLAYWRIGHT_MODULE="$PWD/.ci-tools/playwright/node_modules/playwright-core/index.mjs" \
         CHROME_BINARY="$(command -v google-chrome)" \
-          scripts/run-perf-smoke.sh --bundle "$(dirname "$index")" --runs 3 --mutations --out perf-results.json
+          scripts/run-perf-smoke.sh --bundle "$(dirname "$index")" --baseline scripts/perf/baseline-ci.json \
+            --runs 3 --mutations --out perf-results.json
     - uses: actions/upload-artifact@v6
       if: always()
       with:
