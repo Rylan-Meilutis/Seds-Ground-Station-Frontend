@@ -1,8 +1,10 @@
+use super::*;
+
 // Dashboard tab selection, backend URL configuration, reconnect, and reset state.
 
 // tab <-> string
 /// Converts a dashboard tab enum into its persisted string id.
-fn _main_tab_to_str(tab: MainTab) -> &'static str {
+pub(super) fn _main_tab_to_str(tab: MainTab) -> &'static str {
     match tab {
         MainTab::Checklists => "checklists",
         MainTab::State => "state",
@@ -32,7 +34,7 @@ fn _main_tab_to_str(tab: MainTab) -> &'static str {
 }
 
 /// Returns the default label for a dashboard tab when the layout config does not override it.
-fn _default_main_tab_label(tab: MainTab) -> String {
+pub(super) fn _default_main_tab_label(tab: MainTab) -> String {
     let lang = current_language();
     match tab {
         MainTab::Checklists => localized_copy(
@@ -129,7 +131,7 @@ fn _default_main_tab_label(tab: MainTab) -> String {
 }
 
 /// Resolves the visible label for a dashboard tab from the loaded layout config.
-fn _main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
+pub(super) fn _main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
     layout
         .branding
         .tab_labels
@@ -139,7 +141,7 @@ fn _main_tab_label(layout: &LayoutConfig, tab: MainTab) -> String {
 }
 
 /// Resolves the title shown at the top of the dashboard.
-fn _dashboard_title(layout: &LayoutConfig) -> String {
+pub(super) fn _dashboard_title(layout: &LayoutConfig) -> String {
     layout
         .branding
         .dashboard_title
@@ -156,8 +158,9 @@ fn _dashboard_title(layout: &LayoutConfig) -> String {
             )
         })
 }
+
 /// Converts a persisted tab id back into the corresponding enum.
-fn _main_tab_from_str(s: &str) -> MainTab {
+pub(super) fn _main_tab_from_str(s: &str) -> MainTab {
     match s {
         "checklists" => MainTab::Checklists,
         "state" => MainTab::State,
@@ -189,7 +192,7 @@ fn _main_tab_from_str(s: &str) -> MainTab {
 }
 
 /// Returns whether a tab is enabled by the loaded layout config.
-fn _layout_main_tab_enabled(layout: &LayoutConfig, tab: MainTab) -> bool {
+pub(super) fn _layout_main_tab_enabled(layout: &LayoutConfig, tab: MainTab) -> bool {
     let listed = layout
         .main_tabs
         .iter()
@@ -198,12 +201,15 @@ fn _layout_main_tab_enabled(layout: &LayoutConfig, tab: MainTab) -> bool {
 }
 
 /// Returns whether the actions tab has at least one command the current session may send.
-fn _actions_tab_has_visible_actions(layout: &LayoutConfig, abort_only_mode: bool) -> bool {
+pub(super) fn _actions_tab_has_visible_actions(
+    layout: &LayoutConfig,
+    abort_only_mode: bool,
+) -> bool {
     let _ = abort_only_mode;
     auth::can_view_actions() && !layout.actions_tab.actions.is_empty()
 }
 
-fn _calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
+pub(super) fn _calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
     auth::can_view_calibration() && calibration_has_sensors.unwrap_or(true)
 }
 
@@ -211,22 +217,22 @@ fn _calibration_tab_visible(calibration_has_sensors: Option<bool>) -> bool {
 /// top bar and which are switched off. Version 0 is a layout saved before
 /// pages had defaults: everything it does not hide stays on.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct DashboardCustomization {
+pub(super) struct DashboardCustomization {
     #[serde(default)]
-    order: Vec<String>,
+    pub(super) order: Vec<String>,
     #[serde(default)]
-    hidden: Vec<String>,
+    pub(super) hidden: Vec<String>,
     /// Pages in the top bar (the rest are under More). Empty: the defaults.
     #[serde(default)]
-    primary: Vec<String>,
+    pub(super) primary: Vec<String>,
     /// Pages switched on that are off by default.
     #[serde(default)]
-    shown: Vec<String>,
+    pub(super) shown: Vec<String>,
     #[serde(default)]
-    version: u32,
+    pub(super) version: u32,
 }
 
-const DASHBOARD_CUSTOMIZATION_VERSION: u32 = 1;
+pub(super) const DASHBOARD_CUSTOMIZATION_VERSION: u32 = 1;
 
 impl Default for DashboardCustomization {
     fn default() -> Self {
@@ -242,7 +248,7 @@ impl Default for DashboardCustomization {
 
 /// Pages in the top bar by default: the state dashboard, commands, live data
 /// and the map. Everything else that is on sits under More.
-fn _default_primary_tab(tab: MainTab) -> bool {
+pub(super) fn _default_primary_tab(tab: MainTab) -> bool {
     matches!(
         tab,
         MainTab::State | MainTab::Actions | MainTab::Data | MainTab::Map
@@ -251,7 +257,7 @@ fn _default_primary_tab(tab: MainTab) -> bool {
 
 /// Specialist and review pages start switched off; Settings → Layout turns
 /// them on. Operational pages and alerts start on.
-fn _default_enabled_tab(tab: MainTab) -> bool {
+pub(super) fn _default_enabled_tab(tab: MainTab) -> bool {
     !matches!(
         tab,
         MainTab::Detailed
@@ -266,7 +272,7 @@ fn _default_enabled_tab(tab: MainTab) -> bool {
 }
 
 impl DashboardCustomization {
-    fn is_hidden(&self, tab: MainTab) -> bool {
+    pub(super) fn is_hidden(&self, tab: MainTab) -> bool {
         let id = _main_tab_to_str(tab);
         if tab == MainTab::State {
             return false;
@@ -280,7 +286,7 @@ impl DashboardCustomization {
         !_default_enabled_tab(tab)
     }
 
-    fn is_primary(&self, tab: MainTab) -> bool {
+    pub(super) fn is_primary(&self, tab: MainTab) -> bool {
         if tab == MainTab::State {
             return true;
         }
@@ -292,7 +298,7 @@ impl DashboardCustomization {
     }
 
     /// Turn a page on (and keep it on when its default is off).
-    fn show(&mut self, tab: MainTab) {
+    pub(super) fn show(&mut self, tab: MainTab) {
         let id = _main_tab_to_str(tab).to_string();
         self.hidden.retain(|h| *h != id);
         if !_default_enabled_tab(tab) && !self.shown.contains(&id) {
@@ -301,7 +307,7 @@ impl DashboardCustomization {
     }
 }
 
-fn dashboard_customization_key() -> String {
+pub(super) fn dashboard_customization_key() -> String {
     let suffix: String = UrlConfig::base_http()
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
@@ -309,39 +315,39 @@ fn dashboard_customization_key() -> String {
     format!("gs26_dashboard_customization_v1_{suffix}")
 }
 
-fn ground_station_view_key() -> String {
+pub(super) fn ground_station_view_key() -> String {
     format!("{}_ground_station_view", dashboard_customization_key())
 }
 
-fn streamer_mode_key() -> String {
+pub(super) fn streamer_mode_key() -> String {
     format!("{}_streamer", dashboard_customization_key())
 }
 
-fn scoped_main_tab_key() -> String {
+pub(super) fn scoped_main_tab_key() -> String {
     format!("{}_active_tab", dashboard_customization_key())
 }
 
-fn personal_dashboard_customization_key() -> String {
+pub(super) fn personal_dashboard_customization_key() -> String {
     let user = auth::current_status()
         .username
         .unwrap_or_else(|| "anonymous".into());
     format!("{}_user_{}", dashboard_customization_key(), user)
 }
 
-fn load_dashboard_customization() -> DashboardCustomization {
+pub(super) fn load_dashboard_customization() -> DashboardCustomization {
     persist::get_string(&personal_dashboard_customization_key())
         .or_else(|| persist::get_string(&dashboard_customization_key()))
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
 
-fn save_dashboard_customization(value: &DashboardCustomization) {
+pub(super) fn save_dashboard_customization(value: &DashboardCustomization) {
     if let Ok(raw) = serde_json::to_string(value) {
         persist::set_string(&personal_dashboard_customization_key(), &raw);
     }
 }
 
-fn _available_main_tabs(
+pub(super) fn _available_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
@@ -419,7 +425,7 @@ fn _available_main_tabs(
     tabs
 }
 
-fn open_dashboard_tool(
+pub(super) fn open_dashboard_tool(
     tab: MainTab,
     mut active: Signal<MainTab>,
     mut customization: Signal<DashboardCustomization>,
@@ -433,7 +439,7 @@ fn open_dashboard_tool(
     active.set(tab);
 }
 
-fn _ordered_available_main_tabs(
+pub(super) fn _ordered_available_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration: Option<bool>,
@@ -454,7 +460,7 @@ fn _ordered_available_main_tabs(
 }
 
 /// Computes the final visible tab list after applying layout and auth filtering.
-fn _configured_main_tabs(
+pub(super) fn _configured_main_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
@@ -491,7 +497,7 @@ fn _configured_main_tabs(
 
 /// The enabled pages split into the top bar and the More menu, each in the
 /// viewer's order.
-fn _primary_and_more_tabs(
+pub(super) fn _primary_and_more_tabs(
     layout: &LayoutConfig,
     abort_only_mode: bool,
     calibration_has_sensors: Option<bool>,
@@ -631,7 +637,7 @@ impl UrlConfig {
 }
 
 /// Builds the persistence key used for the per-backend TLS validation override.
-fn _tls_skip_key(base: &str) -> String {
+pub(super) fn _tls_skip_key(base: &str) -> String {
     let mut cleaned = String::with_capacity(base.len());
     for ch in base.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -643,12 +649,14 @@ fn _tls_skip_key(base: &str) -> String {
     format!("{_SKIP_TLS_VERIFY_KEY_PREFIX}{cleaned}")
 }
 
-static BASE_URL: GlobalSignal<String> = Signal::global(String::new);
-static LAST_WS_ACTIVITY_MONO_MS: AtomicI64 = AtomicI64::new(0);
-static LAST_TOPOLOGY_ACTIVITY_MONO_MS: AtomicI64 = AtomicI64::new(0);
+pub(super) static BASE_URL: GlobalSignal<String> = Signal::global(String::new);
+
+pub(super) static LAST_WS_ACTIVITY_MONO_MS: AtomicI64 = AtomicI64::new(0);
+
+pub(super) static LAST_TOPOLOGY_ACTIVITY_MONO_MS: AtomicI64 = AtomicI64::new(0);
 
 /// Restarts the WebSocket connection and triggers a fresh telemetry reseed.
-fn reconnect_and_reload_ui() {
+pub(super) fn reconnect_and_reload_ui() {
     note_local_ws_disconnect("frontend requested reconnect");
 
     // Always restart websockets/tasks
@@ -677,7 +685,7 @@ pub fn reconnect_and_reseed_after_auth_change() {
 
 #[cfg(target_arch = "wasm32")]
 /// Returns whether the browser should keep dashboard background tasks running on this route.
-fn web_dashboard_runtime_allowed() -> bool {
+pub(super) fn web_dashboard_runtime_allowed() -> bool {
     web_sys::window()
         .and_then(|window| window.location().pathname().ok())
         .map(|path| path != "/login")
@@ -686,18 +694,18 @@ fn web_dashboard_runtime_allowed() -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Native builds always allow the dashboard runtime.
-fn web_dashboard_runtime_allowed() -> bool {
+pub(super) fn web_dashboard_runtime_allowed() -> bool {
     true
 }
 
 /// Clears runtime telemetry buffers before a reconnect or reseed.
-fn clear_telemetry_runtime_buffers() {
+pub(super) fn clear_telemetry_runtime_buffers() {
     if let Ok(mut q) = TELEMETRY_QUEUE.lock() {
         q.clear();
     }
 }
 
-fn clear_visible_telemetry_history_preserving_bridge() {
+pub(super) fn clear_visible_telemetry_history_preserving_bridge() {
     let snapshot = ui_telemetry_rows_snapshot();
     if let Ok(mut bridge) = RESEED_HISTORY_BRIDGE.lock() {
         if let Some(last) = snapshot.last() {
@@ -713,7 +721,7 @@ fn clear_visible_telemetry_history_preserving_bridge() {
     clear_visible_telemetry_history_without_bridge();
 }
 
-fn clear_visible_telemetry_history_without_bridge() {
+pub(super) fn clear_visible_telemetry_history_without_bridge() {
     if let Ok(mut bridge) = RESEED_HISTORY_BRIDGE.lock() {
         bridge.clear();
     }
@@ -731,7 +739,7 @@ fn clear_visible_telemetry_history_without_bridge() {
     bump_render_epoch();
 }
 
-fn clear_map_rocket_marker() {
+pub(super) fn clear_map_rocket_marker() {
     js_eval(
         r#"
         (function() {
@@ -779,24 +787,24 @@ pub(crate) fn reset_dashboard_for_new_station() {
 
 // ---------- Cross-platform WS handle ----------
 #[derive(Clone)]
-struct WsSender {
+pub(super) struct WsSender {
     /// The station's socket; `None` when a local station is selected.
     #[cfg(target_arch = "wasm32")]
-    ws: Option<web_sys::WebSocket>,
+    pub(super) ws: Option<web_sys::WebSocket>,
     /// Commands for a local station (demo, replay file), which answers them itself.
     #[cfg(target_arch = "wasm32")]
-    local: Option<futures_channel::mpsc::UnboundedSender<QueuedCommand>>,
+    pub(super) local: Option<futures_channel::mpsc::UnboundedSender<QueuedCommand>>,
 
     #[cfg(not(target_arch = "wasm32"))]
-    tx: tokio::sync::mpsc::UnboundedSender<QueuedCommand>,
+    pub(super) tx: tokio::sync::mpsc::UnboundedSender<QueuedCommand>,
 }
 
 impl WsSender {
     /// Sends a command over the current WebSocket transport.
-    fn send_cmd(&self, cmd: &str) -> Result<(), String> {
+    pub(super) fn send_cmd(&self, cmd: &str) -> Result<(), String> {
         self.send_owned(CommandOwner::capture(cmd)?)
     }
-    fn send_owned(&self, owner: CommandOwner) -> Result<(), String> {
+    pub(super) fn send_owned(&self, owner: CommandOwner) -> Result<(), String> {
         let queued = QueuedCommand::capture(owner)?;
         queued.owner.check()?;
 
@@ -826,11 +834,14 @@ impl WsSender {
     }
 }
 
-static WS_SENDER: GlobalSignal<Option<WsSender>> = Signal::global(|| None::<WsSender>);
-pub(super) static COMMAND_PROXY_STATUS: GlobalSignal<Option<auth::CommandProxyStatus>> =
+pub(super) static WS_SENDER: GlobalSignal<Option<WsSender>> = Signal::global(|| None::<WsSender>);
+
+pub(crate) static COMMAND_PROXY_STATUS: GlobalSignal<Option<auth::CommandProxyStatus>> =
     Signal::global(|| None);
-pub(super) static COMMAND_PROXY_MESSAGE: GlobalSignal<Option<String>> = Signal::global(|| None);
-pub(super) static COMMAND_SEND_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None);
+
+pub(crate) static COMMAND_PROXY_MESSAGE: GlobalSignal<Option<String>> = Signal::global(|| None);
+
+pub(crate) static COMMAND_SEND_ERROR: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 #[cfg(test)]
 mod dashboard_customization_tests {

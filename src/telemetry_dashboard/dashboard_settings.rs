@@ -1,3 +1,5 @@
+use super::*;
+
 // Dashboard localization, settings UI, theme normalization, and header badges.
 
 pub(crate) fn localized_copy(lang: &str, en: &str, es: &str, fr: &str) -> String {
@@ -35,7 +37,7 @@ pub(crate) fn translate_text(input: &str) -> String {
     input.to_string()
 }
 
-fn builtin_translation(lang: &str, text: &str) -> Option<&'static str> {
+pub(super) fn builtin_translation(lang: &str, text: &str) -> Option<&'static str> {
     match lang {
         "es" => builtin_translation_es(text),
         "fr" => builtin_translation_fr(text),
@@ -43,7 +45,7 @@ fn builtin_translation(lang: &str, text: &str) -> Option<&'static str> {
     }
 }
 
-fn builtin_translation_es(text: &str) -> Option<&'static str> {
+pub(super) fn builtin_translation_es(text: &str) -> Option<&'static str> {
     Some(match text {
         "ABORT" => "ABORTAR",
         "Version" => "Versión",
@@ -136,7 +138,7 @@ fn builtin_translation_es(text: &str) -> Option<&'static str> {
     })
 }
 
-fn builtin_translation_fr(text: &str) -> Option<&'static str> {
+pub(super) fn builtin_translation_fr(text: &str) -> Option<&'static str> {
     Some(match text {
         "State" => "État",
         "Current Flight State" => "État de vol actuel",
@@ -164,7 +166,10 @@ fn builtin_translation_fr(text: &str) -> Option<&'static str> {
     })
 }
 
-fn drain_translation_misses(limit: usize, catalog: &HashMap<String, String>) -> Vec<String> {
+pub(super) fn drain_translation_misses(
+    limit: usize,
+    catalog: &HashMap<String, String>,
+) -> Vec<String> {
     let Ok(mut pending) = TRANSLATION_MISS_QUEUE.lock() else {
         return Vec::new();
     };
@@ -184,7 +189,7 @@ fn drain_translation_misses(limit: usize, catalog: &HashMap<String, String>) -> 
     batch
 }
 
-fn merge_translation_map(items: HashMap<String, String>) {
+pub(super) fn merge_translation_map(items: HashMap<String, String>) {
     if items.is_empty() {
         return;
     }
@@ -197,7 +202,7 @@ fn merge_translation_map(items: HashMap<String, String>) {
     *TRANSLATION_CATALOG.write() = next;
 }
 
-fn localized_theme(base: &layout::ThemeConfig, preset: &str) -> layout::ThemeConfig {
+pub(super) fn localized_theme(base: &layout::ThemeConfig, preset: &str) -> layout::ThemeConfig {
     if preset == "backend" || preset == "layout" {
         return normalize_theme_for_contrast(base);
     }
@@ -208,7 +213,7 @@ fn localized_theme(base: &layout::ThemeConfig, preset: &str) -> layout::ThemeCon
         .unwrap_or_else(|| normalize_theme_for_contrast(&layout::ThemeConfig::default()))
 }
 
-fn data_display_filter_kind_name(filter: Option<&layout::DataDisplayFilter>) -> String {
+pub(super) fn data_display_filter_kind_name(filter: Option<&layout::DataDisplayFilter>) -> String {
     match filter.map(|filter| (&filter.kind, filter.enabled)) {
         Some((layout::DataDisplayFilterKind::TimeAverage, true)) => "time_average",
         Some((layout::DataDisplayFilterKind::LowPass, true)) => "low_pass",
@@ -223,7 +228,9 @@ fn data_display_filter_kind_name(filter: Option<&layout::DataDisplayFilter>) -> 
     .to_string()
 }
 
-fn data_filter_settings_rows(layout: Option<&LayoutConfig>) -> Vec<DataFilterSettingsRow> {
+pub(super) fn data_filter_settings_rows(
+    layout: Option<&LayoutConfig>,
+) -> Vec<DataFilterSettingsRow> {
     let Some(layout) = layout else {
         return Vec::new();
     };
@@ -963,7 +970,7 @@ pub(crate) fn builtin_theme_presets() -> &'static [layout::ThemePresetDefinition
     &BUILTIN_THEME_CATALOG.presets
 }
 
-fn parse_hex_color(value: &str) -> Option<(u8, u8, u8)> {
+pub(super) fn parse_hex_color(value: &str) -> Option<(u8, u8, u8)> {
     let raw = value.trim().trim_start_matches('#');
     match raw.len() {
         6 => {
@@ -982,11 +989,15 @@ fn parse_hex_color(value: &str) -> Option<(u8, u8, u8)> {
     }
 }
 
-fn color_to_hex((r, g, b): (u8, u8, u8)) -> String {
+pub(super) fn color_to_hex((r, g, b): (u8, u8, u8)) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn mix_color((r, g, b): (u8, u8, u8), target: (u8, u8, u8), amount: f64) -> (u8, u8, u8) {
+pub(super) fn mix_color(
+    (r, g, b): (u8, u8, u8),
+    target: (u8, u8, u8),
+    amount: f64,
+) -> (u8, u8, u8) {
     let blend = |from: u8, to: u8| -> u8 {
         let value = from as f64 + (to as f64 - from as f64) * amount;
         value.round().clamp(0.0, 255.0) as u8
@@ -994,7 +1005,7 @@ fn mix_color((r, g, b): (u8, u8, u8), target: (u8, u8, u8), amount: f64) -> (u8,
     (blend(r, target.0), blend(g, target.1), blend(b, target.2))
 }
 
-fn relative_luminance((r, g, b): (u8, u8, u8)) -> f64 {
+pub(super) fn relative_luminance((r, g, b): (u8, u8, u8)) -> f64 {
     let channel = |value: u8| -> f64 {
         let srgb = value as f64 / 255.0;
         if srgb <= 0.04045 {
@@ -1006,14 +1017,14 @@ fn relative_luminance((r, g, b): (u8, u8, u8)) -> f64 {
     0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
-fn contrast_ratio(foreground: (u8, u8, u8), background: (u8, u8, u8)) -> f64 {
+pub(super) fn contrast_ratio(foreground: (u8, u8, u8), background: (u8, u8, u8)) -> f64 {
     let fg = relative_luminance(foreground);
     let bg = relative_luminance(background);
     let (lighter, darker) = if fg >= bg { (fg, bg) } else { (bg, fg) };
     (lighter + 0.05) / (darker + 0.05)
 }
 
-fn ensure_text_contrast(foreground: &str, background: &str, minimum: f64) -> String {
+pub(super) fn ensure_text_contrast(foreground: &str, background: &str, minimum: f64) -> String {
     let Some(fg) = parse_hex_color(foreground) else {
         return foreground.to_string();
     };
@@ -1043,7 +1054,7 @@ fn ensure_text_contrast(foreground: &str, background: &str, minimum: f64) -> Str
     color_to_hex(best)
 }
 
-fn ensure_surface_separation(color: &str, against: &str, minimum: f64) -> String {
+pub(super) fn ensure_surface_separation(color: &str, against: &str, minimum: f64) -> String {
     let Some(base) = parse_hex_color(color) else {
         return color.to_string();
     };
@@ -1076,7 +1087,7 @@ fn ensure_surface_separation(color: &str, against: &str, minimum: f64) -> String
     color_to_hex(best)
 }
 
-fn normalize_theme_for_contrast(theme: &layout::ThemeConfig) -> layout::ThemeConfig {
+pub(super) fn normalize_theme_for_contrast(theme: &layout::ThemeConfig) -> layout::ThemeConfig {
     let mut out = theme.clone();
     out.panel_background =
         ensure_surface_separation(&out.panel_background, &out.app_background, 1.08);
@@ -1173,7 +1184,10 @@ pub(crate) fn apply_window_theme(theme: &layout::ThemeConfig) {
 }
 
 #[component]
-fn NetworkTimeBadge(network_time: Signal<Option<NetworkTimeSync>>, language: String) -> Element {
+pub(super) fn NetworkTimeBadge(
+    network_time: Signal<Option<NetworkTimeSync>>,
+    language: String,
+) -> Element {
     let _tick_snapshot = *HEADER_CLOCK_TICK.read();
     let (label, ts) = if let Some(sync) = network_time.read().as_ref().copied() {
         (
@@ -1204,11 +1218,11 @@ fn NetworkTimeBadge(network_time: Signal<Option<NetworkTimeSync>>, language: Str
     }
 }
 
-fn format_launch_clock_delta(ms: i64) -> String {
+pub(super) fn format_launch_clock_delta(ms: i64) -> String {
     crate::telemetry_dashboard::tclock::launch_clock_body(ms)
 }
 
-fn launch_clock_tminus_remaining_ms(clock: &LaunchClockMsg, now_ms: i64) -> Option<i64> {
+pub(super) fn launch_clock_tminus_remaining_ms(clock: &LaunchClockMsg, now_ms: i64) -> Option<i64> {
     let remaining = match (clock.anchor_timestamp_ms, clock.duration_ms) {
         // Backend semantics: TMinus anchor is when countdown started, not the T-0 time.
         // Hold duration before the backend provides an anchor, then clamp at zero until TPlus.
@@ -1223,7 +1237,7 @@ fn launch_clock_tminus_remaining_ms(clock: &LaunchClockMsg, now_ms: i64) -> Opti
     Some(remaining.clamp(0, i64::MAX))
 }
 
-fn launch_clock_tplus_anchor_ms(
+pub(super) fn launch_clock_tplus_anchor_ms(
     clock: &LaunchClockMsg,
     now_ms: i64,
     fallback_anchor_ms: Option<i64>,
@@ -1238,7 +1252,7 @@ fn launch_clock_tplus_anchor_ms(
 
 /// An unanchored duration is a server-held elapsed sample. Explicit models
 /// must not advance it using the client's wall clock between updates.
-fn launch_clock_tplus_elapsed_ms(
+pub(super) fn launch_clock_tplus_elapsed_ms(
     clock: &LaunchClockMsg,
     now_ms: Option<i64>,
     fallback_anchor_ms: Option<i64>,
@@ -1253,7 +1267,10 @@ fn launch_clock_tplus_elapsed_ms(
     Some(now_ms.saturating_sub(anchor))
 }
 
-fn monotonic_tminus_display_ms(clock: &LaunchClockMsg, now_ms: Option<i64>) -> Option<i64> {
+pub(super) fn monotonic_tminus_display_ms(
+    clock: &LaunchClockMsg,
+    now_ms: Option<i64>,
+) -> Option<i64> {
     let remaining = match now_ms {
         Some(now_ms) => launch_clock_tminus_remaining_ms(clock, now_ms)?,
         None => clock.duration_ms?,
@@ -1296,7 +1313,7 @@ fn monotonic_tminus_display_ms(clock: &LaunchClockMsg, now_ms: Option<i64>) -> O
     Some(display)
 }
 
-fn reset_tminus_display_latch() {
+pub(super) fn reset_tminus_display_latch() {
     LAUNCH_TMINUS_DISPLAY_MIN_MS.store(i64::MAX, Ordering::Relaxed);
     LAUNCH_TMINUS_ZERO_LATCHED.store(false, Ordering::Relaxed);
 }
@@ -1460,7 +1477,7 @@ mod launch_clock_tests {
 }
 
 #[component]
-fn LaunchClockBadge(
+pub(super) fn LaunchClockBadge(
     launch_clock: Signal<Option<LaunchClockMsg>>,
     network_time: Signal<Option<NetworkTimeSync>>,
 ) -> Element {

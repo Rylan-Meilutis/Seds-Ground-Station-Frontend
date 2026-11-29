@@ -268,7 +268,8 @@ fn dashboard_gen() -> u64 {
 // ----------------------------
 mod persist;
 
-include!("dashboard_messages.rs");
+mod dashboard_messages;
+pub use dashboard_messages::*;
 
 const LAUNCH_TMINUS_ZERO_SNAP_MS: i64 = tclock::COUNTDOWN_ZERO_SNAP_MS;
 const LAUNCH_TMINUS_RESET_ZERO_LATCH_MS: i64 = 250;
@@ -594,10 +595,12 @@ macro_rules! log {
 }
 
 // Live telemetry stores, queue budgeting, cache persistence, and tests.
-include!("telemetry_runtime.rs");
+mod telemetry_runtime;
+pub use telemetry_runtime::*;
 
 // Persisted dashboard settings, cache maintenance, and local clear/reseed actions.
-include!("dashboard_storage.rs");
+mod dashboard_storage;
+pub(crate) use dashboard_storage::*;
 
 static WS_EPOCH: GlobalSignal<u64> = Signal::global(|| 0);
 pub(crate) static WS_CONNECTED_SIGNAL: GlobalSignal<bool> = Signal::global(|| false);
@@ -1702,11 +1705,21 @@ fn refresh_layout_after_ws_reconnect(
     });
 }
 
-include!("station_mode_layout.rs");
-include!("dashboard_settings.rs");
-include!("dashboard_connection.rs");
-include!("dashboard_component.rs");
-include!("dashboard_transport.rs");
+mod station_mode_layout;
+use station_mode_layout::*;
+mod dashboard_settings;
+pub use dashboard_settings::*;
+mod dashboard_connection;
+pub use dashboard_connection::*;
+mod dashboard_component;
+pub use dashboard_component::*;
+mod dashboard_transport;
+#[path = "native_session.rs"]
+mod native_session;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "native_session_channel_tests.rs"]
+mod native_session_channel_tests;
+pub(crate) use dashboard_transport::*;
 
 // The observer calls this after policy/proof installation and before its banner.
 fn synchronize_mode_ingress_context() {

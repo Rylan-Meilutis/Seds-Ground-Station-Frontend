@@ -1,4 +1,7 @@
-type RocketPositionUpdate = (Option<(f64, f64)>, Option<f64>);
+use super::*;
+
+pub(super) type RocketPositionUpdate = (Option<(f64, f64)>, Option<f64>);
+
 // Live telemetry runtime.
 //
 // This include keeps the high-rate data path out of the dashboard component:
@@ -6,47 +9,63 @@ type RocketPositionUpdate = (Option<(f64, f64)>, Option<f64>);
 // and the focused unit tests for those behaviors live here.
 
 pub const HISTORY_MS: i64 = 60_000 * 20; // default 20 minutes
-const DEFAULT_TELEMETRY_RETENTION_MS: u64 = HISTORY_MS as u64;
-const DEFAULT_TELEMETRY_VIEW_WINDOW_MS: u64 = HISTORY_MS as u64;
-const MIN_TELEMETRY_HISTORY_MS: u64 = 5 * 60_000;
-const MAX_TELEMETRY_HISTORY_MS: u64 = 60 * 60_000;
+
+// default 20 minutes
+pub(super) const DEFAULT_TELEMETRY_RETENTION_MS: u64 = HISTORY_MS as u64;
+
+pub(super) const DEFAULT_TELEMETRY_VIEW_WINDOW_MS: u64 = HISTORY_MS as u64;
+
+pub(super) const MIN_TELEMETRY_HISTORY_MS: u64 = 5 * 60_000;
+
+pub(super) const MAX_TELEMETRY_HISTORY_MS: u64 = 60 * 60_000;
+
 pub(crate) const MIN_TELEMETRY_HISTORY_MINUTES: u64 = MIN_TELEMETRY_HISTORY_MS / 60_000;
+
 pub(crate) const MAX_TELEMETRY_HISTORY_MINUTES: u64 = MAX_TELEMETRY_HISTORY_MS / 60_000;
+
 pub(crate) const TELEMETRY_HISTORY_PRESET_MINUTES: [u64; 5] = [5, 10, 20, 30, 60];
-const UI_ROW_BUCKET_MS: i64 = 20; // Match chart bucket width in data_chart.rs.
-const STARTUP_SEED_DELAY_MS: u64 = 1_200;
-const MAX_TELEMETRY_QUEUE: usize = 120_000;
-const MIN_TELEMETRY_QUEUE: usize = 64;
-const MAX_TELEMETRY_QUEUE_LATENCY_MS: f64 = 2_000.0;
-const TELEMETRY_QUEUE_TARGET_LATENCY_MS: f64 = 500.0;
-const MAX_TELEMETRY_DRAIN_ROWS: usize = 4_096;
+
+pub(super) const UI_ROW_BUCKET_MS: i64 = 20; // Match chart bucket width in data_chart.rs.
+
+// Match chart bucket width in data_chart.rs.
+pub(super) const STARTUP_SEED_DELAY_MS: u64 = 1_200;
+
+pub(super) const MAX_TELEMETRY_QUEUE: usize = 120_000;
+
+pub(super) const MIN_TELEMETRY_QUEUE: usize = 64;
+
+pub(super) const MAX_TELEMETRY_QUEUE_LATENCY_MS: f64 = 2_000.0;
+
+pub(super) const TELEMETRY_QUEUE_TARGET_LATENCY_MS: f64 = 500.0;
+
+pub(super) const MAX_TELEMETRY_DRAIN_ROWS: usize = 4_096;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-struct UiRowKey {
-    bucket: i64,
-    data_type: TelemetryTextId,
-    sender_id: TelemetryTextId,
+pub(super) struct UiRowKey {
+    pub(super) bucket: i64,
+    pub(super) data_type: TelemetryTextId,
+    pub(super) sender_id: TelemetryTextId,
 }
 
 #[derive(Clone, Eq, PartialEq, Hash)]
-struct LatestTelemetryKey {
-    data_type: TelemetryTextId,
-    sender_id: TelemetryTextId,
+pub(super) struct LatestTelemetryKey {
+    pub(super) data_type: TelemetryTextId,
+    pub(super) sender_id: TelemetryTextId,
 }
 
 #[derive(Clone)]
-struct LatestTelemetrySample {
-    timestamp_ms: i64,
-    received_timestamp_ms: i64,
+pub(super) struct LatestTelemetrySample {
+    pub(super) timestamp_ms: i64,
+    pub(super) received_timestamp_ms: i64,
     // Internal provenance only; never serialized into packets or recordings.
-    live_received_mono_ms: Option<i64>,
-    data_type: TelemetryTextId,
-    sender_id: TelemetryTextId,
-    values: Arc<[Option<f32>]>,
+    pub(super) live_received_mono_ms: Option<i64>,
+    pub(super) data_type: TelemetryTextId,
+    pub(super) sender_id: TelemetryTextId,
+    pub(super) values: Arc<[Option<f32>]>,
     // ADC over-range bits of the row (see `over_range`); an over-range
     // value is null in `values` and must not show a stale number.
-    over_range: u32,
-    over_range_low: u32,
+    pub(super) over_range: u32,
+    pub(super) over_range_low: u32,
 }
 
 #[cfg(test)]
@@ -303,20 +322,23 @@ mod reseed_continuity_tests {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
-struct ChannelMinMaxKey {
-    data_type: TelemetryTextId,
-    sender_id: TelemetryTextId,
-    index: usize,
+pub(super) struct ChannelMinMaxKey {
+    pub(super) data_type: TelemetryTextId,
+    pub(super) sender_id: TelemetryTextId,
+    pub(super) index: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct OrderedTelemetryValue(f32);
+pub(super) struct OrderedTelemetryValue(f32);
+
 impl Eq for OrderedTelemetryValue {}
+
 impl PartialOrd for OrderedTelemetryValue {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
+
 impl Ord for OrderedTelemetryValue {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.0.total_cmp(&other.0)
@@ -325,7 +347,7 @@ impl Ord for OrderedTelemetryValue {
 
 impl LatestTelemetryKey {
     /// Builds the cache key used for latest-row tracking.
-    fn new(data_type: TelemetryTextId, sender_id: TelemetryTextId) -> Self {
+    pub(super) fn new(data_type: TelemetryTextId, sender_id: TelemetryTextId) -> Self {
         Self {
             data_type,
             sender_id,
@@ -334,35 +356,38 @@ impl LatestTelemetryKey {
 }
 
 #[derive(Clone)]
-struct StoredUiRow {
-    row: TelemetryRow,
+pub(super) struct StoredUiRow {
+    pub(super) row: TelemetryRow,
     // Local ingress evidence only. This is NOT backend-instance attestation.
-    locally_received_live: bool,
+    pub(super) locally_received_live: bool,
     // Temporary in-place reseed bookkeeping; never serialized or a clock.
-    seen_in_reseed: bool,
+    pub(super) seen_in_reseed: bool,
 }
+
 impl std::ops::Deref for StoredUiRow {
     type Target = TelemetryRow;
     fn deref(&self) -> &Self::Target {
         &self.row
     }
 }
+
 #[derive(Default)]
-struct UiTelemetryStore {
-    dashboard_history: dashboard_history::History<(TelemetryTextId, TelemetryTextId, usize)>,
-    rows: BTreeMap<UiRowKey, StoredUiRow>,
+pub(super) struct UiTelemetryStore {
+    pub(super) dashboard_history:
+        dashboard_history::History<(TelemetryTextId, TelemetryTextId, usize)>,
+    pub(super) rows: BTreeMap<UiRowKey, StoredUiRow>,
     // Index only valid GPS values. Fill-only sessions must not walk every
     // retained DAQ row twice on every UI drain looking for nonexistent GPS.
-    gps_positions: BTreeMap<UiRowKey, (f64, f64)>,
-    gps_altitudes: BTreeMap<UiRowKey, f64>,
-    channel_values: HashMap<ChannelMinMaxKey, BTreeMap<OrderedTelemetryValue, usize>>,
-    channel_minmax_cache: HashMap<ChannelMinMaxKey, (f32, f32)>,
-    channel_minmax_dirty: bool,
+    pub(super) gps_positions: BTreeMap<UiRowKey, (f64, f64)>,
+    pub(super) gps_altitudes: BTreeMap<UiRowKey, f64>,
+    pub(super) channel_values: HashMap<ChannelMinMaxKey, BTreeMap<OrderedTelemetryValue, usize>>,
+    pub(super) channel_minmax_cache: HashMap<ChannelMinMaxKey, (f32, f32)>,
+    pub(super) channel_minmax_dirty: bool,
 }
 
 impl UiTelemetryStore {
     /// Replaces the compacted UI store with a fresh telemetry snapshot.
-    fn replace_from_rows(&mut self, rows: &[TelemetryRow]) {
+    pub(super) fn replace_from_rows(&mut self, rows: &[TelemetryRow]) {
         self.rows.clear();
         self.gps_positions.clear();
         self.gps_altitudes.clear();
@@ -373,23 +398,23 @@ impl UiTelemetryStore {
     }
 
     /// Inserts rows into the compacted UI store, keeping only the newest row per bucket.
-    fn apply_rows<I>(&mut self, rows: I)
+    pub(super) fn apply_rows<I>(&mut self, rows: I)
     where
         I: IntoIterator<Item = TelemetryRow>,
     {
         self.apply_rows_with_origin(rows, Some(false));
     }
-    fn apply_live_rows(&mut self, rows: Vec<TelemetryRow>) {
+    pub(super) fn apply_live_rows(&mut self, rows: Vec<TelemetryRow>) {
         self.apply_rows_with_origin(rows, Some(true));
     }
-    fn live_snapshot(&self) -> Vec<TelemetryRow> {
+    pub(super) fn live_snapshot(&self) -> Vec<TelemetryRow> {
         self.rows
             .values()
             .filter(|entry| entry.locally_received_live)
             .map(|entry| entry.row.clone())
             .collect()
     }
-    fn replace_from_reseed(&mut self, rows: &[TelemetryRow]) {
+    pub(super) fn replace_from_reseed(&mut self, rows: &[TelemetryRow]) {
         // Reuse the existing map. No copied payload/key ledger is required to
         // retain provenance only when the ORIGINAL row wins the replacement.
         for entry in self.rows.values_mut() {
@@ -403,7 +428,7 @@ impl UiTelemetryStore {
         self.apply_rows_with_origin(rows.iter().cloned(), None);
         self.rows.retain(|_, entry| entry.seen_in_reseed);
     }
-    fn apply_rows_with_origin<I>(&mut self, rows: I, live_origin: Option<bool>)
+    pub(super) fn apply_rows_with_origin<I>(&mut self, rows: I, live_origin: Option<bool>)
     where
         I: IntoIterator<Item = TelemetryRow>,
     {
@@ -477,7 +502,7 @@ impl UiTelemetryStore {
 
     /// Drops buckets that are older than the retained history window.
     #[allow(dead_code)]
-    fn prune_history(&mut self) {
+    pub(super) fn prune_history(&mut self) {
         let newest_received_ms = self
             .rows
             .values()
@@ -489,7 +514,7 @@ impl UiTelemetryStore {
         self.prune_history_from(newest_received_ms);
     }
 
-    fn prune_history_from(&mut self, newest_received_ms: i64) {
+    pub(super) fn prune_history_from(&mut self, newest_received_ms: i64) {
         let min_received_ms = newest_received_ms - telemetry_history_retention_ms();
         let mut pruned_any = false;
         while self
@@ -512,17 +537,17 @@ impl UiTelemetryStore {
     }
 
     /// Returns the compacted UI store as a sorted vector.
-    fn snapshot(&self) -> Vec<TelemetryRow> {
+    pub(super) fn snapshot(&self) -> Vec<TelemetryRow> {
         self.rows.values().map(|entry| entry.row.clone()).collect()
     }
 
     /// Returns whether the compacted UI store currently has any rows.
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
     /// Returns up to the newest `limit` rows from the compacted UI store.
-    fn snapshot_tail(&self, limit: usize) -> Vec<TelemetryRow> {
+    pub(super) fn snapshot_tail(&self, limit: usize) -> Vec<TelemetryRow> {
         let take = self.rows.len().min(limit);
         self.rows
             .values()
@@ -536,23 +561,23 @@ impl UiTelemetryStore {
     }
 
     /// Returns the newest rocket GPS coordinates currently present in the compacted store.
-    fn latest_rocket_gps(&self) -> Option<(f64, f64)> {
+    pub(super) fn latest_rocket_gps(&self) -> Option<(f64, f64)> {
         self.gps_positions.last_key_value().map(|(_, value)| *value)
     }
 
     /// The newest rocket fix with its receive time (ms, the UI bucket start).
-    fn latest_rocket_gps_with_time(&self) -> Option<((f64, f64), i64)> {
+    pub(super) fn latest_rocket_gps_with_time(&self) -> Option<((f64, f64), i64)> {
         self.gps_positions
             .last_key_value()
             .map(|(key, value)| (*value, key.bucket.saturating_mul(UI_ROW_BUCKET_MS)))
     }
 
     /// Returns the newest rocket GPS altitude currently present in the compacted store.
-    fn latest_rocket_gps_altitude_m(&self) -> Option<f64> {
+    pub(super) fn latest_rocket_gps_altitude_m(&self) -> Option<f64> {
         self.gps_altitudes.last_key_value().map(|(_, value)| *value)
     }
 
-    fn channel_minmax(
+    pub(super) fn channel_minmax(
         &mut self,
         data_type: TelemetryTextId,
         sender_id: Option<TelemetryTextId>,
@@ -567,7 +592,7 @@ impl UiTelemetryStore {
         self.channel_minmax_cache.get(&key).copied()
     }
 
-    fn rebuild_channel_minmax_cache_if_dirty(&mut self) {
+    pub(super) fn rebuild_channel_minmax_cache_if_dirty(&mut self) {
         if !self.channel_minmax_dirty {
             return;
         }
@@ -586,7 +611,7 @@ impl UiTelemetryStore {
     // Count values incrementally, including replacements and expiry. Rebuilding
     // every channel's extrema from the entire history on every incoming batch
     // made the Data tab progressively slower even when very few values changed.
-    fn index_channel_values(&mut self, row: &TelemetryRow, insert: bool) {
+    pub(super) fn index_channel_values(&mut self, row: &TelemetryRow, insert: bool) {
         let data_type = row.interned_data_type_id();
         let sender_id = row.interned_sender_id();
         for (index, value) in row.values.iter().enumerate() {
@@ -633,27 +658,40 @@ impl UiTelemetryStore {
     }
 }
 
-static UI_TELEMETRY_STORE: Lazy<Mutex<UiTelemetryStore>> =
+pub(super) static UI_TELEMETRY_STORE: Lazy<Mutex<UiTelemetryStore>> =
     Lazy::new(|| Mutex::new(UiTelemetryStore::default()));
-static LATEST_TELEMETRY: Lazy<Mutex<HashMap<LatestTelemetryKey, LatestTelemetrySample>>> =
+
+pub(super) static LATEST_TELEMETRY: Lazy<
+    Mutex<HashMap<LatestTelemetryKey, LatestTelemetrySample>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(super) static LATEST_TELEMETRY_BY_TYPE: Lazy<
+    Mutex<HashMap<TelemetryTextId, LatestTelemetrySample>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(super) static TELEMETRY_PACKET_COUNTS_BY_SENDER: Lazy<Mutex<HashMap<TelemetryTextId, u64>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
-static LATEST_TELEMETRY_BY_TYPE: Lazy<Mutex<HashMap<TelemetryTextId, LatestTelemetrySample>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-static TELEMETRY_PACKET_COUNTS_BY_SENDER: Lazy<Mutex<HashMap<TelemetryTextId, u64>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-struct SenderTelemetryActivity {
-    last_mono_ms: i64,
-    ws_epoch: u64,
+pub(super) struct SenderTelemetryActivity {
+    pub(super) last_mono_ms: i64,
+    pub(super) ws_epoch: u64,
 }
-static TELEMETRY_ACTIVITY_BY_SENDER: Lazy<
+
+pub(super) static TELEMETRY_ACTIVITY_BY_SENDER: Lazy<
     Mutex<HashMap<TelemetryTextId, SenderTelemetryActivity>>,
 > = Lazy::new(|| Mutex::new(HashMap::new()));
-static LAST_TELEMETRY_CACHE_PERSIST_MS: AtomicI64 = AtomicI64::new(0);
-static RESTORED_TELEMETRY_CACHE_NEEDS_CHART_REBUILD: AtomicBool = AtomicBool::new(false);
-static TELEMETRY_RETENTION_MS: AtomicU64 = AtomicU64::new(DEFAULT_TELEMETRY_RETENTION_MS);
-static TELEMETRY_VIEW_WINDOW_MS: AtomicU64 = AtomicU64::new(DEFAULT_TELEMETRY_VIEW_WINDOW_MS);
+
+pub(super) static LAST_TELEMETRY_CACHE_PERSIST_MS: AtomicI64 = AtomicI64::new(0);
+
+pub(super) static RESTORED_TELEMETRY_CACHE_NEEDS_CHART_REBUILD: AtomicBool = AtomicBool::new(false);
+
+pub(super) static TELEMETRY_RETENTION_MS: AtomicU64 =
+    AtomicU64::new(DEFAULT_TELEMETRY_RETENTION_MS);
+
+pub(super) static TELEMETRY_VIEW_WINDOW_MS: AtomicU64 =
+    AtomicU64::new(DEFAULT_TELEMETRY_VIEW_WINDOW_MS);
 
 pub(crate) fn telemetry_history_retention_ms() -> i64 {
     TELEMETRY_RETENTION_MS.load(Ordering::Relaxed) as i64
@@ -664,7 +702,7 @@ pub(crate) fn telemetry_view_window_ms() -> i64 {
 }
 
 /// Sorts telemetry rows into a stable UI presentation order.
-fn sort_rows(rows: &mut [TelemetryRow]) {
+pub(super) fn sort_rows(rows: &mut [TelemetryRow]) {
     rows.sort_by(|a, b| {
         telemetry_row_received_ms(a)
             .cmp(&telemetry_row_received_ms(b))
@@ -675,7 +713,7 @@ fn sort_rows(rows: &mut [TelemetryRow]) {
 }
 
 /// Trims a telemetry vector down to the retained history window.
-fn prune_history(rows: &mut Vec<TelemetryRow>) {
+pub(super) fn prune_history(rows: &mut Vec<TelemetryRow>) {
     if let Some(last_received_ms) = rows.iter().map(telemetry_row_received_ms).max() {
         let cutoff = last_received_ms - telemetry_history_retention_ms();
         rows.retain(|row| telemetry_row_received_ms(row) >= cutoff);
@@ -684,7 +722,7 @@ fn prune_history(rows: &mut Vec<TelemetryRow>) {
 }
 
 /// Compacts raw telemetry rows down to the newest row per UI bucket.
-fn compact_rows_for_ui(rows: Vec<TelemetryRow>) -> Vec<TelemetryRow> {
+pub(super) fn compact_rows_for_ui(rows: Vec<TelemetryRow>) -> Vec<TelemetryRow> {
     let mut by_key: HashMap<(TelemetryTextId, TelemetryTextId, i64), TelemetryRow> = HashMap::new();
     for row in rows {
         let bucket = telemetry_row_received_ms(&row).div_euclid(UI_ROW_BUCKET_MS);
@@ -703,7 +741,7 @@ fn compact_rows_for_ui(rows: Vec<TelemetryRow>) -> Vec<TelemetryRow> {
 
 /// Local observations are a display floor, not newly received samples. REST
 /// wins exact ties; sorting before the existing compactor makes newer rows win.
-fn merge_reseed_with_local_rows(
+pub(super) fn merge_reseed_with_local_rows(
     db_rows: Vec<TelemetryRow>,
     mut local_rows: Vec<TelemetryRow>,
 ) -> Vec<TelemetryRow> {
@@ -713,7 +751,7 @@ fn merge_reseed_with_local_rows(
 }
 
 /// Rebuilds the latest-row indexes from a full telemetry snapshot.
-fn reset_latest_telemetry(rows: &[TelemetryRow]) {
+pub(super) fn reset_latest_telemetry(rows: &[TelemetryRow]) {
     if let Ok(mut latest) = LATEST_TELEMETRY.lock()
         && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
     {
@@ -727,7 +765,7 @@ fn reset_latest_telemetry(rows: &[TelemetryRow]) {
 }
 
 /// Inserts a batch of rows into the latest-row indexes under a single lock.
-fn update_latest_telemetry_batch(rows: &[TelemetryRow]) {
+pub(super) fn update_latest_telemetry_batch(rows: &[TelemetryRow]) {
     if let Ok(mut latest) = LATEST_TELEMETRY.lock()
         && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
     {
@@ -745,7 +783,7 @@ fn update_latest_telemetry_batch(rows: &[TelemetryRow]) {
 }
 
 // History snapshots must not roll back values received live while they load.
-fn rebuild_latest_preserving_live(
+pub(super) fn rebuild_latest_preserving_live(
     latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
     latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
     rows: &[TelemetryRow],
@@ -795,7 +833,7 @@ fn rebuild_latest_preserving_live(
     }
 }
 
-fn reseed_latest_telemetry(rows: &[TelemetryRow]) {
+pub(super) fn reseed_latest_telemetry(rows: &[TelemetryRow]) {
     if let Ok(mut latest) = LATEST_TELEMETRY.lock()
         && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
     {
@@ -809,7 +847,7 @@ fn reseed_latest_telemetry(rows: &[TelemetryRow]) {
     reset_telemetry_packet_counts(rows);
 }
 
-fn reset_telemetry_packet_counts(rows: &[TelemetryRow]) {
+pub(super) fn reset_telemetry_packet_counts(rows: &[TelemetryRow]) {
     if let Ok(mut counts) = TELEMETRY_PACKET_COUNTS_BY_SENDER.lock() {
         counts.clear();
         for row in rows {
@@ -821,7 +859,7 @@ fn reset_telemetry_packet_counts(rows: &[TelemetryRow]) {
     }
 }
 
-fn note_sender_packet_count_batch(rows: &[TelemetryRow]) {
+pub(super) fn note_sender_packet_count_batch(rows: &[TelemetryRow]) {
     if let Ok(mut counts) = TELEMETRY_PACKET_COUNTS_BY_SENDER.lock() {
         for row in rows {
             let sender_id = row.interned_sender_id();
@@ -832,7 +870,7 @@ fn note_sender_packet_count_batch(rows: &[TelemetryRow]) {
     }
 }
 
-fn note_sender_telemetry_activity_batch(rows: &[TelemetryRow]) {
+pub(super) fn note_sender_telemetry_activity_batch(rows: &[TelemetryRow]) {
     let now_ms = monotonic_now_ms() as i64;
     let ws_epoch = *WS_EPOCH.read();
     if let Ok(mut activity) = TELEMETRY_ACTIVITY_BY_SENDER.lock() {
@@ -852,7 +890,7 @@ fn note_sender_telemetry_activity_batch(rows: &[TelemetryRow]) {
     }
 }
 
-fn ingest_telemetry_rows_into_runtime_caches_with_chart_mode(
+pub(super) fn ingest_telemetry_rows_into_runtime_caches_with_chart_mode(
     rows: Vec<TelemetryRow>,
     charts_live_enabled: bool,
 ) -> Option<RocketPositionUpdate> {
@@ -878,7 +916,9 @@ fn ingest_telemetry_rows_into_runtime_caches_with_chart_mode(
 }
 
 #[cfg(test)]
-fn ingest_telemetry_rows_profile_only(rows: Vec<TelemetryRow>) -> Option<RocketPositionUpdate> {
+pub(super) fn ingest_telemetry_rows_profile_only(
+    rows: Vec<TelemetryRow>,
+) -> Option<RocketPositionUpdate> {
     if rows.is_empty() {
         return None;
     }
@@ -898,7 +938,7 @@ fn ingest_telemetry_rows_profile_only(rows: Vec<TelemetryRow>) -> Option<RocketP
 }
 
 #[allow(dead_code)]
-fn stale_sender_telemetry_for_epoch(
+pub(super) fn stale_sender_telemetry_for_epoch(
     activity: &HashMap<TelemetryTextId, SenderTelemetryActivity>,
     ws_epoch: u64,
     now_ms: i64,
@@ -935,7 +975,7 @@ fn stale_sender_telemetry_for_epoch(
 }
 
 #[allow(dead_code)]
-fn stale_sender_telemetry_for_current_ws_epoch(
+pub(super) fn stale_sender_telemetry_for_current_ws_epoch(
     now_ms: i64,
     stale_limit_ms: i64,
     active_recent_limit_ms: i64,
@@ -977,7 +1017,7 @@ pub(crate) fn latest_rocket_gps_altitude_m_from_store() -> Option<f64> {
 }
 
 /// Applies latest-row replacement rules while both latest-row maps are already locked.
-fn update_latest_telemetry_locked(
+pub(super) fn update_latest_telemetry_locked(
     latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
     latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
     row: &TelemetryRow,
@@ -985,7 +1025,7 @@ fn update_latest_telemetry_locked(
     update_latest_telemetry_with_provenance(latest, latest_by_type, row, None);
 }
 
-fn update_latest_telemetry_with_provenance(
+pub(super) fn update_latest_telemetry_with_provenance(
     latest: &mut HashMap<LatestTelemetryKey, LatestTelemetrySample>,
     latest_by_type: &mut HashMap<TelemetryTextId, LatestTelemetrySample>,
     row: &TelemetryRow,
@@ -1043,7 +1083,7 @@ fn update_latest_telemetry_with_provenance(
     }
 }
 
-fn normalize_alert_list(alerts: &mut Vec<AlertMsg>) {
+pub(super) fn normalize_alert_list(alerts: &mut Vec<AlertMsg>) {
     let mut seen = HashSet::<(i64, String, Option<alert_conditions::ConditionLink>)>::new();
     alerts.retain(|alert| {
         seen.insert((
@@ -1058,7 +1098,7 @@ fn normalize_alert_list(alerts: &mut Vec<AlertMsg>) {
     }
 }
 
-fn push_alert_deduped(alerts: &mut Vec<AlertMsg>, next: AlertMsg) -> bool {
+pub(super) fn push_alert_deduped(alerts: &mut Vec<AlertMsg>, next: AlertMsg) -> bool {
     if alerts.iter().any(|existing| {
         existing.timestamp_ms == next.timestamp_ms
             && existing.message == next.message
@@ -1194,7 +1234,7 @@ pub(crate) fn dashboard_trend_samples(
     )
 }
 
-fn observe_dashboard_launch(session: String, anchor: Option<i64>, test_fire: bool) {
+pub(super) fn observe_dashboard_launch(session: String, anchor: Option<i64>, test_fire: bool) {
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store
             .dashboard_history
@@ -1202,7 +1242,7 @@ fn observe_dashboard_launch(session: String, anchor: Option<i64>, test_fire: boo
     }
 }
 
-fn dashboard_launch_window() -> Option<(i64, i64)> {
+pub(super) fn dashboard_launch_window() -> Option<(i64, i64)> {
     UI_TELEMETRY_STORE
         .lock()
         .ok()
@@ -1222,7 +1262,7 @@ pub(crate) fn telemetry_channel_minmax(
     store.channel_minmax(data_type_id, sender_id, index)
 }
 
-fn latest_telemetry_value_direct(
+pub(super) fn latest_telemetry_value_direct(
     data_type: &str,
     sender_id: Option<&str>,
     index: usize,
@@ -1251,7 +1291,7 @@ fn latest_telemetry_value_direct(
     }
 }
 
-fn fallback_latest_telemetry_value(
+pub(super) fn fallback_latest_telemetry_value(
     data_type: &str,
     sender_id: Option<&str>,
     index: usize,
@@ -2054,12 +2094,12 @@ pub(crate) fn ui_telemetry_rows_snapshot() -> Vec<TelemetryRow> {
 }
 
 #[derive(Serialize, Deserialize)]
-struct TelemetryRowsCache {
-    base_url: String,
-    rows: Vec<TelemetryRow>,
+pub(super) struct TelemetryRowsCache {
+    pub(super) base_url: String,
+    pub(super) rows: Vec<TelemetryRow>,
 }
 
-fn persist_cached_telemetry_rows(rows: &[TelemetryRow]) {
+pub(super) fn persist_cached_telemetry_rows(rows: &[TelemetryRow]) {
     if !data_cache_enabled() {
         persist::_remove(TELEMETRY_CACHE_STORAGE_KEY);
         return;
@@ -2082,7 +2122,7 @@ fn persist_cached_telemetry_rows(rows: &[TelemetryRow]) {
     }
 }
 
-fn persist_cached_telemetry_snapshot_if_due(force: bool) {
+pub(super) fn persist_cached_telemetry_snapshot_if_due(force: bool) {
     if !data_cache_enabled() {
         persist::_remove(TELEMETRY_CACHE_STORAGE_KEY);
         LAST_TELEMETRY_CACHE_PERSIST_MS.store(0, Ordering::Relaxed);
@@ -2107,7 +2147,7 @@ fn persist_cached_telemetry_snapshot_if_due(force: bool) {
     LAST_TELEMETRY_CACHE_PERSIST_MS.store(now_ms, Ordering::Relaxed);
 }
 
-fn restore_cached_telemetry_rows_if_needed() -> usize {
+pub(super) fn restore_cached_telemetry_rows_if_needed() -> usize {
     load_graph_history_floor();
     if !data_cache_enabled() {
         persist::_remove(TELEMETRY_CACHE_STORAGE_KEY);
@@ -2158,7 +2198,7 @@ fn restore_cached_telemetry_rows_if_needed() -> usize {
     rows.len()
 }
 
-fn rebuild_chart_cache_from_visible_rows() {
+pub(super) fn rebuild_chart_cache_from_visible_rows() {
     let Ok(store) = UI_TELEMETRY_STORE.lock() else {
         return;
     };
@@ -2172,7 +2212,7 @@ fn rebuild_chart_cache_from_visible_rows() {
     bump_chart_render_epoch();
 }
 
-fn apply_telemetry_history_settings(retention_ms: u64, view_window_ms: u64) {
+pub(super) fn apply_telemetry_history_settings(retention_ms: u64, view_window_ms: u64) {
     let retention_ms = clamp_telemetry_history_ms(retention_ms);
     let view_window_ms = clamp_telemetry_history_ms(view_window_ms).min(retention_ms);
     TELEMETRY_RETENTION_MS.store(retention_ms, Ordering::Relaxed);
@@ -2240,7 +2280,7 @@ pub(crate) fn fresh_calibration_reading(
     }
 }
 
-fn fresh_calibration_sample(row: &LatestTelemetrySample, now_ms: i64) -> Option<f32> {
+pub(super) fn fresh_calibration_sample(row: &LatestTelemetrySample, now_ms: i64) -> Option<f32> {
     // Live ingestion stamps receipt using the client clock. Source timestamps
     // may be slightly ahead while network clocks converge; they must not make
     // a newly received temperature disappear until the browser catches up.

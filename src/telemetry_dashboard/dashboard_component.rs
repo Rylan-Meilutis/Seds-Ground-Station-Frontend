@@ -1,3 +1,5 @@
+use super::*;
+
 // Dashboard component tree and operator command interaction.
 
 // ============================================================================
@@ -26,7 +28,7 @@ pub fn TelemetryDashboard() -> Element {
 // ---------- INNER dashboard (this is what we remount on native reload) ----------
 #[component]
 /// Inner dashboard component that owns the live UI state and background tasks.
-fn TelemetryDashboardInner() -> Element {
+pub(super) fn TelemetryDashboardInner() -> Element {
     // Always valid; becomes “real” once outer publishes it.
     let mut antenna_aiming = use_signal(|| false);
     let mut stream_camera_tool = use_signal(|| false);
@@ -4448,7 +4450,7 @@ fn TelemetryDashboardInner() -> Element {
     }
 }
 
-fn send_confirmed_cmd(cmd: &str, owner: CommandOwner) {
+pub(super) fn send_confirmed_cmd(cmd: &str, owner: CommandOwner) {
     if owner.command() != cmd || !owner.is_current() {
         return;
     }
@@ -4488,12 +4490,12 @@ fn send_confirmed_cmd(cmd: &str, owner: CommandOwner) {
     }
 }
 
-fn schedule_action_policy_resync() {
+pub(super) fn schedule_action_policy_resync() {
     let mut epoch = ACTION_POLICY_RESYNC_EPOCH.write();
     *epoch = epoch.wrapping_add(1);
 }
 
-fn clear_command_feedback_latches() {
+pub(super) fn clear_command_feedback_latches() {
     // Policy refresh, dialog cancellation and old response feedback must not
     // erase a physical gesture's original owner. A release consumes the retained
     // tombstone; only an explicit new down may replace it.
@@ -4502,7 +4504,7 @@ fn clear_command_feedback_latches() {
     }
 }
 
-fn should_send_command_activation(cmd: &str, owner: &CommandOwner) -> bool {
+pub(super) fn should_send_command_activation(cmd: &str, owner: &CommandOwner) -> bool {
     let now = monotonic_now_ms();
     let Ok(mut last) = LAST_COMMAND_ACTIVATION.lock() else {
         return false;
@@ -4521,7 +4523,7 @@ fn should_send_command_activation(cmd: &str, owner: &CommandOwner) -> bool {
 
 // These input boundaries run synchronously in the owning UI runtime. The
 // native socket task carries their Send owner unchanged and checks it again.
-fn record_command_press(
+pub(super) fn record_command_press(
     source: &str,
     cmd: &str,
     origin: command_owner::PressOrigin,
@@ -4583,6 +4585,7 @@ fn record_command_press(
         terminal_seen,
     });
 }
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_pointer_down(
     source: &str,
@@ -4605,6 +4608,7 @@ pub(crate) fn command_pointer_down(
         false,
     );
 }
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_touch_start(source: &str, cmd: &str, single_touch: bool, proxy: bool) {
     record_command_press(
@@ -4616,6 +4620,7 @@ pub(crate) fn command_touch_start(source: &str, cmd: &str, single_touch: bool, p
         false,
     );
 }
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_mouse_down(source: &str, cmd: &str, proxy: bool) {
     record_command_press(
@@ -4629,6 +4634,7 @@ pub(crate) fn command_mouse_down(source: &str, cmd: &str, proxy: bool) {
         false,
     );
 }
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn command_key_down(source: &str, cmd: &str, proxy: bool) {
     record_command_press(
@@ -4640,9 +4646,10 @@ pub(crate) fn command_key_down(source: &str, cmd: &str, proxy: bool) {
         true,
     );
 }
+
 // Terminal events never mint or refresh authority. They can only complete or
 // cancel the retained source/origin/ID selected by an earlier genuine down.
-fn command_terminal(
+pub(super) fn command_terminal(
     source: &str,
     matches: impl FnOnce(command_owner::PressOrigin) -> bool,
     canceled: bool,
@@ -4662,6 +4669,7 @@ fn command_terminal(
         pending.terminal_seen = true;
     }
 }
+
 pub(crate) fn command_pointer_down_event(
     source: &str,
     cmd: &str,
@@ -4685,6 +4693,7 @@ pub(crate) fn command_pointer_down_event(
         false,
     );
 }
+
 pub(crate) fn command_pointer_up_event(source: &str, event: &PointerEvent) {
     command_terminal(
         source,
@@ -4692,6 +4701,7 @@ pub(crate) fn command_pointer_up_event(source: &str, event: &PointerEvent) {
         false,
     );
 }
+
 pub(crate) fn command_pointer_cancel_event(source: &str, event: &PointerEvent) {
     command_terminal(
         source,
@@ -4699,6 +4709,7 @@ pub(crate) fn command_pointer_cancel_event(source: &str, event: &PointerEvent) {
         true,
     );
 }
+
 pub(crate) fn command_mouse_down_event(source: &str, cmd: &str, event: &MouseEvent, proxy: bool) {
     let Some(button) = event.trigger_button() else {
         return;
@@ -4712,6 +4723,7 @@ pub(crate) fn command_mouse_down_event(source: &str, cmd: &str, event: &MouseEve
         false,
     );
 }
+
 pub(crate) fn command_mouse_up_event(source: &str, event: &MouseEvent) {
     let Some(button) = event.trigger_button() else {
         return;
@@ -4722,6 +4734,7 @@ pub(crate) fn command_mouse_up_event(source: &str, event: &MouseEvent) {
         false,
     );
 }
+
 pub(crate) fn command_key_down_event(source: &str, cmd: &str, event: &KeyboardEvent, proxy: bool) {
     let key = event.key();
     if !event.is_auto_repeating() && (key == Key::Enter || key.to_string() == " ") {
@@ -4735,6 +4748,7 @@ pub(crate) fn command_key_down_event(source: &str, cmd: &str, event: &KeyboardEv
         );
     }
 }
+
 pub(crate) fn command_key_up_event(source: &str, event: &KeyboardEvent) {
     if event.key().to_string() == " " {
         command_terminal(
@@ -4744,11 +4758,13 @@ pub(crate) fn command_key_up_event(source: &str, event: &KeyboardEvent) {
         );
     }
 }
-struct CommandTouches {
-    active: Vec<i32>,
-    changed: Vec<i32>,
+
+pub(super) struct CommandTouches {
+    pub(super) active: Vec<i32>,
+    pub(super) changed: Vec<i32>,
 }
-fn command_touches(event: &TouchEvent) -> Option<CommandTouches> {
+
+pub(super) fn command_touches(event: &TouchEvent) -> Option<CommandTouches> {
     let data = event.data();
     #[cfg(target_arch = "wasm32")]
     let lists = {
@@ -4806,6 +4822,7 @@ fn command_touches(event: &TouchEvent) -> Option<CommandTouches> {
         changed: lists.1,
     })
 }
+
 pub(crate) fn command_touch_start_event(source: &str, cmd: &str, event: &TouchEvent, proxy: bool) {
     let Some(touches) = command_touches(event) else {
         return;
@@ -4825,6 +4842,7 @@ pub(crate) fn command_touch_start_event(source: &str, cmd: &str, event: &TouchEv
         false,
     );
 }
+
 pub(crate) fn command_touch_end_event(source: &str, event: &TouchEvent) {
     let Some(touches) = command_touches(event) else {
         return;
@@ -4835,6 +4853,7 @@ pub(crate) fn command_touch_end_event(source: &str, event: &TouchEvent) {
         false,
     );
 }
+
 pub(crate) fn command_touch_cancel_event(source: &str, event: &TouchEvent) {
     let Some(touches) = command_touches(event) else {
         return;
@@ -4845,7 +4864,8 @@ pub(crate) fn command_touch_cancel_event(source: &str, event: &TouchEvent) {
         true,
     );
 }
-fn release_command_press(source: &str) {
+
+pub(super) fn release_command_press(source: &str) {
     let captured = {
         let Ok(mut slot) = PENDING_COMMAND_PRESS.lock() else {
             return;
@@ -4881,6 +4901,7 @@ fn release_command_press(source: &str) {
     };
     command_confirmation::request(&captured.command, owner, dispatch);
 }
+
 pub(crate) fn command_click(source: &str, cmd: &str, event: &MouseEvent, proxy: bool) {
     #[cfg(target_arch = "wasm32")]
     let (origin, released_pointer) = {
@@ -4901,9 +4922,10 @@ pub(crate) fn command_click(source: &str, cmd: &str, event: &MouseEvent, proxy: 
     };
     command_click_with_origin(source, cmd, origin, released_pointer, proxy);
 }
+
 // This normalized event adapter is also exercised by native control tests. It
 // does not confer permission; the original CommandOwner and server do that.
-fn command_click_with_origin(
+pub(super) fn command_click_with_origin(
     source: &str,
     cmd: &str,
     origin: command_owner::ClickOrigin,
@@ -4954,6 +4976,7 @@ fn command_click_with_origin(
 pub(crate) fn send_cmd_from_press(cmd: &str) {
     command_key_down(cmd, cmd, false);
 }
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn send_cmd_from_click(cmd: &str) {
     release_command_press(cmd);
@@ -4983,7 +5006,7 @@ pub(crate) fn command_feedback_active(cmd: &str) -> bool {
 
 /// A GPS row's `(lat, lon)`; the layout names the GPS types and indices
 /// ([`vehicle_bindings`]).
-fn row_to_gps(row: &TelemetryRow) -> Option<(f64, f64)> {
+pub(super) fn row_to_gps(row: &TelemetryRow) -> Option<(f64, f64)> {
     if !vehicle_bindings::is_gps_type(&row.data_type) {
         return None;
     }
@@ -4994,7 +5017,7 @@ fn row_to_gps(row: &TelemetryRow) -> Option<(f64, f64)> {
     ))
 }
 
-fn row_to_gps_altitude_m(row: &TelemetryRow) -> Option<f64> {
+pub(super) fn row_to_gps_altitude_m(row: &TelemetryRow) -> Option<f64> {
     if !vehicle_bindings::is_gps_type(&row.data_type) {
         return None;
     }
@@ -5006,11 +5029,11 @@ fn row_to_gps_altitude_m(row: &TelemetryRow) -> Option<f64> {
 }
 
 // ---------- Web vs Native logging ----------
-fn log(msg: &str) {
+pub(super) fn log(msg: &str) {
     debug_log::append(msg);
 }
 
-fn send_primary_request(cmd: &str, owner: CommandOwner) {
+pub(super) fn send_primary_request(cmd: &str, owner: CommandOwner) {
     if owner.command() != cmd || !owner.is_current() {
         return;
     }
@@ -5049,7 +5072,7 @@ fn send_primary_request(cmd: &str, owner: CommandOwner) {
 }
 
 /// Backoff for automatic dashboard layout retries: 2 s, 4 s, 8 s, 16 s, then every 30 s.
-fn layout_retry_delay_ms(attempt: u32) -> u64 {
+pub(super) fn layout_retry_delay_ms(attempt: u32) -> u64 {
     (2_000u64 << attempt.min(4)).min(30_000)
 }
 
@@ -5068,14 +5091,14 @@ mod layout_retry_tests {
 /// Header status: Aborted while the flight state is Aborted, Attention while
 /// any warning or error needs the operator, otherwise Nominal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StationStatus {
+pub(super) enum StationStatus {
     Aborted,
     Attention,
     Nominal,
 }
 
 impl StationStatus {
-    fn of(aborted: bool, attention: bool) -> Self {
+    pub(super) fn of(aborted: bool, attention: bool) -> Self {
         if aborted {
             Self::Aborted
         } else if attention {
@@ -5084,14 +5107,14 @@ impl StationStatus {
             Self::Nominal
         }
     }
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Aborted => "Aborted",
             Self::Attention => "Attention",
             Self::Nominal => "Nominal",
         }
     }
-    fn style(self) -> &'static str {
+    pub(super) fn style(self) -> &'static str {
         match self {
             Self::Aborted => {
                 "display:inline-flex; align-items:center; min-width:12ch; color:var(--gs26-error-text,#fecaca); font-weight:600; flex:0 0 auto;"
@@ -5122,7 +5145,10 @@ mod station_status_tests {
 
 /// The navigation rail title: the layout's `branding.app_name`, else the
 /// session's `station_name` (whose own fallback is the role's default name).
-fn navigation_title(app_name: Option<&str>, station_name: impl FnOnce() -> String) -> String {
+pub(super) fn navigation_title(
+    app_name: Option<&str>,
+    station_name: impl FnOnce() -> String,
+) -> String {
     app_name
         .map(str::trim)
         .filter(|name| !name.is_empty())
