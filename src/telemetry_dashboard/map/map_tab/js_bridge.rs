@@ -57,6 +57,8 @@ pub(crate) fn js_update_markers(r_lat: f64, r_lon: f64, u_lat: f64, u_lon: f64) 
               window.__gs26_user_lat = window.__gs26_pending_u_lat;
               window.__gs26_user_lon = window.__gs26_pending_u_lon;
             }}
+            // The 3D map places the viewer and the rocket from these.
+            window.dispatchEvent(new CustomEvent("gs26-map-markers"));
           }} catch (e) {{}}
         }})();
         "#,

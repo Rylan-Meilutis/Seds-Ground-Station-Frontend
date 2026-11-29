@@ -90,13 +90,27 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
                 "icon-ignore-placement": true,
             },
         }, {
+            // The rocket glyph: upright on screen until it has a course, then along it.
             id: ROCKET_LAYER_ID,
             type: "symbol",
             source: OVERLAY_SOURCE_ID,
-            filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], OVERLAY_ROLE_ROCKET]],
+            filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], OVERLAY_ROLE_ROCKET], ["!=", ["get", "course"], true]],
             layout: {
                 "icon-image": ROCKET_ICON_IMAGE_ID,
                 "icon-size": 0.8,
+                "icon-allow-overlap": true,
+                "icon-ignore-placement": true,
+            },
+        }, {
+            id: ROCKET_LAYER_ID + "-course",
+            type: "symbol",
+            source: OVERLAY_SOURCE_ID,
+            filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], OVERLAY_ROLE_ROCKET], ["==", ["get", "course"], true]],
+            layout: {
+                "icon-image": ROCKET_ICON_IMAGE_ID,
+                "icon-size": 0.8,
+                "icon-rotation-alignment": "map",
+                "icon-rotate": ["get", "bearing"],
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
             },

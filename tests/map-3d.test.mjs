@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries, overlayStyle, apogeeOf, trackUntil, phaseColor,
-  LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS} from '../station_ui/rendering/three/map-3d.js';
+  LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
+  USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -91,3 +92,56 @@ assert(lines.every(f => f.properties.color === PHASE_COLORS[f.properties.phase])
 assert.equal(fc.features.filter(f => f.geometry.type === 'Point').length, 1, 'apogee point');
 assert.equal(sandbox.fc(null).features.length, 0);
 console.log('PASS 2D track GeoJSON coloured by phase with the shared palette');
+
+// ---- one-finger orbit turns the way MapLibre rotates: dragging right raises the bearing
+const north = thetaOfBearing(0);
+assert.equal(bearingOfTheta(north), 0, 'the view starts north up');
+assert(Math.abs(bearingOfTheta(thetaOfBearing(90)) - 90) < 1e-9);
+const right = orbitAngles(north, 1, 40, 0);
+assert(bearingOfTheta(right.theta) > 0 && bearingOfTheta(right.theta) < 90, 'dragging right turns the bearing clockwise (MapLibre: bearing += dx)');
+const left = orbitAngles(north, 1, -40, 0);
+assert(bearingOfTheta(left.theta) > 270, 'dragging left turns it back');
+// A point between the camera and the target (lower half of the screen) moves with the finger.
+const screenX = (theta, p) => {
+  const cam = [Math.cos(theta), Math.sin(theta)];         // camera direction from the target (x east, z south)
+  const rightVec = [cam[1], -cam[0]];                     // screen right when looking at the target (north up: east)
+  return p[0] * rightVec[0] + p[1] * rightVec[1];
+};
+const nearPoint = [0, 500];                                // 500 m south of the target, on the camera's side
+assert(screenX(north, [100, 0]) > 0 && Math.abs(screenX(north, nearPoint)) < 1e-9, 'north up: east is to the right');
+assert(screenX(right.theta, nearPoint) > screenX(north, nearPoint), 'ground under a rightward drag moves right');
+assert.equal(orbitAngles(north, 1, 0, 30).phi < 1, true, 'dragging down tilts towards straight down');
+assert.equal(orbitAngles(north, 0.13, 0, 100).phi, 0.12, 'tilt is clamped');
+console.log('PASS one-finger orbit direction');
+
+// ---- locate button: off -> follow -> heading up (with a compass) -> off
+assert.equal(nextFollowMode('idle', true), 'follow');
+assert.equal(nextFollowMode('follow', true), 'user-up');
+assert.equal(nextFollowMode('follow', false), 'idle', 'no compass: follow then off');
+assert.equal(nextFollowMode('user-up', true), 'idle');
+const moved = lastMovement([[0, 0, 0], [0, 0, -10], [0, 0, -10.5]]);
+assert.deepEqual(moved, [[0, 0, 0], [0, 0, -10.5]], 'the last movement of at least 3 m');assert.equal(lastMovement([[0, 0, 0], [1, 0, 0]]), null, 'standing still: no course');
+console.log('PASS locate cycle and rocket course');
+
+// ---- the rocket and viewer markers are drawn the same on the 2D map
+for (const [name, value] of Object.entries({GS26_ROCKET_PATH: ROCKET_PATH, GS26_ROCKET_FILL: ROCKET_FILL, GS26_ROCKET_STROKE: ROCKET_STROKE, GS26_ROCKET_WINDOW: ROCKET_WINDOW,
+  GS26_USER_DOT_FILL: USER_DOT_FILL, GS26_USER_DOT_RING: USER_DOT_RING, GS26_USER_HEADING_FILL: USER_HEADING_FILL})) {
+  assert(source.includes(`${name} = "${value}"`) || new RegExp(`${name} = "${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`).test(source), `${name} matches the 3D map`);
+}
+// The 2D course of the same rocket glyph.
+const courseStart = source.indexOf('/** Course (degrees from north)'), courseEnd = source.indexOf('// Live station GPS: solid badge.');
+const courseBox = {normalizeAngle: d => ((d % 360) + 360) % 360, latLngOffsetMeters: (a, b) => ({north: (b[0] - a[0]) * 111320, east: (b[1] - a[1]) * 111320 * Math.cos(a[0] * Math.PI / 180)})};
+vm.runInNewContext(source.slice(courseStart, courseEnd) + ';this.course=rocketCourseDeg;', courseBox);
+assert(Math.abs(courseBox.course([[31, -102], [31, -101.999]]) - 90) < 0.5, 'moving east: course 90');
+assert(Number.isNaN(courseBox.course([[31, -102], [31, -102.0000001]])), 'not moving: no course (upright)');
+console.log('PASS 2D and 3D markers share the rocket glyph, colours and course');
+
+// ---- compass heading from device orientation (static/ground_map/08): iOS heading, else 360 - alpha, plus the screen's rotation
+const hStart = source.indexOf('/**\n * The compass heading of the top of the screen'), hEnd = source.indexOf('function screenRotationDeg');
+const hBox = {normalizeAngle: courseBox.normalizeAngle};
+vm.runInNewContext(source.slice(hStart, hEnd) + ';this.h=compassHeadingFromOrientation;', hBox);
+assert.equal(hBox.h({webkitCompassHeading: 30}, 0), 30);
+assert.equal(hBox.h({alpha: 90, absolute: true}, 0), 270, 'alpha turns counter-clockwise: facing west');
+assert.equal(hBox.h({alpha: 0, absolute: true}, 90), 90, 'landscape adds the screen rotation');
+assert.equal(hBox.h({alpha: null}, 0), null);
+console.log('PASS compass heading from device orientation');

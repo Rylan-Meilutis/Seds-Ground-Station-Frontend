@@ -10,8 +10,14 @@
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
 //   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}]
 //   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
+//   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
+//   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
+// On-map controls match the 2D map's (static/ground_map/): zoom, locate (off -> follow me -> follow me
+// heading up -> off; dragging the map ends following) and the compass (reset north, shown when rotated).
+// One-finger drag orbits the way MapLibre rotates: dragging right turns the map with the finger.
 // Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi.
-// No attribution is drawn on the map: the station's credits (GET /api/credits) are on the About page.
+// No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
+// its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
 import {gpsToLocal, validGps} from './replay-scene.js';
 import {loadTerrain, groundOffset, TERRAIN_DEFAULTS} from './terrain.js';
@@ -23,6 +29,85 @@ export const PHASE_ORDER = Object.freeze(['pad', 'boost', 'coast', 'apogee', 'dr
 export const LOS_COLOR = '#f472b6', PLAN_ELLIPSE_COLOR = '#a78bfa', SWATH_COLOR = '#22c55e', UNCOVERED_COLOR = '#ef4444';
 export const SEARCHER_COLORS = Object.freeze(['#0ea5e9', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']);
 const VIEWS = new Set();
+// The rocket and viewer markers, shared with the 2D map (static/ground_map/03_geometry_and_markers.js
+// draws the same path and colours; tests/map-3d.test.mjs checks they stay identical).
+export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15.2 20.6H8.8L5.2 22.5V19L8 16.4V11.2C8 7.2 9.3 3.7 12 1.5Z';
+export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
+export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
+export const GUIDE_COLOR = '#ef4444';
+/** One-finger orbit: radians of turn per pixel dragged. */
+export const ORBIT_RAD_PER_PX = 0.005;
+const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS'});
+
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+export const normalizeDeg = d => ((d % 360) + 360) % 360;
+/** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
+export function bearingOfTheta(theta) {return normalizeDeg(deg(theta - Math.PI / 2));}
+export function thetaOfBearing(bearing) {return Math.PI / 2 + rad(bearing);}
+/**
+ * One-finger orbit: dragging right raises the bearing, as MapLibre's rotate does, so the ground
+ * under the finger follows it; dragging down tilts the view towards straight down.
+ */
+export function orbitAngles(theta, phi, dx, dy) {
+  return {theta: theta + dx * ORBIT_RAD_PER_PX, phi: Math.max(0.12, Math.min(1.52, phi - dy * ORBIT_RAD_PER_PX))};
+}
+/** The locate button's next mode: off -> follow -> heading up (when a compass can answer) -> off. */
+export function nextFollowMode(mode, compass) {
+  if (mode === 'follow') return compass ? 'user-up' : 'idle';
+  return mode === 'user-up' ? 'idle' : 'follow';
+}
+/** Whether this device can give a compass heading (now or after the permission prompt). */
+export function compassPossible(heading) {
+  if (Number.isFinite(heading)) return true;
+  const D = typeof DeviceOrientationEvent === 'undefined' ? null : DeviceOrientationEvent;
+  return !!D && (typeof D.requestPermission === 'function' || (typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0));
+}
+/** Asks for the compass from a user gesture (iOS needs one); the 2D map runtime owns the listener. */
+export function requestCompass() {
+  try {window.__gs26_compass_permission_request_allowed = true;window.__gs26_disable_compass = false;window.initCompassOnce?.();} catch {}
+}
+/** The rocket glyph (points up; rotate for its course). */
+export function rocketSvg(size = 34) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" style="display:block;overflow:visible"><path d="${ROCKET_PATH}" fill="none" stroke="${ROCKET_WINDOW}" stroke-width="3.2" stroke-linejoin="round"/><path d="${ROCKET_PATH}" fill="${ROCKET_FILL}" stroke="${ROCKET_STROKE}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="12" cy="9.6" r="1.9" fill="${ROCKET_WINDOW}" stroke="${ROCKET_STROKE}" stroke-width="0.9"/></svg>`;
+}
+/** The viewer: a blue dot with a heading fan (the fan is rotated separately). */
+export function userSvg(size = 64) {
+  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" style="display:block;overflow:visible"><g class="gs26-map3d-user-heading" style="transform-origin:32px 32px"><path d="M32 32L21.6 2.8A31 31 0 0 1 42.4 2.8Z" fill="${USER_HEADING_FILL}" fill-opacity="0.38"/></g><circle cx="32" cy="32" r="9.5" fill="${USER_DOT_RING}"/><circle cx="32" cy="32" r="6.8" fill="${USER_DOT_FILL}"/></svg>`;
+}
+/** The course of the last movement of at least minM metres (local [x, y, z] points), or null. */
+export function lastMovement(points, minM = 3) {
+  const last = points.at?.(-1);if (!last) return null;
+  for (let i = points.length - 2; i >= Math.max(0, points.length - 64); i--) {
+    const p = points[i], d = Math.hypot(last[0] - p[0], last[1] - p[1], last[2] - p[2]);
+    if (d >= minM) return [p, last];
+  }
+  return null;
+}
+const CONTROL_CSS = `
+.gs26-map3d-controls{position:absolute;right:10px;top:calc(var(--gs26-map-ctrl-top,0px) + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
+.gs26-map3d-ctrl-group{pointer-events:auto;background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);border-radius:10px;overflow:hidden;box-shadow:0 3px 12px #0003}
+.gs26-map3d-ctrl-group[hidden]{display:none}
+.gs26-map3d-ctrl-group button{position:relative;display:grid;place-items:center;box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;margin:0;border:0;border-radius:0;background:var(--gs26-button-background,#1e293b);color:var(--gs26-button-text,#e2e8f0);font:500 25px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.gs26-map3d-ctrl-group button+button{border-top:1px solid var(--gs26-border,#46566e)}
+.gs26-map3d-ctrl-group button:hover:not(:disabled){filter:brightness(1.15)}
+.gs26-map3d-ctrl-group button:focus-visible{outline:2px solid #60a5fa;outline-offset:-3px}
+.gs26-map3d-locate i{position:absolute;left:50%;top:50%;width:17px;height:17px;transform:translate(-50%,-50%);border:2px solid currentColor;border-radius:999px;box-sizing:border-box}
+.gs26-map3d-locate i::before,.gs26-map3d-locate i::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:currentColor}
+.gs26-map3d-locate i::before{width:2px;height:11px}.gs26-map3d-locate i::after{width:11px;height:2px}
+.gs26-map3d-locate[data-mode="follow"]{color:#60a5fa}.gs26-map3d-locate[data-mode="follow"] i{background:#60a5fa33}
+.gs26-map3d-locate[data-mode="user-up"]{color:#60a5fa}
+.gs26-map3d-locate[data-mode="user-up"] i{width:0;height:0;border:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid currentColor;border-radius:0;background:transparent;transform:translate(-50%,calc(-50% - 1px))}
+.gs26-map3d-locate[data-mode="user-up"] i::before,.gs26-map3d-locate[data-mode="user-up"] i::after{display:none}
+.gs26-map3d-north i{position:relative;display:block;width:18px;height:18px;transform-origin:50% 50%}
+.gs26-map3d-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
+.gs26-map3d-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
+.gs26-map3d-marker{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+.gs26-map3d-station{position:absolute;transform:translate(-50%,-50%);padding:3px 7px;border-radius:2px;font:700 12px/1.1 system-ui,sans-serif;color:#f8fafc;white-space:nowrap;pointer-events:none}
+`;
+function ensureControlStyles() {
+  if (typeof document === 'undefined' || document.getElementById('gs26-map3d-styles')) return;
+  const style = document.createElement('style');style.id = 'gs26-map3d-styles';style.textContent = CONTROL_CSS;document.head.append(style);
+}
 const PREDICTED_OPACITY = 0.55, MAX_POINTS = 8192, MAX_OVERLAYS = 24, MAX_LABELS = 32, MAX_DROP_LINES = 24;
 
 export function phaseColor(phase) {return PHASE_COLORS[phase] || PHASE_COLORS.unknown;}
@@ -116,11 +201,12 @@ export class Map3dView {
     this.overlays = []; this.stations = []; this.dropLines = opts.dropLines !== false; this.shadow = opts.shadow !== false;
     this.heightmap = null; this.status = null; this.origin = null; this.terrain = null; this.terrainKey = '';
     this.buildingsDoc = null; this.buildingsEnabled = opts.buildings !== false;
-    this.theta = -Math.PI / 2; this.phi = 1.05; this.distance = 6000; this.target = new T.Vector3();
-    this.labels = [];
+    // North up to start with, like the 2D map.
+    this.theta = thetaOfBearing(0); this.phi = 1.05; this.distance = 6000; this.target = new T.Vector3();
+    this.labels = []; this.stationLabels = []; this.follow = 'idle'; this.heading = null; this.user = null; this.liveRocket = null;
     const host = document.createElement('div');host.className = 'gs26-map3d';
     host.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:#0f172a;touch-action:none;user-select:none';
-    host.tabIndex = 0;host.setAttribute('role', 'img');host.setAttribute('aria-label', '3D map: terrain, flight track coloured by phase, predictions and stations. Drag to orbit, two fingers or right-drag to pan, pinch or scroll to zoom.');
+    host.tabIndex = 0;host.setAttribute('role', 'application');host.setAttribute('aria-label', '3D map: terrain, flight track coloured by phase, predictions, stations, the rocket and you. Drag to orbit, two fingers or right-drag to pan, pinch or scroll to zoom.');
     container.append(host);this.host = host;
     try {
       this.renderer = new T.WebGLRenderer({antialias: !opts.lowPower, alpha: false, powerPreference: 'low-power'});
@@ -135,17 +221,24 @@ export class Map3dView {
     this.world = new T.Group();this.scene.add(this.world);
     this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);
     this.buildings = new BuildingsLayer(T, {lowPower: opts.lowPower, enabled: this.buildingsEnabled});this.world.add(this.buildings.group);
-    this.labelLayer = document.createElement('div');this.labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;font:12px/1.2 system-ui;color:#f8fafc';host.append(this.labelLayer);
+    this.labelLayer = document.createElement('div');this.labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;font:12px/1.2 system-ui;color:#f8fafc;overflow:hidden';host.append(this.labelLayer);
+    // The viewer and the rocket: DOM markers drawn like the 2D map's, placed at each render.
+    this.userEl = document.createElement('div');this.userEl.className = 'gs26-map3d-marker gs26-map3d-user';this.userEl.innerHTML = userSvg();this.userEl.style.display = 'none';
+    this.userHeadingEl = this.userEl.querySelector('.gs26-map3d-user-heading');
+    this.rocketEl = document.createElement('div');this.rocketEl.className = 'gs26-map3d-marker gs26-map3d-rocket';this.rocketEl.innerHTML = rocketSvg();this.rocketEl.style.display = 'none';
+    this.labelLayer.append(this.userEl, this.rocketEl);
     this.legend = document.createElement('div');this.legend.className = 'gs26-map3d-legend';this.legend.setAttribute('role', 'list');this.legend.setAttribute('aria-label', 'Flight phase legend');
-    this.legend.style.cssText = 'position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px;border-radius:8px;background:#0f172ad9;color:#e2e8f0;font:12px/1.3 system-ui;pointer-events:none';
-    this.info = document.createElement('div');this.info.className = 'gs26-map3d-info';this.info.setAttribute('role', 'status');
-    this.info.style.cssText = 'position:absolute;right:8px;top:8px;max-width:min(320px,calc(100% - 16px));padding:5px 8px;border-radius:8px;background:#0f172ad9;color:#cbd5e1;font:11px/1.35 system-ui;pointer-events:none';
-    host.append(this.legend, this.info);
-    this.controls();
+    this.legend.style.cssText = 'position:absolute;left:8px;bottom:8px;max-width:calc(100% - 70px);display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px;border-radius:8px;background:#0f172ad9;color:#e2e8f0;font:12px/1.3 system-ui;pointer-events:none';
+    host.append(this.legend);
+    this.controls();this.buildControlButtons();
     this.onOverlays = () => this.setOverlays(window.__gs26_map_overlays);
     this.onStations = () => this.setStations(window.__gs26_pending_stations);
     this.onTrack = () => this.setTrack(window.__gs26_flight_track);
+    this.onMarkers = () => this.setPositions();
+    this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));
     window.addEventListener('gs26-map-overlays', this.onOverlays);window.addEventListener('gs26-map-stations', this.onStations);window.addEventListener('gs26-flight-track', this.onTrack);
+    window.addEventListener('gs26-map-markers', this.onMarkers);window.addEventListener('gs26-user-heading', this.onHeading);
+    this.readPositions();const h = Number(window.__gs26_user_heading_deg);if (window.__gs26_user_heading_deg != null && Number.isFinite(h)) this.heading = normalizeDeg(h);
     this.resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.invalidate()) : null;this.resizeObserver?.observe(host);
     if (Array.isArray(window.__gs26_map_overlays)) this.overlays = window.__gs26_map_overlays.slice(0, MAX_OVERLAYS);
     if (Array.isArray(window.__gs26_pending_stations)) this.stations = window.__gs26_pending_stations;
@@ -163,8 +256,43 @@ export class Map3dView {
   setDropLines(on) {this.dropLines = !!on;this.rebuildTrack();this.invalidate();}
   setShadow(on) {this.shadow = !!on;this.rebuildTrack();this.invalidate();}
   /** GET /api/buildings around the pad (null clears them). */
-  setBuildings(doc) {this.buildingsDoc = doc && typeof doc === 'object' ? doc : null;this.rebuildBuildings();this.renderInfo();this.invalidate();}
-  setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.renderInfo();this.invalidate();}
+  setBuildings(doc) {this.buildingsDoc = doc && typeof doc === 'object' ? doc : null;this.rebuildBuildings();this.invalidate();}
+  setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.invalidate();}
+  /** The viewer's and the live rocket's positions from the window (Rust's js_update_markers). */
+  readPositions() {
+    const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;};
+    const user = pair('__gs26_user_lat', '__gs26_user_lon'), rocket = pair('__gs26_rocket_lat', '__gs26_rocket_lon');
+    const same = (a, b) => (!a && !b) || (a && b && Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7);
+    const changed = !same(user, this.user) || !same(rocket, this.liveRocket);
+    this.user = user;this.liveRocket = rocket;
+    if (this.host) this.host.dataset.user = user ? 'true' : 'false';
+    return changed;
+  }
+  setPositions() {if (this.readPositions()) {this.rebuildGuide();this.invalidate();}}
+  /** Device heading in degrees from north (null clears it). */
+  setHeading(deg) {
+    const next = Number.isFinite(deg) ? normalizeDeg(deg) : null;
+    if (next === this.heading || (next != null && this.heading != null && Math.abs(((next - this.heading + 540) % 360) - 180) < 0.5)) return;
+    this.heading = next;if (this.user) this.invalidate();
+  }
+  get bearing() {return bearingOfTheta(this.theta);}
+  set bearing(b) {this.theta = thetaOfBearing(b);}
+  /** off | follow | user-up; following centres the viewer, user-up also turns the map to the heading. */
+  setFollowMode(mode) {
+    this.follow = mode === 'follow' || mode === 'user-up' ? mode : 'idle';
+    if (this.follow === 'user-up' && this.distance > 6000) this.distance = 2500;
+    if (this.follow !== 'idle' && this.distance > 20000) this.distance = 4000;
+    this.northAnim = null;this.updateControls();this.invalidate();
+  }
+  onLocate() {
+    requestCompass();
+    this.setFollowMode(nextFollowMode(this.follow, compassPossible(this.heading)));
+  }
+  onNorth() {
+    if (this.follow === 'user-up') this.follow = 'follow';
+    this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
+  }
+  zoomBy(f) {this.distance = Math.max(80, Math.min(250000, this.distance * f));this.invalidate();}
 
   rebuildBuildings() {
     if (!this.renderer || !this.buildings) return;
@@ -209,9 +337,9 @@ export class Map3dView {
       this.host.dataset.terrainSource = terrain.source;
       // Buildings stand on this terrain: rebuild them on it.
       this.rebuildBuildings();
-      terrain.ready.then(() => {this.host.dataset.imageryReady = 'true';this.renderInfo();this.invalidate();});
+      terrain.ready.then(() => {this.host.dataset.imageryReady = 'true';this.invalidate();});
     }
-    this.rebuildTrack();this.rebuildOverlays();this.rebuildStations();this.renderLegend();this.renderInfo();
+    this.rebuildTrack();this.rebuildOverlays();this.rebuildStations();this.rebuildGuide();this.renderLegend();this.renderStatus();
     if (this.resetCamera) {this.fitCamera();this.resetCamera = false;}
     this.invalidate();
   }
@@ -248,8 +376,31 @@ export class Map3dView {
     }
     const apogee = apogeeOf(this.doc, this.atMs);
     if (apogee) this.addMarker(this.trackGroup, apogee.latitude, apogee.longitude, apogee.altitude_m, PHASE_COLORS.apogee, `Apogee ${Math.round(apogee.altitude_m - (this.origin?.[2] ?? 0))} m AGL`, {outline: '#0f172a', size: 1.4, name: 'apogee-marker'});
-    const last = points.filter(p => validGps([p.latitude, p.longitude, p.altitude_m])).at(-1);
-    if (last) this.addMarker(this.trackGroup, last.latitude, last.longitude, last.altitude_m, '#e8c77f', 'Rocket', {name: 'rocket-marker'});
+    // The rocket's last fix and its last movement (for the glyph's direction).
+    const fixes = points.filter(p => validGps([p.latitude, p.longitude, p.altitude_m])).slice(-64)
+      .map(p => this.local(p.latitude, p.longitude, p.altitude_m)).filter(Boolean).map(l => [l[0], l[1] + this.offset, l[2]]);
+    this.trackRocket = fixes.length ? {position: fixes.at(-1), movement: lastMovement(fixes)} : null;
+  }
+
+  /** Where the rocket glyph goes: the track's last fix, else the live GPS fix on the ground. */
+  rocketPosition() {
+    if (this.trackRocket) return this.trackRocket;
+    if (!this.liveRocket || !this.origin) return null;
+    const l = this.local(this.liveRocket[0], this.liveRocket[1], this.origin[2]);
+    return l ? {position: [l[0], this.heightAt(l[0], l[2]) + 2, l[2]], movement: null} : null;
+  }
+  userPosition() {
+    if (!this.user || !this.origin) return null;
+    const l = this.local(this.user[0], this.user[1], this.origin[2]);
+    return l ? [l[0], this.heightAt(l[0], l[2]) + 1.5, l[2]] : null;
+  }
+  /** The red line from the viewer to the rocket, as on the 2D map. */
+  rebuildGuide() {
+    if (!this.renderer) return;
+    if (this.guide) {this.world.remove(this.guide);disposeTree(this.guide);this.guide = null;}
+    const u = this.userPosition(), r = this.rocketPosition();
+    if (!u || !r) return;
+    this.guide = makeLine([...u, ...r.position], {color: GUIDE_COLOR, opacity: 0.95});this.guide.name = 'guide-line';this.world.add(this.guide);
   }
 
   /** A sphere (or ring) marker with an HTML label; msl altitude uses the track offset, null drapes it on the ground. */
@@ -323,17 +474,19 @@ export class Map3dView {
     this.stationMarkers = [];
     if (!this.origin) return;
     const saved = this.markers;this.markers = this.stationMarkers;
-    // The pad: the scene origin, standing on the terrain.
+    // The pad: the scene origin, a flat ring on the terrain (the rocket glyph marks the rocket).
     const padY = this.heightAt(0, 0);
-    const pad = new T.Mesh(new T.ConeGeometry(14, 40, 16), new T.MeshLambertMaterial({color: 0x94a3b8}));pad.position.set(0, padY + 20, 0);pad.name = 'pad-marker';this.stationGroup.add(pad);
-    this.markers.push({position: new T.Vector3(0, padY + 50, 0), label: 'Pad', color: PHASE_COLORS.pad});
-    const names = {gs: 'Ground station', rrls: 'RRLS'};
+    const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
+    pad.rotation.x = -Math.PI / 2;pad.position.set(0, padY + 1.5, 0);pad.name = 'pad-marker';pad.renderOrder = 3;this.stationGroup.add(pad);
+    this.markers.push({position: new T.Vector3(0, padY + 30, 0), label: 'Pad', color: PHASE_COLORS.pad});
+    // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) on a mast.
+    this.stationLabelData = [];
     for (const s of this.stations.slice(0, 8)) {
       const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const y = this.heightAt(l[0], l[2]);
-      const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x22d3ee : 0x64748b}));mast.position.set(l[0], y + 15, l[2]);mast.name = 'station-' + (s.role || 'station');this.stationGroup.add(mast);
-      this.markers.push({position: new T.Vector3(l[0], y + 40, l[2]), label: (names[s.role] || s.role || 'Station') + (s.live ? '' : ' (stale)'), color: '#67e8f9'});
+      const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(l[0], y + 15, l[2]);mast.name = 'station-' + (s.role || 'station');this.stationGroup.add(mast);
+      this.stationLabelData.push({position: new T.Vector3(l[0], y + 42, l[2]), label: STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase(), live: s.live === true, role: s.role});
     }
     this.markers = saved;
   }
@@ -350,21 +503,12 @@ export class Map3dView {
     this.legend.style.display = rows.length ? 'flex' : 'none';
   }
 
-  renderInfo() {
-    if (!this.info) return;
-    const source = this.terrain?.source, lines = [];
-    lines.push(source === 'dem' ? `Terrain: station DEM (z${this.terrain.group?.userData?.zoom ?? '?'}, ${Math.round((this.terrain.group?.userData?.extent_m || 0) / 1000)} km)` : source === 'flat-imagery' ? 'Terrain: no DEM cached here; flat at pad altitude with imagery' : source === 'generic' ? 'Terrain: no DEM or imagery cached here; reference ground' : 'Terrain: loading…');
-    const c = this.status?.check;
-    if (c) {
-      const pct = list => list?.length ? Math.round(100 * list.reduce((a, x) => a + (x.present || 0), 0) / Math.max(1, list.reduce((a, x) => a + (x.checked || 0), 0))) : 0;
-      lines.push(`Offline coverage within ${Math.round(c.radius_m / 1000)} km: DEM ${pct(c.dem)} %, imagery ${pct(c.imagery)} %`);
-      if (!this.status.dem?.available) lines.push('Prefetch the DEM with download_map.py before the trip.');
-    }
-    const b = this.buildings?.stats;
-    if (this.buildingsEnabled && b?.buildings) lines.push(`Buildings: ${b.buildings.toLocaleString()} cached nearby${this.buildings.data?.truncated ? ' (nearest shown)' : ''}`);
-    if (!this.doc?.points?.length) lines.push('No rocket track yet.');
-    this.info.replaceChildren(...lines.map(t => {const d = document.createElement('div');d.textContent = t;return d;}));
-    this.legend.style.bottom = '8px';
+  /** Terrain state for tests and diagnostics only (data attributes; nothing is written on the map). */
+  renderStatus() {
+    if (!this.host) return;
+    const t = this.terrain?.group?.userData;
+    this.host.dataset.terrainZoom = String(t?.zoom ?? '');
+    this.host.dataset.track = this.doc?.points?.length ? 'true' : 'false';
   }
 
   fitCamera() {
@@ -378,7 +522,9 @@ export class Map3dView {
   // ---- interaction (orbit / pan / zoom, mouse, touch, keyboard)
   controls() {
     const el = this.host, pointers = new Map();let last = null, pinch = null;
-    const orbit = (dx, dy) => {this.theta -= dx * 0.005;this.phi = Math.max(0.12, Math.min(1.52, this.phi - dy * 0.005));};
+    const orbit = (dx, dy) => {const a = orbitAngles(this.theta, this.phi, dx, dy);this.theta = a.theta;this.phi = a.phi;this.northAnim = null;};
+    // Dragging the map ends following (zoom keeps it), as on the 2D map.
+    const release = () => {if (this.follow !== 'idle') this.setFollowMode('idle');};
     const pan = (dx, dy) => {
       const s = this.distance * 0.0015, right = new T.Vector3(Math.cos(this.theta + Math.PI / 2), 0, Math.sin(this.theta + Math.PI / 2)), fwd = new T.Vector3(Math.cos(this.theta), 0, Math.sin(this.theta));
       this.target.addScaledVector(right, -dx * s).addScaledVector(fwd, dy * s);
@@ -390,9 +536,12 @@ export class Map3dView {
       const prev = pointers.get(e.pointerId);pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size >= 2) {
         const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        if (pinch) {zoom(pinch.d / Math.max(1, d));pan(mid[0] - pinch.mid[0], mid[1] - pinch.mid[1]);}
+        if (pinch) {zoom(pinch.d / Math.max(1, d));if (this.follow === 'idle') pan(mid[0] - pinch.mid[0], mid[1] - pinch.mid[1]);}
         pinch = {d, mid};
-      } else if (last) {const dx = e.clientX - prev[0], dy = e.clientY - prev[1];last.pan ? pan(dx, dy) : orbit(dx, dy);}
+      } else if (last) {
+        const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+        if (dx || dy) {release();last.pan ? pan(dx, dy) : orbit(dx, dy);}
+      }
       this.invalidate();
     });
     const up = e => {pointers.delete(e.pointerId);if (pointers.size < 2) pinch = null;if (!pointers.size) last = null;};
@@ -401,10 +550,37 @@ export class Map3dView {
     el.addEventListener('wheel', e => {e.preventDefault();zoom(Math.exp(e.deltaY * 0.0012));this.invalidate();}, {passive: false});
     el.addEventListener('keydown', e => {
       const k = e.key, step = 30;
-      if (k === 'ArrowLeft') orbit(-step, 0); else if (k === 'ArrowRight') orbit(step, 0); else if (k === 'ArrowUp') orbit(0, -step); else if (k === 'ArrowDown') orbit(0, step);
+      if (k === 'ArrowLeft') {release();orbit(-step, 0);} else if (k === 'ArrowRight') {release();orbit(step, 0);} else if (k === 'ArrowUp') orbit(0, -step); else if (k === 'ArrowDown') orbit(0, step);
       else if (k === '+' || k === '=') zoom(0.8); else if (k === '-') zoom(1.25); else if (k === 'r' || k === 'R') this.fitCamera(); else return;
       e.preventDefault();this.invalidate();
     });
+  }
+
+  /** The on-map buttons, laid out and styled like the 2D map's MapLibre controls. */
+  buildControlButtons() {
+    ensureControlStyles();
+    const bar = document.createElement('div');bar.className = 'gs26-map3d-controls';
+    const group = (...buttons) => {const g = document.createElement('div');g.className = 'gs26-map3d-ctrl-group';g.append(...buttons);bar.append(g);return g;};
+    const button = (cls, label, html, onClick) => {
+      const b = document.createElement('button');b.type = 'button';b.className = cls;b.title = label;b.setAttribute('aria-label', label);b.innerHTML = html;
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      b.addEventListener('click', e => {e.preventDefault();e.stopPropagation();onClick();});return b;
+    };
+    group(button('gs26-map3d-zoom-in', 'Zoom in', '+', () => this.zoomBy(0.6)), button('gs26-map3d-zoom-out', 'Zoom out', '−', () => this.zoomBy(1 / 0.6)));
+    this.locateButton = button('gs26-map3d-locate', 'Center On Me', '<i aria-hidden="true"></i>', () => this.onLocate());group(this.locateButton);
+    this.northButton = button('gs26-map3d-north', 'Reset North Up', '<i aria-hidden="true"></i>', () => this.onNorth());this.northGroup = group(this.northButton);
+    this.host.append(bar);this.controlBar = bar;this.updateControls();
+  }
+  updateControls() {
+    if (!this.locateButton) return;
+    // Written only on change: an idle map makes no DOM changes.
+    const b = this.bearing, rotated = Math.abs(((b + 540) % 360) - 180) >= 1, key = `${this.follow}|${rotated ? Math.round(b) : 0}`;
+    if (key === this.controlsKey) return;
+    this.controlsKey = key;
+    const label = this.follow === 'user-up' ? 'User Up Enabled' : this.follow === 'follow' ? 'Auto Center Enabled' : 'Center On Me';
+    this.locateButton.dataset.mode = this.follow;this.locateButton.title = label;this.locateButton.setAttribute('aria-label', label);
+    this.host.dataset.follow = this.follow;
+    this.northGroup.hidden = !rotated;this.northButton.firstChild.style.transform = `rotate(${-Math.round(b)}deg)`;
   }
 
   invalidate() {if (!this.renderer || this.frame) return;this.frame = requestAnimationFrame(() => {this.frame = null;this.render();});}
@@ -413,6 +589,18 @@ export class Map3dView {
     if (!this.renderer || this.disposed) return;
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
     if (this.size !== `${w}x${h}`) {this.size = `${w}x${h}`;this.renderer.setSize(w, h, false);this.camera.aspect = w / h;this.camera.updateProjectionMatrix();}
+    let again = false;
+    if (this.northAnim) {
+      const a = this.northAnim, t = Math.min(1, (performance.now() - a.t0) / a.ms), e = 1 - (1 - t) ** 3;
+      const delta = ((0 - a.from + 540) % 360) - 180;this.bearing = a.from + delta * e;
+      if (t >= 1) {this.bearing = 0;this.northAnim = null;} else again = true;
+    }
+    if (this.follow !== 'idle') {
+      const u = this.userPosition();
+      if (u) this.target.set(u[0], u[1], u[2]);
+      if (this.follow === 'user-up' && Number.isFinite(this.heading)) this.bearing = this.heading;
+    }
+    this.updateControls();
     const c = Math.cos(this.phi), s = Math.sin(this.phi);
     this.camera.position.set(this.target.x + this.distance * s * Math.cos(this.theta), this.target.y + this.distance * c, this.target.z + this.distance * s * Math.sin(this.theta));
     // Never under the terrain.
@@ -424,7 +612,7 @@ export class Map3dView {
     this.renderer.render(this.scene, this.camera);
     this.renderLabels(w, h);
     this.host.dataset.rendered = String((Number(this.host.dataset.rendered) || 0) + 1);
-    if (pending) this.invalidate();
+    if (pending || again) this.invalidate();
   }
 
   renderLabels(w, h) {
@@ -437,14 +625,43 @@ export class Map3dView {
       d.style.display = 'block';d.textContent = m.label;d.style.borderLeft = `3px solid ${m.color}`;
       d.style.left = `${(p.x + 1) / 2 * w}px`;d.style.top = `${(1 - p.y) / 2 * h}px`;
     });
+    const screen = v => {const p = (v.isVector3 ? v.clone() : new T.Vector3(v[0], v[1], v[2])).project(this.camera);return p.z > 1 || Math.abs(p.x) > 1.2 || Math.abs(p.y) > 1.2 ? null : [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];};
+    const stations = this.stationLabelData || [];
+    while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
+    this.stationLabels.forEach((d, i) => {
+      const s = stations[i], at = s && screen(s.position);if (!at) {d.style.display = 'none';return;}
+      d.style.display = 'block';d.textContent = s.label;d.dataset.station = s.role || '';d.dataset.live = String(s.live);
+      d.style.background = s.live ? '#0f766e' : 'rgba(15,23,42,0.88)';d.style.border = s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24';
+      d.style.left = `${at[0]}px`;d.style.top = `${at[1]}px`;
+    });
+    // The rocket glyph points along its last movement on screen (upright when it has not moved).
+    const rocket = this.rocketPosition(), rAt = rocket && screen(rocket.position);
+    if (rAt) {
+      let angle = 0;
+      if (rocket.movement) {const a = screen(rocket.movement[0]), b = screen(rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
+      this.rocketEl.style.display = 'block';this.rocketEl.style.transform = `translate(${rAt[0] - 17}px,${rAt[1] - 17}px) rotate(${angle.toFixed(1)}deg)`;this.rocketEl.dataset.angle = angle.toFixed(1);
+    } else this.rocketEl.style.display = 'none';
+    // The viewer: the dot, and the heading fan turned to the heading as seen from the camera.
+    const user = this.userPosition(), uAt = user && screen(user);
+    if (uAt) {
+      this.userEl.style.display = 'block';this.userEl.style.transform = `translate(${uAt[0] - 32}px,${uAt[1] - 32}px)`;
+      let fan = null;
+      if (Number.isFinite(this.heading)) {
+        const d = 60, ahead = screen([user[0] + d * Math.sin(rad(this.heading)), user[1], user[2] - d * Math.cos(rad(this.heading))]);
+        fan = ahead ? deg(Math.atan2(ahead[0] - uAt[0], uAt[1] - ahead[1])) : null;
+      }
+      this.userHeadingEl.style.display = fan == null ? 'none' : '';if (fan != null) this.userHeadingEl.style.transform = `rotate(${fan.toFixed(1)}deg)`;
+      this.userEl.dataset.heading = fan == null ? '' : fan.toFixed(1);
+    } else this.userEl.style.display = 'none';
   }
 
   dispose() {
     if (this.disposed) return;
     this.disposed = true;VIEWS.delete(this);if (this.frame) cancelAnimationFrame(this.frame);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
+    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
     this.resizeObserver?.disconnect();
-    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup]) disposeTree(g);
+    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide]) disposeTree(g);
     this.buildings?.dispose();this.terrain?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }
