@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const shell=fs.readFileSync('src/app_shell.rs','utf8');
 const global=shell.match(/const GLOBAL_CSS: &str = r#"([\s\S]*?)"#;/)[1];
-const css=['navigation_rail.css','controls.css'].map(name=>fs.readFileSync('src/telemetry_dashboard/'+name,'utf8')).join('\n');
+const css=['page_layout/navigation_rail.css','controls.css'].map(name=>fs.readFileSync('src/telemetry_dashboard/'+name,'utf8')).join('\n');
 const source=fs.readFileSync('src/telemetry_dashboard/dashboard_component.rs','utf8');
 assert(source.includes('class:"gs26-connection-notice gs26-layout-notice"'),'notice is explicitly placed in workspace');
 assert(!source.includes('recovery_marker::RecoveryMarker {}'),'recovery controls must not be global');
 assert(!source.includes('recovery_status::RecoveryStatus {}'),'nominal recovery status must not occupy global header');
 assert(source.includes('recovery_marker::RecoveryRuntime {}'),'background capability synchronization remains mounted');
 assert(source.includes('"Change station"'),'native connection recovery retains a change-station action');
-const actions=fs.readFileSync('src/telemetry_dashboard/actions_tab.rs','utf8');
+const actions=fs.readFileSync('src/telemetry_dashboard/actions/actions_tab.rs','utf8');
 assert(actions.includes('super::recovery_marker::RecoveryMarker {}'),'recovery marker belongs in Actions');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 try{

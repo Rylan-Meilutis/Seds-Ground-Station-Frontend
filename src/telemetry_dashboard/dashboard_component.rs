@@ -3558,7 +3558,7 @@ fn TelemetryDashboardInner() -> Element {
                 overflow:hidden;
             ",
 
-                        style {{include_str!("navigation_rail.css")}}
+                        style {{include_str!("page_layout/navigation_rail.css")}}
                         style {{include_str!("header.css")}}
                         if !*streamer_mode.read() && *navigation_rail::SIDEBAR_NAVIGATION.read() {
                             {
@@ -4436,8 +4436,8 @@ fn TelemetryDashboardInner() -> Element {
         style {{include_str!("modals.css")}}
         media_tool_tab::MediaSurface {media_visible,voice_visible,stream_visible:surface_stream,{view}}
         command_confirmation::CommandConfirmation {}
-        style {{include_str!("sequence_progress.css")}}
-        style {{include_str!("workspace.css")}}
+        style {{include_str!("sequence/sequence_progress.css")}}
+        style {{include_str!("page_layout/workspace.css")}}
         if (auth::can_view_data() || auth::can_view_actions()) && !surface_viewer {
             station_mode_observer::StationModeObserver {}
             sequence_progress_host::SequenceProgressHost {

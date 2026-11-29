@@ -1,11 +1,11 @@
 //! Deterministic browser preview of the real health cards, with no hardware actions.
 #![allow(dead_code)]
 use dioxus::prelude::*;
-#[path = "../src/telemetry_dashboard/layout.rs"]
+#[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
-#[path = "../src/telemetry_dashboard/network_health.rs"]
+#[path = "../src/telemetry_dashboard/network/network_health.rs"]
 mod network_health;
-#[path = "../src/telemetry_dashboard/over_range.rs"]
+#[path = "../src/telemetry_dashboard/data/over_range.rs"]
 mod over_range;
 #[path = "../src/telemetry_dashboard/types.rs"]
 mod types;

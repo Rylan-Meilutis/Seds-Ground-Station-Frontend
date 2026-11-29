@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
-let js=fs.readFileSync('src/telemetry_dashboard/data_chart.rs','utf8').split('fn chart_canvas_renderer_bootstrap()')[1].split('r##"')[1].split('"##,')[0];
+let js=fs.readFileSync('src/telemetry_dashboard/data/data_chart.rs','utf8').split('fn chart_canvas_renderer_bootstrap()')[1].split('r##"')[1].split('"##,')[0];
 for(const [key,value]of Object.entries({chart_grid_left:96,chart_grid_right_pad:20,chart_grid_top:20,chart_grid_bottom_pad:52}))js=js.replaceAll('{'+key+'}',String(value));
 js=js.replaceAll('{{','{').replaceAll('}}','}');
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});

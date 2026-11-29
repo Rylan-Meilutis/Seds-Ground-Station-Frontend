@@ -1,0 +1,20 @@
+//! Flight planning and review, integrated ground test, mission phase and vehicle data.
+
+// Files here name dashboard-level items through `super::`.
+use super::*;
+
+pub(super) mod apogee_planner;
+pub(super) mod burn_report_view;
+pub(super) mod fc_estimator_notice;
+pub(super) mod fire_archive_view;
+pub(super) mod flight_plans;
+pub(super) mod flight_plans_view;
+pub(super) mod flight_review_view;
+pub(crate) mod igt;
+pub(super) mod igt_view;
+pub(super) mod launch_site;
+pub(super) mod los_prediction;
+pub(crate) mod mission_phase;
+pub(crate) mod vehicle_bindings;
+pub(crate) mod vehicle_geometry;
+pub(super) mod vehicle_tab;

@@ -78,7 +78,7 @@ telemetry store with the cursor on the newest data (scrub to look back, **Go
 live** to return). The same player opens `.gsreplay` bundles and portable files
 offline (offline workspace → Replay & summary → Load 3D replay; exported HTML).
 It is `GSOfflineReplay.mount` in `station_ui/rendering/three/offline-replay.js`
-with `mountFlightScene` in `replay-scene.js`; `src/telemetry_dashboard/flight_replay_panel.rs`
+with `mountFlightScene` in `replay-scene.js`; `src/telemetry_dashboard/replay/flight_replay_panel.rs`
 hosts it on a connected station. Nothing here sends a command.
 
 **Flight state.** Phases come from the recorded `FLIGHT_STATE` rows (the `phase`

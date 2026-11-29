@@ -3,7 +3,7 @@ package com.ubseds.gs26
 /**
  * Pure decisions behind recording a recovery search track in the background
  * (no Android types; unit-tested in platform/android/unit-tests). Whether to
- * record at all is Rust's decision (src/telemetry_dashboard/recovery_search.rs,
+ * record at all is Rust's decision (src/telemetry_dashboard/recovery/recovery_search.rs,
  * `background_recording`): only while the station's search runs AND this
  * user opted in to share their track for it AND location is allowed. Rust
  * starts [SearchTrackService] then and stops it when any of that ends.

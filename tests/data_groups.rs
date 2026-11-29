@@ -1,6 +1,6 @@
-#[path = "../src/telemetry_dashboard/data_groups.rs"]
+#[path = "../src/telemetry_dashboard/data/data_groups.rs"]
 pub mod data_groups;
-#[path = "../src/telemetry_dashboard/layout.rs"]
+#[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 pub mod layout;
 
 #[cfg(test)]

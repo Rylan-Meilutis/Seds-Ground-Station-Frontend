@@ -1,6 +1,6 @@
 // Recovery search track in the background, iOS side (docs/proximity-lock.md
 // "Recovery search in the background"; Rust:
-// src/telemetry_dashboard/recovery_search_native.rs).
+// src/telemetry_dashboard/recovery/recovery_search_native.rs).
 //
 // Rust starts this only while the user shares their track: the station's
 // search is running, the user opted in on this device for that search, and

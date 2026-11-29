@@ -4,7 +4,7 @@ package com.ubseds.gs26
  * Pure decisions behind the proximity lock's Android glue (no Android types,
  * unit-tested in platform/android/unit-tests). The geofence decision itself
  * (in range / out of range, hysteresis, accuracy) is made in Rust
- * (src/telemetry_dashboard/proximity_lock.rs); nothing here sends a
+ * (src/telemetry_dashboard/safety/proximity_lock.rs); nothing here sends a
  * location anywhere.
  */
 object ProximityPolicy {

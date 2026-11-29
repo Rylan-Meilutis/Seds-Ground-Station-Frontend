@@ -38,7 +38,7 @@ This page covers what the app does on each device.
 
 ## Decision on the device
 
-`src/telemetry_dashboard/proximity_lock.rs`:
+`src/telemetry_dashboard/safety/proximity_lock.rs`:
 
 - distance: spherical haversine (`watch_companion::geodesy::distance_m`, the
   watch compass's, checked against `watch/test-vectors.json`);

@@ -13,8 +13,8 @@ MACRO = re.compile(r"\be?print(?:ln)?!\(")
 TEST_MODULE = re.compile(r"#\[cfg\((?:all\()?test\b")
 # Compiled only for desktop Linux/Windows or Android, where a missing console
 # does not make the macros panic (closed or invalid handles count as written).
-NOT_APPLE = {"src/telemetry_dashboard/gps_windows.rs", "src/telemetry_dashboard/gps_linux.rs",
-             "src/telemetry_dashboard/gps_android.rs"}
+NOT_APPLE = {"src/telemetry_dashboard/location/gps_windows.rs", "src/telemetry_dashboard/location/gps_linux.rs",
+             "src/telemetry_dashboard/location/gps_android.rs"}
 
 
 def production_part(text):
@@ -42,10 +42,10 @@ class ConsoleOutput(unittest.TestCase):
         self.assertIn("let _ = writeln!(console", text)
 
     def test_platform_only_files_are_not_built_for_apple(self):
-        mod = (ROOT / "src/telemetry_dashboard/mod.rs").read_text()
+        mod = (ROOT / "src/telemetry_dashboard/location/mod.rs").read_text()
         for name, platform in [("gps_windows", "windows"), ("gps_linux", "linux")]:
-            self.assertRegex(mod, rf'#\[cfg\(target_os = "{platform}"\)\]\s*mod {name};')
-        android = (ROOT / "src/telemetry_dashboard/gps_android.rs").read_text()
+            self.assertRegex(mod, rf'#\[cfg\(target_os = "{platform}"\)\]\s*(?:pub\([^)]*\)\s+)?mod {name};')
+        android = (ROOT / "src/telemetry_dashboard/location/gps_android.rs").read_text()
         self.assertIn('#![cfg(target_os = "android")]', android.split("\n", 3)[1])
 
 

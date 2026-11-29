@@ -50,9 +50,9 @@ def function_body(source, signature):
 
 class SharedGate(unittest.TestCase):
     def setUp(self):
-        self.model = (ROOT / "src/telemetry_dashboard/recovery_search.rs").read_text()
-        self.view = (ROOT / "src/telemetry_dashboard/recovery_search_view.rs").read_text()
-        self.native = (ROOT / "src/telemetry_dashboard/recovery_search_native.rs").read_text()
+        self.model = (ROOT / "src/telemetry_dashboard/recovery/recovery_search.rs").read_text()
+        self.view = (ROOT / "src/telemetry_dashboard/recovery/recovery_search_view.rs").read_text()
+        self.native = (ROOT / "src/telemetry_dashboard/recovery/recovery_search_native.rs").read_text()
 
     def test_background_needs_sharing_support_and_a_permission(self):
         body = function_body(self.model, "pub(crate) fn background_recording(")

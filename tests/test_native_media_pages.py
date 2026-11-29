@@ -272,7 +272,7 @@ class IosVoiceChatAudio(unittest.TestCase):
     def test_media_webview_installs_the_guard_and_pages_learn_the_platform(self):
         media = (ROOT / "src/native_media.rs").read_text()
         self.assertIn("crate::native_voice_audio::install();", media)
-        tab = (ROOT / "src/telemetry_dashboard/media_tool_tab.rs").read_text()
+        tab = (ROOT / "src/telemetry_dashboard/media/media_tool_tab.rs").read_text()
         self.assertIn('"app": crate::native_voice_audio::page_info()', tab)
         voice = (ROOT / "station_ui/scripts/voice.js").read_text()
         self.assertIn("appInfo = event.data.app", voice)
