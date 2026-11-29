@@ -53,8 +53,16 @@ fixture+=`try {
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin);await page.locator('.gs26-dashboard-card').first().waitFor();
  while(!sockets.size)await page.waitForTimeout(20);
- const aggregate=page.getByRole('button',{name:'Show launch aggregate',exact:true});
- await aggregate.waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Show launch aggregate'&&!e.disabled));
+ // The view settings are in Settings → Layout → Dashboard, not on the dashboard.
+ assert.equal(await page.getByRole('button',{name:'Show launch aggregate',exact:true}).count(),0,'no aggregate switch on the dashboard');
+ assert.equal(await page.getByRole('combobox',{name:'Dashboard phase profile'}).count(),0,'no state dropdown on the dashboard');
+ const layoutSettings=async()=>{const entry=page.getByRole('link',{name:'Settings',exact:true}).or(page.getByRole('button',{name:'Settings',exact:true}));const tools=page.getByRole('button',{name:'Tools',exact:true});await entry.or(tools).first().waitFor({state:'attached'});if(!await entry.count()||!await entry.first().isVisible())await tools.click();await entry.first().click();await page.locator('.gs26-settings').first().waitFor();const client=page.getByRole('button',{name:'Client',exact:true});if(await client.count())await client.click();const back=page.getByRole('button',{name:'Back to all settings',exact:true});if(await back.count())await back.click();await page.locator('[data-settings-tab="layout"]').click();};
+ const closeSettings=()=>page.getByRole('button',{name:'Close',exact:true}).first().click();
+ await layoutSettings();
+ const aggregate=page.locator('.gs26-settings').getByRole('button',{name:'Show launch aggregate',exact:true});
+ await aggregate.waitFor();await page.locator('.gs26-settings').getByRole('combobox',{name:'Dashboard phase profile'}).waitFor();
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-settings button')).some(e=>e.textContent==='Show launch aggregate'&&!e.disabled));
+ await closeSettings();
  const card=page.locator('.gs26-dashboard-card').filter({has:page.getByText('50 kg loadcell',{exact:true})});
  const rows=[[-1,-500],[1000,2],[15000,10],[30000,3],[31000,9999]].map(([offset,value])=>({data_type:'LOADCELL_50_WEIGHT_KG',sender_id:'DAQ',values:[value],timestamp_ms:launch+offset,source_timestamp_ms:launch+offset,received_timestamp_ms:Date.now()}));
  // Separate real fixture deliveries across Data's existing20ms receipt buckets.
@@ -78,7 +86,8 @@ fixture+=`try {
  assert.doesNotMatch(await page.locator('[aria-label="Pinned telemetry"]').innerText(),/ · Min /,'Compact pin stays compact');
 
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-card-value')).some(e=>e.textContent==='9999.00 kg'));
- await aggregate.click();
+ await layoutSettings();await aggregate.click();await closeSettings();
+ await page.locator('.gs26-dashboard-view-note').getByText(/^Launch aggregate · /).waitFor();
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-card-value')).some(e=>e.textContent==='3.00 kg'));
  assert.equal(await card.locator('.gs26-card-value').innerText(),'3.00 kg');
  assert.match(await measurement('Loadcell number').innerText(),/Launch capture · Min 2.00 · Max 10.00 kg/);
@@ -93,10 +102,17 @@ fixture+=`try {
  await page.waitForTimeout(150);assert.equal(await card.locator('.gs26-card-value').innerText(),'3.00 kg','later live samples cannot rewrite closed capture');
  const empty=page.locator('.gs26-dashboard-card').filter({has:page.getByText('Chamber pressure',{exact:true})});
  assert.equal(await empty.locator('.gs26-card-value').innerText(),'—','missing capture has no live fallback');
- await page.getByRole('button',{name:'Show live 60s',exact:true}).click();
+ // The dashboard's note offers the way back to live.
+ await page.locator('.gs26-dashboard-view-note').getByRole('button',{name:'Show live 60s',exact:true}).click();
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-card-value')).some(e=>e.textContent==='8888.00 kg'));
+ assert.equal(await page.locator('.gs26-dashboard-view-note').count(),0,'live view needs no note');
  recovery.clock={...recovery.clock,session:'b'.repeat(32),launch_action_utc_ms:null,t0_utc_ms:Date.now()};
- await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(e=>e.textContent==='Show launch aggregate'&&e.disabled));
+ await layoutSettings();
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-settings button')).some(e=>e.textContent==='Show launch aggregate'&&e.disabled));
+ // Previewing a state's dashboard from Settings shows a note with a way back.
+ await page.locator('.gs26-settings').getByRole('combobox',{name:'Dashboard phase profile'}).selectOption({index:1});await closeSettings();
+ const note=page.locator('.gs26-dashboard-view-note');await note.getByText(/^Previewing the /).waitFor();
+ await note.getByRole('button',{name:'Back to automatic',exact:true}).click();await note.waitFor({state:'detached'});
  assert.deepEqual(errors,[]);await context.close();console.log('PASS launch capture value, extrema, timestamp, isolated points, missing data, and live/capture switching');
 } finally {await browser.close();for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(resolve));}`;
 await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));

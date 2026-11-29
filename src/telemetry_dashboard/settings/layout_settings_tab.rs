@@ -1056,6 +1056,9 @@ pub fn SettingsPage(
                         div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Dashboard" }
                             super::info_modal::InfoButton { title: "Dashboard".to_string(), body: "Choose which cards the Dashboard shows and in what order, add telemetry or camera cards, and set each card's data source with ✎.\n\nCards only display data. They do not affect acquisition or safety controls.".to_string() } }
                         button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::DASHBOARD_TARGET.to_string()), "Arrange dashboard" }
+                        div { style: "display:flex;align-items:center;gap:2px;margin-top:8px;font-size:13px;font-weight:600;color:{theme.text_primary};", span { "View" }
+                            super::info_modal::InfoButton { title: "Dashboard view".to_string(), body: "Launch aggregate shows each card's capture from the admitted Launch action (30 s or 10 min) instead of the last 60 seconds live. It is available once the station has admitted a Launch action this launch session.\n\nShow picks which state's dashboard is on screen: Automatic follows the station state (when per-state dashboards switch automatically); a state previews that dashboard.\n\nBoth apply to this session only. While either is not the default, the dashboard says so and offers a way back.".to_string() } }
+                        super::custom_dashboard::DashboardViewSettings {}
                         details { summary { style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", "Per-state dashboards" }
                             super::custom_dashboard::PhaseProfilesEditor {}
                         }

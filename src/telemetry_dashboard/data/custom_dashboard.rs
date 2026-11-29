@@ -22,6 +22,84 @@ use special_cards::*;
 mod telemetry_card;
 pub(in crate::telemetry_dashboard) use telemetry_card::*;
 
+/// Cards show the launch aggregate instead of the live 60 s (Settings →
+/// Layout → Dashboard; this session only).
+pub(in crate::telemetry_dashboard) static DASHBOARD_AGGREGATE: GlobalSignal<bool> =
+    Signal::global(|| false);
+/// A state dashboard shown regardless of the station state (Settings →
+/// Layout → Dashboard; this session only). None: automatic.
+pub(in crate::telemetry_dashboard) static DASHBOARD_PREVIEW_PHASE: GlobalSignal<
+    Option<super::mission_phase::Phase>,
+> = Signal::global(|| None);
+
+fn aggregate_caption() -> &'static str {
+    match super::dashboard_launch_window() {
+        None => "Launch aggregate unavailable · admitted action time unknown",
+        Some((start, end)) if end - start == 30_000 => {
+            "30s after Launch admission · retained for this launch session"
+        }
+        Some(_) => "10min after Launch admission · retained for this launch session",
+    }
+}
+
+/// The dashboard's view settings, shown in Settings → Layout → Dashboard:
+/// launch aggregate or live 60 s, and which state's dashboard to show.
+#[component]
+pub(in crate::telemetry_dashboard) fn DashboardViewSettings() -> Element {
+    let _ = *super::HEADER_CLOCK_TICK.read();
+    let aggregate = *DASHBOARD_AGGREGATE.read();
+    let preview = *DASHBOARD_PREVIEW_PHASE.read();
+    let profiles = use_memo(move || {
+        let _ = *PROFILE_REVISION.read();
+        load_profiles()
+    });
+    let auto_switch = profiles.read().auto_switch;
+    let live_phase = super::mission_phase::MISSION_PHASE
+        .read()
+        .as_ref()
+        .map(|view| view.phase);
+    let unavailable = super::dashboard_launch_window().is_none();
+    rsx! {
+        div { class: "gs26-dashboard-view-settings", style: "display:grid;gap:8px;margin:8px 0;",
+            div { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;",
+                button { r#type: "button", disabled: unavailable, onclick: move |_| { *DASHBOARD_AGGREGATE.write() = !aggregate; },
+                    if aggregate { "Show live 60s" } else { "Show launch aggregate" }
+                }
+                small { if unavailable || aggregate { "{aggregate_caption()}" } else { "Live · last 60 seconds" } }
+            }
+            label { style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
+                "Show "
+                select { aria_label: "Dashboard phase profile", style: "width:auto;",
+                    onchange: move |e: Event<FormData>| { *DASHBOARD_PREVIEW_PHASE.write() = super::mission_phase::Phase::from_key(&e.value()); },
+                    option { value: "auto", selected: preview.is_none(), "Automatic" }
+                    for phase in super::mission_phase::Phase::ALL {
+                        option { value: phase.key(), selected: preview == Some(phase), "{phase.label()}" }
+                    }
+                }
+                small { class: "gs26-phase-profile-caption", "{phase_caption(preview, live_phase, auto_switch)}" }
+            }
+        }
+    }
+}
+
+fn phase_caption(
+    preview: Option<super::mission_phase::Phase>,
+    live_phase: Option<super::mission_phase::Phase>,
+    auto_switch: bool,
+) -> String {
+    match (preview, live_phase) {
+        (Some(phase), _) => format!("Previewing the {} dashboard", phase.label()),
+        (None, Some(phase)) if auto_switch => {
+            format!("{} dashboard · switches with the state", phase.label())
+        }
+        (None, Some(phase)) => format!(
+            "Base dashboard · state {} (automatic switching off)",
+            phase.label()
+        ),
+        (None, None) => "Base dashboard · waiting for the station state".to_string(),
+    }
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn CustomDashboard(
     theme: ThemeConfig,
@@ -43,13 +121,13 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
             .map(|card| card_minmax_policy(&layout, card))
             .collect::<Vec<_>>()
     }));
-    let mut aggregate = use_signal(|| false);
+    let aggregate = *DASHBOARD_AGGREGATE.read();
     // Settings → Layout edits the profiles; reload when it saves.
     let profiles = use_memo(move || {
         let _ = *PROFILE_REVISION.read();
         load_profiles()
     });
-    let mut preview_phase = use_signal(|| None::<super::mission_phase::Phase>);
+    let preview_phase = *DASHBOARD_PREVIEW_PHASE.read();
     let mut cameras = use_signal(super::live_stream_tab::LiveStreamConfig::default);
     let mut camera_error = use_signal(|| "Loading cameras…".to_string());
     use_future(move || async move {
@@ -88,7 +166,7 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
         .as_ref()
         .map(|view| view.phase);
     let profiles_snapshot = profiles.read().clone();
-    let shown_phase = (*preview_phase.read()).or(if profiles_snapshot.auto_switch {
+    let shown_phase = preview_phase.or(if profiles_snapshot.auto_switch {
         live_phase
     } else {
         None
@@ -102,17 +180,6 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
         }
     }
     let phase_key = shown_phase.map(|phase| phase.key()).unwrap_or("base");
-    let phase_caption = match (*preview_phase.read(), live_phase) {
-        (Some(phase), _) => format!("Previewing the {} dashboard", phase.label()),
-        (None, Some(phase)) if profiles_snapshot.auto_switch => {
-            format!("{} dashboard · switches with the state", phase.label())
-        }
-        (None, Some(phase)) => format!(
-            "Base dashboard · state {} (automatic switching off)",
-            phase.label()
-        ),
-        (None, None) => "Base dashboard · waiting for the station state".to_string(),
-    };
     rsx! {section {class:"gs26-custom-dashboard","data-phase-profile":phase_key,style:"color:{theme.text_primary};--card-button-bg:{theme.button_background};--card-button-border:{theme.button_border};--card-button-text:{theme.button_text};",
         style { {r#"
             .gs26-custom-dashboard { container-type:inline-size; }
@@ -131,26 +198,18 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
             .gs26-custom-dashboard input:not([type=checkbox]), .gs26-custom-dashboard select { width:100%; }
             .gs26-custom-dashboard button:focus-visible, .gs26-custom-dashboard input:focus-visible, .gs26-custom-dashboard select:focus-visible { outline:2px solid #38bdf8; outline-offset:2px; }
         "#} }
-        div {style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap;",
-            button {disabled:super::dashboard_launch_window().is_none(),onclick:move |_| {let next=!*aggregate.read();aggregate.set(next);},
-                if *aggregate.read() {"Show live 60s"}else{"Show launch aggregate"}
-            }
-            small {if super::dashboard_launch_window().is_none() {"Launch aggregate unavailable · admitted action time unknown"}else if *aggregate.read() {
-                if super::dashboard_launch_window().is_some_and(|(start,end)|end-start==30_000) {"30s after Launch admission · retained for this launch session"}
-                else {"10min after Launch admission · retained for this launch session"}
-            }else{"Live · last 60 seconds"}}
-            span {style:"display:contents;",
-                label {style:"display:flex;gap:6px;align-items:center;",
-                    "Show "
-                    select {aria_label:"Dashboard phase profile",style:"width:auto;",
-                        onchange:move |e:Event<FormData>| preview_phase.set(super::mission_phase::Phase::from_key(&e.value())),
-                        option {value:"auto",selected:preview_phase.read().is_none(),"Automatic"}
-                        for phase in super::mission_phase::Phase::ALL {
-                            option {value:phase.key(),selected:*preview_phase.read()==Some(phase),"{phase.label()}"}
-                        }
-                    }
+        // The view settings live in Settings → Layout → Dashboard; a view
+        // other than live and automatic says so, with a way back.
+        if aggregate || preview_phase.is_some() {
+            div {class:"gs26-dashboard-view-note",role:"status",style:"display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;",
+                if aggregate {
+                    small {"Launch aggregate · {aggregate_caption()}"}
+                    button {r#type:"button",onclick:move |_| { *DASHBOARD_AGGREGATE.write() = false; },"Show live 60s"}
                 }
-                small {class:"gs26-phase-profile-caption","{phase_caption}"}
+                if let Some(phase) = preview_phase {
+                    small {class:"gs26-phase-profile-caption","Previewing the {phase.label()} dashboard"}
+                    button {r#type:"button",onclick:move |_| { *DASHBOARD_PREVIEW_PHASE.write() = None; },"Back to automatic"}
+                }
             }
         }
         for section in sections {
@@ -162,7 +221,7 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
                             if card.display == "camera" { CameraCard {card:card.clone(),config:cameras.read().clone(),error:camera_error.read().clone()} }
                             else if card.display == "maxima" { MaximaCard {card:card.clone()} }
                             else if card.display == "map" { MiniMapCard {card:card.clone(),dom_id:format!("gs26-mini-map-{}",card.id)} }
-                            else { TelemetryCard {card:display_card(card.clone(),test_fire_mode), aggregate:*aggregate.read(), thrust:test_fire_mode && card.data_type=="LOADCELL_WEIGHT_KG", show_min_max:extrema_policies.read().get(index).copied().unwrap_or(card.display=="trend")} }
+                            else { TelemetryCard {card:display_card(card.clone(),test_fire_mode), aggregate, thrust:test_fire_mode && card.data_type=="LOADCELL_WEIGHT_KG", show_min_max:extrema_policies.read().get(index).copied().unwrap_or(card.display=="trend")} }
                         }
                     }
                 }
