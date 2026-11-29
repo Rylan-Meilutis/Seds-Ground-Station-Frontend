@@ -276,11 +276,16 @@ class WearOSCommands(unittest.TestCase):
             password = Path(d) / "pw.txt"
             password.write_text("ci-secret\n")
             ci = {"SEDS_GS_CI_ANDROID_KEYSTORE": "/ci/dev.p12", "SEDS_GS_CI_ANDROID_KEYSTORE_PASSWORD_FILE": str(password)}
+            gs26 = "ORG_GRADLE_PROJECT_gs26.signing."
             self.assertEqual(targets.wearos_signing_properties(ci), {
                 prefix + "store.file": "/ci/dev.p12", prefix + "store.password": "ci-secret",
-                prefix + "key.alias": "androiddebugkey", prefix + "key.password": "ci-secret"})
-        local = {"ANDROID_KEYSTORE_PATH": "/k/upload.jks", "ANDROID_KEY_ALIAS": "upload", "ANDROID_KEYSTORE_PASSWORD": "pw"}
-        self.assertEqual(targets.wearos_signing_properties(local)[prefix + "key.password"], "pw")
+                prefix + "key.alias": "androiddebugkey", prefix + "key.password": "ci-secret",
+                # The release signingConfig (signs bundles too).
+                gs26 + "storeFile": "/ci/dev.p12", gs26 + "storePassword": "ci-secret",
+                gs26 + "keyAlias": "androiddebugkey", gs26 + "keyPassword": "ci-secret"})
+        secret = "fixture-wear-secret-41c9"  # distinctive: "pw" can occur in random temp paths
+        local = {"ANDROID_KEYSTORE_PATH": "/k/upload.jks", "ANDROID_KEY_ALIAS": "upload", "ANDROID_KEYSTORE_PASSWORD": secret}
+        self.assertEqual(targets.wearos_signing_properties(local)[prefix + "key.password"], secret)
         self.assertEqual(targets.wearos_signing_properties({}), {})
         with tempfile.TemporaryDirectory() as d, quiet() as out, patch.dict(os.environ, {"ANDROID_HOME": "/sdk", **local}):
             root = Path(d)
@@ -290,9 +295,9 @@ class WearOSCommands(unittest.TestCase):
             with patch.object(targets.subprocess, "run") as run:
                 targets.handle_target_args(["--target", "wearos"], root, Mock(), Mock())
             command, kwargs = run.call_args.args[0], run.call_args.kwargs
-            self.assertFalse(any("pw" in part for part in command))
-            self.assertEqual(kwargs["env"][prefix + "store.password"], "pw")
-            self.assertNotIn("pw", out.getvalue().replace("/sdk", ""))
+            self.assertFalse(any(secret in part for part in command))
+            self.assertEqual(kwargs["env"][prefix + "store.password"], secret)
+            self.assertNotIn(secret, out.getvalue())
             with patch.object(targets.subprocess, "run") as run:
                 targets.handle_target_args(["--target", "wearos", "--no-sign"], root, Mock(), Mock())
             self.assertNotIn("env", run.call_args.kwargs)

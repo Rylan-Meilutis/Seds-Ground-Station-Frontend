@@ -94,7 +94,9 @@ class StoreSymbolsStep(unittest.TestCase):
                     archive.extractall(argv[4])
             elif argv[:2] == ["xcrun", "symbols"]:
                 out = Path(argv[argv.index("-symbolsPackageDir") + 1])
-                out.mkdir(parents=True)
+                # Like the real tool: the package directory must already exist.
+                if not out.is_dir():
+                    raise RuntimeError("The symbols package directory does not exist or is not writable")
                 (out / f"{UUID}.symbols").write_bytes(b"symbols")
             else:
                 raise AssertionError(argv)

@@ -1928,6 +1928,8 @@ def store_symbols(name):
         dwarf = sorted((dsym / "Contents/Resources/DWARF").glob("*"))
         if len(dwarf) != 1:
             raise RuntimeError(f"Expected one DWARF file in {dsym.name}, found {len(dwarf)}")
+        # `symbols` needs its package directory to exist already.
+        (temp / "Symbols").mkdir(parents=True, exist_ok=True)
         quiet_run(["xcrun", "symbols", "-noTextInSOD", "-noDaemon", "-arch", "all",
                    "-symbolsPackageDir", str(temp / "Symbols"), str(dwarf[0])], "Generating App Store symbols")
         added = add_ipa_symbols(ipa, temp / "Symbols")

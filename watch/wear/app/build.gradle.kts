@@ -10,6 +10,12 @@ plugins {
 // signing key as the phone app.
 val gsApplicationId = (findProperty("gs26.applicationId") as String?) ?: "com.UBSEDS.GS26"
 
+// Release signing with the phone app's key (scripts/build_targets.py passes
+// these as ORG_GRADLE_PROJECT_* environment, never on the command line). A
+// signingConfig is what signs a bundle: android.injected.signing.* only
+// applies to APKs.
+val gsSigningStore = findProperty("gs26.signing.storeFile") as String?
+
 android {
     namespace = "com.ubseds.gs26.wear"
     compileSdk = 36
@@ -25,8 +31,21 @@ android {
         versionName = (findProperty("gs26.versionName") as String?) ?: "1.0"
     }
 
+    signingConfigs {
+        if (gsSigningStore != null) {
+            create("gs26Release") {
+                storeFile = file(gsSigningStore)
+                storePassword = findProperty("gs26.signing.storePassword") as String?
+                keyAlias = findProperty("gs26.signing.keyAlias") as String?
+                keyPassword = findProperty("gs26.signing.keyPassword") as String?
+                (findProperty("gs26.signing.storeType") as String?)?.let { storeType = it }
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (gsSigningStore != null) signingConfig = signingConfigs.getByName("gs26Release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
