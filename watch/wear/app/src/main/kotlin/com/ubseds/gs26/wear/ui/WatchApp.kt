@@ -238,13 +238,32 @@ private fun MainPager(
                 DATA_TAB -> ({ onEdit(EDIT_CARDS) })
                 else -> onOpenSettings
             }
+            if (page != null && page.kind == PageKind.COMPASS) {
+                // The map runs edge to edge, under the banners and the buttons.
+                CompassPage(
+                    state = state,
+                    now = now,
+                    visible = visible,
+                    watchFix = watchFix,
+                    link = link,
+                    onLongPress = onOpenSettings,
+                    banners = bannerLines(state, status),
+                    footer = {
+                        if (page.actions.isNotEmpty()) {
+                            ActionsGrid(page.actions, actions, active = visible, modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 14.dp))
+                        }
+                    },
+                    hasFooter = page.actions.isNotEmpty(),
+                )
+                return@HorizontalPager
+            }
             Column(
                 Modifier.fillMaxSize().pointerInput(index) { detectTapGestures(onLongPress = { longPress() }) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The Actions tab has no banners: its six buttons fill the
                 // screen and each says when the link or the station stops it.
-                if (page != null && page.kind != PageKind.ACTIONS) Banners(state, status)
+                if (page != null && page.kind != PageKind.ACTIONS) Banners(bannerLines(state, status))
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         index == DASHBOARD_TAB -> DashboardTab(state, status, route, now, link, actions, visible, onEdit = { onEdit(EDIT_DASHBOARD) })
@@ -253,14 +272,6 @@ private fun MainPager(
                         page.kind == PageKind.ACTIONS -> ActionsTab(page, actions, visible)
                         page.kind == PageKind.CYCLE -> CyclePage(state, now, visible, onLongPress = onOpenSettings)
                         page.kind == PageKind.VOICE -> VoicePage(link, visible, joinRequest)
-                        page.kind == PageKind.COMPASS -> CompassPage(
-                            state = state,
-                            now = now,
-                            visible = visible,
-                            watchFix = watchFix,
-                            link = link,
-                            onLongPress = onOpenSettings,
-                        )
                         else -> Message("Update the watch app")
                     }
                 }
@@ -292,18 +303,20 @@ fun toneColor(tone: StatusTone): Color = when (tone) {
     StatusTone.ALERT -> AlertRed
 }
 
-/** DEMO / station / phone-link banners on the configured pages. */
-@Composable
-private fun Banners(state: WatchState, status: ConnectionStatus) {
-    val lines = buildList {
-        val station = status.station
-        if (state.snapshot?.mode == Mode.DEMO) add("DEMO" to Amber)
-        else if (station != null && station.tone != StatusTone.OK) add(station.text to toneColor(station.tone))
-        if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) {
-            add(status.phone.text to toneColor(status.phone.tone))
-        }
-        status.direct?.takeIf { it.tone == StatusTone.ALERT }?.let { add(it.text to toneColor(it.tone)) }
+/** DEMO / station / phone-link banner texts and colours for the configured pages. */
+fun bannerLines(state: WatchState, status: ConnectionStatus): List<Pair<String, Color>> = buildList {
+    val station = status.station
+    if (state.snapshot?.mode == Mode.DEMO) add("DEMO" to Amber)
+    else if (station != null && station.tone != StatusTone.OK) add(station.text to toneColor(station.tone))
+    if (status.phone.tone == StatusTone.WARN || status.phone.tone == StatusTone.ALERT) {
+        add(status.phone.text to toneColor(status.phone.tone))
     }
+    status.direct?.takeIf { it.tone == StatusTone.ALERT }?.let { add(it.text to toneColor(it.tone)) }
+}
+
+/** The [bannerLines] under the time. */
+@Composable
+fun Banners(lines: List<Pair<String, Color>>) {
     if (lines.isEmpty()) return
     Column(
         Modifier.fillMaxWidth().padding(top = 26.dp, start = 28.dp, end = 28.dp),

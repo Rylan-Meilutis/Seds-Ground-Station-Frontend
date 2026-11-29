@@ -3,15 +3,18 @@ package com.ubseds.gs26.wear.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -19,13 +22,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material.Text
 import com.ubseds.gs26.wear.TileCache
+import com.ubseds.gs26.wear.core.Compass
 import com.ubseds.gs26.wear.core.LatLon
 import com.ubseds.gs26.wear.core.MapTiles
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -39,8 +42,19 @@ data class MapMarker(
     val predicted: Boolean = false,
 )
 
-/** What the map draws: centre, zoom, rotation (map degrees clockwise from north-up). */
-data class MapView(val center: LatLon, val zoom: Double, val rotationDeg: Double, val user: LatLon?)
+/**
+ * What the map draws: centre, zoom, rotation (map degrees clockwise from
+ * north-up), the watch position and, for the direction cue, the true bearing
+ * to the selected target and the watch's true heading (null without one).
+ */
+data class MapView(
+    val center: LatLon,
+    val zoom: Double,
+    val rotationDeg: Double,
+    val user: LatLon?,
+    val bearingTrueDeg: Double? = null,
+    val headingTrueDeg: Double? = null,
+)
 
 private val MarkerColors = mapOf(
     "rocket" to Color(0xFFFF7043),
@@ -50,11 +64,15 @@ private val MarkerColors = mapOf(
 
 /**
  * Station map tiles under the compass (docs/watch-companion.md "Map
- * background"): the cached tiles for [view] (an ancestor tile cut to size
- * where a level is missing), the targets, the bearing line from the watch to
- * the selected target and a north tick. Draws nothing when no tile covers
- * the view, so the plain compass shows through. Shows the imagery credit. [onVisible] gets the keys
- * of the view's tiles at the drawn zoom (to fetch missing ones directly).
+ * background"), edge to edge: the cached tiles for [view] (an ancestor tile
+ * cut to size where a level is missing), lightly dimmed with darker bands at
+ * the top and the bottom under the text, the targets, and on the watch dot
+ * the direction cue (core `Compass.mapCue`): a wedge for the way the watch
+ * faces and an arrow toward the selected target. Draws nothing when no tile
+ * covers the view, so the plain compass shows through. The imagery credit
+ * is in the settings (the station's credits), not on the map. [onVisible]
+ * gets the keys of the view's tiles at the drawn zoom (to fetch missing ones
+ * directly).
  */
 @Composable
 fun MapLayer(
@@ -95,8 +113,14 @@ fun MapLayer(
                     }
                 }
             }
-            // Dim the imagery so the compass text stays readable.
-            drawRect(Color.Black.copy(alpha = 0.35f))
+            // Light dim overall, darker under the text plates and the time.
+            drawRect(Color.Black.copy(alpha = 0.15f))
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.55f), 0.3f to Color.Transparent,
+                    0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f),
+                ),
+            )
             val toScreen = { pos: LatLon ->
                 val (dx, dy) = MapTiles.project(pos.lat, pos.lon, view.center.lat, view.center.lon, view.zoom)
                 val r = Math.toRadians(view.rotationDeg)
@@ -106,47 +130,95 @@ fun MapLayer(
                 )
             }
             val user = view.user?.let(toScreen)
-            markers.firstOrNull { it.selected }?.let { m ->
-                if (user == null) return@let
-                if (m.predicted) {
-                    drawLine(
-                        Predicted.copy(alpha = 0.9f), user, toScreen(m.pos), strokeWidth = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)),
-                    )
-                } else {
-                    drawLine(Color.White.copy(alpha = 0.8f), user, toScreen(m.pos), strokeWidth = 2f)
-                }
-            }
-            for (m in markers) {
-                val at = toScreen(m.pos)
-                if (m.predicted) {
-                    // Hollow dashed ring: an estimate, not a fix.
-                    val ring = if (m.selected) 9f else 7f
-                    drawCircle(Color.Black.copy(alpha = 0.6f), ring, at, style = Stroke(4f))
-                    drawCircle(
-                        Predicted, ring, at,
-                        style = Stroke(2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))),
-                    )
-                    continue
-                }
-                val color = (MarkerColors[m.id] ?: Color.White).let { if (m.stale) it.copy(alpha = 0.5f) else it }
-                val radius = if (m.selected) 7f else 5f
-                drawCircle(color, radius, at)
-                drawCircle(Color.Black, radius, at, style = Stroke(1.5f))
+            val chosen = markers.firstOrNull { it.selected }
+            for (m in markers.sortedBy { it.selected }) {
+                if (m.selected && user != null) directionCue(user, toScreen(m.pos), view, m)
+                drawMarker(m, toScreen(m.pos))
             }
             if (user != null) {
-                drawCircle(Color.White, 5f, user)
-                drawCircle(Color(0xFF4FC3F7), 3.5f, user)
+                if (chosen == null) directionCue(user, null, view, null)
+                drawCircle(Color.White, 6.dp.toPx(), user)
+                drawCircle(UserBlue, 4.dp.toPx(), user)
             }
-            northTick(view.rotationDeg)
         }
-        // The tile licence asks for the imagery credit.
-        Text(
-            cache.attribution, fontSize = 7.sp, color = Color.White.copy(alpha = 0.7f), maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-        )
     }
 }
+
+private val UserBlue = Color(0xFF4FC3F7)
+
+private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
+    if (m.predicted) {
+        // Hollow dashed ring: an estimate, not a fix.
+        val ring = (if (m.selected) 7 else 5).dp.toPx()
+        drawCircle(Color.Black.copy(alpha = 0.6f), ring, at, style = Stroke(3.dp.toPx()))
+        drawCircle(
+            Predicted, ring, at,
+            style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))),
+        )
+        return
+    }
+    val color = (MarkerColors[m.id] ?: Color.White).let { if (m.stale) it.copy(alpha = 0.5f) else it }
+    val radius = (if (m.selected) 6 else 4).dp.toPx()
+    drawCircle(Color.Black, radius + 1.5.dp.toPx(), at)
+    drawCircle(color, radius, at)
+    if (m.selected) drawCircle(Color.White, radius, at, style = Stroke(1.5.dp.toPx()))
+}
+
+/**
+ * The wedge (the way the watch faces, only with a heading) and the arrow
+ * from the watch dot toward [target] (the selected marker on screen), both
+ * at their `Compass.mapCue` screen angles.
+ */
+private fun DrawScope.directionCue(user: Offset, target: Offset?, view: MapView, marker: MapMarker?) {
+    val cue = Compass.mapCue(view.bearingTrueDeg, view.headingTrueDeg, view.rotationDeg)
+    val face = size.minDimension.toDouble()
+    cue.facingDeg?.let { deg ->
+        val reach = (face * 0.2).toFloat()
+        val wedge = Path().apply {
+            moveTo(user.x, user.y)
+            arcTo(
+                Rect(user, reach), (deg - 90.0 - WEDGE_HALF_DEG).toFloat(), (2 * WEDGE_HALF_DEG).toFloat(),
+                forceMoveTo = false,
+            )
+            close()
+        }
+        drawPath(wedge, Brush.radialGradient(listOf(UserBlue.copy(alpha = 0.9f), UserBlue.copy(alpha = 0.15f)), user, reach))
+    }
+    val deg = cue.arrowDeg ?: return
+    if (target == null || marker == null) return
+    val targetPx = hypot((target.x - user.x).toDouble(), (target.y - user.y).toDouble())
+    val length = Compass.cueLengthPx(targetPx, face).toFloat()
+    val a = Math.toRadians(deg)
+    val ux = sin(a).toFloat()
+    val uy = -cos(a).toFloat()
+    val head = 10.dp.toPx()
+    val start = Offset(user.x + ux * 8.dp.toPx(), user.y + uy * 8.dp.toPx())
+    val tip = Offset(user.x + ux * length, user.y + uy * length)
+    val neck = Offset(tip.x - ux * head, tip.y - uy * head)
+    val half = 6.dp.toPx()
+    val arrowHead = Path().apply {
+        moveTo(tip.x, tip.y)
+        lineTo(neck.x - uy * half, neck.y + ux * half)
+        lineTo(neck.x + uy * half, neck.y - ux * half)
+        close()
+    }
+    val color = when {
+        marker.predicted -> Predicted
+        marker.stale -> Color.White.copy(alpha = 0.6f)
+        else -> Color.White
+    }
+    val shaft = 3.5.dp.toPx()
+    val outline = Color.Black.copy(alpha = 0.6f)
+    val dash = if (marker.predicted) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())) else null
+    if (length > head + 8.dp.toPx()) {
+        drawLine(outline, start, neck, strokeWidth = shaft + 3.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(color, start, neck, strokeWidth = shaft, cap = StrokeCap.Round, pathEffect = dash)
+    }
+    drawPath(arrowHead, outline, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+    drawPath(arrowHead, color)
+}
+
+private const val WEDGE_HALF_DEG = 28.0
 
 private fun DrawScope.drawCrop(image: ImageBitmap, fx: Double, fy: Double, fsize: Double, dst: IntOffset, size: Int) {
     val src = IntOffset((fx * image.width).toInt(), (fy * image.height).toInt())
@@ -155,12 +227,4 @@ private fun DrawScope.drawCrop(image: ImageBitmap, fx: Double, fy: Double, fsize
         (fsize * image.height).toInt().coerceAtLeast(1),
     )
     drawImage(image, srcOffset = src, srcSize = srcSize, dstOffset = dst, dstSize = IntSize(size, size))
-}
-
-/** Small north marker on the rim. */
-private fun DrawScope.northTick(rotationDeg: Double) {
-    rotate(rotationDeg.toFloat(), center) {
-        val r = size.minDimension / 2f
-        drawLine(Color(0xFFFF5252), Offset(center.x, center.y - r + 2f), Offset(center.x, center.y - r + 12f), strokeWidth = 3f)
-    }
 }

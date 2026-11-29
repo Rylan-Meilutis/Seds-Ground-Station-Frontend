@@ -13,19 +13,30 @@ struct MapMarker: Equatable {
 }
 
 /// What the map shows: centre, zoom, rotation (degrees clockwise; the
-/// negated heading for heading-up) and the watch position.
+/// negated heading for heading-up), the watch position and, for the
+/// direction cue, the true bearing to the selected target and the watch's
+/// true heading (nil without one).
 struct MapViewState: Equatable {
     var center: LatLon
     var zoom: Double
     var rotationDeg: Double
     var user: LatLon?
+    var bearingTrue: Double? = nil
+    var headingTrue: Double? = nil
+    /// The centre sits this far below the middle of the screen (points):
+    /// the middle of the safe area, between the text at the top and the
+    /// bottom, when the map runs under unequal insets.
+    var centerOffsetY: Double = 0
 }
 
 /// Station map tiles under the compass (docs/watch-companion.md "Map
-/// background"): the cached tiles for the view (an ancestor tile cut to
-/// size where a level is missing), the targets, the bearing line from the
-/// watch to the selected target, a north tick and the imagery credit. Draws
-/// nothing when no tile covers the view, so the plain compass shows.
+/// background"), edge to edge: the cached tiles for the view (an ancestor
+/// tile cut to size where a level is missing), lightly dimmed with darker
+/// bands at the top and the bottom under the text, the targets, and on the
+/// watch dot the direction cue (WatchCore `Compass.mapCue`): a wedge for
+/// the way the watch faces and an arrow toward the selected target. Draws
+/// nothing when no tile covers the view, so the plain compass shows. The
+/// imagery credit is in Settings (the station's credits), not on the map.
 /// `onVisible` gets the keys of the view's tiles (to fetch missing ones in
 /// direct mode).
 struct MapBackground: View {
@@ -43,8 +54,10 @@ struct MapBackground: View {
 
     var body: some View {
         GeometryReader { geo in
+            // Tall enough to cover the screen around the shifted centre.
             let visible = MapTiles.visibleTiles(lat: state.center.lat, lon: state.center.lon, zoom: state.zoom,
-                                                width: Double(geo.size.width), height: Double(geo.size.height))
+                                                width: Double(geo.size.width),
+                                                height: Double(geo.size.height) + 2 * abs(state.centerOffsetY))
             let keys = visible.tiles.map(\.tile.key)
             let sources = visible.tiles.compactMap { p -> Source? in
                 if tiles.keys.contains(p.tile.key), let image = tiles.image(p.tile.key) {
@@ -55,18 +68,11 @@ struct MapBackground: View {
                 else { return nil }
                 return Source(left: p.left, top: p.top, image: image, crop: crop)
             }
-            ZStack(alignment: .bottom) {
+            ZStack {
                 if !sources.isEmpty {
                     Canvas { context, size in
                         draw(&context, size: size, sources: sources, tilePx: visible.tilePx)
                     }
-                    // The tile licence asks for the imagery credit.
-                    Text(tiles.attribution)
-                        .font(.system(size: 8))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.bottom, 1)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -86,7 +92,7 @@ struct MapBackground: View {
     }
 
     private func draw(_ context: inout GraphicsContext, size: CGSize, sources: [Source], tilePx: Double) {
-        let c = CGPoint(x: size.width / 2, y: size.height / 2)
+        let c = CGPoint(x: Double(size.width) / 2, y: Double(size.height) / 2 + state.centerOffsetY)
         var map = context
         map.translateBy(x: c.x, y: c.y)
         map.rotate(by: .degrees(state.rotationDeg))
@@ -105,8 +111,17 @@ struct MapBackground: View {
                 map.draw(Image(uiImage: s.image), in: rect)
             }
         }
-        // Dim the imagery so the compass text stays readable.
-        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.black.opacity(0.35)))
+        // Light dim overall, darker under the text plates and the time.
+        let screenRect = Path(CGRect(origin: .zero, size: size))
+        context.fill(screenRect, with: .color(.black.opacity(0.15)))
+        context.fill(screenRect, with: .linearGradient(
+            Gradient(stops: [
+                .init(color: .black.opacity(0.55), location: 0),
+                .init(color: .clear, location: 0.3),
+                .init(color: .clear, location: 0.62),
+                .init(color: .black.opacity(0.6), location: 1),
+            ]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
 
         let r = state.rotationDeg * Double.pi / 180
         func screen(_ p: LatLon) -> CGPoint {
@@ -115,44 +130,85 @@ struct MapBackground: View {
             return CGPoint(x: c.x + d.dx * cos(r) - d.dy * sin(r), y: c.y + d.dx * sin(r) + d.dy * cos(r))
         }
         let user = state.user.map(screen)
-        if let user, let selected = markers.first(where: \.selected) {
-            var line = Path()
-            line.move(to: user)
-            line.addLine(to: screen(selected.position))
-            if selected.predicted {
-                context.stroke(line, with: .color(Color.predicted.opacity(0.9)),
-                               style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-            } else {
-                context.stroke(line, with: .color(.white.opacity(0.8)), lineWidth: 2)
-            }
-        }
-        for m in markers {
+        let face = Double(min(size.width, size.height))
+        let chosen = markers.first(where: \.selected)
+        // The selected target last, over the others; its cue under it.
+        for m in markers.sorted(by: { !$0.selected && $1.selected }) {
             let at = screen(m.position)
-            if m.predicted {
-                // Hollow dashed ring: an estimate, not a fix.
-                let radius: CGFloat = m.selected ? 8 : 6
-                let ring = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
-                context.stroke(ring, with: .color(.black.opacity(0.6)), lineWidth: 4)
-                context.stroke(ring, with: .color(Color.predicted), style: StrokeStyle(lineWidth: 2.5, dash: [4, 3]))
-                continue
-            }
-            let radius: CGFloat = m.selected ? 6 : 4.5
-            let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
-            context.fill(dot, with: .color(color(m.id).opacity(m.stale ? 0.5 : 1)))
-            context.stroke(dot, with: .color(.black), lineWidth: 1.5)
+            if m.selected, let user { cue(&context, user: user, target: at, marker: m, face: face) }
+            drawMarker(&context, m, at: at)
         }
         if let user {
-            context.fill(Path(ellipseIn: CGRect(x: user.x - 4.5, y: user.y - 4.5, width: 9, height: 9)), with: .color(.white))
-            context.fill(Path(ellipseIn: CGRect(x: user.x - 3, y: user.y - 3, width: 6, height: 6)), with: .color(.cyan))
+            if chosen == nil { cue(&context, user: user, target: nil, marker: nil, face: face) }
+            context.fill(Path(ellipseIn: CGRect(x: user.x - 5.5, y: user.y - 5.5, width: 11, height: 11)), with: .color(.white))
+            context.fill(Path(ellipseIn: CGRect(x: user.x - 4, y: user.y - 4, width: 8, height: 8)), with: .color(Self.userBlue))
         }
-        // North tick on the rim.
-        var north = context
-        north.translateBy(x: c.x, y: c.y)
-        north.rotate(by: .degrees(state.rotationDeg))
-        let rim = min(size.width, size.height) / 2
-        var tick = Path()
-        tick.move(to: CGPoint(x: 0, y: -rim + 2))
-        tick.addLine(to: CGPoint(x: 0, y: -rim + 12))
-        north.stroke(tick, with: .color(.red), lineWidth: 3)
+    }
+
+    private static let userBlue = Color(red: 0.31, green: 0.76, blue: 0.97)
+    private static let wedgeHalfDeg = 28.0
+
+    private func drawMarker(_ context: inout GraphicsContext, _ m: MapMarker, at: CGPoint) {
+        if m.predicted {
+            // Hollow dashed ring: an estimate, not a fix.
+            let radius: CGFloat = m.selected ? 7 : 5
+            let ring = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
+            context.stroke(ring, with: .color(.black.opacity(0.6)), lineWidth: 3)
+            context.stroke(ring, with: .color(Color.predicted), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+            return
+        }
+        let radius: CGFloat = m.selected ? 6 : 4
+        let outer = radius + 1.5
+        context.fill(Path(ellipseIn: CGRect(x: at.x - outer, y: at.y - outer, width: outer * 2, height: outer * 2)),
+                     with: .color(.black))
+        let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
+        context.fill(dot, with: .color(color(m.id).opacity(m.stale ? 0.5 : 1)))
+        if m.selected { context.stroke(dot, with: .color(.white), lineWidth: 1.5) }
+    }
+
+    /// The wedge (the way the watch faces, only with a heading) and the
+    /// arrow from the watch dot toward `target` (the selected marker on
+    /// screen), at their `Compass.mapCue` screen angles.
+    private func cue(_ context: inout GraphicsContext, user: CGPoint, target: CGPoint?, marker: MapMarker?, face: Double) {
+        let cue = Compass.mapCue(bearingTrue: state.bearingTrue, headingTrue: state.headingTrue,
+                                 mapRotationDeg: state.rotationDeg)
+        if let facing = cue.facingDeg {
+            let reach = face * 0.2
+            var wedge = Path()
+            wedge.move(to: user)
+            wedge.addArc(center: user, radius: reach,
+                         startAngle: .degrees(facing - 90 - Self.wedgeHalfDeg),
+                         endAngle: .degrees(facing - 90 + Self.wedgeHalfDeg), clockwise: false)
+            wedge.closeSubpath()
+            context.fill(wedge, with: .radialGradient(
+                Gradient(colors: [Self.userBlue.opacity(0.9), Self.userBlue.opacity(0.15)]),
+                center: user, startRadius: 0, endRadius: reach))
+        }
+        guard let deg = cue.arrowDeg, let target, let marker else { return }
+        let targetPx = hypot(Double(target.x - user.x), Double(target.y - user.y))
+        let length = Compass.cueLengthPx(targetPx: targetPx, facePx: face)
+        let a = deg * Double.pi / 180
+        let ux = sin(a), uy = -cos(a)
+        let head = 10.0, half = 6.0
+        func point(_ along: Double, _ side: Double = 0) -> CGPoint {
+            CGPoint(x: Double(user.x) + ux * along - uy * side, y: Double(user.y) + uy * along + ux * side)
+        }
+        var arrowHead = Path()
+        arrowHead.move(to: point(length))
+        arrowHead.addLine(to: point(length - head, half))
+        arrowHead.addLine(to: point(length - head, -half))
+        arrowHead.closeSubpath()
+        let fill: Color = marker.predicted ? .predicted : .white.opacity(marker.stale ? 0.6 : 1)
+        let outline = Color.black.opacity(0.6)
+        if length > head + 8 {
+            var shaft = Path()
+            shaft.move(to: point(8))
+            shaft.addLine(to: point(length - head))
+            context.stroke(shaft, with: .color(outline), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+            context.stroke(shaft, with: .color(fill),
+                           style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: marker.predicted ? [5, 4] : []))
+        }
+        context.stroke(arrowHead, with: .color(outline), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+        context.fill(arrowHead, with: .color(fill))
     }
 }

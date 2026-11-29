@@ -565,14 +565,16 @@ target:
 * Drawn distinctly in the LOS-prediction pink `#f472b6`: the label
   "Predicted: no signal" in pink, a hollow arrow, the age line
   "12s since last fix" (real targets read "fix 12s"), and on the map a
-  hollow dashed pink ring with a dashed pink line from the watch when
+  hollow dashed pink ring with a dashed pink arrow from the watch dot when
   selected. The last real fix stays drawn as the normal rocket marker.
 * `predicted_target` vectors cover parsing, the relayed target and the
   compass order, staleness and age line.
 
 ## Map background
 
-The compass draws the station's map under its arrow, so it reads like a map.
+The compass draws the station's map under it, so it reads like a map; with
+the map, a direction cue on the watch dot takes the place of the large
+arrow.
 
 **Tile source.** The station's own tiles, `GET /tiles/{z}/{x}/{y}.jpg`:
 the same source as the phone's map tab, served by the GS from its offline
@@ -581,14 +583,13 @@ bundle (Esri World Imagery, downloaded beforehand by GroundStation26
 reads them through its existing tile cache (`fetch_station_tile`), so tiles
 the phone map already showed cost nothing. No phone or watch ever requests
 a public tile server; there is no OpenStreetMap or Esri traffic from this
-feature. Credit: "Imagery © Esri, Maxar, Earthstar Geographics", shown
-small at the bottom of the compass whenever tiles are drawn. The phone also
-relays the station's credits (`GET /api/credits`, the list its About page
-shows, map data first) in the manifest, and the watch lists them under
-**Credits** at the end of its settings (name, text, licence, link), as
-given. Without station credits (an older station, or tiles fetched
-directly before any manifest) it lists the manifest's `attribution` under
-"Map imagery".
+feature. Credits: nothing is drawn on the map. The phone relays the
+station's credits (`GET /api/credits`, the list its About page shows, map
+data first) in the manifest, and the watch lists them under **Credits** at
+the end of its settings (name, text, licence, link), as given. Without
+station credits (an older station, or tiles fetched directly before any
+manifest) it lists the manifest's `attribution` ("Imagery © Esri, Maxar,
+Earthstar Geographics") under "Map imagery".
 
 **Phone side** (`map_sync.rs`, dashboard publisher, every 15 s). Runs only
 for an eligible user (signed in, paired watch with the app installed) with
@@ -632,21 +633,41 @@ for an eligible user (signed in, paired watch with the app installed) with
   current set first, then least recently used.
 * After receiving tiles (debounced 5 s), at launch and when the phone
   becomes reachable the watch sends the `tiles` report.
-* Rendering: north-up, or heading-up whenever the watch has a heading (like
-  the arrow, which keeps working on top). Centred on the watch (on the
-  selected target before the first GPS fix). Zoom fits the watch and the
-  selected target (`auto_fit`: the target at 70 px from the centre, zoom
-  11–16). The Digital Crown (Wear: rotary input) zooms 10–17 from the fitted
-  zoom while the compass page is in front; it does not clash with the cycle
-  page, which owns the crown only while it is on screen. Switching target
-  returns to the fitted zoom. Missing levels are cut from the nearest cached
-  ancestor (`ancestor` vectors), so zooms between and beyond the sent
-  levels still show imagery. Markers: rocket orange, ground station green,
-  RRLS blue (dimmed when stale), the predicted rocket position as a hollow
-  dashed pink ring, the watch as a blue dot, a line from the watch to the
-  selected target (dashed pink to a prediction) and a red north tick on the
-  rim. The imagery
-  is dimmed so the compass text stays readable.
+* Rendering: the map fills the screen edge to edge (under the time, the
+  banners and the page dots; Apple Watch ignores the safe area for the map
+  only). North-up, or heading-up whenever the watch has a heading.
+  Centred on the watch (on the selected target before the first GPS fix);
+  on Apple Watch that point sits in the middle of the safe area, between
+  the text plates, rather than the middle of the screen. Zoom fits the
+  watch and the selected target (`auto_fit`: the target at 70 px from the
+  centre on Wear OS, 36 pt (about 70 px) on Apple Watch, so it stays
+  between the text plates; zoom 11–16). The Digital Crown (Wear: rotary
+  input) zooms 10–17 from the fitted zoom while the compass page is in
+  front; it does not clash with the cycle page, which owns the crown only
+  while it is on screen. Switching target returns to the fitted zoom.
+  Missing levels are cut from the nearest cached ancestor (`ancestor`
+  vectors), so zooms between and beyond the sent levels still show
+  imagery. Markers: rocket orange, ground station green, RRLS blue (dimmed
+  when stale; the selected one larger with a white ring), the predicted
+  rocket position as a hollow dashed pink ring, the watch as a blue dot.
+* Direction cue (`map_cue` vectors, `Compass.mapCue` / `cueLengthPx` in
+  both cores): on the watch dot, a blue wedge (±28°) for the way the watch
+  faces, only with a heading (heading-up, so it points to the top), and an
+  arrow from the dot toward the selected target at `bearing + map
+  rotation` (the compass arrow angle while heading-up), up to 10 px short
+  of the marker and 10–20 % of the face long; white with a dark outline,
+  dashed pink to a prediction, faded when stale. The map also points at a
+  target inside the 30 m "look around" radius. Without a heading the map is
+  north-up, there is no wedge and the hint says "No compass · map north
+  up"; the bearing stays in the text. No north tick and no line to the
+  target.
+* Text: on dark rounded plates (black at 72 %: white text keeps at least
+  7:1 on the brightest imagery) over a lightly dimmed map with darker bands
+  at the top and the bottom: the target name and "saved position" at the
+  top; any hint (GPS, look around, calibration) on its own plate above the
+  distance; the distance and one bearing · fix-age line at the bottom. The
+  middle is left to the map and the cue. Without the map the page keeps
+  its plain layout with the large arrow.
 * No tiles for the view (map off, nothing cached, far from every centre):
   the plain compass, exactly as before.
 * Direct mode (the phone's data is not fresh and the direct link is

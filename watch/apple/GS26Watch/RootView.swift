@@ -166,13 +166,16 @@ struct PageContainer: View {
     var body: some View {
         if page.pageKind == .actions {
             ActionsPage(page: page, visible: visible)
+        } else if page.pageKind == .compass {
+            // The map runs edge to edge, under the banners and the buttons.
+            CompassPage(visible: visible, actions: page.actions)
         } else {
             VStack(spacing: 2) {
                 StatusBanners()
                 switch page.pageKind {
                 case .items: ItemsPage(page: page)
                 case .cycle: CyclePage(visible: visible)
-                case .compass: CompassPage(visible: visible)
+                case .compass: EmptyView()
                 case .voice: VoicePage()
                 case .dashboard, .actions, .unknown: UnknownPage(page: page)
                 }

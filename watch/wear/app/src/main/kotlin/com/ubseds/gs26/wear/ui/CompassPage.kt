@@ -12,6 +12,9 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material.Chip
@@ -47,6 +51,7 @@ import androidx.wear.compose.material.Text
 import com.ubseds.gs26.wear.PhoneLink
 import com.ubseds.gs26.wear.WatchLocationEffect
 import com.ubseds.gs26.wear.core.Compass
+import com.ubseds.gs26.wear.core.CompassTarget
 import com.ubseds.gs26.wear.core.Geodesy
 import com.ubseds.gs26.wear.core.LatLon
 import com.ubseds.gs26.wear.core.MapTiles
@@ -61,11 +66,13 @@ import kotlin.math.abs
  * Recovery compass. GPS and the rotation-vector sensor run only while this
  * page is [visible]; the arrow is target bearing minus true heading.
  *
- * With "Map background" on and tiles cached, the station map sits under it:
- * heading-up while the watch has a heading (like the arrow), north-up
- * otherwise, centred on the watch (or the target before the first fix) and
- * zoomed to fit the watch and the target. Rotary input zooms; switching
- * target returns to the fitted zoom.
+ * With "Map background" on and tiles cached, the station map fills the
+ * screen edge to edge, under the banners: heading-up while the watch has a
+ * heading, north-up otherwise, centred on the watch (or the target before
+ * the first fix) and zoomed to fit the watch and the target. The watch dot
+ * carries a wedge for the way the watch faces and an arrow toward the target
+ * (core `Compass.mapCue`); the text sits on dark plates at the top and the
+ * bottom. Rotary input zooms; switching target returns to the fitted zoom.
  *
  * While the station predicts the rocket position after losing its signal,
  * `rocket_predicted` follows the rocket: pink, a hollow arrow and a dashed
@@ -80,6 +87,9 @@ fun CompassPage(
     watchFix: MutableState<Location?>,
     link: PhoneLink,
     onLongPress: () -> Unit,
+    banners: List<Pair<String, Color>> = emptyList(),
+    footer: @Composable () -> Unit = {},
+    hasFooter: Boolean = false,
 ) {
     val context = LocalContext.current
     val snapshot = state.snapshot ?: return
@@ -100,7 +110,14 @@ fun CompassPage(
     val heading by rememberHeading(visible)
 
     val targets = Compass.orderedTargets(snapshot, settings)
-    if (targets.isEmpty()) return Message("No compass targets from the phone")
+    if (targets.isEmpty()) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Banners(banners)
+            Box(Modifier.fillMaxWidth().weight(1f)) { Message("No compass targets from the phone") }
+            footer()
+        }
+        return
+    }
     var selectedId by rememberSaveable { mutableStateOf(targets.first().id) }
     val selected = targets.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     fun step(by: Int) { selectedId = targets[(selected + by).mod(targets.size)].id }
@@ -147,7 +164,6 @@ fun CompassPage(
                     onVerticalDrag = { _, dy -> total += dy },
                 )
             },
-        contentAlignment = Alignment.Center,
     ) {
         if (showMap) {
             val markers = targets.mapNotNull { t ->
@@ -158,51 +174,155 @@ fun CompassPage(
             MapLayer(
                 cache = link.tiles,
                 cachedKeys = cachedKeys,
-                view = MapView(mapCenter, manualZoom ?: fitZoom, -(headingTrue ?: 0.0), watchPos),
+                view = MapView(
+                    mapCenter, manualZoom ?: fitZoom, -(headingTrue ?: 0.0), watchPos,
+                    bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = headingTrue,
+                ),
                 markers = markers,
                 onVisible = { keys -> if (visible) link.fetchMissingTiles(keys) },
             )
         }
-        view.arrowDeg?.let {
-            Arrow(it, if (view.predicted) Predicted else if (view.stale) Dim else Color(0xFF4FC3F7), hollow = view.predicted)
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    view.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    color = if (view.predicted) Predicted else Color.Unspecified,
-                )
-                if (view.stale) {
-                    Text(
-                        "STALE", fontSize = 9.sp, color = Color.Black, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 4.dp).background(Amber, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 3.dp),
-                    )
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Banners(banners)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                val hints = buildList {
+                    when {
+                        !permitted -> Unit
+                        fix == null -> add("Waiting for watch GPS" to Dim)
+                        view.nearText != null -> add(view.nearText!! to Amber)
+                        showMap && heading == null -> add("No compass · map north up" to Dim)
+                    }
+                    if (heading?.needsCalibration == true) add("Move watch in a figure-8" to Amber)
+                }
+                val allow: @Composable () -> Unit = {
+                    if (!permitted) {
+                        Chip(
+                            onClick = { requestPermission() },
+                            label = { Text("Allow location", fontSize = 12.sp) },
+                            colors = ChipDefaults.secondaryChipColors(),
+                        )
+                    }
+                }
+                if (showMap) {
+                    MapText(view, targets.size, selected, hints, top = banners.isEmpty(), bottomInset = !hasFooter, allow = allow)
+                } else {
+                    PlainCompass(view, targets.size, selected, hints, allow = allow)
                 }
             }
-            view.fallbackLabel?.let { Text(it, fontSize = 10.sp, color = Amber) }
-            Text(view.distanceText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-            when {
-                !permitted -> Chip(
-                    onClick = { requestPermission() },
-                    label = { Text("Allow location", fontSize = 12.sp) },
-                    colors = ChipDefaults.secondaryChipColors(),
-                )
-                fix == null -> Hint("Waiting for watch GPS")
-                view.nearText != null -> Hint(view.nearText!!, Amber)
-                else -> view.bearingText?.let { Text(it, fontSize = 12.sp) }
-            }
-            if (heading?.needsCalibration == true) Hint("Move watch in a figure-8", Amber)
-            Text(view.ageLine, fontSize = 10.sp, color = Dim)
-            if (targets.size > 1) Text("${selected + 1}/${targets.size} · tap for next", fontSize = 9.sp, color = Dim)
+            footer()
         }
     }
 }
 
+/**
+ * Text over the map, on dark rounded plates so it reads on any imagery:
+ * the target at the top, the distance, bearing and fix age at the bottom,
+ * with the middle left to the map, the watch dot and its direction cue.
+ */
 @Composable
-private fun Hint(text: String, color: Color = Dim) {
-    Text(text, fontSize = 11.sp, color = color, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+private fun MapText(
+    view: CompassTarget,
+    count: Int,
+    selected: Int,
+    hints: List<Pair<String, Color>>,
+    top: Boolean,
+    bottomInset: Boolean,
+    allow: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().padding(top = if (top) 30.dp else 2.dp, bottom = if (bottomInset) 22.dp else 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Plate(Modifier.padding(horizontal = 28.dp)) {
+            TargetTitle(view)
+            view.fallbackLabel?.let { Text(it, fontSize = 10.sp, color = Amber, maxLines = 1) }
+            if (count > 1) Text("${selected + 1}/$count · tap for next", fontSize = 9.sp, color = OnPlateDim, maxLines = 1)
+        }
+        Spacer(Modifier.weight(1f))
+        allow()
+        // Hints on a plate of their own: wider than the plate below, which
+        // sits where the round face narrows.
+        if (hints.isNotEmpty()) {
+            Plate(Modifier.padding(horizontal = 24.dp, vertical = 3.dp)) {
+                for ((text, color) in hints) Hint(text, color, onMap = true)
+            }
+        }
+        Plate(Modifier.padding(horizontal = 48.dp)) {
+            Text(view.distanceText, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                listOfNotNull(view.bearingText, view.ageLine).joinToString(" · "),
+                fontSize = 10.sp, color = OnPlateDim, textAlign = TextAlign.Center, maxLines = 2,
+            )
+        }
+    }
+}
+
+/** Without the map: the arrow round the rim and the text in the middle. */
+@Composable
+private fun PlainCompass(
+    view: CompassTarget,
+    count: Int,
+    selected: Int,
+    hints: List<Pair<String, Color>>,
+    allow: @Composable () -> Unit,
+) {
+    view.arrowDeg?.let {
+        Arrow(it, if (view.predicted) Predicted else if (view.stale) Dim else Color(0xFF4FC3F7), hollow = view.predicted)
+    }
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TargetTitle(view)
+        view.fallbackLabel?.let { Text(it, fontSize = 10.sp, color = Amber) }
+        Text(view.distanceText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        allow()
+        for ((text, color) in hints) Hint(text, color)
+        if (view.nearText == null) view.bearingText?.let { Text(it, fontSize = 12.sp) }
+        Text(view.ageLine, fontSize = 10.sp, color = Dim)
+        if (count > 1) Text("${selected + 1}/$count · tap for next", fontSize = 9.sp, color = Dim)
+    }
+}
+
+@Composable
+private fun TargetTitle(view: CompassTarget) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            view.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            color = if (view.predicted) Predicted else Color.Unspecified,
+        )
+        if (view.stale) {
+            Text(
+                "STALE", fontSize = 9.sp, color = Color.Black, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 4.dp).background(Amber, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 3.dp),
+            )
+        }
+    }
+}
+
+/** Dark backing for text on the map (white text keeps at least 7:1 on the brightest imagery). */
+@Composable
+private fun Plate(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier.background(PlateColor, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
+}
+
+private val PlateColor = Color(0xB8000000)
+/** Secondary text on a [Plate] (lighter than [Dim], which is for black backgrounds). */
+private val OnPlateDim = Color(0xFFD0D0D0)
+
+@Composable
+private fun Hint(text: String, color: Color = Dim, onMap: Boolean = false) {
+    Text(
+        text, fontSize = 11.sp, color = if (onMap && color == Dim) OnPlateDim else color, textAlign = TextAlign.Center,
+        modifier = if (onMap) Modifier else Modifier.padding(horizontal = 24.dp),
+    )
 }
 
 /** Loss-of-signal prediction pink (#f472b6), shared with the station map. */

@@ -34,10 +34,22 @@ final class GeodesyTests: XCTestCase {
             let arrow: Double
             let bearing_magnetic: Double
         }
+        struct Cue: Decodable {
+            let name: String
+            let bearing_true: Double?
+            let heading_true: Double?
+            let map_rotation: Double
+            let arrow: Double?
+            let facing: Double?
+            let target_px: Double
+            let face_px: Double
+            let length_px: Double
+        }
         let geodesy: [Geo]
         let distance_format: [Dist]
         let age_format: [Age]
         let arrow: [Arrow]
+        let map_cue: [Cue]
     }
 
     static func loadVectors() throws -> Vectors {
@@ -77,6 +89,29 @@ final class GeodesyTests: XCTestCase {
         for c in v.arrow {
             XCTAssertEqual(arrowRotationDeg(c.bearing_true, c.heading_true), c.arrow, accuracy: 1e-9)
             XCTAssertEqual(trueToMagneticDeg(c.bearing_true, c.declination), c.bearing_magnetic, accuracy: 1e-9)
+        }
+    }
+
+    /// `map_cue` vectors (the Kotlin core checks the same ones).
+    func testMapCueVectors() throws {
+        let v = try Self.loadVectors()
+        XCTAssertGreaterThanOrEqual(v.map_cue.count, 5)
+        for c in v.map_cue {
+            let cue = Compass.mapCue(bearingTrue: c.bearing_true, headingTrue: c.heading_true, mapRotationDeg: c.map_rotation)
+            for (got, want, key) in [(cue.arrowDeg, c.arrow, "arrow"), (cue.facingDeg, c.facing, "facing")] {
+                if let want {
+                    XCTAssertEqual(try XCTUnwrap(got, "\(c.name) \(key)"), want, accuracy: 1e-9, "\(c.name) \(key)")
+                } else {
+                    XCTAssertNil(got, "\(c.name) \(key)")
+                }
+            }
+            XCTAssertEqual(Compass.cueLengthPx(targetPx: c.target_px, facePx: c.face_px), c.length_px, accuracy: 1e-9, c.name)
+        }
+        // Heading-up: the wedge always points to the top and the arrow is the compass arrow.
+        for c in v.arrow {
+            let cue = Compass.mapCue(bearingTrue: c.bearing_true, headingTrue: c.heading_true, mapRotationDeg: -c.heading_true)
+            XCTAssertEqual(try XCTUnwrap(cue.arrowDeg), c.arrow, accuracy: 1e-9)
+            XCTAssertEqual(try XCTUnwrap(cue.facingDeg), 0, accuracy: 1e-9)
         }
     }
 

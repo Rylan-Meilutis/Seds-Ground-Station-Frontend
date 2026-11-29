@@ -40,9 +40,25 @@ public struct TargetDisplay: Equatable, Identifiable {
     /// The station's predicted position (no signal), not a fix: drawn as a
     /// pink hollow ring, never stale by age.
     public var predicted: Bool = false
+    /// True-north bearing from the watch to the target; nil without one
+    /// (kept when near, unlike `arrowRotation`: the map still points there).
+    public var bearingTrue: Double? = nil
     /// Age line under the bearing: `fix 12s`, or `12s since last fix` for a
     /// predicted target.
     public var ageLine: String { predicted ? "\(ageText) since last fix" : "fix \(ageText)" }
+}
+
+/// Direction cue on the compass map, in screen degrees clockwise from the
+/// top of the face (`map_cue` vectors): `arrowDeg` from the watch dot toward
+/// the target, `facingDeg` the heading wedge on the watch dot.
+public struct MapCue: Equatable {
+    public var arrowDeg: Double?
+    public var facingDeg: Double?
+
+    public init(arrowDeg: Double?, facingDeg: Double?) {
+        self.arrowDeg = arrowDeg
+        self.facingDeg = facingDeg
+    }
 }
 
 public enum Compass {
@@ -57,6 +73,25 @@ public enum Compass {
     public static func wants(_ id: String, wanted: [String]) -> Bool {
         wanted.isEmpty || wanted.contains(id) || (id == predictedRocketId && wanted.contains("rocket"))
     }
+
+    /// Cue for a map turned `mapRotationDeg` (the negated true heading while
+    /// heading-up, 0 north-up): no arrow without a bearing, no wedge without
+    /// a heading.
+    public static func mapCue(bearingTrue: Double?, headingTrue: Double?, mapRotationDeg: Double) -> MapCue {
+        MapCue(arrowDeg: bearingTrue.map { normalizeDeg($0 + mapRotationDeg) },
+               facingDeg: headingTrue.map { normalizeDeg($0 + mapRotationDeg) })
+    }
+
+    /// Length of the map arrow: up to 10 px short of the target marker
+    /// (`targetPx` from the watch dot), at least 10 % and at most 20 % of the
+    /// face's smaller side (`facePx`) so it always reads as an arrow.
+    public static func cueLengthPx(targetPx: Double, facePx: Double) -> Double {
+        min(max(targetPx - cueMarkerGapPx, cueMinFraction * facePx), cueMaxFraction * facePx)
+    }
+
+    static let cueMarkerGapPx = 10.0
+    static let cueMinFraction = 0.1
+    static let cueMaxFraction = 0.2
 
     /// Target position; demo targets sit at the watch position plus offset.
     public static func position(of target: Target, watch: LatLon?) -> LatLon? {
@@ -113,7 +148,8 @@ public enum Compass {
             ageMs: ageMs,
             ageText: formatAge(ageMs),
             savedPosition: target.fallback,
-            predicted: target.predicted
+            predicted: target.predicted,
+            bearingTrue: bearing
         )
     }
 

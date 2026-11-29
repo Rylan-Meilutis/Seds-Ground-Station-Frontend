@@ -54,6 +54,7 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(d.distanceText, "--")
         XCTAssertNil(d.bearingText)
         XCTAssertNil(d.arrowRotation)
+        XCTAssertNil(d.bearingTrue)
     }
 
     func testWithinThirtyMetres() throws {
@@ -63,6 +64,8 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(d.nearText, "Within 11 m — look around")
         XCTAssertNil(d.arrowRotation)
         XCTAssertEqual(d.bearingText, "0° N")
+        // The map still points at a near target.
+        XCTAssertEqual(try XCTUnwrap(d.bearingTrue), 0, accuracy: 1e-6)
     }
 
     func testStaleness() throws {

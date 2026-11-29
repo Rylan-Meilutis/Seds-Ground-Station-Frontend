@@ -99,6 +99,30 @@ class GeodesyVectorsTest {
     }
 
     @Test
+    fun mapCueVectors() {
+        val cases = vectors["map_cue"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(cases.size >= 5)
+        for (c in cases) {
+            val name = c["name"]!!.jsonPrimitive.content
+            fun n(k: String): Double? = (c[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.double
+            val cue = Compass.mapCue(n("bearing_true"), n("heading_true"), n("map_rotation")!!)
+            for ((got, key) in listOf(cue.arrowDeg to "arrow", cue.facingDeg to "facing")) {
+                val want = n(key)
+                if (want == null) assertNull("$name $key", got) else assertTrue("$name $key: $got vs $want", close(got!!, want, 1e-9))
+            }
+            val length = Compass.cueLengthPx(n("target_px")!!, n("face_px")!!)
+            assertTrue("$name length: $length", close(length, n("length_px")!!, 1e-9))
+        }
+        // Heading-up: the wedge always points to the top and the arrow is the compass arrow.
+        for (c in vectors["arrow"]!!.jsonArray.map { it.jsonObject }) {
+            fun n(k: String) = c[k]!!.jsonPrimitive.double
+            val cue = Compass.mapCue(n("bearing_true"), n("heading_true"), -n("heading_true"))
+            assertTrue(close(cue.arrowDeg!!, n("arrow"), 1e-9))
+            assertTrue(close(cue.facingDeg!!, 0.0, 1e-9))
+        }
+    }
+
+    @Test
     fun nearPoleAndPoleOrigin() {
         val a = LatLon(89.9, 0.0)
         val b = LatLon(89.9, 180.0)
