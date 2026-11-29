@@ -125,7 +125,9 @@ try {
  await page.locator('[aria-label="Data categories"] button').filter({hasText:/GPS/}).first().dispatchEvent('click');
  await page.locator('.gs26-positions-card [data-position="GS"]').waitFor({timeout:20000});
  const positions=await page.locator('.gs26-positions-card').innerText();
- assert.match(positions,/RRLS\s+31\.75520, -102\.04180 · saved, manual entry/);assert.match(positions,/Rocket\s+31\.76000, -102\.04000/);
+ assert.match(positions,/RRLS\s+31\.75520, -102\.04180 · saved, manual entry/);
+ // A replay answers without the export moment's rocket fix (LocalStation::recorded_stations).
+ assert.doesNotMatch(positions,/Rocket/);
  await open('3D replay');
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  const recordingPicker=page.locator(`select:has(option[value="${stationsRecording}"])`).first();
