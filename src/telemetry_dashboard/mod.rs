@@ -241,11 +241,11 @@ static TRANSLATION_REQUEST_ACTIVE: AtomicBool = AtomicBool::new(false);
 static LAST_COMMAND_ACTIVATION: Lazy<Mutex<Option<(CommandOwner, f64)>>> = Lazy::new(|| Mutex::new(None));
 static PENDING_COMMAND_PRESS: Lazy<Mutex<Option<command_owner::PendingCommandPress>>> = Lazy::new(|| Mutex::new(None));
 static COMMAND_KEYBOARD_SOURCES: Lazy<Mutex<command_owner::KeyboardSources>> = Lazy::new(|| Mutex::new(command_owner::KeyboardSources::default()));
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+#[cfg(target_arch = "wasm32")]
 static PAGE_VISIBILITY_BRIDGE_INSTALLED: AtomicBool = AtomicBool::new(false);
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+#[cfg(target_arch = "wasm32")]
 static PAGE_VISIBILITY_LAST_POLL_MS: AtomicI64 = AtomicI64::new(0);
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+#[cfg(target_arch = "wasm32")]
 static PAGE_VISIBILITY_CACHED: AtomicBool = AtomicBool::new(true);
 
 /// Start over after the webview reloaded its document (see `webview_recovery`):
@@ -254,12 +254,6 @@ static PAGE_VISIBILITY_CACHED: AtomicBool = AtomicBool::new(true);
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn reset_document_scoped_state() {
     data_chart::reset_for_new_document();
-    #[cfg(target_os = "ios")]
-    {
-        PAGE_VISIBILITY_BRIDGE_INSTALLED.store(false, Ordering::SeqCst);
-        PAGE_VISIBILITY_LAST_POLL_MS.store(0, Ordering::Relaxed);
-        PAGE_VISIBILITY_CACHED.store(true, Ordering::Relaxed);
-    }
     TRANSLATION_REQUEST_ACTIVE.store(false, Ordering::Release);
     DASHBOARD_RUNTIME_PUMP_SCHEDULED.store(false, Ordering::Release);
     DASHBOARD_RUNTIME_DELAYED_PUMP_SCHEDULED.store(false, Ordering::Release);
@@ -268,7 +262,7 @@ pub(crate) fn reset_document_scoped_state() {
 const COMMAND_ACTIVATION_DEDUP_MS: f64 = 450.0;
 const COMMAND_MAX_PRESS_RELEASE_MS: f64 = 650.0;
 const COMMAND_VISUAL_FEEDBACK_MS: f64 = 700.0;
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+#[cfg(target_arch = "wasm32")]
 const PAGE_VISIBILITY_POLL_INTERVAL_MS: i64 = 750;
 
 // ============================================================================
@@ -462,7 +456,9 @@ pub(crate) fn action_buttons_disabled_message(policy: &ActionPolicyMsg) -> &'sta
     }
 }
 
-#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+/// Whether the page is on screen. Rendering and UI loops slow down or skip
+/// while it is not; data keeps flowing (see `page_visibility_changed`).
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn dashboard_page_visible() -> bool {
     let now_ms = current_wallclock_ms();
     let last_poll_ms = PAGE_VISIBILITY_LAST_POLL_MS.load(Ordering::Relaxed);
@@ -527,9 +523,65 @@ pub(crate) fn dashboard_page_visible() -> bool {
     visible
 }
 
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+/// Native apps: the app's lifecycle, the window and the webview together
+/// (`app_visibility`).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn dashboard_page_visible() -> bool {
-    true
+    crate::app_visibility::page_visible()
+}
+
+/// While the page is hidden, live telemetry is still ingested this often so
+/// the data model (latest readings for the watch, Live Activity and
+/// notifications) stays current; nothing is redrawn.
+const HIDDEN_TELEMETRY_INGEST_INTERVAL_MS: u32 = 1_000;
+
+static LAST_HIDDEN_TELEMETRY_INGEST_MS: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// Telemetry arrived while the page is hidden: ingest it on the slow cadence.
+/// Runs from the socket's message handler, outside the UI runtime, so it only
+/// wakes the dashboard's pump (no task of its own); rows arriving between two
+/// wake-ups are ingested on the next one, or when the page shows.
+fn schedule_hidden_telemetry_ingest() {
+    let now_ms = monotonic_now_ms() as i64;
+    if hidden_telemetry_ingest_due(&LAST_HIDDEN_TELEMETRY_INGEST_MS, now_ms) {
+        schedule_dashboard_runtime_pump();
+    }
+}
+
+/// Whether a hidden-page ingest is due at `now_ms`; records it when it is.
+fn hidden_telemetry_ingest_due(last_ms: &AtomicI64, now_ms: i64) -> bool {
+    let last = last_ms.load(Ordering::Relaxed);
+    if last != i64::MIN && now_ms.saturating_sub(last) < i64::from(HIDDEN_TELEMETRY_INGEST_INTERVAL_MS) {
+        return false;
+    }
+    last_ms
+        .compare_exchange(last, now_ms, Ordering::AcqRel, Ordering::Relaxed)
+        .is_ok()
+}
+
+#[cfg(test)]
+mod hidden_telemetry_ingest_tests {
+    use super::*;
+
+    #[test]
+    fn ingests_at_most_once_a_second_while_hidden() {
+        let last = AtomicI64::new(i64::MIN);
+        assert!(hidden_telemetry_ingest_due(&last, 10_000), "the first batch wakes the pump");
+        assert!(!hidden_telemetry_ingest_due(&last, 10_050));
+        assert!(!hidden_telemetry_ingest_due(&last, 10_999));
+        assert!(hidden_telemetry_ingest_due(&last, 11_000));
+        assert!(!hidden_telemetry_ingest_due(&last, 11_400));
+        assert!(hidden_telemetry_ingest_due(&last, 15_000), "after a quiet spell, at once");
+    }
+}
+
+/// The native page was shown or hidden (`app_visibility`). Showing it redraws
+/// at once with what arrived meanwhile instead of on the next slow tick.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn page_visibility_changed(visible: bool) {
+    if visible {
+        mark_live_dashboard_data_dirty();
+    }
 }
 
 macro_rules! log {
@@ -1051,6 +1103,8 @@ fn queue_live_telemetry_from_ws_message(payload: &str) -> bool {
 
     if page_visible {
         mark_live_dashboard_data_dirty();
+    } else {
+        schedule_hidden_telemetry_ingest();
     }
     true
 }

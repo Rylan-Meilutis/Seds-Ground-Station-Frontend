@@ -1658,7 +1658,9 @@ fn TelemetryDashboardInner() -> Element {
                         bump_telemetry_render_epoch();
                     }
 
+                    // Hidden: ingest only; the charts redraw once the page shows.
                     if CHART_RENDER_DIRTY.load(Ordering::Acquire)
+                        && dashboard_page_visible()
                         && chart_render_flush_due(now_ms)
                         && workspace.tabs.read().iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State))
                     {
@@ -1692,6 +1694,7 @@ fn TelemetryDashboardInner() -> Element {
                     }
 
                     if CHART_RENDER_DIRTY.load(Ordering::Acquire)
+                        && page_visible
                         && visible_tabs.iter().any(|tab| matches!(tab, MainTab::Data | MainTab::State))
                     {
                         let elapsed = now_ms

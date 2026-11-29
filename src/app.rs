@@ -152,6 +152,7 @@ pub fn App() -> Element {
         // the old page and latches from the old virtual dom start over.
         use_hook(crate::webview_recovery::reset_document_scoped_state);
         crate::webview_recovery::use_webview_recovery();
+        crate::app_visibility::use_app_visibility();
         crate::native_assets::use_station_assets();
         keep_awake::set_enabled(true);
     }
