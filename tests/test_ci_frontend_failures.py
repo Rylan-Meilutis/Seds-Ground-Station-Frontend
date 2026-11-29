@@ -557,10 +557,11 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
         config = tomllib.loads((ROOT / "Dioxus.toml").read_text())
         self.assertEqual(config["bundle"]["resources"], [])
         consumers = {
-            "src/app.rs": ["../static/activation_gesture_guard.js", "../static/vendor/maplibre-gl/maplibre-gl.js", "../static/vendor/maplibre-gl/maplibre-gl.css", "../static/ground_map.js", "../static/station_discovery.js"],
+            "src/app.rs": ["../static/activation_gesture_guard.js", "../static/vendor/maplibre-gl/maplibre-gl.js", "../static/vendor/maplibre-gl/maplibre-gl.css", "../static/station_discovery.js"],
             "src/telemetry_dashboard/map/antenna_aiming.rs": ["../../../assets/browser/antenna_sensor.js", "../../../assets/browser/antenna_sensor_snapshot.js"],
             "src/telemetry_dashboard/admin/station_positions_admin.rs": ["../../../assets/browser/station_location.js"],
             "src/main.rs": ["../assets/icon.png"],
+            "src/ground_map_js.rs": sorted("../static/ground_map/" + p.name for p in (ROOT / "static/ground_map").glob("*.js")),
         }
         for source, required in consumers.items():
             text = (ROOT / source).read_text()

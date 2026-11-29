@@ -2,7 +2,7 @@
 //!
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
-//!   ground_map.js) and the 3D view (station_ui/rendering/three/map-3d.js) listens for it.
+//!   static/ground_map/) and the 3D view (station_ui/rendering/three/map-3d.js) listens for it.
 //! - In 3D the station's offline terrain (`GET /api/terrain/heightmap`) and coverage
 //!   (`GET /api/terrain/status`) are fetched here, with the app's credentials, and handed to
 //!   the view; imagery comes through the 2D map's own tile source. 2D stays the default and

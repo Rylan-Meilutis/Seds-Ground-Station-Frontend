@@ -194,7 +194,7 @@ export class Map3dView {
       const terrain = await loadTerrain(T, this.origin, {
         extent_m: this.opts.extent_m || TERRAIN_DEFAULTS.extent_m,
         // The heightmap comes from the app (it holds the station credentials); imagery uses the
-        // 2D map's own tile source and caches (ground_map.js gs26FetchMapTileBitmap).
+        // 2D map's own tile source and caches (static/ground_map/06_controls_and_sources.js gs26FetchMapTileBitmap).
         bundle: {heightmap: hm, tiles: this.opts.tiles || null},
         fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
         fetchImage: this.opts.fetchImage,

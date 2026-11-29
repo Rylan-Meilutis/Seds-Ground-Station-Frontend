@@ -1,4 +1,4 @@
-// Map overlay label decluttering in static/ground_map.js: priorities, the
+// Map overlay label decluttering in static/ground_map/: priorities, the
 // collision layout (offset/stack, hide lower priority, pinned always shown),
 // obstacles (stations, rocket, overlay points) and hover/tap reveal.
 // Data: the backend contract fixtures (a stored plan, a simulated LOS cut).
@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../static/ground_map.js'),'utf8');
+const source=(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(path.join(d,f),'utf8')).join(''))(path.join(__dirname,'../static/ground_map'));
 const real=name=>JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/backend-contract',name),'utf8'));
 function runtime(){
  const window={addEventListener(){},localStorage:{getItem(){return null;},setItem(){}},dispatchEvent(){return true;}};

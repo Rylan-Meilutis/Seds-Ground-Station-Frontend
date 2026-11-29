@@ -5,7 +5,7 @@
 // it. The mock draws the overlay in an SVG with the contract palette, so the
 // test checks the shape every renderer relies on: closed [lat, lon] rings for
 // search_swath / uncovered areas, [lat, lon, alt|null] track points, a colour
-// per searcher. The real 2D map draws overlays in ground_map.js (owned by the
+// per searcher. The real 2D map draws overlays in static/ground_map/ (owned by the
 // flight-predict map work); this harness never loads it.
 //
 // Areas are filled without an outline: an outline would trace the zero-width

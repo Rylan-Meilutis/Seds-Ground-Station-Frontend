@@ -1,0 +1,547 @@
+function ensureMarkerStylesOnce() {
+    if (document.getElementById("gs26-marker-styles")) return;
+
+    const style = document.createElement("style");
+    style.id = "gs26-marker-styles";
+    style.textContent = `
+    #ground-map .maplibregl-ctrl-group,
+    #ground-map .gs26-map-zoom-controls {
+      background: var(--gs26-panel-background, #142033);
+      border: 1px solid var(--gs26-border, #46566e);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 3px 12px #0003;
+    }
+    #ground-map .maplibregl-ctrl-group button,
+    #ground-map .gs26-map-zoom-controls button {
+      display: grid; place-items: center; box-sizing: border-box;
+      width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+      padding: 0; margin: 0; border: 0; border-radius: 0;
+      background: var(--gs26-button-background, #1e293b);
+      color: var(--gs26-button-text, #e2e8f0);
+      font: 500 25px/1 system-ui, sans-serif;
+      cursor: pointer; touch-action: manipulation;
+    }
+    #ground-map .maplibregl-ctrl-group button + button,
+    #ground-map .gs26-map-zoom-controls button + button { border-top: 1px solid var(--gs26-border, #46566e); }
+    #ground-map .maplibregl-ctrl-group button:hover:not(:disabled),
+    #ground-map .gs26-map-zoom-controls button:hover:not(:disabled) { filter: brightness(1.15); }
+    #ground-map .maplibregl-ctrl-group button:focus-visible,
+    #ground-map .gs26-map-zoom-controls button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -3px; }
+    #ground-map .maplibregl-ctrl-group button:disabled,
+    #ground-map .gs26-map-zoom-controls button:disabled { opacity: .4; cursor: default; }
+    #ground-map .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,
+    #ground-map .maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon { background-image: none; display: grid; place-items: center; }
+    #ground-map .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon::before { content: "+"; }
+    #ground-map .maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon::before { content: "−"; }
+    .gs26-map-center-control {
+      position: relative;
+    }
+
+    .gs26-map-center-control-icon {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 17px;
+      height: 17px;
+      transform: translate(-50%, -50%);
+      border: 2px solid #0f172a;
+      border-radius: 999px;
+      box-sizing: border-box;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+    }
+
+    .gs26-map-center-control-icon::before,
+    .gs26-map-center-control-icon::after {
+      content: "";
+      position: absolute;
+      background: #0f172a;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .gs26-map-center-control-icon::before {
+      width: 2px;
+      height: 11px;
+    }
+
+    .gs26-map-center-control-icon::after {
+      width: 11px;
+      height: 2px;
+    }
+
+    .gs26-map-center-control[data-mode="follow"] .gs26-map-center-control-icon {
+      background: rgba(15, 23, 42, 0.16);
+    }
+
+    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon {
+      width: 0;
+      height: 0;
+      border-left: 8px solid transparent;
+      border-right: 8px solid transparent;
+      border-bottom: 16px solid #0f172a;
+      border-top: 0;
+      border-radius: 0;
+      background: transparent;
+      transform: translate(-50%, calc(-50% - 1px));
+    }
+
+    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon::before,
+    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon::after {
+      display: none;
+    }
+
+    .gs26-map-north-control {
+      position: relative;
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      padding: 0 !important;
+      line-height: 0;
+    }
+
+    .gs26-map-north-control[hidden] {
+      display: none !important;
+    }
+
+    .gs26-map-north-control-icon {
+      position: relative;
+      width: 18px;
+      height: 18px;
+      display: block;
+      flex: 0 0 auto;
+      margin: 0;
+      transform-origin: 50% 50%;
+      transition: transform 140ms ease;
+    }
+
+    .gs26-map-north-control-icon::before {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 1px;
+      transform: translateX(-50%);
+      width: 0;
+      height: 0;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-bottom: 10px solid #dc2626;
+    }
+
+    .gs26-map-north-control-icon::after {
+      content: "N";
+      position: absolute;
+      left: 50%;
+      bottom: -1px;
+      transform: translateX(-50%);
+      font-size: 8px;
+      font-weight: 800;
+      line-height: 1;
+      color: #0f172a;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+  `;
+    document.head.appendChild(style);
+}
+
+function touchAngle(touches) {
+    const dx = touches[1].clientX - touches[0].clientX;
+    const dy = touches[1].clientY - touches[0].clientY;
+    return normalizeAngle(Math.atan2(dy, dx) * 180.0 / Math.PI);
+}
+
+function touchDistance(touches) {
+    const dx = touches[1].clientX - touches[0].clientX;
+    const dy = touches[1].clientY - touches[0].clientY;
+    return Math.hypot(dx, dy);
+}
+
+function touchMidpoint(touches) {
+    return {
+        x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2,
+    };
+}
+
+function updateUserMarkerRotation() {
+    scheduleOverlaySourceSync();
+}
+
+function updateUserMarkerRotationThrottled(force = false) {
+    const now = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    if (!force && now - lastHeadingVisualSyncAtMs < USER_HEADING_VISUAL_SYNC_MIN_MS) return;
+    lastHeadingVisualSyncAtMs = now;
+    updateUserMarkerRotation();
+}
+
+function centerControlMode() {
+    if (followUserEnabled && orientationMode === "user" && hasUsableUserHeading()) return "user-up";
+    if (followUserEnabled) return "follow";
+    return "idle";
+}
+
+function updateCenterControlAppearance() {
+    if (!mapCenterControl || !mapCenterControl._button) return;
+    const mode = centerControlMode();
+    mapCenterControl._button.setAttribute("data-mode", mode);
+    mapCenterControl._button.title = mode === "user-up" ? "User Up Enabled" : mode === "follow" ? "Auto Center Enabled" : "Center On Me";
+    mapCenterControl._button.setAttribute("aria-label", mode === "user-up" ? "User Up Enabled" : mode === "follow" ? "Auto Center Enabled" : "Center On Me");
+    updateNorthControlAppearance();
+    updateZoomControlAppearance();
+}
+
+function findMapControlButton(className) {
+    try {
+        const container = groundMap && groundMap.getContainer ? groundMap.getContainer() : document;
+        return container ? container.querySelector(`.${className}`) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function setZoomButtonState(button, enabled, label) {
+    if (!button) return;
+    button.disabled = !enabled;
+    button.setAttribute("aria-disabled", enabled ? "false" : "true");
+    button.title = enabled ? label : `${label} unavailable`;
+}
+
+function updateZoomControlAppearance() {
+    if (!groundMap) return;
+    const zoom = Number(groundMap.getZoom && groundMap.getZoom());
+    const minZoom = effectiveMinZoom();
+    const maxZoom = Number.isFinite(currentMaxZoom) ? currentMaxZoom : DEFAULT_MAX_NATIVE_ZOOM + DEFAULT_MAX_OVERZOOM_DELTA;
+    const canZoomIn = Number.isFinite(zoom) && zoom < maxZoom - WHEEL_ZOOM_LIMIT_EPSILON;
+    const canZoomOut = Number.isFinite(zoom) && zoom > minZoom + WHEEL_ZOOM_LIMIT_EPSILON;
+    setZoomButtonState(findMapControlButton("maplibregl-ctrl-zoom-in"), canZoomIn, "Zoom In");
+    setZoomButtonState(findMapControlButton("maplibregl-ctrl-zoom-out"), canZoomOut, "Zoom Out");
+}
+
+function applyZoomButtonCameraFrame(zoom) {
+    const nextZoom = Number(zoom);
+    if (!groundMap || !Number.isFinite(nextZoom)) return false;
+    const followCenter = currentFollowUserZoomCenter();
+    markInternalCameraUpdate(80);
+    if (followCenter) {
+        beginFollowZoomHold(120);
+        return recenterFollowUserDuringZoom(nextZoom);
+    }
+    try {
+        groundMap.jumpTo({
+            zoom: nextZoom, bearing: mapBearingDeg,
+        });
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function finishZoomButtonAnimation() {
+    zoomButtonAnimationFrame = null;
+    zoomButtonAnimationLastAtMs = 0;
+    zoomButtonTargetZoom = null;
+    rememberMapView();
+    persistMapStateSoon();
+    scheduleTrackingTilePrefetch();
+    updateZoomControlAppearance();
+}
+
+function cancelZoomButtonAnimation() {
+    if (zoomButtonAnimationFrame != null) {
+        try {
+            cancelAnimationFrame(zoomButtonAnimationFrame);
+        } catch (e) {
+        }
+        zoomButtonAnimationFrame = null;
+    }
+    zoomButtonAnimationLastAtMs = 0;
+}
+
+function startOrRetargetZoomButtonAnimation(targetZoom) {
+    if (!groundMap || !Number.isFinite(Number(targetZoom))) return false;
+    zoomButtonTargetZoom = Number(targetZoom);
+    if (zoomButtonAnimationFrame != null) {
+        return true;
+    }
+    zoomButtonAnimationLastAtMs = performance.now();
+    const step = safeMapCallback("zoom button animation frame", () => {
+        if (!groundMap || !Number.isFinite(zoomButtonTargetZoom)) {
+            finishZoomButtonAnimation();
+            return;
+        }
+        const now = performance.now();
+        const elapsedSeconds = Math.max(0.001, Math.min(0.05, (now - zoomButtonAnimationLastAtMs) / 1000));
+        zoomButtonAnimationLastAtMs = now;
+
+        const currentZoom = Number(groundMap.getZoom && groundMap.getZoom());
+        if (!Number.isFinite(currentZoom)) {
+            finishZoomButtonAnimation();
+            return;
+        }
+        const diff = zoomButtonTargetZoom - currentZoom;
+        if (Math.abs(diff) <= ZOOM_BUTTON_SETTLE_EPSILON) {
+            applyZoomButtonCameraFrame(zoomButtonTargetZoom);
+            finishZoomButtonAnimation();
+            return;
+        }
+
+        const distanceSpeedup = Math.min(ZOOM_BUTTON_MAX_DISTANCE_SPEEDUP, Math.max(1, Math.abs(diff)));
+        const maxStep = ZOOM_BUTTON_UNITS_PER_SECOND * distanceSpeedup * elapsedSeconds;
+        const nextZoom = currentZoom + Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
+        if (!applyZoomButtonCameraFrame(nextZoom)) {
+            finishZoomButtonAnimation();
+            return;
+        }
+        updateZoomControlAppearance();
+        zoomButtonAnimationFrame = requestAnimationFrame(step);
+    });
+    zoomButtonAnimationFrame = requestAnimationFrame(step);
+    return true;
+}
+
+function applyImmediateZoomStep(delta) {
+    if (!groundMap) return;
+    const currentZoom = Number(groundMap.getZoom && groundMap.getZoom());
+    if (!Number.isFinite(currentZoom)) return;
+    const maxZoom = Number.isFinite(currentMaxZoom) ? currentMaxZoom : DEFAULT_MAX_NATIVE_ZOOM + DEFAULT_MAX_OVERZOOM_DELTA;
+    const baseZoom = Number.isFinite(zoomButtonTargetZoom) ? zoomButtonTargetZoom : currentZoom;
+    const nextZoomTarget = delta > 0 ? Math.floor(baseZoom + WHEEL_ZOOM_LIMIT_EPSILON) + 1 : Math.ceil(baseZoom - WHEEL_ZOOM_LIMIT_EPSILON) - 1;
+    const nextZoom = Math.max(effectiveMinZoom(), Math.min(maxZoom, nextZoomTarget));
+    if (Math.abs(nextZoom - currentZoom) <= WHEEL_ZOOM_LIMIT_EPSILON && Math.abs(nextZoom - baseZoom) <= WHEEL_ZOOM_LIMIT_EPSILON) {
+        updateZoomControlAppearance();
+        return;
+    }
+    zoomButtonTargetZoom = nextZoom;
+    try {
+        if (typeof groundMap.stop === "function") {
+            groundMap.stop();
+        }
+    } catch (e) {
+    }
+    startOrRetargetZoomButtonAnimation(nextZoom);
+    scheduleTrackingTilePrefetch();
+    updateZoomControlAppearance();
+}
+
+function installImmediateZoomButtonHandlers() {
+    if (!groundMap) return;
+    const zoomIn = findMapControlButton("maplibregl-ctrl-zoom-in");
+    const zoomOut = findMapControlButton("maplibregl-ctrl-zoom-out");
+    const install = (button, delta) => {
+        if (!button || button.__gs26_immediate_zoom_installed) return;
+        button.__gs26_immediate_zoom_installed = true;
+        button.addEventListener("click", safeMapCallback("zoom control click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (typeof event.stopImmediatePropagation === "function") {
+                event.stopImmediatePropagation();
+            }
+            if (button.disabled || button.getAttribute("aria-disabled") === "true") return;
+            applyImmediateZoomStep(delta);
+        }), {capture: true});
+    };
+    install(zoomIn, 1);
+    install(zoomOut, -1);
+}
+
+function shouldShowNorthControl() {
+    return Math.abs(shortestAngleDiff(mapBearingDeg, 0)) >= 1.0;
+}
+
+function updateNorthControlAppearance() {
+    if (!mapNorthControl || !mapNorthControl._button || !mapNorthControl._icon) return;
+    const show = shouldShowNorthControl();
+    mapNorthControl._button.hidden = !show;
+    mapNorthControl._button.title = "Reset North Up";
+    mapNorthControl._button.setAttribute("aria-label", "Reset North Up");
+    mapNorthControl._icon.style.transform = `rotate(${-mapBearingDeg}deg)`;
+}
+
+function syncRocketGuideLine(rocketLatLng, userLatLng) {
+    void rocketLatLng;
+    void userLatLng;
+    scheduleOverlaySourceSync();
+}
+
+function syncPointSource(sourceId, latLng) {
+    void sourceId;
+    void latLng;
+    scheduleOverlaySourceSync();
+}
+
+function syncUserHeadingIndicator() {
+    scheduleOverlaySourceSync();
+}
+
+function syncOverlaySourcesNow() {
+    if (!groundMap || !mapReady) return;
+    syncGroundMapFlightTrack();
+    const source = groundMap.getSource(OVERLAY_SOURCE_ID);
+    if (!source) return;
+    const userLatLng = currentUserAnchorLatLng();
+    const displayHeadingDeg = Number.isFinite(userHeadingArrowDeg)
+        ? userHeadingArrowDeg
+        : (Number.isFinite(userHeadingIndicatorDeg)
+            ? userHeadingIndicatorDeg
+            : (Number.isFinite(userHeadingDisplayDeg) ? userHeadingDisplayDeg : userHeadingDeg));
+    const overlaySyncKey = [
+        pointDataKey(lastRocketLatLng),
+        pointDataKey(userLatLng),
+        headingDataKey(userLatLng, displayHeadingDeg),
+        guideLineDataKey(lastRocketLatLng, userLatLng),
+        stationMarkersDataKey(stationMarkers),
+        simTrackDataKey(simTrack),
+    ].join("|");
+    if (overlaySyncKey === lastOverlaySyncKey) {
+        return;
+    }
+    lastOverlaySyncKey = overlaySyncKey;
+    source.setData(
+        overlayFeatureCollection(
+            lastRocketLatLng,
+            userLatLng,
+            hasUsableUserHeading() ? displayHeadingDeg : NaN,
+            stationMarkers,
+            simTrack,
+        ),
+    );
+    // Overlay labels keep clear of the stations and the rocket.
+    scheduleMapOverlayLabelLayout();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Flight track coloured by phase (2D), the 3D map's data hand-off and its imagery source.
+// The station segments the track (GET /api/flight_phases, GET .../replay/trajectory); this only
+// draws it. The palette is CONTRACT.md's and matches station_ui/rendering/three/map-3d.js.
+const GS26_PHASE_COLORS = Object.freeze({pad: "#94a3b8", boost: "#f97316", coast: "#facc15", apogee: "#ffffff", drogue: "#38bdf8", main: "#22c55e", landed: "#a78bfa", unknown: "#64748b"});
+const FLIGHT_TRACK_SOURCE_ID = "gs26-flight-track";
+const FLIGHT_TRACK_LAYER_ID = "gs26-flight-track-line";
+const FLIGHT_TRACK_MARKER_LAYER_ID = "gs26-flight-track-markers";
+let flightTrackDoc = null;
+let flightTrackSyncKey = "";
+
+function flightTrackPhaseAt(phases, t) {
+    if (!Array.isArray(phases) || !Number.isFinite(t)) return null;
+    let found = -1;
+    for (let i = 0; i < phases.length; i++) {
+        if (phases[i] && phases[i].start_ms <= t) found = i; else break;
+    }
+    if (found < 0) return null;
+    const segment = phases[found];
+    const last = found === phases.length - 1;
+    if (Number.isFinite(segment.end_ms) && (t > segment.end_ms || (t === segment.end_ms && !last))) return null;
+    return segment.phase;
+}
+
+/** GeoJSON of a phase-segmented track: one LineString per contiguous phase run, plus the apogee. */
+function flightTrackFeatureCollection(doc) {
+    const features = [];
+    const points = Array.isArray(doc && doc.points) ? doc.points.slice(0, 8192) : [];
+    let run = null;
+    for (const p of points) {
+        const lat = Number(p && p.latitude), lon = Number(p && p.longitude);
+        if (!isUsableLatLng(lat, lon)) continue;
+        const phase = (typeof p.phase === "string" && p.phase) || flightTrackPhaseAt(doc.phases, p.timestamp_ms) || "unknown";
+        if (run && run.phase === phase && p.break_before !== true) {
+            run.coordinates.push([lon, lat]);
+            continue;
+        }
+        const start = run && p.break_before !== true ? [run.coordinates[run.coordinates.length - 1]] : [];
+        run = {phase, coordinates: start.concat([[lon, lat]])};
+        features.push({type: "Feature", geometry: {type: "LineString", coordinates: run.coordinates}, properties: {phase, color: GS26_PHASE_COLORS[phase] || GS26_PHASE_COLORS.unknown}});
+    }
+    const lines = features.filter(f => f.geometry.coordinates.length >= 2);
+    const apogee = (Array.isArray(doc && doc.events) ? doc.events : []).find(e => e && e.kind === "apogee" && isUsableLatLng(Number(e.latitude), Number(e.longitude)));
+    if (apogee) {
+        lines.push({type: "Feature", geometry: {type: "Point", coordinates: [Number(apogee.longitude), Number(apogee.latitude)]}, properties: {phase: "apogee", color: GS26_PHASE_COLORS.apogee}});
+    }
+    return {type: "FeatureCollection", features: lines};
+}
+
+function syncGroundMapFlightTrack() {
+    if (!groundMap || !mapReady || usingRasterFallback()) return;
+    try {
+        const data = flightTrackFeatureCollection(flightTrackDoc);
+        const key = `${data.features.length}:${JSON.stringify(data.features.map(f => [f.properties.phase, f.geometry.coordinates.length, f.geometry.coordinates[f.geometry.coordinates.length - 1]]))}`;
+        let source = groundMap.getSource(FLIGHT_TRACK_SOURCE_ID);
+        if (!source) {
+            const before = ((groundMap.getStyle() || {}).layers || []).find(layer => layer.source === OVERLAY_SOURCE_ID);
+            groundMap.addSource(FLIGHT_TRACK_SOURCE_ID, {type: "geojson", data});
+            groundMap.addLayer({id: FLIGHT_TRACK_LAYER_ID, type: "line", source: FLIGHT_TRACK_SOURCE_ID, filter: ["==", ["geometry-type"], "LineString"],
+                layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-color": ["get", "color"], "line-width": 3.5}}, before ? before.id : undefined);
+            groundMap.addLayer({id: FLIGHT_TRACK_MARKER_LAYER_ID, type: "circle", source: FLIGHT_TRACK_SOURCE_ID, filter: ["==", ["geometry-type"], "Point"],
+                paint: {"circle-radius": 6, "circle-color": ["get", "color"], "circle-stroke-color": "#0f172a", "circle-stroke-width": 2}}, before ? before.id : undefined);
+            flightTrackSyncKey = key;
+            return;
+        }
+        if (key === flightTrackSyncKey) return;
+        flightTrackSyncKey = key;
+        source.setData(data);
+    } catch (error) {
+        reportMapRuntimeError("flight track sync failed", error);
+    }
+}
+
+/** The current flight's track with the station's phase segmentation (null clears it). */
+function setGroundMapFlightTrack(doc) {
+    flightTrackDoc = doc && typeof doc === "object" ? doc : null;
+    window.__gs26_flight_track = flightTrackDoc;
+    flightTrackSyncKey = flightTrackDoc ? flightTrackSyncKey : "";
+    syncGroundMapFlightTrack();
+    try {
+        window.dispatchEvent(new CustomEvent("gs26-flight-track"));
+    } catch (e) {
+    }
+}
+
+/** One imagery tile for the 3D map through the 2D map's own source, caches and validation. */
+async function fetchGroundMapTileBitmap(z, x, y) {
+    const tilesUrl = effectivePrefetchTilesUrl();
+    const url = resolvePrefetchTileUrl(tilesUrl, z, x, y);
+    if (!url || typeof createImageBitmap !== "function") return null;
+    const cacheName = tileCacheName(tilesUrl);
+    const data = (await readCachedTileArrayBuffer(cacheName, url)) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
+    if (!data || !isRasterTileData(data)) return null;
+    return await createImageBitmap(new Blob([data]));
+}
+
+window.GS26_PHASE_COLORS = GS26_PHASE_COLORS;
+window.setGroundMapFlightTrack = setGroundMapFlightTrack;
+window.gs26FetchMapTileBitmap = fetchGroundMapTileBitmap;
+
+function setGroundMapStations(list) {
+    const next = normalizeStationMarkers(list);
+    if (stationMarkersDataKey(next) === stationMarkersDataKey(stationMarkers)) return;
+    stationMarkers = next;
+    if (usingRasterFallback()) {
+        renderRasterFallbackMap();
+    }
+    scheduleOverlaySourceSync();
+    try {
+        window.dispatchEvent(new CustomEvent("gs26-map-stations"));
+    } catch (e) {
+    }
+}
+
+function setGroundMapSimTrack(list) {
+    const next = normalizeSimTrack(list);
+    if (simTrackDataKey(next) === simTrackDataKey(simTrack)) return;
+    simTrack = next;
+    scheduleOverlaySourceSync();
+}
+
+function scheduleOverlaySourceSync() {
+    if (!mapRuntimeActive || !groundMap || !mapReady) return;
+    if (overlaySourceSyncFrame != null) return;
+    overlaySourceSyncFrame = requestAnimationFrame(safeMapCallback("overlay source sync frame", () => {
+        overlaySourceSyncFrame = null;
+        const nowMs = performance.now();
+        if (lastOverlaySyncAtMs > 0 && nowMs - lastOverlaySyncAtMs < OVERLAY_SYNC_MIN_INTERVAL_MS) {
+            scheduleOverlaySourceSync();
+            return;
+        }
+        lastOverlaySyncAtMs = nowMs;
+        syncOverlaySourcesNow();
+    }));
+}
+

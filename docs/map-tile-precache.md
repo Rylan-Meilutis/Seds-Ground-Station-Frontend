@@ -5,8 +5,8 @@ once (and offline) the first time the operator opens it, the app caches the
 tiles of that first view in the background beforehand. The job is short and
 bounded; once the map is on screen, the map's own tile loading takes over.
 
-The code is in `static/ground_map.js` (`schedulePrecache` and the functions
-after it); the Map Tile Prefetch switch in Settings turns it off.
+The code is in `static/ground_map/05_prefetch.js` (`schedulePrecache` and the
+functions after it); the Map Tile Prefetch switch in Settings turns it off.
 
 ## What it caches
 

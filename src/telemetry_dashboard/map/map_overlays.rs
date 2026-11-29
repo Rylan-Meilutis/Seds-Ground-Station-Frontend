@@ -2,7 +2,7 @@
 //! markers and areas the backend sends for a flight plan, a loss-of-signal
 //! prediction or search coverage. The UI never computes them; it hands the
 //! backend's JSON to `window.setGroundMapOverlays(provider, overlays)`
-//! (static/ground_map.js), which draws them on the 2D map and publishes
+//! (static/ground_map/12_overlays.js), which draws them on the 2D map and publishes
 //! `window.__gs26_map_overlays` for the 3D views.
 use serde::{Deserialize, Serialize};
 
@@ -60,7 +60,7 @@ impl MapOverlay {
 }
 
 /// JS that replaces one provider's overlays. It is kept as pending when the
-/// map script has not loaded yet; ground_map.js applies pending overlays when
+/// map script has not loaded yet; static/ground_map/13_api.js applies pending overlays when
 /// it starts.
 pub(crate) fn overlays_js(provider: &str, overlays: &[MapOverlay]) -> String {
     let provider = serde_json::to_string(provider).unwrap_or_else(|_| "\"\"".into());
