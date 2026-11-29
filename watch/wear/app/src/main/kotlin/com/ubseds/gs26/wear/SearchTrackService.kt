@@ -42,8 +42,8 @@ import kotlinx.coroutines.launch
  * recorder, buffer and relay as with the app open. It keeps the Data Layer
  * listener so the watch learns when the search ends.
  *
- * A plain ongoing notification, not the Ongoing Activity API: that needs
- * androidx.wear:wear-ongoing, which the build does not use yet.
+ * The ongoing notification is also a Wear OS Ongoing Activity ([Ongoing]):
+ * a pin icon on the watch face while the track is shared.
  */
 class SearchTrackService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -139,15 +139,15 @@ class SearchTrackService : Service() {
             this, 1, Intent(this, SearchTrackService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_search_track)
             .setContentTitle("Recovery search")
             .setContentText("Sharing this watch's track · Stop any time")
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_LOCATION_SHARING)
             .setContentIntent(open)
             .addAction(0, "Stop sharing", stop)
-            .build()
+        return Ongoing.notification(this, NOTIFICATION_ID, builder, R.drawable.ic_search_track, "Sharing search track", open)
     }
 
     companion object {

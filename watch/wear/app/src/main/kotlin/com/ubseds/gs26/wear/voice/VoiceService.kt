@@ -14,15 +14,21 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.ubseds.gs26.wear.MainActivity
+import com.ubseds.gs26.wear.Ongoing
+import com.ubseds.gs26.wear.PhoneLink
 import com.ubseds.gs26.wear.R
 
 /**
  * Keeps voice chat running with the wrist down or another app in front: a
- * foreground service of type `microphone` while [VoiceEngine] is joined.
- * Started only from the voice page (Android requires the app in front to
- * start a microphone service); Leave stops it.
+ * foreground service of type `microphone` while [VoiceEngine] is joined,
+ * shown on the watch face as an Ongoing Activity. It also holds the phone
+ * link ([PhoneLink.start]) so the data stays live during the call, like the
+ * Apple Watch. Started only from the voice page (Android requires the app
+ * in front to start a microphone service); Leave stops it.
  */
 class VoiceService : Service() {
+    private var linked = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -45,12 +51,21 @@ class VoiceService : Service() {
         if (!engine.ui.value.joined) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!linked) {
+            linked = true
+            PhoneLink.get(this).start()
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         VoiceEngine.get(this).leave()
+        if (linked) {
+            linked = false
+            PhoneLink.get(this).stop()
+        }
         super.onDestroy()
     }
 
@@ -69,7 +84,7 @@ class VoiceService : Service() {
             this, 1, Intent(this, VoiceService::class.java).setAction(ACTION_LEAVE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, CHANNEL)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_voice)
             .setContentTitle("GS voice chat")
             .setContentText("Joined · open for push-to-talk")
@@ -77,7 +92,7 @@ class VoiceService : Service() {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(open)
             .addAction(0, "Leave", leave)
-            .build()
+        return Ongoing.notification(this, NOTIFICATION_ID, builder, R.drawable.ic_voice, "Voice chat", open)
     }
 
     companion object {

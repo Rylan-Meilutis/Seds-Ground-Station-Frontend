@@ -5,13 +5,18 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -56,6 +61,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -94,6 +101,13 @@ data class VoiceUi(
  * token (core `voiceTransport`), else relays through the phone; captures
  * 16 kHz mono while joined and sends only while push-to-talk is on; plays
  * every speaker through the core [VoiceMixer].
+ *
+ * Robustness, as on the Apple Watch: never two connections (one session
+ * at a time, a connection opened by a superseded session is closed at once);
+ * a joined connection the station has been silent on for 12 s
+ * (`Voice.SILENCE_MS`) is redialled with the usual backoff; a route change
+ * (a headset connecting or going), regained audio focus after an
+ * interruption, or a failed microphone/speaker rebuilds the audio streams.
  */
 class VoiceEngine private constructor(context: Context) {
     private val app = context.applicationContext
@@ -120,6 +134,25 @@ class VoiceEngine private constructor(context: Context) {
     private var directFailures = 0
     private var recordThread: Thread? = null
     private var playThread: Thread? = null
+    /** One session (and so one socket or relay) at a time. */
+    private val sessionLock = Mutex()
+    /** Bumped by every join/leave; a session of an older generation stops and closes what it opened. */
+    @Volatile private var generation = 0
+    /** Bumped by every audio (re)build; stream threads of an older one exit. */
+    @Volatile private var audioGeneration = 0
+    private var rebuildJob: Job? = null
+    private var focusRequest: AudioFocusRequest? = null
+    @Volatile private var focusLost = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    /** Registering the route callback reports the current devices at once: not a change. */
+    @Volatile private var routeQuietUntil = 0L
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            if (SystemClock.elapsedRealtime() >= routeQuietUntil) rebuildAudio("route: device added")
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = rebuildAudio("route: device removed")
+    }
 
     private val settings: VoiceSetting get() = link.state.value.settings.voice
     val volume: Int get() = volumeOverride ?: settings.volume
@@ -144,12 +177,14 @@ class VoiceEngine private constructor(context: Context) {
         synchronized(pttLock) { ptt.toggle = settings.toggle }
         _ui.value = VoiceUi(joined = true, status = "Connecting…", channel = settings.channelLabel, codec = codec)
         startAudio()
-        session = scope.launch { runSession() }
+        val gen = ++generation
+        session = scope.launch { sessionLock.withLock { runSession(gen) } }
     }
 
     fun leave() {
         if (!running) return
         running = false
+        generation++
         apply(synchronized(pttLock) { ptt.event("leave") })
         session?.cancel()
         transport?.close()
@@ -193,10 +228,11 @@ class VoiceEngine private constructor(context: Context) {
         fun close()
     }
 
-    private suspend fun runSession() {
+    private suspend fun runSession(gen: Int) {
         var attempt = 0
         val random = SecureRandom()
-        while (running && scope.isActive) {
+        val current = { running && gen == generation }
+        while (current() && scope.isActive) {
             val provision = link.direct.state.value.provision
             val granted = provision?.configured == true && provision.voice
             val reachable = link.phoneReachable.value
@@ -217,17 +253,22 @@ class VoiceEngine private constructor(context: Context) {
                 _ui.update { it.copy(error = e.message ?: "cannot connect") }
                 null
             }
+            if (t != null && !current()) {
+                // Left (or rejoined) while connecting: never keep a second socket.
+                t.close()
+                break
+            }
             if (t != null) {
                 transport = t
-                serverError = runConnected(t)
+                serverError = runConnected(t, current)
                 t.close()
-                transport = null
+                if (transport === t) transport = null
             }
             apply(synchronized(pttLock) { ptt.event("disconnect") })
             selfId = null
             roster = emptyList()
             mixer.clear()
-            if (!running) break
+            if (!current()) break
             if (!voiceRetryable(serverError)) {
                 _ui.update { it.copy(connected = false, path = null, status = "Voice refused", error = serverError) }
                 break
@@ -240,12 +281,12 @@ class VoiceEngine private constructor(context: Context) {
     }
 
     /** Runs one connection until it drops; returns the station's refusal, if any. */
-    private suspend fun runConnected(t: Transport): String? {
+    private suspend fun runConnected(t: Transport, current: () -> Boolean): String? {
         var lastPing = System.currentTimeMillis()
         var lastHeard = System.currentTimeMillis()
         var serverError: String? = null
         var joined = false
-        while (running) {
+        while (current()) {
             val msg = withTimeoutOrNull(500) { incoming.receive() }
             val now = System.currentTimeMillis()
             when (msg) {
@@ -263,7 +304,11 @@ class VoiceEngine private constructor(context: Context) {
                 if (t.path == "direct") directFailures++
                 return null
             }
-            if (now - lastHeard > 45_000) return null
+            if (now - lastHeard > Voice.SILENCE_MS) {
+                // The station answers every ping and sends the roster: gone quiet means lost.
+                Log.i(TAG, "no message from the station for ${Voice.SILENCE_MS / 1000} s; reconnecting")
+                return null
+            }
         }
         return serverError
     }
@@ -421,28 +466,79 @@ class VoiceEngine private constructor(context: Context) {
 
     // --- Audio --------------------------------------------------------------------
 
-    @SuppressLint("MissingPermission") // checked in join()
+    /** Joining: communication mode, audio focus, route watching, then the streams. */
     private fun startAudio() {
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        focusLost = false
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(VOICE_ATTRIBUTES)
+            .setOnAudioFocusChangeListener({ change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> focusLost = true
+                    AudioManager.AUDIOFOCUS_GAIN -> if (focusLost) {
+                        focusLost = false
+                        rebuildAudio("interruption ended")
+                    }
+                }
+            }, mainHandler)
+            .build()
+        focusRequest = focus
+        audio.requestAudioFocus(focus)
+        routeQuietUntil = SystemClock.elapsedRealtime() + ROUTE_QUIET_MS
+        audio.registerAudioDeviceCallback(deviceCallback, mainHandler)
         applyRoute()
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        startStreams(++audioGeneration)
+    }
+
+    /**
+     * Rebuilds the microphone and speaker streams (debounced): after a route
+     * change or an interruption Android may leave them dead or on the old
+     * device, which otherwise goes quiet without an error.
+     */
+    private fun rebuildAudio(why: String) {
+        if (!running) return
+        rebuildJob?.cancel()
+        rebuildJob = scope.launch {
+            delay(REBUILD_DEBOUNCE_MS)
+            if (!running) return@launch
+            Log.i(TAG, "rebuilding audio ($why)")
+            val gen = ++audioGeneration
+            joinStreams()
+            if (!running || gen != audioGeneration) return@launch
+            applyRoute()
+            startStreams(gen)
+        }
+    }
+
+    @SuppressLint("MissingPermission") // checked in join()
+    private fun startStreams(gen: Int) {
+        val live = { running && gen == audioGeneration }
         val fmtOut = AudioFormat.Builder().setSampleRate(Voice.SAMPLE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
         val outMin = AudioTrack.getMinBufferSize(Voice.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val track = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(fmtOut)
-            .setBufferSizeInBytes(maxOf(outMin, Voice.FRAME_BYTES * 4)).setTransferMode(AudioTrack.MODE_STREAM).build()
         val inMin = AudioRecord.getMinBufferSize(Voice.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, Voice.SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inMin, Voice.FRAME_BYTES * 4))
+        val track: AudioTrack
+        val record: AudioRecord
+        try {
+            track = AudioTrack.Builder().setAudioAttributes(VOICE_ATTRIBUTES).setAudioFormat(fmtOut)
+                .setBufferSizeInBytes(maxOf(outMin, Voice.FRAME_BYTES * 4)).setTransferMode(AudioTrack.MODE_STREAM).build()
+            record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, Voice.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(inMin, Voice.FRAME_BYTES * 4))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "audio streams unavailable", e)
+            scope.launch { delay(1_000); rebuildAudio("streams unavailable") }
+            return
+        }
         track.play()
         playThread = thread(name = "gs-voice-play", isDaemon = true) {
             try {
-                while (running) {
+                while (live()) {
                     // Blocking write paces the loop at real time (20 ms per frame).
                     val frame = mixer.pull(volume)
-                    track.write(frame, 0, frame.size)
+                    if (track.write(frame, 0, frame.size) < 0) {
+                        rebuildAudio("speaker failed")
+                        break
+                    }
                 }
             } finally {
                 runCatching { track.stop(); track.release() }
@@ -452,11 +548,16 @@ class VoiceEngine private constructor(context: Context) {
             val buf = ShortArray(Voice.FRAME_SAMPLES)
             try {
                 record.startRecording()
-                while (running) {
+                while (live()) {
                     var got = 0
-                    while (got < buf.size && running) {
+                    while (got < buf.size && live()) {
                         val n = record.read(buf, got, buf.size - got)
-                        if (n <= 0) break
+                        if (n < 0) {
+                            // ERROR_DEAD_OBJECT and friends: the input went with a route change.
+                            rebuildAudio("microphone failed ($n)")
+                            return@thread
+                        }
+                        if (n == 0) break
                         got += n
                     }
                     if (got < buf.size) continue
@@ -475,9 +576,18 @@ class VoiceEngine private constructor(context: Context) {
         }
     }
 
-    private fun stopAudio() {
+    private fun joinStreams() {
         recordThread?.join(500); playThread?.join(500)
         recordThread = null; playThread = null
+    }
+
+    private fun stopAudio() {
+        rebuildJob?.cancel()
+        audioGeneration++
+        runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+        focusRequest?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
+        focusRequest = null
+        joinStreams()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
         audio.mode = AudioManager.MODE_NORMAL
     }
@@ -523,6 +633,12 @@ class VoiceEngine private constructor(context: Context) {
         private const val TAG = "GsVoice"
         /** Relay: frames per watch message (100 ms). */
         private const val RELAY_BATCH = 5
+        /** Route callbacks come in bursts (a headset reports several devices). */
+        private const val REBUILD_DEBOUNCE_MS = 300L
+        private const val ROUTE_QUIET_MS = 1_000L
+        private val VOICE_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
         @SuppressLint("StaticFieldLeak")
         @Volatile private var instance: VoiceEngine? = null
