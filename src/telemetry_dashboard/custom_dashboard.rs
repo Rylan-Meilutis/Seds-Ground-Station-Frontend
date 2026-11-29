@@ -3,6 +3,9 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 #[path = "dashboard_card_values.rs"]
 mod card_values;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "alloc_budget_tests.rs"]
+mod alloc_budget_tests;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Card {
