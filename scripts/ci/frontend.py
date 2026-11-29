@@ -31,6 +31,7 @@ import tomllib
 import urllib.parse
 import urllib.request
 import urllib.error
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORMS = json.loads((Path(__file__).parent / "platforms.json").read_text())
@@ -913,6 +914,14 @@ STORES = {
     "play-promote": ("android", PLAY_STORE_SECRETS, PLAY_STORE_SECRETS),
 }
 STORE_OUTPUTS = {"ios": Path("dist/ipas/UBSEDS GS.ipa"), "android": Path("dist/SEDS GS.aab")}
+# The TestFlight build keeps the debug symbols its crash reports need. rustc
+# writes line tables into a dSYM (dsymutil) before stripping debug info from
+# the executable, so the shipped binary keeps only its symbol table, as before.
+IOS_STORE_SYMBOLS_ENV = {"CARGO_PROFILE_RELEASE_DEBUG": "line-tables-only",
+                         "CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO": "packed",
+                         "CARGO_PROFILE_RELEASE_STRIP": "debuginfo"}
+IOS_STORE_RUST_OUTPUT = Path("target/aarch64-apple-ios/release")
+IOS_STORE_SYMBOLS = Path("dist/symbols")
 
 
 def release_version(tag):
@@ -1709,6 +1718,8 @@ def store_build(name):
     for tool in ["dx", "wasm-bindgen", "wasm-opt", "esbuild"]:
         if not shutil.which(tool, path=env["PATH"]):
             raise RuntimeError(f"Missing prepared tool: {tool}")
+    if name == "ios":
+        env.update(IOS_STORE_SYMBOLS_ENV)
     watch = name == "ios" and bool(env.get(IOS_WATCH_PROFILE_ENV))
     if watch and not shutil.which("xcodegen", path=env["PATH"]):
         raise RuntimeError("Embedding the Apple Watch app needs xcodegen (brew install xcodegen); see CI-RUNNERS.md")
@@ -1724,6 +1735,89 @@ def store_build(name):
     output = ROOT / STORE_OUTPUTS[name]
     if output.is_symlink() or not output.is_file():
         raise RuntimeError(f"Store build produced no {output.relative_to(ROOT)}")
+
+
+def macho_uuids(path):
+    """{(arch, UUID)} of a Mach-O file or dSYM bundle, from `dwarfdump --uuid`."""
+    result = subprocess.run(["xcrun", "dwarfdump", "--uuid", str(path)], capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"dwarfdump --uuid {path} failed:\n{result.stdout}{result.stderr}")
+    return parse_dwarfdump_uuids(result.stdout)
+
+
+def parse_dwarfdump_uuids(text):
+    return {(arch, uuid.upper()) for uuid, arch in
+            re.findall(r"^UUID: ([0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}) \(([^)]+)\)", text, re.MULTILINE)}
+
+
+def dsym_bundles(root):
+    """Every *.dSYM bundle under `root` (not descending into the bundles)."""
+    found = []
+    for directory, subdirectories, _ in os.walk(root):
+        found += [Path(directory) / d for d in subdirectories if d.endswith(".dSYM")]
+        subdirectories[:] = sorted(d for d in subdirectories if not d.endswith(".dSYM"))
+    # Cargo's uplifted copy (outside deps/) first; both copies are identical.
+    return sorted(found, key=lambda bundle: ("deps" in bundle.relative_to(root).parts, str(bundle)))
+
+
+def matching_dsym(executable, bundles, uuids=None):
+    """The dSYM whose UUIDs are exactly the executable's: only those symbols
+    describe the binary that crashed."""
+    uuids = uuids or macho_uuids
+    wanted = uuids(executable)
+    if not wanted:
+        raise RuntimeError(f"{executable.name} has no LC_UUID; its crash reports cannot be symbolicated")
+    for bundle in bundles:
+        if uuids(bundle) == wanted:
+            return bundle, wanted
+    listed = ", ".join(f"{uuid} ({arch})" for arch, uuid in sorted(wanted))
+    raise RuntimeError(f"No dSYM under {IOS_STORE_RUST_OUTPUT} matches {executable.name} {listed}; "
+                       f"the store build must run with {sorted(IOS_STORE_SYMBOLS_ENV)}")
+
+
+def add_ipa_symbols(ipa, symbols):
+    """Append App Store symbol files as Symbols/ beside Payload/ (as an Xcode
+    export with symbols does), so TestFlight crash reports symbolicate. The
+    signed app under Payload/ is not touched."""
+    files = sorted(p for p in symbols.rglob("*") if p.is_file())
+    if not files:
+        raise RuntimeError("`symbols` produced no App Store symbol files")
+    with zipfile.ZipFile(ipa, "a", compression=zipfile.ZIP_DEFLATED) as archive:
+        if any(name.startswith("Symbols/") for name in archive.namelist()):
+            raise RuntimeError(f"{ipa.name} already has Symbols/")
+        for path in files:
+            archive.write(path, "Symbols/" + path.relative_to(symbols).as_posix())
+    return [path.name for path in files]
+
+
+def store_symbols(name):
+    """Keep the TestFlight build's dSYM (dist/symbols, uploaded as a workflow
+    artifact) and add its App Store symbols to the IPA before upload."""
+    if name != "ios":
+        raise RuntimeError(f"{name} has no store symbols step")
+    ipa = ROOT / STORE_OUTPUTS["ios"]
+    kept = ROOT / IOS_STORE_SYMBOLS
+    if kept.exists() or kept.is_symlink():
+        raise RuntimeError(f"Refusing stale {IOS_STORE_SYMBOLS}; use a fresh checkout")
+    with tempfile.TemporaryDirectory(prefix="ipa-symbols-") as temp:
+        temp = Path(temp)
+        quiet_run(["ditto", "-x", "-k", str(ipa), str(temp / "ipa")], "Unpacking the IPA")
+        apps = sorted((temp / "ipa" / "Payload").glob("*.app"))
+        if len(apps) != 1:
+            raise RuntimeError(f"Expected one app in the IPA Payload, found {len(apps)}")
+        executable = apps[0] / plistlib.loads((apps[0] / "Info.plist").read_bytes())["CFBundleExecutable"]
+        bundle, uuids = matching_dsym(executable, dsym_bundles(ROOT / IOS_STORE_RUST_OUTPUT))
+        dsym = kept / f"{apps[0].name}.dSYM"
+        shutil.copytree(bundle, dsym, symlinks=True)
+        dwarf = sorted((dsym / "Contents/Resources/DWARF").glob("*"))
+        if len(dwarf) != 1:
+            raise RuntimeError(f"Expected one DWARF file in {dsym.name}, found {len(dwarf)}")
+        quiet_run(["xcrun", "symbols", "-noTextInSOD", "-noDaemon", "-arch", "all",
+                   "-symbolsPackageDir", str(temp / "Symbols"), str(dwarf[0])], "Generating App Store symbols")
+        added = add_ipa_symbols(ipa, temp / "Symbols")
+    job_summary(["### iOS debug symbols",
+                 *[f"- `{executable.name}` {uuid} ({arch}): `{IOS_STORE_SYMBOLS / dsym.name}`" for arch, uuid in sorted(uuids)],
+                 f"- App Store symbols in the IPA: {', '.join(f'`{n}`' for n in added)}"])
 
 
 def bundletool_value(aab, xpath):
@@ -2481,8 +2575,8 @@ def main():
     parser.add_argument("action", choices=["bootstrap", "refetch", "build", "release-version", "release-guard",
                                            "release-android-signing", "release-macos-signing", "release-ios-signing",
                                            "release-build", "release-verify", "release-stage", "release-checksums",
-                                           "release-store-check", "release-store-build", "release-store-verify",
-                                           "release-store-upload", "release-store-promote", "release-cleanup"])
+                                           "release-store-check", "release-store-build", "release-store-symbols",
+                                           "release-store-verify", "release-store-upload", "release-store-promote", "release-cleanup"])
     parser.add_argument("--target", choices=[p["target"] for p in PLATFORMS], default=os.environ.get("CI_FRONTEND_TARGET"))
     parser.add_argument("--profile", choices=["debug", "release"], default=os.environ.get("CI_FRONTEND_PROFILE", "release"))
     parser.add_argument("--tag", help="release-version: the pushed tag, e.g. v0.3.1b36")
@@ -2491,8 +2585,8 @@ def main():
     parser.add_argument("--store", choices=sorted(STORES), help="release-store-check: the store (or promotion) to check")
     args = parser.parse_args()
     if args.action in {"bootstrap", "build", "release-build", "release-verify", "release-stage",
-                       "release-store-build", "release-store-verify", "release-store-upload",
-                       "release-store-promote"} and not args.target:
+                       "release-store-build", "release-store-symbols", "release-store-verify",
+                       "release-store-upload", "release-store-promote"} and not args.target:
         parser.error(f"{args.action} needs --target or CI_FRONTEND_TARGET")
     if args.action in {"release-guard", "release-store-verify", "release-store-upload", "release-store-promote"}:
         args.tag = args.tag or os.environ.get("RELEASE_TAG")
@@ -2525,6 +2619,8 @@ def main():
         prepare_ios_release_signing()
     elif args.action == "release-store-build":
         store_build(args.target)
+    elif args.action == "release-store-symbols":
+        store_symbols(args.target)
     elif args.action == "release-store-verify":
         store_verify(args.target, args.tag)
     elif args.action == "release-store-upload":

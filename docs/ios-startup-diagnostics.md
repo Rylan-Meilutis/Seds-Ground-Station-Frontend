@@ -2,9 +2,9 @@
 
 The iOS app keeps `Documents/GS26Diagnostics/launch-current.txt` and one previous
 launch report. Retrieve the folder through the app's Documents in Files or Finder
-File Sharing. These reports contain fixed startup milestones and Rust panic line
-and column numbers only; they contain no panic payload, account, token, URL, or
-settings. Each report is limited to 64 KiB. Repeated component renders do not grow
+File Sharing. These reports contain fixed startup milestones and the source file,
+line and column of each Rust panic only; they contain no panic payload, account,
+token, URL, or settings. Each report is limited to 64 KiB. Repeated component renders do not grow
 the report. Failure to write a report does not prevent launch.
 
 Milestones distinguish entry into Rust, panic-hook installation, TLS-provider

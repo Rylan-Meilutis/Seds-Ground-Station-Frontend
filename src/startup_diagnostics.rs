@@ -100,17 +100,24 @@ pub(crate) fn mark(stage: Stage) {
 pub(crate) fn panic_location(location: Option<&Location<'_>>) {
     if let Some(report) = REPORT.get() {
         if let Ok(mut report) = report.try_lock() {
-            // No panic payload, request URL, user data, or environment values.
-            let text = match location {
-                Some(location) => format!(
-                    "rust_panic line={} column={}\n",
-                    location.line(),
-                    location.column()
-                ),
-                None => "rust_panic location_unavailable\n".to_owned(),
-            };
-            let _ = report.append(&text);
+            let _ = report.append(&panic_line(location));
         }
+    }
+}
+
+/// No panic payload, request URL, user data, or environment values: only the
+/// source location compiled into the binary. The file names which code
+/// panicked when a panic inside a native callback aborts the app, whose crash
+/// report no longer has the panicking frames.
+fn panic_line(location: Option<&Location<'_>>) -> String {
+    match location {
+        Some(location) => format!(
+            "rust_panic file={} line={} column={}\n",
+            location.file().replace(['\n', '\r'], " "),
+            location.line(),
+            location.column()
+        ),
+        None => "rust_panic location_unavailable\n".to_owned(),
     }
 }
 
@@ -154,6 +161,16 @@ mod tests {
             "GS26 launch diagnostics v1\nrust_main_entered\n"
         );
         fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_panic_records_its_source_file_line_and_column_only() {
+        let here = Location::caller();
+        assert_eq!(
+            panic_line(Some(here)),
+            format!("rust_panic file={} line={} column={}\n", file!(), here.line(), here.column())
+        );
+        assert!(panic_line(Some(here)).contains("src/startup_diagnostics.rs"));
+        assert_eq!(panic_line(None), "rust_panic location_unavailable\n");
     }
     #[test]
     fn storage_failure_does_not_require_private_library_fallback() {
