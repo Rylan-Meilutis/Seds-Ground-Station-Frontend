@@ -116,6 +116,11 @@ let mapReady = false;
 let userAutoCenterDone = false;
 let mapMovedByViewer = false;
 let mapRuntimeActive = true;
+// The map tab asks for the runtime (setGroundMapRuntimeActive); the 3D view
+// covers the map while it shows (setGroundMapCovered). Either one off pauses
+// the marker, overlay and camera work that makes MapLibre redraw.
+let mapRuntimeRequested = true;
+let mapCoveredBy3d = false;
 let trackedAssetLabel = "Tracked Asset";
 let mapNavigationControl = null;
 let mapCenterControl = null;
@@ -4091,7 +4096,17 @@ function cancelHeadingAnimation() {
 }
 
 function setGroundMapRuntimeActive(active) {
-    const next = active !== false;
+    mapRuntimeRequested = active !== false;
+    applyGroundMapRuntimeActive();
+}
+
+function setGroundMapCovered(covered) {
+    mapCoveredBy3d = covered === true;
+    applyGroundMapRuntimeActive();
+}
+
+function applyGroundMapRuntimeActive() {
+    const next = mapRuntimeRequested && !mapCoveredBy3d;
     if (mapRuntimeActive === next) return;
     mapRuntimeActive = next;
     try {
@@ -7042,6 +7057,8 @@ function rasterFallbackOverlaySvg(project, width, height) {
     api.reloadPersistedMapState = safeMapCallback("api reloadPersistedMapState", loadPersistedMapState);
     window.__gs26_reload_persisted_map_state = api.reloadPersistedMapState;
     window.setGroundMapRuntimeActive = api.setGroundMapRuntimeActive;
+    api.setGroundMapCovered = safeMapCallback("api setGroundMapCovered", setGroundMapCovered);
+    window.setGroundMapCovered = api.setGroundMapCovered;
 
     api.state = api.state || {};
     Object.assign(api.state, {

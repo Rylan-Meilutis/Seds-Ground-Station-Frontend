@@ -450,7 +450,12 @@ export class Map3dView {
 }
 
 /** Disposes views whose element left the document (the map tab unmounted or remounted). */
-export function disposeDetached() {for (const view of [...VIEWS]) if (!view.host.isConnected) view.dispose();}
+export function disposeDetached() {
+  let disposed = false;
+  for (const view of [...VIEWS]) if (!view.host.isConnected) {view.dispose();disposed = true;}
+  // A 2D map shown later (another page, a remount) is no longer covered.
+  if (disposed && !VIEWS.size) window.setGroundMapCovered?.(false);
+}
 
 /** Mounts the 3D map into a container; returns the view (idempotent per container). */
 export function mountMap3d(container, opts = {}) {
@@ -471,11 +476,14 @@ export function setMapViewMode(container, mode, opts = {}) {
   if (mode !== '3d') {
     unmountMap3d(container);container.dataset.mapView = '2d';container.style.display = 'none';
     if (map2d) map2d.style.visibility = '';
+    window.setGroundMapCovered?.(false);
     return null;
   }
   container.style.display = 'block';container.dataset.mapView = '3d';
   const view = mountMap3d(container, opts);
   if (!view?.renderer) {container.dataset.mapView = '3d-unavailable';return view;}
   if (map2d) map2d.style.visibility = 'hidden';
+  // The 2D map under the 3D view stops redrawing until it shows again.
+  window.setGroundMapCovered?.(!!map2d);
   return view;
 }
