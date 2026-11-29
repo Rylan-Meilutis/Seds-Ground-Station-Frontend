@@ -587,21 +587,23 @@ impl WebviewInstance {
     }
 
     /// Load the app document again because the web content died or is blank.
+    ///
+    /// Always loads the app root. Never asks the webview for its URL: after the
+    /// content process ends, WKWebView's URL is nil and wry 0.53's `url()`
+    /// unwraps it, a panic that aborted the iOS app inside Tao's run-loop
+    /// observer (TestFlight 0.4.0 build 41). The app document is the root;
+    /// the remounted dom restores the route itself (`carry_route`).
     pub(crate) fn reload_document(&self, reason: &str) {
-        let line = crate::recovery::recovery_log_line(reason);
-        tracing::warn!("{line}");
-        if let Some(log) = self.recovery_logger.as_ref() {
-            log(&line);
-        }
+        self.log_recovery(&crate::recovery::recovery_log_line(reason));
         self.app_reload_armed
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let webview = &self.desktop_context.webview;
-        let current = webview.url().unwrap_or_default();
-        let result = if crate::recovery::needs_root_load(&current) {
-            webview.load_url(protocol::BASE_URI)
-        } else {
-            webview.reload()
-        };
+        // This runs inside the platform's event-loop callback, where a panic
+        // aborts the process: log and leave the page for the next recovery.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            webview.load_url(protocol::BASE_URI).map_err(|err| err.to_string())
+        }))
+        .unwrap_or_else(|_| Err("the webview panicked".to_string()));
         if let Err(err) = result {
             self.app_reload_armed
                 .store(false, std::sync::atomic::Ordering::SeqCst);
@@ -609,6 +611,13 @@ impl WebviewInstance {
             if let Some(log) = self.recovery_logger.as_ref() {
                 log(&format!("[webview] reload failed: {err}"));
             }
+        }
+    }
+
+    pub(crate) fn log_recovery(&self, line: &str) {
+        tracing::warn!("{line}");
+        if let Some(log) = self.recovery_logger.as_ref() {
+            log(line);
         }
     }
 

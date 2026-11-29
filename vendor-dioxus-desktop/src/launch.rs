@@ -27,6 +27,8 @@ pub fn launch_virtual_dom_blocking(virtual_dom: VirtualDom, mut desktop_config: 
         match window_event {
             Event::NewEvents(StartCause::Init) => app.handle_start_cause_init(),
             Event::LoopDestroyed => app.handle_loop_destroyed(),
+            Event::Resumed => app.set_app_active(true),
+            Event::Suspended => app.set_app_active(false),
             Event::WindowEvent {
                 event, window_id, ..
             } => match event {
