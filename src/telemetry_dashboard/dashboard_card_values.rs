@@ -109,11 +109,11 @@ pub(super) fn trend_geometry(samples: &[Sample], window: Option<(i64, i64)>) -> 
         previous = Some(sample);
     }
     let mut result = TrendGeometry::default();
+    // One string for the whole path ("L123.45,12.34 " is about 15 bytes).
+    result.path.reserve(points.len() * 16);
     for (index, &(x, y, connected)) in points.iter().enumerate() {
-        result.path.push_str(&format!(
-            "{}{x:.2},{y:.2} ",
-            if connected { "L" } else { "M" }
-        ));
+        use std::fmt::Write as _;
+        let _ = write!(result.path, "{}{x:.2},{y:.2} ", if connected { "L" } else { "M" });
         if !connected && !points.get(index + 1).is_some_and(|point| point.2) {
             result.isolated.push((x, y));
         }

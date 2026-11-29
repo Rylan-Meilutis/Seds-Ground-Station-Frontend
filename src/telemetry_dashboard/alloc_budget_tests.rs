@@ -60,7 +60,8 @@ fn trend_history_query_allocation_budget() {
     let (allocs, bytes, samples) = measure(|| history.matching_samples(|key| *key == 7, false));
     println!("trend history query: {} samples, {allocs} allocations, {bytes} bytes", samples.len());
     assert!(samples.len() > 200, "a minute of samples: {}", samples.len());
-    assert!(allocs <= 400, "trend history query allocated {allocs} times");
+    // One growing Vec, not one per 250 ms bucket.
+    assert!(allocs <= 8, "trend history query allocated {allocs} times");
 }
 
 #[test]
@@ -71,7 +72,8 @@ fn trend_path_allocation_budget() {
     let (allocs, bytes, geometry) = measure(|| trend_geometry(&samples, window));
     println!("trend path: {} points, {allocs} allocations, {bytes} bytes", samples.len());
     assert!(geometry.path.len() > 1_000);
-    assert!(allocs <= 1_600, "trend path allocated {allocs} times for {} points", samples.len());
+    // The path is written into one string, not formatted per point.
+    assert!(allocs <= 16, "trend path allocated {allocs} times for {} points", samples.len());
 }
 
 #[test]

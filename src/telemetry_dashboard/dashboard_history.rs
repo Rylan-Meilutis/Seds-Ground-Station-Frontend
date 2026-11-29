@@ -46,10 +46,21 @@ impl Envelope {
         }
     }
     fn samples(&self) -> Vec<Sample> {
-        let mut samples = vec![self.first, self.last, self.min, self.max];
-        samples.sort_by_key(|s| s.time);
-        samples.dedup_by(|a, b| a == b);
+        let mut samples = Vec::with_capacity(4);
+        self.extend_into(&mut samples);
         samples
+    }
+    /// The envelope's distinct samples in time order, appended without an
+    /// allocation of their own (the trend query runs on every live render).
+    fn extend_into(&self, out: &mut Vec<Sample>) {
+        let mut samples = [self.first, self.last, self.min, self.max];
+        samples.sort_by_key(|s| s.time);
+        let start = out.len();
+        for sample in samples {
+            if out.len() == start || out.last() != Some(&sample) {
+                out.push(sample);
+            }
+        }
     }
 }
 
@@ -231,27 +242,28 @@ impl<K: Ord + Clone> History<K> {
     }
 
     pub fn matching_samples(&self, matches: impl Fn(&K) -> bool, aggregate: bool) -> Vec<Sample> {
-        let mut samples: Vec<_> = self
-            .series
-            .keys()
-            .filter(|key| matches(key))
-            .flat_map(|key| self.samples(key, aggregate))
-            .collect();
+        let mut samples = Vec::new();
+        for key in self.series.keys().filter(|key| matches(key)) {
+            self.extend_samples(key, aggregate, &mut samples);
+        }
         samples.sort_by_key(|sample| sample.time);
         samples
     }
+    #[cfg(test)]
     pub fn samples(&self, key: &K, aggregate: bool) -> Vec<Sample> {
-        self.series
-            .get(key)
-            .map(|series| {
-                let buckets = if aggregate {
-                    &series.capture
-                } else {
-                    &series.live
-                };
-                buckets.values().flat_map(Envelope::samples).collect()
-            })
-            .unwrap_or_default()
+        let mut samples = Vec::new();
+        self.extend_samples(key, aggregate, &mut samples);
+        samples
+    }
+    fn extend_samples(&self, key: &K, aggregate: bool, out: &mut Vec<Sample>) {
+        let Some(series) = self.series.get(key) else {
+            return;
+        };
+        let buckets = if aggregate { &series.capture } else { &series.live };
+        out.reserve(buckets.len() * 4);
+        for bucket in buckets.values() {
+            bucket.extend_into(out);
+        }
     }
 }
 fn insert(buckets: &mut BTreeMap<i64, Envelope>, width: i64, sample: Sample) {
