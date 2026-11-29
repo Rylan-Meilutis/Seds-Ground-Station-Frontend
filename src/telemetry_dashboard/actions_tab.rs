@@ -809,6 +809,15 @@ pub(super) const ISOLATION_CONFIRMATION_PATH: &str = "/api/gse/self-test-confirm
 
 const GSE_SEQUENCE_GROUP: &str = "GSE sequence actions";
 
+/// The one section that shows the GSE sequence status (abort recovery,
+/// self-test unlock, operation checks, diagnostics): the first, in page order,
+/// with a GSE sequence control. A layout may place those controls in more
+/// than one section (an older layout without sections beside the added
+/// sequence buttons); the status and its dialogs must still appear once.
+fn gse_status_section<T>(views: &[(ActionSection, bool, T, Vec<ActionLayoutRow>)]) -> Option<ActionSection> {
+    views.iter().find(|(_, _, _, rows)| rows.iter().any(|row| matches!(row, ActionLayoutRow::Heading(label) if *label == GSE_SEQUENCE_GROUP))).map(|view| view.0)
+}
+
 /// Whether an action button can be pressed: unchanged gating, shared by the
 /// button and its section header count.
 /// Retry SD while one is still pending on the FC.
@@ -1044,6 +1053,7 @@ pub fn ActionsTab(
             (section, open, summary, rows)
         })
         .collect();
+    let gse_status_section = gse_status_section(&section_views);
     rsx! {
         div {
             class: "gs26-actions-body",
@@ -1170,6 +1180,8 @@ pub fn ActionsTab(
                                     ActionLayoutRow::Heading(label) => rsx! {
                                         if *label==GSE_SEQUENCE_GROUP {
                                             h4 {class:"gs-section-label",style:"margin:0;","{label}"}
+                                        }
+                                        if *label==GSE_SEQUENCE_GROUP && gse_status_section==Some(*section) {
                                             if auth::current_status().station_role.as_deref()==Some("rrls") {
                                                 p {"Pressure limits, dry self-test confirmation and qualification changes must be made at the primary ground station."}
                                             }

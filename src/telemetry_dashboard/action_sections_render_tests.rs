@@ -242,3 +242,43 @@ fn the_radio_test_is_listed_under_testing_with_its_variant_time_left_and_stop() 
     assert!(testing.contains("Stop radio test"), "{testing}");
     assert!(testing.contains("1 of 1 enabled"), "{testing}");
 }
+
+#[component]
+fn SplitSequenceHarness() -> Element {
+    use_context_provider(|| Signal::new(super::super::sequence_progress_host::StatusObservation::default()));
+    let control = |cmd: &str| serde_json::json!({"cmd":cmd,"enabled":true,"blink":"none","actuated":null});
+    let action_policy = use_signal(|| serde_json::from_value::<ActionPolicyMsg>(serde_json::json!({"key_enabled":true,"software_buttons_enabled":true,
+        "controls":[control("Abort"),control("ValveSelfTest"),control("Turbocharge")]})).unwrap());
+    let recording_status = use_signal(|| serde_json::from_value::<RecordingStatusMsg>(serde_json::json!({"mode":"idle","db_path":null})).unwrap());
+    // An older custom layout: its valve test has no section, while the added
+    // Turbocharge button belongs to Sequences & launch.
+    let mut valve_test = spec("ValveSelfTest", None);
+    valve_test["group"] = serde_json::json!(GSE_SEQUENCE_GROUP);
+    let layout: ActionsTabLayout = serde_json::from_value(serde_json::json!({"actions":[spec("Abort", Some("safety")), valve_test]})).unwrap();
+    rsx! { ActionsTab { layout, action_policy, recording_status, abort_only_mode: false, theme: ThemeConfig::default() } }
+}
+
+#[test]
+fn gse_sequence_status_appears_once_when_its_controls_span_sections() {
+    crate::auth::hold_station_identity_for_test();
+    if !super::super::command_owner::isolated_test_child(module_path!(), "gse_sequence_status_appears_once_when_its_controls_span_sections") { return; }
+    auth::set_current_session(auth::StoredAuthSession{token:"split-sequence-token".into(),remember_me:false,
+        session:auth::SessionStatus{authenticated:true,permissions:auth::Permissions{view_data:true,send_commands:true,..Default::default()},..Default::default()}});
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let _runtime = runtime.enter();
+    let mut dom = VirtualDom::new(SplitSequenceHarness);
+    dom.rebuild_in_place();
+    dom.render_immediate_to_vec();
+    let html = dioxus::ssr::render(&dom);
+    let shown = sections_in(&html);
+    let block = |id: &str| shown.iter().find(|(s, _)| s == id).unwrap_or_else(|| panic!("{id} section: {html}")).1.clone();
+    assert!(block("sequences").contains("data-dispatch-command=\"Turbocharge\""), "{html}");
+    assert!(block("other").contains("data-dispatch-command=\"ValveSelfTest\""), "{html}");
+    // Both sections label their GSE controls, but the status, the self-test
+    // unlock and the diagnostics (with their dialogs) render once, in the first.
+    assert_eq!(html.matches("GSE sequence actions").count(), 2, "{html}");
+    for once in ["Unlock dry valve self-test", "Sequence diagnostics", "Before the valve test"] {
+        assert_eq!(html.matches(once).count(), 1, "{once}: {html}");
+        assert!(block("sequences").contains(once), "{once} belongs to the first GSE section");
+    }
+}
