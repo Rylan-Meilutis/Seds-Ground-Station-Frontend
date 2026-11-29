@@ -347,10 +347,22 @@ def wearos_signing_properties(environ):
     if not (store and alias and password):
         return {}
     # Passed as ORG_GRADLE_PROJECT_* environment, so no password is on argv.
-    return {"ORG_GRADLE_PROJECT_android.injected.signing.store.file": str(Path(store).expanduser()),
-            "ORG_GRADLE_PROJECT_android.injected.signing.store.password": password,
-            "ORG_GRADLE_PROJECT_android.injected.signing.key.alias": alias,
-            "ORG_GRADLE_PROJECT_android.injected.signing.key.password": key_password}
+    # The gs26.signing.* properties feed the app's release signingConfig, which
+    # signs both the APK and the Play bundle (AGP applies the injected
+    # properties to APKs only, so a bundle built with just those is unsigned).
+    store_file = str(Path(store).expanduser())
+    properties = {"ORG_GRADLE_PROJECT_android.injected.signing.store.file": store_file,
+                  "ORG_GRADLE_PROJECT_android.injected.signing.store.password": password,
+                  "ORG_GRADLE_PROJECT_android.injected.signing.key.alias": alias,
+                  "ORG_GRADLE_PROJECT_android.injected.signing.key.password": key_password,
+                  "ORG_GRADLE_PROJECT_gs26.signing.storeFile": store_file,
+                  "ORG_GRADLE_PROJECT_gs26.signing.storePassword": password,
+                  "ORG_GRADLE_PROJECT_gs26.signing.keyAlias": alias,
+                  "ORG_GRADLE_PROJECT_gs26.signing.keyPassword": key_password}
+    store_type = environ.get("ANDROID_KEYSTORE_TYPE", "").strip()
+    if store_type and not environ.get("SEDS_GS_CI_ANDROID_KEYSTORE", ""):
+        properties["ORG_GRADLE_PROJECT_gs26.signing.storeType"] = store_type
+    return properties
 
 
 def wear_version(root):

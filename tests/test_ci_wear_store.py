@@ -182,6 +182,13 @@ class WearStoreBuild(unittest.TestCase):
         properties = targets.wearos_signing_properties(env)
         self.assertEqual(properties["ORG_GRADLE_PROJECT_android.injected.signing.key.alias"], "release-upload")
         self.assertEqual(properties["ORG_GRADLE_PROJECT_android.injected.signing.key.password"], "kpw")
+        # The bundle is signed by the app's signingConfig: AGP applies the
+        # injected properties to APKs only (an AAB built with just those is
+        # unsigned, release dry run 46217578325).
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.keyAlias"], "release-upload")
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.keyPassword"], "kpw")
+        self.assertEqual(properties["ORG_GRADLE_PROJECT_gs26.signing.storePassword"], "pw")
+        self.assertTrue(properties["ORG_GRADLE_PROJECT_gs26.signing.storeFile"].endswith("upload.jks"))
 
     def test_alias_defaults_to_upload_and_stale_bundles_are_refused(self):
         seen, _ = self.run_store_build(alias=False)
@@ -375,3 +382,12 @@ class Workflow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WearGradleSigning(unittest.TestCase):
+    def test_release_build_type_uses_a_signing_config_from_the_gs26_properties(self):
+        gradle = (Path(__file__).resolve().parents[1] / "watch/wear/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn('findProperty("gs26.signing.storeFile")', gradle)
+        self.assertIn('signingConfig = signingConfigs.getByName("gs26Release")', gradle)
+        for key in ("storePassword", "keyAlias", "keyPassword"):
+            self.assertIn(f'findProperty("gs26.signing.{key}")', gradle)
