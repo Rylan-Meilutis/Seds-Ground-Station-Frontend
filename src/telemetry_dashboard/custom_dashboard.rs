@@ -1194,17 +1194,57 @@ fn MiniMapCard(card: Card, dom_id: String) -> Element {
     }}
 }
 
+/// A camera card plays only a started camera that is sending. Cameras are
+/// opt-in: an off camera shows "Camera off" and, for a stream manager, Start.
 #[component]
 fn CameraCard(card: Card, config: super::live_stream_tab::LiveStreamConfig, error: String) -> Element {
-    let feed = config.streams.iter().find(|feed|feed.id == card.stream_id && feed.online);
-    rsx! {section {
+    use super::live_stream_tab::{camera_state, CameraState};
+    let feed = config.streams.iter().find(|feed| feed.id == card.stream_id);
+    let state = camera_state(feed);
+    let label = feed.map(|feed| feed.label.clone()).unwrap_or_else(|| card.stream_id.clone());
+    let mut pending = use_signal(String::new);
+    let control = {
+        let id = card.stream_id.clone();
+        move |start: bool| {
+            let path = super::live_stream_tab::camera_control_path(&id, start);
+            pending.set(if start { "Starting camera…".into() } else { "Stopping camera…".into() });
+            spawn(async move {
+                match super::http_post_json::<serde_json::Value, super::live_stream_tab::CameraRunning>(&path, &serde_json::json!({})).await {
+                    Ok(_) => pending.set(String::new()),
+                    Err(error) => pending.set(format!("Camera control failed: {error}")),
+                }
+            });
+        }
+    };
+    let can_control = config.can_manage_stream;
+    rsx! {section {class:"gs26-camera-card","data-camera-state":format!("{state:?}").to_lowercase(),
         strong {class:"gs26-card-label","{card.label}"}
         if !error.is_empty() {p {role:"status","{error}"}}
         else if !config.can_preview_live {p {"Live cameras require operator or stream-management access."}}
         else if card.stream_id.is_empty() {p {"Choose a camera source in Settings → Layout → Dashboard."}}
-        else if let Some(feed) = feed {
-            iframe {src:super::live_stream_tab::media_url(&feed.url),title:card.label.clone(),allow:"autoplay; fullscreen",style:"display:block;width:100%;aspect-ratio:16 / 9;min-height:180px;border:0;margin-top:8px;background:#080d15;", "sandbox":"allow-scripts allow-same-origin"}
-        } else {p {role:"status","Camera offline — waiting for {card.stream_id}"}}
+        else {
+            match (state, feed) {
+                (CameraState::Live, Some(feed)) => rsx! {
+                    iframe {src:super::live_stream_tab::media_url(&feed.url),title:card.label.clone(),allow:"autoplay; fullscreen",style:"display:block;width:100%;aspect-ratio:16 / 9;min-height:180px;border:0;margin-top:8px;background:#080d15;", "sandbox":"allow-scripts allow-same-origin"}
+                },
+                (CameraState::Off, _) => rsx! {
+                    div {class:"gs26-camera-off",role:"status",style:"display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;aspect-ratio:16 / 9;min-height:180px;margin-top:8px;background:#080d15;border-radius:6px;",
+                        strong {"Camera off"}
+                        small {"{label}"}
+                        if !can_control {small {"A stream manager can start it."}}
+                    }
+                },
+                (CameraState::Starting, _) => rsx! {p {role:"status","Camera starting — waiting for {label} to connect"}},
+                _ => rsx! {p {role:"status","Camera offline — waiting for {card.stream_id}"}},
+            }
+            if can_control && matches!(state, CameraState::Off) {
+                button {class:"gs26-camera-start",r#type:"button",disabled:!pending.read().is_empty(),onclick:{let mut control=control.clone();move |_| control(true)},"Start camera"}
+            }
+            if can_control && matches!(state, CameraState::Live | CameraState::Starting) {
+                button {class:"gs26-camera-stop",r#type:"button",disabled:!pending.read().is_empty(),onclick:{let mut control=control.clone();move |_| control(false)},"Stop camera"}
+            }
+            if !pending.read().is_empty() {small {role:"status","{pending}"}}
+        }
     }}
 }
 
@@ -1619,6 +1659,52 @@ mod tests {
         // The default-layout migration still recognises the old dashboard.
         migrate_default_pressure_cards(&mut cards);
         assert!(cards.iter().any(|card| card.data_type == "COMBUSTION_CHAMBER_PRESSURE"));
+    }
+
+    fn render_camera_card(can_manage: bool, online: bool, running: bool) -> String {
+        #[derive(Props, Clone, PartialEq)]
+        struct HarnessProps { can_manage: bool, online: bool, running: bool }
+        #[allow(non_snake_case)]
+        fn Harness(props: HarnessProps) -> Element {
+            let mut card = defaults()[0].clone();
+            card.display = "camera".into();
+            card.stream_id = "pad-wide".into();
+            card.label = "Pad".into();
+            let config = super::super::live_stream_tab::LiveStreamConfig {
+                can_manage_stream: props.can_manage,
+                can_preview_live: true,
+                streams: vec![super::super::live_stream_tab::LiveStreamSpec {
+                    id: "pad-wide".into(), label: "Pad wide".into(),
+                    url: "/api/media-assets/streams/pad-wide?ticket=T".into(),
+                    online: props.online, running: props.running, ..Default::default()
+                }],
+                ..Default::default()
+            };
+            rsx! { CameraCard { card, config, error: String::new() } }
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _runtime = runtime.enter();
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { can_manage, online, running });
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+
+    #[test]
+    fn camera_cards_never_play_an_off_camera_and_offer_start() {
+        // Off: a placeholder and, for a stream manager, Start; no player.
+        let off = render_camera_card(true, false, false);
+        assert!(off.contains("Camera off") && off.contains("Start camera"), "{off}");
+        assert!(!off.contains("<iframe") && !off.contains("Stop camera"), "{off}");
+        let viewer = render_camera_card(false, false, false);
+        assert!(viewer.contains("Camera off") && viewer.contains("A stream manager can start it."), "{viewer}");
+        assert!(!viewer.contains("Start camera"), "{viewer}");
+        // Started and connecting: no player yet, Stop.
+        let starting = render_camera_card(true, false, true);
+        assert!(starting.contains("Camera starting") && starting.contains("Stop camera") && !starting.contains("<iframe"), "{starting}");
+        // Started and sending: the player, and Stop.
+        let live = render_camera_card(true, true, true);
+        assert!(live.contains("<iframe") && live.contains("Stop camera") && !live.contains("Camera off"), "{live}");
+        assert!(!render_camera_card(false, true, true).contains("Stop camera"));
     }
 
     #[test]

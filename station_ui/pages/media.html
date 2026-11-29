@@ -45,6 +45,7 @@
 </section>
 <section id="receiver" hidden>
 <h2>Live cameras</h2>
+<p>Cameras send nothing until started here; a station restart turns them all off.</p>
 <p id="video-status">Connecting to video receiver…</p>
 <div id="cameras"></div>
 <h2 id="recordings-heading">Camera recordings</h2>
@@ -132,7 +133,7 @@ function cleanupCamera(camera) {
   stream?.getTracks().forEach(track => track.stop());
   const session = camera.session; camera.session = null; removeCameraSession(camera, session);
 }
-function stopCamera(camera) { camera.closed = true; cleanupCamera(camera); camera.card.remove(); }
+function stopCamera(camera) { camera.closed = true; camera.playing = false; cleanupCamera(camera); camera.card.remove(); }
 function stopAll() { stopPublishing(); generation++; for (const camera of cameras.values()) stopCamera(camera); cameras.clear(); $('recording-player').pause(); $('recording-player').removeAttribute('src'); $('recording-player').load(); $('recording-player').hidden = true; $('recordings').replaceChildren(); $('recordings-status').textContent = ''; recordingOffset = 0; }
 async function connect(camera) {
   const pc = new RTCPeerConnection({iceServers: []}); camera.pc = pc;
@@ -166,15 +167,43 @@ async function connect(camera) {
     await pc.setRemoteDescription({type: 'answer', sdp: await response.text()});
   } catch (err) { fail(err.message); }
 }
+// Cameras are opt-in: a camera sends nothing until an operator presses Start,
+// and opening this page never starts one. An off camera shows a placeholder.
 function addCamera(id, name) {
   const card = document.createElement('article'), title = document.createElement('h3');
   title.textContent = name || id;
-  const video = document.createElement('video'); video.autoplay = true; video.muted = true; video.playsInline = true; video.controls = true;
-  const status = document.createElement('p'); status.textContent = 'Connecting…';
+  const video = document.createElement('video'); video.autoplay = true; video.muted = true; video.playsInline = true; video.controls = true; video.hidden = true;
+  const status = document.createElement('p'); status.setAttribute('role', 'status');
+  const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'camera-toggle';
+  toggle.onclick = async () => {
+    const start = toggle.dataset.running !== 'true';
+    toggle.disabled = true;
+    try { await api(`/api/video/streams/${encodeURIComponent(id)}/${start ? 'start' : 'stop'}`, {method: 'POST'}); status.textContent = start ? 'Starting… waiting for the camera to connect.' : 'Camera off'; }
+    catch (error) { notice(error.message); }
+    finally { toggle.disabled = false; await refreshVideo(); }
+  };
   const nameInput=document.createElement('input');nameInput.value=name||id;nameInput.maxLength=80;nameInput.setAttribute('aria-label','Camera name for '+(name||id));
   const rename=document.createElement('button');rename.type='button';rename.textContent='Save camera name';rename.onclick=async()=>{try{await api(`/api/video/streams/${id}/name`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nameInput.value})});await refreshVideo();}catch(error){notice(error.message);}};
-  card.append(title, nameInput, rename, video, status); $('cameras').append(card);
-  const camera = {id, card, title, video, status, auth: token, closed: false, failed: false}; cameras.set(id, camera); connect(camera);
+  card.append(title, toggle, nameInput, rename, video, status); $('cameras').append(card);
+  const camera = {id, card, title, video, status, toggle, auth: token, closed: false, failed: false, playing: false}; cameras.set(id, camera);
+  return camera;
+}
+// Plays only a started camera that is sending; anything else shows its state.
+function showCamera(camera, feed) {
+  const running = feed.running !== false;
+  camera.title.textContent = feed.name || feed.id;
+  camera.card.dataset.state = !running ? 'off' : feed.live ? 'live' : 'starting';
+  camera.toggle.dataset.running = String(running);
+  camera.toggle.textContent = running ? 'Stop camera' : 'Start camera';
+  // A failed connection was already released; try again on this refresh.
+  if (camera.failed) { camera.failed = false; camera.playing = false; }
+  if (running && feed.live) {
+    if (!camera.playing) { camera.playing = true; camera.closed = false; camera.video.hidden = false; camera.status.textContent = 'Connecting…'; connect(camera); }
+    return;
+  }
+  if (camera.playing) { camera.playing = false; cleanupCamera(camera); }
+  camera.video.hidden = true;
+  camera.status.textContent = running ? 'Starting… waiting for the camera to connect.' : 'Camera off';
 }
 async function refreshVideo() {
   if(!canManage || !pageActive)return;
@@ -183,10 +212,11 @@ async function refreshVideo() {
   try {
     const streams = await (await api('/api/video/streams')).json();
     if (current !== generation) return;
-    const live = new Set(streams.filter(s => s.live).map(s => s.id));
-    for (const [id, camera] of cameras) if (!live.has(id) || camera.failed) { stopCamera(camera); cameras.delete(id); }
-    for (const feed of streams.filter(s=>s.live)) {if(!cameras.has(feed.id))addCamera(feed.id,feed.name);else cameras.get(feed.id).title.textContent=feed.name||feed.id;}
-    $('video-status').textContent = live.size ? `${live.size} camera feed(s)` : 'Waiting for cameras to publish to RTSP port 8554.';
+    const known = new Set(streams.map(s => s.id));
+    for (const [id, camera] of cameras) if (!known.has(id)) { stopCamera(camera); cameras.delete(id); }
+    for (const feed of streams) showCamera(cameras.get(feed.id) || addCamera(feed.id, feed.name), feed);
+    const live = streams.filter(s => s.live && s.running !== false).length, off = streams.filter(s => s.running === false).length;
+    $('video-status').textContent = streams.length ? `${live} live · ${off} off · ${streams.length - live - off} starting` : 'No cameras yet. A camera appears here, off, when it connects to RTSP port 8554.';
   } catch (err) { if (current === generation) { for (const camera of cameras.values()) stopCamera(camera); cameras.clear(); $('video-status').textContent = err.message; } }
 }
 async function refreshModels() {
@@ -224,7 +254,7 @@ async function refreshRecordings() {
     const page = await (await api(`/api/video/recordings?offset=${recordingOffset}&limit=50`)).json();
     if (current !== generation) return;
     $('recordings').replaceChildren();
-    $('recordings-status').textContent = page.total ? `${page.total} saved segment(s) · showing ${page.offset + 1}–${page.offset + page.recordings.length}` : 'No recordings yet. Start a camera publisher to begin recording.';
+    $('recordings-status').textContent = page.total ? `${page.total} saved segment(s) · showing ${page.offset + 1}–${page.offset + page.recordings.length}` : 'No recordings yet. Start a camera to begin recording.';
     $('recordings-prev').disabled = recordingOffset === 0;
     $('recordings-next').disabled = recordingOffset + page.recordings.length >= page.total;
     for (const clip of page.recordings) {

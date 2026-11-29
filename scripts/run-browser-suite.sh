@@ -12,8 +12,9 @@
 # --media also starts the isolated media fixture (Docker MediaMTX, two
 # synthetic ffmpeg cameras, GroundStation's serve_synthetic_media and a
 # debugging Chrome) and runs the broadcast, model and voice chat tests. Without
-# it those five tests are listed as skipped. It needs Docker, ffmpeg and the
-# loopback ports 18554, 19090, 19101, 19997 and 19998.
+# it those five tests are listed as skipped. It needs Docker, ffmpeg, curl and
+# the loopback ports 18554, 19090, 19101, 19189, 19989, 19997 and 19998.
+# Cameras are opt-in: the fixture starts both synthetic cameras as its producer.
 #
 # A test started on its own without an input this script produces prints SKIP
 # and exits 77. Here every input is provided, so that is a failure too.
@@ -103,25 +104,16 @@ if [ "$media" = 1 ]; then
   fixture="$work/media"
   mkdir -p "$fixture/recordings/test_camera" "$fixture/models"
   container="gs-browser-suite-$$"
-  docker run -d --rm --name "$container" \
-    -p 127.0.0.1:18554:8554 -p 127.0.0.1:19997:9997 -p 127.0.0.1:19998:8888 \
+  # Host networking (loopback listeners only) so the relay can ask the
+  # fixture about each publish: cameras are off until started.
+  docker run -d --rm --name "$container" --network host \
     -v "$gs/backend/config/mediamtx.yml:/mediamtx.yml:ro" \
-    -e MTX_WEBRTCADDITIONALHOSTS=127.0.0.1 \
-    -e MTX_AUTHINTERNALUSERS_0_USER=camera -e MTX_AUTHINTERNALUSERS_0_PASS=test-only \
-    -e MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_ACTION=publish \
-    -e MTX_AUTHINTERNALUSERS_1_USER=groundstation -e MTX_AUTHINTERNALUSERS_1_PASS=test-only \
-    -e MTX_AUTHINTERNALUSERS_1_PERMISSIONS_0_ACTION=read \
-    -e MTX_AUTHINTERNALUSERS_1_PERMISSIONS_1_ACTION=api \
+    -e MTX_RTSPADDRESS=127.0.0.1:18554 -e MTX_APIADDRESS=127.0.0.1:19997 -e MTX_HLSADDRESS=127.0.0.1:19998 \
+    -e MTX_WEBRTCADDRESS=127.0.0.1:19989 -e MTX_WEBRTCLOCALUDPADDRESS=127.0.0.1:19189 \
+    -e MTX_WEBRTCLOCALTCPADDRESS=127.0.0.1:19189 -e MTX_WEBRTCADDITIONALHOSTS=127.0.0.1 \
+    -e MTX_AUTHHTTPADDRESS=http://127.0.0.1:19090/api/video/relay-auth \
     bluenviron/mediamtx:1.21.0 >/dev/null || exit 1
   sleep 3
-  # concurrent-broadcast decodes camera audio, so the cameras publish AAC too.
-  for path in front side; do
-    source=testsrc2; [ "$path" = side ] && source=smptebars
-    bg_log "$fixture/ffmpeg-$path.log" ffmpeg -hide_banner -loglevel error -re -f lavfi -i "$source=size=640x360:rate=15" \
-      -re -f lavfi -i sine=frequency=440:sample_rate=48000 \
-      -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -bf 0 \
-      -c:a aac -b:a 64k -f rtsp -rtsp_transport tcp "rtsp://camera:test-only@127.0.0.1:18554/$path"
-  done
   # The voice chat tests need one recording; give it a settled modification time.
   ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x240:rate=15 -f lavfi -i sine=frequency=440 -t 4 \
     -c:v libx264 -pix_fmt yuv420p -c:a aac -y "$fixture/recordings/test_camera/2026-09-17_12-00-00-000001.mp4"
@@ -132,6 +124,23 @@ if [ "$media" = 1 ]; then
     cargo test -p groundstation_backend media::tests::serve_synthetic_media -- --ignored --nocapture
   for _ in $(seq 120); do grep -q GS_MEDIA_TEST_LISTEN "$fixture/fixture.log" 2>/dev/null && break; sleep 5; done
   grep -q GS_MEDIA_TEST_LISTEN "$fixture/fixture.log" || { tail -20 "$fixture/fixture.log"; exit 1; }
+  # A synthetic camera is refused until started; prove it, then start both.
+  if ffmpeg -hide_banner -loglevel quiet -re -f lavfi -i testsrc2=size=320x240:rate=15 -t 3 -c:v libx264 -preset ultrafast \
+      -f rtsp -rtsp_transport tcp "rtsp://camera:test-only@127.0.0.1:18554/front"; then
+    echo "a synthetic camera published before it was started" >&2; exit 1
+  fi
+  for path in front side; do
+    curl -fsS -X POST -H 'Authorization: Bearer synthetic-producer' \
+      "http://127.0.0.1:19090/api/video/streams/$path/start" >/dev/null || exit 1
+  done
+  # concurrent-broadcast decodes camera audio, so the cameras publish AAC too.
+  for path in front side; do
+    source=testsrc2; [ "$path" = side ] && source=smptebars
+    bg_log "$fixture/ffmpeg-$path.log" ffmpeg -hide_banner -loglevel error -re -f lavfi -i "$source=size=640x360:rate=15" \
+      -re -f lavfi -i sine=frequency=440:sample_rate=48000 \
+      -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -bf 0 \
+      -c:a aac -b:a 64k -f rtsp -rtsp_transport tcp "rtsp://camera:test-only@127.0.0.1:18554/$path"
+  done
   # Newer Chrome blocks the model test's data: page from loading loopback
   # scripts (private network access); this isolated profile allows it.
   bg_log "$fixture/chrome.log" "$CHROME_BINARY" --headless --remote-debugging-port=19101 --user-data-dir="$fixture/chrome" \

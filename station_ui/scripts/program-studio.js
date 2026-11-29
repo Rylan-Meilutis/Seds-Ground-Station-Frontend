@@ -117,7 +117,8 @@
   const VIEWS = {
     camera(holder, src, ctx) {
       const box = el('div', 'gs-st-nosignal', holder);
-      el('strong', '', box, src.stream_id ? 'Connecting…' : 'No signal');
+      // A camera no operator started is off; taking a scene never starts it.
+      el('strong', '', box, src.off ? 'Camera off' : src.stream_id ? 'Connecting…' : 'No signal');
       el('span', '', box, src.label || 'Camera');
       return () => {};
     },

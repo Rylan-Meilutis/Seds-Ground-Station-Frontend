@@ -76,7 +76,8 @@ pub(crate) struct Source {
     #[serde(default)]
     pub view: String,
     pub label: String,
-    /// `live`, `no_signal`, `stale` or `ready`.
+    /// `live`, `no_signal`, `stale`, `ready`, or `off` for a camera no
+    /// operator has started (it sends nothing until started).
     #[serde(default)]
     pub state: String,
     #[serde(default)]
@@ -321,6 +322,7 @@ pub(crate) fn state_label(state: &str) -> &'static str {
         "ready" => "Ready",
         "stale" => "Stale",
         "no_signal" => "No signal",
+        "off" => "Camera off",
         _ => "Unknown",
     }
 }
@@ -476,5 +478,6 @@ mod tests {
         assert_eq!(source_url(program, &overlay), "/api/media-assets/program?ticket=T&source=overlay%3Alower-third&transparent=1");
         assert_eq!(preview_url("", "x"), "");
         assert_eq!(state_label("no_signal"), "No signal");
+        assert_eq!(state_label("off"), "Camera off");
     }
 }

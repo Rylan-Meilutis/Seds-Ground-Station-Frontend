@@ -49,6 +49,7 @@
 .sw-chip[data-kind=overlay]{background:repeating-linear-gradient(45deg,#16222e 0 6px,#111b26 6px 12px)}
 .sw-chip[data-kind=graphic]{background:linear-gradient(160deg,#1f2c4d,#0f1626)}
 .sw-chip[data-state=no_signal]{opacity:.7}
+.sw-chip[data-state=off]{opacity:.55}
 .sw-badge{font:800 9px ui-monospace,monospace;letter-spacing:.06em;background:#ffffff1c;border-radius:3px;padding:1px 4px;color:#cfe3f5}
 .sw-chip-label{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sw-chip-value{font-size:10px;font-weight:700;color:#9fe0b8;font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -82,6 +83,7 @@
 .sw-dot[data-state=ready]{background:var(--sw-accent)}
 .sw-dot[data-state=stale]{background:#f5b335}
 .sw-dot[data-state=no_signal]{background:var(--sw-pgm)}
+.sw-dot[data-state=off]{background:#64748b}
 .sw-mini{min-height:28px!important;padding:2px 8px!important;font-size:11px}
 .sw-editor,.sw-layouts{display:flex;flex-direction:column;gap:10px;min-width:0;background:var(--sw-panel);border:1px solid var(--sw-line);border-radius:12px;padding:10px}
 .sw-editor-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}

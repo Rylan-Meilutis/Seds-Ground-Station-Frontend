@@ -196,6 +196,29 @@ class StationPageExplanations(unittest.TestCase):
         player = (ROOT / "station_ui/pages/player.html").read_text()
         self.assertLess(player.index("typeof RTCPeerConnection!=='function'"), player.index("new RTCPeerConnection"))
 
+    def test_cameras_are_opt_in_and_share_camera_starts_only_from_its_button(self):
+        media = (ROOT / "station_ui/pages/media.html").read_text()
+        show = media[media.index("function showCamera("):media.index("async function refreshVideo()")]
+        # Only a started camera that is sending gets a player.
+        self.assertIn("if (running && feed.live)", show)
+        self.assertEqual(media.count("connect(camera);"), 1, "connect only from showCamera")
+        self.assertIn("connect(camera);", show)
+        self.assertIn("'Camera off'", show)
+        add = media[media.index("function addCamera("):media.index("function showCamera(")]
+        self.assertIn("/${start ? 'start' : 'stop'}`, {method: 'POST'}", add)
+        self.assertIn("'Start camera'", show)
+        self.assertIn("'Stop camera'", show)
+        # The phone camera opens only from the viewfinder / Start sharing buttons.
+        self.assertEqual(media.count("getUserMedia({"), 2)
+        callers = [line.strip() for line in media.splitlines() if "openViewfinder()" in line and "async function openViewfinder" not in line]
+        self.assertTrue(callers)
+        for line in callers:
+            self.assertTrue(any(marker in line for marker in ["onclick", "onchange", "if(!previewStream)await openViewfinder()"]), line)
+        start = media[media.index("$('publish-start').onclick"):]
+        self.assertLess(start.index("if (publisher || !canPublish) return;"), start.index("getUserMedia"))
+        program = (ROOT / "station_ui/scripts/program-studio.js").read_text()
+        self.assertIn("src.off ? 'Camera off'", program)
+
     def test_program_falls_back_between_mse_and_native_hls(self):
         program = (ROOT / "station_ui/pages/program.html").read_text()
         self.assertIn("Hls.isSupported()", program)

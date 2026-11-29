@@ -119,6 +119,43 @@ pub(crate) struct LiveStreamSpec {
     pub poster_url: String,
     #[serde(default = "default_true")]
     pub online: bool,
+    /// Started by an operator. Cameras are opt-in: an off camera sends
+    /// nothing, and viewing it never starts it.
+    #[serde(default = "default_true")]
+    pub running: bool,
+}
+
+/// What a camera view shows for a feed: never a player for a camera that is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CameraState {
+    /// The station does not know this camera right now.
+    Missing,
+    /// No operator started it; it sends nothing.
+    Off,
+    /// Started; waiting for the camera to connect.
+    Starting,
+    Live,
+}
+
+pub(crate) fn camera_state(feed: Option<&LiveStreamSpec>) -> CameraState {
+    match feed {
+        None => CameraState::Missing,
+        Some(feed) if !feed.running => CameraState::Off,
+        Some(feed) if !feed.online => CameraState::Starting,
+        Some(_) => CameraState::Live,
+    }
+}
+
+/// `POST /api/video/streams/{id}/start|stop` reply.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub(crate) struct CameraRunning {
+    pub id: String,
+    pub running: bool,
+}
+
+pub(crate) fn camera_control_path(id: &str, start: bool) -> String {
+    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    format!("/api/video/streams/{id}/{}", if start { "start" } else { "stop" })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -281,7 +318,34 @@ mod tests {
                 .expect("live-stream example should remain valid");
 
         assert_eq!(config.streams.len(), 3);
+        assert!(config.streams.iter().all(|feed| feed.running), "an older station's feeds count as started");
         assert_eq!(config.broadcast.featured_stream_id, "pad-wide");
         assert_eq!(config.stats.len(), 2);
+    }
+
+    #[test]
+    fn station_camera_listing_decodes_with_running_state() {
+        let config: LiveStreamConfig = crate::backend_contract::decode("cameras/live-streams");
+        let states: Vec<_> = config.streams.iter().map(|feed| (feed.id.as_str(), camera_state(Some(feed)))).collect();
+        assert_eq!(states, [("pad-wide", CameraState::Live), ("infield", CameraState::Off), ("tower", CameraState::Starting)]);
+        assert_eq!(config.default_stream_id, "pad-wide", "only a live camera is the default");
+        assert_eq!(camera_state(None), CameraState::Missing);
+        let started: CameraRunning = crate::backend_contract::decode("cameras/start");
+        assert!(started.running);
+        let stopped: CameraRunning = crate::backend_contract::decode("cameras/stop");
+        assert_eq!((stopped.id.as_str(), stopped.running), ("tower", false));
+        // The media page reads id, name, live and running from the listing.
+        let streams = crate::backend_contract::fixture("cameras/streams");
+        for stream in streams.as_array().unwrap() {
+            assert!(stream["id"].is_string() && stream["name"].is_string());
+            assert!(stream["live"].is_boolean() && stream["running"].is_boolean());
+        }
+    }
+
+    #[test]
+    fn camera_controls_address_one_camera() {
+        assert_eq!(camera_control_path("pad-wide", true), "/api/video/streams/pad-wide/start");
+        assert_eq!(camera_control_path("pad_wide", false), "/api/video/streams/pad_wide/stop");
+        assert_eq!(camera_control_path("../x?y", true), "/api/video/streams/xy/start");
     }
 }
