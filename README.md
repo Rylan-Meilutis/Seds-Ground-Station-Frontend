@@ -162,7 +162,8 @@ Backend compatibility note:
 
 If your goal is to build a backend that works with this frontend, start here:
 
-- **Backend contract (start here):** [`docs/backend-contract.md`](docs/backend-contract.md): every route and WebSocket message the UI uses, the minimum backend, what degrades when something is missing, what the backend configures versus what is hard-coded, offline replay files and the demo station
+- **Building a backend (start here):** [`docs/building-a-backend.md`](docs/building-a-backend.md): a step-by-step guide for teams writing their own backend, with a small runnable example ([`docs/examples/minimal-backend`](docs/examples/minimal-backend/server.py)) and troubleshooting
+- **Backend contract (full reference):** [`docs/backend-contract.md`](docs/backend-contract.md): every route and WebSocket message the UI uses, the minimum backend, what degrades when something is missing, what the backend configures versus what is hard-coded, offline replay files and the demo station
 - Per-route schemas: [`docs/backend-api.md`](docs/backend-api.md)
 - Example payloads: [`docs/api-examples`](docs/api-examples)
 - Build helper: [`build.py`](build.py)
