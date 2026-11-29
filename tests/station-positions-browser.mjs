@@ -75,6 +75,7 @@ async function oneShot(mode,expected,{insecure=false,clock=false}={}){
  assert.deepEqual(errors,[]);
  return {context,page,rr};
 }
+const copiedRrls=/RRLS location copied from this device( \(fix \d+ s old\))?\./;
 try{
  const context=await browser.newContext({geolocation:{latitude:43.02,longitude:-78.82,accuracy:12},permissions:['geolocation']});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -84,7 +85,8 @@ try{
  await page.getByRole('button',button('Save positions')).click();await page.getByRole('status').filter({hasText:'latitude must be within'}).waitFor();assert.equal(posts,0);
  await gs.getByLabel('Latitude (°)').fill('43.0');await gs.getByLabel('Longitude (°)').fill('');
  await page.getByRole('button',button('Save positions')).click();await page.getByRole('status').filter({hasText:'GroundStation: enter both latitude and longitude'}).waitFor();assert.equal(posts,0);
- await gs.getByRole('button',button('Use this device’s location')).click();await page.getByText('GroundStation location copied from this device. Save positions to share it.',{exact:true}).waitFor();
+ await gs.getByRole('button',button('Use this device’s location')).click();// A fix answered a second or more after it was taken (a loaded machine) also states its age.
+ await page.getByText(/^GroundStation location copied from this device( \(fix \d+ s old\))?\. Save positions to share it\.$/).waitFor();
  assert.equal(await gs.getByLabel('Latitude (°)').inputValue(),'43.02');assert.equal(await gs.getByLabel('Longitude (°)').inputValue(),'-78.82');
  assert.equal(await gs.locator('.station-location-source').textContent(),'From device location, ±12 m · not saved yet');
  assert.equal(posts,0,'the device location stays a draft until Save');
@@ -122,11 +124,11 @@ try{
  assert.equal(await rr.locator('.station-location-source').textContent(),'Not set · not saved yet');
  await page.getByRole('button',button('Save positions')).click();await page.getByText('Station positions saved.',{exact:true}).waitFor();assert.equal(saved.rrls,null);
  assert.deepEqual(errors,[]);await context.close();
- const s=await oneShot('success','RRLS location copied from this device.');
+ const s=await oneShot('success',copiedRrls);
  assert.equal(await s.rr.getByLabel('Latitude (°)').inputValue(),'42.5');assert.equal(await s.rr.getByLabel('Longitude (°)').inputValue(),'-79.25');
  assert.equal(await s.rr.locator('.station-location-source').textContent(),'From device location, ±8 m · not saved yet');
  assert.equal(saved.rrls,null);await s.context.close();
- const slow=await oneShot('slow','RRLS location copied from this device.');
+ const slow=await oneShot('slow',copiedRrls);
  assert.equal(await slow.rr.getByLabel('Latitude (°)').inputValue(),'42.25');await slow.context.close();
  // The remaining cases must leave the typed draft alone, so oneShot checks it.
  const fix=async (...args)=>{const r=await oneShot(...args);await r.context.close();};
