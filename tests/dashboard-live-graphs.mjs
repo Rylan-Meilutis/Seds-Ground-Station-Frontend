@@ -78,6 +78,29 @@ try {
  assert(updates.length>=seq*0.35,'dashboard follows the live source at the 20 Hz render cap, not an independent 5 Hz sampler: '+updates.length+'/'+seq);
  assert.equal(await card.locator('.gs26-card-value').innerText(),`${seq}.00 kg`,'last source sample visible');
  {
+  // Hidden page (docs/hidden-page.md): telemetry keeps streaming and alerts are
+  // applied as they arrive, but cards, age labels and the clock leave the DOM
+  // alone; showing the page redraws at once with the latest value.
+  const hide=hidden=>page.evaluate(hidden=>{if(hidden)Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});else delete document.visibilityState;document.dispatchEvent(new Event('visibilitychange'));},hidden);
+  await page.evaluate(()=>{window.hiddenChanges=0;window.hiddenWatch=new MutationObserver(records=>{for(const r of records){const el=r.target.nodeType===1?r.target:r.target.parentElement;if(el?.closest('.gs26-dashboard-card,.gs26-network-time,.gs26-card-freshness'))window.hiddenChanges++;}});hiddenWatch.observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});});
+  await hide(true);await page.waitForTimeout(1000);await page.evaluate(()=>{window.hiddenChanges=0;});
+  let hiddenSeq=10000;
+  const hiddenTimer=setInterval(()=>{const timestamp_ms=Date.now();broadcast({ty:'TelemetryBatch',data:[{data_type:'LOADCELL_50_WEIGHT_KG',sender_id:'DAQ',values:[++hiddenSeq],timestamp_ms,received_timestamp_ms:timestamp_ms}]});},40);
+  try{
+   await page.waitForTimeout(3000);
+   broadcast({ty:'Warning',data:{timestamp_ms:Date.now(),message:'Hidden page warning fixture'}});
+   await page.waitForFunction(()=>document.body.innerText.includes('Hidden page warning fixture'),null,{timeout:3000});
+   await page.waitForTimeout(3500);
+  }finally{clearInterval(hiddenTimer);}
+  assert.equal(await page.evaluate(()=>window.hiddenChanges),0,'cards, age labels and the clock do not touch the DOM while the page is hidden');
+  assert.equal(await card.locator('.gs26-card-value').innerText(),`${seq}.00 kg`,'the hidden card still shows the value from before it was hidden');
+  const shownAt=Date.now();await hide(false);
+  await card.getByText(`${hiddenSeq}.00 kg`,{exact:true}).waitFor({timeout:1500});
+  const redrawMs=Date.now()-shownAt;assert(redrawMs<1000,'showing the page redraws at once with the latest value ('+redrawMs+' ms)');
+  assert(await page.evaluate(()=>window.hiddenChanges)>0,'the observer sees the redraw once the page shows');
+  await page.evaluate(()=>hiddenWatch.disconnect());
+ }
+ {
    await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Telemetry',exact:true}).click();
    await page.getByRole('button',{name:'Loadcell',exact:true}).click();
    broadcast({ty:'TelemetryBatch',data:Array.from({length:200},(_,i)=>({data_type:'LOADCELL_WEIGHT_KG',sender_id:'DAQ',timestamp_ms:Date.now()-5000+i*25,values:[Math.sin(i/10)*10]}))});

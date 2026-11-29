@@ -483,15 +483,19 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             spawn(async move {
                 let mut last_snapshot = FrontendNetworkMetrics::default();
                 while alive.load(Ordering::Relaxed) && *WS_EPOCH.read() == epoch {
+                    // Display only: the metrics themselves keep counting in
+                    // the runtime store. Hidden, wait for the page to show.
+                    if !dashboard_page_visible() {
+                        until_page_visible().await;
+                        continue;
+                    }
                     let snapshot = frontend_network_metrics_snapshot();
                     if snapshot != last_snapshot {
                         last_snapshot = snapshot.clone();
                         frontend_network_metrics.set(snapshot);
                     }
 
-                    let sleep_ms = if !dashboard_page_visible() {
-                        5_000
-                    } else if workspace.contains(MainTab::ConnectionStatus) {
+                    let sleep_ms = if workspace.contains(MainTab::ConnectionStatus) {
                         500
                     } else {
                         2_000
@@ -1830,29 +1834,32 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     let launch_clock_active = launch_clock.read().as_ref().is_some_and(|clock| {
                         matches!(clock.kind, LaunchClockKind::TMinus | LaunchClockKind::TPlus)
                     });
-                    // Only a running T-/T+ clock shows hundredths. The wall
-                    // clock shows whole seconds and data-age labels need
-                    // about a quarter second, so tick at 4 Hz (aligned to the
-                    // next second when that is sooner) instead of 10 Hz.
-                    let effective_tick_ms = if !dashboard_page_visible() {
-                        5_000
-                    } else if launch_clock_active {
-                        ACTIVE_LAUNCH_CLOCK_REFRESH_MS
-                    } else {
-                        let into_second = current_wallclock_ms().rem_euclid(1_000) as u32;
-                        (NETWORK_TIME_BADGE_REFRESH_MS - into_second).clamp(20, WALL_CLOCK_TICK_MS)
-                            + 5
+                    let Some(effective_tick_ms) = header_clock_tick_ms(
+                        dashboard_page_visible(),
+                        launch_clock_active,
+                        current_wallclock_ms(),
+                    ) else {
+                        // Hidden: no ticks, so cards, age labels and clocks
+                        // leave the DOM alone (docs/hidden-page.md). Wait
+                        // without a timer for the page to show, then redraw
+                        // at once with everything that arrived meanwhile.
+                        until_page_visible().await;
+                        if !alive.load(Ordering::Relaxed) || *WS_EPOCH.read() != epoch {
+                            break;
+                        }
+                        mark_live_dashboard_data_dirty();
+                        let mut tick = HEADER_CLOCK_TICK.write();
+                        *tick = tick.wrapping_add(1);
+                        continue;
                     };
 
-                    if dashboard_page_visible() {
-                        if telemetry_queue_has_rows() {
-                            mark_live_dashboard_data_dirty();
-                        } else if TELEMETRY_RENDER_DIRTY.load(Ordering::Acquire)
-                            || CHART_RENDER_DIRTY.load(Ordering::Acquire)
-                            || hidden_pending_ws_state_exists()
-                        {
-                            schedule_dashboard_runtime_pump();
-                        }
+                    if telemetry_queue_has_rows() {
+                        mark_live_dashboard_data_dirty();
+                    } else if TELEMETRY_RENDER_DIRTY.load(Ordering::Acquire)
+                        || CHART_RENDER_DIRTY.load(Ordering::Acquire)
+                        || hidden_pending_ws_state_exists()
+                    {
+                        schedule_dashboard_runtime_pump();
                     }
 
                     #[cfg(target_arch = "wasm32")]
@@ -1864,6 +1871,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
                     if !alive.load(Ordering::Relaxed) || *WS_EPOCH.read() != epoch {
                         break;
+                    }
+                    // Hidden during the sleep: the top of the loop waits.
+                    if !dashboard_page_visible() {
+                        continue;
                     }
 
                     let mut tick = HEADER_CLOCK_TICK.write();

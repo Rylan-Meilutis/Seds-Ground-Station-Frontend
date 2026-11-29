@@ -206,6 +206,65 @@ pub(crate) fn dashboard_page_visible() -> bool {
     crate::app_visibility::page_visible()
 }
 
+/// How long the shared header clock sleeps before its next tick, or `None`
+/// while the page is hidden: then it does not tick at all (the cards, data-age
+/// labels and clocks it drives would only redraw an unseen page) and waits for
+/// the page to show instead. Only a running T-/T+ clock shows hundredths; the
+/// wall clock shows whole seconds and data-age labels need about a quarter
+/// second, so otherwise it ticks at 4 Hz, aligned to the next second when that
+/// is sooner.
+pub(super) fn header_clock_tick_ms(
+    page_visible: bool,
+    launch_clock_active: bool,
+    wallclock_ms: i64,
+) -> Option<u32> {
+    if !page_visible {
+        return None;
+    }
+    if launch_clock_active {
+        return Some(ACTIVE_LAUNCH_CLOCK_REFRESH_MS);
+    }
+    let into_second = wallclock_ms.rem_euclid(1_000) as u32;
+    Some((NETWORK_TIME_BADGE_REFRESH_MS - into_second).clamp(20, WALL_CLOCK_TICK_MS) + 5)
+}
+
+/// Returns once the page is on screen: at once when it already is. The
+/// browser waits on `visibilitychange` (no timer runs while hidden) and
+/// afterwards [`dashboard_page_visible`] reports the page visible straight
+/// away instead of after its next poll, so the redraw that follows is not
+/// skipped.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn until_page_visible() {
+    super::live_diagrams::pace::until_visible().await;
+    PAGE_VISIBILITY_CACHED.store(
+        super::live_diagrams::pace::page_visible(),
+        Ordering::Relaxed,
+    );
+    PAGE_VISIBILITY_LAST_POLL_MS.store(current_wallclock_ms(), Ordering::Relaxed);
+}
+
+/// Native apps: woken by [`page_visibility_changed`], with a 5 s check behind
+/// it, so a backgrounded app does not wake up twice a second.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn until_page_visible() {
+    while !dashboard_page_visible() {
+        let (shown, wait) = futures_channel::oneshot::channel::<()>();
+        if let Ok(mut waiters) = PAGE_SHOWN_WAITERS.lock() {
+            waiters.retain(|waiter| !waiter.is_canceled());
+            waiters.push(shown);
+        }
+        if dashboard_page_visible() {
+            return;
+        }
+        let backstop = std::pin::pin!(sleep_ms(5_000));
+        let _ = futures_util::future::select(wait, backstop).await;
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static PAGE_SHOWN_WAITERS: std::sync::Mutex<Vec<futures_channel::oneshot::Sender<()>>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// While the page is hidden, live telemetry is still ingested this often so
 /// the data model (latest readings for the watch, Live Activity and
 /// notifications) stays current; nothing is redrawn.
@@ -240,6 +299,29 @@ pub(super) fn hidden_telemetry_ingest_due(last_ms: &AtomicI64, now_ms: i64) -> b
 #[cfg(test)]
 mod hidden_telemetry_ingest_tests {
     use super::*;
+
+    #[test]
+    fn the_header_clock_does_not_tick_while_hidden() {
+        assert_eq!(header_clock_tick_ms(false, false, 10_000), None);
+        assert_eq!(
+            header_clock_tick_ms(false, true, 10_000),
+            None,
+            "not even for a running T-clock: the page shows it when visible"
+        );
+        assert_eq!(
+            header_clock_tick_ms(true, true, 10_000),
+            Some(ACTIVE_LAUNCH_CLOCK_REFRESH_MS)
+        );
+        assert_eq!(
+            header_clock_tick_ms(true, false, 10_000),
+            Some(WALL_CLOCK_TICK_MS + 5)
+        );
+        assert_eq!(
+            header_clock_tick_ms(true, false, 10_900),
+            Some(105),
+            "aligned to the next second"
+        );
+    }
 
     #[test]
     fn ingests_at_most_once_a_second_while_hidden() {
@@ -315,11 +397,19 @@ mod hidden_telemetry_ingest_tests {
 }
 
 /// The native page was shown or hidden (`app_visibility`). Showing it redraws
-/// at once with what arrived meanwhile instead of on the next slow tick.
+/// at once with what arrived meanwhile: the cards, age labels and clocks too,
+/// without waiting for the header clock to notice.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn page_visibility_changed(visible: bool) {
     if visible {
+        if let Ok(mut waiters) = PAGE_SHOWN_WAITERS.lock() {
+            for waiter in waiters.drain(..) {
+                let _ = waiter.send(());
+            }
+        }
         mark_live_dashboard_data_dirty();
+        let mut tick = HEADER_CLOCK_TICK.write();
+        *tick = tick.wrapping_add(1);
     }
 }
 
