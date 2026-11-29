@@ -81,6 +81,14 @@ def watch_widget_skipped_text(widget_bundle_id, sign_kind="development"):
     return (f"watch widget skipped: no {sign_kind} profile for {widget_bundle_id}; "
             "create that App ID + profile to get the PTT complication")
 WEAR_APK_NAME = "GS26-WearOS.apk"
+# The Play bundle of the Wear OS app (`--package-type aab`), uploaded to the
+# phone's Play listing on a Wear OS form-factor track (docs/releasing.md).
+WEAR_AAB_NAME = "GS26-WearOS.aab"
+# Play needs a versionCode unique across every bundle of the listing. The Wear
+# bundle uses the phone's code (major*10M + minor*100k + patch*1000 + build)
+# plus this offset, so it is distinct from every phone code and still grows
+# with each release (e.g. phone 400041 -> Wear 1000400041).
+WEAR_VERSION_CODE_OFFSET = 1_000_000_000
 
 # Lock-screen Live Activity (liveactivity/apple/project.yml,
 # docs/live-activity.md): a WidgetKit extension embedded at
@@ -345,17 +353,42 @@ def wearos_signing_properties(environ):
             "ORG_GRADLE_PROJECT_android.injected.signing.key.password": key_password}
 
 
-def wearos_build_command(root, name, debug):
-    """Gradle build of the Wear OS companion: core unit tests, then the APK.
-    Release signing comes from wearos_signing_properties (environment)."""
+def wear_version(root):
+    """(versionCode, versionName) for the Wear OS store bundle: the phone's
+    versionName (Cargo.toml) and WEAR_VERSION_CODE_OFFSET + the phone's
+    versionCode (the formula of build.py _android_version_code)."""
+    import tomllib
+    name = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    build = int(str(tomllib.loads((root / "Dioxus.toml").read_text(encoding="utf-8"))["application"]["build"]))
+    parts = [int(part) for part in name.split(".")]
+    if len(parts) != 3 or any(not 0 <= part <= 99 for part in parts) or not 0 <= build <= 999:
+        raise ValueError(f"Cannot derive a Wear OS versionCode from version {name!r} build {build}")
+    major, minor, patch = parts
+    return WEAR_VERSION_CODE_OFFSET + major * 10_000_000 + minor * 100_000 + patch * 1_000 + build, name
+
+
+def wearos_build_command(root, name, debug, package_type="apk"):
+    """Gradle build of the Wear OS companion: core unit tests, then the APK,
+    or (package_type "aab") the Play bundle stamped with wear_version.
+    Release signing comes from wearos_signing_properties (environment); local
+    APK builds keep the Gradle defaults (versionCode 1)."""
     wear = root / WATCH_WEAR
     gradlew = wear / ("gradlew.bat" if platform.system() == "Windows" else "gradlew")
-    task = ":app:assembleDebug" if debug else ":app:assembleRelease"
+    bundle = package_type == "aab"
+    variant = "Debug" if debug else "Release"
+    task = f":app:{'bundle' if bundle else 'assemble'}{variant}"
+    version = []
+    if bundle:
+        code, version_name = wear_version(root)
+        version = [f"-Pgs26.versionCode={code}", f"-Pgs26.versionName={version_name}"]
     return [str(gradlew), "-p", str(wear), "--no-daemon", "--console=plain",
-            f"-Pgs26.applicationId={wear_application_id(root)}", ":core:test", task]
+            f"-Pgs26.applicationId={wear_application_id(root)}", *version, ":core:test", task]
 
 
-def wearos_product(root, debug):
+def wearos_product(root, debug, package_type="apk"):
+    if package_type == "aab":
+        variant = "debug" if debug else "release"
+        return root / WATCH_WEAR / "app" / "build" / "outputs" / "bundle" / variant / f"app-{variant}.aab"
     outputs = root / WATCH_WEAR / "app" / "build" / "outputs" / "apk"
     if debug: return outputs / "debug" / "app-debug.apk"
     signed = outputs / "release" / "app-release.apk"
@@ -368,7 +401,8 @@ def build_watch(root, name, args, *, package_ios=None):
     target = TARGETS[name]
     run = subprocess.run
     if target.watch == "wearos":
-        command = wearos_build_command(root, name, args.debug)
+        package_type = getattr(args, "package_type", "apk")
+        command = wearos_build_command(root, name, args.debug, package_type)
         # Like the phone APK: the CI development key always signs; --no-sign
         # only skips the local upload key.
         environ = {k: v for k, v in os.environ.items() if k.startswith("SEDS_GS_CI_ANDROID_") or not args.no_sign}
@@ -377,14 +411,15 @@ def build_watch(root, name, args, *, package_ios=None):
         if args.dry_run: return None
         if signing: run(command, cwd=root, check=True, env={**os.environ, **signing})
         else: run(command, cwd=root, check=True)
-        apk = wearos_product(root, args.debug)
-        if not apk.is_file(): raise RuntimeError(f"Wear OS build produced no APK: {apk}")
-        output = root / "dist" / WEAR_APK_NAME
+        product = wearos_product(root, args.debug, package_type)
+        kind = "AAB" if package_type == "aab" else "APK"
+        if not product.is_file(): raise RuntimeError(f"Wear OS build produced no {kind}: {product}")
+        output = root / "dist" / (WEAR_AAB_NAME if package_type == "aab" else WEAR_APK_NAME)
         output.parent.mkdir(exist_ok=True)
-        shutil.copy2(apk, output)
-        if apk.name.endswith("-unsigned.apk"):
-            print("Wear OS release APK is unsigned: set ANDROID_KEYSTORE_PATH/ANDROID_KEY_ALIAS/ANDROID_KEYSTORE_PASSWORD (the phone app's key) to sign it.", file=sys.stderr)
-        print(f"Wear OS APK: {output}")
+        shutil.copy2(product, output)
+        if product.name.endswith("-unsigned.apk") or (package_type == "aab" and not args.debug and not signing):
+            print(f"Wear OS release {kind} is unsigned: set ANDROID_KEYSTORE_PATH/ANDROID_KEY_ALIAS/ANDROID_KEYSTORE_PASSWORD (the phone app's key) to sign it.", file=sys.stderr)
+        print(f"Wear OS {kind}: {output}")
         return output
     for command in watchos_build_commands(root, name, args.debug):
         print(shlex.join(command), flush=True)

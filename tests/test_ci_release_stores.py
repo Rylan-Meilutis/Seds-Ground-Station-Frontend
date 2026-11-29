@@ -143,7 +143,7 @@ class StoreCheck(unittest.TestCase):
     def test_complete_secrets_enable_and_partial_sets_fail(self):
         testflight = {name: "x" for name in ci.IOS_STORE_SECRETS + ci.NOTARY_API_SECRETS}
         play = {name: "x" for name in ci.PLAY_STORE_SECRETS + ci.ANDROID_RELEASE_SECRETS}
-        for store, values, extra in [("testflight", testflight, "groups=\n"), ("play", play, "track=internal\n")]:
+        for store, values, extra in [("testflight", testflight, "groups=\n"), ("play", play, "track=internal\nwear_track=\n")]:
             enabled, output, _ = self.check(store, values)
             self.assertTrue(enabled)
             self.assertEqual(output, "enabled=true\n" + extra)

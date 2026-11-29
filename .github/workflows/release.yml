@@ -3,7 +3,8 @@ name: Release
 # macOS, built with the same scripts/ci/frontend.py bootstrap and build.py code
 # paths as the build-only CI (platforms.yml), plus optional uploads to
 # TestFlight (optionally to named beta groups) and a Google Play testing track
-# (internal, alpha or beta; never production). This is the ONLY workflow that
+# (internal, alpha or beta; never production), with the Wear OS app on a Wear
+# OS testing track of the same Play listing (PLAY_WEAR_TRACK variable). This is the ONLY workflow that
 # uses production signing material, all of it from secrets; see
 # docs/releasing.md. Untrusted pull requests never run it. The version job
 # refuses any run that is not from a protected ref, or whose tag is not on
@@ -681,6 +682,10 @@ jobs:
       CI_FRONTEND_TARGET: android
       ANDROID_EXPECTED_CERT_SHA256: ${{ vars.ANDROID_EXPECTED_CERT_SHA256 }}
       PLAY_TRACK: ${{ inputs.play_track || vars.PLAY_TRACK || 'internal' }}
+      # Wear OS form-factor track for the Wear OS bundle (e.g. wear:internal,
+      # the Wear internal testing track). Unset: the Wear OS app is built and
+      # verified but not uploaded (a warning says so). docs/releasing.md.
+      PLAY_WEAR_TRACK: ${{ vars.PLAY_WEAR_TRACK }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -729,6 +734,18 @@ jobs:
           !.gradle-user-home/caches/modules-2/gc.properties
         key: gradle-downloads-android-${{ hashFiles('build.py', 'Cargo.toml', 'watch/wear/**/*.gradle.kts', 'watch/wear/gradle/**') }}
         restore-keys: gradle-downloads-android-
+    # The Wear OS bundle's downloads, saved by platform CI's wearos build.
+    - name: Cached Wear OS Gradle downloads
+      if: steps.store.outputs.enabled == 'true'
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          .gradle-user-home/caches/modules-2
+          .gradle-user-home/wrapper/dists
+          !.gradle-user-home/caches/modules-2/modules-2.lock
+          !.gradle-user-home/caches/modules-2/gc.properties
+        key: gradle-downloads-wearos-${{ hashFiles('build.py', 'Cargo.toml', 'watch/wear/**/*.gradle.kts', 'watch/wear/gradle/**') }}
+        restore-keys: gradle-downloads-wearos-
     - name: Cached dx build tool
       if: steps.store.outputs.enabled == 'true'
       uses: actions/cache/restore@v5
@@ -759,17 +776,17 @@ jobs:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-android-signing
-    - name: Release AAB, upload-key signing, warnings fatal
+    - name: Release AABs (phone and Wear OS), upload-key signing, warnings fatal
       if: steps.store.outputs.enabled == 'true'
       env:
         ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'upload' }}
       run: python scripts/ci/frontend.py release-store-build
-    - name: Verify AAB signer, package and versionCode
+    - name: Verify phone and Wear OS AAB signer, package and versionCode
       if: steps.store.outputs.enabled == 'true'
       run: python scripts/ci/frontend.py release-store-verify
-    - name: Upload to the selected Play testing track
+    - name: Upload to the selected Play testing track, and the Wear OS app to PLAY_WEAR_TRACK
       if: ${{ !inputs.dry_run && steps.store.outputs.enabled == 'true' }}
       env:
         PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}

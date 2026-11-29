@@ -18,8 +18,11 @@ android {
         applicationId = gsApplicationId
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Release bundles get -Pgs26.versionCode (1_000_000_000 + the phone's
+        // versionCode) and -Pgs26.versionName (the phone's); see
+        // docs/releasing.md. Local/dev builds keep these defaults.
+        versionCode = (findProperty("gs26.versionCode") as String?)?.toInt() ?: 1
+        versionName = (findProperty("gs26.versionName") as String?) ?: "1.0"
     }
 
     buildTypes {
