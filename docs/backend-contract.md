@@ -277,7 +277,7 @@ Inbound (backend to UI), every variant the UI handles:
 | `FlightMaxima` | `FlightMaximaView` | Max altitude/velocity readouts |
 | `FcEstimator` | `FcEstimatorView` | Estimator notice |
 | `IgtStatus` | `igt::IgtStatus` (same as `GET /api/igt`) | Ground-test ticket panel |
-| `ProximityLock` | `proximity_lock::Status` (same as `GET /api/proximity`) | One-shot proximity warnings, Actions → Safety details |
+| `ProximityLock` | `proximity_lock::Status` (same as `GET /api/proximity`) | One-shot proximity warnings, Settings → Ground Station → Safety status |
 | `LaunchClock` | same as `GET /api/launch_clock` | T-clock |
 | `Warning`, `Error` | `{timestamp_ms, message, condition?}` (`condition` flattened `ConditionLink`) | Alert lists, badges |
 | `AlertAckState` | `{warning_ack_timestamp_ms, error_ack_timestamp_ms, history_cleared_through_ms?}` | Shared acknowledgements |
@@ -810,13 +810,13 @@ GroundStation26 detail: `docs/backend/station-modes.md`,
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/proximity` | → `Status` (also WS `ProximityLock`) | one-shot warnings, Actions → Safety | view_data | C |
+| GET | `/api/proximity` | → `Status` (also WS `ProximityLock`) | one-shot warnings, Settings → Ground Station → Safety (status, pad, devices) | view_data | C |
 | POST | `/api/proximity/report` | device report → `Status` (`reference` is only `"pad"`) | device participation | session | retried next report |
 | PUT | `/api/proximity/settings` | settings → `Status` (incl. `exempt_commands`, `auto_pause_fill`) | Settings → Safety | admin per backend | M |
-| POST | `/api/proximity/override` | `{minutes, reason, confirm}` → `Status` | Actions → Safety | admin (backend) | M |
+| POST | `/api/proximity/override` | `{minutes, reason, confirm}` → `Status` | Settings → Ground Station → Safety | admin (backend) | M |
 | POST | `/api/proximity/override/end` | `{}` → `Status` | same | send_commands | M |
 | POST | `/api/proximity/dismiss` | `{id}` → `Status` | Settings → Safety | admin (backend) | M |
-| POST | `/api/proximity/ignore` | `{id, minutes, reason, confirm}` → `Status` (one stuck/crashed device stops counting until it expires) | Actions → Safety | admin (backend) | M |
+| POST | `/api/proximity/ignore` | `{id, minutes, reason, confirm}` → `Status` (one stuck/crashed device stops counting until it expires) | Settings → Ground Station → Safety | admin (backend) | M |
 | POST | `/api/proximity/ignore/end` | `{id}` → `Status` | same | send_commands | M |
 
 The station decides which commands the lock gates: `Status.blocked_commands`

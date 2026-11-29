@@ -96,9 +96,28 @@ pub(super) fn open_calibration() {
 /// Path shown to accounts that cannot open the admin-only pairing section.
 pub(super) const STATION_PAIRING_PATH: &str =
     "Settings \u{2192} Station \u{2192} Administration \u{2192} Station pairing";
-/// Bumped to open Administration with Station pairing scrolled into view.
+/// Bumped to open Administration (with Station pairing scrolled into view
+/// when [`open_station_pairing`] asked for it).
 pub(in crate::telemetry_dashboard) static STATION_PAIRING_REQUEST: GlobalSignal<u64> =
     Signal::global(|| 0);
+/// Path shown to accounts that cannot open Administration for the pad.
+pub(in crate::telemetry_dashboard) const STATION_LOCATIONS_PATH: &str =
+    "Settings \u{2192} Ground Station \u{2192} Administration \u{2192} Station locations";
+/// Opens Administration at its top, Station locations (the pad, the
+/// stations and the manual rocket position).
+pub(in crate::telemetry_dashboard) fn open_station_positions() {
+    let request = (*STATION_PAIRING_REQUEST.peek()).saturating_add(1);
+    *STATION_PAIRING_SCROLL.write() = false;
+    *STATION_PAIRING_REQUEST.write() = request;
+}
+/// The client settings tab that used to hold this device's proximity
+/// settings; a saved one now opens Ground Station > Safety.
+pub(super) const LEGACY_PROXIMITY_TAB: &str = "proximity";
+/// Opens Ground Station > Safety (the proximity lock's home).
+pub(in crate::telemetry_dashboard) fn open_safety_settings() {
+    select_scope("station");
+    select_section(StationSection::Safety);
+}
 static STATION_PAIRING_SCROLL: GlobalSignal<bool> = Signal::global(|| false);
 pub(super) fn open_station_pairing() {
     let request = (*STATION_PAIRING_REQUEST.peek()).saturating_add(1);

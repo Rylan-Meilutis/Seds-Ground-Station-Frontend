@@ -25,11 +25,11 @@ fn enabled() -> Status {
     }
 }
 
-fn render_notice(status: Option<Status>) -> String {
+fn render_status(status: Option<Status>) -> String {
     let mut dom = VirtualDom::new_with_props(
         |status: Option<Status>| {
             *PROXIMITY_STATUS.write() = status;
-            rsx! { ProximityActionsNotice {} }
+            rsx! { ProximityStatusPanel {} }
         },
         status,
     );
@@ -82,13 +82,45 @@ fn no_badge_takes_space_on_any_view() {
         assert!(!page.contains("PROXIMITY LOCK"), "{page}");
         assert!(!page.contains("aside"), "{page}");
     }
-    // The Actions tab says nothing while nothing is wrong.
-    assert!(!render_notice(Some(enabled())).contains("data-proximity-actions"));
-    assert!(!render_notice(None).contains("data-proximity-actions"));
 }
 
 #[test]
-fn the_actions_notice_shows_the_reason_and_the_stations_lists() {
+fn the_status_is_always_shown_in_settings() {
+    // Settings > Ground Station > Safety says how the lock stands even when
+    // nothing is wrong, and where the pad is.
+    let page = render_status(None);
+    assert!(
+        page.contains("data-proximity-state=\"unavailable\""),
+        "{page}"
+    );
+    let off = Status {
+        pad: Some(Pad {
+            lat_deg: 31.0,
+            lon_deg: -102.0,
+        }),
+        ..Status::default()
+    };
+    let page = render_status(Some(off));
+    assert!(page.contains("data-proximity-state=\"off\""), "{page}");
+    assert!(
+        page.contains("data-proximity-pad=\"set\"") && page.contains("31.00000, -102.00000"),
+        "{page}"
+    );
+    let page = render_status(Some(enabled()));
+    assert!(page.contains("data-proximity-state=\"clear\""), "{page}");
+    assert!(page.contains("within 150 m of the pad"), "{page}");
+    assert!(
+        page.contains("data-proximity-pad=\"unset\"") && page.contains("not set"),
+        "{page}"
+    );
+    assert!(
+        page.contains("4 devices reporting"),
+        "the station's summary: {page}"
+    );
+}
+
+#[test]
+fn the_status_shows_the_reason_and_the_stations_lists() {
     let mut status = Status {
         active: true,
         condition: true,
@@ -98,11 +130,12 @@ fn the_actions_notice_shows_the_reason_and_the_stations_lists() {
         ..enabled()
     };
     status.devices = vec![device("Alex's iPhone", DeviceState::InRange)];
-    let page = render_notice(Some(status.clone()));
+    let page = render_status(Some(status.clone()));
     assert!(page.contains("data-proximity-state=\"active\""), "{page}");
     assert!(page.contains("1 person within 150 m of the pad"), "{page}");
     assert!(page.contains("Refused while active: G1, G2."), "{page}");
     assert!(page.contains("Always allowed: A1, A2."), "{page}");
+    assert!(page.contains("data-proximity-device-list"), "{page}");
     // An ignored device is listed with who ignored it and why.
     let mut ignored = device("Bo's Pixel", DeviceState::InRange);
     ignored.ignored = Some(OverrideView {
@@ -112,7 +145,7 @@ fn the_actions_notice_shows_the_reason_and_the_stations_lists() {
         remaining_s: 300,
     });
     status.devices.push(ignored);
-    let page = render_notice(Some(status));
+    let page = render_status(Some(status));
     assert!(
         page.contains("data-proximity-ignored=\"Bo&#39;s Pixel\"")
             && page.contains("phone crashed"),
@@ -205,7 +238,7 @@ fn render_settings(status: Option<Status>, admin_view: bool) -> String {
             *PROXIMITY_STATUS.write() = status;
             rsx! {
                 if user {
-                    ProximityUserSettings { theme: ThemeConfig::default() }
+                    ProximityUserSettings {}
                 } else {
                     ProximityAdminSettings { theme: ThemeConfig::default() }
                 }
@@ -242,16 +275,29 @@ fn settings_flows_render_for_users_and_non_admins() {
         ignored: None,
         last_report_ms: 0,
     }];
-    let page = render_settings(Some(status), true);
+    let page = render_settings(Some(status.clone()), true);
     assert!(page.contains("Settings (administrator only)"), "{page}");
     assert!(page.contains("<fieldset disabled"), "{page}");
+    // The devices and the summary are in the status, readable by everyone;
+    // only administrators remove a device.
+    let status_page = render_status(Some(status));
     assert!(
-        page.contains("2 opted out") && page.contains("Bo&#39;s Pixel") && page.contains("unknown"),
-        "{page}"
+        status_page.contains("2 opted out")
+            && status_page.contains("Bo&#39;s Pixel")
+            && status_page.contains("unknown"),
+        "{status_page}"
     );
     assert!(
-        !page.contains(">Remove<"),
+        !status_page.contains(">Remove<"),
         "only administrators remove devices"
+    );
+    assert!(
+        !status_page.contains("data-proximity-set-pad"),
+        "only administrators open Station locations"
+    );
+    assert!(
+        status_page.contains("An administrator sets it in"),
+        "{status_page}"
     );
     assert!(page.contains("Warns (recommended)") && page.contains("Blocks (safest)"));
     // The exemptions offered are the station's gateable commands.
