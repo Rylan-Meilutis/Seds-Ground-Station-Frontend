@@ -582,7 +582,13 @@ reads them through its existing tile cache (`fetch_station_tile`), so tiles
 the phone map already showed cost nothing. No phone or watch ever requests
 a public tile server; there is no OpenStreetMap or Esri traffic from this
 feature. Credit: "Imagery © Esri, Maxar, Earthstar Geographics", shown
-small at the bottom of the compass whenever tiles are drawn.
+small at the bottom of the compass whenever tiles are drawn. The phone also
+relays the station's credits (`GET /api/credits`, the list its About page
+shows, map data first) in the manifest, and the watch lists them under
+**Credits** at the end of its settings (name, text, licence, link), as
+given. Without station credits (an older station, or tiles fetched
+directly before any manifest) it lists the manifest's `attribution` under
+"Map imagery".
 
 **Phone side** (`map_sync.rs`, dashboard publisher, every 15 s). Runs only
 for an eligible user (signed in, paired watch with the app installed) with
@@ -604,8 +610,12 @@ for an eligible user (signed in, paired watch with the app installed) with
   landed far away), a centre appears or disappears, the cap or station
   changes, or the set is older than 7 days (then everything is resent, the
   station's tiles may have improved).
-* Manifest (phone → watch): `{"v":1,"type":"map","set":"<16 hex>","tiles":["11/449/824",…],"attribution":"…","cap_bytes":3145728,"max_zoom":15,"centres":[{"id":"rocket","lat":…,"lon":…}],"built_ms":…}`.
-  `set` is a content hash of `tiles`.
+* Manifest (phone → watch): `{"v":1,"type":"map","set":"<16 hex>","tiles":["11/449/824",…],"attribution":"…","credits":[{"name":"…","text":"…","url":"https://…","license":"…"}],"cap_bytes":3145728,"max_zoom":15,"centres":[{"id":"rocket","lat":…,"lon":…}],"built_ms":…}`.
+  `set` is a content hash of `tiles`. `credits` is the station's
+  `GET /api/credits` list in the About page's order (fetched once per
+  station, retried after a minute on failure; `url` and `license` optional,
+  the watch shows only http(s) links); it is not part of `set`, and a change
+  resends the manifest.
 * Sending only what is missing: the phone keeps what the watch reported
   (`tiles` message) plus what it has sent since; `manifest_diff` gives the
   tiles to send. A sent tile is not resent for 10 minutes unless a later

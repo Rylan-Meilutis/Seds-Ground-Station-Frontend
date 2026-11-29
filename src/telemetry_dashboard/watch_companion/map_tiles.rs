@@ -33,7 +33,8 @@ pub const MAX_SET_TILES: usize = 200;
 pub const REPLAN_MOVE_M: f64 = 500.0;
 /// Rebuild (and resend) a set older than this.
 pub const REPLAN_MAX_AGE_MS: i64 = 7 * 24 * 3600 * 1000;
-/// Tile imagery credit shown on the watch. The GS serves tiles from its
+/// Tile imagery credit in the manifest, which the watch settings list when
+/// the station sent no credits of its own. The GS serves tiles from its
 /// offline bundle, downloaded from Esri World Imagery (`map_downloader`).
 pub const ATTRIBUTION: &str = "Imagery © Esri, Maxar, Earthstar Geographics";
 

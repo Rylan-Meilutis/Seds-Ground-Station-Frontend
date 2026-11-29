@@ -59,6 +59,7 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                CreditsSection(tiles: link.tiles)
             }
             .navigationTitle("Settings")
         }
@@ -85,6 +86,39 @@ struct SettingsView: View {
 
     private func binding<T>(_ path: KeyPath<WatchSettings, T>, set: @escaping (inout WatchSettings, T) -> Void) -> Binding<T> {
         settingsBinding(link, path, set: set)
+    }
+}
+
+/// The credits the ground station supplies (relayed with the map tiles),
+/// laid out like the phone's About page: name, text, licence, link. The
+/// map imagery credit lives here rather than on the compass map.
+struct CreditsSection: View {
+    @ObservedObject var tiles: TileStore
+
+    var body: some View {
+        let credits = tiles.credits
+        if !credits.isEmpty {
+            Section {
+                ForEach(Array(credits.enumerated()), id: \.offset) { _, credit in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(credit.name.uppercased())
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(credit.text).font(.footnote)
+                        if let license = credit.license, !license.isEmpty {
+                            Text(license).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if let link = credit.link {
+                            Text(link).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("Credits")
+            } footer: {
+                Text(tiles.creditsFromStation ? "Supplied by the ground station" : "Map imagery on the compass")
+            }
+        }
     }
 }
 

@@ -143,6 +143,17 @@ class MapTilesVectorsTest {
         assertEquals(listOf("11/1/2"), m!!.tiles)
         assertEquals(5L, m.capBytes)
         assertNull(MapManifest.parse("""{"v":1,"type":"direct"}"""))
+        // Without station credits the settings page shows the imagery attribution alone.
+        assertEquals(listOf(MapCredit(MapTiles.IMAGERY_CREDIT_NAME, "x")), m.shownCredits)
+        val credited = MapManifest.parse(
+            """{"v":1,"type":"map","set":"ab","tiles":[],"attribution":"x","credits":[""" +
+                """{"id":"imagery","kind":"map_data","name":"Imagery","text":"Imagery: A, B","url":"https://example.com/terms","license":"Terms"},""" +
+                """{"name":" ","text":"skipped"},{"name":"Software","text":"S"}]}""",
+        )!!
+        assertEquals(listOf("Imagery: A, B", "S"), credited.shownCredits.map { it.text })
+        assertEquals("https://example.com/terms", credited.shownCredits[0].url)
+        assertEquals("Terms", credited.shownCredits[0].license)
+        assertNull(MapCredit("n", "t", url = "javascript:alert(1)").link)
         val report = Json.parseToJsonElement(Protocol.tilesMessage("ab", listOf("13/5/6", "11/1/2"))).jsonObject
         assertEquals("tiles", report["type"]!!.jsonPrimitive.content)
         assertEquals(listOf("11/1/2", "13/5/6"), report["have"]!!.strings())

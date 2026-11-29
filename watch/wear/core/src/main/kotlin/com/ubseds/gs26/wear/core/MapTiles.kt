@@ -44,6 +44,21 @@ data class TileId(val z: Int, val x: Int, val y: Int) {
     }
 }
 
+/**
+ * One credit the station supplies (`GET /api/credits`, relayed in the
+ * manifest): shown as given in the watch settings, never on the map.
+ */
+@Serializable
+data class MapCredit(
+    val name: String = "",
+    val text: String = "",
+    val url: String? = null,
+    val license: String? = null,
+) {
+    /** [url] when it is an http(s) link (as the phone's About page). */
+    val link: String? get() = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+}
+
 /** The phone's tile-set manifest (`type: map`). */
 @Serializable
 data class MapManifest(
@@ -54,7 +69,18 @@ data class MapManifest(
     val attribution: String = MapTiles.ATTRIBUTION,
     @SerialName("cap_bytes") val capBytes: Long = 3L * 1024 * 1024,
     @SerialName("max_zoom") val maxZoom: Int = 15,
+    /** The station's credits in its order (map data first), as the phone's About page lists them. */
+    val credits: List<MapCredit> = emptyList(),
 ) {
+    /**
+     * Credits for the settings page: the station's (entries without a name
+     * or text skipped), or the imagery [attribution] alone when the station
+     * sent none.
+     */
+    val shownCredits: List<MapCredit>
+        get() = credits.filter { it.name.isNotBlank() && it.text.isNotBlank() }
+            .ifEmpty { listOfNotNull(attribution.takeIf { it.isNotBlank() }?.let { MapCredit(MapTiles.IMAGERY_CREDIT_NAME, it) }) }
+
     companion object {
         fun parse(json: String): MapManifest? = runCatching {
             Protocol.json.decodeFromString(serializer(), json)
@@ -79,6 +105,8 @@ object MapTiles {
     const val MAX_KEY_ZOOM = 22
     val MERCATOR_CIRCUMFERENCE_M = 2.0 * PI * 6_378_137.0
     const val ATTRIBUTION = "Imagery © Esri, Maxar, Earthstar Geographics"
+    /** Heading of the manifest's [MapManifest.attribution] when the station sent no credits. */
+    const val IMAGERY_CREDIT_NAME = "Map imagery"
 
     /** Zoom range of the compass map (the crown zooms within it). */
     const val MIN_VIEW_ZOOM = 10.0
