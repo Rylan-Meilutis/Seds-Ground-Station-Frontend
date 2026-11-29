@@ -12,6 +12,7 @@ const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_fro
 const example=name=>JSON.parse(fs.readFileSync(`docs/api-examples/${name}.json`,'utf8'));
 const session={...example('auth-session.anonymous'),authenticated:true,anonymous:false,username:'ui-test',roles:['stream_master'],permissions:{view_data:true,send_commands:true,voice_transmit:true,camera_publish:true}};
 let cameraOnline=true;
+let cameraRunning=true;
 let broadcastState=example('live-streams').broadcast;
 const alertSockets=new Set(); const alertAckRequests=[]; let alertAckFailure=false;
 // Actual current backend alert snapshot contract, independent of legacy event ACKs.
@@ -94,7 +95,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(pathname.startsWith('/api/')){
     res.setHeader('Content-Type','application/json');
-    const data=pathname==='/api/auth/session'?session:pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];
+    const data=pathname==='/api/auth/session'?session:pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,running:cameraRunning,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];
     res.end(JSON.stringify(data));return;
   }
   const relative=pathname==='/'||pathname==='/dashboard'?'index.html':pathname.slice(1);
@@ -249,8 +250,12 @@ try{
   await closeDetails(page);await closeLayoutEditor(page);await closeSettings(page);
   await page.frameLocator('iframe[title="Live camera"]').getByText('Live camera fixture').waitFor();
   assert.equal(await page.locator('.gs26-dashboard-card').last().getAttribute('data-width'),'full');
-  cameraOnline=false; await page.getByText('Camera offline — waiting for pad-wide').waitFor();
+  // A started camera that stops sending waits for it; a stopped camera is off (cameras are opt-in).
+  cameraOnline=false; await page.getByText('Camera starting — waiting for Pad wide to connect').waitFor();
   assert.equal(await page.locator('iframe[title="Live camera"]').count(),0);
+  cameraRunning=false; await page.locator('.gs26-camera-off').getByText('Camera off',{exact:true}).waitFor();
+  assert.equal(await page.locator('iframe[title="Live camera"]').count(),0);
+  cameraRunning=true;
   cameraOnline=true; await page.frameLocator('iframe[title="Live camera"]').getByText('Live camera fixture').waitFor();
   await page.locator('[aria-label="Pinned telemetry"]').getByText('Pinned load',{exact:true}).waitFor();
   await choose();await page.getByRole('button',{name:'Voice Chat',exact:true}).click();
