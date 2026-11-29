@@ -1,4 +1,4 @@
-// Live diagrams at /preview of the web bundle: one view per station mode,
+// System overview (tab id live-diagrams) at /preview of the web bundle: one view per station mode,
 // chosen from the mode (demo flight, a test-fire replay, a ground-test replay,
 // an older bundle from the per-system set), full screen with the Fullscreen
 // API and as a viewport overlay where it is missing (iPhone), Esc and the
@@ -72,7 +72,7 @@ const watch=page=>{
 };
 const panel=page=>page.locator('#gs26-pid-panel');
 async function openTab(page){
- await page.locator('nav[aria-label="Mission navigation"] a[aria-label="Live diagrams"]').click();
+ await page.locator('nav[aria-label="Mission navigation"] a[aria-label="System overview"]').click();
  await panel(page).waitFor({timeout:30000});
 }
 async function expectView(page,id,title){
@@ -194,7 +194,7 @@ try {
  const mobile=await phone.newPage();watch(mobile);
  await mobile.goto(base+'/preview');
  await mobile.getByText('Demo mode — no station connected',{exact:true}).waitFor();
- const nav=mobile.locator('nav[aria-label="Mission navigation"] a[aria-label="Live diagrams"]');
+ const nav=mobile.locator('nav[aria-label="Mission navigation"] a[aria-label="System overview"]');
  if(!(await nav.isVisible())){const menu=mobile.getByRole('button',{name:/menu|navigation|tabs/i}).first();if(await menu.count())await menu.click();}
  await openTab(mobile);
  await expectView(mobile,'flight','Flight: fill system and vehicle on the pad');
@@ -206,5 +206,5 @@ try {
 
  assert.deepEqual(requests,[],'no network requests');
  assert.deepEqual(errors,[]);
- console.log('PASS: live diagrams: one view per station mode (flight demo, test-fire, ground-test, HITL and bundle replays, an older per-system bundle), full screen with the Fullscreen API and as an overlay without it (390 px), Esc and the button leave, live in full screen, zero network');
+ console.log('PASS: system overview: one view per station mode (flight demo, test-fire, ground-test, HITL and bundle replays, an older per-system bundle), full screen with the Fullscreen API and as an overlay without it (390 px), Esc and the button leave, live in full screen, zero network');
 } catch(e) {for(const c of browser.contexts())for(const p of c.pages())if(shots)await p.screenshot({path:`${shots}/live-diagrams-failure.png`}).catch(()=>{});throw e;} finally {await browser.close();}

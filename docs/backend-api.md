@@ -1504,7 +1504,7 @@ Flight dashboards/programs hide GSE fill data from Launch onward. Test-fire
 retains it and shows calibrated 1000 kg load-cell thrust in newtons (kg × 9.80665).
 Recorded/calibrated sensor values remain in their original units.
 
-The layout response also includes `live_diagram`: the Live diagrams view for the
+The layout response also includes `live_diagram`: the System overview view for the
 mode it is served in (`flight` in normal, HITL and testing; `test_fire`;
 `ground_test` in an integrated ground test), resolved by the station from the
 layout file's `live_diagrams` map (mode → view id). See

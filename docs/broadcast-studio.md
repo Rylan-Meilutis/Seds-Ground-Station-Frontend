@@ -40,7 +40,7 @@ the station checks stream-manager access on every request.
 
 The programme page composes every scene in the browser (the station never
 encodes video), so a telemetry view is a live element of the programme, fed
-by the same delayed snapshot as the cameras: the live diagrams (each
+by the same delayed snapshot as the cameras: the System overview diagrams (each
 per-mode view and **Live diagram (station mode)**, which follows the station's
 mode), key telemetry cards, telemetry plots (the last two minutes), the
 T-clock, the recovery map, the rocket graphic and the recorded flight replay.
@@ -83,9 +83,9 @@ The map displays canonical rocket, GroundStation and RRLS coordinates from the d
 
 Recorded vehicle replay is a separate saved-data scene, explicitly labelled recorded. See [recorded replay](recorded-vehicle-replay.md). It cannot masquerade as live vehicle telemetry. Orbit/follow controls and playback operate on the selected immutable recording snapshot.
 
-## Live diagrams
+## System overview diagrams
 
-Each rundown scene and any slot of a studio scene can be a live diagram: the view of a station mode (flight, test fire, ground test), the station's current mode, or the system overview. The diagram uses the delayed programme snapshot, so it matches the delayed video. It shows confirmed valve states, pending commands, flow, pressures and stale ages exactly as the dashboard's **Live diagrams** tab does. See [live diagrams](live-diagrams.md).
+Each rundown scene and any slot of a studio scene can be a live diagram: the view of a station mode (flight, test fire, ground test), the station's current mode, or the system overview. The diagram uses the delayed programme snapshot, so it matches the delayed video. It shows confirmed valve states, pending commands, flow, pressures and stale ages exactly as the dashboard's **System overview** tab does. See [live diagrams](live-diagrams.md).
 
 ## Qualification limits
 

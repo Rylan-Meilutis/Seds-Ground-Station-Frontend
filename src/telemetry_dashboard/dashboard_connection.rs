@@ -77,7 +77,8 @@ fn _default_main_tab_label(tab: MainTab) -> String {
         MainTab::Data => localized_copy(&lang, "Data", "Datos", "Donnees"),
         MainTab::DataExport => localized_copy(&lang, "Data Export", "Exportar datos", "Export de donnees"),
         MainTab::SequenceHistory => localized_copy(&lang, "Sequence history", "Historial de secuencias", "Historique des sequences"),
-        MainTab::LiveDiagrams => localized_copy(&lang, "Live diagrams", "Diagramas en vivo", "Schemas en direct"),
+        // Saved layouts, URLs and the station's `tab_labels` keep the id `live-diagrams`.
+        MainTab::LiveDiagrams => localized_copy(&lang, "System overview", "Vista general del sistema", "Vue d'ensemble du système"),
         MainTab::RawStreams => localized_copy(&lang, "Raw streams", "Flujos sin procesar", "Flux bruts"),
         MainTab::FlightReview => localized_copy(&lang, "Motor & flight", "Motor y vuelo", "Moteur et vol"),
     }
@@ -330,7 +331,7 @@ fn _available_main_tabs(
     if auth::can_view_data() && !tabs.contains(&MainTab::SequenceHistory) {
         tabs.push(MainTab::SequenceHistory);
     }
-    // Live diagrams and the raw stream list are read-only views of telemetry
+    // System overview and the raw stream list are read-only views of telemetry
     // the session may already see (docs/live-diagrams.md).
     // The motor and flight summary reads recorded and live telemetry the
     // session may already see (GroundStation26 backend/src/flight_review.rs).

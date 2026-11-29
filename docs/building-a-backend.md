@@ -308,7 +308,7 @@ A few things are decided by the UI, not by `main_tabs`:
 - The Actions tab appears only for a session that may send commands, and only
   if `actions_tab.actions` is not empty.
 - `network-topology` also needs `"network_tab": {"enabled": true}`.
-- Some views (for example Data Export and Live diagrams) are added
+- Some views (for example Data Export and System overview) are added
   automatically and show "unavailable" if you do not serve their routes. The
   voice and camera tabs appear when the session has those permissions.
 - Each viewer can still choose which offered tabs sit in the top bar
@@ -935,7 +935,7 @@ the details.
 | Fill targets | `GET /api/fill_targets` and the layout's `actions_tab.fill_target_fluids` |
 | Proximity lock | `GET /api/proximity` ([proximity-lock.md](proximity-lock.md)) |
 | Checklists | `GET /api/checklists` ([checklist-signoff.md](checklist-signoff.md)) |
-| Live diagrams | `GET /api/diagrams` ([live-diagrams.md](live-diagrams.md)) |
+| System overview | `GET /api/diagrams` ([live-diagrams.md](live-diagrams.md)) |
 | 3D vehicle | `GET /api/vehicle_visualization`, `GET /api/vehicle/geometry` |
 | Translations | `GET /api/i18n/catalog?lang=` |
 | Theme and branding | the layout's `branding` and `theme` |
