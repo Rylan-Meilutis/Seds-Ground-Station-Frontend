@@ -642,6 +642,20 @@ jobs:
     - name: Release IPA, App Store signing, warnings fatal
       if: steps.store.outputs.enabled == 'true'
       run: python scripts/ci/frontend.py release-store-build
+    # The executable ships stripped of debug info; its dSYM (matched by UUID)
+    # is kept here and its App Store symbols go into the IPA, so TestFlight
+    # crash reports symbolicate (docs/ios-crash-evidence.md).
+    - name: Debug symbols for crash reports (dSYM, IPA Symbols)
+      if: steps.store.outputs.enabled == 'true'
+      run: python scripts/ci/frontend.py release-store-symbols
+    - name: Keep the dSYM
+      if: steps.store.outputs.enabled == 'true'
+      uses: actions/upload-artifact@v6
+      with:
+        name: testflight-dsym-${{ env.RELEASE_TAG }}
+        path: dist/symbols/
+        if-no-files-found: error
+        retention-days: 90
     - name: Verify IPA identity, version and signature
       if: steps.store.outputs.enabled == 'true'
       run: python scripts/ci/frontend.py release-store-verify

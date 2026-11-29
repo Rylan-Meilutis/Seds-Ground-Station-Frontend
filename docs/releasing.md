@@ -162,9 +162,10 @@ either way.
   are the exception: with none of their store secrets set they skip with a
   notice, and `publish` does not depend on them. The Play job does wait for
   `android-launch`, so a build that does not start never reaches a track.
-- The store jobs upload no workflow artifacts. The `.p8` and the Play
-  service-account key are written only for the upload command and deleted
-  right after it.
+- The store jobs upload no workflow artifacts except the TestFlight build's
+  dSYM (`testflight-dsym-<tag>`, kept 90 days; debug symbols only, no signing
+  material). The `.p8` and the Play service-account key are written only for
+  the upload command and deleted right after it.
 - Each signing job writes the expiry of its certificate (and of the App Store
   profile) to the job summary. It adds a warning annotation when the expiry is
   under 30 days away, but never fails the job.
@@ -330,7 +331,16 @@ The `testflight` job runs these steps:
    search list by the profile's certificates, signs the watch widget, the
    watch app and the Live Activity extension with their own profiles first
    (the extension is built and embedded only with its profile), applies each profile's
-   entitlements and zips `dist/ipas/UBSEDS GS.ipa`.
+   entitlements and zips `dist/ipas/UBSEDS GS.ipa`. The Rust build runs with
+   `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`,
+   `CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed` and
+   `CARGO_PROFILE_RELEASE_STRIP=debuginfo`: rustc writes a dSYM, then strips
+   debug info from the executable, which keeps its symbol table.
+   `release-store-symbols` then copies the dSYM whose UUID matches the IPA's
+   executable to `dist/symbols/UBSEDS GS.app.dSYM` (no match fails the job),
+   adds its App Store symbols (`xcrun symbols`) to the IPA as `Symbols/` beside
+   `Payload/` so TestFlight crash reports symbolicate, and the job keeps
+   `dist/symbols/` as the `testflight-dsym-<tag>` artifact before uploading.
 4. `release-store-verify` checks:
    - the bundle id;
    - `CFBundleShortVersionString` is the Cargo version and `CFBundleVersion`

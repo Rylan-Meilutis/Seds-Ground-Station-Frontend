@@ -229,10 +229,24 @@ class ReleaseWorkflow(unittest.TestCase):
                     self.assertEqual(secrets_in(step), set())
                 runs = [s.get("run") for s in steps]
                 order = ["bootstrap", "release-store-build", "release-store-verify", "release-store-upload"]
+                if name == "testflight":
+                    order.insert(2, "release-store-symbols")
                 indices = [runs.index(f"python scripts/ci/frontend.py {action}") for action in order]
                 self.assertEqual(indices, sorted(indices))
-                # Store jobs publish nothing as workflow artifacts.
-                self.assertFalse([s for s in steps if "upload-artifact" in s.get("uses", "")])
+                # Store jobs publish no workflow artifacts but the TestFlight
+                # build's dSYM (no signing material), kept before the upload.
+                uploads = [i for i, s in enumerate(steps) if "upload-artifact" in s.get("uses", "")]
+                if name == "testflight":
+                    self.assertEqual(len(uploads), 1)
+                    kept = steps[uploads[0]]
+                    self.assertEqual(kept["uses"], "actions/upload-artifact@v6")
+                    self.assertEqual(kept["with"], {"name": "testflight-dsym-${{ env.RELEASE_TAG }}", "path": "dist/symbols/",
+                                                    "if-no-files-found": "error", "retention-days": 90})
+                    self.assertLess(indices[2], uploads[0])
+                    self.assertLess(uploads[0], indices[-1])
+                    self.assertEqual(secrets_in(kept), set())
+                else:
+                    self.assertFalse(uploads)
                 upload = steps[runs.index("python scripts/ci/frontend.py release-store-upload")]
                 self.assertEqual(secrets_in(upload),
                                  {"PLAY_SERVICE_ACCOUNT_JSON_B64"} if name == "play"

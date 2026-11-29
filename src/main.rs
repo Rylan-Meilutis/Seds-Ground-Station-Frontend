@@ -16,7 +16,7 @@ mod native_voice_audio;
 mod opened_file;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 mod recent_replays;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 mod startup_diagnostics;
 #[cfg(not(target_arch = "wasm32"))]
 mod webview_recovery;

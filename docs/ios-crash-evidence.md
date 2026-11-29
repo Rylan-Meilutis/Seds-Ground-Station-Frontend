@@ -18,7 +18,7 @@ simulator/device mix-up; they do not establish the cause of a particular crash.
 3. With the diagnostic build from frontend dev `5351511` or later installed, open
    Files → Browse → On My iPhone → SEDS GS (or UBSEDS GS) → GS26Diagnostics. Copy
    both `launch-current.txt` and `launch-previous.txt` before another series of
-   launches. They contain fixed Rust startup milestones and panic line/column,
+   launches. They contain fixed Rust startup milestones and panic file/line/column,
    not credentials. See [startup diagnostics](ios-startup-diagnostics.md).
 
 If the diagnostics folder is absent, first verify which build is installed. An
@@ -52,6 +52,30 @@ Check embedded frameworks/dylibs too. Preserve their signatures, architectures
 and actual files; a plist label cannot convert a simulator Mach-O into a device
 Mach-O. A matching binary UUID is needed to relate symbols to the crash report.
 [Apple's symbol-information guidance](https://developer.apple.com/documentation/xcode/building-your-app-to-include-debugging-information)
+
+## Symbolicate a TestFlight crash report
+
+Builds after 0.4.0 (41) keep their dSYM as the release run's
+`testflight-dsym-<tag>` artifact and send App Store symbols with the IPA. For a
+crash report, download that artifact, check `llvm-dwarfdump --uuid` against the
+report's Binary Images UUID, and look up each `groundstation_frontend` frame at
+`0x100000000 + offset` (the offset after `0x<load address> +`):
+
+```sh
+llvm-symbolizer --obj="UBSEDS GS.app.dSYM/Contents/Resources/DWARF/groundstation_frontend" 0x101706383
+```
+
+Use the return address minus one for every frame but the first. Without a
+dSYM, the platform CI `frontend-ios-release` artifact of the same commit
+(kept 7 days) has had the same UUID as the TestFlight binary of that commit up
+to build 41, whose symbol table gives function names but no lines.
+
+A Rust panic inside a native callback (for example Tao's run-loop observer)
+aborts with `panic_cannot_unwind` at the top of the stack; the frames of the
+original panic have already been unwound. Its location and backtrace are in
+the app log (Settings → logs, lines starting `[panic]`) and its file, line and
+column in `GS26Diagnostics/launch-current.txt` (`launch-previous.txt` after the
+next launch).
 
 Use the `.ips` termination/exception details and the last recorded Rust milestone
 to choose the next investigation. Do not change entitlements, trust policy,
