@@ -20,7 +20,6 @@
 //! longer outage ([`RECONNECT_GRACE_MS`]) do the loops fall back to HTTP at
 //! their old intervals, so a station whose socket stays down is still shown.
 use super::station_link::Reply;
-use dioxus::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
@@ -194,8 +193,18 @@ impl Store {
     }
 }
 
+/// `WS_EPOCH`, mirrored here so a read needs no Dioxus runtime (HTTP helpers
+/// also run outside one, e.g. in native tests).
+static EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn current_epoch() -> u64 {
-    *super::WS_EPOCH.peek()
+    EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `bump_ws_epoch` replaced the connection: another station or sign-in.
+pub(super) fn note_epoch(epoch: u64) {
+    EPOCH.store(epoch, std::sync::atomic::Ordering::Relaxed);
+    with_store(Store::wake);
 }
 
 fn stalled(now_ms: f64) -> bool {
@@ -222,6 +231,9 @@ pub(super) fn note_connection(connected: bool) {
 
 /// A pushed path's current reply, or `None` when it must be read over HTTP.
 pub(crate) fn reply(path: &str) -> Option<Reply> {
+    if !with_store(|store| store.paths.contains(path)) {
+        return None;
+    }
     let token = crate::auth::current_token();
     let (epoch, now) = (current_epoch(), super::monotonic_now_ms());
     with_store(|store| store.reply(path, epoch, token.as_deref(), now, stalled(now)))

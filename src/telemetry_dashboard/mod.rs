@@ -1488,6 +1488,7 @@ fn bump_ws_epoch() {
     }
 
     *WS_EPOCH.write() += 1;
+    status_push::note_epoch(*WS_EPOCH.peek());
 }
 
 /// Requests a fresh telemetry reseed from the backend.
