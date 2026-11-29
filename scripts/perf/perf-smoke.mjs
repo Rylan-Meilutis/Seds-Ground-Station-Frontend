@@ -53,8 +53,8 @@ async function openApp(browser, station, {storage = {}, path: route = '/dashboar
   const context = await browser.newContext({viewport});
   await context.addInitScript(({session, origin, storage}) => {
     localStorage.setItem('auth_session_v1', JSON.stringify({entries: [{host_scope: origin, updated_at_ms: Date.now(), session: {token: 'perf-token', session, remember_me: true}}]}));
-    // The map's offline tile download runs in the background on any page; it is
-    // bounded work the user starts, so it stays out of these measurements.
+    // The map's background tile pre-cache stays out of these measurements; the
+    // *-precache scenarios measure it on its own.
     localStorage.setItem('gs_map_prefetch_enabled', 'off');
     for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v);
   }, {session: station.session, origin: station.origin, storage});
@@ -181,6 +181,39 @@ async function openPreview(browser, tab) {
   return {app: {context, page, cdp, errors, close: () => preview.close()}, preview};
 }
 
+/** Waits until the map's background tile pre-cache (on in this context) is
+ * caching, or gives up after `ms` (a build that never starts it). */
+async function precacheRunning(page, ms = 45000) {
+  await page.waitForFunction(() => /^(warming|paused)$/.test(String((window.__gs26_ground_map_cache_state || {}).state || '')), null, {timeout: ms, polling: 250}).catch(() => {});
+  return page.evaluate(() => ({...(window.__gs26_ground_map_cache_state || {})}));
+}
+
+/** A page with the map tile pre-cache on (every other scenario turns it off):
+ * what the background caching costs while the operator is elsewhere. */
+function precacheScenario(open) {
+  const scenario = async (browser, station) => {
+    const app = await openApp(browser, station, {storage: {gs_map_prefetch_enabled: 'on'}});
+    station.stream(rate); await sleep(1000);
+    await open(app.page);
+    station.stop();
+    const before = await precacheRunning(app.page);
+    before.served = station.tilesServed;
+    console.log(`  pre-cache: ${before.state || 'not started'} ${before.completed ?? 0}/${(before.completed ?? 0) + (before.pending ?? 0)}; ${before.served} tiles served`);
+    const windows = {
+      idle: await measure(app, station, {settle: 1500}),
+      hidden: await measure(app, station, {stream: rate, hidden: true}),
+      'hidden-idle': await measure(app, station, {hidden: true}),
+    };
+    const after = await app.page.evaluate(() => ({...(window.__gs26_ground_map_cache_state || {})}));
+    console.log(`  pre-cache after: ${after.state || 'not started'} ${after.completed ?? 0} done, ${after.pending ?? 0} pending ${after.detail || ''}; ${station.tilesServed} tiles served`);
+    return {windows, app};
+  };
+  // Tiles take as long as from a station over Wi-Fi, so the caching spans the
+  // measured windows instead of finishing in the first second over loopback.
+  scenario.station = {tileDelayMs: 60};
+  return scenario;
+}
+
 // Each scenario returns {windows: {name: metrics}}; the page is fresh.
 const SCENARIOS = {
   async dashboard(browser, station) {
@@ -253,6 +286,12 @@ const SCENARIOS = {
     };
     return {windows, app};
   },
+  'dashboard-precache': precacheScenario(async page => { await showTrendCards(page); }),
+  'data-charts-precache': precacheScenario(async page => {
+    await openTab(page, 'Telemetry');
+    await page.locator('canvas[id^="gs26-chart-canvas-"]').first().waitFor({timeout: 20000});
+  }),
+  'layout-editor-precache': precacheScenario(async page => { await openLayoutEditor(page, 'dashboard'); }),
   // The offline demo (no station): the local station plays a flight, and the
   // live diagrams page renders it.
   async 'live-diagrams'(browser) {
@@ -278,7 +317,7 @@ try {
   for (let r = 0; r < runs; r++) {
     const result = {scenarios: {}};
     for (const name of names) {
-      const station = await startStation({bundle});
+      const station = await startStation({bundle, ...(SCENARIOS[name].station || {})});
       let app;
       try {
         const out = await SCENARIOS[name](browser, station);

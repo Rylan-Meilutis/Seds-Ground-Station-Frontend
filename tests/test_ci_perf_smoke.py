@@ -44,7 +44,7 @@ class PerfSmokeCi(unittest.TestCase):
         self.assertIn("perf-smoke.mjs --check", script.read_text())
         baseline = json.loads((ROOT / "scripts/perf/baseline.json").read_text())
         harness = (ROOT / "scripts/perf/perf-smoke.mjs").read_text()
-        declared = set(re.findall(r"^  (?:async )?'?([a-z0-9-]+)'?\(browser", harness, re.M))
+        declared = set(re.findall(r"^  (?:async )?'?([a-z0-9-]+)'?(?:\(browser|: precacheScenario\()", harness, re.M))
         self.assertEqual(declared, set(baseline["scenarios"]), "every scenario has a baseline")
         for kind in ("idle", "hidden"):
             self.assertIn(kind, baseline["ceilings"])
