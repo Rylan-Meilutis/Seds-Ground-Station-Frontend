@@ -123,7 +123,9 @@ is edited only from **Settings → Layout**: **Arrange pages** chooses which pag
 appear as tabs and their order. Every page starts on; the sidebar lists them
 grouped by section and the tab menu lists them in your order. Pages taken off are
 hidden until added back. **Arrange dashboard** adds cards, picks data/camera
-sources, resizes cards and changes their order and visibility. The editor shows a
+sources, resizes cards and changes their order and visibility. **Arrange data**
+orders and hides the charts of each Data tab view (charts a view gains appear
+there automatically). The editor shows a
 live preview, lists the changes before saving, and has a short guide on first use
 (the **?** button shows it again). Layouts are saved per user and station.
 Telemetry values can be

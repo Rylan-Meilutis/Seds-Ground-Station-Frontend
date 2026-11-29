@@ -33,6 +33,84 @@ use chart_group::*;
 mod summary;
 pub(in crate::telemetry_dashboard) use summary::*;
 
+/// One Data tab view whose chart panels the viewer arranges in Settings →
+/// Layout. Views that draw from the same source share one arrangement.
+#[derive(Clone, PartialEq, Debug)]
+pub(in crate::telemetry_dashboard) struct DataPanelPage {
+    /// The panel store's page name (`data-<chart key>`).
+    pub page: String,
+    /// "Tab › Subtab".
+    pub title: String,
+    /// Panel id and title, in the layout's order.
+    pub panels: Vec<(String, String)>,
+}
+
+/// Every Data tab view with charts, as the Data tab draws them: the same
+/// layout adjustments, chart keys and panel ids.
+pub(in crate::telemetry_dashboard) fn data_panel_pages(
+    layout: DataTabLayout,
+    fill_source: Option<&str>,
+) -> Vec<DataPanelPage> {
+    let mut layout = super::data_groups::with_grouped_views(layout_for_fill_source(
+        super::igniter_sense_panel::with_tab(layout),
+        fill_source,
+    ));
+    super::igt::label_simulated_series(&mut layout);
+    let mut pages: Vec<DataPanelPage> = Vec::new();
+    for tab in &layout.tabs {
+        let subtabs: Vec<Option<&DataSubtabSpec>> = match tab.subtabs.as_ref() {
+            Some(subtabs) if !subtabs.is_empty() => subtabs.iter().map(Some).collect(),
+            _ => vec![None],
+        };
+        for subtab in subtabs {
+            let chart_enabled = subtab
+                .and_then(|subtab| subtab.chart.as_ref().map(|c| c.enabled))
+                .or_else(|| tab.chart.as_ref().map(|c| c.enabled))
+                .unwrap_or(true);
+            if !chart_enabled {
+                continue;
+            }
+            let labels = effective_labels(Some(tab), subtab);
+            let summary_count = subtab
+                .and_then(|subtab| subtab.summary_items.as_ref())
+                .map_or(0, Vec::len);
+            let groups = effective_chart_groups(Some(tab), subtab, labels.len(), summary_count);
+            let chart_key = effective_source(Some(tab), subtab)
+                .as_ref()
+                .map(chart_key_for_source)
+                .unwrap_or_else(|| tab.id.clone());
+            let page = format!("data-{chart_key}");
+            let title = match subtab {
+                Some(subtab) => format!(
+                    "{} › {}",
+                    translate_text(&tab.label),
+                    translate_text(&subtab.label)
+                ),
+                None => translate_text(&tab.label),
+            };
+            let panels: Vec<(String, String)> = groups
+                .iter()
+                .enumerate()
+                .map(|(index, group)| chart_panel_id(group, index, &chart_key))
+                .collect();
+            if let Some(existing) = pages.iter_mut().find(|other| other.page == page) {
+                for panel in panels {
+                    if !existing.panels.contains(&panel) {
+                        existing.panels.push(panel);
+                    }
+                }
+            } else {
+                pages.push(DataPanelPage {
+                    page,
+                    title,
+                    panels,
+                });
+            }
+        }
+    }
+    pages
+}
+
 const ACTIVE_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab::";
 const DATA_TAB_RESPONSIVE_CSS: &str = r#"
 .gs26-data-tab-shell, .gs26-data-subtab-shell { min-width: 0; width:100%; align-self:stretch; box-sizing:border-box; }

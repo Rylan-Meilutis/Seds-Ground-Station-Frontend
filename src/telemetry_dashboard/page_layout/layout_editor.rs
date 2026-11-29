@@ -18,6 +18,7 @@ use serde::Deserialize;
 
 pub(in crate::telemetry_dashboard) const PAGES_TARGET: &str = "pages";
 pub(in crate::telemetry_dashboard) const DASHBOARD_TARGET: &str = "dashboard";
+pub(in crate::telemetry_dashboard) const DATA_TARGET: &str = "data";
 
 /// One placeable thing: a page, a card, a watch widget.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -611,7 +612,7 @@ pub(in crate::telemetry_dashboard) fn LayoutEditor(
                                         {
                                             let item = target.item(&id).unwrap_or(EditorItem { id: id.clone(), label: id.clone(), ..Default::default() });
                                             let count = arrangement.get(slot_index).map(|ids| ids.len()).unwrap_or(0);
-                                            let other_slot = (target.slots.len() == 2 && slot_index < 2).then(|| 1 - slot_index);
+                                            let other_slot = (target.slots.len() == 2 && slot_index < 2).then(|| 1 - slot_index).filter(|other| target.slots[*other].takes(&item));
                                             let other_title = other_slot.map(|s| target.slots[s].title.clone()).unwrap_or_default();
                                             let first_movable = arrangement.get(slot_index).map(|ids| ids.iter().take_while(|other| locked(&target, other)).count()).unwrap_or(0);
                                             let t_up = target.clone(); let t_down = target.clone(); let t_swap = target.clone(); let t_remove = target.clone();

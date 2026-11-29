@@ -1060,6 +1060,11 @@ pub fn SettingsPage(
                             super::custom_dashboard::PhaseProfilesEditor {}
                         }
                     }
+                    div { style: "{card_style}",
+                        div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Data" }
+                            super::info_modal::InfoButton { title: "Data".to_string(), body: "Choose which charts each Data tab view shows and in what order. Charts you take off come back with + Add.\n\nSaved for your account on this device.".to_string() } }
+                        button { r#type: "button", style: "{chip_idle}", onclick: move |_| on_open_layout_editor.call(super::layout_editor::DATA_TARGET.to_string()), "Arrange data" }
+                    }
                     }
                     if station_connected && show_watch_settings {
                     div { style: "{card_style}",

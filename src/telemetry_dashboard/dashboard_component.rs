@@ -2803,6 +2803,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         &layout.battery,
                         &valves,
                     ),
+                    layout_targets::data_target(
+                        &layout.data_tab,
+                        fill_targets
+                            .read()
+                            .as_ref()
+                            .map(|cfg| cfg.fill_source.as_str()),
+                    ),
                 ];
                 // The watch layout exists only where watch settings do: a
                 // signed-in phone app with a paired watch that has the app.
