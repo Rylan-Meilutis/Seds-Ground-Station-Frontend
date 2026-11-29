@@ -231,6 +231,9 @@ class ModelTest {
         val near = Compass.view(t, LatLon(32.9904, -106.975), 0.0, 0.0, settings, 0, 0)
         assertEquals("Within 11 m — look around", near.nearText)
         assertNull(near.arrowDeg)
+        // The map still points at a near target.
+        assertNotNull(near.bearingTrueDeg)
+        assertNull(waiting.bearingTrueDeg)
         val nearFt = Compass.view(t, LatLon(32.9904, -106.975), 0.0, 0.0, settings.withUnits("imperial"), 0, 0)
         assertEquals("Within 36 ft — look around", nearFt.nearText)
 

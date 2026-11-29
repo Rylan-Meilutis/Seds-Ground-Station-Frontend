@@ -39,7 +39,7 @@ class TileCache private constructor(context: Context) {
     private val _manifest = MutableStateFlow(
         prefs.getString(KEY_MANIFEST, null)?.let(MapManifest::parse),
     )
-    /** The phone's latest tile set (attribution, cap, set id). */
+    /** The phone's latest tile set (cap, set id, the station's credits). */
     val manifest: StateFlow<MapManifest?> = _manifest.asStateFlow()
 
     init {
@@ -133,8 +133,6 @@ class TileCache private constructor(context: Context) {
 
     /** The `tiles` report for the phone. */
     fun report(): String = Protocol.tilesMessage(_manifest.value?.set, keys.value)
-
-    val attribution: String get() = _manifest.value?.attribution ?: MapTiles.ATTRIBUTION
 
     companion object {
         private const val TAG = "GsTileCache"

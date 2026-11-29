@@ -418,6 +418,15 @@
    "bearing_magnetic": 36.75
   }
  ],
+ "_comment_map_cue": "Direction cue on the compass map (docs/watch-companion.md \"Map background\"). Screen angles are degrees clockwise from the top of the face on a map turned map_rotation degrees (the negated true heading while heading-up, 0 north-up). arrow (from the watch dot toward the target) = (bearing_true + map_rotation) mod 360, null without a bearing; facing (the heading wedge on the watch dot) = (heading_true + map_rotation) mod 360, null without a heading. length_px (arrow length) = clamp(target_px - 10, 0.1 * face_px, 0.2 * face_px), where target_px is the target marker's distance from the watch dot on screen and face_px the smaller screen side. Tolerance 1e-9.",
+ "map_cue": [
+  {"name": "heading-up, target close ahead right", "bearing_true": 119, "heading_true": 90, "map_rotation": -90, "arrow": 29, "facing": 0, "target_px": 13, "face_px": 198, "length_px": 19.8},
+  {"name": "no heading, north-up", "bearing_true": 119, "heading_true": null, "map_rotation": 0, "arrow": 119, "facing": null, "target_px": 70, "face_px": 198, "length_px": 39.6},
+  {"name": "heading-up across north, target off screen", "bearing_true": 10, "heading_true": 350, "map_rotation": -350, "arrow": 20, "facing": 0, "target_px": 400, "face_px": 454, "length_px": 90.8},
+  {"name": "heading-up, target behind left", "bearing_true": 270, "heading_true": 300, "map_rotation": -300, "arrow": 330, "facing": 0, "target_px": 70, "face_px": 454, "length_px": 60},
+  {"name": "no bearing (watch on the target)", "bearing_true": null, "heading_true": 45, "map_rotation": -45, "arrow": null, "facing": 0, "target_px": 0, "face_px": 200, "length_px": 20},
+  {"name": "north-up map with a heading", "bearing_true": 45, "heading_true": 90, "map_rotation": 0, "arrow": 45, "facing": 90, "target_px": 26, "face_px": 200, "length_px": 20}
+ ],
  "_comment_status": "connection_status: the watch's phone/station lines. snapshot null = none received; age_ms = time since it was received; timeout 15 s. tone is ok|waiting|warn|alert. open_phone_app: show the 'Open the GS app on your phone' hint (only when the phone is unreachable and there is no fresh data). auto_cycle: vertical cycle pager; ops tick (time passes), scroll (user moved to `to` with swipe or Digital Crown/rotary), tap (pause/resume). alerts: items with level alert first, then warn, each group by label.",
  "connection_status": [
   {

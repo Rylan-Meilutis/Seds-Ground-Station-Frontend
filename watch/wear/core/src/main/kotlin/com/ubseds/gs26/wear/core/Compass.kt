@@ -14,6 +14,8 @@ data class CompassTarget(
     val bearingText: String?,
     /** Clockwise from 12 o'clock; null without bearing/heading or when near. */
     val arrowDeg: Double?,
+    /** True-north bearing from the watch to the target; null without one (also when near, unlike [arrowDeg]). */
+    val bearingTrueDeg: Double? = null,
     val ageMs: Long,
     val ageText: String,
     val stale: Boolean,
@@ -27,6 +29,13 @@ data class CompassTarget(
     /** Age line under the bearing: `fix 12s`, or `12s since last fix` for a predicted target. */
     val ageLine: String get() = if (predicted) "$ageText since last fix" else "fix $ageText"
 }
+
+/**
+ * Direction cue on the compass map, in screen degrees clockwise from the top
+ * of the face (`map_cue` vectors): [arrowDeg] from the watch dot toward the
+ * target, [facingDeg] the heading wedge on the watch dot.
+ */
+data class MapCue(val arrowDeg: Double?, val facingDeg: Double?)
 
 object Compass {
     const val NEAR_M = 30.0
@@ -83,6 +92,7 @@ object Compass {
             arrowDeg = if (bearing != null && headingTrueDeg != null && !near) {
                 Geodesy.arrowRotationDeg(bearing, headingTrueDeg)
             } else null,
+            bearingTrueDeg = bearing,
             ageMs = age,
             ageText = Format.age(age),
             // A prediction's age is the time since the last fix, so it never goes stale by age.
@@ -92,6 +102,28 @@ object Compass {
             predicted = target.predicted,
         )
     }
+
+    /**
+     * Cue for a map turned [mapRotationDeg] (the negated true heading while
+     * heading-up, 0 north-up): no arrow without a bearing, no wedge without a
+     * heading.
+     */
+    fun mapCue(bearingTrueDeg: Double?, headingTrueDeg: Double?, mapRotationDeg: Double): MapCue = MapCue(
+        arrowDeg = bearingTrueDeg?.let { Geodesy.normalizeDeg(it + mapRotationDeg) },
+        facingDeg = headingTrueDeg?.let { Geodesy.normalizeDeg(it + mapRotationDeg) },
+    )
+
+    /**
+     * Length of the map arrow: up to 10 px short of the target marker
+     * ([targetPx] from the watch dot), at least 10 % and at most 20 % of the
+     * face's smaller side ([facePx]) so it always reads as an arrow.
+     */
+    fun cueLengthPx(targetPx: Double, facePx: Double): Double =
+        (targetPx - CUE_MARKER_GAP_PX).coerceIn(CUE_MIN_FRACTION * facePx, CUE_MAX_FRACTION * facePx)
+
+    private const val CUE_MARKER_GAP_PX = 10.0
+    private const val CUE_MIN_FRACTION = 0.1
+    private const val CUE_MAX_FRACTION = 0.2
 
     /** Target position; demo targets sit at the watch position plus their offset. */
     fun position(target: Target, watch: LatLon?): LatLon? = when {
