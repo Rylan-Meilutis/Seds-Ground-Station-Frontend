@@ -9,7 +9,7 @@ const points=()=>{const base=plan.recording_id.includes('_2.')?40:43;return [0,1
 const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://localhost'),p=u.pathname;
  if(p.startsWith('/api/')){requests.push({method:req.method,path:p});if(fail||u.searchParams.get('ticket')!=='audience-fixture'){res.statusCode=401;res.end('unavailable');return;}
   res.setHeader('Content-Type','application/json');
-  if(p.endsWith('/state')){res.end(JSON.stringify({plan,config,server_now_ms:now()}));return;}
+  if(p.endsWith('/state')){res.end(JSON.stringify({plan,config,server_now_ms:now(),data_source:{kind:'board_sd_merged',label:'FC SD card + ground station recording',boards:['FC']}}));return;}
   if(u.searchParams.get('recording_id')!==plan.recording_id){res.statusCode=409;res.end('{}');return;}
   if(p.endsWith('/trajectory')){res.end(JSON.stringify({recording_id:plan.recording_id,upper_id:plan.upper_id,source_sender_id:'RF',points:points(),truncated:false,sampled:false}));return;}
   const rows=points().map((v,i)=>({id:i+1,timestamp_ms:v.timestamp_ms,sender_id:'RF',data_type:'GPS_DATA',values:[v.latitude,v.longitude,v.altitude_m]}));rows.push({id:6,timestamp_ms:1000,sender_id:'FC',data_type:'PITCH',values:[0]},{id:7,timestamp_ms:1000,sender_id:'FC',data_type:'YAW',values:[0]},{id:8,timestamp_ms:1000,sender_id:'FC',data_type:'ROLL',values:[15]},{id:9,timestamp_ms:1000,sender_id:'FC',data_type:'FLIGHT_STATE',values:[11],phase:'Descent'},{id:10,timestamp_ms:4000,sender_id:'FC',data_type:'FLIGHT_STATE',values:[12],phase:'Reefing'});
@@ -40,6 +40,7 @@ try{
   assert.equal(await value('JSON.parse(document.querySelector("gs-vehicle-viewer").getAttribute("data-state")).motions.find(m=>m.node==="drogue-parachute").value'),1,'FC11Descent shows drogue');
   assert.equal(await value('innerWidth'),width);assert.equal(await value('document.documentElement.scrollWidth<=innerWidth'),true);
   assert.equal(await value('document.body.innerText.includes("RECORDED FLIGHT · REPLAY")'),true);
+  await until('document.querySelector(".label .source").textContent==="FC SD card + ground station recording"&&!document.querySelector(".label .source").hidden');
   const layout=await value('(()=>{const note=document.querySelector(".gs-vehicle-reference-note").getBoundingClientRect(),controls=document.querySelector(".controls").getBoundingClientRect();return{note:note.toJSON(),controls:controls.toJSON(),buttons:[...document.querySelectorAll("[data-camera]")].map(b=>{const r=b.getBoundingClientRect();return{width:r.width,height:r.height,onTop:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b}})}})()');
   assert(layout.note.top>=layout.controls.bottom+6,'reference note stays below touch controls');
   assert(layout.note.left>=8&&layout.note.right<=width-8,'reference note fits narrow viewport');

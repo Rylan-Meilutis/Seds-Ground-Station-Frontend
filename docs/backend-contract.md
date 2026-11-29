@@ -609,8 +609,9 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/report` | query `request` (URL-encoded JSON; optional `generated_ms` pins the Excel/PDF document time) → report | Report studio | view_data | M |
 | GET | `/api/recordings/{id}/replay` | → replay snapshot (`upper_id`, series) | diagnostics, vehicle replay | view_data | M |
 | GET | `/api/recordings/{id}/replay/window` | query `upper_id`, `after_id`, `start_ms`, `end_ms`, `types` (≤32 types, ≤30 s) → rows | saved replay, vehicle replay, diagnostics | view_data | M |
-| GET | `/api/recordings/{id}/replay/flight` | → `{start_ms?, end_ms?, ...}` | recorded broadcast | view_data | M |
-| GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans) | saved replay | view_data | M |
+| GET | `/api/recordings/flights` | → `Flights` `{flights: [{capture_id, label, event_type, station_mode, simulated, window_start_ms, window_end_ms, replay_id, data_source, alternatives: [{replay_id, data_source}]}], can_broadcast}`: saved launch/HITL captures, newest first, each with the station's best source first (the capture merged with its board SD files once they reached the station, else the capture). `data_source` is `{kind, label, boards}` (`board_sd_merged`, `board_sd`, `ground_station`, `attachment`, `fire_archive`); the UI shows `label` as it is. `can_broadcast` = stream-manager access | recorded broadcast (Stream Manager), `replay/vehicle_replay.rs` `Flights` | view_data | K (the recording list alone) |
+| GET | `/api/recordings/{id}/replay/flight` | → `{start_ms?, end_ms?, upper_id, data_source}` | recorded broadcast | view_data | M |
+| GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans, `data_source`) | saved replay (overview: Replayed from) | view_data | M |
 | GET | `/api/recordings/{id}/replay/overlays` | → overlays | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/alerts` | → alerts | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
@@ -901,7 +902,7 @@ GroundStation26 `docs/frontend/api.md` ("Firmware OTA endpoints") and
 | POST | `/api/stream-roles` | `Grant` → any | same | stream_admin / admin | M |
 | GET | `/api/video/transcode/hosts` | → `TranscodeHosts` | Broadcast studio | `can_manage_stream` | H |
 | POST | `/api/video/transcode/hosts` | `{host_id?}` → any | same | `can_manage_stream` | M |
-| GET | `/api/media-assets/recorded-vehicle/state` | → `SceneClock` | recorded replay controls | `can_manage_stream` | M |
+| GET | `/api/media-assets/recorded-vehicle/state` | → `SceneClock` (`plan`, `replay_position_ms`, `config`, `server_now_ms`, `vehicle_geometry`, `data_source`); the audience page shows `data_source.label` under RECORDED FLIGHT · REPLAY | recorded replay controls, audience recorded scene | `can_manage_stream` (or programme ticket) | M |
 | POST | `/api/media-assets/recorded-vehicle/control` | `BroadcastState` → `BroadcastState` | same | `can_manage_stream` | M |
 | GET | `/api/voice/ws` | WebSocket, section 4.3 | watch voice relay, watch apps | `voice_transmit` | relay stops |
 | GET | `/media` | station page, query `embedded=1` | Cameras tab iframe/webview (`media_tool_tab.rs`) | `can_publish_camera` or `can_manage_stream` | H |
@@ -1724,6 +1725,7 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `GET /api/recordings/report`
 - `GET /api/recordings/{id}/replay`
 - `GET /api/recordings/{id}/replay/window`
+- `GET /api/recordings/flights`
 - `GET /api/recordings/{id}/replay/flight`
 - `GET /api/recordings/{id}/replay/context`
 - `GET /api/recordings/{id}/replay/overlays`

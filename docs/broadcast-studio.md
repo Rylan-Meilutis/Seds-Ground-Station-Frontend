@@ -81,7 +81,7 @@ Interview main and corner picture-in-picture feeds are selected from registered 
 
 The map displays canonical rocket, GroundStation and RRLS coordinates from the delayed programme snapshot. Saved station positions are labelled saved, stale live positions remain marked stale, and absent positions remain unavailable. The map does not request device location or invent GPS lock. Administrators edit station fallback locations in Settings. Offline raster tiles use the normal map database.
 
-Recorded vehicle replay is a separate saved-data scene, explicitly labelled recorded. See [recorded replay](recorded-vehicle-replay.md). It cannot masquerade as live vehicle telemetry. Orbit/follow controls and playback operate on the selected immutable recording snapshot.
+Recorded vehicle replay is a separate saved-data scene, explicitly labelled recorded, with the data it replays from (for example "FC SD card + ground station recording") as the station labels it. The Stream Manager header has **Saved data** and **3D flight replay** buttons (shown when the station lets the session view data; stream managers always can) to review a landed flight before putting it on the stream. See [recorded replay](recorded-vehicle-replay.md). It cannot masquerade as live vehicle telemetry. Orbit/follow controls and playback operate on the selected immutable recording snapshot.
 
 ## System overview diagrams
 

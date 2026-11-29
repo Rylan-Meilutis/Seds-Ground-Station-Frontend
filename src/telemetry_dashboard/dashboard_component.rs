@@ -3086,7 +3086,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             div {id:"gs26-media-slot",style:"height:calc(100% - 44px);min-height:0;"}
                         } else {
                             LiveStreamTab {manager_mode:managing,program_only:!managing,dedicated:true,theme:theme.clone(),
-                                on_open_voice:move |_|{},on_open_media:move |_|stream_camera_tool.set(true)}
+                                on_open_voice:move |_|{},on_open_media:move |_|stream_camera_tool.set(true),
+                                // Saved data and the flight replay, for replaying a landed flight to the stream.
+                                on_open_saved_data:move |_|open_dashboard_tool(MainTab::DataExport, active_main_tab, dashboard_customization),
+                                on_open_flight_replay:move |_|open_dashboard_tool(MainTab::Vehicle, active_main_tab, dashboard_customization)}
                         }
                     }
                 }
@@ -4270,6 +4273,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         manager_mode: *active_main_tab.read() == MainTab::StreamManager,
                                         on_open_voice: move |_| open_dashboard_tool(MainTab::VoiceChat, active_main_tab, dashboard_customization),
                                         on_open_media: move |_| open_dashboard_tool(MainTab::Media, active_main_tab, dashboard_customization),
+                                        on_open_saved_data: move |_| open_dashboard_tool(MainTab::DataExport, active_main_tab, dashboard_customization),
+                                        on_open_flight_replay: move |_| open_dashboard_tool(MainTab::Vehicle, active_main_tab, dashboard_customization),
                                         theme: theme.clone(),
                                         program_only: *streamer_mode.read(),
                                     }

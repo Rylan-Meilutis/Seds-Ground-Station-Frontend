@@ -2,7 +2,7 @@
 use super::neutral_request_owner;
 use super::{
     live_stream_tab::{BroadcastState, LiveStreamConfig, RecordedReplayPlan},
-    vehicle_replay::{Recording, Snapshot},
+    vehicle_replay::{DataSource, Flights, Recording, Snapshot},
 };
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -11,6 +11,9 @@ use serde::Deserialize;
 struct SceneClock {
     plan: RecordedReplayPlan,
     replay_position_ms: u64,
+    /// What the programme replays from, as the station labels it.
+    #[serde(default)]
+    data_source: Option<DataSource>,
 }
 #[derive(Clone)]
 enum Action {
@@ -215,6 +218,16 @@ fn dispatch(
         busy.set(false);
     });
 }
+/// The station's label for a replay id it listed among the saved flights.
+fn source_label(flights: &Flights, id: &str) -> Option<String> {
+    flights
+        .flights
+        .iter()
+        .flat_map(|f| f.sources())
+        .find(|s| s.replay_id == id)
+        .map(|s| s.data_source.label)
+        .filter(|l| !l.is_empty())
+}
 #[component]
 pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: BroadcastState) -> Element {
     let authority = neutral_request_owner::use_factory();
@@ -231,6 +244,29 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
     let mut seek = use_signal(|| None::<u64>);
     let recordings = use_resource(move || {
         authority.resource(async move { authority.get::<Vec<Recording>>("/api/recordings").await })
+    });
+    // Saved flights with the best data the station has for each (FC SD card
+    // when it was pulled, else the station's own recording).
+    let flights = use_resource(move || {
+        authority.resource(async move {
+            authority
+                .get::<Flights>("/api/recordings/flights")
+                .await
+                .unwrap_or_default()
+        })
+    });
+    use_effect(move || {
+        authority.effect(|| {
+            let latest = flights
+                .read()
+                .as_ref()
+                .and_then(|f| f.flights.first().map(|f| f.replay_id.clone()));
+            if let Some(latest) = latest
+                && selected.peek().is_empty()
+            {
+                selected.set(latest);
+            }
+        })
     });
     use_effect(move || {
         authority.effect(|| {
@@ -283,6 +319,16 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
         .and_then(|v| v.as_ref().ok())
         .cloned()
         .unwrap_or_default();
+    let flight_list = flights.read().clone().unwrap_or_default();
+    let selected_source = source_label(&flight_list, &selected.read());
+    let on_air_source = clock
+        .read()
+        .as_ref()
+        .and_then(|v| v.as_ref().ok())
+        .and_then(|v| v.as_ref())
+        .and_then(|v| v.data_source.clone())
+        .map(|d| d.label)
+        .filter(|l| !l.is_empty());
     if !authority.current() {
         return neutral_request_owner::retired_notice();
     }
@@ -292,12 +338,27 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
             label {style:"display:grid;gap:6px;max-width:28rem;min-width:0;","Recording"
                 select {"aria-label":"Flight replay recording",value:"{selected}",disabled:*busy.read(),onchange:move|e|selected.set(e.value()),
                     option {value:"","Select saved flight…"}
-                    for recording in options {option {value:"{recording.id}","{recording.id}",if recording.active{" · recording"}}}
+                    if !flight_list.flights.is_empty() {
+                        optgroup {label:"Saved flights · best data first",
+                            for flight in flight_list.flights.iter() {
+                                for source in flight.sources() {
+                                    option {value:"{source.replay_id}",{format!("{} · {}{}",flight.label,source.data_source.label,if flight.simulated{" · simulated"}else{""})}}
+                                }
+                            }
+                        }
+                    }
+                    optgroup {label:"All recordings",
+                        for recording in options {option {value:"{recording.id}","{recording.id}",if recording.active{" · recording"}}}
+                    }
                 }
             }
-            button {class:"gs26-button",disabled:*busy.read()||selected.read().is_empty(),onclick:move|_|dispatch(authority,Action::Select(selected.read().clone()),base,busy,message),"Show 3D replay"}
+            button {class:"gs26-button",disabled:*busy.read()||selected.read().is_empty(),onclick:move|_|dispatch(authority,Action::Select(selected.read().clone()),base,busy,message),"Play replay on stream"}
         }
+        if let Some(label)=selected_source {p {class:"gs26-replay-source","data-testid":"replay-data-source",style:"margin:0;font-size:13px;","Data: {label}"}}
         if let Some(p)=plan {
+            p {role:"status","data-testid":"replay-on-air",style:"margin:0;font-weight:700;",
+                {format!("On the stream: REPLAY{}",on_air_source.map(|l|format!(" · {l}")).unwrap_or_default())}
+            }
             div {style:"display:flex;gap:8px;flex-wrap:wrap;align-items:center;",
                 button {class:"gs26-button",disabled:*busy.read(),onclick:move|_|dispatch(authority,Action::TogglePause,base,busy,message),if p.paused{"Play recorded flight"}else{"Pause recorded flight"}}
                 button {class:"gs26-button",disabled:*busy.read(),onclick:move|_|dispatch(authority,Action::Rewind,base,busy,message),"Rewind flight"}
@@ -317,6 +378,7 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
         if !message.read().is_empty(){p {role:"status",style:"margin:0;","{message}"}}
         details {summary {style:"min-height:44px;display:flex;align-items:center;cursor:pointer;","About flight replay"}
             p {style:"max-width:40rem;","Uses saved samples only. Active recordings are frozen at selection. Refresh manually or enable Follow newly saved data for bounded updates from this saved flight. Camera clips and live recovery positions remain separate."}
+            p {style:"max-width:40rem;","Saved flights list the best data the station has first: the flight computer's SD card with the station's recording once the card's file has been pulled, otherwise the station's recording. Viewers see the replay marked REPLAY with its data source; operators' live view is unchanged."}
         }
     }}
 }
@@ -351,5 +413,58 @@ mod tests {
         b.recording_id = "another.db".into();
         assert!(!same_or_grown_selection(&following, &b));
         assert_eq!(encoded("file name/#"), "file%20name%2F%23");
+    }
+    #[test]
+    fn station_flight_list_decodes_with_labels() {
+        let flights: Flights = crate::backend_contract::decode("replay-flights/list");
+        assert!(!flights.flights.is_empty());
+        let merged = flights
+            .flights
+            .iter()
+            .find(|f| f.data_source.kind == "board_sd_merged")
+            .expect("a capture with a board SD file is offered merged");
+        assert!(merged.replay_id.starts_with("merge-sd."));
+        assert!(
+            merged
+                .data_source
+                .label
+                .ends_with("+ ground station recording")
+        );
+        assert!(
+            merged
+                .alternatives
+                .iter()
+                .any(|a| a.replay_id == merged.capture_id && a.data_source.kind == "ground_station")
+        );
+        for flight in &flights.flights {
+            assert!(
+                flight
+                    .sources()
+                    .iter()
+                    .all(|s| !s.data_source.label.is_empty())
+            );
+        }
+    }
+    #[test]
+    fn saved_flights_name_each_source_as_the_station_labels_it() {
+        let flights: Flights = serde_json::from_value(serde_json::json!({
+            "can_broadcast": true,
+            "flights": [{
+                "capture_id": "event.launch.a.db", "label": "Launch", "event_type": "launch",
+                "replay_id": "merge-sd.event.launch.a.db",
+                "data_source": {"kind": "board_sd_merged", "label": "FC SD card + ground station recording", "boards": ["FC"]},
+                "alternatives": [{"replay_id": "event.launch.a.db", "data_source": {"kind": "ground_station", "label": "Ground station recording", "boards": []}}]
+            }]
+        }))
+        .unwrap();
+        assert_eq!(
+            source_label(&flights, "merge-sd.event.launch.a.db").as_deref(),
+            Some("FC SD card + ground station recording")
+        );
+        assert_eq!(
+            source_label(&flights, "event.launch.a.db").as_deref(),
+            Some("Ground station recording")
+        );
+        assert_eq!(source_label(&flights, "other.db"), None);
     }
 }

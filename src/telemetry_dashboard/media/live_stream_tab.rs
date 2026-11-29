@@ -217,6 +217,12 @@ pub(crate) fn LiveStreamTab(
     theme: ThemeConfig,
     on_open_voice: EventHandler,
     on_open_media: EventHandler,
+    /// Opens the saved-data review (recordings, captures, board SD files).
+    #[props(default)]
+    on_open_saved_data: Option<EventHandler>,
+    /// Opens the 3D flight replay of saved data.
+    #[props(default)]
+    on_open_flight_replay: Option<EventHandler>,
     #[props(default = false)] manager_mode: bool,
     #[props(default = false)] program_only: bool,
     #[props(default = false)] dedicated: bool,
@@ -293,6 +299,15 @@ pub(crate) fn LiveStreamTab(
                     if !dedicated && crate::auth::can_join_voice() {button { onclick:move |_| on_open_voice.call(()), "Voice Chat" }}
                     if cfg.can_preview_live {
                         button { onclick:move |_| on_open_media.call(()), "Camera recordings" }
+                    }
+                    // Reviewing saved data reads only; the station decides who may.
+                    if crate::auth::can_view_data() {
+                        if let Some(open) = on_open_saved_data {
+                            button { "data-testid":"stream-open-saved-data", onclick:move |_| open.call(()), "Saved data" }
+                        }
+                        if let Some(open) = on_open_flight_replay {
+                            button { "data-testid":"stream-open-flight-replay", onclick:move |_| open.call(()), "3D flight replay" }
+                        }
                     }
                     if cfg.can_manage_stream {
                         button { onclick:move |_| { let next=!*edit_mode.read();edit_mode.set(next); },
