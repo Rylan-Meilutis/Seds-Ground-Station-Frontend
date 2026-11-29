@@ -621,7 +621,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                         input { r#type: "checkbox", "data-search-local": "", checked: local_on,
                             onchange: move |e| { *LOCAL_ON.write() = e.checked(); }
                         }
-                        "Draw my track on this map only (never sent)"
+                        "Draw my track on this map only"
                     }
                     if local_on {
                         span { style: "color:{theme.text_muted};", "{device.local_points} fixes · {device.local_distance_m:.0} m" }
@@ -821,7 +821,7 @@ mod tests {
         assert!(sharing.contains("data-search-sharing=\"true\""));
         assert!(sharing.contains("Stop sharing"));
         assert!(sharing.contains("3 fixes waiting for signal"));
-        assert!(sharing.contains("Draw my track on this map only (never sent)"));
+        assert!(sharing.contains("Draw my track on this map only"));
         assert!(!sharing.contains("data-search-background"));
         let note = model::background_note(
             Mode::Sharing,
