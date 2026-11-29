@@ -457,7 +457,7 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
   metrics, system overview) shows **OVR** (**−OVR** when low) in the danger style
   (`.gs-ovr`) with the tooltip "ADC over range: reading is not valid" — never a
   number and never the previous number. A `null` without the bit keeps the
-  usual no-data text. Shared helpers: `telemetry_dashboard/over_range.rs`
+  usual no-data text. Shared helpers: `telemetry_dashboard/data/over_range.rs`
   (`OverRange`, `Reading`, `ValueText`) and `latest_telemetry_reading`.
 - Charts break the line over an over-range span (no bridging), shade the span,
   and draw a tick in the series colour at the top (high) or bottom (low) edge of

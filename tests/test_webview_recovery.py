@@ -245,7 +245,7 @@ class ReloadPath(unittest.TestCase):
         app = (ROOT / "src/app.rs").read_text()
         self.assertIn("use_hook(crate::webview_recovery::reset_document_scoped_state);", app)
         self.assertIn("crate::webview_recovery::use_webview_recovery();", app)
-        chart = (ROOT / "src/telemetry_dashboard/data_chart.rs").read_text()
+        chart = (ROOT / "src/telemetry_dashboard/data/data_chart.rs").read_text()
         reset = body_of(chart, "pub(crate) fn reset_for_new_document()", "\n}\n")
         self.assertIn("CHART_CANVAS_RENDERER_INSTALLED.store(false", reset)
         self.assertIn("CHART_DRAW_FLUSH_SCHEDULED.store(false", reset)

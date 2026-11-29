@@ -2,173 +2,111 @@
 
 // frontend/src/telemetry_dashboard/mod.rs
 
-mod accel_display_filter;
-mod action_sections;
-mod actions_tab;
-mod admin_console;
-mod alert_condition_panel;
-mod alert_conditions;
-mod board_abort_readiness;
-mod board_readback_display;
-mod board_recovery_guard;
-mod board_recovery_model;
-mod board_recovery_panel;
-mod calibration_tab;
+mod actions;
+mod admin;
+mod alerts;
+mod boards;
+mod calibration;
+mod data;
+mod firmware;
+mod flight;
+mod location;
+mod map;
+mod media;
+mod mode;
+mod network;
+mod page_layout;
+mod recording;
+mod recovery;
+mod replay;
+mod safety;
+mod sequence;
+mod settings;
+mod transport;
+use actions::{
+    action_sections, actions_tab, auto_vent_notice, command_confirmation, command_owner,
+    disabled_reason, gse_panel, launch_zero_notice, neutral_request_owner,
+};
+use admin::{admin_console, station_recover};
+use alerts::{alert_conditions, messages_tab, notifications_tab};
+pub use alerts::{errors_tab, warnings_tab};
+#[cfg(test)]
+use boards::board_recovery_model;
+use boards::{
+    board_abort_readiness, board_config_sync, board_recovery_guard, board_recovery_panel,
+    daq_dac_panel, igniter_sense_panel, sd_board_download,
+};
+use calibration::calibration_tab;
+pub(crate) use data::over_range;
+use data::{custom_dashboard, data_groups, detailed_tab, raw_streams_tab};
+pub use data::{data_chart, data_tab};
+use firmware::{dac_sim_patch, firmware_sim_panel, firmware_update_tab};
+use flight::{
+    apogee_planner, burn_report_view, fc_estimator_notice, fire_archive_view, flight_plans,
+    flight_plans_view, flight_review_view, igt_view, launch_site, los_prediction, vehicle_tab,
+};
+pub(crate) use flight::{igt, mission_phase, vehicle_bindings, vehicle_geometry};
+use location::gps;
+#[cfg(target_os = "android")]
+pub(crate) use location::gps_android;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+use location::gps_apple;
+#[cfg(target_os = "linux")]
+use location::gps_linux;
+#[cfg(target_os = "windows")]
+use location::gps_windows;
+#[cfg(test)]
+use map::map_3d;
+pub use map::map_tab;
+use map::{antenna_aiming, map_overlays, replay_terrain, station_fix};
+use media::{live_stream_tab, media_tool_tab};
+#[cfg(test)]
+use mode::station_mode_contract;
+#[cfg(test)]
+use mode::station_mode_transport;
+use mode::{
+    mode_live_view, station_mode, station_mode_observer, station_mode_settings,
+    station_policy_context,
+};
+#[cfg(test)]
+use network::radio_modem_health;
+use network::{connection_status_tab, network_health, network_topology_tab, radio_reject_test};
+pub use page_layout::layout;
+use page_layout::{info_panels, layout_editor, layout_targets, navigation_rail, workspace};
+use recording::{recording_download, recording_store_view};
+pub(crate) use recovery::recovery_search;
+use recovery::{recovery_marker, recovery_search_view, recovery_status};
+pub(crate) use replay::offline_preview;
+use replay::{
+    bundle_media_options, flight_replay_panel, recorded_media_view, recorded_replay_controls,
+    saved_replay, vehicle_replay,
+};
+use safety::{about_safety, proximity_lock_view};
+pub(crate) use safety::{proximity_lock, proximity_native};
+use sequence::{cold_flow, sequence_indicator, sequence_progress_host, sequence_progress_model};
+use settings::{
+    info_modal, layout_settings_tab, settings_navigation, station_settings,
+    station_settings_request,
+};
+#[cfg(all(test, not(target_arch = "wasm32")))]
+use transport::incoming_epoch_native_tests;
+use transport::{
+    dashboard_history, incoming_epoch, network_metrics, reseed_buffer, telemetry_reseed_continuity,
+};
+pub(crate) use transport::{station_link, status_push};
 mod checklists;
-mod command_confirmation;
-mod command_owner;
-mod neutral_request_owner;
-mod self_test_confirmation;
 use command_owner::{CommandOwner, QueuedCommand};
 use mission_phase::{FLIGHT_MAXIMA, FLIGHT_STATE_DETAIL, MISSION_PHASE};
-mod about_safety;
-mod apogee_planner;
-mod auto_vent_notice;
 #[cfg(test)]
 mod backend_contract_tests;
-#[cfg(test)]
-mod board_abort_dismissal_tests;
-mod board_config_sync;
-mod bundle_media_options;
-mod burn_report_view;
-mod cold_flow;
-mod connection_status_tab;
-mod connectivity_health;
-mod control_progress;
-mod custom_dashboard;
-mod dac_sim_patch;
-mod daq_dac_model;
-mod daq_dac_panel;
-mod daq_dac_preview;
-mod dashboard_history;
-pub mod data_chart;
-mod data_groups;
-pub mod data_tab;
-mod detailed_tab;
-mod disabled_reason;
-pub mod errors_tab;
-mod fc_estimator_notice;
-mod fire_archive_view;
-mod firmware_recorded;
-mod firmware_sim_panel;
-mod firmware_update_tab;
-mod flight_plans;
-mod flight_plans_view;
-mod flight_replay_panel;
-mod flight_review_view;
-mod gps;
-pub(crate) mod gps_android;
-#[cfg(target_os = "linux")]
-mod gps_linux;
-mod gps_webview;
-#[cfg(target_os = "windows")]
-mod gps_windows;
-mod gse_panel;
-mod host_power_admin;
-mod igniter_sense_model;
-mod igniter_sense_panel;
-pub(crate) mod igt;
-mod igt_view;
-mod incoming_epoch;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod incoming_epoch_native_tests;
-mod info_modal;
-mod info_panels;
-mod launch_site;
-mod launch_zero_notice;
-pub mod layout;
-mod layout_editor;
-mod layout_settings_tab;
-mod layout_targets;
 mod live_activity;
 pub(crate) mod live_diagrams;
-mod live_stream_tab;
 pub(crate) mod local_station;
-mod los_prediction;
-#[cfg(test)]
-mod media_pages_reachability_tests;
-mod media_tool_tab;
-mod messages_tab;
-pub(crate) mod mission_phase;
-mod mode_live_view;
-mod navigation_rail;
-mod network_health;
-mod network_topology_tab;
-mod notifications_tab;
-pub(crate) mod offline_preview;
-pub(crate) mod over_range;
-mod paired_settings;
-mod physical_panel_admin;
-mod plumbing_drive;
 pub(crate) mod prelude;
-pub(crate) mod proximity_lock;
-mod proximity_lock_view;
-pub(crate) mod proximity_native;
-mod radio_modem_health;
-mod radio_reject_test;
-mod raw_streams_tab;
-mod recorded_media_view;
-mod recorded_replay_controls;
-mod recording_download;
-mod recording_store_view;
-mod recovery_marker;
-pub(crate) mod recovery_search;
-mod recovery_search_native;
-mod recovery_search_view;
-mod recovery_status;
-mod report_studio;
-mod reseed_buffer;
-mod saved_replay;
-mod sd_board_download;
-mod sd_recording_import;
-mod sequence_access_admin;
-mod sequence_indicator;
-mod sequence_progress_host;
-mod sequence_progress_model;
-mod sequence_progress_view;
-mod settings_navigation;
-pub(crate) mod station_link;
-mod station_mode;
-mod station_mode_contract;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod station_mode_layout_native_tests;
-mod station_mode_observer;
-mod station_mode_settings;
-mod station_mode_transport;
-mod station_pairing_admin;
-mod station_policy_context;
-mod station_policy_model;
-mod station_positions_admin;
-mod station_recover;
-mod station_settings;
-mod station_settings_request;
-pub(crate) mod status_push;
-mod stream_rundown;
-mod stream_studio;
-mod stream_switcher;
-pub(crate) mod studio_model;
 pub(crate) mod tclock;
-mod telemetry_reseed_continuity;
 pub mod types;
-pub(crate) mod vehicle_bindings;
-pub(crate) mod vehicle_geometry;
-mod vehicle_replay;
-mod vehicle_tab;
 pub mod version_page;
-mod workspace;
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-mod gps_apple;
-
-mod antenna_aiming;
-mod antenna_math;
-mod map_3d;
-mod map_overlays;
-mod map_stations;
-pub mod map_tab;
-mod replay_terrain;
-mod station_fix;
-pub mod warnings_tab;
 mod watch_companion;
 pub(crate) use watch_companion::{
     PhonePhase as WatchPhonePhase, set_phone_phase as set_watch_phone_phase,
@@ -324,9 +262,6 @@ fn _set_dashboard_alive(alive: bool) {
 fn dashboard_gen() -> u64 {
     DASHBOARD_LIFE.read().r#gen
 }
-
-mod blink;
-mod network_metrics;
 
 // ----------------------------
 // Cross-platform persistence

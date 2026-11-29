@@ -64,7 +64,7 @@ file reported without a demo).
 ## How it works
 
 The dashboard's station is chosen once, when its connection starts
-(`src/telemetry_dashboard/station_link.rs`):
+(`src/telemetry_dashboard/transport/station_link.rs`):
 
 | Selection | HTTP | Live frames | Commands and writes |
 | --- | --- | --- | --- |

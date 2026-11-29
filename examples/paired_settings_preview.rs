@@ -2,9 +2,9 @@
 #![allow(dead_code)]
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-#[path = "../src/telemetry_dashboard/layout.rs"]
+#[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
-#[path = "../src/telemetry_dashboard/paired_settings.rs"]
+#[path = "../src/telemetry_dashboard/settings/paired_settings.rs"]
 mod paired_settings;
 mod auth {
     fn flag(name: &str) -> bool {

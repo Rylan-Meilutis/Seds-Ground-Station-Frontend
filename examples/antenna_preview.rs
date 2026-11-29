@@ -2,9 +2,9 @@
 //! Build with `dx build --example antenna_preview --platform web`.
 use dioxus::prelude::*;
 use serde::de::DeserializeOwned;
-#[path = "../src/telemetry_dashboard/antenna_aiming.rs"]
+#[path = "../src/telemetry_dashboard/map/antenna_aiming.rs"]
 mod antenna_aiming;
-#[path = "../src/telemetry_dashboard/antenna_math.rs"]
+#[path = "../src/telemetry_dashboard/map/antenna_math.rs"]
 mod antenna_math;
 fn monotonic_now_ms() -> f64 {
     #[cfg(target_arch = "wasm32")]

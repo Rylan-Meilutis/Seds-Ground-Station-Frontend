@@ -1,5 +1,5 @@
 // Proximity lock, iOS side (docs/proximity-lock.md; Rust:
-// src/telemetry_dashboard/proximity_native.rs).
+// src/telemetry_dashboard/safety/proximity_native.rs).
 //
 // Its own CLLocationManager, separate from the map's LocationShim:
 //  * asks for "When In Use" and then "Always" authorization when the user

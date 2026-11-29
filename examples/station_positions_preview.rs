@@ -1,7 +1,7 @@
 //! Isolated administrator form fixture; serves only a fake positions API.
 use dioxus::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
-#[path = "../src/telemetry_dashboard/station_positions_admin.rs"]
+#[path = "../src/telemetry_dashboard/admin/station_positions_admin.rs"]
 mod station_positions_admin;
 async fn http_get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     #[cfg(target_arch = "wasm32")]
@@ -51,10 +51,10 @@ async fn http_post_json<B: Serialize, T: DeserializeOwned>(
 // Standalone preview only: this has one document and a synthetic local API,
 // never production authentication, mode capabilities, epochs or board authority.
 // Actual mode/transport ownership is qualified using the main application.
-#[path = "../src/telemetry_dashboard/location_failure.rs"]
+#[path = "../src/telemetry_dashboard/location/location_failure.rs"]
 mod location_failure;
 #[allow(dead_code)]
-#[path = "../src/telemetry_dashboard/station_fix.rs"]
+#[path = "../src/telemetry_dashboard/map/station_fix.rs"]
 mod station_fix;
 fn dashboard_page_visible() -> bool {
     true
@@ -120,7 +120,7 @@ mod station_settings_request {
     }
 }
 fn app() -> Element {
-    rsx! {style {{include_str!("../src/telemetry_dashboard/controls.css")}}style {{include_str!("../src/telemetry_dashboard/admin_console.css")}}main{class:"gs26-admin",station_positions_admin::StationPositionsAdmin{}}}
+    rsx! {style {{include_str!("../src/telemetry_dashboard/controls.css")}}style {{include_str!("../src/telemetry_dashboard/admin/admin_console.css")}}main{class:"gs26-admin",station_positions_admin::StationPositionsAdmin{}}}
 }
 fn main() {
     dioxus::launch(app);

@@ -115,7 +115,7 @@ class ApplePlistContract(unittest.TestCase):
             "gs26_proximity_open_settings",
         ]:
             self.assertIn(symbol, shim)
-            self.assertIn(symbol, (ROOT / "src/telemetry_dashboard/proximity_native.rs").read_text())
+            self.assertIn(symbol, (ROOT / "src/telemetry_dashboard/safety/proximity_native.rs").read_text())
         self.assertIn("allowsBackgroundLocationUpdates = YES", shim)
         self.assertIn("CLCircularRegion", shim)
         # The shim never sends anything: no networking API in it.
@@ -167,7 +167,7 @@ class ProximityLocationWithoutReference(unittest.TestCase):
         self.assertLess(updates, no_centre, "location starts before the centre is checked")
         self.assertIn("isnan(lat)", start)
         self.assertIn("[self stopRegion];", start[no_centre:])
-        rust = (ROOT / "src/telemetry_dashboard/proximity_native.rs").read_text(encoding="utf-8")
+        rust = (ROOT / "src/telemetry_dashboard/safety/proximity_native.rs").read_text(encoding="utf-8")
         self.assertIn("Background::Location(fence) =>", rust)
         self.assertIn("lat: f64::NAN", rust)
 
@@ -182,7 +182,7 @@ class ProximityLocationWithoutReference(unittest.TestCase):
         self.assertIn("removeGeofences(pending)", update[:update.index("val client")])
 
     def test_reports_carry_the_reason_they_cannot_tell(self):
-        model = (ROOT / "src/telemetry_dashboard/proximity_lock.rs").read_text(encoding="utf-8")
+        model = (ROOT / "src/telemetry_dashboard/safety/proximity_lock.rs").read_text(encoding="utf-8")
         for value in ["NoFix", "NoReference", "AwaitingPermission"]:
             self.assertIn(value, model)
         self.assertIn("pub cannot_tell: Option<CannotTell>,", model)

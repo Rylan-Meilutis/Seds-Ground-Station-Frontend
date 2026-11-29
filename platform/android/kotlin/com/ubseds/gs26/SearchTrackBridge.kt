@@ -10,7 +10,7 @@ import android.util.Log
 
 /**
  * Rust's entry points for recording a recovery search track in the
- * background (src/telemetry_dashboard/recovery_search_native.rs). Rust calls
+ * background (src/telemetry_dashboard/recovery/recovery_search_native.rs). Rust calls
  * [start] only while the user shares their track in a running search, and
  * [stop] when they stop, the search ends, or location is no longer allowed.
  * Fixes from [SearchTrackService] go back to Rust, which keeps them in the

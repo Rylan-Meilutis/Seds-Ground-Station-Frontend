@@ -32,7 +32,7 @@ with a different rocket imports its `.ork` at the station; nothing here changes.
 
 ## Loading, cache and fallback
 
-`src/telemetry_dashboard/vehicle_geometry.rs` loads the cached reply for the current
+`src/telemetry_dashboard/flight/vehicle_geometry.rs` loads the cached reply for the current
 station (`gs_vehicle_geometry_v1_<station>`), then asks the station and caches a good
 reply, so offline use and replays keep the last vehicle. A reply with another
 `schema`/`version`, or an impossible profile, is refused (Rust `parse`, JS

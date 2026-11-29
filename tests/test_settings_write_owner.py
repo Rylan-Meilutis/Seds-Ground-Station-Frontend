@@ -52,7 +52,7 @@ station_settings_request::post_captured_independent(&path, body, owner)"""
         self.assertEqual(observer_writes(independent), [])
 
     def test_both_views_write_through_the_settings_factory(self):
-        for name in ["proximity_lock_view.rs", "recovery_search_view.rs"]:
+        for name in ["safety/proximity_lock_view.rs", "recovery/recovery_search_view.rs"]:
             text = (ROOT / "src/telemetry_dashboard" / name).read_text(encoding="utf-8")
             self.assertIn("station_settings_request::use_factory()", text, name)
             self.assertNotIn("capture_observer_selected", text, name)

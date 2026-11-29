@@ -558,8 +558,8 @@ class RuntimeResourcesAndPackaging(unittest.TestCase):
         self.assertEqual(config["bundle"]["resources"], [])
         consumers = {
             "src/app.rs": ["../static/activation_gesture_guard.js", "../static/vendor/maplibre-gl/maplibre-gl.js", "../static/vendor/maplibre-gl/maplibre-gl.css", "../static/ground_map.js", "../static/station_discovery.js"],
-            "src/telemetry_dashboard/antenna_aiming.rs": ["../../assets/browser/antenna_sensor.js", "../../assets/browser/antenna_sensor_snapshot.js"],
-            "src/telemetry_dashboard/station_positions_admin.rs": ["../../assets/browser/station_location.js"],
+            "src/telemetry_dashboard/map/antenna_aiming.rs": ["../../../assets/browser/antenna_sensor.js", "../../../assets/browser/antenna_sensor_snapshot.js"],
+            "src/telemetry_dashboard/admin/station_positions_admin.rs": ["../../../assets/browser/station_location.js"],
             "src/main.rs": ["../assets/icon.png"],
         }
         for source, required in consumers.items():

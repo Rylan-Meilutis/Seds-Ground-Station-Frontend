@@ -64,7 +64,7 @@ test('tab navigation hides overlay scrollbars without disabling scrolling', () =
 });
 
 test('embedded media grants scripts/forms/downloads without popup or top-navigation authority',()=>{
-    const source=fs.readFileSync(path.join(__dirname,'../src/telemetry_dashboard/media_tool_tab.rs'),'utf8');
+    const source=fs.readFileSync(path.join(__dirname,'../src/telemetry_dashboard/media/media_tool_tab.rs'),'utf8');
     assert.match(source,/"sandbox"\s*:\s*"allow-scripts allow-same-origin allow-forms allow-downloads"/);
     assert.doesNotMatch(source,/allow-popups|allow-top-navigation/);
 });

@@ -8,7 +8,7 @@ if(boundary<0)throw Error('Operation fixture boundary changed');
 const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
 fixture=fixture.replace("roles:['admin'],permissions:{view_data:true,send_commands:true", "roles:['viewer'],permissions:{view_data:true,send_commands:false");
-fixture=fixture.replace("const dashboardLayout=example('layout.full');", "const dashboardLayout=example('layout.full');const oldTab=JSON.parse(fs.readFileSync('src/telemetry_dashboard/igniter_sense_tab.json','utf8'));oldTab.channels[2]='Current (unavailable)';oldTab.subtabs[0].channels[2]='Current (unavailable)';dashboardLayout.data_tab.tabs.push(oldTab);let senseHistory=[];");
+fixture=fixture.replace("const dashboardLayout=example('layout.full');", "const dashboardLayout=example('layout.full');const oldTab=JSON.parse(fs.readFileSync('src/telemetry_dashboard/boards/igniter_sense_tab.json','utf8'));oldTab.channels[2]='Current (unavailable)';oldTab.subtabs[0].channels[2]='Current (unavailable)';dashboardLayout.data_tab.tabs.push(oldTab);let senseHistory=[];");
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`  if(pathname==='/api/recent'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(senseHistory));return;}
   if(pathname.startsWith('/api/')){`);
 fixture+=`
