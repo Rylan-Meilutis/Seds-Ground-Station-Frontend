@@ -316,7 +316,6 @@ mod runtime {
 
     fn line(text: &str) {
         let line = format!("[watch] map: {text}");
-        eprintln!("{line}");
         crate::debug_log::append(&line);
     }
 

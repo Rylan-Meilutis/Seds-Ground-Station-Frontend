@@ -350,7 +350,6 @@ pub(crate) fn use_status_publisher() {
             if last_bits != Some((link.bits, signed_in)) {
                 last_bits = Some((link.bits, signed_in));
                 let line = format!("[watch] link {} · {}", link.summary(), super::watch_link_diagnostics());
-                eprintln!("{line}");
                 crate::debug_log::append(&line);
             }
             if SCREEN_PUBLISHERS.load(Ordering::Acquire) == 0 {

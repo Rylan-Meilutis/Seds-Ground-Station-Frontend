@@ -230,7 +230,6 @@ pub(super) async fn run() {
             continue;
         }
         let line = "[watch] voice relay open";
-        eprintln!("{line}");
         crate::debug_log::append(line);
         let mut batch = Batch::default();
         let mut last_watch = super::super::monotonic_now_ms();
@@ -278,7 +277,6 @@ pub(super) async fn run() {
         let _ = ws.close(None).await;
         super::bridge::send_voice(&closed_message(reason));
         let line = format!("[watch] voice relay closed: {reason}");
-        eprintln!("{line}");
         crate::debug_log::append(&line);
     }
 }
