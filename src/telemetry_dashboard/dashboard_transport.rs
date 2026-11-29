@@ -1,18 +1,14 @@
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "native_session_channel_tests.rs"]
-mod native_session_channel_tests;
-
-#[path = "native_session.rs"]
-mod native_session;
+use super::*;
 
 // HTTP seeding, notification synchronization, WebSocket transport, and JS bridges.
 
-fn ws_activity_expired(elapsed_ms: f64) -> bool {
+pub(super) fn ws_activity_expired(elapsed_ms: f64) -> bool {
     elapsed_ms > 15_000.0
 }
 
 #[cfg(target_arch = "wasm32")]
-struct WebSocketCleanup(web_sys::WebSocket);
+pub(super) struct WebSocketCleanup(pub(super) web_sys::WebSocket);
+
 #[cfg(target_arch = "wasm32")]
 impl Drop for WebSocketCleanup {
     fn drop(&mut self) {
@@ -25,7 +21,8 @@ impl Drop for WebSocketCleanup {
 }
 
 #[cfg(target_arch = "wasm32")]
-struct HttpAbortOnDrop(web_sys::AbortController);
+pub(super) struct HttpAbortOnDrop(pub(super) web_sys::AbortController);
+
 #[cfg(target_arch = "wasm32")]
 impl Drop for HttpAbortOnDrop {
     fn drop(&mut self) {
@@ -96,7 +93,7 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn native_http_timeouts(path: &str) -> (std::time::Duration, std::time::Duration) {
+pub(super) fn native_http_timeouts(path: &str) -> (std::time::Duration, std::time::Duration) {
     if path == "/api/recent" || path.starts_with("/api/recordings/report?") {
         let secs = std::env::var("GS_RECENT_HTTP_TIMEOUT_SECS")
             .ok()
@@ -116,7 +113,7 @@ fn native_http_timeouts(path: &str) -> (std::time::Duration, std::time::Duration
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn native_ws_connect_timeout() -> std::time::Duration {
+pub(super) fn native_ws_connect_timeout() -> std::time::Duration {
     let secs = std::env::var("GS_WS_CONNECT_TIMEOUT_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -128,7 +125,7 @@ fn native_ws_connect_timeout() -> std::time::Duration {
 // Live rows use the client's receipt clock, while /api/recent uses the
 // backend's wall clock. Align historical receipt times before merging or a
 // Pi with a skewed clock loses its entire history at the first live packet.
-async fn fetch_recent_rows_for_reseed(
+pub(super) async fn fetch_recent_rows_for_reseed(
     seed: &telemetry_reseed_continuity::Seed,
 ) -> Result<Vec<TelemetryRow>, String> {
     #[derive(Deserialize)]
@@ -162,11 +159,15 @@ async fn fetch_recent_rows_for_reseed(
     Ok(rows)
 }
 
-fn discard_future_display_history(rows: &mut Vec<TelemetryRow>, now_ms: i64) {
+pub(super) fn discard_future_display_history(rows: &mut Vec<TelemetryRow>, now_ms: i64) {
     rows.retain(|row| telemetry_row_received_ms(row) <= now_ms.saturating_add(1_000));
 }
 
-fn align_history_receipt_clock(rows: &mut [TelemetryRow], server_ms: i64, client_ms: i64) {
+pub(super) fn align_history_receipt_clock(
+    rows: &mut [TelemetryRow],
+    server_ms: i64,
+    client_ms: i64,
+) {
     let offset = client_ms.saturating_sub(server_ms);
     for row in rows {
         row.received_timestamp_ms = telemetry_row_received_ms(row).saturating_add(offset);
@@ -231,7 +232,7 @@ mod history_clock_tests {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_recent_rows_raw(
+pub(super) async fn fetch_recent_rows_raw(
     seed: &telemetry_reseed_continuity::Seed,
 ) -> Result<Vec<TelemetryRow>, String> {
     let mut rows = recording_download::saved_json_in_context::<Vec<TelemetryRow>>(
@@ -245,7 +246,7 @@ async fn fetch_recent_rows_raw(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_recent_rows_raw(
+pub(super) async fn fetch_recent_rows_raw(
     seed: &telemetry_reseed_continuity::Seed,
 ) -> Result<Vec<TelemetryRow>, String> {
     use futures_util::StreamExt;
@@ -394,12 +395,12 @@ pub(crate) fn http_post_json<B: Serialize, T: serde::de::DeserializeOwned + 'sta
 }
 
 #[derive(Serialize)]
-struct AlertAckRequest {
-    warning_timestamp_ms: i64,
-    error_timestamp_ms: i64,
+pub(super) struct AlertAckRequest {
+    pub(super) warning_timestamp_ms: i64,
+    pub(super) error_timestamp_ms: i64,
 }
 
-fn post_remote_alert_ack(
+pub(super) fn post_remote_alert_ack(
     warning_timestamp_ms: i64,
     error_timestamp_ms: i64,
     owner: std::rc::Rc<recording_download::ExportOwner>,
@@ -418,7 +419,7 @@ fn post_remote_alert_ack(
     }
 }
 
-fn http_post_empty(
+pub(super) fn http_post_empty(
     path: &str,
 ) -> impl std::future::Future<Output = Result<(), String>> + 'static + use<> {
     let path = if path.starts_with('/') {
@@ -520,7 +521,8 @@ fn http_post_empty(
         Ok(())
     }
 }
-fn dismiss_notification_remote(
+
+pub(super) fn dismiss_notification_remote(
     id: u64,
 ) -> impl std::future::Future<Output = Result<(), String>> + 'static + use<> {
     http_post_empty(&format!("/api/notifications/{id}/dismiss"))
@@ -530,7 +532,7 @@ fn dismiss_notification_remote(
 /// web it outlives the dashboard, so it must never touch a component signal;
 /// use [`spawn_with_signal_owner`] for work that does.
 #[cfg(target_arch = "wasm32")]
-fn spawn_detached<F>(fut: F)
+pub(super) fn spawn_detached<F>(fut: F)
 where
     F: std::future::Future<Output = ()> + 'static,
 {
@@ -538,7 +540,7 @@ where
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_detached<F>(fut: F)
+pub(super) fn spawn_detached<F>(fut: F)
 where
     F: Future<Output = ()> + 'static,
 {
@@ -548,13 +550,16 @@ where
 /// Runs `fut` for as long as the component that created `signal` is mounted,
 /// whichever scope called this. A delayed task that reads or writes the signal
 /// is cancelled with its owner instead of finding the value dropped.
-fn spawn_with_signal_owner<T: 'static>(signal: Signal<T>, fut: impl Future<Output = ()> + 'static) {
+pub(super) fn spawn_with_signal_owner<T: 'static>(
+    signal: Signal<T>,
+    fut: impl Future<Output = ()> + 'static,
+) {
     dioxus::core::Runtime::current().in_scope(signal.origin_scope(), || {
         spawn(fut);
     });
 }
 
-fn auth_ws_url(base_ws: &str) -> String {
+pub(super) fn auth_ws_url(base_ws: &str) -> String {
     let mut url = format!("{}/ws", base_ws.trim_end_matches('/'));
     if let Some(token) = auth::current_token() {
         let sep = if url.contains('?') { '&' } else { '?' };
@@ -565,19 +570,19 @@ fn auth_ws_url(base_ws: &str) -> String {
     url
 }
 
-fn load_dismissed_notifications() -> Vec<DismissedNotification> {
+pub(super) fn load_dismissed_notifications() -> Vec<DismissedNotification> {
     persist::get_string(NOTIFICATION_DISMISSED_STORAGE_KEY)
         .and_then(|raw| serde_json::from_str::<Vec<DismissedNotification>>(&raw).ok())
         .unwrap_or_default()
 }
 
-fn persist_dismissed_notifications(items: &[DismissedNotification]) {
+pub(super) fn persist_dismissed_notifications(items: &[DismissedNotification]) {
     if let Ok(raw) = serde_json::to_string(items) {
         persist::set_string(NOTIFICATION_DISMISSED_STORAGE_KEY, &raw);
     }
 }
 
-async fn cooperative_yield() {
+pub(super) async fn cooperative_yield() {
     #[cfg(target_arch = "wasm32")]
     gloo_timers::future::TimeoutFuture::new(0).await;
 
@@ -585,7 +590,7 @@ async fn cooperative_yield() {
     tokio::task::yield_now().await;
 }
 
-fn dismiss_all_active_notifications_local(
+pub(super) fn dismiss_all_active_notifications_local(
     notifications: Signal<Vec<PersistentNotification>>,
     dismissed_notifications: Signal<Vec<DismissedNotification>>,
     unread_notification_ids: Signal<Vec<u64>>,
@@ -622,7 +627,7 @@ fn dismiss_all_active_notifications_local(
     }
 }
 
-fn clear_all_notifications_local_and_remote(
+pub(super) fn clear_all_notifications_local_and_remote(
     notifications: Signal<Vec<PersistentNotification>>,
     notification_history: Signal<Vec<PersistentNotification>>,
     dismissed_notifications: Signal<Vec<DismissedNotification>>,
@@ -645,7 +650,7 @@ fn clear_all_notifications_local_and_remote(
     }
 }
 
-fn merge_notification_history(
+pub(super) fn merge_notification_history(
     history: &mut Vec<PersistentNotification>,
     incoming: &[PersistentNotification],
 ) {
@@ -661,7 +666,7 @@ fn merge_notification_history(
     }
 }
 
-fn notification_identity(n: &PersistentNotification) -> DismissedNotification {
+pub(super) fn notification_identity(n: &PersistentNotification) -> DismissedNotification {
     DismissedNotification {
         id: n.id,
         timestamp_ms: n.timestamp_ms,
@@ -830,7 +835,7 @@ mod notification_owner_tests {
     }
 }
 
-fn notification_visible_on_snapshot(
+pub(super) fn notification_visible_on_snapshot(
     n: &PersistentNotification,
     seen: &HashSet<DismissedNotification>,
     dismissed: &HashSet<DismissedNotification>,
@@ -840,7 +845,7 @@ fn notification_visible_on_snapshot(
     live_event && !dismissed.contains(&identity) && !seen.contains(&identity)
 }
 
-fn apply_notifications_snapshot(
+pub(super) fn apply_notifications_snapshot(
     incoming: Vec<PersistentNotification>,
     notifications: Signal<Vec<PersistentNotification>>,
     notification_history: Signal<Vec<PersistentNotification>>,
@@ -979,7 +984,7 @@ fn apply_notifications_snapshot(
     }
 }
 
-fn apply_messages_snapshot(
+pub(super) fn apply_messages_snapshot(
     incoming: Vec<PersistentNotification>,
     message_history: Signal<Vec<PersistentNotification>>,
 ) {
@@ -996,7 +1001,7 @@ fn apply_messages_snapshot(
 // Seed telemetry/alerts/gps
 // ------------------------------
 #[allow(clippy::too_many_arguments)]
-async fn seed_from_db(
+pub(super) async fn seed_from_db(
     warnings: &mut Signal<Vec<AlertMsg>>,
     errors: &mut Signal<Vec<AlertMsg>>,
     notifications: &mut Signal<Vec<PersistentNotification>>,
@@ -1309,7 +1314,7 @@ async fn seed_from_db(
 // WebSocket supervisor (reconnect loop) — both platforms
 // ---------------------------------------------------------
 #[allow(clippy::too_many_arguments)]
-async fn connect_ws_supervisor(
+pub(super) async fn connect_ws_supervisor(
     epoch: u64,
     warnings: Signal<Vec<AlertMsg>>,
     errors: Signal<Vec<AlertMsg>>,
@@ -1546,7 +1551,7 @@ async fn connect_ws_supervisor(
 /// station, which answers them itself. Runs until the dashboard reconnects
 /// (a new epoch, e.g. after a seek) or unmounts.
 #[allow(clippy::too_many_arguments)]
-async fn connect_local_station(
+pub(super) async fn connect_local_station(
     epoch: u64,
     station: std::rc::Rc<local_station::LocalStation>,
     warnings: Signal<Vec<AlertMsg>>,
@@ -1761,7 +1766,7 @@ async fn connect_local_station(
 
 #[cfg(target_arch = "wasm32")]
 #[allow(clippy::too_many_arguments)]
-async fn connect_ws_once_wasm(
+pub(super) async fn connect_ws_once_wasm(
     epoch: u64,
     _warnings: Signal<Vec<AlertMsg>>,
     _errors: Signal<Vec<AlertMsg>>,
@@ -1964,7 +1969,7 @@ async fn connect_ws_once_wasm(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
+pub(super) fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
     #[cfg(target_os = "windows")]
     {
         let connector = native_tls::TlsConnector::builder()
@@ -2045,7 +2050,7 @@ fn insecure_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
 }
 
 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
-fn platform_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
+pub(super) fn platform_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
     use rustls_platform_verifier::ConfigVerifierExt;
     let tls_config = rustls::ClientConfig::with_platform_verifier()
         .map_err(|e| format!("platform TLS verifier setup failed: {e}"))?;
@@ -2056,7 +2061,7 @@ fn platform_rustls_connector() -> Result<tokio_tungstenite::Connector, String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
-async fn connect_ws_once_native(
+pub(super) async fn connect_ws_once_native(
     epoch: u64,
     warnings: Signal<Vec<AlertMsg>>,
     errors: Signal<Vec<AlertMsg>>,
@@ -2345,7 +2350,7 @@ async fn connect_ws_once_native(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn try_handle_ws_telemetry_message_fast(
+pub(super) fn try_handle_ws_telemetry_message_fast(
     s: &str,
     notifications: Signal<Vec<PersistentNotification>>,
     notification_history: Signal<Vec<PersistentNotification>>,
@@ -2444,13 +2449,13 @@ fn try_handle_ws_telemetry_message_fast(
 }
 
 /// Remove events at or before an operator history clear. Returns whether any left.
-fn retain_alerts_after(alerts: &mut Vec<AlertMsg>, cutoff_ms: i64) -> bool {
+pub(super) fn retain_alerts_after(alerts: &mut Vec<AlertMsg>, cutoff_ms: i64) -> bool {
     let before = alerts.len();
     alerts.retain(|alert| alert.timestamp_ms > cutoff_ms);
     alerts.len() != before
 }
 
-fn drop_cleared_alert_history(
+pub(super) fn drop_cleared_alert_history(
     mut warnings: Signal<Vec<AlertMsg>>,
     mut errors: Signal<Vec<AlertMsg>>,
     cutoff_ms: i64,
@@ -2495,11 +2500,12 @@ mod cleared_history_tests {
 
 #[allow(clippy::too_many_arguments)]
 /// The connection whose first shared acknowledgement state was applied.
-static ALERT_ACK_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(super) static ALERT_ACK_CONNECTION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 
 /// True for the first acknowledgement state on a connection (its identity
 /// from `begin_connection`, which starts at 1).
-fn first_alert_ack_state_on(connection: u64) -> bool {
+pub(super) fn first_alert_ack_state_on(connection: u64) -> bool {
     ALERT_ACK_CONNECTION.swap(connection, std::sync::atomic::Ordering::Relaxed) != connection
 }
 
@@ -2508,7 +2514,11 @@ fn first_alert_ack_state_on(connection: u64) -> bool {
 /// acknowledgement from another station, or one ahead of a station clock that
 /// came back behind it, would otherwise hide a new occurrence. Later states on
 /// the same connection only move acknowledgements forward.
-fn merge_remote_alert_ack(local_ms: i64, station_ms: i64, first_on_connection: bool) -> i64 {
+pub(super) fn merge_remote_alert_ack(
+    local_ms: i64,
+    station_ms: i64,
+    first_on_connection: bool,
+) -> i64 {
     if first_on_connection {
         station_ms
     } else {
@@ -2516,7 +2526,7 @@ fn merge_remote_alert_ack(local_ms: i64, station_ms: i64, first_on_connection: b
     }
 }
 
-fn handle_ws_message(
+pub(super) fn handle_ws_message(
     s: &str,
     condition_connection: u64,
     warnings: Signal<Vec<AlertMsg>>,
@@ -2871,7 +2881,7 @@ fn handle_ws_message(
 // JS helpers
 // --------------------------------------------------------------------------------------------
 #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
-fn js_read_window_string(key: &str) -> Option<String> {
+pub(super) fn js_read_window_string(key: &str) -> Option<String> {
     js_eval(&format!(
         r#"
         (function() {{
@@ -2899,19 +2909,19 @@ pub(crate) fn js_eval(js: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn js_get_tmp_str() -> Option<String> {
+pub(super) fn js_get_tmp_str() -> Option<String> {
     let win = web_sys::window()?;
     let v = js_sys::Reflect::get(&win, &wasm_bindgen::JsValue::from_str("__gs26_tmp_str")).ok()?;
     v.as_string()
 }
 
 #[cfg(all(not(target_arch = "wasm32"), target_os = "ios"))]
-fn js_get_tmp_str() -> Option<String> {
+pub(super) fn js_get_tmp_str() -> Option<String> {
     None
 }
 
 #[cfg(target_arch = "wasm32")]
-fn js_is_ground_map_ready() -> bool {
+pub(super) fn js_is_ground_map_ready() -> bool {
     js_eval(
         r#"
         (function() {

@@ -1,6 +1,8 @@
+use super::*;
+
 #[derive(Deserialize, Debug)]
 #[serde(tag = "ty", content = "data")]
-enum WsInMsg {
+pub(super) enum WsInMsg {
     DashboardReset,
     CalibrationChanged,
     Telemetry(TelemetryRow),
@@ -32,30 +34,30 @@ enum WsInMsg {
 /// The backend switched operating mode inside its running process. A fresh
 /// `ActionPolicy` frame follows; the layout and mode status are re-read.
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
-struct StationModeChangedMsg {
+pub(super) struct StationModeChangedMsg {
     #[serde(default)]
-    mode: Option<String>,
+    pub(super) mode: Option<String>,
     #[serde(default)]
-    label: Option<String>,
+    pub(super) label: Option<String>,
     #[serde(default)]
-    policy_epoch: Option<String>,
+    pub(super) policy_epoch: Option<String>,
     #[serde(default)]
-    layout_revision: Option<u64>,
+    pub(super) layout_revision: Option<u64>,
 }
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "ty", content = "data")]
-enum WsTelemetryIngressMsg {
+pub(super) enum WsTelemetryIngressMsg {
     Telemetry(TelemetryRow),
     TelemetryBatch(Vec<TelemetryRow>),
 }
 
 #[derive(Deserialize, Debug, Clone)]
-struct FlightStateMsg {
-    state: FlightState,
+pub(super) struct FlightStateMsg {
+    pub(super) state: FlightState,
     /// Fill sub-phase and FC phase beside the network state.
     #[serde(default, flatten)]
-    detail: mission_phase::StateDetail,
+    pub(super) detail: mission_phase::StateDetail,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -175,7 +177,7 @@ pub struct LaunchZeroStatus {
 
 impl ActionPolicyMsg {
     /// Returns the startup action policy before the backend publishes a real one.
-    fn default_locked() -> Self {
+    pub(super) fn default_locked() -> Self {
         Self {
             key_enabled: false,
             software_buttons_enabled: true,
@@ -190,11 +192,11 @@ impl ActionPolicyMsg {
 }
 
 /// Provides the serde default for software action buttons.
-fn default_software_buttons_enabled() -> bool {
+pub(super) fn default_software_buttons_enabled() -> bool {
     true
 }
 
-fn default_interlock_satisfied() -> bool {
+pub(super) fn default_interlock_satisfied() -> bool {
     true
 }
 
@@ -212,14 +214,14 @@ pub struct PersistentNotification {
 }
 
 /// Provides the serde default for notification persistence.
-fn default_notification_persistent() -> bool {
+pub(super) fn default_notification_persistent() -> bool {
     true
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct DismissedNotification {
-    id: u64,
-    timestamp_ms: i64,
+pub(super) struct DismissedNotification {
+    pub(super) id: u64,
+    pub(super) timestamp_ms: i64,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -261,48 +263,48 @@ impl FillTargetsConfig {
     }
 }
 
-fn default_fill_source() -> String {
+pub(super) fn default_fill_source() -> String {
     "kg50".into()
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum LaunchClockKind {
+pub(super) enum LaunchClockKind {
     Idle,
     TMinus,
     TPlus,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
-struct LaunchClockMsg {
-    kind: LaunchClockKind,
-    anchor_timestamp_ms: Option<i64>,
-    duration_ms: Option<i64>,
+pub(super) struct LaunchClockMsg {
+    pub(super) kind: LaunchClockKind,
+    pub(super) anchor_timestamp_ms: Option<i64>,
+    pub(super) duration_ms: Option<i64>,
 }
 
-const DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS: i64 = tclock::DEFAULT_COUNTDOWN_MS;
+pub(super) const DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS: i64 = tclock::DEFAULT_COUNTDOWN_MS;
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecordingStatusMsg {
-    mode: String,
-    db_path: Option<String>,
+    pub(super) mode: String,
+    pub(super) db_path: Option<String>,
     /// The station records into its rolling ring at all times.
     #[serde(default)]
-    always_on: bool,
+    pub(super) always_on: bool,
     /// Event captures in progress (launch, fill, abort, ...).
     #[serde(default)]
-    captures: Vec<CaptureBriefMsg>,
+    pub(super) captures: Vec<CaptureBriefMsg>,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CaptureBriefMsg {
-    kind: String,
-    title: String,
+    pub(super) kind: String,
+    pub(super) title: String,
     #[serde(default)]
-    label: String,
-    event_start_ms: i64,
+    pub(super) label: String,
+    pub(super) event_start_ms: i64,
     #[serde(default)]
-    event_end_ms: Option<i64>,
+    pub(super) event_end_ms: Option<i64>,
 }
 
 impl RecordingStatusMsg {
@@ -317,32 +319,32 @@ impl RecordingStatusMsg {
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
-struct TranslationCatalogResponse {
-    lang: String,
-    translations: HashMap<String, String>,
+pub(super) struct TranslationCatalogResponse {
+    pub(super) lang: String,
+    pub(super) translations: HashMap<String, String>,
 }
 
 #[derive(Serialize, Debug, Clone, Default)]
-struct TranslationRequest {
-    target_lang: String,
-    texts: Vec<String>,
+pub(super) struct TranslationRequest {
+    pub(super) target_lang: String,
+    pub(super) texts: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
-struct TranslationResponse {
-    lang: String,
-    translations: HashMap<String, String>,
+pub(super) struct TranslationResponse {
+    pub(super) lang: String,
+    pub(super) translations: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct NetworkTimeSync {
-    network_ms: i64,
-    received_mono_ms: f64,
+pub(super) struct NetworkTimeSync {
+    pub(super) network_ms: i64,
+    pub(super) received_mono_ms: f64,
 }
 
 #[cfg(target_arch = "wasm32")]
 /// Browser render and freshness deadlines must survive wall-clock corrections.
-fn monotonic_now_ms() -> f64 {
+pub(super) fn monotonic_now_ms() -> f64 {
     use wasm_bindgen::JsCast;
     let performance = js_sys::Reflect::get(&js_sys::global(), &"performance".into())
         .expect("browser performance clock must be available");
@@ -357,7 +359,7 @@ fn monotonic_now_ms() -> f64 {
 
 #[cfg(not(target_arch = "wasm32"))]
 /// Returns a monotonic timestamp source for rate calculations on native builds.
-fn monotonic_now_ms() -> f64 {
+pub(super) fn monotonic_now_ms() -> f64 {
     use std::sync::OnceLock;
     use std::time::Instant;
 
@@ -367,7 +369,7 @@ fn monotonic_now_ms() -> f64 {
 
 #[inline]
 /// Projects the last synced network time forward using monotonic elapsed time.
-fn compensated_network_time_ms(sync: NetworkTimeSync) -> i64 {
+pub(super) fn compensated_network_time_ms(sync: NetworkTimeSync) -> i64 {
     let elapsed_ms = (monotonic_now_ms() - sync.received_mono_ms)
         .max(0.0)
         .round() as i64;
@@ -410,7 +412,7 @@ pub(crate) fn format_timestamp_ms_clock(ms_epoch: i64) -> String {
 
 /// Formats the network-synchronized wall clock for dashboard display, to the
 /// second. Hundredths are reserved for the launch clock.
-fn format_network_time(ms_epoch: i64) -> String {
+pub(super) fn format_network_time(ms_epoch: i64) -> String {
     let full = format_timestamp_ms_clock(ms_epoch);
     // "HH:MM:SS:cc[ AM]" -> "HH:MM:SS[ AM]"
     match full.get(8..11) {
@@ -476,7 +478,7 @@ pub(crate) fn device_timezone_label() -> String {
 // DB alert DTO (/api/alerts)
 // --------------------------
 #[derive(Deserialize, Debug, Clone)]
-struct AlertDto {
+pub(super) struct AlertDto {
     pub timestamp_ms: i64,
     pub severity: String, // "warning" | "error"
     pub message: String,
@@ -485,7 +487,7 @@ struct AlertDto {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum MainTab {
+pub(super) enum MainTab {
     Checklists,
     State,
     ConnectionStatus,
@@ -514,84 +516,94 @@ enum MainTab {
 
 /// Active lifecycle errors are server-authoritative and separate from acknowledged history.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
-struct BoardAbortSnapshot {
-    version: u64,
+pub(super) struct BoardAbortSnapshot {
+    pub(super) version: u64,
     #[serde(default)]
-    active_errors: Vec<BoardAbortError>,
+    pub(super) active_errors: Vec<BoardAbortError>,
     #[serde(default)]
-    required_boards: Vec<String>,
+    pub(super) required_boards: Vec<String>,
     #[serde(default)]
-    missing_required_state: Option<Vec<String>>,
+    pub(super) missing_required_state: Option<Vec<String>>,
     #[serde(default)]
-    history_error: HistoryErrorReport,
+    pub(super) history_error: HistoryErrorReport,
     #[serde(default)]
-    history_unknown_boards: Vec<String>,
+    pub(super) history_unknown_boards: Vec<String>,
     #[serde(default)]
-    retraction: Option<RetractionInterlock>,
+    pub(super) retraction: Option<RetractionInterlock>,
     /// Server verdict: HITL reports unreadable Abort history without blocking.
     #[serde(default = "server_launch_gate_default")]
-    history_blocks_launch: bool,
+    pub(super) history_blocks_launch: bool,
     #[serde(skip)]
-    source_epoch: Option<u64>,
+    pub(super) source_epoch: Option<u64>,
     #[serde(skip)]
-    local_revision: u64,
+    pub(super) local_revision: u64,
 }
+
 /// Missing is not a report that a previously active persistence fault cleared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-enum HistoryErrorReport {
+pub(super) enum HistoryErrorReport {
     #[default]
     Unreported,
     Reported(Option<String>),
 }
+
 impl<'de> serde::Deserialize<'de> for HistoryErrorReport {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Option::<String>::deserialize(deserializer).map(Self::Reported)
     }
 }
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
-struct RetractionInterlock {
-    configured: bool,
-    enforced: bool,
-    allowed: bool,
-    phase: String,
-    remaining_ms: Option<u32>,
-    message: String,
+pub(super) struct RetractionInterlock {
+    pub(super) configured: bool,
+    pub(super) enforced: bool,
+    pub(super) allowed: bool,
+    pub(super) phase: String,
+    pub(super) remaining_ms: Option<u32>,
+    pub(super) message: String,
 }
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
-struct BoardAbortError {
-    source: String,
-    board: String,
-    board_label: String,
-    timestamp_ms: u64,
-    message: String,
+pub(super) struct BoardAbortError {
+    pub(super) source: String,
+    pub(super) board: String,
+    pub(super) board_label: String,
+    pub(super) timestamp_ms: u64,
+    pub(super) message: String,
     /// Server verdict: false when the aborted board is no longer on the network.
     #[serde(default = "server_launch_gate_default")]
-    launch_blocking: bool,
+    pub(super) launch_blocking: bool,
     /// Server verdict: the operator may dismiss it from the list (HITL).
     #[serde(default)]
-    dismissible: bool,
+    pub(super) dismissible: bool,
 }
-fn server_launch_gate_default() -> bool {
+
+pub(super) fn server_launch_gate_default() -> bool {
     true
 }
+
 impl BoardAbortError {
-    fn dismissal_key(&self) -> (String, u64) {
+    pub(super) fn dismissal_key(&self) -> (String, u64) {
         (self.board.clone(), self.timestamp_ms)
     }
 }
+
 /// Dismissals survive a reload: one abort occurrence stays dismissed until the
 /// board aborts again (a new abort time).
-const DISMISSED_BOARD_ABORTS_STORAGE_KEY: &str = "gs_dismissed_board_aborts";
-const DISMISSED_BOARD_ABORTS_KEPT: usize = 64;
-fn load_dismissed_board_aborts() -> std::collections::BTreeSet<(String, u64)> {
+pub(super) const DISMISSED_BOARD_ABORTS_STORAGE_KEY: &str = "gs_dismissed_board_aborts";
+
+pub(super) const DISMISSED_BOARD_ABORTS_KEPT: usize = 64;
+
+pub(super) fn load_dismissed_board_aborts() -> std::collections::BTreeSet<(String, u64)> {
     persist::get_string(DISMISSED_BOARD_ABORTS_STORAGE_KEY)
         .and_then(|text| serde_json::from_str::<Vec<(String, u64)>>(&text).ok())
         .unwrap_or_default()
         .into_iter()
         .collect()
 }
-fn dismiss_board_abort(key: (String, u64)) {
+
+pub(super) fn dismiss_board_abort(key: (String, u64)) {
     let mut dismissed = DISMISSED_BOARD_ABORTS.write();
     dismissed.insert(key);
     // Keep the newest abort times only.
@@ -603,21 +615,22 @@ fn dismiss_board_abort(key: (String, u64)) {
         persist::set_string(DISMISSED_BOARD_ABORTS_STORAGE_KEY, &text);
     }
 }
+
 impl BoardAbortSnapshot {
     /// The station's Abort push for this board is still active.
-    pub(super) fn board_aborted(&self, board: &str) -> bool {
+    pub(crate) fn board_aborted(&self, board: &str) -> bool {
         self.active_errors.iter().any(|error| error.board == board)
     }
-    fn launch_blocking_errors(&self) -> impl Iterator<Item = &BoardAbortError> {
+    pub(super) fn launch_blocking_errors(&self) -> impl Iterator<Item = &BoardAbortError> {
         self.active_errors
             .iter()
             .filter(|error| error.launch_blocking)
     }
-    fn launch_blocking_history_error(&self) -> Option<&str> {
+    pub(super) fn launch_blocking_history_error(&self) -> Option<&str> {
         self.history_error_message()
             .filter(|_| self.history_blocks_launch)
     }
-    fn reconciled(mut self, previous: &Self, source_epoch: u64) -> Self {
+    pub(super) fn reconciled(mut self, previous: &Self, source_epoch: u64) -> Self {
         if previous.source_epoch == Some(source_epoch) && self.version < previous.version {
             return previous.clone();
         }
@@ -631,7 +644,7 @@ impl BoardAbortSnapshot {
         self.local_revision = previous.local_revision.saturating_add(1);
         self
     }
-    fn history_error_message(&self) -> Option<&str> {
+    pub(super) fn history_error_message(&self) -> Option<&str> {
         match &self.history_error {
             HistoryErrorReport::Reported(Some(message)) => Some(if message.trim().is_empty() {
                 "The station cannot verify saved Abort history."
@@ -642,11 +655,11 @@ impl BoardAbortSnapshot {
         }
     }
     #[cfg(test)]
-    fn active_error_count(&self) -> usize {
+    pub(super) fn active_error_count(&self) -> usize {
         self.active_error_count_visible(&Default::default())
     }
     /// Active errors still shown: dismissed AV-bay aborts are left out.
-    fn visible_active_errors(
+    pub(super) fn visible_active_errors(
         &self,
         dismissed: &std::collections::BTreeSet<(String, u64)>,
     ) -> Vec<BoardAbortError> {
@@ -656,17 +669,17 @@ impl BoardAbortSnapshot {
             .cloned()
             .collect()
     }
-    fn active_error_count_visible(
+    pub(super) fn active_error_count_visible(
         &self,
         dismissed: &std::collections::BTreeSet<(String, u64)>,
     ) -> usize {
         self.visible_active_errors(dismissed).len()
             + usize::from(self.history_error_message().is_some())
     }
-    fn missing_required_state(&self) -> &[String] {
+    pub(super) fn missing_required_state(&self) -> &[String] {
         self.missing_required_state.as_deref().unwrap_or_default()
     }
-    fn constrain_launch_policy(&self, policy: &mut ActionPolicyMsg) {
+    pub(super) fn constrain_launch_policy(&self, policy: &mut ActionPolicyMsg) {
         if self.launch_blocking_errors().next().is_none()
             && self.launch_blocking_history_error().is_none()
             && self.missing_required_state().is_empty()
@@ -695,7 +708,7 @@ impl BoardAbortSnapshot {
             }
         }
     }
-    fn launch_message(&self) -> Option<String> {
+    pub(super) fn launch_message(&self) -> Option<String> {
         if let Some(message) = self.launch_blocking_history_error() {
             return Some(format!(
                 "Launch disabled: Abort history unavailable: {message}"
@@ -718,6 +731,7 @@ impl BoardAbortSnapshot {
         })
     }
 }
+
 #[cfg(test)]
 mod board_abort_message_tests {
     use super::*;

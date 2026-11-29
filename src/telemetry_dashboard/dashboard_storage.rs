@@ -1,70 +1,124 @@
+use super::*;
+
 // Dashboard storage and cache maintenance.
 //
 // These keys and helpers coordinate browser/native persistence, tile/data cache
 // clearing, and reseed triggers. They are kept together because most callers
 // need to reason about what survives reconnects and explicit data clears.
 
-const WARNING_ACK_STORAGE_KEY: &str = "gs_last_warning_ack_ts";
-const ERROR_ACK_STORAGE_KEY: &str = "gs_last_error_ack_ts";
-/// Header badge only: resolved error history this viewer has dismissed.
-const ERROR_DISMISS_STORAGE_KEY: &str = "gs_error_badge_dismissed_ts";
-const MAIN_TAB_STORAGE_KEY: &str = "gs_main_tab";
-const DATA_TAB_STORAGE_KEY: &str = "gs_data_tab";
-const BASE_URL_STORAGE_KEY: &str = "gs_base_url";
-const MAP_DISTANCE_UNITS_STORAGE_KEY: &str = "gs_map_distance_units";
-const MAP_HEADER_DISTANCE_VISIBLE_STORAGE_KEY: &str = "gs_map_header_distance_visible";
-const MAP_HEADER_ALTITUDE_VISIBLE_STORAGE_KEY: &str = "gs_map_header_altitude_visible";
-pub(crate) const MAP_AFTER_LANDING_STORAGE_KEY: &str = "gs_map_after_landing";
-const LANDING_MAP_SWITCH_STORAGE_KEY: &str = "gs_landing_map_switched_since";
-const THEME_PRESET_STORAGE_KEY: &str = "gs_theme_preset";
-const LANGUAGE_STORAGE_KEY: &str = "gs_language";
-const CLOCK_24H_STORAGE_KEY: &str = "gs_clock_24h";
-const NETWORK_FLOW_ANIMATION_STORAGE_KEY: &str = "gs_network_flow_animation";
-const REMOTE_ALERT_ACKS_ENABLED_STORAGE_KEY: &str = "gs_remote_alert_acks_enabled";
-const NETWORK_TOPOLOGY_VERTICAL_STORAGE_KEY: &str = "gs_network_topology_vertical";
-const STATE_CHART_LABELS_VERTICAL_STORAGE_KEY: &str = "gs_state_chart_labels_vertical";
-const CHART_INTERPOLATED_GAP_MS_STORAGE_KEY: &str = "gs_chart_interpolated_gap_ms";
-const TELEMETRY_RETENTION_MS_STORAGE_KEY: &str = "gs_telemetry_retention_ms";
-const TELEMETRY_VIEW_WINDOW_MS_STORAGE_KEY: &str = "gs_telemetry_view_window_ms";
-const DATA_CACHE_ENABLED_STORAGE_KEY: &str = "gs_data_cache_enabled";
-const MAP_TILE_CACHE_ENABLED_STORAGE_KEY: &str = "gs26_tile_cache_enabled";
-const CACHE_BUDGET_MB_STORAGE_KEY: &str = "gs_cache_budget_mb";
-const MAP_PREFETCH_ENABLED_STORAGE_KEY: &str = "gs_map_prefetch_enabled";
-const MAP_PREFETCH_USER_RADIUS_STORAGE_KEY: &str = "gs_map_prefetch_user_radius_m";
-const MAP_PREFETCH_ROCKET_RADIUS_STORAGE_KEY: &str = "gs_map_prefetch_rocket_radius_m";
-const USER_LOCATION_SOURCE_STORAGE_KEY: &str = "gs_user_location_source";
-const USER_MANUAL_LAT_STORAGE_KEY: &str = "gs_user_manual_lat";
-const USER_MANUAL_LON_STORAGE_KEY: &str = "gs_user_manual_lon";
-const USER_HEADING_SOURCE_STORAGE_KEY: &str = "gs_user_heading_source";
-const USER_MANUAL_HEADING_STORAGE_KEY: &str = "gs_user_manual_heading";
-const CALIBRATION_CAPTURE_SAMPLE_COUNT_STORAGE_KEY: &str = "gs_calibration_capture_sample_count";
-const LAYOUT_CACHE_KEY_PREFIX: &str = "gs_layout_cache_v10_";
-const CALIBRATION_VISIBILITY_CACHE_KEY_PREFIX: &str = "gs_calibration_visibility_v1_";
-const DATA_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab::";
-const NOTIFICATION_DISMISSED_STORAGE_KEY: &str = "gs_notification_dismissed_ids_v1";
-const _SKIP_TLS_VERIFY_KEY_PREFIX: &str = "gs_skip_tls_verify_";
-const TELEMETRY_CACHE_STORAGE_KEY: &str = "gs_telemetry_rows_cache_v1";
-const TELEMETRY_CACHE_MAX_ROWS: usize = 5_000;
-const TELEMETRY_CACHE_WRITE_INTERVAL_MS: i64 = 2_500;
-const NOTIFICATION_AUTO_DISMISS_MS: u32 = 5_000;
-const MAX_ACTIVE_NOTIFICATIONS: usize = 2;
-const MAX_NOTIFICATION_HISTORY: usize = 500;
-const MAX_MESSAGE_HISTORY: usize = 2_000;
-const MAP_MAX_ZOOM_STORAGE_KEY: &str = "gs26_ground_map_max_zoom_v1";
-#[cfg(target_arch = "wasm32")]
-const MAP_TILE_CACHE_USAGE_BYTES_STORAGE_KEY: &str = "gs26_tile_cache_usage_bytes";
-#[cfg(not(target_arch = "wasm32"))]
-const TILE_CACHE_STATS_TTL_MS: i64 = 5_000;
-const DEFAULT_CACHE_BUDGET_MB: u32 = 500;
-const DEFAULT_PREFETCH_RADIUS_M: u32 = 1_609;
-const MIN_PREFETCH_RADIUS_M: u32 = 100;
-const MAX_PREFETCH_RADIUS_M: u32 = 20_000;
+pub(super) const WARNING_ACK_STORAGE_KEY: &str = "gs_last_warning_ack_ts";
 
-fn data_cache_enabled() -> bool {
+pub(super) const ERROR_ACK_STORAGE_KEY: &str = "gs_last_error_ack_ts";
+
+/// Header badge only: resolved error history this viewer has dismissed.
+pub(super) const ERROR_DISMISS_STORAGE_KEY: &str = "gs_error_badge_dismissed_ts";
+
+pub(super) const MAIN_TAB_STORAGE_KEY: &str = "gs_main_tab";
+
+pub(super) const DATA_TAB_STORAGE_KEY: &str = "gs_data_tab";
+
+pub(super) const BASE_URL_STORAGE_KEY: &str = "gs_base_url";
+
+pub(super) const MAP_DISTANCE_UNITS_STORAGE_KEY: &str = "gs_map_distance_units";
+
+pub(super) const MAP_HEADER_DISTANCE_VISIBLE_STORAGE_KEY: &str = "gs_map_header_distance_visible";
+
+pub(super) const MAP_HEADER_ALTITUDE_VISIBLE_STORAGE_KEY: &str = "gs_map_header_altitude_visible";
+
+pub(crate) const MAP_AFTER_LANDING_STORAGE_KEY: &str = "gs_map_after_landing";
+
+pub(super) const LANDING_MAP_SWITCH_STORAGE_KEY: &str = "gs_landing_map_switched_since";
+
+pub(super) const THEME_PRESET_STORAGE_KEY: &str = "gs_theme_preset";
+
+pub(super) const LANGUAGE_STORAGE_KEY: &str = "gs_language";
+
+pub(super) const CLOCK_24H_STORAGE_KEY: &str = "gs_clock_24h";
+
+pub(super) const NETWORK_FLOW_ANIMATION_STORAGE_KEY: &str = "gs_network_flow_animation";
+
+pub(super) const REMOTE_ALERT_ACKS_ENABLED_STORAGE_KEY: &str = "gs_remote_alert_acks_enabled";
+
+pub(super) const NETWORK_TOPOLOGY_VERTICAL_STORAGE_KEY: &str = "gs_network_topology_vertical";
+
+pub(super) const STATE_CHART_LABELS_VERTICAL_STORAGE_KEY: &str = "gs_state_chart_labels_vertical";
+
+pub(super) const CHART_INTERPOLATED_GAP_MS_STORAGE_KEY: &str = "gs_chart_interpolated_gap_ms";
+
+pub(super) const TELEMETRY_RETENTION_MS_STORAGE_KEY: &str = "gs_telemetry_retention_ms";
+
+pub(super) const TELEMETRY_VIEW_WINDOW_MS_STORAGE_KEY: &str = "gs_telemetry_view_window_ms";
+
+pub(super) const DATA_CACHE_ENABLED_STORAGE_KEY: &str = "gs_data_cache_enabled";
+
+pub(super) const MAP_TILE_CACHE_ENABLED_STORAGE_KEY: &str = "gs26_tile_cache_enabled";
+
+pub(super) const CACHE_BUDGET_MB_STORAGE_KEY: &str = "gs_cache_budget_mb";
+
+pub(super) const MAP_PREFETCH_ENABLED_STORAGE_KEY: &str = "gs_map_prefetch_enabled";
+
+pub(super) const MAP_PREFETCH_USER_RADIUS_STORAGE_KEY: &str = "gs_map_prefetch_user_radius_m";
+
+pub(super) const MAP_PREFETCH_ROCKET_RADIUS_STORAGE_KEY: &str = "gs_map_prefetch_rocket_radius_m";
+
+pub(super) const USER_LOCATION_SOURCE_STORAGE_KEY: &str = "gs_user_location_source";
+
+pub(super) const USER_MANUAL_LAT_STORAGE_KEY: &str = "gs_user_manual_lat";
+
+pub(super) const USER_MANUAL_LON_STORAGE_KEY: &str = "gs_user_manual_lon";
+
+pub(super) const USER_HEADING_SOURCE_STORAGE_KEY: &str = "gs_user_heading_source";
+
+pub(super) const USER_MANUAL_HEADING_STORAGE_KEY: &str = "gs_user_manual_heading";
+
+pub(super) const CALIBRATION_CAPTURE_SAMPLE_COUNT_STORAGE_KEY: &str =
+    "gs_calibration_capture_sample_count";
+
+pub(super) const LAYOUT_CACHE_KEY_PREFIX: &str = "gs_layout_cache_v10_";
+
+pub(super) const CALIBRATION_VISIBILITY_CACHE_KEY_PREFIX: &str = "gs_calibration_visibility_v1_";
+
+pub(super) const DATA_SUBTAB_STORAGE_KEY_PREFIX: &str = "gs26_active_data_subtab::";
+
+pub(super) const NOTIFICATION_DISMISSED_STORAGE_KEY: &str = "gs_notification_dismissed_ids_v1";
+
+pub(super) const _SKIP_TLS_VERIFY_KEY_PREFIX: &str = "gs_skip_tls_verify_";
+
+pub(super) const TELEMETRY_CACHE_STORAGE_KEY: &str = "gs_telemetry_rows_cache_v1";
+
+pub(super) const TELEMETRY_CACHE_MAX_ROWS: usize = 5_000;
+
+pub(super) const TELEMETRY_CACHE_WRITE_INTERVAL_MS: i64 = 2_500;
+
+pub(super) const NOTIFICATION_AUTO_DISMISS_MS: u32 = 5_000;
+
+pub(super) const MAX_ACTIVE_NOTIFICATIONS: usize = 2;
+
+pub(super) const MAX_NOTIFICATION_HISTORY: usize = 500;
+
+pub(super) const MAX_MESSAGE_HISTORY: usize = 2_000;
+
+pub(super) const MAP_MAX_ZOOM_STORAGE_KEY: &str = "gs26_ground_map_max_zoom_v1";
+
+#[cfg(target_arch = "wasm32")]
+pub(super) const MAP_TILE_CACHE_USAGE_BYTES_STORAGE_KEY: &str = "gs26_tile_cache_usage_bytes";
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) const TILE_CACHE_STATS_TTL_MS: i64 = 5_000;
+
+pub(super) const DEFAULT_CACHE_BUDGET_MB: u32 = 500;
+
+pub(super) const DEFAULT_PREFETCH_RADIUS_M: u32 = 1_609;
+
+pub(super) const MIN_PREFETCH_RADIUS_M: u32 = 100;
+
+pub(super) const MAX_PREFETCH_RADIUS_M: u32 = 20_000;
+
+pub(super) fn data_cache_enabled() -> bool {
     persist::get_or(DATA_CACHE_ENABLED_STORAGE_KEY, "on") != "off"
 }
 
-fn stored_cache_budget_mb() -> u32 {
+pub(super) fn stored_cache_budget_mb() -> u32 {
     persist::get_or(
         CACHE_BUDGET_MB_STORAGE_KEY,
         &DEFAULT_CACHE_BUDGET_MB.to_string(),
@@ -75,11 +129,11 @@ fn stored_cache_budget_mb() -> u32 {
     .clamp(1, 100_000)
 }
 
-fn clamp_telemetry_history_ms(value_ms: u64) -> u64 {
+pub(super) fn clamp_telemetry_history_ms(value_ms: u64) -> u64 {
     value_ms.clamp(MIN_TELEMETRY_HISTORY_MS, MAX_TELEMETRY_HISTORY_MS)
 }
 
-fn stored_telemetry_retention_ms() -> u64 {
+pub(super) fn stored_telemetry_retention_ms() -> u64 {
     persist::get_or(
         TELEMETRY_RETENTION_MS_STORAGE_KEY,
         &DEFAULT_TELEMETRY_RETENTION_MS.to_string(),
@@ -90,7 +144,7 @@ fn stored_telemetry_retention_ms() -> u64 {
     .unwrap_or(DEFAULT_TELEMETRY_RETENTION_MS)
 }
 
-fn stored_telemetry_view_window_ms() -> u64 {
+pub(super) fn stored_telemetry_view_window_ms() -> u64 {
     let retention_ms = stored_telemetry_retention_ms();
     persist::get_or(
         TELEMETRY_VIEW_WINDOW_MS_STORAGE_KEY,
@@ -103,32 +157,32 @@ fn stored_telemetry_view_window_ms() -> u64 {
     .min(retention_ms)
 }
 
-fn cache_budget_bytes_from_mb(mb: u32) -> u64 {
+pub(super) fn cache_budget_bytes_from_mb(mb: u32) -> u64 {
     (mb as u64).saturating_mul(1024 * 1024)
 }
 
-fn stored_cache_budget_bytes() -> u64 {
+pub(super) fn stored_cache_budget_bytes() -> u64 {
     cache_budget_bytes_from_mb(stored_cache_budget_mb())
 }
 
-fn clamp_prefetch_radius_m(value: u32) -> u32 {
+pub(super) fn clamp_prefetch_radius_m(value: u32) -> u32 {
     value.clamp(MIN_PREFETCH_RADIUS_M, MAX_PREFETCH_RADIUS_M)
 }
 
 /// The prefetch radii the map was last given, as `user << 32 | rocket`.
-static APPLIED_PREFETCH_RADII: AtomicU64 = AtomicU64::new(u64::MAX);
+pub(super) static APPLIED_PREFETCH_RADII: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// Records the radii handed to the map. True only when they changed from
 /// radii applied before: the operator changed a radius, so the whole radius
 /// is downloaded again. Mounting the dashboard or Settings applies the stored
 /// radii without starting a download (the automatic pre-cache is bounded).
-fn prefetch_radii_changed(user_radius_m: u32, rocket_radius_m: u32) -> bool {
+pub(super) fn prefetch_radii_changed(user_radius_m: u32, rocket_radius_m: u32) -> bool {
     let next = (u64::from(user_radius_m) << 32) | u64::from(rocket_radius_m);
     let previous = APPLIED_PREFETCH_RADII.swap(next, Ordering::AcqRel);
     previous != u64::MAX && previous != next
 }
 
-fn stored_prefetch_radius_m(key: &str) -> u32 {
+pub(super) fn stored_prefetch_radius_m(key: &str) -> u32 {
     persist::get_or(key, &DEFAULT_PREFETCH_RADIUS_M.to_string())
         .parse::<u32>()
         .ok()
@@ -136,7 +190,7 @@ fn stored_prefetch_radius_m(key: &str) -> u32 {
         .unwrap_or(DEFAULT_PREFETCH_RADIUS_M)
 }
 
-fn parse_manual_user_coords_strings(lat: &str, lon: &str) -> Option<(f64, f64)> {
+pub(super) fn parse_manual_user_coords_strings(lat: &str, lon: &str) -> Option<(f64, f64)> {
     let lat = lat.trim().parse::<f64>().ok()?;
     let lon = lon.trim().parse::<f64>().ok()?;
     if !lat.is_finite() || !lon.is_finite() {
@@ -148,7 +202,7 @@ fn parse_manual_user_coords_strings(lat: &str, lon: &str) -> Option<(f64, f64)> 
     Some((lat, lon))
 }
 
-fn parse_manual_heading_string(value: &str) -> Option<f64> {
+pub(super) fn parse_manual_heading_string(value: &str) -> Option<f64> {
     let heading = value.trim().parse::<f64>().ok()?;
     if !heading.is_finite() {
         return None;
@@ -157,14 +211,14 @@ fn parse_manual_heading_string(value: &str) -> Option<f64> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn browser_tile_cache_measured_bytes() -> u64 {
+pub(super) fn browser_tile_cache_measured_bytes() -> u64 {
     persist::get_or(MAP_TILE_CACHE_USAGE_BYTES_STORAGE_KEY, "0")
         .parse::<u64>()
         .ok()
         .unwrap_or(0)
 }
 
-fn cache_storage_measured_bytes() -> u64 {
+pub(super) fn cache_storage_measured_bytes() -> u64 {
     let telemetry_bytes = persist::byte_len(TELEMETRY_CACHE_STORAGE_KEY) as u64;
     let layout_bytes = persist::byte_len_prefix(LAYOUT_CACHE_KEY_PREFIX) as u64;
     let calibration_layout_bytes =
@@ -214,7 +268,7 @@ fn cache_storage_measured_bytes() -> u64 {
         .saturating_add(tile_bytes)
 }
 
-fn cache_storage_stats_rows() -> Vec<(String, String)> {
+pub(super) fn cache_storage_stats_rows() -> Vec<(String, String)> {
     let telemetry_bytes = persist::byte_len(TELEMETRY_CACHE_STORAGE_KEY) as u64;
     let layout_bytes = persist::byte_len_prefix(LAYOUT_CACHE_KEY_PREFIX) as u64;
     let calibration_layout_bytes =
@@ -297,7 +351,7 @@ fn cache_storage_stats_rows() -> Vec<(String, String)> {
     ]
 }
 
-fn human_bytes_u64(bytes: u64) -> String {
+pub(super) fn human_bytes_u64(bytes: u64) -> String {
     let units = ["B", "KiB", "MiB", "GiB"];
     let mut value = bytes as f64;
     let mut unit = 0usize;
@@ -313,7 +367,7 @@ fn human_bytes_u64(bytes: u64) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn native_tile_cache_stats() -> (u64, u64) {
+pub(super) fn native_tile_cache_stats() -> (u64, u64) {
     static TILE_CACHE_STATS_CACHE: Lazy<Mutex<(i64, u64, u64)>> =
         Lazy::new(|| Mutex::new((0, 0, 0)));
 
@@ -355,14 +409,14 @@ fn native_tile_cache_stats() -> (u64, u64) {
     (bytes, files)
 }
 
-fn clear_cached_layout_configs() {
+pub(super) fn clear_cached_layout_configs() {
     persist::remove_prefix(LAYOUT_CACHE_KEY_PREFIX);
     persist::remove_prefix(CALIBRATION_VISIBILITY_CACHE_KEY_PREFIX);
     persist::remove_prefix(DATA_SUBTAB_STORAGE_KEY_PREFIX);
     persist::_remove(MAP_MAX_ZOOM_STORAGE_KEY);
 }
 
-fn clear_browser_tile_and_data_caches() {
+pub(super) fn clear_browser_tile_and_data_caches() {
     js_eval(
         r#"
         (async function() {
@@ -402,12 +456,12 @@ fn clear_browser_tile_and_data_caches() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn clear_native_tile_cache() {
+pub(super) fn clear_native_tile_cache() {
     let path = std::env::temp_dir().join("gs26-tile-cache");
     let _ = std::fs::remove_dir_all(path);
 }
 
-fn clear_frontend_data_caches() {
+pub(super) fn clear_frontend_data_caches() {
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.dashboard_history = Default::default();
     }
@@ -432,7 +486,7 @@ fn clear_frontend_data_caches() {
     }
 }
 
-fn clear_map_tile_caches() {
+pub(super) fn clear_map_tile_caches() {
     clear_browser_tile_and_data_caches();
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -440,13 +494,13 @@ fn clear_map_tile_caches() {
     }
 }
 
-fn clear_frontend_caches() {
+pub(super) fn clear_frontend_caches() {
     clear_frontend_data_caches();
     clear_map_tile_caches();
     clear_cached_layout_configs();
 }
 
-fn trigger_map_prefetch_now() {
+pub(super) fn trigger_map_prefetch_now() {
     js_eval(
         r#"
         (function() {
@@ -464,31 +518,34 @@ fn trigger_map_prefetch_now() {
     );
 }
 
-fn clear_data_caches_and_reseed() {
+pub(super) fn clear_data_caches_and_reseed() {
     clear_frontend_data_caches();
     set_reseed_status_running();
     charts_cache_request_refit();
     reconnect_and_reload_ui();
 }
 
-fn graph_history_key() -> String {
+pub(super) fn graph_history_key() -> String {
     format!(
         "graph_history_floor_v1:{}",
         normalize_base_url(UrlConfig::base_http())
     )
 }
-fn load_graph_history_floor() {
+
+pub(super) fn load_graph_history_floor() {
     let floor = persist::get_string(&graph_history_key())
         .and_then(|s| serde_json::from_str::<(i64, i64)>(&s).ok())
         .unwrap_or((0, 0));
     GRAPH_SERVER_FLOOR_MS.store(floor.0, Ordering::Relaxed);
     GRAPH_CLIENT_FLOOR_MS.store(floor.1, Ordering::Relaxed);
 }
-fn graph_row_allowed(timestamp_ms: i64) -> bool {
+
+pub(super) fn graph_row_allowed(timestamp_ms: i64) -> bool {
     let floor = GRAPH_SERVER_FLOOR_MS.load(Ordering::Relaxed);
     floor == 0 || timestamp_ms > floor
 }
-fn clear_current_dashboard_data_without_reseed() {
+
+pub(super) fn clear_current_dashboard_data_without_reseed() {
     let client_now = current_wallclock_ms();
     let server_now = client_now.saturating_sub(GRAPH_CLOCK_OFFSET_MS.load(Ordering::Relaxed));
     GRAPH_SERVER_FLOOR_MS.store(server_now, Ordering::Relaxed);
@@ -505,7 +562,7 @@ fn clear_current_dashboard_data_without_reseed() {
     charts_cache_request_refit();
 }
 
-fn clear_data_and_map_tile_caches_and_reseed() {
+pub(super) fn clear_data_and_map_tile_caches_and_reseed() {
     clear_frontend_data_caches();
     clear_map_tile_caches();
     set_reseed_status_running();
@@ -513,14 +570,14 @@ fn clear_data_and_map_tile_caches_and_reseed() {
     reconnect_and_reload_ui();
 }
 
-fn clear_all_frontend_caches_and_reseed() {
+pub(super) fn clear_all_frontend_caches_and_reseed() {
     clear_frontend_caches();
     set_reseed_status_running();
     charts_cache_request_refit();
     reconnect_and_reload_ui();
 }
 
-fn reset_local_app_data() {
+pub(super) fn reset_local_app_data() {
     clear_frontend_caches();
     auth::clear_all_stored_sessions();
     persist::clear_all();
@@ -547,12 +604,12 @@ fn reset_local_app_data() {
 // When this number changes, we tear down and rebuild the websocket connection.
 
 // Only display state uses this epoch. Saved telemetry and source timestamps are untouched.
-fn display_clock_moved_back(previous_ms: i64, now_ms: i64, clear_floor_ms: i64) -> bool {
+pub(super) fn display_clock_moved_back(previous_ms: i64, now_ms: i64, clear_floor_ms: i64) -> bool {
     (previous_ms > 0 && previous_ms.saturating_sub(now_ms) > 1000)
         || clear_floor_ms.saturating_sub(now_ms) > 1000
 }
 
-fn observe_display_wall_clock(now_ms: i64) {
+pub(super) fn observe_display_wall_clock(now_ms: i64) {
     let previous_ms = LAST_DISPLAY_WALL_MS.swap(now_ms, Ordering::Relaxed);
     if display_clock_moved_back(
         previous_ms,
@@ -566,7 +623,7 @@ fn observe_display_wall_clock(now_ms: i64) {
     }
 }
 
-fn apply_pending_display_clock_reset() {
+pub(super) fn apply_pending_display_clock_reset() {
     if !DISPLAY_CLOCK_RESET_PENDING.swap(false, Ordering::Relaxed) {
         return;
     }

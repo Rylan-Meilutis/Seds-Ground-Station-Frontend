@@ -1,37 +1,40 @@
+use super::*;
+
 // Mode-epoch-bound presentation refresh; never restarts the session or transport.
 #[derive(Clone, Copy)]
-struct RuntimeLayoutSignals {
-    layout_config: Signal<Option<LayoutConfig>>,
-    layout_loading: Signal<bool>,
-    layout_error: Signal<Option<String>>,
-    layout_error_dismissed: Signal<Option<String>>,
-    layout_request_base: Signal<String>,
-    calibration_has_sensors: Signal<Option<bool>>,
-    calibration_request_base: Signal<String>,
-    action_policy: Signal<ActionPolicyMsg>,
+pub(super) struct RuntimeLayoutSignals {
+    pub(super) layout_config: Signal<Option<LayoutConfig>>,
+    pub(super) layout_loading: Signal<bool>,
+    pub(super) layout_error: Signal<Option<String>>,
+    pub(super) layout_error_dismissed: Signal<Option<String>>,
+    pub(super) layout_request_base: Signal<String>,
+    pub(super) calibration_has_sensors: Signal<Option<bool>>,
+    pub(super) calibration_request_base: Signal<String>,
+    pub(super) action_policy: Signal<ActionPolicyMsg>,
 }
 
 /// Every layout load (initial, reconnect or runtime mode) takes the next
 /// generation; a load only applies its layout while it is still the latest, so
 /// a slow fetch from before a mode switch can never replace a newer layout.
-static LAYOUT_GENERATION: GlobalSignal<u64> = Signal::global(|| 0);
+pub(super) static LAYOUT_GENERATION: GlobalSignal<u64> = Signal::global(|| 0);
 
 /// Backend-announced in-process mode switches: (sequence, announced epoch).
 /// The websocket `StationModeChanged` frame advances it; the runtime layout
 /// hook re-reads the layout and action policy without waiting for a poll.
-static STATION_MODE_CHANGE: GlobalSignal<(u64, Option<String>)> = Signal::global(|| (0, None));
+pub(super) static STATION_MODE_CHANGE: GlobalSignal<(u64, Option<String>)> =
+    Signal::global(|| (0, None));
 
-fn next_layout_generation() -> u64 {
+pub(super) fn next_layout_generation() -> u64 {
     let next = LAYOUT_GENERATION.peek().wrapping_add(1);
     *LAYOUT_GENERATION.write() = next;
     next
 }
 
-fn layout_generation_current(generation: u64) -> bool {
+pub(super) fn layout_generation_current(generation: u64) -> bool {
     *LAYOUT_GENERATION.peek() == generation
 }
 
-fn note_station_mode_changed(change: StationModeChangedMsg) {
+pub(super) fn note_station_mode_changed(change: StationModeChangedMsg) {
     log!(
         "[mode] backend switched to {} (layout revision {}); refreshing layout",
         change
@@ -48,11 +51,11 @@ fn note_station_mode_changed(change: StationModeChangedMsg) {
 }
 
 /// A layout refresh in flight: its generation and the epoch it will display.
-type RuntimeLayoutRequest = Option<(u64, Option<String>)>;
+pub(super) type RuntimeLayoutRequest = Option<(u64, Option<String>)>;
 
 /// Re-reads the actual backend layout and action policy whenever the backend
 /// announces a mode switch, or the observed policy epoch changes.
-fn use_runtime_mode_layout_refresh(signals: RuntimeLayoutSignals) {
+pub(super) fn use_runtime_mode_layout_refresh(signals: RuntimeLayoutSignals) {
     let mut displayed_epoch = use_signal(|| None::<String>);
     let mut handled_change = use_signal(|| STATION_MODE_CHANGE.peek().0);
     let in_flight = use_signal(|| None::<(u64, Option<String>)>);
@@ -92,7 +95,7 @@ fn use_runtime_mode_layout_refresh(signals: RuntimeLayoutSignals) {
     });
 }
 
-fn refresh_layout_after_runtime_mode(
+pub(super) fn refresh_layout_after_runtime_mode(
     signals: RuntimeLayoutSignals,
     mut displayed_epoch: Signal<Option<String>>,
     mut in_flight: Signal<RuntimeLayoutRequest>,
