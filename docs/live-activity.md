@@ -6,8 +6,12 @@ readings on the lock screen:
 
 - **iOS 16.2+**: a Live Activity on the lock screen and in the Dynamic Island
   (compact, expanded and minimal).
-- **Android**: an ongoing, silent, low-priority notification with a
-  chronometer for the T-clock.
+- **Android 16+**: a Live Update (a promoted ongoing notification: expanded
+  at the top of the shade and on the lock screen, with a status-bar chip
+  showing the running T-clock, "Abort", a held clock or the state).
+- **Android 15 and older**, or with Live Updates turned off for the app: an
+  ongoing, silent, low-priority notification with a chronometer for the
+  T-clock.
 
 Web and desktop show nothing extra.
 
@@ -107,5 +111,33 @@ Without `POST_NOTIFICATIONS` (Android 13+) it asks once, shared with the
 recovery search and proximity lock notices, and shows on the next update
 once allowed. Android 14 lets the user swipe an ongoing notification away on
 an unlocked phone; it stays away until the state, clock kind or abort
-changes. Pure logic (texts, chronometer, re-post rule):
+changes. Pure logic (texts, chronometer, re-post rule, chip text):
 `LiveStatusPolicy.kt`, tested in `platform/android/unit-tests`.
+
+### Live Updates (Android 16, API 36)
+
+On Android 16 and later the same notification asks to be promoted to a
+Live Update: the manifest declares `POST_PROMOTED_NOTIFICATIONS`
+(install-time), the notification carries
+`Notification.EXTRA_REQUEST_PROMOTED_ONGOING` (`"android.requestPromotedOngoing"`;
+the compile SDK android-36 has no constant for it yet, android-36.1's
+`Notification.Builder.setRequestPromotedOngoing` sets the same extra) and
+`setShortCriticalText` for the status-bar chip. It already meets the
+promotion rules: ongoing, a content title, `BigTextStyle`, not colorized,
+no custom views, not a group summary, a channel above `IMPORTANCE_MIN`.
+The system decides; the user can turn Live Updates off for the app
+(Settings → Notifications → the app → Live Updates,
+`Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS`), and then the plain
+ongoing notification shows as before. It stays silent (the channel is
+unchanged, `setOnlyAlertOnce`) and is not re-posted after the user swipes
+it away until the situation changes.
+
+The chip (`LiveStatusPolicy.chipText`, at most about 7 characters show):
+
+| Situation | Chip |
+| --- | --- |
+| Abort active | "Abort" |
+| T-clock running | the chronometer itself (`setWhen` + `setUsesChronometer`, counting down before T-0); no chip text |
+| Clock held | the held clock, compacted ("T-01:00") |
+| Reconnecting | the icon only |
+| Otherwise | the state's first part ("In flight" of "In flight · Descent"); a state too long for the chip shows the icon only |

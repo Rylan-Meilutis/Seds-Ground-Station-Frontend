@@ -149,6 +149,21 @@ class Identifiers(unittest.TestCase):
         self.assertIn('include("com/ubseds/gs26/LiveStatusPolicy.kt")', gradle)
         self.assertTrue((ROOT / "platform/android/unit-tests/src/test/kotlin/com/ubseds/gs26/LiveStatusPolicyTest.kt").exists())
 
+    def test_android_16_promotes_the_status_to_a_live_update(self):
+        kotlin = (ROOT / "platform/android/kotlin/com/ubseds/gs26/LiveStatusBridge.kt").read_text()
+        policy = (ROOT / "platform/android/kotlin/com/ubseds/gs26/LiveStatusPolicy.kt").read_text()
+        # Requested only on Android 16+, with the chip text; never colorized
+        # (a promotion rule) and never a louder channel.
+        self.assertIn("LiveStatusPolicy.requestPromotion(Build.VERSION.SDK_INT)", kotlin)
+        self.assertIn("LiveStatusPolicy.EXTRA_REQUEST_PROMOTED_ONGOING, true", kotlin)
+        self.assertIn("setShortCriticalText", kotlin)
+        self.assertNotIn("setColorized(true)", kotlin)
+        self.assertNotIn("IMPORTANCE_DEFAULT", kotlin)
+        self.assertIn('EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"', policy)
+        self.assertIn("SDK_LIVE_UPDATES = 36", policy)
+        manifest = (ROOT / "platform/android/AndroidManifest.xml").read_text()
+        self.assertIn("android.permission.POST_PROMOTED_NOTIFICATIONS", manifest)
+
     def test_release_workflow_passes_the_secret_to_the_signing_step_only(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         steps = workflow["jobs"]["testflight"]["steps"]
