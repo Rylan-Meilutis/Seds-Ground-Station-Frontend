@@ -786,6 +786,18 @@ jobs:
     - name: Verify phone and Wear OS AAB signer, package and versionCode
       if: steps.store.outputs.enabled == 'true'
       run: python scripts/ci/frontend.py release-store-verify
+    # The verified bundles, for a manual Play Console upload (a first Wear OS
+    # release, or one the API refuses until a declaration is approved).
+    - name: Keep the signed phone and Wear OS AABs
+      if: steps.store.outputs.enabled == 'true'
+      uses: actions/upload-artifact@v6
+      with:
+        name: play-aabs-${{ env.RELEASE_TAG }}
+        path: |
+          dist/SEDS GS.aab
+          dist/GS26-WearOS.aab
+        if-no-files-found: error
+        retention-days: 30
     - name: Upload to the selected Play testing track, and the Wear OS app to PLAY_WEAR_TRACK
       if: ${{ !inputs.dry_run && steps.store.outputs.enabled == 'true' }}
       env:

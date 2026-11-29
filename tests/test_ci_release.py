@@ -233,20 +233,24 @@ class ReleaseWorkflow(unittest.TestCase):
                     order.insert(2, "release-store-symbols")
                 indices = [runs.index(f"python scripts/ci/frontend.py {action}") for action in order]
                 self.assertEqual(indices, sorted(indices))
-                # Store jobs publish no workflow artifacts but the TestFlight
-                # build's dSYM (no signing material), kept before the upload.
+                # Store jobs publish one workflow artifact, with no signing
+                # material, kept before the upload: the TestFlight build's
+                # dSYM, and the verified signed AABs for a manual Play upload.
                 uploads = [i for i, s in enumerate(steps) if "upload-artifact" in s.get("uses", "")]
-                if name == "testflight":
-                    self.assertEqual(len(uploads), 1)
-                    kept = steps[uploads[0]]
-                    self.assertEqual(kept["uses"], "actions/upload-artifact@v6")
-                    self.assertEqual(kept["with"], {"name": "testflight-dsym-${{ env.RELEASE_TAG }}", "path": "dist/symbols/",
-                                                    "if-no-files-found": "error", "retention-days": 90})
-                    self.assertLess(indices[2], uploads[0])
-                    self.assertLess(uploads[0], indices[-1])
-                    self.assertEqual(secrets_in(kept), set())
-                else:
-                    self.assertFalse(uploads)
+                expected_with = {
+                    "testflight": {"name": "testflight-dsym-${{ env.RELEASE_TAG }}", "path": "dist/symbols/",
+                                   "if-no-files-found": "error", "retention-days": 90},
+                    "play": {"name": "play-aabs-${{ env.RELEASE_TAG }}", "path": "dist/SEDS GS.aab\ndist/GS26-WearOS.aab\n",
+                             "if-no-files-found": "error", "retention-days": 30},
+                }[name]
+                self.assertEqual(len(uploads), 1)
+                kept = steps[uploads[0]]
+                self.assertEqual(kept["uses"], "actions/upload-artifact@v6")
+                self.assertEqual(kept["with"], expected_with)
+                verify_at = indices[order.index("release-store-verify")] if name == "play" else indices[2]
+                self.assertLess(verify_at, uploads[0])
+                self.assertLess(uploads[0], indices[-1])
+                self.assertEqual(secrets_in(kept), set())
                 upload = steps[runs.index("python scripts/ci/frontend.py release-store-upload")]
                 self.assertEqual(secrets_in(upload),
                                  {"PLAY_SERVICE_ACCOUNT_JSON_B64"} if name == "play"
