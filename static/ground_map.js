@@ -193,7 +193,7 @@ const TRACKING_PREFETCH_ZOOM_DELTA = 3;
 const TRACKING_PREFETCH_ZOOM_OUT_VIEWPORT_LEVELS = 3;
 const TRACKING_PREFETCH_ZOOM_IN_VIEWPORT_LEVELS = 3;
 const TRACKING_PREFETCH_VIEWPORT_BUFFER_TILES = 4;
-const TRACKING_PREFETCH_MAX_TILES = 3200;
+const TRACKING_PREFETCH_MAX_TILES = 800;
 const TRACKING_PREFETCH_INTERVAL_MS = 2500;
 const TRACKING_PREFETCH_INTERVAL_MS_WEB = 12000;
 const TRACKING_PREFETCH_DELAY_MS = 80;
@@ -507,9 +507,14 @@ function shouldSerializeBrowserTileCacheOps() {
     return isBrowserHostedMapRuntime();
 }
 
+// Background tile work gives way to the visible map's frames. With the map
+// off screen there is nothing to keep smooth: the cache and fetch calls are
+// asynchronous already, and the pre-cache paces itself, so no timer (a
+// zero-delay timer per cache call cost hundreds of wake-ups a second).
 async function yieldBrowserTileWork() {
+    if (!isGroundMapVisibleForPrefetch()) return;
     if (isBrowserHostedMapRuntime()) {
-        await new Promise((resolve) => setTimeout(resolve, isGroundMapVisibleForPrefetch() ? BROWSER_VISIBLE_PREFETCH_YIELD_MS : 0));
+        await new Promise((resolve) => setTimeout(resolve, BROWSER_VISIBLE_PREFETCH_YIELD_MS));
         return;
     }
     if (isDesktopNativeMapRuntime()) {
@@ -1024,6 +1029,7 @@ async function clearPersistentTileCaches(options = {}) {
         .map((key) => caches.delete(key)));
     if (!keepName) {
         setStoredTileCacheUsageBytes(0);
+        forgetPrecacheDone();
     } else {
         schedulePersistentTileCacheUsageMeasure(0);
     }
@@ -2746,7 +2752,7 @@ function buildTrackingPrefetchPlan() {
 
     const coords = [];
     const seen = new Set();
-    const maxTiles = Number.POSITIVE_INFINITY;
+    const maxTiles = TRACKING_PREFETCH_MAX_TILES;
     const viewportZooms = trackingZoomLevels(maxNativeZoom, focusZoom);
     for (const zoom of viewportZooms) {
         appendUniqueCoords(
@@ -2930,6 +2936,7 @@ async function runHighResTilePrefetch(runId, key) {
             if (!range) continue;
             for (let x = range.xMin; x <= range.xMax; x++) {
                 for (let y = range.yMin; y <= range.yMax; y++) {
+                    await waitForVisiblePage();
                     if (runId !== tilePrefetchRunId || effectivePrefetchTilesUrl() !== tilesUrl) return;
                     const id = `${range.z}/${x}/${y}`;
                     if (seen.has(id)) continue;
@@ -2964,6 +2971,7 @@ async function runHighResTilePrefetch(runId, key) {
 
     const worker = async () => {
         while (true) {
+            await waitForVisiblePage();
             if (runId !== tilePrefetchRunId || effectivePrefetchTilesUrl() !== tilesUrl) return;
             const index = nextIndex++;
             if (index >= total) return;
@@ -3007,6 +3015,7 @@ async function runTrackingTilePrefetch(runId, plan) {
     const worker = async () => {
         while (true) {
             if (runId !== tileTrackingPrefetchRunId || effectivePrefetchTilesUrl() !== tilesUrl) return;
+            if (!isGroundMapVisibleForPrefetch()) return;
             const index = nextIndex++;
             if (index >= total) return;
             const coord = plan.coords[index];
@@ -3033,7 +3042,9 @@ function ensureTrackingTilePrefetchLoop() {
 }
 
 function scheduleTrackingTilePrefetch(options = {}) {
-    if (!shouldRunBrowserMapPrefetch()) {
+    // Around the user while the map is on screen; off screen the pre-cache
+    // covers the first view.
+    if (!shouldRunBrowserMapPrefetch() || !isGroundMapVisibleForPrefetch()) {
         stopTrackingTilePrefetch();
         refreshTilePrefetchEstimate();
         return;
@@ -3089,10 +3100,12 @@ function scheduleTileCacheSweep(tilesUrl) {
 
 function scheduleHighResTilePrefetch(options = {}) {
     const force = options && options.force === true;
-    if (!force && !shouldRunAutomaticHighResPrefetch()) {
-        refreshTilePrefetchEstimate();
+    if (!force) {
+        // Automatic: the bounded pre-cache, not the whole radius.
+        schedulePrecache();
         return;
     }
+    cancelPrecache();
     if (!shouldRunBrowserMapPrefetch()) {
         currentPrefetchKey = "";
         if (tilePrefetchTimer) cancelIdleDelay(tilePrefetchTimer);
@@ -3201,6 +3214,374 @@ function scheduleHighResTilePrefetch(options = {}) {
 
 function prefetchGroundMapTilesNow() {
     scheduleHighResTilePrefetch({force: true});
+}
+
+// ---------------------------------------------------------------------------
+// Map tile pre-cache (docs/map-tile-precache.md)
+//
+// A short, bounded background job that caches the tiles the map shows when it
+// is first opened, so it paints at once (and offline) when the operator looks
+// at it: the station's default view and the saved view, and the area around
+// the pad/rocket and the user, at the zoom the map opens at and one level
+// either side. It runs only while the page is visible and the map is not,
+// a few tiles per batch with real delays between batches, stops at a tile,
+// byte and time cap, and remembers that it finished for this station and map
+// view so later page loads do nothing. Once the map is on screen, MapLibre's
+// own tile loading (cached through the same protocol) takes over.
+// "Prefetch Map Tiles" in Settings still caches the whole configured radius
+// (runHighResTilePrefetch), paced the same way.
+// ---------------------------------------------------------------------------
+const PRECACHE_MAX_TILES = 240;
+const PRECACHE_MAX_BYTES = 24 * 1024 * 1024;
+const PRECACHE_MAX_ACTIVE_MS = 60 * 1000;
+const PRECACHE_CONCURRENCY = 2;
+const PRECACHE_BATCH_GAP_MS = 250;
+const PRECACHE_IDLE_TIMEOUT_MS = 1000;
+const PRECACHE_REMEMBER_MS = 7 * 24 * 60 * 60 * 1000;
+const PRECACHE_STORAGE_PREFIX = "gs26_map_precache_v1:";
+const PRECACHE_LOW_BATTERY_LEVEL = 0.2;
+
+let configuredDefaultMapView = null;
+let precacheRun = null;
+let precacheStartTimer = null;
+let precacheBattery = null;
+let precacheBatteryRequested = false;
+// Settled for this page load: the map was opened (it loads its own tiles), or
+// the plan with this key was skipped (saver) and is tried again next load.
+let precacheMapOpened = false;
+// The last known rocket/pad and user fixes. Telemetry going stale clears the
+// live fixes, but the first view still shows those places.
+let precacheLastRocketLatLng = null;
+let precacheLastUserLatLng = null;
+let precacheSkippedKey = "";
+
+function precacheOpeningView() {
+    const fromView = (view) => view && Number.isFinite(Number(view.lat)) && Number.isFinite(Number(view.lon))
+        ? {lat: Number(view.lat), lon: Number(view.lon), zoom: Number(view.zoom)} : null;
+    return fromView(lastMapView) || fromView(configuredDefaultMapView);
+}
+
+function buildPrecachePlan() {
+    const empty = {key: "", coords: [], breakdown: {userTiles: 0, rocketTiles: 0, combinedTiles: 0}};
+    const tilesUrl = effectivePrefetchTilesUrl();
+    if (!tilesUrl) return empty;
+    const maxNativeZoom = effectivePrefetchMaxNativeZoom(tilesUrl);
+    const minZoom = effectiveMinZoom();
+    const clampZoom = (zoom, fallback) => {
+        const z = Number.isFinite(Number(zoom)) ? Math.floor(Number(zoom)) : fallback;
+        return Math.max(minZoom, Math.min(maxNativeZoom, z));
+    };
+    const opening = precacheOpeningView();
+    const openingZoom = clampZoom(opening ? opening.zoom : NaN, maxNativeZoom);
+    const anchors = [];
+    const addAnchor = (kind, lat, lon, zoom) => {
+        if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return;
+        const z = clampZoom(zoom, openingZoom);
+        const tile = latLonToTileXY(Number(lat), Number(lon), z);
+        const id = `${z}/${tile.x}/${tile.y}`;
+        if (anchors.some((anchor) => anchor.id === id)) return;
+        anchors.push({kind, lat: Number(lat), lon: Number(lon), zoom: z, id});
+    };
+    if (configuredDefaultMapView) {
+        addAnchor("default", configuredDefaultMapView.lat, configuredDefaultMapView.lon, configuredDefaultMapView.zoom);
+    }
+    if (opening) addAnchor("opening", opening.lat, opening.lon, openingZoom);
+    if (Array.isArray(prefetchRocketLatLng) && isUsableLatLng(prefetchRocketLatLng[0], prefetchRocketLatLng[1])) {
+        precacheLastRocketLatLng = [prefetchRocketLatLng[0], prefetchRocketLatLng[1]];
+    }
+    if (Array.isArray(prefetchUserLatLng) && isUsableUserLatLng(prefetchUserLatLng[0], prefetchUserLatLng[1])) {
+        precacheLastUserLatLng = [prefetchUserLatLng[0], prefetchUserLatLng[1]];
+    }
+    if (precacheLastRocketLatLng) addAnchor("rocket", precacheLastRocketLatLng[0], precacheLastRocketLatLng[1], openingZoom);
+    if (precacheLastUserLatLng) addAnchor("user", precacheLastUserLatLng[0], precacheLastUserLatLng[1], openingZoom);
+    if (!anchors.length) return empty;
+
+    const estimatedTileBytes = Math.max(1024, tilePrefetchEstimatedTileBytes || TILE_PREFETCH_ESTIMATED_TILE_BYTES);
+    const maxTiles = Math.max(1, Math.min(PRECACHE_MAX_TILES, Math.floor(PRECACHE_MAX_BYTES / estimatedTileBytes)));
+    const coords = [];
+    const seen = new Set();
+    let userTiles = 0;
+    let rocketTiles = 0;
+    // The opening zoom for every anchor first, then one level in, then out.
+    for (const delta of [0, 1, -1]) {
+        for (const anchor of anchors) {
+            const zoom = anchor.zoom + delta;
+            if (zoom < minZoom || zoom > maxNativeZoom) continue;
+            const before = coords.length;
+            appendUniqueCoords(coords, seen, tileCoordsForViewportAround(anchor.lat, anchor.lon, zoom, 0), maxTiles);
+            if (anchor.kind === "user") userTiles += coords.length - before;
+            if (anchor.kind === "rocket") rocketTiles += coords.length - before;
+            if (coords.length >= maxTiles) break;
+        }
+        if (coords.length >= maxTiles) break;
+    }
+    const key = ["precache", tilesUrl, String(maxNativeZoom), ...anchors.map((anchor) => `${anchor.kind}:${anchor.id}`)].join("|");
+    return {key, coords, breakdown: {userTiles, rocketTiles, combinedTiles: coords.length}};
+}
+
+function precacheStorageKey(tilesUrl) {
+    return PRECACHE_STORAGE_PREFIX + hashTileSourceKey(tilesUrl);
+}
+
+function precacheRememberedDone(plan) {
+    try {
+        const raw = window.localStorage ? window.localStorage.getItem(precacheStorageKey(effectivePrefetchTilesUrl())) : null;
+        if (!raw) return false;
+        const stored = JSON.parse(raw);
+        return !!stored && stored.key === plan.key && Number.isFinite(stored.at) && Date.now() - stored.at < PRECACHE_REMEMBER_MS;
+    } catch (e) {
+        return false;
+    }
+}
+
+function rememberPrecacheDone(plan, tiles) {
+    try {
+        if (window.localStorage) {
+            window.localStorage.setItem(precacheStorageKey(effectivePrefetchTilesUrl()), JSON.stringify({key: plan.key, at: Date.now(), tiles}));
+        }
+    } catch (e) {
+    }
+}
+
+function forgetPrecacheDone() {
+    try {
+        if (!window.localStorage) return;
+        for (let i = window.localStorage.length - 1; i >= 0; i--) {
+            const key = window.localStorage.key(i);
+            if (key && key.startsWith(PRECACHE_STORAGE_PREFIX)) window.localStorage.removeItem(key);
+        }
+    } catch (e) {
+    }
+}
+
+function requestPrecacheBatteryState() {
+    if (precacheBatteryRequested) return;
+    precacheBatteryRequested = true;
+    try {
+        if (typeof navigator !== "undefined" && navigator && typeof navigator.getBattery === "function") {
+            navigator.getBattery().then((battery) => {
+                precacheBattery = battery;
+            }).catch(() => {
+            });
+        }
+    } catch (e) {
+    }
+}
+
+/** Why the pre-cache should not spend battery or data now, or "". */
+function precacheSaverReason() {
+    try {
+        if (window.__gs26_power_saver === true) return "battery saver is on";
+        const connection = typeof navigator !== "undefined" && navigator ? navigator.connection : null;
+        if (connection) {
+            if (connection.saveData === true) return "data saver is on";
+            if (/^(slow-2g|2g)$/i.test(String(connection.effectiveType || ""))) return "the network is slow";
+        }
+        if (precacheBattery && precacheBattery.charging === false && Number(precacheBattery.level) <= PRECACHE_LOW_BATTERY_LEVEL) {
+            return "the battery is low";
+        }
+    } catch (e) {
+    }
+    return "";
+}
+
+function pageHiddenForPrefetch() {
+    return typeof document !== "undefined" && !!document && document.visibilityState === "hidden";
+}
+
+/** Resolves once the page is visible again; no timers while it waits. */
+function waitForVisiblePage() {
+    if (!pageHiddenForPrefetch()) return Promise.resolve();
+    return new Promise((resolve) => {
+        const check = () => {
+            if (pageHiddenForPrefetch()) return;
+            document.removeEventListener("visibilitychange", check);
+            resolve();
+        };
+        document.addEventListener("visibilitychange", check);
+    });
+}
+
+function cancelPrecache() {
+    if (precacheStartTimer) cancelIdleDelay(precacheStartTimer);
+    precacheStartTimer = null;
+    const run = precacheRun;
+    precacheRun = null;
+    if (run) {
+        if (run.timer) cancelIdleDelay(run.timer);
+        run.timer = null;
+        run.cancelled = true;
+    }
+}
+
+function setPrecacheState(run, state, detail = "") {
+    setTilePrefetchState({
+        key: run.plan.key,
+        state,
+        detail,
+        pending: Math.max(0, run.plan.coords.length - run.index),
+        completed: run.completed,
+        failed: run.failed,
+        lastStartedAt: run.startedAt,
+        lastCompletedAt: state === "ready" ? Date.now() : tilePrefetchState.lastCompletedAt,
+    });
+}
+
+function finishPrecache(run, detail) {
+    if (precacheRun === run) precacheRun = null;
+    run.timer = null;
+    // A station that answered most requests counts as done for this view;
+    // one that did not is tried again on the next page load.
+    if (run.completed > 0 && run.failed * 2 <= run.completed) {
+        rememberPrecacheDone(run.plan, run.completed - run.failed);
+        autoHighResPrefetchCompleted = true;
+    }
+    setPrecacheState(run, "ready", detail);
+}
+
+function queuePrecacheBatch(run) {
+    if (run.cancelled || precacheRun !== run) return;
+    // A real gap between batches, then an idle moment of the main thread.
+    run.timer = timeoutDelay(() => {
+        if (run.cancelled || precacheRun !== run) return;
+        run.timer = idleDelay(safeMapCallback("map pre-cache batch", () => runPrecacheBatch(run)), PRECACHE_IDLE_TIMEOUT_MS);
+    }, PRECACHE_BATCH_GAP_MS);
+}
+
+async function runPrecacheBatch(run) {
+    run.timer = null;
+    if (run.cancelled || precacheRun !== run) return;
+    if (effectivePrefetchTilesUrl() !== run.tilesUrl) {
+        cancelPrecache();
+        return;
+    }
+    if (isGroundMapVisibleForPrefetch()) {
+        // The operator is looking at the map: it loads its own tiles.
+        precacheMapOpened = true;
+        cancelPrecache();
+        setPrecacheState(run, "idle", "the map is open");
+        return;
+    }
+    if (pageHiddenForPrefetch()) {
+        setPrecacheState(run, "paused", "the page is hidden");
+        await waitForVisiblePage();
+        queuePrecacheBatch(run);
+        return;
+    }
+    const saver = precacheSaverReason();
+    if (saver) {
+        precacheSkippedKey = run.plan.key;
+        cancelPrecache();
+        setPrecacheState(run, "skipped", saver);
+        return;
+    }
+    if (run.index >= run.plan.coords.length) {
+        finishPrecache(run, "");
+        return;
+    }
+    if (run.activeMs >= PRECACHE_MAX_ACTIVE_MS) {
+        finishPrecache(run, "time limit reached");
+        return;
+    }
+    const startedAt = Date.now();
+    const batch = run.plan.coords.slice(run.index, run.index + PRECACHE_CONCURRENCY);
+    run.index += batch.length;
+    await Promise.allSettled(batch.map(async (coord) => {
+        const url = resolvePrefetchTileUrl(run.tilesUrl, coord.z, coord.x, coord.y);
+        try {
+            if (url && !isKnownMissingTile(run.cacheName, url)) {
+                await prefetchTileToPersistentCache(run.cacheName, url);
+            }
+        } catch (e) {
+            run.failed += 1;
+        } finally {
+            run.completed += 1;
+        }
+    }));
+    run.activeMs += Date.now() - startedAt;
+    if (run.cancelled || precacheRun !== run) return;
+    setPrecacheState(run, "warming");
+    queuePrecacheBatch(run);
+}
+
+function startPrecache(plan) {
+    if (!plan || !plan.key || !plan.coords.length) {
+        // Nothing to cache yet (no view, no fix): wait for the next plan.
+        setTilePrefetchState({key: "", state: "idle", detail: "", pending: 0, completed: 0, failed: 0});
+        return;
+    }
+    const tilesUrl = effectivePrefetchTilesUrl();
+    const run = {
+        plan,
+        tilesUrl,
+        cacheName: tileCacheName(tilesUrl),
+        index: 0,
+        completed: 0,
+        failed: 0,
+        activeMs: 0,
+        startedAt: Date.now(),
+        timer: null,
+        cancelled: false,
+    };
+    precacheRun = run;
+    setPrecacheState(run, "warming");
+    runPrecacheBatch(run);
+}
+
+/** (Re)plans the pre-cache; starts it after the usual startup delay when needed. */
+function schedulePrecache() {
+    const idle = (state, detail = "") => {
+        cancelPrecache();
+        setTilePrefetchState({key: "", state, detail, pending: 0, completed: 0, failed: 0});
+    };
+    if (!shouldRunBrowserMapPrefetch()) {
+        idle("idle");
+        return;
+    }
+    const tilesUrl = effectivePrefetchTilesUrl();
+    if (!tilesUrl) return;
+    if (!mapPrefetchEnabled()) {
+        idle("disabled", "Map prefetch is disabled.");
+        return;
+    }
+    if (!tileCacheEnabled() || !tileFetchAllowedForUrl(tilesUrl) || !tilePrefetchSupported() || !tileCacheSupported()) {
+        idle("idle");
+        return;
+    }
+    if (precacheMapOpened || isGroundMapVisibleForPrefetch()) {
+        precacheMapOpened = true;
+        cancelPrecache();
+        return;
+    }
+    const plan = buildPrecachePlan();
+    if (!plan.key || !plan.coords.length) {
+        if (!precacheRun) idle("idle");
+        return;
+    }
+    if (plan.key === precacheSkippedKey) return;
+    if (precacheRun && precacheRun.plan.key === plan.key) return;
+    if (precacheStartTimer && precacheStartTimer.planKey === plan.key) return;
+    if (precacheRememberedDone(plan)) {
+        cancelPrecache();
+        autoHighResPrefetchCompleted = true;
+        setTilePrefetchState({key: plan.key, state: "ready", detail: "already cached", pending: 0, completed: 0, failed: 0});
+        return;
+    }
+    requestPrecacheBatteryState();
+    // A better plan (a fix arrived, the view changed) replaces the running
+    // one; tiles it already cached are found in the cache and skipped cheaply.
+    cancelPrecache();
+    const now = Date.now();
+    const sinceInitMs = mapInitStartedAtMs > 0 ? Math.max(0, now - mapInitStartedAtMs) : HIGH_RES_PREFETCH_STARTUP_DELAY_MS;
+    const delayMs = Math.max(highResPrefetchIdleDelayMs(), HIGH_RES_PREFETCH_STARTUP_DELAY_MS - sinceInitMs, prefetchSuppressedUntilMs - now);
+    setTilePrefetchState({key: plan.key, state: "queued", pending: plan.coords.length, completed: 0, failed: 0});
+    const timer = timeoutDelay(safeMapCallback("map pre-cache start", () => {
+        if (precacheStartTimer !== timer) return;
+        precacheStartTimer = null;
+        startPrecache(buildPrecachePlan().key === plan.key ? plan : buildPrecachePlan());
+    }), delayMs);
+    timer.planKey = plan.key;
+    precacheStartTimer = timer;
 }
 
 function ensureMarkerStylesOnce() {
@@ -5890,6 +6271,9 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
         pushMapTrace("initGroundMap:protocol-ready");
     }
     mapInitStartedAtMs = Date.now();
+    if (Number.isFinite(Number(centerLat)) && Number.isFinite(Number(centerLon))) {
+        configuredDefaultMapView = {lat: Number(centerLat), lon: Number(centerLon), zoom: Number(zoom)};
+    }
     mapInitTimingLogged = false;
     firstTileTimingLogged = false;
     logMapInitTiming("init");

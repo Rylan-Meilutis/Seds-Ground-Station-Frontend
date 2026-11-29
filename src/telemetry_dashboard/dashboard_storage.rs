@@ -115,6 +115,19 @@ fn clamp_prefetch_radius_m(value: u32) -> u32 {
     value.clamp(MIN_PREFETCH_RADIUS_M, MAX_PREFETCH_RADIUS_M)
 }
 
+/// The prefetch radii the map was last given, as `user << 32 | rocket`.
+static APPLIED_PREFETCH_RADII: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Records the radii handed to the map. True only when they changed from
+/// radii applied before: the operator changed a radius, so the whole radius
+/// is downloaded again. Mounting the dashboard or Settings applies the stored
+/// radii without starting a download (the automatic pre-cache is bounded).
+fn prefetch_radii_changed(user_radius_m: u32, rocket_radius_m: u32) -> bool {
+    let next = (u64::from(user_radius_m) << 32) | u64::from(rocket_radius_m);
+    let previous = APPLIED_PREFETCH_RADII.swap(next, Ordering::AcqRel);
+    previous != u64::MAX && previous != next
+}
+
 fn stored_prefetch_radius_m(key: &str) -> u32 {
     persist::get_or(key, &DEFAULT_PREFETCH_RADIUS_M.to_string())
         .parse::<u32>()
@@ -569,5 +582,19 @@ mod display_clock_tests {
         assert!(display_clock_moved_back(0, 90_000, 100_000));
         assert!(!display_clock_moved_back(100_000, 99_500, 0));
         assert!(!display_clock_moved_back(90_000, 100_000, 80_000));
+    }
+}
+
+#[cfg(test)]
+mod prefetch_radii_tests {
+    use super::prefetch_radii_changed;
+
+    #[test]
+    fn only_an_operator_change_restarts_the_full_download() {
+        assert!(!prefetch_radii_changed(1609, 1609), "first mount applies the stored radii");
+        assert!(!prefetch_radii_changed(1609, 1609), "Settings mounting with the same radii");
+        assert!(prefetch_radii_changed(3000, 1609), "a changed user radius");
+        assert!(!prefetch_radii_changed(3000, 1609));
+        assert!(prefetch_radii_changed(3000, 500), "a changed rocket radius");
     }
 }
