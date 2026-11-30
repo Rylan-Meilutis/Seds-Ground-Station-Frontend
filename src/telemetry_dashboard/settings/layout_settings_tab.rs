@@ -939,7 +939,7 @@ pub fn SettingsPage(
 
             if active_settings_tab.read().as_str() == "general" {
             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:12px;",
-                if super::live_activity::SUPPORTED_PLATFORM {
+                if super::live_activity::card_available() {
                     super::live_activity::LiveActivitySettingsCard { theme: theme.clone() }
                 }
                 div { style: "{card_style}",

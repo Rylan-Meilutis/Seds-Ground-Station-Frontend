@@ -31,6 +31,47 @@ impl Availability {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Platform {
+    Ios,
+    Android,
+}
+
+/// Android 16 Live Updates (the promoted notification with a status-bar chip).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LiveUpdates {
+    /// Not Android.
+    NotApplicable,
+    /// Android 15 or older: the plain ongoing notification.
+    OsTooOld,
+    /// The user turned Live Updates off for this app.
+    TurnedOff,
+    Available,
+}
+
+impl LiveUpdates {
+    /// Kotlin `LiveStatusPolicy.liveUpdates`.
+    fn from_code(code: i32) -> LiveUpdates {
+        match code {
+            2 => LiveUpdates::Available,
+            1 => LiveUpdates::TurnedOff,
+            _ => LiveUpdates::OsTooOld,
+        }
+    }
+}
+
+/// What this device can do, for Settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Capability {
+    pub platform: Platform,
+    /// "26.4" (iOS) or "14" (Android); empty when unknown.
+    pub os_version: String,
+    /// iOS: this build embeds `GS26LiveActivityKit` (and its widget extension).
+    pub in_build: bool,
+    pub availability: Availability,
+    pub live_updates: LiveUpdates,
+}
+
 #[cfg(target_os = "ios")]
 mod imp {
     use std::ffi::{CString, c_char, c_int, c_void};
@@ -91,6 +132,50 @@ mod imp {
         kit().map_or(0, |kit| unsafe { (kit.state)() })
     }
 
+    pub fn in_build() -> bool {
+        kit().is_some()
+    }
+
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+
+    /// "26.4", from `kern.osproductversion`.
+    pub fn os_version() -> String {
+        let Ok(name) = CString::new("kern.osproductversion") else {
+            return String::new();
+        };
+        let mut buffer = [0u8; 32];
+        let mut length = buffer.len();
+        let status = unsafe {
+            sysctlbyname(
+                name.as_ptr(),
+                buffer.as_mut_ptr().cast(),
+                &mut length,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if status != 0 {
+            return String::new();
+        }
+        let end = buffer[..length.min(buffer.len())]
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(length.min(buffer.len()));
+        String::from_utf8_lossy(&buffer[..end]).trim().to_string()
+    }
+
+    pub fn live_updates() -> i32 {
+        0
+    }
+
     pub fn update(json: &str) -> bool {
         let (Some(kit), Ok(json)) = (kit(), CString::new(json)) else {
             return false;
@@ -125,6 +210,39 @@ mod imp {
         .unwrap_or(0)
     }
 
+    pub fn in_build() -> bool {
+        true
+    }
+
+    pub fn live_updates() -> i32 {
+        call_class(
+            CLASS,
+            "liveUpdates",
+            "(Landroid/content/Context;)I",
+            &[],
+            |_, v| v.i().ok(),
+        )
+        .unwrap_or(0)
+    }
+
+    pub fn os_version() -> String {
+        call_class(
+            CLASS,
+            "osVersion",
+            "()Ljava/lang/String;",
+            &[],
+            |env, value| {
+                let obj = value.l().ok()?;
+                if obj.is_null() {
+                    return None;
+                }
+                let text = unsafe { ::jni::objects::JString::from_raw(env, obj.into_raw()) };
+                text.try_to_string(env).ok()
+            },
+        )
+        .unwrap_or_default()
+    }
+
     pub fn update(json: &str) -> bool {
         let ctx = android_context();
         let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
@@ -156,6 +274,15 @@ mod imp {
     pub fn availability() -> i32 {
         0
     }
+    pub fn in_build() -> bool {
+        false
+    }
+    pub fn live_updates() -> i32 {
+        0
+    }
+    pub fn os_version() -> String {
+        String::new()
+    }
     pub fn update(_json: &str) -> bool {
         false
     }
@@ -164,6 +291,75 @@ mod imp {
 
 pub(crate) fn availability() -> Availability {
     Availability::from_code(imp::availability())
+}
+
+/// This device's capability; on the web, the browser tests' stand-in
+/// (`window.__gs26LiveStatusCapability`) when one is set, else `None`.
+pub(crate) fn capability() -> Option<Capability> {
+    let platform = if cfg!(target_os = "ios") {
+        Platform::Ios
+    } else if cfg!(target_os = "android") {
+        Platform::Android
+    } else {
+        return test_capability();
+    };
+    Some(Capability {
+        platform,
+        os_version: imp::os_version(),
+        in_build: imp::in_build(),
+        availability: availability(),
+        live_updates: if platform == Platform::Android {
+            LiveUpdates::from_code(imp::live_updates())
+        } else {
+            LiveUpdates::NotApplicable
+        },
+    })
+}
+
+/// `{platform:"ios"|"android", os_version, in_build, availability, live_updates}`
+/// with the native codes. Only the browser tests set it.
+#[cfg(target_arch = "wasm32")]
+fn test_capability() -> Option<Capability> {
+    #[derive(serde::Deserialize)]
+    struct Mock {
+        platform: String,
+        #[serde(default)]
+        os_version: String,
+        #[serde(default)]
+        in_build: bool,
+        #[serde(default)]
+        availability: i32,
+        #[serde(default)]
+        live_updates: i32,
+    }
+    let window = web_sys::window()?;
+    let value = js_sys::Reflect::get(&window, &"__gs26LiveStatusCapability".into()).ok()?;
+    if value.is_undefined() || value.is_null() {
+        return None;
+    }
+    let json = js_sys::JSON::stringify(&value).ok()?.as_string()?;
+    let mock: Mock = serde_json::from_str(&json).ok()?;
+    let platform = match mock.platform.as_str() {
+        "ios" => Platform::Ios,
+        "android" => Platform::Android,
+        _ => return None,
+    };
+    Some(Capability {
+        platform,
+        os_version: mock.os_version,
+        in_build: mock.in_build,
+        availability: Availability::from_code(mock.availability),
+        live_updates: if platform == Platform::Android {
+            LiveUpdates::from_code(mock.live_updates)
+        } else {
+            LiveUpdates::NotApplicable
+        },
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn test_capability() -> Option<Capability> {
+    None
 }
 
 /// Starts or updates the status with a `LiveStatus` JSON. False when the
@@ -187,9 +383,14 @@ mod tests {
         assert_eq!(Availability::from_code(1), Availability::Disabled);
         assert_eq!(Availability::from_code(0), Availability::Unsupported);
         assert_eq!(Availability::from_code(-1), Availability::Unsupported);
+        // Kotlin `LiveStatusPolicy.liveUpdates`.
+        assert_eq!(LiveUpdates::from_code(2), LiveUpdates::Available);
+        assert_eq!(LiveUpdates::from_code(1), LiveUpdates::TurnedOff);
+        assert_eq!(LiveUpdates::from_code(0), LiveUpdates::OsTooOld);
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             assert_eq!(availability(), Availability::Unsupported);
+            assert_eq!(capability(), None);
             assert!(!update("{}"));
             end();
         }

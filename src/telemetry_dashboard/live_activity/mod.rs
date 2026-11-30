@@ -19,7 +19,7 @@ use serde::Serialize;
 
 mod native;
 mod settings;
-pub(in crate::telemetry_dashboard) use settings::LiveActivitySettingsCard;
+pub(in crate::telemetry_dashboard) use settings::{LiveActivitySettingsCard, card_available};
 
 /// Phone platforms with a lock-screen live status.
 pub(crate) const SUPPORTED_PLATFORM: bool = cfg!(any(target_os = "ios", target_os = "android"));

@@ -68,6 +68,14 @@ class LiveStatusPolicyTest {
     }
 
     @Test
+    fun liveUpdatesCodesMatchRust() {
+        // Rust `live_activity::native::LiveUpdates::from_code`.
+        assertEquals(0, LiveStatusPolicy.liveUpdates(35, canPostPromoted = true))
+        assertEquals(1, LiveStatusPolicy.liveUpdates(36, canPostPromoted = false))
+        assertEquals(2, LiveStatusPolicy.liveUpdates(36, canPostPromoted = true))
+    }
+
+    @Test
     fun liveUpdatesAreRequestedFromAndroid16() {
         assertFalse(LiveStatusPolicy.requestPromotion(35))
         assertTrue(LiveStatusPolicy.requestPromotion(36))
