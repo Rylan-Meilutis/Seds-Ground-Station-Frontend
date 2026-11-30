@@ -12,6 +12,17 @@ GSE limits, plumbing configuration, station clocks and paired-setting conflicts.
 Station editors retain backend permissions, interlocks and explicit save controls.
 The DAQ input selector is no longer duplicated in Data or Calibration.
 
+Both scopes open at a list of categories (icon, title, one-line summary), each
+opening its own page with **‹ All station settings** (or **‹ All settings**) to
+go back; choosing the Ground Station scope again returns to its list. The
+Ground Station categories are **Fill & launch** (flight profile, fill targets,
+launch site, fill system supply), **Loadcells** (automatic zeroing, DAQ input,
+fill cutoff source, MCP3564R reference), **Sequences & limits**, **Flight**,
+**Network & clocks**, **Safety**, **Mode** and, for administrators,
+**Administration**; a setting has one home. A control the station or the
+header's Actions Disabled toggle blocks stays visible, disabled, with its reason
+beneath it ("Apply unavailable: Actions Disabled is on (header toggle).").
+
 Equipment values set ahead of an operation, such as the N2 and N2O regulator set
 pressures and the N2 bottle pressure, come from the station as a generic list
 (`GET /api/station/parameters`, [backend-api.md](docs/backend-api.md#get-apistationparameters)).

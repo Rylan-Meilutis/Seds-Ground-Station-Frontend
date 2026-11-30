@@ -56,15 +56,6 @@ pub(super) fn input_style(theme: &ThemeConfig) -> String {
     )
 }
 
-pub(super) fn apply_button_style(theme: &ThemeConfig, enabled: bool) -> String {
-    let opacity = if enabled { "1.0" } else { "0.55" };
-    let cursor = if enabled { "pointer" } else { "not-allowed" };
-    format!(
-        "padding:10px 14px; border-radius:10px; border:1px solid {}; background:{}; color:{}; font-weight:700; cursor:{}; opacity:{};",
-        theme.button_border, theme.button_background, theme.button_text, cursor, opacity
-    )
-}
-
 #[component]
 pub(in crate::telemetry_dashboard) fn NetworkUtcControls() -> Element {
     let requests = super::super::station_settings_request::use_factory();

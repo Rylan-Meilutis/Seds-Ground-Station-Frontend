@@ -14,35 +14,6 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
     let abort_only_mode = abort_only_mode || !auth::can_view_actions();
     layout.show_flight_setup = true;
     layout.show_fill_targets = true;
-    let mut auto_zero = use_signal(|| None::<bool>);
-    let mut zero_before_launch = use_signal(|| None::<bool>);
-    let mut auto_zero_busy = use_signal(|| false);
-    let mut auto_zero_message = use_signal(String::new);
-    use_effect(move || {
-        if !settings_owner.current() {
-            return;
-        }
-        spawn(async move {
-            match settings_owner
-                .get::<serde_json::Value>("/api/auto_zero")
-                .await
-            {
-                Ok(value) => {
-                    auto_zero.set(value["enabled"].as_bool());
-                    // Older stations omit the opt-in field; it is off there.
-                    zero_before_launch.set(
-                        value["enabled"]
-                            .as_bool()
-                            .map(|_| value["before_launch"].as_bool().unwrap_or(false)),
-                    );
-                }
-                Err(_) if !settings_owner.current() => (),
-                Err(error) => {
-                    auto_zero_message.set(format!("Automatic zero settings unavailable: {error}"))
-                }
-            }
-        });
-    });
     let mut flight_setup = use_signal(|| None::<FlightSetupConfig>);
     let mut flight_setup_status = use_signal(String::new);
     let mut flight_setup_busy = use_signal(|| false);
@@ -100,7 +71,211 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
         && (!layout.fill_targets_require_actions_enabled || software_buttons_enabled);
     rsx! {
         section { class: "gs26-station-mission-settings", style: "display:grid;gap:12px;min-width:0;",
-            div { class: "gs-card gs26-station-card",
+            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
+                if layout.show_flight_setup {
+                    div { style: "{setup_panel_style(&theme)}",
+                    h3 { style: "margin:0; color:{theme.text_primary};", "Flight and weather profile" }
+                    if let Some(cfg) = flight_setup.read().clone() {
+                        div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:12px; align-items:start; min-width:0;",
+                            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0;",
+                                label { r#for: "gs26-flight-profile", style: "font-size:13px; font-weight:600; color:{theme.text_primary};", "{translate_text(\"Flight profile\")}" }
+                                select {
+                                    id: "gs26-flight-profile",
+                                    style: "{input_style(&theme)} max-width:100%; min-width:0;",
+                                    value: "{cfg.selected_profile_id}",
+                                    disabled: abort_only_mode || flight_setup_busy(),
+                                    onchange: {
+                                        move |evt| {
+                                            let next_id = evt.value();
+                                            let Some(mut next_cfg) = flight_setup.read().clone() else {
+                                                return;
+                                            };
+                                            next_cfg.selected_profile_id = next_id.clone();
+                                            flight_setup.set(Some(next_cfg.clone()));
+                                            flight_setup_status.set("Saving flight setup…".to_string());
+                                            spawn(async move {
+                                                match settings_owner.post::<FlightSetupConfig, FlightSetupConfig>(
+                                                    "/api/flight_setup",
+                                                    &next_cfg,
+                                                ).await {
+                                                    Ok(saved) => {
+                                                        flight_setup.set(Some(saved));
+                                                        flight_setup_status.set(format!("Selected profile {next_id}."));
+                                                    }
+                                                    Err(_) if !settings_owner.current() => (),
+                                                    Err(err) => {
+                                                        flight_setup_status.set(format!("Flight setup save failed: {err}"));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    },
+                                    for profile in cfg.profiles.iter() {
+                                        option {
+                                            value: "{profile.id}",
+                                            "{profile.label} (wind {profile.wind_level})"
+                                        }
+                                    }
+                                }
+                                button {
+                                    class: "gs-btn gs-btn--primary", style: "justify-self:start;",
+                                    disabled: *flight_setup_busy.read() || abort_only_mode,
+                                    onclick: move |_| {
+                                        let is_busy = *flight_setup_busy.read();
+                                        if is_busy || abort_only_mode {
+                                            return;
+                                        }
+                                        flight_setup_busy.set(true);
+                                        flight_setup_status.set("Applying flight setup…".to_string());
+                                        spawn(async move {
+                                            let body = EmptyApplyReq {};
+                                            match settings_owner.post::<EmptyApplyReq, FlightSetupApplyResponse>(
+                                                "/api/flight_setup/apply",
+                                                &body,
+                                            ).await {
+                                                Ok(resp) => {
+                                                    flight_setup_status.set(format!(
+                                                        "Applied wind {} profile ({} bytes queued).",
+                                                        resp.wind_level, resp.payload_bytes
+                                                    ));
+                                                }
+                                                Err(_) if !settings_owner.current() => return,
+                                                Err(err) => {
+                                                    flight_setup_status.set(format!("Flight setup apply failed: {err}"));
+                                                }
+                                            }
+                                            flight_setup_busy.set(false);
+                                        });
+                                    },
+                                    "{translate_text(\"Apply to flight computer\")}"
+                                }
+                                if abort_only_mode {
+                                    super::super::disabled_reason::DisabledReason {subject:"Apply".to_string(),reason:Some("Actions Disabled is on (header toggle).".to_string()),control:"apply-flight-setup".to_string()}
+                                }
+                                if !flight_setup_status.read().is_empty() {
+                                    div { style: "font-size:12px; color:{theme.text_muted};", "{flight_setup_status.read().clone()}" }
+                                }
+                            }
+                            details { class: "gs26-profile-values gs26-disclosure", style: "min-width:0;",
+                                summary { "Profile values" }
+                            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap:8px; min-width:0;",
+                                if let Some(profile) = selected_profile(&cfg) {
+                                    {flight_setup_metric("Profile", profile.label.clone(), &theme)}
+                                    {flight_setup_metric("Wind", format!("{}", profile.wind_level), &theme)}
+                                    {flight_setup_metric("Q position", format!("{:.3}", profile.kalman.process_position_variance), &theme)}
+                                    {flight_setup_metric("Q velocity", format!("{:.3}", profile.kalman.process_velocity_variance), &theme)}
+                                    {flight_setup_metric("Accel R", format!("{:.3}", profile.kalman.accel_variance), &theme)}
+                                    {flight_setup_metric("Baro R", format!("{:.3}", profile.kalman.baro_altitude_variance), &theme)}
+                                    {flight_setup_metric("GPS altitude R", format!("{:.3}", profile.kalman.gps_altitude_variance), &theme)}
+                                    {flight_setup_metric("GPS velocity R", format!("{:.3}", profile.kalman.gps_velocity_variance), &theme)}
+                                }
+                            }
+                            }
+                        }
+                    } else {
+                        div { style: "font-size:13px; color:{theme.text_muted};", "{translate_text(\"Loading flight setup…\")}" }
+                    }
+                }
+                }
+                if layout.show_fill_targets {
+                    div { style: "{setup_panel_style(&theme)}",
+                    h3 { style: "margin:0; color:{theme.text_primary};", "{translate_text(\"Fill targets\")}" }
+                    if let Some(cfg) = fill_targets.read().clone() {
+                        div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:10px;",
+                            for (field, title, target) in fill_target_editors(&layout, &cfg) {
+                                FillTargetEditor { key: "{field}-{target.target_mass_kg:.2}-{target.target_pressure_psi:.1}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, enabled: fill_targets_editable }
+                            }
+                        }
+                        super::super::apogee_planner::AppliedPlanNote { theme: theme.clone(), nitrous_mass_kg: f64::from(cfg.nitrous.target_mass_kg), nitrous_psi: f64::from(cfg.nitrous.target_pressure_psi) }
+                        button {
+                            class: "gs-btn gs-btn--primary", style: "justify-self:start;",
+                            disabled: *fill_targets_busy.read() || !fill_targets_editable,
+                            onclick: move |_| {
+                                if *fill_targets_busy.read() || !fill_targets_editable {
+                                    return;
+                                }
+                                let Some(next_cfg) = fill_targets.read().clone() else {
+                                    return;
+                                };
+                                fill_targets_busy.set(true);
+                                fill_targets_status.set("Saving fill targets…".to_string());
+                                spawn(async move {
+                                    match settings_owner.post::<FillTargetsConfig, FillTargetsConfig>(
+                                        "/api/fill_targets",
+                                        &next_cfg,
+                                        ).await {
+                                            Ok(saved) => {
+                                                backend_fill_targets.set(Some(saved.clone()));
+                                                fill_targets.set(Some(saved));
+                                                fill_targets_status.set("Fill targets saved.".to_string());
+                                            }
+                                        Err(_) if !settings_owner.current() => return,
+                                        Err(err) => {
+                                            fill_targets_status.set(format!("Fill targets save failed: {err}"));
+                                        }
+                                    }
+                                    fill_targets_busy.set(false);
+                                });
+                            },
+                            "{translate_text(\"Save fill targets\")}"
+                        }
+                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:(!fill_targets_editable).then(|| if abort_only_mode { "Actions Disabled is on (header toggle).".to_string() } else { translate_text("Enable actions to edit fill targets.") }),control:"save-fill-targets".to_string()}
+                        if !fill_targets_status.read().is_empty() {
+                            div { style: "font-size:12px; color:{theme.text_muted};", "{fill_targets_status.read().clone()}" }
+                        }
+                    } else {
+                        div { style: "font-size:13px; color:{theme.text_muted};", "{translate_text(\"Loading fill targets…\")}" }
+                    }
+                }
+                }
+            }
+        }
+    }
+}
+
+/// Automatic loadcell zeroing (Settings > Ground Station > Loadcells).
+#[component]
+pub(in crate::telemetry_dashboard) fn LoadcellZeroSettings(abort_only_mode: bool) -> Element {
+    let settings_owner = super::super::station_settings_request::use_factory();
+    let abort_only_mode = abort_only_mode || !auth::can_view_actions();
+    let mut auto_zero = use_signal(|| None::<bool>);
+    let mut zero_before_launch = use_signal(|| None::<bool>);
+    let mut auto_zero_busy = use_signal(|| false);
+    let mut auto_zero_message = use_signal(String::new);
+    use_effect(move || {
+        if !settings_owner.current() {
+            return;
+        }
+        spawn(async move {
+            match settings_owner
+                .get::<serde_json::Value>("/api/auto_zero")
+                .await
+            {
+                Ok(value) => {
+                    auto_zero.set(value["enabled"].as_bool());
+                    // Older stations omit the opt-in field; it is off there.
+                    zero_before_launch.set(
+                        value["enabled"]
+                            .as_bool()
+                            .map(|_| value["before_launch"].as_bool().unwrap_or(false)),
+                    );
+                }
+                Err(_) if !settings_owner.current() => (),
+                Err(error) => {
+                    auto_zero_message.set(format!("Automatic zero settings unavailable: {error}"))
+                }
+            }
+        });
+    });
+    let reason = super::super::disabled_reason::first_reason(&[
+        (
+            !auth::can_edit_calibration(),
+            "This account cannot change calibration settings.",
+        ),
+        (abort_only_mode, "Actions Disabled is on (header toggle)."),
+    ]);
+    rsx! {
+            div { class: "gs-card gs26-station-card", "data-loadcell-zero": "",
             h3 { "Loadcell zero" }
             div { class: "gs26-check-row",
             label {
@@ -152,175 +327,16 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
             }
             super::super::info_modal::InfoButton {title:"Zero before Launch",body:"Off by default. When on, pressing Launch first zeroes the 1000 kg loadcell (at least 100 samples, up to 10 seconds, same ±0.8 kg check) and sends the tare to the DAQ. Launch, T-10 and the DAQ launch file start only after that, so the launch file uses the new zero.\n\nCancel, Stop or Abort during the zero cancels the Launch. If the zero fails, Launch is still sent and warns that the previous calibration is in use. When on, it replaces the zero that otherwise runs during the countdown."}
             }
+            super::super::disabled_reason::DisabledReason {subject:"Changing".to_string(),reason:reason.clone(),control:"loadcell-zero".to_string()}
             if !auto_zero_message().is_empty() { p { class: "gs26-station-note", "{auto_zero_message}" } }
             }
-            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap:12px; align-items:start; width:100%; max-width:none; box-sizing:border-box;",
-                if layout.show_flight_setup {
-                    div { style: "{setup_panel_style(&theme)}",
-                    h3 { style: "margin:0; color:{theme.text_primary};", "Flight and weather profile" }
-                    if let Some(cfg) = flight_setup.read().clone() {
-                        div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:12px; align-items:start; min-width:0;",
-                            div { style: "display:flex; flex-direction:column; gap:8px; min-width:0;",
-                                label { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.08em;", "{translate_text(\"Flight profile\")}" }
-                                select {
-                                    style: "{input_style(&theme)} max-width:100%; min-width:0;",
-                                    value: "{cfg.selected_profile_id}",
-                                    disabled: abort_only_mode || flight_setup_busy(),
-                                    onchange: {
-                                        move |evt| {
-                                            let next_id = evt.value();
-                                            let Some(mut next_cfg) = flight_setup.read().clone() else {
-                                                return;
-                                            };
-                                            next_cfg.selected_profile_id = next_id.clone();
-                                            flight_setup.set(Some(next_cfg.clone()));
-                                            flight_setup_status.set("Saving flight setup…".to_string());
-                                            spawn(async move {
-                                                match settings_owner.post::<FlightSetupConfig, FlightSetupConfig>(
-                                                    "/api/flight_setup",
-                                                    &next_cfg,
-                                                ).await {
-                                                    Ok(saved) => {
-                                                        flight_setup.set(Some(saved));
-                                                        flight_setup_status.set(format!("Selected profile {next_id}."));
-                                                    }
-                                                    Err(_) if !settings_owner.current() => (),
-                                                    Err(err) => {
-                                                        flight_setup_status.set(format!("Flight setup save failed: {err}"));
-                                                    }
-                                                }
-                                            });
-                                        }
-                                    },
-                                    for profile in cfg.profiles.iter() {
-                                        option {
-                                            value: "{profile.id}",
-                                            "{profile.label} (wind {profile.wind_level})"
-                                        }
-                                    }
-                                }
-                                button {
-                                    style: "{apply_button_style(&theme, !*flight_setup_busy.read() && !abort_only_mode)}",
-                                    disabled: *flight_setup_busy.read() || abort_only_mode,
-                                    onclick: move |_| {
-                                        let is_busy = *flight_setup_busy.read();
-                                        if is_busy || abort_only_mode {
-                                            return;
-                                        }
-                                        flight_setup_busy.set(true);
-                                        flight_setup_status.set("Applying flight setup…".to_string());
-                                        spawn(async move {
-                                            let body = EmptyApplyReq {};
-                                            match settings_owner.post::<EmptyApplyReq, FlightSetupApplyResponse>(
-                                                "/api/flight_setup/apply",
-                                                &body,
-                                            ).await {
-                                                Ok(resp) => {
-                                                    flight_setup_status.set(format!(
-                                                        "Applied wind {} profile ({} bytes queued).",
-                                                        resp.wind_level, resp.payload_bytes
-                                                    ));
-                                                }
-                                                Err(_) if !settings_owner.current() => return,
-                                                Err(err) => {
-                                                    flight_setup_status.set(format!("Flight setup apply failed: {err}"));
-                                                }
-                                            }
-                                            flight_setup_busy.set(false);
-                                        });
-                                    },
-                                    "{translate_text(\"Apply To Flight Computer\")}"
-                                }
-                                if abort_only_mode {
-                                    super::super::disabled_reason::DisabledReason {subject:"Apply".to_string(),reason:Some("Actions Disabled is on (header toggle).".to_string()),control:"apply-flight-setup".to_string()}
-                                }
-                                if !flight_setup_status.read().is_empty() {
-                                    div { style: "font-size:12px; color:{theme.text_muted};", "{flight_setup_status.read().clone()}" }
-                                }
-                            }
-                            details { class: "gs26-profile-values", style: "min-width:0;",
-                                summary { style: "cursor:pointer;min-height:36px;display:flex;align-items:center;color:{theme.text_muted};font-size:13px;", "Profile values" }
-                            div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap:8px; min-width:0;",
-                                if let Some(profile) = selected_profile(&cfg) {
-                                    {flight_setup_metric("Profile", profile.label.clone(), &theme)}
-                                    {flight_setup_metric("Wind", format!("{}", profile.wind_level), &theme)}
-                                    {flight_setup_metric("Q Position", format!("{:.3}", profile.kalman.process_position_variance), &theme)}
-                                    {flight_setup_metric("Q Velocity", format!("{:.3}", profile.kalman.process_velocity_variance), &theme)}
-                                    {flight_setup_metric("Accel R", format!("{:.3}", profile.kalman.accel_variance), &theme)}
-                                    {flight_setup_metric("Baro R", format!("{:.3}", profile.kalman.baro_altitude_variance), &theme)}
-                                    {flight_setup_metric("GPS Alt R", format!("{:.3}", profile.kalman.gps_altitude_variance), &theme)}
-                                    {flight_setup_metric("GPS Vel R", format!("{:.3}", profile.kalman.gps_velocity_variance), &theme)}
-                                }
-                            }
-                            }
-                        }
-                    } else {
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{translate_text(\"Loading flight setup…\")}" }
-                    }
-                }
-                }
-                if layout.show_fill_targets {
-                    div { style: "{setup_panel_style(&theme)}",
-                    h3 { style: "margin:0; color:{theme.text_primary};", "{translate_text(\"Fill Targets\")}" }
-                    if let Some(cfg) = fill_targets.read().clone() {
-                        div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:10px;",
-                            for (field, title, target) in fill_target_editors(&layout, &cfg) {
-                                FillTargetEditor { key: "{field}-{target.target_mass_kg:.2}-{target.target_pressure_psi:.1}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, enabled: fill_targets_editable }
-                            }
-                        }
-                        super::super::apogee_planner::AppliedPlanNote { theme: theme.clone(), nitrous_mass_kg: f64::from(cfg.nitrous.target_mass_kg), nitrous_psi: f64::from(cfg.nitrous.target_pressure_psi) }
-                        button {
-                            style: "{apply_button_style(&theme, !*fill_targets_busy.read() && fill_targets_editable)}",
-                            disabled: *fill_targets_busy.read() || !fill_targets_editable,
-                            onclick: move |_| {
-                                if *fill_targets_busy.read() || !fill_targets_editable {
-                                    return;
-                                }
-                                let Some(next_cfg) = fill_targets.read().clone() else {
-                                    return;
-                                };
-                                fill_targets_busy.set(true);
-                                fill_targets_status.set("Saving fill targets…".to_string());
-                                spawn(async move {
-                                    match settings_owner.post::<FillTargetsConfig, FillTargetsConfig>(
-                                        "/api/fill_targets",
-                                        &next_cfg,
-                                        ).await {
-                                            Ok(saved) => {
-                                                backend_fill_targets.set(Some(saved.clone()));
-                                                fill_targets.set(Some(saved));
-                                                fill_targets_status.set("Fill targets saved.".to_string());
-                                            }
-                                        Err(_) if !settings_owner.current() => return,
-                                        Err(err) => {
-                                            fill_targets_status.set(format!("Fill targets save failed: {err}"));
-                                        }
-                                    }
-                                    fill_targets_busy.set(false);
-                                });
-                            },
-                            "{translate_text(\"Save Fill Targets\")}"
-                        }
-                        if !fill_targets_editable {
-                            div { style: "font-size:12px; color:{theme.text_muted};", "{translate_text(\"Enable actions to edit fill targets.\")}" }
-                        }
-                        if !fill_targets_status.read().is_empty() {
-                            div { style: "font-size:12px; color:{theme.text_muted};", "{fill_targets_status.read().clone()}" }
-                        }
-                    } else {
-                        div { style: "font-size:13px; color:{theme.text_muted};", "{translate_text(\"Loading fill targets…\")}" }
-                    }
-                }
-                }
-            }
-        }
     }
 }
 
 pub(super) fn flight_setup_metric(label: &str, value: String, theme: &ThemeConfig) -> Element {
     rsx! {
         div { style: "padding:10px 12px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt};",
-            div { style: "font-size:11px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px;", "{translate_text(label)}" }
+            div { style: "font-size:12px; color:{theme.text_muted}; margin-bottom:4px;", "{translate_text(label)}" }
             div { style: "font-size:14px; color:{theme.text_primary}; font-family:var(--gs-font-mono);", "{value}" }
         }
     }
@@ -423,7 +439,7 @@ pub(super) fn FillTargetEditor(
         div { style: "padding:12px; border-radius:12px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; display:flex; flex-direction:column; gap:10px; opacity:{opacity};",
             div { style: "font-size:14px; font-weight:700; color:{theme.text_primary};", "{translate_text(&title)}" }
             div { style: "display:flex; flex-direction:column; gap:6px;",
-                label { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.08em;", "{translate_text(\"Target mass (kg)\")}" }
+                label { style: "font-size:12px; color:{theme.text_muted}; font-weight:600;", "{translate_text(\"Target mass (kg)\")}" }
                 input {
                     aria_label: "{title} target mass (kg)",
                     r#type: "text",
@@ -460,7 +476,7 @@ pub(super) fn FillTargetEditor(
                 }
             }
             div { style: "display:flex; flex-direction:column; gap:6px;",
-                label { style: "font-size:12px; color:{theme.text_muted}; text-transform:uppercase; letter-spacing:0.08em;", "{translate_text(\"Target pressure (psi)\")}" }
+                label { style: "font-size:12px; color:{theme.text_muted}; font-weight:600;", "{translate_text(\"Target pressure (psi)\")}" }
                 input {
                     aria_label: "{title} target pressure (psi)",
                     r#type: "text",

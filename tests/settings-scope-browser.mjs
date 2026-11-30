@@ -36,18 +36,21 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  const scope=page.getByRole('navigation',{name:'Settings scope'});await scope.getByRole('button',{name:'Client',exact:true}).waitFor();
  assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true');
  assert.equal(await page.getByLabel('50 kg input',{exact:true}).count(),0,'no station hardware selection in Client');
- assert.equal(await page.getByRole('button',{name:'Save Fill Targets',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Save fill targets',exact:true}).count(),0);
  await scope.getByRole('button',{name:'Ground Station',exact:true}).click();
 
  const station=page.locator('.gs26-ground-station-settings');
  const sections=station.getByRole('navigation',{name:'Ground Station settings sections'});
+ // Ground Station opens at its list of categories; each opens its own page.
+ const back=()=>station.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
+ await sections.getByRole('button',{name:'Fill & launch',exact:true}).click();
  await station.getByLabel('Nitrous target mass (kg)',{exact:true}).waitFor();
  assert.equal(await station.getByLabel('50 kg input',{exact:true}).count(),0,'input selector has one home');
  assert.deepEqual(writes,[],'navigation never publishes station settings');
  const mass=station.getByLabel('Nitrous target mass (kg)',{exact:true});await mass.fill('23.5');await mass.blur();
  assert.equal(fillTargets.nitrous.target_mass_kg,20,'draft does not publish');
- await station.getByRole('button',{name:'Save Fill Targets',exact:true}).click();await station.getByText('Fill targets saved.',{exact:true}).waitFor();assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
- await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
+ await station.getByRole('button',{name:'Save fill targets',exact:true}).click();await station.getByText('Fill targets saved.',{exact:true}).waitFor();assert.equal(fillTargets.nitrous.target_mass_kg,23.5);
+ await back();await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
  const input=station.getByLabel('50 kg input',{exact:true});await input.waitFor();
  assert.equal(await station.getByRole('heading',{name:'Calibration',exact:true}).count(),0,'Settings does not embed procedures');
  assert.equal(await station.getByRole('button',{name:'New sequence…',exact:true}).count(),0,'Settings has no capture controls');
@@ -109,20 +112,20 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  await page.getByRole('button',{name:'Discard and reload',exact:true}).click();
  await calibrationPage.getByText('Draft discarded; current station calibration loaded',{exact:true}).waitFor();
  await openLoadcellSettings();await page.waitForFunction(()=>!document.getElementById('kg50-input').disabled);assert.equal(writes.length,3,'discard is GET-only');
- await sections.getByRole('button',{name:'Sequences & limits',exact:true}).click();await station.getByText('Nitrogen test settings',{exact:true}).click();
+ await back();await sections.getByRole('button',{name:'Sequences & limits',exact:true}).click();await station.getByText('Nitrogen test settings',{exact:true}).click();
  await station.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true}).waitFor();assert.equal(await station.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true}).count(),1);
- await sections.getByRole('button',{name:'Network & clocks',exact:true}).click();await station.getByRole('heading',{name:'Station clocks',exact:true}).waitFor();
- await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
+ await back();await sections.getByRole('button',{name:'Network & clocks',exact:true}).click();await station.getByRole('heading',{name:'Station clocks',exact:true}).waitFor();
+ await back();await sections.getByRole('button',{name:'Loadcells',exact:true}).click();
  for(const width of[320,390,844,1440]){await page.setViewportSize({width,height:1000});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'settings fits '+width);}
  await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Settings',exact:true}).click();
- assert.equal(await scope.getByRole('button',{name:'Ground Station',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await sections.getByRole('button',{name:'Loadcells',exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await scope.getByRole('button',{name:'Ground Station',exact:true}).getAttribute('aria-pressed'),'true');assert.equal(await station.getByRole('heading',{name:'Loadcells',exact:true}).count(),1,'the open category survives closing Settings');
  await scope.getByRole('button',{name:'Client',exact:true}).click();await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Settings',exact:true}).click();
  assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true');
  await page.getByRole('button',{name:'Close',exact:true}).click();await page.reload();await page.getByRole('link',{name:'Settings',exact:true}).click();assert.equal(await scope.getByRole('button',{name:'Client',exact:true}).getAttribute('aria-pressed'),'true','client scope survives actual reload');await page.getByRole('button',{name:'Close',exact:true}).click();await page.getByRole('link',{name:'Calibration',exact:true}).click();
  observedPhase='post-page-reload-calibration';const calibrationRemaining=await currentCalibrationWithinOriginalDeadline();await calibrationPage.getByRole('heading',{name:'Calibration',exact:true}).waitFor({timeout:calibrationRemaining});assert.equal(await input.count(),0,'Calibration navigation does not embed Settings');
  assert.equal(await scope.count(),0,'Calibration does not change or open Settings scope');
  const before=commands.length;await page.getByRole('link',{name:'Actions',exact:true}).click();await page.getByRole('heading',{name:'Actions',exact:true}).waitFor();
- assert.equal(await page.getByRole('button',{name:'Save Fill Targets',exact:true}).count(),0,'Actions contains no duplicate station editor');
+ assert.equal(await page.getByRole('button',{name:'Save fill targets',exact:true}).count(),0,'Actions contains no duplicate station editor');
  assert.equal(await page.getByRole('button',{name:'Save PT limit',exact:true}).count(),0,'Actions has no duplicate PT editor');
  assert.equal(await page.getByLabel('Maximum acceptable empty-tank PT offset (psi)',{exact:true}).count(),0);
  // The guidance lives in the "Before the valve test" disclosure.

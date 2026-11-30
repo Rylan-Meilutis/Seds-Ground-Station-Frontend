@@ -1,0 +1,158 @@
+// Actual Wasm against the isolated navigation fixture; no station, radio or command.
+// Settings > Ground Station is a list of category rows (icon, title, one-line summary,
+// chevron) like Client settings; each opens its own page with a way back. Categories do
+// not overlap (loadcell zeroing is only in Loadcells), check rows keep their label beside
+// the box with the (i) at the row's end, labels are sentence case, choices with more than
+// three options are selects, and a control Actions Disabled blocks says why. Desktop and
+// phone widths (440 x 956, 375 x 667).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const source=fs.readFileSync('tests/navigation-checklists.mjs','utf8'),boundary=source.indexOf('try {\n const context=');
+if(boundary<0)throw Error('Navigation fixture boundary changed');
+let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright')));
+fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='/api/station/parameters'){res.setHeader('Content-Type','application/json');res.end(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-'+(session.permissions.send_commands?'operator':'viewer')+'.json','utf8'));return;}
+  if(pathname==='/api/auto_zero'){res.setHeader('Content-Type','application/json');res.end('{"enabled":false,"before_launch":false}');return;}
+  if(pathname==='/api/flight_setup'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('flight-setup')));return;}
+  if(pathname==='/api/checklists'||`);
+fixture+=`try {
+ const artifacts=process.env.GS_UI_ARTIFACTS;
+ const categories=[['Fill & launch','Fill targets, flight profile, launch site, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Administration','Users, locations, permissions']];
+ async function open(width,height){
+  const context=await browser.newContext({viewport:{width,height}});
+  await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(origin+'/dashboard');
+  return {context,page,errors};
+ }
+ async function settings(page){
+  const link=page.locator('a[aria-label="Settings"]').first();
+  await link.waitFor({state:'attached',timeout:60000});
+  for(const name of ['Expand sidebar','Show navigation sidebar']){if(await link.isVisible())break;const toggle=page.getByRole('button',{name,exact:true});if(await toggle.isVisible())await toggle.click();}
+  await link.click();
+  await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
+  const list=page.getByRole('navigation',{name:'Ground Station settings sections'});await list.waitFor();
+  return list;
+ }
+ const station=page=>page.locator('.gs26-ground-station-settings');
+ const back=page=>page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});
+ async function fits(page,label){
+  const overflow=await page.evaluate(()=>document.scrollingElement.scrollWidth-window.innerWidth);
+  assert(overflow<=1,label+': no horizontal page scroll ('+overflow+')');
+ }
+ async function noUppercase(page,label){
+  const shouting=await station(page).evaluate(root=>[...root.querySelectorAll('*')].filter(e=>e.childElementCount===0&&e.textContent.trim()&&getComputedStyle(e).textTransform==='uppercase').map(e=>e.textContent.trim()).slice(0,5));
+  assert.deepEqual(shouting,[],label+': sentence case, nothing set in capitals');
+ }
+ async function noBigButtonGroups(page,label){
+  // A choice of more than three options is a select, not a row of toggle buttons.
+  const groups=await station(page).evaluate(root=>{const parents=new Map();for(const b of root.querySelectorAll('button[aria-pressed]')){const p=b.parentElement;parents.set(p,(parents.get(p)||0)+1);}return [...parents.values()].filter(n=>n>3).length;});
+  assert.equal(groups,0,label+': no group of more than three toggle buttons');
+ }
+
+ for(const [width,height,tag] of [[1280,1000,'desktop'],[440,956,'phone-440'],[375,667,'phone-375']]){
+  session.roles=['admin'];session.permissions.send_commands=true;
+  const {context,page,errors}=await open(width,height);
+  const list=await settings(page);
+  // The list: one row per category with its summary and a chevron; no pill tabs.
+  const rows=list.getByRole('button');
+  assert.equal(await rows.count(),categories.length);
+  for(const [index,[title,summary]] of categories.entries()){
+   const row=rows.nth(index);
+   assert.equal(await row.getAttribute('aria-label'),title);
+   assert.equal(await row.locator('b').innerText(),title);
+   assert.equal(await row.locator('small').innerText(),summary);
+   assert.equal(await row.locator('svg').count(),1,'an icon');
+   assert.equal(await row.locator('.gs26-settings-chevron').innerText(),'›');
+  }
+  // Rows stack one per line at every width (no wrapped rows of pills).
+  const tops=await rows.evaluateAll(n=>n.map(e=>e.getBoundingClientRect()).map(r=>[Math.round(r.left),Math.round(r.width)]));
+  assert(tops.every(([left,w])=>left===tops[0][0]&&w===tops[0][1]),'every row the same width in one column');
+  await station(page).getByText('Shared by every client of this station.').waitFor();
+  await fits(page,tag+' list');
+  if(artifacts)await page.screenshot({path:artifacts+'/station-settings-list-'+tag+'.png'});
+  // Every category opens its own page, titled, and Back returns to the list.
+  for(const [title] of categories){
+   await list.getByRole('button',{name:title,exact:true}).click();
+   await page.locator('.gs26-station-subhead').getByRole('heading',{name:title,exact:true}).waitFor();
+   assert.equal(await list.count(),0,'the list is replaced by the page');
+   await page.waitForTimeout(400);
+   await fits(page,tag+' '+title);await noUppercase(page,tag+' '+title);await noBigButtonGroups(page,tag+' '+title);
+   if(artifacts&&tag!=='desktop')await page.screenshot({path:artifacts+'/station-settings-'+tag+'-'+title.replace(/[^a-z]+/gi,'-').toLowerCase()+'.png',fullPage:true});
+   await back(page).click();await list.waitFor();
+  }
+  // Categories do not overlap: loadcell zeroing is in Loadcells only.
+  await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
+  await station(page).getByRole('heading',{name:'Fill targets',exact:true}).waitFor();
+  assert.equal(await page.locator('[data-loadcell-zero]').count(),0,'no loadcell zero under Fill & launch');
+  await station(page).getByRole('button',{name:'Apply to flight computer',exact:true}).waitFor();
+  // Profile values is a disclosure row that opens.
+  const values=station(page).locator('.gs26-profile-values');
+  const summary=values.locator('summary');assert((await summary.boundingBox()).height>=44,'a full-height row');
+  await summary.click();assert.equal(await values.getAttribute('open'),'');
+  // The station's parameter list renders inside the same page.
+  await station(page).locator('[data-station-parameters-group="Fill system supply"]').waitFor();
+  await back(page).click();
+  await list.getByRole('button',{name:'Loadcells',exact:true}).click();
+  const zero=page.locator('[data-loadcell-zero]');await zero.waitFor();
+  // Check rows: the label stays beside its box and every (i) sits at the row's end.
+  for(const row of await zero.locator('.gs26-check-row').all()){
+   const box=await row.locator('input[type=checkbox]').boundingBox(),label=await row.locator('label').boundingBox(),info=await row.locator('.gs26-info-button').boundingBox();
+   const text=await row.locator('label').evaluate(l=>{const r=document.createRange();r.selectNodeContents(l);const rects=[...r.getClientRects()].filter(x=>x.width>0);return rects.map(x=>x.left);});
+   assert(Math.min(...text.slice(1))>box.x+box.width-1,'no label line starts under the checkbox');
+   assert(info.x>=label.x+label.width-1,'(i) after the label');
+  }
+  const infoRights=await zero.locator('.gs26-check-row .gs26-info-button').evaluateAll(n=>n.map(e=>Math.round(e.getBoundingClientRect().right)));
+  assert(infoRights.every(r=>Math.abs(r-infoRights[0])<=1),'the (i) buttons line up: '+infoRights);
+  if(artifacts)await zero.screenshot({path:artifacts+'/station-settings-loadcell-zero-'+tag+'.png'});
+  await back(page).click();
+
+  // Actions Disabled: the blocked controls say why, in the app's disabled-reason style.
+  if(tag==='desktop'){
+   await page.getByRole('button',{name:'Close',exact:true}).click();
+   await page.getByRole('button',{name:'Actions Enabled',exact:true}).click();
+   await settings(page);
+  }
+  if(tag==='desktop'){
+   await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
+   const apply=station(page).getByRole('button',{name:'Apply to flight computer',exact:true});
+   assert.equal(await apply.isDisabled(),true);
+   assert.equal(await station(page).locator('.gs-disabled-reason[data-control="apply-flight-setup"]').innerText(),'Apply unavailable: Actions Disabled is on (header toggle).');
+   assert.equal(await station(page).locator('.gs-disabled-reason[data-control="save-fill-targets"]').innerText(),'Saving unavailable: Actions Disabled is on (header toggle).');
+   if(artifacts)await page.screenshot({path:artifacts+'/station-settings-actions-disabled-desktop.png',fullPage:true});
+   await back(page).click();
+   await list.getByRole('button',{name:'Loadcells',exact:true}).click();
+   await page.locator('[data-loadcell-zero] .gs-disabled-reason').waitFor();
+   assert.equal(await page.locator('[data-loadcell-zero] .gs-disabled-reason').innerText(),'Changing unavailable: Actions Disabled is on (header toggle).');
+   for(const box of await page.locator('[data-loadcell-zero] input[type=checkbox]').all())assert.equal(await box.isDisabled(),true);
+   // Choosing the Ground Station scope again returns to the list.
+   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
+   await list.waitFor();
+  }
+  assert.deepEqual(errors,[]);await context.close();
+ }
+
+ // No command permission and not an administrator: no Administration row; the
+ // permission reasons are shown on the pages.
+ {
+  session.roles=[];session.permissions.send_commands=false;
+  const {context,page,errors}=await open(375,667);
+  const list=await settings(page);
+  assert.equal(await list.getByRole('button',{name:'Administration',exact:true}).count(),0);
+  assert.equal(await list.getByRole('button').count(),categories.length-1);
+  await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
+  await station(page).locator('[data-station-parameters-readonly]').waitFor();
+  assert.equal(await station(page).getByRole('button',{name:'Apply to flight computer',exact:true}).isDisabled(),true);
+  await back(page).click();
+  await list.getByRole('button',{name:'Loadcells',exact:true}).click();
+  await page.locator('[data-loadcell-zero] .gs-disabled-reason').waitFor();
+  assert.match(await page.locator('[data-loadcell-zero] .gs-disabled-reason').innerText(),/^Changing unavailable: /);
+  if(artifacts)await page.screenshot({path:artifacts+'/station-settings-view-only-phone-375.png',fullPage:true});
+  assert.deepEqual(errors,[]);await context.close();
+  session.roles=['admin'];session.permissions.send_commands=true;
+ }
+ console.log('PASS Ground Station settings: category list like Client (icon, title, summary, chevron), each category a page with Back, no overlap, check rows, sentence case, selects for long choices, Actions Disabled and permission reasons, at 1280, 440 and 375 px');
+}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
+try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -24,27 +24,43 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     // Ordinary policy retirement refreshes only ordinary drafts. The section
     // chips and the separately owned mode control live outside that body, so
     // explicit backend repair stays reachable while it is closed.
+    let open = *settings_navigation::SECTION_OPEN.read();
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
         style {{STATION_SETTINGS_CSS}}
-        nav {class:"gs26-station-sections",aria_label:"Ground Station settings sections",
-            for item in StationSection::ALL {
-                if item!=StationSection::Administration||admin {
-                    button {key:"{item.key()}",r#type:"button",aria_pressed:section==item,onclick:move |_|settings_navigation::select_section(item),"{item.label()}"}
+        if !open {
+            // One row per category, as in Client settings; each opens its
+            // own page.
+            nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
+                for item in StationSection::ALL {
+                    if item!=StationSection::Administration||admin {
+                        button {key:"{item.key()}",r#type:"button","data-station-section":item.key(),"aria-label":item.label(),
+                            onclick:move |_|settings_navigation::select_section(item),
+                            svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
+                            span {class:"gs26-settings-section-text","aria-hidden":"true",b {"{item.label()}"} small {"{item.summary()}"}}
+                            span {"aria-hidden":"true",class:"gs26-settings-chevron","›"}
+                        }
+                    }
+                }
+            }
+        } else {
+            div {class:"gs26-settings-subhead gs26-station-subhead",
+                button {r#type:"button","aria-label":"Back to all Ground Station settings",onclick:move |_|settings_navigation::close_section(),"‹ All station settings"}
+                h2 {"{section.label()}"}
+            }
+            if section==StationSection::Mode {
+                // A mode change is station configuration with its own server
+                // checks and typed confirmation, not an output action: Actions
+                // Disabled does not lock it.
+                super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
+                super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
+            }
+            for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
+                StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),on_manage_users,
+                    on_reload:move |_|revision.set(revision().saturating_add(1)),
                 }
             }
         }
-        if section==StationSection::Mode {
-            // A mode change is station configuration with its own server
-            // checks and typed confirmation, not an output action: Actions
-            // Disabled does not lock it.
-            super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
-            super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
-        }
-        for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
-        StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),on_manage_users,
-            on_reload:move |_|revision.set(revision().saturating_add(1)),
-        }
-    }}
+    }
 }
 
 fn current_account_is_admin() -> bool {
@@ -113,6 +129,7 @@ fn StationSettingsBody(
                 div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}
             },
             StationSection::Loadcells=>rsx! {
+                super::actions_tab::LoadcellZeroSettings {abort_only_mode}
                 super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
                 FillSourceSetting {fill_targets,disabled:abort_only_mode||!crate::auth::can_view_actions()}
                 McpVrefSetting {theme:theme.clone(),disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}
@@ -164,9 +181,9 @@ fn StationSettingsBody(
 /// Layout shared by the station settings sections: compact section chips,
 /// one card per block, buttons sized to their label.
 const STATION_SETTINGS_CSS: &str = r#"
-.gs26-station-sections{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.gs26-settings .gs26-station-sections button{min-height:40px!important;height:auto!important;padding:6px 11px!important;border-radius:999px!important;border:1px solid var(--gs-control-border,#405269)!important;background:transparent!important;color:var(--gs-control-text,#edf3fa)!important;font:600 13px/1.2 var(--gs-font)!important;width:auto!important}
-.gs26-settings .gs26-station-sections button[aria-pressed=true]{border-color:var(--gs-accent)!important;background:var(--gs-info-bg)!important}
+.gs26-station-subhead button{width:auto!important}
+.gs26-settings .gs26-station-card h3{text-transform:none;letter-spacing:normal}
+.gs26-station-card label{text-transform:none!important;letter-spacing:normal!important}
 .gs26-station-card{gap:10px}
 .gs26-station-card h3{margin:0;font-size:15px;line-height:1.3}
 .gs26-station-card>section,.gs26-station-card>div>section{min-width:0}
@@ -174,8 +191,15 @@ const STATION_SETTINGS_CSS: &str = r#"
 .gs26-station-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .gs26-station-note{margin:0;color:var(--gs-text-muted);font-size:13px}
 .gs26-station-label{font-weight:700;font-size:15px}
-.gs26-check-row{display:flex;align-items:center;gap:2px;min-width:0}
-.gs26-check-row>label{flex:0 1 auto;min-width:0}
+.gs26-check-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:44px}
+.gs26-check-row>label{flex:1 1 auto;display:flex;align-items:center;gap:10px;min-width:0;line-height:1.35}
+.gs26-check-row>label>input{margin:0}
+.gs26-check-row>.gs26-info-button{margin-left:auto!important}
+.gs26-disclosure>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border:1px solid var(--gs-control-border,#405269);border-radius:10px;cursor:pointer;font-weight:600}
+.gs26-disclosure>summary::-webkit-details-marker{display:none}
+.gs26-disclosure>summary::after{content:"›";font-size:20px;color:var(--gs26-text-muted,#94a3b8);transition:transform .15s}
+.gs26-disclosure[open]>summary::after{transform:rotate(90deg)}
+.gs26-disclosure[open]>summary{margin-bottom:8px}
 .gs26-station-card fieldset{margin:0;padding:10px 12px;border:1px solid var(--gs-line);border-radius:10px;min-width:0;box-sizing:border-box}
 .gs26-station-card legend{padding:0 6px;font-size:13px;font-weight:600;color:var(--gs-text-muted)}
 .gs26-station-card details>summary{cursor:pointer;min-height:36px}

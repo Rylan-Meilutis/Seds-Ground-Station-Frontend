@@ -100,10 +100,10 @@ pub(in crate::telemetry_dashboard) fn builtin_translation_es(text: &str) -> Opti
         "Pinch or drag to navigate" => "Pellizca o arrastra para navegar",
         "Actions" => "Acciones",
         "Flight Setup" => "Configuración de vuelo",
-        "Fill Targets" => "Objetivos de llenado",
+        "Fill targets" => "Objetivos de llenado",
         "Flight profile" => "Perfil de vuelo",
-        "Apply To Flight Computer" => "Aplicar a la computadora de vuelo",
-        "Save Fill Targets" => "Guardar objetivos de llenado",
+        "Apply to flight computer" => "Aplicar a la computadora de vuelo",
+        "Save fill targets" => "Guardar objetivos de llenado",
         "Enable actions to edit fill targets." => {
             "Activa las acciones para editar los objetivos de llenado."
         }
