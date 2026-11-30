@@ -576,7 +576,7 @@ fn StationPositionsEditor() -> Element {
                     fieldset {disabled:*busy.read()||!*loaded.read(),"data-position-row":"{STATIONS[index]}",
                         legend {{STATIONS[index]}}
                         if index == PAD {
-                            p {class:"station-location-hint","data-pad-hint":"","The proximity lock measures distance to this point. While it is not set and the lock is on, the station refuses the gated commands."}
+                            p {class:"station-location-hint","data-pad-hint":"","The proximity lock measures distance to this point. While it is not set and the lock is on, the station only warns: distance can't be checked."}
                         }
                         label {"Latitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].latitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].latitude=e.value();f[index].edited();}}}
                         label {"Longitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].longitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].longitude=e.value();f[index].edited();}}}

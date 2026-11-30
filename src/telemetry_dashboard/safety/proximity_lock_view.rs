@@ -645,14 +645,16 @@ impl LockState {
 /// Settings > Ground Station > Safety: the lock's live status, always shown
 /// there: on / off / active / overridden, the pad, who is in range, unknown
 /// or ignored, what the station refuses and always allows (its lists), the
-/// override (administrators start it, anyone with command access ends it),
+/// override (anyone with command permission starts or ends it),
 /// the per-device ignore for a stuck or crashed device, and every device.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityStatusPanel() -> Element {
     let status = PROXIMITY_STATUS.read().clone();
     let state = LockState::of(status.as_ref());
     let admin = crate::auth::is_admin();
-    let can_end = crate::auth::current_status().permissions.send_commands;
+    // Starting and ending the override or a device ignore needs command
+    // permission (the station checks it too); confirmations are unchanged.
+    let can_command = crate::auth::current_status().permissions.send_commands;
     let enabled = status.as_ref().is_some_and(|s| s.settings.enabled);
     let pad = status.as_ref().and_then(|s| s.pad);
     let radius = status.as_ref().map_or(0, |s| s.settings.radius_m);
@@ -688,7 +690,7 @@ pub(in crate::telemetry_dashboard) fn ProximityStatusPanel() -> Element {
     rsx! {
         section { "aria-label": "Proximity lock status", "data-proximity-status": "", "data-proximity-state": state.key(), style: "display:grid;gap:8px;min-width:0;",
             super::info_modal::InfoHeading { title: "Proximity lock".to_string(),
-                info: "While the lock is on, devices that take part tell the station only whether they are within the radius of the pad. While one is, the station refuses the commands it gates and always runs the ones it allows; a blocked button says why.\n\nAdministrators can override the lock for a few minutes (the pad team filling on purpose) or ignore one stuck device. Both are logged, shown here to everyone and end by themselves.".to_string() }
+                info: "While the lock is on, devices that take part tell the station only whether they are within the radius of the pad. While one is, the station refuses the commands it gates and always runs the ones it allows; a blocked button says why. Without a pad the station only warns: distance can't be checked.\n\nAnyone with command permission can override the lock for a few minutes (the pad team filling on purpose) or ignore one stuck device. Both are confirmed, logged with their name, shown here to everyone and end by themselves.".to_string() }
             match state.clone() {
                 LockState::Unavailable => rsx! { p { role: "status", class: "gs26-station-note", "This station has not reported a proximity lock status." } },
                 LockState::Off => rsx! { p { role: "status", style: "margin:0;", strong { "Off. " } "The station does not check who is near the pad." } },
@@ -711,17 +713,17 @@ pub(in crate::telemetry_dashboard) fn ProximityStatusPanel() -> Element {
                 p { style: "margin:0;", "data-proximity-unknown": "", strong { "Unknown (not reporting): " } "{unknown.join(\", \")}" }
             }
             for device in ignored {
-                IgnoredDevice { device, can_end }
+                IgnoredDevice { device, can_end: can_command }
             }
             for line in lists {
                 p { class: "gs26-station-note", "data-proximity-commands": "", "{line}" }
             }
-            if overridden && can_end {
+            if overridden && can_command {
                 EndOverride {}
-            } else if admin && condition {
+            } else if can_command && condition {
                 StartOverride {}
             }
-            if admin && !ignorable.is_empty() {
+            if can_command && !ignorable.is_empty() {
                 IgnoreDevice { devices: ignorable }
             }
             if !devices.is_empty() {
@@ -742,7 +744,7 @@ fn PadLine(pad: Option<Pad>, admin: bool) -> Element {
             if let Some(p) = pad {
                 span { strong { "Pad: " } "{p.lat_deg:.5}, {p.lon_deg:.5}" }
             } else {
-                span { strong { "Pad: " } "not set. While the lock is on and no pad is set, the station refuses the gated commands." }
+                span { strong { "Pad: " } "not set. Warning only: distance can't be checked, so devices near the pad are not detected and nothing is refused for proximity." }
             }
             if admin {
                 button { r#type: "button", class: "gs-btn", "data-proximity-set-pad": "",
@@ -790,8 +792,8 @@ fn IgnoredDevice(device: DeviceView, can_end: bool) -> Element {
     }
 }
 
-/// Ignore one stuck, crashed or forgotten device for a while (administrator,
-/// confirmed, logged, shown to everyone, ends by itself).
+/// Ignore one stuck, crashed or forgotten device for a while (command
+/// permission, confirmed, logged, shown to everyone, ends by itself).
 #[component]
 fn IgnoreDevice(devices: Vec<DeviceView>) -> Element {
     let mut chosen = use_signal(|| devices.first().map(|d| d.id.clone()).unwrap_or_default());

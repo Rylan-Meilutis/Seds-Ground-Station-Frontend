@@ -642,7 +642,14 @@ fn proximity_status_decodes_with_the_stations_lists() {
     assert_eq!(device.state, DeviceState::InRange);
     assert_eq!(ignored.counts.ignored, 1);
     let no_pad: Status = serde_json::from_value(fixture("proximity/status-no-pad")).unwrap();
-    assert!(no_pad.active && no_pad.pad.is_none());
+    // No pad only warns: distance cannot be checked, nothing is refused.
+    assert!(!no_pad.active && !no_pad.condition && no_pad.pad.is_none());
+    assert!(
+        no_pad
+            .warning
+            .as_deref()
+            .is_some_and(|w| w.contains("distance cannot be checked"))
+    );
     let found = problems(Some(&no_pad), Participation::OptedOut, None, None);
     assert!(found.iter().any(|(k, _, _)| *k == ProblemKey::PadNotSet));
 }

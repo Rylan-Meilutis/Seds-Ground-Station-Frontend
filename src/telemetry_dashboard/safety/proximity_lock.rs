@@ -354,8 +354,8 @@ impl ReferencePoint {
     }
 }
 
-/// The station's pad, or nothing (the device then cannot tell, and the
-/// station refuses the gated commands). A null-island or out-of-range point
+/// The station's pad, or nothing (the device then cannot tell; the
+/// station only warns, since distance cannot be checked). A null-island or out-of-range point
 /// is ignored. The rocket's position is never used.
 pub(crate) fn choose_reference(pad: Option<Pad>) -> ReferencePoint {
     let usable = |p: LatLon| p.valid() && !(p.lat.abs() < 1e-6 && p.lon.abs() < 1e-6);
@@ -784,8 +784,8 @@ pub(crate) enum ProblemKey {
     NotReporting,
     /// This device is inside the lockout radius.
     InsideGeofence,
-    /// The lock refuses the gated commands (someone in range, unknown
-    /// devices under "block", or no pad).
+    /// The lock refuses the gated commands (someone in range, or unknown
+    /// devices under "block" with a pad set).
     LockActive,
     /// The lock is overridden.
     Overridden,
@@ -810,7 +810,7 @@ pub(crate) fn problems(
     if status.pad.is_none() {
         out.push((
             ProblemKey::PadNotSet,
-            "Proximity lock: the station has no pad location set, so no device can measure its distance and the gated commands are refused. An administrator sets it in Station positions.".to_owned(),
+            "Proximity lock: the station has no pad location set, so distance can't be checked: devices near the pad are not detected and nothing is refused for proximity (warning only). An administrator sets it in Station locations.".to_owned(),
             0,
         ));
     }

@@ -10,7 +10,9 @@ This page covers what the app does on each device.
 - The device compares **its own location** with the **pad**: the station's
   saved pad position (`pad` in the status; set in Admin → Station locations).
   The rocket's live or manual position is never the centre. Without a pad it
-  cannot tell, and the station refuses the gated commands.
+  cannot tell; the station then only warns (distance can't be checked, so
+  devices near the pad are not detected and nothing is refused for
+  proximity).
 - It sends the station only `participating`, `in_range` (true / false /
   null), an accuracy class (`high`/`medium`/`low`), which reference it used
   (always `pad`), whether it reports in the background, why it does not
@@ -114,9 +116,10 @@ on the phone.
     Station locations" for administrators and the menu path for everyone
     else); the station's summary; who is in range, unknown or ignored; the
     station's lists ("Refused while active: …", "Always allowed: …");
-    "Override proximity lock…" (administrators, confirm dialog), "End override
-    now" (command access), "Ignore this device…" for a stuck or crashed device
-    (administrators, confirm dialog) and "Count it again"; the device list
+    "Override proximity lock…" (command permission, confirm dialog), "End
+    override now" (command permission), "Ignore this device…" for a stuck or
+    crashed device (command permission, confirm dialog) and "Count it again"
+    (command permission); the device list
     (administrators remove unknown devices).
   - **This device** (`ProximityUserSettings`): see "Taking part".
   - **Proximity lock settings** (`ProximityAdminSettings`): below.
@@ -191,8 +194,10 @@ Station: lock on, radius 150 m, a pad position saved.
    "block" Fill is refused.
 8. Force-quit the app: unknown after 60 s (same as 7).
 9. Clear the pad in Station locations: every device shows a one-shot "no pad
-   location set" warning and Fill is refused with that reason; set it again.
-10. Override as an administrator (5 min, reason): a one-shot warning and
+   location set … warning only" warning and Fill is allowed (distance can't
+   be checked); set it again.
+10. Override as an operator with command permission (5 min, reason): a
+    one-shot warning and
     Settings > Ground Station > Safety show it; Fill allowed; "End override now" ends it; letting it
     expire restores the lock; the audit lists each step. Ignore one device
     the same way: the others still count.
