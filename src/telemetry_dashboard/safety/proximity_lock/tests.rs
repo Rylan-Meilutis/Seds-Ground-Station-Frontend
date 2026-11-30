@@ -460,10 +460,15 @@ fn problems_name_the_reason_and_nothing_shows_while_quiet() {
     no_pad.pad = None;
     let list = problems(Some(&no_pad), p, Some(Err(Unknown::NoReference)), None);
     assert_eq!(keys(&list), [ProblemKey::PadNotSet]);
-    assert!(list[0].1.contains("no pad location"), "{}", list[0].1);
-    // The station refuses because of it: still one warning, not two.
-    no_pad.active = true;
-    no_pad.reason = Some("Proximity lock: no pad location is set at the station".into());
+    assert!(
+        list[0].1.contains("no pad location")
+            && list[0].1.contains("distance can't be checked")
+            && list[0].1.contains("warning only"),
+        "{}",
+        list[0].1
+    );
+    // The station warns about it too: still one warning, not two.
+    no_pad.warning = Some("Proximity lock: no pad location is set at the station".into());
     assert_eq!(
         keys(&problems(
             Some(&no_pad),

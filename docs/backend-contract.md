@@ -813,10 +813,10 @@ GroundStation26 detail: `docs/backend/station-modes.md`,
 | GET | `/api/proximity` | → `Status` (also WS `ProximityLock`) | one-shot warnings, Settings → Ground Station → Safety (status, pad, devices) | view_data | C |
 | POST | `/api/proximity/report` | device report → `Status` (`reference` is only `"pad"`) | device participation | session | retried next report |
 | PUT | `/api/proximity/settings` | settings → `Status` (incl. `exempt_commands`, `auto_pause_fill`) | Settings → Safety | admin per backend | M |
-| POST | `/api/proximity/override` | `{minutes, reason, confirm}` → `Status` | Settings → Ground Station → Safety | admin (backend) | M |
+| POST | `/api/proximity/override` | `{minutes, reason, confirm}` → `Status` | Settings → Ground Station → Safety | send_commands | M |
 | POST | `/api/proximity/override/end` | `{}` → `Status` | same | send_commands | M |
 | POST | `/api/proximity/dismiss` | `{id}` → `Status` | Settings → Safety | admin (backend) | M |
-| POST | `/api/proximity/ignore` | `{id, minutes, reason, confirm}` → `Status` (one stuck/crashed device stops counting until it expires) | Settings → Ground Station → Safety | admin (backend) | M |
+| POST | `/api/proximity/ignore` | `{id, minutes, reason, confirm}` → `Status` (one stuck/crashed device stops counting until it expires) | Settings → Ground Station → Safety | send_commands | M |
 | POST | `/api/proximity/ignore/end` | `{id}` → `Status` | same | send_commands | M |
 
 The station decides which commands the lock gates: `Status.blocked_commands`
@@ -825,8 +825,9 @@ never-gated safing commands plus `settings.exempt_commands`) and
 `gateable_commands` (what an administrator may exempt). The UI holds no
 command names for the lock and renders only these lists; the station enforces
 them on every command path. The geofence centre is `Status.pad`, the saved pad
-station position; while the lock is on and `pad` is absent the station
-refuses the gated commands (`reason`). Devices carry `ignored` (`{by, reason,
+station position; while the lock is on and `pad` is absent the station only
+warns (`warning`: distance cannot be checked; nothing is refused for
+proximity and unknown devices only warn). Devices carry `ignored` (`{by, reason,
 expires_ms, remaining_s}`) while an operator ignores them; `counts.ignored`
 counts them. Fixtures: `proximity/status-active`, `proximity/ignore`,
 `proximity/status-no-pad`.

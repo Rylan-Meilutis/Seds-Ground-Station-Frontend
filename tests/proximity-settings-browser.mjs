@@ -72,18 +72,35 @@ fixture+=`try {
   assert.deepEqual(errors,[]);await context.close();
  }
 
- // An operator without administrator rights still sees the status and this device's
- // settings; the override, ignore and pad controls stay administrator-only.
+ // An operator with command permission but not administrator sees the status and this
+ // device's settings and may override or ignore a device (the same confirmations); the
+ // pad and the station's settings stay administrator-only.
  {
   session.roles=[];session.permissions.send_commands=true;
   const {context,page,errors}=await open();
   const status=await safety(page);
   assert.match(await status.innerText(),/In range: operator's iPhone/);
-  assert.equal(await status.locator('[data-proximity-override],[data-proximity-ignore-start],[data-proximity-set-pad]').count(),0);
+  await status.getByRole('button',{name:'Override proximity lock…',exact:true}).waitFor();
+  await status.locator('[data-proximity-ignore-start]').waitFor();
+  assert.equal(await status.locator('[data-proximity-set-pad]').count(),0);
+  await status.getByLabel('Reason').first().fill('pad team filling');
+  await status.getByRole('button',{name:'Override proximity lock…',exact:true}).click();
+  const confirm=page.locator('#gs26-proximity-override');await confirm.waitFor();
+  await confirm.getByRole('button',{name:'Cancel',exact:true}).click();await confirm.waitFor({state:'detached'});
   await page.locator('[data-proximity-user]').getByText('Take part on this device').waitFor();
   assert.equal(await page.locator('[data-proximity-enabled]').isDisabled(),true,'read-only for non-administrators');
   assert.deepEqual(errors,[]);await context.close();
-  session.roles=['admin'];
+ }
+ // A view-only session sees the status but no override or ignore controls.
+ {
+  session.roles=[];session.permissions.send_commands=false;
+  const {context,page,errors}=await open();
+  const status=await safety(page);
+  assert.match(await status.innerText(),/In range: operator's iPhone/);
+  assert.equal(await status.locator('[data-proximity-override],[data-proximity-ignore-start],[data-proximity-set-pad]').count(),0);
+  await page.locator('[data-proximity-user]').waitFor();
+  assert.deepEqual(errors,[]);await context.close();
+  session.roles=['admin'];session.permissions.send_commands=true;
  }
 
  // The station's pad: a saved-style station badge on the 2D map, a row in Positions.
@@ -98,6 +115,6 @@ fixture+=`try {
   if(artifacts)await page.screenshot({path:artifacts+'/proximity-pad-map.png'});
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin and operator), none on Actions, old proximity tab redirect, pad badge on the 2D map');
+ console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin, command operator, view-only), none on Actions, old proximity tab redirect, pad badge on the 2D map');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}
