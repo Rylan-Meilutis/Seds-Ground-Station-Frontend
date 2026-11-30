@@ -825,7 +825,7 @@ pub fn SettingsPage(
                 for (scope, label) in [("client", "Client"), ("station", "Ground Station")] {
                     button { r#type: "button", aria_pressed: settings_scope.read().as_str() == scope,
                         style: if settings_scope.read().as_str() == scope { chip_selected.clone() } else { chip_idle.clone() },
-                        onclick: move |_| { super::settings_navigation::select_scope(scope); confirm_reset.set(false); }, "{label}" }
+                        onclick: move |_| { super::settings_navigation::select_scope(scope); if scope == "station" { super::settings_navigation::close_section(); } confirm_reset.set(false); }, "{label}" }
                 }
             }
             }

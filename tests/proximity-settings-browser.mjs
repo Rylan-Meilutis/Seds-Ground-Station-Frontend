@@ -65,7 +65,7 @@ fixture+=`try {
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await page.locator('[data-proximity-status]').waitFor();
   await page.locator('[data-proximity-user]').waitFor();
-  assert.equal(await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Safety',exact:true}).getAttribute('aria-pressed'),'true');
+  await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Safety',exact:true}).waitFor();
   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Client',exact:true}).click();
   await page.getByRole('navigation',{name:'Settings sections'}).waitFor();
   assert.equal(await page.locator('[data-settings-tab="proximity"]').count(),0,'no separate proximity tab');

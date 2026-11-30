@@ -49,6 +49,34 @@ impl StationSection {
             Self::Administration => "administration",
         }
     }
+    /// The one-line summary under the category row.
+    pub(super) fn summary(self) -> &'static str {
+        match self {
+            Self::Mission => "Fill targets, flight profile, launch site, supply",
+            Self::Loadcells => "Zeroing, DAQ input, fill cutoff, reference",
+            Self::Sequences => "GSE sequences and pressure limits",
+            Self::Flight => "Apogee planner, simulations, signal loss",
+            Self::Network => "Pairing, shared settings, clocks",
+            Self::Safety => "Proximity lock and safety rules",
+            Self::Mode => "Operating mode and simulation",
+            Self::Administration => "Users, locations, permissions",
+        }
+    }
+    /// The category row's icon (an SVG path in a 24 x 24 box).
+    pub(super) fn icon(self) -> &'static str {
+        match self {
+            Self::Mission => {
+                "M8 3h8 M10 3v5l-5 9a3 3 0 0 0 2.6 4.5h8.8A3 3 0 0 0 19 17l-5-9V3 M7 15h10"
+            }
+            Self::Loadcells => "M4 20h16 M6 20v-5h12v5 M12 15V5 M8 5h8",
+            Self::Sequences => "M4 6h10 M4 12h16 M4 18h7 M17 4v4 M14 16v4",
+            Self::Flight => "M12 2c3 3 4 7 4 11l-4 4-4-4c0-4 1-8 4-11z M8 13l-3 4h4 M16 13l3 4h-4",
+            Self::Network => "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 8v4l3 2",
+            Self::Safety => "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+            Self::Mode => "M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4",
+            Self::Administration => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1-4 4-6 8-6s7 2 8 6",
+        }
+    }
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Mission => "Fill & launch",
@@ -84,9 +112,19 @@ pub(in crate::telemetry_dashboard) fn select_scope(scope: &str) {
     super::persist::set_string("settings-scope", scope);
     *SCOPE.write() = scope.into();
 }
+/// Whether a Ground Station category's page is open (false: the list of
+/// categories, like Client settings).
+pub(super) static SECTION_OPEN: GlobalSignal<bool> =
+    Signal::global(|| super::persist::get_string("station-settings-open").as_deref() == Some("1"));
+/// Opens a Ground Station category's page.
 pub(in crate::telemetry_dashboard) fn select_section(section: StationSection) {
     super::persist::set_string("station-settings-section", section.key());
     *SECTION.write() = section;
+    *SECTION_OPEN.write() = true;
+}
+/// Back to the list of Ground Station categories.
+pub(super) fn close_section() {
+    *SECTION_OPEN.write() = false;
 }
 /// Open the procedure page without changing remembered settings preferences.
 pub(super) fn open_calibration() {

@@ -181,12 +181,15 @@ try{
   await panel.waitFor({state:'detached'});
   gseUnavailable=false;await page.getByText('Operation checks',{exact:true}).waitFor();
   await openStationSettings();
+  // Loadcell zeroing lives in Loadcells (categories do not overlap).
+  await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();
   await page.getByRole('button',{name:'About Automatic zero',exact:true}).click();
   const zeroHelp=page.getByRole('dialog',{name:'Automatic zero',exact:true});
   await zeroHelp.waitFor();
   assert.match(await zeroHelp.innerText(),/200 fresh samples/);
   await zeroHelp.getByRole('button',{name:'Close',exact:true}).click();
   await zeroHelp.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Sequences & limits',exact:true}).click();
   await page.getByText('Nitrogen test settings',{exact:true}).click();
   const pressureLimit=page.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true});

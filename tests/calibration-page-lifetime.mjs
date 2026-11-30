@@ -42,7 +42,9 @@ fixture+=`try {
  await page.goto(origin+'/dashboard');await page.getByRole('link',{name:'Calibration',exact:true}).click();
  const cal=page.locator('.gs26-calibration-page');await cal.getByRole('button',{name:'New sequence…',exact:true}).waitFor();
  const station=page.locator('.gs26-ground-station-settings');
- async function settings(){await page.getByRole('link',{name:'Settings',exact:true}).click();await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();await station.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();await station.getByLabel('50 kg input',{exact:true}).waitFor();}
+ async function settings(){await page.getByRole('link',{name:'Settings',exact:true}).click();await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();await station.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();await station.getByLabel('50 kg input',{exact:true}).waitFor();
+  // The Loadcells page mounts on that click: let its first reads (the input selection and the MCP3564R reference both GET /api/calibration on mount) land before the test holds or counts station reads.
+  await page.waitForFunction(()=>document.getElementById('kg50-input')?.value);await page.waitForTimeout(1000);}
  function inputStarted(count){if(inputPosts.length>=count)return Promise.resolve();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Actual input POST did not arrive')),30000);postStartWaiters.push({count,resolve:()=>{clearTimeout(timer);resolve();}});});}
  function inputResponse(){return page.waitForResponse(r=>r.url().endsWith('/api/calibration/kg50_input')&&r.request().method()==='POST');}
  const coefficientsBefore=JSON.stringify(calibration.extra_channels);
