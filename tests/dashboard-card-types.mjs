@@ -7,6 +7,9 @@ const boundary=source.indexOf('\ntry {\n const context=');
 if(boundary<0)throw Error('Operation fixture boundary changed');
 const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
+// Raw readings: this test checks exact live values, not display filters
+// (tests/data-display-filter-browser.mjs), so the layout's data filters are removed.
+fixture=fixture.replace('\nconst server=http.createServer',"\ndashboardLayout.data_tab=JSON.parse(JSON.stringify(dashboardLayout.data_tab,(key,value)=>key==='display_filter'||key==='default_display_filter'?undefined:value));\nconst server=http.createServer");
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`  if(pathname==='/api/system/time'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({utc_ms:Date.now(),network_utc_ms:Date.now(),can_set_system_time:false}));return;}
  if(pathname.startsWith('/api/')){`);
 fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');dashboardLayout.data_tab.tabs.push({id:'OX_TANK_PRESSURE',label:'Tank pressure',channels:['Pressure'],chart:{enabled:true},chart_groups:null,subtabs:null,boolean_labels:null,channel_boolean_labels:null,channel_formatters:null,show_min_max:null});dashboardLayout.data_tab.tabs.push({id:'SCHEMA_PICKER_TEST',label:'Schema picker sensor',channels:['Value'],chart:null,chart_groups:null,subtabs:null,boolean_labels:null,channel_boolean_labels:null,channel_formatters:null,show_min_max:null});`);

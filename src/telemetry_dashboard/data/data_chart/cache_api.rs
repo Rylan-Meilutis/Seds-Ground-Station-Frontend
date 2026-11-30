@@ -101,14 +101,26 @@ pub fn charts_cache_get(
 
 pub fn charts_cache_source_generation(data_type: &str) -> u64 {
     CHARTS_CACHE.with(|c| {
-        c.borrow()
-            .source_generation_for_key(ChartSeriesKey::from_query(data_type))
+        let mut cache = c.borrow_mut();
+        cache.sync_display_filters();
+        cache.source_generation_for_key(ChartSeriesKey::from_query(data_type))
     })
+}
+
+/// Kept chart rows of these data types, oldest first (display-filter priming).
+pub(in crate::telemetry_dashboard) fn charts_cache_history_rows(
+    data_types: &HashSet<TelemetryTextId>,
+) -> Vec<TelemetryRow> {
+    if data_types.is_empty() {
+        return Vec::new();
+    }
+    CHARTS_CACHE.with(|c| c.borrow().history_rows(data_types))
 }
 
 pub fn charts_cache_source_generation_multi(series: &[(String, usize)]) -> u64 {
     CHARTS_CACHE.with(|c| {
-        let cache = c.borrow();
+        let mut cache = c.borrow_mut();
+        cache.sync_display_filters();
         series
             .iter()
             .map(|(key, _)| cache.source_generation_for_key(ChartSeriesKey::from_query(key)))

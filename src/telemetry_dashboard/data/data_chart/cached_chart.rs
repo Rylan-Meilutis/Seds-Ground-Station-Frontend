@@ -86,6 +86,10 @@ impl Bucket {
 pub(super) struct CachedChart {
     pub(super) accel_filters:
         HashMap<TelemetryTextId, super::super::accel_display_filter::AccelDisplayFilter>,
+    /// The display filter's state per sender (docs/backend-api.md, "Data
+    /// display filters"); a chart is rebuilt when its filter changes.
+    pub(super) display_filters: HashMap<TelemetryTextId, super::super::display_filter::FilterState>,
+    pub(super) filter_scratch: Vec<Option<f32>>,
     pub(super) preserve_peaks: bool,
     pub(super) buckets: VecDeque<Bucket>,
     pub(super) newest_bucket_id: i64,
@@ -162,6 +166,8 @@ impl CachedChart {
     pub(super) fn new() -> Self {
         Self {
             accel_filters: HashMap::new(),
+            display_filters: HashMap::new(),
+            filter_scratch: Vec::new(),
             preserve_peaks: false,
             buckets: VecDeque::new(),
             newest_bucket_id: 0,
@@ -192,33 +198,68 @@ impl CachedChart {
         self.dirty = true;
     }
 
+    #[cfg(test)]
     pub(super) fn ingest(&mut self, r: &TelemetryRow) {
-        if r.data_type == "ACCEL_DATA" {
+        self.ingest_filtered(r, None);
+    }
+
+    /// One row into the chart, through its display filter when it has one.
+    pub(super) fn ingest_filtered(
+        &mut self,
+        r: &TelemetryRow,
+        spec: Option<super::super::display_filter::FilterSpec>,
+    ) {
+        let screened;
+        let (ts, values): (i64, &[Option<f32>]) = if r.data_type == "ACCEL_DATA" {
             self.preserve_peaks = true;
             let filter = self
                 .accel_filters
                 .entry(r.interned_sender_id())
                 .or_default();
-            if let Some((time, values)) =
-                filter.push(telemetry_row_received_ms(r), r.values.clone())
-            {
-                let mut display = r.clone();
-                display.received_timestamp_ms = time;
-                display.timestamp_ms = time;
-                display.values = values;
-                self.ingest_display(&display);
+            match filter.push(telemetry_row_received_ms(r), r.values.clone()) {
+                Some((time, values)) => {
+                    screened = values;
+                    (time, &screened)
+                }
+                None => return,
             }
         } else {
-            self.ingest_display(r);
-        }
+            (telemetry_row_received_ms(r), &r.values)
+        };
+        let Some(spec) = spec else {
+            self.ingest_values(ts, values, r.over_range, r.over_range_low);
+            return;
+        };
+        let state = self
+            .display_filters
+            .entry(r.interned_sender_id())
+            .or_insert_with(|| super::super::display_filter::FilterState::new(spec));
+        let mut filtered = std::mem::take(&mut self.filter_scratch);
+        let (over_range, over_range_low) = (r.over_range, r.over_range_low);
+        state.push_into(
+            ts,
+            values,
+            |channel| {
+                super::super::over_range::OverRange::from_bits(over_range, over_range_low, channel)
+                    .is_some()
+            },
+            &mut filtered,
+        );
+        self.ingest_values(ts, &filtered, over_range, over_range_low);
+        self.filter_scratch = filtered;
     }
 
-    pub(super) fn ingest_display(&mut self, r: &TelemetryRow) {
-        let ch_count = r.values.len();
+    pub(super) fn ingest_values(
+        &mut self,
+        ts: i64,
+        values: &[Option<f32>],
+        over_range: u32,
+        over_range_low: u32,
+    ) {
+        let ch_count = values.len();
         if ch_count > self.channel_count {
             self.ensure_channels(ch_count);
         }
-        let ts = telemetry_row_received_ms(r);
         let bid = ts.div_euclid(BUCKET_MS);
 
         if self.newest_ts == 0 || ts > self.newest_ts {
@@ -246,7 +287,7 @@ impl CachedChart {
         // find bucket
         if let Some(back) = self.buckets.back_mut() {
             if back.id == bid {
-                back.update(&r.values, r.over_range, r.over_range_low);
+                back.update(values, over_range, over_range_low);
             } else {
                 // bid may be within last LIVE_BUCKETS_BACK; scan from back a tiny amount
                 for b in self
@@ -256,7 +297,7 @@ impl CachedChart {
                     .take(LIVE_BUCKETS_BACK as usize + 2)
                 {
                     if b.id == bid {
-                        b.update(&r.values, r.over_range, r.over_range_low);
+                        b.update(values, over_range, over_range_low);
                         break;
                     }
                 }

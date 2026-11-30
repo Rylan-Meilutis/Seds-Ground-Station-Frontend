@@ -238,20 +238,47 @@ pub(in crate::telemetry_dashboard) fn data_display_filter_kind_name(
 pub(in crate::telemetry_dashboard) fn data_filter_settings_rows(
     layout: Option<&LayoutConfig>,
 ) -> Vec<DataFilterSettingsRow> {
-    let Some(layout) = layout else {
-        return Vec::new();
+    layout.map_or_else(Vec::new, |layout| data_filter_rows_for(&layout.data_tab))
+}
+
+/// One Settings → Client → Data row per data group, with the station's
+/// filter for it: the tab's, else one its views (subtabs) all share, else
+/// "mixed" when they differ (each view keeps its own), else the layout default.
+pub(in crate::telemetry_dashboard) fn data_filter_rows_for(
+    data_tab: &layout::DataTabLayout,
+) -> Vec<DataFilterSettingsRow> {
+    let default_filter = data_tab.default_display_filter.as_ref();
+    let spec = |filter: Option<&layout::DataDisplayFilter>| {
+        filter.and_then(crate::telemetry_dashboard::display_filter::FilterSpec::from_layout)
     };
-    let default_filter = layout.data_tab.default_display_filter.as_ref();
-    layout
-        .data_tab
+    data_tab
         .tabs
         .iter()
         .map(|tab| {
-            let filter = tab.display_filter.as_ref().or(default_filter);
+            let subtab_filters = tab
+                .subtabs
+                .iter()
+                .flatten()
+                .map(|sub| sub.display_filter.as_ref().or(default_filter))
+                .collect::<Vec<_>>();
+            let mixed = tab.display_filter.is_none()
+                && subtab_filters
+                    .windows(2)
+                    .any(|pair| spec(pair[0]) != spec(pair[1]));
+            let filter = tab
+                .display_filter
+                .as_ref()
+                .or_else(|| subtab_filters.first().copied().flatten())
+                .or(default_filter);
+            let filter = if mixed { None } else { filter };
             DataFilterSettingsRow {
                 id: tab.id.clone(),
                 label: tab.label.clone(),
-                backend_default: data_display_filter_kind_name(filter),
+                backend_default: if mixed {
+                    super::super::settings::data_filter_settings::MIXED.to_string()
+                } else {
+                    data_display_filter_kind_name(filter)
+                },
                 backend_window_ms: filter.and_then(|filter| filter.window_ms),
                 backend_cutoff_hz: filter.and_then(|filter| filter.cutoff_hz),
                 backend_alpha: filter.and_then(|filter| filter.alpha),

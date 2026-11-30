@@ -155,9 +155,13 @@ pub(super) fn DataSummarySection(
 ) -> Element {
     let _ = *TELEMETRY_RENDER_EPOCH.read();
 
-    let latest_row = effective_source
-        .as_ref()
-        .and_then(|source| latest_telemetry_row(&source.data_type, source.sender_id.as_deref()));
+    // As displayed: through the group's display filter.
+    let latest_row = effective_source.as_ref().and_then(|source| {
+        super::super::display_filter::display_latest_row(
+            &source.data_type,
+            source.sender_id.as_deref(),
+        )
+    });
 
     if !summary_items.is_empty() {
         let grid_style = summary_grid_style(summary_items.len());

@@ -163,6 +163,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 .unwrap_or(&[]),
         );
     });
+    // Data display filters follow the served layout and this device's
+    // choices (docs/backend-api.md, "Data display filters").
+    use_effect(move || {
+        if let Some(layout) = layout_config.read().as_ref() {
+            display_filter::install_layout(&layout.data_tab);
+        }
+    });
     let layout_loading = use_signal(|| true);
     let layout_error = use_signal(|| None::<String>);
     let layout_error_dismissed = use_signal(|| None::<String>);

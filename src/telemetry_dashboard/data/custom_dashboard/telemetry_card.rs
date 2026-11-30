@@ -126,7 +126,9 @@ pub(super) fn TelemetryCard(
     // Age labels still advance when no sample arrives; this clock never adds
     // trend points or fabricates telemetry.
     let _ = *super::super::HEADER_CLOCK_TICK.read();
-    let row = latest_telemetry_row(
+    // As displayed: through the data group's display filter (min/max and
+    // the launch capture stay raw extremes).
+    let row = super::super::display_filter::display_latest_row(
         &card.data_type,
         if card.sender.is_empty() {
             None
@@ -156,6 +158,9 @@ pub(super) fn TelemetryCard(
     } else {
         Vec::new()
     };
+    if !aggregate {
+        super::super::display_filter::apply_to_trend(&card.data_type, &mut samples);
+    }
     if thrust {
         for sample in &mut samples {
             sample.value *= 9.80665;
