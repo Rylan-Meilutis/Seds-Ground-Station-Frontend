@@ -1,6 +1,7 @@
 //! Phone side of the watch map background (docs/watch-companion.md "Map
-//! background"). While the dashboard is connected to a station and an
-//! eligible watch (paired, app installed) has "Map background" on, the phone
+//! background"). While the dashboard is connected to a station and a paired
+//! watch has the app installed with "Map background" on (the user's setting
+//! when signed in, else the default: on), the phone
 //! builds a small tile set around the rocket's last fix, the ground station
 //! and the RRLS from the station's own tiles (`GET /tiles/{z}/{x}/{y}.jpg`
 //! through the phone's tile cache, the same source as the phone map, so it
@@ -201,6 +202,68 @@ pub fn build_set(
     })
 }
 
+/// How far around each centre the set reaches: the widest level of
+/// `WATCH_LEVELS` (the watch cores' `coverageRadiusM`).
+pub fn coverage_radius_m() -> f64 {
+    map_tiles::WATCH_LEVELS
+        .iter()
+        .map(|(_, r)| *r)
+        .fold(0.0, f64::max)
+}
+
+/// "10 km around ground station, rocket": the area a set covers.
+pub fn area_text(centres: &[Centre]) -> String {
+    let names: Vec<String> = centres.iter().map(|c| c.id.replace('_', " ")).collect();
+    format!(
+        "{} km around {}",
+        (coverage_radius_m() / 1000.0).round() as u64,
+        names.join(", ")
+    )
+}
+
+/// What the map background is doing right now, for the phone's settings
+/// and the watch diagnostics line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// Not started: why (no paired watch with the app, map off, …).
+    Idle(&'static str),
+    /// Reading tiles from the station.
+    Building,
+    /// The last build could not reach the station; retried every minute.
+    Failed,
+    /// Running normally.
+    Running,
+}
+
+/// The phone's status line for the watch map tiles.
+pub fn status_line(activity: Activity, state: &SyncState) -> String {
+    match (activity, &state.manifest) {
+        (Activity::Idle(why), _) => format!("Map tiles not sent: {why}"),
+        (Activity::Building, _) => "Preparing map tiles from the station…".to_string(),
+        (Activity::Failed, None) => {
+            "Station map tiles unavailable; retrying every minute".to_string()
+        }
+        (Activity::Running, None) => {
+            "No map tiles yet (needs a station connection and target positions)".to_string()
+        }
+        (_, Some(m)) if m.tiles.is_empty() => {
+            format!("The station has no map tiles for {}", area_text(&m.centres))
+        }
+        (_, Some(m)) => {
+            let bytes: u64 = m.sizes.values().sum();
+            let on_watch = m.tiles.iter().filter(|k| state.have.contains(*k)).count();
+            format!(
+                "{} tiles ({:.1} MB) cover {}; {} of {} confirmed on the watch",
+                m.tiles.len(),
+                bytes as f64 / (1024.0 * 1024.0),
+                area_text(&m.centres),
+                on_watch,
+                m.tiles.len()
+            )
+        }
+    }
+}
+
 /// What the phone knows about the watch's tiles.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SyncState {
@@ -302,6 +365,14 @@ mod runtime {
     static CREDITS: Mutex<Option<(String, Vec<Credit>)>> = Mutex::new(None);
     /// Last failed `GET /api/credits` (older station or a transient error).
     static CREDITS_FAILURE_MS: Mutex<Option<i64>> = Mutex::new(None);
+    /// Why the last round did nothing (None: it ran).
+    static IDLE: Mutex<Option<&'static str>> = Mutex::new(None);
+
+    fn set_idle(why: Option<&'static str>) {
+        if let Ok(mut slot) = IDLE.lock() {
+            *slot = why;
+        }
+    }
 
     fn with_state<R>(f: impl FnOnce(&mut SyncState) -> R) -> Option<R> {
         let mut guard = STATE.lock().ok()?;
@@ -363,16 +434,27 @@ mod runtime {
 
     /// One round, from the dashboard publisher. Never blocks: tile reads
     /// run on a blocking thread and the result is used on a later round.
+    /// `settings` are the effective ones (the default, map on, without a
+    /// signed-in user): the watch draws the map with them, so it gets tiles
+    /// whether or not its settings are synced to an account.
     pub async fn tick(
-        eligible: bool,
         link: super::super::bridge::LinkState,
         settings: &super::super::settings::WatchSettings,
     ) {
-        if !super::super::COMPANION_PLATFORM
-            || !eligible
-            || !settings.map.enabled
-            || !link.installed
-        {
+        if !super::super::COMPANION_PLATFORM {
+            return;
+        }
+        let idle = if !link.paired {
+            Some("no paired watch")
+        } else if !link.installed {
+            Some("the watch app is not installed")
+        } else if !settings.map.enabled {
+            Some("map background is off")
+        } else {
+            None
+        };
+        set_idle(idle);
+        if idle.is_some() {
             return;
         }
         let now = crate::telemetry_dashboard::current_wallclock_ms();
@@ -576,32 +658,19 @@ mod runtime {
         }
     }
 
-    /// Settings line for the map background.
+    /// Settings line for the map background (also on the Maintenance
+    /// watch diagnostics, which show without a signed-in user).
     pub fn status_text() -> String {
-        if BUILDING.load(Ordering::Acquire) {
-            return "Preparing map tiles from the station…".into();
-        }
-        with_state(|s| match &s.manifest {
-            None => {
-                "No map tiles yet (needs a station connection and target positions)".to_string()
-            }
-            Some(m) => {
-                let bytes: u64 = m.sizes.values().sum();
-                let on_watch = m.tiles.iter().filter(|k| s.have.contains(*k)).count();
-                format!(
-                    "{} tiles ({:.1} MB) around {}; {} confirmed on the watch",
-                    m.tiles.len(),
-                    bytes as f64 / (1024.0 * 1024.0),
-                    m.centres
-                        .iter()
-                        .map(|c| c.id.replace('_', " "))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    on_watch
-                )
-            }
-        })
-        .unwrap_or_default()
+        let activity = if let Some(why) = IDLE.lock().ok().and_then(|g| *g) {
+            Activity::Idle(why)
+        } else if BUILDING.load(Ordering::Acquire) {
+            Activity::Building
+        } else if LAST_FAILURE_MS.lock().ok().and_then(|g| *g).is_some() {
+            Activity::Failed
+        } else {
+            Activity::Running
+        };
+        with_state(|s| status_line(activity, s)).unwrap_or_default()
     }
 }
 
@@ -610,7 +679,6 @@ mod runtime {
     pub fn note_targets(_targets: &[super::super::protocol::Target]) {}
     pub fn on_report(_set: Option<String>, _have: Vec<String>) {}
     pub async fn tick(
-        _eligible: bool,
         _link: super::super::bridge::LinkState,
         _settings: &super::super::settings::WatchSettings,
     ) {
@@ -784,6 +852,65 @@ mod tests {
         s.adopt(m.clone(), later);
         assert!(s.have.is_empty());
         assert_eq!(s.to_send(later), m.tiles);
+    }
+
+    #[test]
+    fn the_status_line_says_what_the_watch_gets() {
+        let mut s = SyncState::default();
+        assert_eq!(
+            status_line(Activity::Idle("map background is off"), &s),
+            "Map tiles not sent: map background is off"
+        );
+        assert!(status_line(Activity::Running, &s).starts_with("No map tiles yet"));
+        assert!(status_line(Activity::Failed, &s).contains("unavailable"));
+        let empty = build_set(&site(), 13, 1 << 20, 0, "b", |_| Ok(None), |_, _| {}).unwrap();
+        s.adopt(empty, 0);
+        assert_eq!(
+            status_line(Activity::Running, &s),
+            "The station has no map tiles for 10 km around rocket, ground station"
+        );
+        let m = build_set(
+            &site(),
+            13,
+            1 << 20,
+            0,
+            "b",
+            |_| Ok(Some(vec![1; 100])),
+            |_, _| {},
+        )
+        .unwrap();
+        let n = m.tiles.len();
+        s.adopt(m.clone(), 0);
+        s.on_report(m.tiles[..2].to_vec());
+        assert_eq!(
+            status_line(Activity::Running, &s),
+            format!(
+                "{n} tiles (0.0 MB) cover 10 km around rocket, ground station; 2 of {n} confirmed on the watch"
+            )
+        );
+        assert!(status_line(Activity::Building, &s).starts_with("Preparing"));
+    }
+
+    #[test]
+    fn the_coverage_radius_matches_the_watch_cores() {
+        let raw = include_str!("../../../watch/test-vectors.json");
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        // The watch cores say "tiles cover 10 km around …"; the plan's
+        // widest level must stay 10 km.
+        assert_eq!(coverage_radius_m(), 10_000.0);
+        let hint = v["map_tiles"]["tile_status"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["hint"].as_str())
+            .find(|h| h.starts_with("No map tiles here · tiles cover"))
+            .unwrap()
+            .to_string();
+        assert!(hint.ends_with(&area_text(&[Centre {
+            id: "ground_station".into(),
+            lat: 0.0,
+            lon: 0.0,
+        }])));
     }
 
     #[test]
