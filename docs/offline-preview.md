@@ -25,9 +25,11 @@ the dashboard for a flight plan's predicted replay.
 
 The connection page and the connection-failure card carry **Open replay
 file** (a file input: the system document picker on iOS and Android, the
-file dialog on desktops, the browser's picker on the web) with "or drop a
-.gsreplay file here" on desktops and browsers, where the whole screen takes a
-dropped file. It needs no station address, sign-in or stored setting, so it
+file dialog on desktops, the browser's picker on the web). On the connection
+page it is one of the bottom-row buttons, beside **Explore offline**, with no
+description above the station form, so the form and its TLS option fit a
+phone screen; the failure card adds "or drop a .gsreplay file here" on
+desktops and browsers. On both, the whole screen takes a dropped file. It needs no station address, sign-in or stored setting, so it
 works on a device that has never been connected.
 
 Every way in uses the same hand-off as a file opened from another app

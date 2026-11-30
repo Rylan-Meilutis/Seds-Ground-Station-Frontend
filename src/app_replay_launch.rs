@@ -48,9 +48,48 @@ fn replay_drop_target(status: Signal<String>) -> (impl FnMut(DragEvent), impl Fn
 const DROP_HINT: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 
 #[component]
-/// The **Open replay file** button (a file input styled as a button) and,
-/// on desktops, the recently opened replays.
+/// The **Open replay file** button (a file input styled as a button), the
+/// drop hint on desktops, the recently opened replays and the open status.
 fn OpenReplayFile(status: Signal<String>) -> Element {
+    let theme = shell_theme();
+    rsx! {
+        div { class: "gs26-open-replay",
+            OpenReplayButton { status }
+            if DROP_HINT {
+                span { class: "gs26-open-replay-hint", style: "color:{theme.text_muted};", "or drop a .gsreplay file here" }
+            }
+        }
+        RecentReplays { status }
+        OpenReplayStatus { status }
+    }
+}
+
+#[component]
+/// Just the **Open replay file** button, for a row of other buttons.
+fn OpenReplayButton(status: Signal<String>) -> Element {
+    let theme = shell_theme();
+    rsx! {
+        style { {include_str!("open_replay.css")} }
+        label {
+            class: "gs26-open-replay-button",
+            style: shell_button_alt_style(&theme),
+            title: if DROP_HINT { "Open a replay file (.gsreplay or .seds-replay.json), or drop one on this screen" } else { "Open a replay file (.gsreplay or .seds-replay.json)" },
+            // No `accept` filter: phone pickers cannot match the .gsreplay extension; the content is checked on open.
+            input { r#type: "file", "aria-label": "Open replay file",
+                onchange: move |event| {
+                    if let Some(file) = dioxus::html::HasFileData::files(&**event).into_iter().next() {
+                        launch_replay_file(file, status);
+                    }
+                }
+            }
+            "Open replay file"
+        }
+    }
+}
+
+#[component]
+/// The recently opened replays (desktops only; nothing on phones or the web).
+fn RecentReplays(status: Signal<String>) -> Element {
     let theme = shell_theme();
     #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
     let recent = use_hook(crate::recent_replays::list);
@@ -61,45 +100,37 @@ fn OpenReplayFile(status: Signal<String>) -> Element {
         .into_iter()
         .map(|entry| (entry.name, entry.path))
         .collect();
+    if recent.is_empty() {
+        return rsx! {};
+    }
     rsx! {
         style { {include_str!("open_replay.css")} }
-        div { class: "gs26-open-replay",
-            label {
-                class: "gs26-open-replay-button",
-                style: shell_button_alt_style(&theme),
-                // No `accept` filter: phone pickers cannot match the .gsreplay extension; the content is checked on open.
-                input { r#type: "file", "aria-label": "Open replay file",
-                    onchange: move |event| {
-                        if let Some(file) = dioxus::html::HasFileData::files(&**event).into_iter().next() {
-                            launch_replay_file(file, status);
-                        }
-                    }
-                }
-                "Open replay file"
-            }
-            if DROP_HINT {
-                span { class: "gs26-open-replay-hint", style: "color:{theme.text_muted};", "or drop a .gsreplay file here" }
-            }
-        }
-        if !recent.is_empty() {
-            div { class: "gs26-recent-replays", role: "group", "aria-label": "Recent replays",
-                span { style: "font-size:13px; color:{theme.text_muted};", "Recent replays" }
-                for (name, path) in recent {
-                    button {
-                        key: "{path.display()}",
-                        r#type: "button",
-                        class: "gs26-recent-replay",
-                        style: shell_button_alt_style(&theme),
-                        title: "{path.display()}",
-                        onclick: move |_| reopen_recent(path.clone(), status),
-                        "{name}"
-                    }
+        div { class: "gs26-recent-replays", role: "group", "aria-label": "Recent replays",
+            span { style: "font-size:13px; color:{theme.text_muted};", "Recent replays" }
+            for (name, path) in recent {
+                button {
+                    key: "{path.display()}",
+                    r#type: "button",
+                    class: "gs26-recent-replay",
+                    style: shell_button_alt_style(&theme),
+                    title: "{path.display()}",
+                    onclick: move |_| reopen_recent(path.clone(), status),
+                    "{name}"
                 }
             }
         }
-        if !status().is_empty() {
-            div { role: "status", class: "gs26-open-replay-status", style: "font-size:13px; color:{theme.warning_text}; overflow-wrap:anywhere;", "{status}" }
-        }
+    }
+}
+
+#[component]
+/// What happened to the last replay file picked or dropped, when it failed.
+fn OpenReplayStatus(status: Signal<String>) -> Element {
+    let theme = shell_theme();
+    if status().is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { role: "status", class: "gs26-open-replay-status", style: "font-size:13px; color:{theme.warning_text}; overflow-wrap:anywhere;", "{status}" }
     }
 }
 
