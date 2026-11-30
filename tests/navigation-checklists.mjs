@@ -117,7 +117,8 @@ try {
  await page.setViewportSize({width:390,height:844});
  const content=page.locator('.gs26-page-content');
  const beforeWidth=await content.evaluate(e=>e.getBoundingClientRect().width);
- await page.getByRole('button',{name:'Hide navigation sidebar'}).click();
+ // The open pop-out's veil covers the toggle: the tap lands on it and closes.
+ await page.getByRole('button',{name:'Hide navigation sidebar'}).click({force:true});
  await page.getByRole('button',{name:'Show navigation sidebar'}).click();
  const bounds=await page.locator('.gs26-navigation-rail, .gs26-page-content').evaluateAll(nodes=>nodes.map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width}}));
  assert.equal(bounds[1].width,beforeWidth,'mobile overlay preserves content width');
@@ -125,11 +126,12 @@ try {
  assert(await page.locator('.gs26-header-row').evaluate(e=>e.getBoundingClientRect().height<=52),'mobile header stays in one compact row');
  assert.equal(await page.locator('.gs26-navigation-mark').count(),0,'no redundant S badge');
  await page.screenshot({path:'/tmp/gs-mobile-sidebar-reflow.png',fullPage:true});
- await page.getByRole('button',{name:'Hide navigation sidebar'}).click();
+ // The open pop-out's veil covers the toggle: the tap lands on it and closes.
+ await page.getByRole('button',{name:'Hide navigation sidebar'}).click({force:true});
  assert.equal(await content.evaluate(e=>e.getBoundingClientRect().width),bounds[1].width,'hiding the overlay keeps the page width');
  await page.setViewportSize({width:844,height:1000});
  for(const name of ['Show navigation sidebar','Hide navigation sidebar']) {
-  await page.getByRole('button',{name}).click();
+  await page.getByRole('button',{name}).click({force:true});
   const b=await page.locator('.gs26-navigation-rail').boundingBox();
   if(name==='Show navigation sidebar') {
    assert(b&&b.width>=60,'tablet overlay opens');
@@ -265,8 +267,12 @@ try {
    await mobile.getByRole('navigation',{name:'Mission navigation'}).getByRole('link',{name:'Cameras & Recordings',exact:true}).waitFor({state:'detached',timeout:12000});
   }
   if(entry.name==='anonymous'){
+   // A tap outside the open pop-out only closes it; Tools opens after.
+   await menu.click({force:true});
+   await mobile.locator('.gs26-navigation-backdrop').waitFor({state:'detached'});
+   assert.equal(await authButton.isVisible(),false,'the closing tap does not open Tools');
    await menu.click();
-   assert(await authButton.evaluate(button=>{const rect=button.getBoundingClientRect();const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return hit===button||button.contains(hit);}), 'Tools authentication remains above the expanded mobile sidebar');
+   assert(await authButton.evaluate(button=>{const rect=button.getBoundingClientRect();const hit=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);return hit===button||button.contains(hit);}), 'Tools authentication is on top once open');
    await authButton.click();
    await mobile.waitForURL(/login/);
   }

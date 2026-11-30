@@ -128,7 +128,10 @@ orders and hides the charts of each Data tab view (charts a view gains appear
 there automatically). The editor shows a
 live preview, lists the changes before saving, and has a short guide on first use
 (the **?** button shows it again). Layouts are saved per user and station.
-Telemetry values can be
+On a phone (900 px wide or less) the sidebar button opens the pages as a
+pop-out over a light veil; tapping anywhere outside it (page or header) only
+closes it, without pressing what is underneath, and Escape or the Android back
+button/gesture closes it too, staying on the current page. Telemetry values can be
 pinned to the centered status bar. The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.

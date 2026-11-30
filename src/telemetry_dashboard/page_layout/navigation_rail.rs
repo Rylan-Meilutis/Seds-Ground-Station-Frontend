@@ -21,6 +21,85 @@ pub(in crate::telemetry_dashboard) fn close_after_mobile_selection(mut collapsed
     });
 }
 
+/// A phone's navigation pop-out while it is open: Escape, the browser's back
+/// and Android's back button or gesture close it. Opening pushes one history
+/// entry (same URL, marked state); the Android shell's back (`WryActivity`
+/// `onKeyDown`: `canGoBack` -> `goBack`) and a browser's back pop it, which
+/// reports `dismiss`. Closing any other way pops that entry again so the
+/// history never grows. Focus moves to the current page's link on open, stays
+/// inside the panel (and its toggle) on Tab, and returns to the header toggle
+/// on close. Above 900 px wide the sidebar is a column, not a pop-out: the
+/// script waits. iOS has no back gesture in the app's web view.
+const POPOUT_JS: &str = r#"
+window.__gs26NavPopoutEnd?.('replaced');
+const MARK = 'gs26NavPopout';
+const phone = window.matchMedia('(max-width:900px)');
+const ours = () => !!(history.state && history.state[MARK] === true);
+const toggle = () => document.querySelector('.gs26-mobile-sidebar-toggle');
+let done = false, active = false;
+const items = rail => [toggle(), ...rail.querySelectorAll('a[href],button:not([disabled])')].filter(e => e && e.getClientRects().length);
+const onPop = () => { if (active && !ours()) end('dismiss'); };
+const onKey = e => {
+  const rail = document.getElementById('gs26-sidebar-navigation');
+  if (!active || !rail) return;
+  if (e.key === 'Escape' || e.key === 'Esc') { e.preventDefault(); e.stopPropagation(); end('dismiss'); return; }
+  if (e.key !== 'Tab') return;
+  const list = items(rail);
+  if (!list.length) return;
+  // The toggle sits in the header, outside the panel in document order, so
+  // step through [toggle, ...panel] explicitly and wrap at either end.
+  const at = list.indexOf(document.activeElement), n = list.length;
+  e.preventDefault();
+  list[at < 0 ? (e.shiftKey ? n - 1 : 0) : (at + (e.shiftKey ? n - 1 : 1)) % n].focus();
+};
+const popEntry = () => {
+  if (!ours()) return;
+  window.__gs26NavBack = new Promise(resolve => {
+    const finish = () => { removeEventListener('popstate', finish); clearTimeout(timer); window.__gs26NavBack = null; resolve(); };
+    const timer = setTimeout(finish, 800);
+    addEventListener('popstate', finish);
+  });
+  history.back();
+};
+const begin = async () => {
+  if (window.__gs26NavBack) await window.__gs26NavBack;
+  if (done || active || !phone.matches) return;
+  active = true;
+  if (!ours()) history.pushState({ [MARK]: true }, '', location.href);
+  addEventListener('popstate', onPop);
+  document.addEventListener('keydown', onKey, true);
+  const rail = document.getElementById('gs26-sidebar-navigation');
+  const target = rail?.querySelector('nav a[aria-current="page"]') || rail?.querySelector('a[href]');
+  target?.focus({ preventScroll: true });
+};
+const release = refocus => {
+  if (!active) return;
+  active = false;
+  removeEventListener('popstate', onPop);
+  document.removeEventListener('keydown', onKey, true);
+  const rail = document.getElementById('gs26-sidebar-navigation');
+  const at = document.activeElement;
+  if (refocus && (!at || at === document.body || rail?.contains(at))) toggle()?.focus({ preventScroll: true });
+};
+const onMedia = () => { if (phone.matches) begin(); else { release(false); popEntry(); } };
+function end(reason) {
+  if (done) return;
+  done = true;
+  phone.removeEventListener('change', onMedia);
+  if (window.__gs26NavPopoutEnd === end) delete window.__gs26NavPopoutEnd;
+  if (reason !== 'replaced') { release(true); popEntry(); }
+  dioxus.send(reason);
+}
+window.__gs26NavPopoutEnd = end;
+phone.addEventListener('change', onMedia);
+begin();
+"#;
+
+/// Ends the open pop-out's session (`POPOUT_JS`) when Rust closed the panel.
+fn end_popout_session() {
+    document::eval("window.__gs26NavPopoutEnd?.('closed');");
+}
+
 /// The sidebar's sections, in display order.
 pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
     "Mission",
@@ -82,10 +161,33 @@ pub(in crate::telemetry_dashboard) fn NavigationRail(
     on_settings: EventHandler<()>,
     collapsed: bool,
     on_toggle: EventHandler<()>,
+    /// Close the phone pop-out (tap outside, Escape, back).
+    on_dismiss: EventHandler<()>,
     warning_alert: bool,
     error_alert: bool,
 ) -> Element {
+    use_effect(use_reactive((&collapsed,), move |(collapsed,)| {
+        if collapsed {
+            end_popout_session();
+            return;
+        }
+        spawn(async move {
+            let mut session = document::eval(POPOUT_JS);
+            if let Ok(message) = session.recv::<String>().await
+                && message == "dismiss"
+            {
+                on_dismiss.call(());
+            }
+        });
+    }));
+    use_drop(end_popout_session);
     rsx! {
+     // Phone pop-out only (CSS hides it otherwise). It takes the whole tap
+     // outside the panel, pointerdown through click, so nothing under it is
+     // activated; it closes on the click, after the sequence has ended.
+     if !collapsed {
+      div {class:"gs26-navigation-backdrop","aria-hidden":"true",onclick:move |_|on_dismiss.call(())}
+     }
      aside {id:"gs26-sidebar-navigation",class:"gs26-navigation-rail","aria-label":"{title} pages", "data-collapsed":collapsed.to_string(),
       button {class:"gs26-rail-toggle",title:if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-label":if collapsed {"Expand sidebar"}else{"Collapse sidebar"},"aria-expanded":(!collapsed).to_string(),onclick:move |_|on_toggle.call(()),
        svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:if collapsed {"M9 5l7 7-7 7"}else{"M15 5l-7 7 7 7"}}}
@@ -127,7 +229,25 @@ fn NavigationLink(
 #[cfg(test)]
 mod tests {
     use super::super::{MainTab, main_tab_to_str};
-    use super::icon;
+    use super::{POPOUT_JS, icon};
+
+    /// Back on Android is the WebView's `goBack`, so the open pop-out must own
+    /// one history entry that back pops and every other close removes.
+    #[test]
+    fn popout_owns_one_history_entry_and_closes_on_escape_and_back() {
+        for needle in [
+            "history.pushState({ [MARK]: true }, '', location.href)",
+            "addEventListener('popstate', onPop)",
+            "history.back();",
+            "e.key === 'Escape'",
+            "dioxus.send(reason)",
+            "window.matchMedia('(max-width:900px)')",
+        ] {
+            assert!(POPOUT_JS.contains(needle), "{needle}");
+        }
+        let css = include_str!("navigation_rail.css");
+        assert!(css.contains(".gs26-navigation-backdrop{display:none}"));
+    }
 
     /// Every tab in turn; adding a tab without extending this fails to compile.
     fn next(tab: MainTab) -> Option<MainTab> {
