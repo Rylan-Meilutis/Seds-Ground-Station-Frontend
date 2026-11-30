@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -62,15 +63,15 @@ import com.ubseds.gs26.wear.hasLocationPermission
 import com.ubseds.gs26.wear.rememberHeading
 import kotlin.math.abs
 import android.view.HapticFeedbackConstants
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import com.ubseds.gs26.wear.core.MapCamera
 import com.ubseds.gs26.wear.core.MapGeometry
-import com.ubseds.gs26.wear.core.MapOrientation
 import com.ubseds.gs26.wear.core.PositionSource
 import com.ubseds.gs26.wear.hasHeadingSensor
 import kotlin.math.floor
+import kotlinx.coroutines.delay
 
 /**
  * Recovery compass. The watch's own GPS and rotation-vector sensor run only
@@ -88,11 +89,14 @@ import kotlin.math.floor
  * one, no reading yet) the map stays north-up, the orientation button shows
  * north-up and cannot turn heading-up on, and the dot has no facing wedge;
  * heading-up comes back when a heading arrives. Rotary
- * input zooms (a tick at every whole level, within the cached levels); a
- * drag pans (and stops following), two fingers turn and pinch, a drag from
- * the left or right edge changes tab. The button at 9 o'clock shows north
- * and switches north-up / heading-up (drag it around to turn the map); the
- * one at 3 o'clock re-centres. The watch dot carries a wedge for the way
+ * input zooms (a tick at every whole level, within the cached levels); two
+ * fingers turn and pinch. One-finger swipes always belong to the pager, so
+ * the page is left like any other: a drag pans (and stops following) only
+ * in pan mode, turned on with the pan button (3 o'clock, upper; a check
+ * mark ends it, as do the locate button, leaving the page and 10 s without
+ * a drag; not offered with TalkBack). The button at 9 o'clock shows north
+ * and switches north-up / heading-up (in pan mode drag it around to turn
+ * the map); the lower one at 3 o'clock re-centres. The watch dot carries a wedge for the way
  * the watch faces and an arrow toward the target on screen; the text sits
  * on dark plates at the top and the bottom. Switching target returns to
  * the fitted zoom.
@@ -167,6 +171,7 @@ fun CompassPage(
 
     // Map background: the camera (follow, orientation, pan, rotary zoom).
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
+    val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
     val selectedPos = Compass.position(targets[selected], userPos)
@@ -188,12 +193,22 @@ fun CompassPage(
             haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
-    val edgePx = with(LocalDensity.current) { PAGER_EDGE.toPx() }
+    // Pan mode: off when the page is left or TalkBack runs, and after 10 s without a drag.
+    val talkBack = rememberTouchExploration()
+    LaunchedEffect(visible, talkBack) { if (!visible || talkBack) camera = camera.endPanMode() }
+    LaunchedEffect(camera.panMode, camera.panTouchedMs) {
+        if (camera.panMode) {
+            delay(MapCamera.PAN_IDLE_MS)
+            camera = camera.endPanIfIdle(System.currentTimeMillis())
+        }
+    }
     // The gesture handlers read the camera state when they run, so every
     // move builds on the previous one.
+    val panMode by rememberUpdatedState(camera.panMode)
     val onPan by rememberUpdatedState { d: Offset ->
         camera.viewCenter(userPos ?: selectedPos)?.let { from ->
             camera = camera.pan(d.x.toDouble(), d.y.toDouble(), from, camera.viewZoom(fitZoom, zoomRange), headingTrue)
+                .touchPan(System.currentTimeMillis())
         }
     }
     val onTwist by rememberUpdatedState { deg: Double, levels: Double ->
@@ -215,11 +230,11 @@ fun CompassPage(
             }
             .then(
                 if (showMap) {
-                    // Drag pans, two fingers turn and pinch; a drag from the
-                    // left or right edge still changes tab.
+                    // Two fingers turn and pinch; one finger pans only in pan
+                    // mode, else the swipe goes to the pager.
                     Modifier.pointerInput(Unit) {
                         mapGestures(
-                            edgePx = edgePx,
+                            panMode = { panMode },
                             onPan = { d -> onPan(d) },
                             onTwist = { deg, levels -> onTwist(deg, levels) },
                         )
@@ -257,17 +272,24 @@ fun CompassPage(
             Banners(banners)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val hints = buildList {
+                    if (showMap && camera.panMode) add("Drag to move the map" to Dim)
                     when {
                         !permitted && !fromPhone -> Unit
                         fromPhone -> add("Phone GPS · no watch fix" to Amber)
                         userPos == null -> add("Waiting for watch GPS" to Dim)
                         view.nearText != null -> add(view.nearText!! to Amber)
-                        showMap && !headingAvailable && camera.orientation == MapOrientation.HEADING ->
-                            add("No compass · map north up" to Dim)
-                        !showMap && !headingAvailable -> add("No compass on this watch" to Dim)
                     }
-                    if (heading?.needsCalibration == true) add("Move watch in a figure-8" to Amber)
-                }
+                    // Why no imagery shows (core `tileHint`): none yet, still
+                    // arriving, or the view is outside the cached area.
+                    if (showMap && mapCenter != null) {
+                        MapTiles.tileHint(
+                            settings.map.enabled, manifest, cachedKeys,
+                            MapTiles.covers(cachedKeys, mapCenter.lat, mapCenter.lon, zoom), mapCenter,
+                        )?.let { add(it to Dim) }
+                    }
+                    Compass.headingHint(showMap, headingAvailable, heading?.needsCalibration == true, camera.orientation)
+                        ?.let { add(it to if (headingAvailable) Amber else Dim) }
+                }.take(if (showMap) 2 else 3)
                 val allow: @Composable () -> Unit = {
                     if (!permitted) {
                         Chip(
@@ -291,8 +313,10 @@ fun CompassPage(
                 rotationDeg = rotation,
                 headingUp = camera.headingUp(headingTrue),
                 headingAvailable = headingTrue != null,
+                showPan = !talkBack,
                 onOrientation = { camera = camera.tapOrientation(headingTrue != null) },
-                onTurn = { deg -> camera = camera.rotate(deg, headingTrue) },
+                onTurn = { deg -> camera = camera.rotate(deg, headingTrue).touchPan(System.currentTimeMillis()) },
+                onPanMode = { camera = camera.togglePanMode(System.currentTimeMillis()) },
                 onLocate = { camera = camera.tapLocate() },
             )
         }
@@ -335,7 +359,7 @@ private fun MapText(
         Plate(Modifier.padding(horizontal = 48.dp)) {
             Text(view.distanceText, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(
-                listOfNotNull(view.bearingText, view.ageLine).joinToString(" · "),
+                view.bearingLine,
                 fontSize = 10.sp, color = OnPlateDim, textAlign = TextAlign.Center, maxLines = 2,
             )
         }
@@ -433,4 +457,18 @@ private fun Arrow(deg: Double, color: Color, hollow: Boolean = false) {
             if (hollow) drawPath(path, color, style = Stroke(width = 3f)) else drawPath(path, color)
         }
     }
+}
+
+/** TalkBack (touch exploration) is on: pan mode is not offered, its swipes are TalkBack's. */
+@Composable
+private fun rememberTouchExploration(): Boolean {
+    val context = LocalContext.current
+    val manager = remember { context.getSystemService(AccessibilityManager::class.java) }
+    val on = remember { mutableStateOf(manager?.isTouchExplorationEnabled == true) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on.value = it }
+        manager?.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager?.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on.value
 }

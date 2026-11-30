@@ -27,6 +27,7 @@ import androidx.wear.compose.material.ToggleChip
 import com.ubseds.gs26.wear.PhoneLink
 import com.ubseds.gs26.wear.core.MapCredit
 import com.ubseds.gs26.wear.core.MapManifest
+import com.ubseds.gs26.wear.core.MapTiles
 import com.ubseds.gs26.wear.core.VoiceSetting
 import com.ubseds.gs26.wear.core.WatchSettings
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.NORTH_MAGNETIC
@@ -214,6 +215,15 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
                 label = { Text("Map background", fontSize = 12.sp) },
                 toggleControl = { Switch(checked = s.map.enabled) },
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            // The tile cache (core `tileStatusText`): none yet, how many of the
+            // phone's set arrived, or how many and the area they cover.
+            Text(
+                MapTiles.tileStatusText(s.map.enabled, manifest, tileKeys),
+                fontSize = 10.sp, color = Dim, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             )
         }
         for (t in targets) {

@@ -38,6 +38,7 @@ struct SettingsView: View {
                         }
                         NavigationLink("Targets (\(s.compass.targets.count))") { TargetsEditor() }
                         Toggle("Map background", isOn: binding(\.map.enabled, set: { $0.map.enabled = $1 }))
+                        MapTileStatus(tiles: link.tiles, enabled: s.map.enabled)
                     }
                     Section("Direct link") {
                         Text(directText).font(.footnote)
@@ -86,6 +87,19 @@ struct SettingsView: View {
 
     private func binding<T>(_ path: KeyPath<WatchSettings, T>, set: @escaping (inout WatchSettings, T) -> Void) -> Binding<T> {
         settingsBinding(link, path, set: set)
+    }
+}
+
+/// The map tile cache (WatchCore `tileStatusText`): none yet, how many of
+/// the phone's set arrived, or how many and the area they cover.
+struct MapTileStatus: View {
+    @ObservedObject var tiles: TileStore
+    let enabled: Bool
+
+    var body: some View {
+        Text(MapTiles.tileStatusText(enabled: enabled, manifest: tiles.manifest, cached: tiles.keys))
+            .font(.footnote)
+            .foregroundStyle(.secondary)
     }
 }
 
