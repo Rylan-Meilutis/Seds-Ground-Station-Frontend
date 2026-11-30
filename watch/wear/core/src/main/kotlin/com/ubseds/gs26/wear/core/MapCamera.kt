@@ -33,6 +33,12 @@ data class ScreenOffset(val x: Double, val y: Double)
  * the rotation while free, and the rotation kept while heading-up without
  * follow (panned away). [zoomOffset] is zoom levels from the zoom fitted to
  * the target (rotary input changes it).
+ *
+ * [panMode]: one-finger drags move the map only in pan mode, turned on with
+ * the pan button; otherwise every swipe belongs to the page pager, so the map
+ * page can always be left like any other page. Pan mode ends with the pan
+ * button, the locate button, on leaving the page, or after [PAN_IDLE_MS]
+ * without touching the map ([panTouchedMs], the last toggle or drag).
  */
 data class MapCamera(
     val follow: Boolean = true,
@@ -41,7 +47,24 @@ data class MapCamera(
     val center: LatLon? = null,
     val heldRotationDeg: Double = 0.0,
     val zoomOffset: Double = 0.0,
+    val panMode: Boolean = false,
+    val panTouchedMs: Long = 0,
 ) {
+    /** The pan button: pan mode on or off. */
+    fun togglePanMode(nowMs: Long): MapCamera = copy(panMode = !panMode, panTouchedMs = nowMs)
+
+    /** A drag in pan mode keeps it on. */
+    fun touchPan(nowMs: Long): MapCamera = if (panMode) copy(panTouchedMs = nowMs) else this
+
+    /** Pan mode has been idle for [PAN_IDLE_MS]. */
+    fun panIdle(nowMs: Long): Boolean = panMode && nowMs - panTouchedMs >= PAN_IDLE_MS
+
+    /** Ends an idle pan mode (checked about once a second). */
+    fun endPanIfIdle(nowMs: Long): MapCamera = if (panIdle(nowMs)) copy(panMode = false) else this
+
+    /** Leaving the page (or TalkBack on) ends pan mode. */
+    fun endPanMode(): MapCamera = if (panMode) copy(panMode = false) else this
+
     /**
      * Rotation drawn, degrees clockwise: 0 north-up, the held angle while
      * free, the negated true heading while heading-up and following, the
@@ -97,13 +120,17 @@ data class MapCamera(
         MapOrientation.HEADING, MapOrientation.FREE -> copy(orientation = MapOrientation.NORTH)
     }
 
-    /** The locate button: back to the watch and following; while already following, back to the fitted zoom. */
-    fun tapLocate(): MapCamera = if (follow) copy(zoomOffset = 0.0) else copy(follow = true, center = null)
+    /** The locate button: back to the watch and following; while already following, back to the fitted zoom. Either way pan mode ends. */
+    fun tapLocate(): MapCamera =
+        if (follow) copy(zoomOffset = 0.0, panMode = false) else copy(follow = true, center = null, panMode = false)
 
     /** Another target: back to its fitted zoom. */
     fun targetChanged(): MapCamera = copy(zoomOffset = 0.0)
 
     companion object {
+        /** Pan mode ends this long after the last drag (or the toggle). */
+        const val PAN_IDLE_MS = 10_000L
+
         /**
          * The compass page draws the map when the map background is on, it
          * has a centre, and some tiles are cached or the watch has no

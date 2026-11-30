@@ -170,4 +170,41 @@ class MapTilesVectorsTest {
         // replan is phone-side only; the watch never needs it, but the vectors stay readable here.
         assertTrue(cases("replan").any { it["replan"]!!.jsonPrimitive.boolean })
     }
+
+    @Test
+    fun covers() {
+        for (c in cases("covers")) {
+            assertEquals(
+                c["name"]!!.jsonPrimitive.content,
+                c["expect"]!!.jsonPrimitive.boolean,
+                MapTiles.covers(c["keys"]!!.strings().toSet(), c["lat"]!!.d(), c["lon"]!!.d(), c["zoom"]!!.d()),
+            )
+        }
+    }
+
+    @Test
+    fun tileStatus() {
+        for (c in cases("tile_status")) {
+            val name = c["name"]!!.jsonPrimitive.content
+            val manifest = (c["manifest"] as? JsonObject)?.let { raw ->
+                val full = JsonObject(raw + mapOf("v" to kotlinx.serialization.json.JsonPrimitive(1), "type" to kotlinx.serialization.json.JsonPrimitive("map")))
+                assertNotNull(name, MapManifest.parse(full.toString()))
+                MapManifest.parse(full.toString())
+            }
+            val enabled = c["enabled"]!!.jsonPrimitive.boolean
+            val cached = c["cached"]!!.strings().toSet()
+            val want = when (c["state"]!!.jsonPrimitive.content) {
+                "off" -> TileState.Off
+                "none" -> TileState.None
+                "empty" -> TileState.Empty
+                "partial" -> TileState.Partial(c["have"]!!.jsonPrimitive.int, c["total"]!!.jsonPrimitive.int)
+                else -> TileState.Ready(c["count"]!!.jsonPrimitive.int)
+            }
+            assertEquals(name, want, MapTiles.tileState(enabled, manifest, cached))
+            assertEquals(name, c["text"]!!.jsonPrimitive.content, MapTiles.tileStatusText(enabled, manifest, cached))
+            val at = (c["at"] as? JsonArray)?.let { LatLon(it[0].d(), it[1].d()) }
+            val hint = c["hint"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            assertEquals(name, hint, MapTiles.tileHint(enabled, manifest, cached, c["view_covered"]!!.jsonPrimitive.boolean, at))
+        }
+    }
 }

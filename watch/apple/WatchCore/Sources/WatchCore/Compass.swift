@@ -22,7 +22,8 @@ public struct TargetDisplay: Equatable, Identifiable {
     public var source: String
     public var distanceM: Double?
     public var distanceText: String
-    /// Bearing in the selected north reference, e.g. `224° SW`.
+    /// Bearing in the selected north reference with it spelled out, e.g.
+    /// `224° SW true` or `214° SW mag` (as on Wear OS).
     public var bearingText: String?
     /// North reference actually used for `bearingText` (magnetic falls back
     /// to true until the watch knows the declination).
@@ -46,6 +47,9 @@ public struct TargetDisplay: Equatable, Identifiable {
     /// Age line under the bearing: `fix 12s`, or `12s since last fix` for a
     /// predicted target.
     public var ageLine: String { predicted ? "\(ageText) since last fix" : "fix \(ageText)" }
+    /// The line under the distance: bearing and fix age, `152° SE true · fix 1s`
+    /// (`bearing_line` vectors), the age alone without a bearing.
+    public var bearingLine: String { Compass.bearingLine(bearingText: bearingText, ageLine: ageLine) }
 }
 
 /// Direction cue on the compass map, in screen degrees clockwise from the
@@ -87,6 +91,25 @@ public enum Compass {
     /// face's smaller side (`facePx`) so it always reads as an arrow.
     public static func cueLengthPx(targetPx: Double, facePx: Double) -> Double {
         min(max(targetPx - cueMarkerGapPx, cueMinFraction * facePx), cueMaxFraction * facePx)
+    }
+
+    /// Bearing and fix age on one line (`bearing_line` vectors).
+    public static func bearingLine(bearingText: String?, ageLine: String) -> String {
+        [bearingText, ageLine].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The compass hint about the heading (`heading_hint` vectors): a
+    /// calibration prompt while the compass is uncalibrated; without a
+    /// compass on the map "No compass · map north up" (whatever the
+    /// orientation button was set to: without a heading the map is always
+    /// drawn north-up), "No compass" when turned by hand, and off the map
+    /// "No compass on this watch". Nil with a working compass, also before
+    /// its first reading.
+    public static func headingHint(onMap: Bool, compass: Bool, calibrate: Bool,
+                                   orientation: MapOrientation) -> String? {
+        if compass { return calibrate ? "Move your wrist in a figure-8" : nil }
+        guard onMap else { return "No compass on this watch" }
+        return orientation == .free ? "No compass" : "No compass · map north up"
     }
 
     static let cueMarkerGapPx = 10.0
@@ -140,7 +163,7 @@ public enum Compass {
             source: target.source,
             distanceM: distance,
             distanceText: distance.map { formatDistance($0, metric: metric) } ?? "--",
-            bearingText: shown.map { "\(Int($0.rounded()) % 360)° \(cardinal($0))" },
+            bearingText: shown.map { "\(Int($0.rounded()) % 360)° \(cardinal($0)) \(north == .magnetic ? "mag" : "true")" },
             north: north,
             arrowRotation: rotation,
             nearText: near ? "Within \(formatDistance(distance ?? 0, metric: metric)) — look around" : nil,

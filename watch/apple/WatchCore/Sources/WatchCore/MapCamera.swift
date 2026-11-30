@@ -36,6 +36,13 @@ public struct UserPosition: Equatable {
 /// is the rotation while free, and the rotation kept while heading-up
 /// without follow (panned away). `zoomOffset` is zoom levels from the
 /// zoom fitted to the target (the crown changes it).
+///
+/// `panMode`: one-finger drags move the map only in pan mode, turned on
+/// with the pan button; otherwise every swipe belongs to the page pager, so
+/// the map page can always be left like any other page. Pan mode ends with
+/// the pan button, the locate button, on leaving the page, or after
+/// `panIdleMs` without touching the map (`panTouchedMs`, the last toggle or
+/// drag).
 public struct MapCamera: Equatable {
     public var follow: Bool
     public var orientation: MapOrientation
@@ -43,14 +50,47 @@ public struct MapCamera: Equatable {
     public var center: LatLon?
     public var heldRotationDeg: Double
     public var zoomOffset: Double
+    public var panMode: Bool
+    public var panTouchedMs: Int64
+
+    /// Pan mode ends this long after the last drag (or the toggle).
+    public static let panIdleMs: Int64 = 10_000
 
     public init(follow: Bool = true, orientation: MapOrientation = .heading, center: LatLon? = nil,
-                heldRotationDeg: Double = 0, zoomOffset: Double = 0) {
+                heldRotationDeg: Double = 0, zoomOffset: Double = 0, panMode: Bool = false, panTouchedMs: Int64 = 0) {
         self.follow = follow
         self.orientation = orientation
         self.center = center
         self.heldRotationDeg = heldRotationDeg
         self.zoomOffset = zoomOffset
+        self.panMode = panMode
+        self.panTouchedMs = panTouchedMs
+    }
+
+    /// The pan button: pan mode on or off.
+    public mutating func togglePanMode(nowMs: Int64) {
+        panMode.toggle()
+        panTouchedMs = nowMs
+    }
+
+    /// A drag in pan mode keeps it on.
+    public mutating func touchPan(nowMs: Int64) {
+        if panMode { panTouchedMs = nowMs }
+    }
+
+    /// Pan mode has been idle for `panIdleMs`.
+    public func panIdle(nowMs: Int64) -> Bool {
+        panMode && nowMs - panTouchedMs >= Self.panIdleMs
+    }
+
+    /// Ends an idle pan mode (checked about once a second).
+    public mutating func endPanIfIdle(nowMs: Int64) {
+        if panIdle(nowMs: nowMs) { panMode = false }
+    }
+
+    /// Leaving the page (or VoiceOver on) ends pan mode.
+    public mutating func endPanMode() {
+        panMode = false
     }
 
     /// Rotation drawn, degrees clockwise: 0 north-up, the held angle while
@@ -128,8 +168,9 @@ public struct MapCamera: Equatable {
     }
 
     /// The locate button: back to the watch and following; while already
-    /// following, back to the fitted zoom.
+    /// following, back to the fitted zoom. Either way pan mode ends.
     public mutating func tapLocate() {
+        panMode = false
         if follow {
             zoomOffset = 0
         } else {
