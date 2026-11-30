@@ -171,11 +171,9 @@ impl Rate {
                     // Echo the authoritative copy either way.
                     self.force = true;
                 }
-                Some(WatchMessage::Tiles { set, have }) => {
-                    if eligible {
-                        super::map_sync::on_report(set, have);
-                    }
-                }
+                // Tiles go to every paired watch with the map on (also
+                // without a signed-in user), so their reports count too.
+                Some(WatchMessage::Tiles { set, have }) => super::map_sync::on_report(set, have),
                 Some(WatchMessage::SearchShare { sharing }) => {
                     super::search_relay::on_share(sharing);
                     self.force = true;
@@ -595,7 +593,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                 }
                 if now - last_map >= MAP_TICK_MS {
                     last_map = now;
-                    super::map_sync::tick(eligible, link, &settings).await;
+                    super::map_sync::tick(link, &settings).await;
                 }
             }
             sleep_ms(LOOP_MS).await;

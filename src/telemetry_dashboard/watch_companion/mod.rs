@@ -177,10 +177,11 @@ pub(crate) fn watch_link_diagnostics() -> String {
     let link = bridge::link_state();
     let signed_in = account_key().is_some();
     format!(
-        "{} · signed in: {} · Watch settings {}",
+        "{} · signed in: {} · Watch settings {} · {}",
         link.debug_text(),
         if signed_in { "yes" } else { "no" },
-        phone_status::eligibility_reason(COMPANION_PLATFORM, signed_in, link)
+        phone_status::eligibility_reason(COMPANION_PLATFORM, signed_in, link),
+        map_sync::status_text()
     )
 }
 
