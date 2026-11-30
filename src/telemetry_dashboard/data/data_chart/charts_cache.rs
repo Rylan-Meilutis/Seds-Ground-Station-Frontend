@@ -1,5 +1,7 @@
 //! Stream placement and the per-chart cache.
+use super::super::display_filter::FilterSpec;
 use super::*;
+use std::sync::Arc;
 
 // ============================================================
 // Internals
@@ -79,6 +81,9 @@ pub(super) struct ChartsCache {
     pub(super) generation: u64,
     pub(super) newest_ts: i64,
     pub(super) placement: HashMap<ChartSeriesKey, StreamPlacement>,
+    /// The display filters the charts were built with, and their generation.
+    pub(super) filters: Arc<HashMap<TelemetryTextId, FilterSpec>>,
+    pub(super) filter_generation: u64,
 }
 
 impl ChartsCache {
@@ -91,7 +96,43 @@ impl ChartsCache {
             generation: 0,
             newest_ts: 0,
             placement: HashMap::new(),
+            filters: Arc::default(),
+            filter_generation: 0,
         }
+    }
+
+    /// Takes up changed display filters: a chart whose filter changed is
+    /// rebuilt from the kept rows on its next draw, and its source generation
+    /// moves so views redraw. One atomic load when nothing changed.
+    pub(super) fn sync_display_filters(&mut self) {
+        let generation = super::super::display_filter::generation();
+        if generation == self.filter_generation {
+            return;
+        }
+        self.filter_generation = generation;
+        let next = super::super::display_filter::specs();
+        let changed =
+            |data_type: &TelemetryTextId| self.filters.get(data_type) != next.get(data_type);
+        let keys = self
+            .source_generation
+            .keys()
+            .chain(self.charts.keys())
+            .filter(|key| changed(&key.data_type))
+            .copied()
+            .collect::<HashSet<_>>();
+        self.filters = next;
+        if keys.is_empty() {
+            return;
+        }
+        self.generation = self.generation.wrapping_add(1).max(1);
+        for key in keys {
+            self.charts.remove(&key);
+            self.source_generation.insert(key, self.generation);
+        }
+    }
+
+    pub(super) fn filter_for(&self, key: ChartSeriesKey) -> Option<FilterSpec> {
+        self.filters.get(&key.data_type).copied()
     }
 
     pub(super) fn ingest_row(&mut self, r: &TelemetryRow) {
@@ -129,6 +170,7 @@ impl ChartsCache {
     }
 
     pub(super) fn ingest_placed_rows(&mut self, rows: &[TelemetryRow]) {
+        self.sync_display_filters();
         self.generation = self.generation.wrapping_add(1).max(1);
         // A websocket/UI flush can contain rows in a different order from their
         // receipt timestamps. Feed the fixed-bucket cache chronologically:
@@ -163,6 +205,7 @@ impl ChartsCache {
     }
 
     pub(super) fn store_rows_for_later(&mut self, rows: &[TelemetryRow]) {
+        self.sync_display_filters();
         self.generation = self.generation.wrapping_add(1).max(1);
         for row in &self.placed_rows(rows) {
             self.store_raw_row_without_prune(row);
@@ -213,8 +256,9 @@ impl ChartsCache {
             if !self.is_key_interested(key) {
                 return;
             }
+            let spec = self.filters.get(&key.data_type).copied();
             let chart = self.charts.entry(key).or_insert_with(CachedChart::new);
-            chart.ingest(r);
+            chart.ingest_filtered(r, spec);
             chart.source_generation = self.generation;
         });
     }
@@ -254,6 +298,7 @@ impl ChartsCache {
     }
 
     pub(super) fn ensure_interested_chart(&mut self, key: ChartSeriesKey) {
+        self.sync_display_filters();
         self.mark_interested(key);
         let source_generation = self.source_generation.get(&key).copied().unwrap_or(0);
         let existing_chart = self.charts.get(&key);
@@ -268,6 +313,15 @@ impl ChartsCache {
             return;
         }
         self.rebuild_chart_for_key(key, source_generation);
+    }
+
+    /// Kept rows of these data types (every sender), oldest first.
+    pub(super) fn history_rows(&self, data_types: &HashSet<TelemetryTextId>) -> Vec<TelemetryRow> {
+        self.raw_rows
+            .iter()
+            .filter(|(key, _)| data_types.contains(&key.data_type))
+            .map(|(_, row)| row.clone())
+            .collect()
     }
 
     pub(super) fn source_generation_for_key(&self, key: ChartSeriesKey) -> u64 {
@@ -300,7 +354,7 @@ impl ChartsCache {
             }
         });
         if matched {
-            chart.ingest(row);
+            chart.ingest_filtered(row, self.filter_for(key));
         }
     }
 

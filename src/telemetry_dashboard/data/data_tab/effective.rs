@@ -177,7 +177,7 @@ pub(super) fn summary_item_has_value(item: &DataSummaryItem) -> bool {
 }
 
 pub(super) fn summary_item_value(item: &DataSummaryItem) -> String {
-    let reading = super::super::latest_telemetry_reading(
+    let reading = super::super::display_filter::display_reading(
         &item.data_type,
         item.sender_id.as_deref(),
         item.index,

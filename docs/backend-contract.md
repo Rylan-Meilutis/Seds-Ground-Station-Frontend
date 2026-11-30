@@ -1075,7 +1075,7 @@ for another vehicle should only need to supply different data on these routes.
 | --- | --- |
 | Tabs, tab order, tab labels, app name, dashboard title, theme and theme presets | `/api/layout`: `main_tabs`, `branding.{app_name, dashboard_title, tab_labels}`, `theme` |
 | Which offered tabs are shown and in what order | Not backend data: a per-viewer choice in Settings → Layout. Every offered tab starts on; `main_tabs` still decides which tabs exist |
-| Data tab: tabs, subtabs, channels (`data_type`, `sender_id`, index), labels, units, formatters, chart grouping, sender split | `/api/layout` `data_tab` |
+| Data tab: tabs, subtabs, channels (`data_type`, `sender_id`, index), labels, units, formatters, chart grouping, sender split; display filters (one per source, applied to the Data tab and dashboard cards; a device choice per group wins: [backend-api.md](backend-api.md) "Data display filters") | `/api/layout` `data_tab` (`display_filter`, `default_display_filter`) |
 | Connection/network tabs, board labels | `/api/layout` `connection_tab`, `network_tab`; `/api/boards` `board_label`; `/api/network_topology` |
 | Actions: buttons, commands, labels, groups, colours | `/api/layout` `actions_tab`; enable/blink/reason from `/api/action_policy` |
 | State tab content, flight-phase naming version | `/api/layout` `state_tab`, `flight_phase_version`, `test_fire_mode` |

@@ -3,6 +3,8 @@
 //! Stored per group on this device (unchanged): no `gs26_data_filter::{id}`
 //! key and no `gs26_data_filter_param::{id}::*` key = the station's default;
 //! otherwise the key names the filter and the param keys its values.
+//! [`client_filter`] turns that into the filter the displays apply
+//! (`data::display_filter`): this device's choice, else the station's.
 use super::form_controls::{NumberWithUnit, SelectOption, SettingSelect};
 use super::layout::ThemeConfig;
 use super::{localized_copy, persist};
@@ -12,6 +14,9 @@ use std::collections::HashMap;
 
 /// The select value for "use the station's default".
 pub(in crate::telemetry_dashboard) const STATION_DEFAULT: &str = "station";
+
+/// A group's station default when its views (subtabs) carry different filters.
+pub(in crate::telemetry_dashboard) const MIXED: &str = "mixed";
 
 /// Every filter, in menu order.
 pub(in crate::telemetry_dashboard) const FILTER_KINDS: [&str; 9] = [
@@ -89,7 +94,7 @@ pub(in crate::telemetry_dashboard) fn selected_choice(
         Some(kind) => kind.to_string(),
         // A saved value without a saved kind is an explicit choice of the
         // station's filter with that value (as before).
-        None if params_overridden => backend_default.to_string(),
+        None if params_overridden && backend_default != MIXED => backend_default.to_string(),
         None => STATION_DEFAULT.to_string(),
     }
 }
@@ -107,13 +112,45 @@ pub(in crate::telemetry_dashboard) fn filter_params(kind: &str) -> &'static [&'s
 }
 
 fn fallback(param: &str) -> f32 {
-    match param {
-        "window_ms" => 500.0,
-        "cutoff_hz" => 8.0,
-        "alpha" => 0.25,
-        "deadband" => 0.1,
-        _ => 10.0,
-    }
+    crate::telemetry_dashboard::display_filter::param_fallback(param)
+}
+
+/// This device's filter for a data group: `None` keeps the station's
+/// default; otherwise the saved filter with its saved values (a value not
+/// saved is the station's, else the default).
+pub(in crate::telemetry_dashboard) fn client_filter(
+    row: &DataFilterSettingsRow,
+) -> Option<super::layout::DataDisplayFilter> {
+    let stored = persist::get_string(&storage_key(&row.id));
+    let choice = selected_choice(
+        None,
+        stored.as_deref(),
+        has_param_override(&row.id),
+        &row.backend_default,
+    );
+    let kind = crate::telemetry_dashboard::display_filter::kind_from_key(&choice)?;
+    let param = |param: &str| {
+        persist::get_string(&param_storage_key(&row.id, param))
+            .and_then(|raw| raw.trim().parse::<f32>().ok())
+            .filter(|value| value.is_finite())
+            .or_else(|| row.backend_param(param))
+    };
+    Some(super::layout::DataDisplayFilter {
+        enabled: true,
+        kind,
+        window_ms: param("window_ms")
+            .filter(|value| *value >= 1.0)
+            .map(|value| value.round() as u64),
+        cutoff_hz: param("cutoff_hz"),
+        alpha: param("alpha"),
+        deadband: param("deadband"),
+        max_rate_per_sec: param("max_rate_per_sec"),
+    })
+}
+
+/// Applies a changed choice to the displayed data at once.
+fn apply_choices() {
+    crate::telemetry_dashboard::display_filter::reload_client_choices();
 }
 
 fn format_number(value: f32) -> String {
@@ -137,6 +174,7 @@ fn filter_label(language: &str, kind: &str) -> String {
         "min_max" => localized_copy(language, "Min/max", "Min/max", "Min/max"),
         "deadband" => localized_copy(language, "Deadband", "Banda muerta", "Zone morte"),
         "rate_limit" => localized_copy(language, "Rate limit", "Limite de tasa", "Limite de taux"),
+        MIXED => localized_copy(language, "Per view", "Por vista", "Par vue"),
         _ => localized_copy(language, "Raw", "Sin filtro", "Brut"),
     }
 }
@@ -193,6 +231,14 @@ fn param_meta(
 
 /// The station default as one line of parameters ("Cutoff 8 Hz").
 fn station_params_text(language: &str, row: &DataFilterSettingsRow) -> String {
+    if row.backend_default == MIXED {
+        return localized_copy(
+            language,
+            "Each view has its own filter. Set by the station.",
+            "Cada vista tiene su filtro. Definido por la estacion.",
+            "Chaque vue a son filtre. Defini par la station.",
+        );
+    }
     let params = filter_params(&row.backend_default);
     if params.is_empty() {
         return localized_copy(
@@ -275,6 +321,7 @@ pub(in crate::telemetry_dashboard) fn DataFilterGroup(
             return;
         }
         data_filter_overrides.set(next);
+        apply_choices();
     };
     rsx! {
         div {
@@ -326,6 +373,7 @@ pub(in crate::telemetry_dashboard) fn DataFilterGroup(
                                         let mut next = data_filter_overrides.read().clone();
                                         next.entry(row_id.clone()).or_insert_with(|| kind.clone());
                                         data_filter_overrides.set(next);
+                                        apply_choices();
                                     },
                                 }
                             }

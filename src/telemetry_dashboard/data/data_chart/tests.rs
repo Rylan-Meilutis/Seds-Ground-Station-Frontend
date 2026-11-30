@@ -654,3 +654,60 @@ fn combined_canvas_paths_join_chunk_carry_segments_into_one_stroke() {
         "chunk carry-in points should continue the same stroked path instead of starting a new subpath"
     );
 }
+
+#[test]
+fn a_display_filter_change_rebuilds_the_chart_from_its_kept_rows() {
+    use crate::telemetry_dashboard::display_filter::{
+        FilterSpec, TEST_GUARD, install_specs_for_tests,
+    };
+    let _guard = TEST_GUARD
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let source = "FILTER_TEST_CHART";
+    let mut cache = super::ChartsCache::new();
+    let key = super::ChartSeriesKey::from_query(source);
+    cache.mark_interested(key);
+    let rows = [(0, 0.0), (40, 10.0), (80, 10.0)]
+        .map(|(offset, value)| sourced_row(source, 1_700_000_000_000 + offset, value));
+    let last_values = |cache: &super::ChartsCache| {
+        cache.charts[&key]
+            .buckets
+            .iter()
+            .map(|bucket| bucket.last[0])
+            .collect::<Vec<_>>()
+    };
+    install_specs_for_tests(&[]);
+    cache.ingest_rows(&rows);
+    assert_eq!(last_values(&cache), vec![0.0, 10.0, 10.0]);
+
+    install_specs_for_tests(&[(source, FilterSpec::ExponentialAverage { alpha: 0.5 })]);
+    let before = cache.source_generation_for_key(key);
+    cache.ensure_interested_chart(key);
+    assert!(
+        cache.source_generation_for_key(key) > before,
+        "views redraw when the filter changes"
+    );
+    assert_eq!(last_values(&cache), vec![0.0, 5.0, 7.5]);
+    // New rows go through the filter too.
+    cache.ingest_rows(&[sourced_row(source, 1_700_000_000_120, 10.0)]);
+    assert_eq!(last_values(&cache), vec![0.0, 5.0, 7.5, 8.75]);
+
+    install_specs_for_tests(&[]);
+    cache.ensure_interested_chart(key);
+    assert_eq!(last_values(&cache), vec![0.0, 10.0, 10.0, 10.0]);
+}
+
+fn sourced_row(data_type: &str, received: i64, value: f32) -> TelemetryRow {
+    TelemetryRow {
+        over_range: 0,
+        over_range_low: 0,
+        source_timestamp_ms: None,
+        timestamp_ms: received,
+        received_timestamp_ms: received,
+        data_type: data_type.to_string(),
+        data_type_id: Default::default(),
+        sender_id: String::new(),
+        sender_id_id: Default::default(),
+        values: vec![Some(value)],
+    }
+}

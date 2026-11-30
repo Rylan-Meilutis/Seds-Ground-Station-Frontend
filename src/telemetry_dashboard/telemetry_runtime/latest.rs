@@ -109,6 +109,7 @@ pub(in crate::telemetry_dashboard) fn reset_latest_telemetry(rows: &[TelemetryRo
             update_latest_telemetry_locked(&mut latest, &mut latest_by_type, row);
         }
     }
+    display_filter::reseed_latest(rows);
     reset_telemetry_packet_counts(rows);
 }
 
@@ -127,6 +128,7 @@ pub(in crate::telemetry_dashboard) fn update_latest_telemetry_batch(rows: &[Tele
             );
         }
     }
+    display_filter::observe_live_rows(rows);
     note_sender_packet_count_batch(rows);
 }
 
@@ -192,6 +194,7 @@ pub(in crate::telemetry_dashboard) fn reseed_latest_telemetry(rows: &[TelemetryR
             monotonic_now_ms() as i64,
         );
     }
+    display_filter::reseed_latest(rows);
     reset_telemetry_packet_counts(rows);
 }
 
@@ -502,6 +505,27 @@ pub(crate) fn latest_telemetry_row(
             }
         }
     }
+}
+
+/// The latest row of every sender of a data type.
+pub(crate) fn latest_telemetry_rows_of_type(data_type: &str) -> Vec<TelemetryRow> {
+    let data_type_id = intern_telemetry_text(data_type);
+    let senders: Vec<TelemetryTextId> = LATEST_TELEMETRY
+        .lock()
+        .map(|latest| {
+            latest
+                .values()
+                .filter(|sample| sample.data_type == data_type_id)
+                .map(|sample| sample.sender_id)
+                .collect()
+        })
+        .unwrap_or_default();
+    senders
+        .into_iter()
+        .filter_map(|sender| {
+            latest_telemetry_row(data_type, Some(resolve_telemetry_text(sender).as_ref()))
+        })
+        .collect()
 }
 
 /// Returns a single channel from the latest telemetry row for the given key.

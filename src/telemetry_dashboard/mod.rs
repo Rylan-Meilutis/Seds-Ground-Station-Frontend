@@ -35,6 +35,7 @@ use boards::{
     daq_dac_panel, igniter_sense_panel, sd_board_download,
 };
 use calibration::calibration_tab;
+pub(crate) use data::display_filter;
 pub(crate) use data::over_range;
 use data::{custom_dashboard, data_groups, detailed_tab, raw_streams_tab};
 pub use data::{data_chart, data_tab};

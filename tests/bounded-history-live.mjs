@@ -8,8 +8,10 @@ const source=fs.readFileSync('tests/operation-workflow.mjs','utf8');
 const boundary=source.indexOf('\ntry {\n const context=');
 if(boundary<0)throw Error('Operation fixture boundary changed');
 const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
+// Raw readings: this test checks exact live values, not display filters
+// (tests/data-display-filter-browser.mjs), so the layout's filters are dropped.
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
-fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=JSON.parse(fs.readFileSync(process.env.GS_CHAMBER_LAYOUT,'utf8'));
+fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=JSON.parse(fs.readFileSync(process.env.GS_CHAMBER_LAYOUT,'utf8'),(key,value)=>key==='display_filter'||key==='default_display_filter'?undefined:value);
 const sampled=JSON.parse(fs.readFileSync(process.env.GS_HISTORY_FIXTURE||'/tmp/gs-display-history-sampled-20261030.json','utf8'));assert(sampled.length<=12000);const end=Math.max(...sampled.map(row=>row.timestamp_ms));const offset=Date.now()-end;for(const row of sampled)row.timestamp_ms+=offset;let historyRequests=0;`);
 const extras=fixture.indexOf("for(const id of ['LOADCELL','DAQ'])"),serverStart=fixture.indexOf('\n\nconst server=',extras);
 if(extras>=0&&serverStart>extras)fixture=fixture.slice(0,extras)+fixture.slice(serverStart);
