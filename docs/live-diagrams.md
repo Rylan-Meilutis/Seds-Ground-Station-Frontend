@@ -10,14 +10,39 @@ keep working (a station label still replaces the name). The module is still
 
 | Station mode | View | Shows |
 | --- | --- | --- |
-| Normal, HITL, testing | **Flight: fill system and vehicle on the pad** (`flight`) | The fill plumbing with the KG50 under the motor (fill mass), and the vehicle's AV bay: boards, buses, the radio to the GS and RRLS, the data the flight computer uses (its own IMU and barometer, GPS from the RF board; no magnetometer), the estimator, pyro channels, outputs and SD logging. No KG1000, no chamber PT. |
-| Test fire | **Test fire: fill system and motor on the stand** (`test_fire`) | The fill plumbing and the motor on the stand with the KG50, the KG1000 (thrust) and the chamber PT. No AV bay. |
-| Integrated ground test | **Integrated ground test: stand and rocket** (`ground_test`) | The test-fire view; while the test runs, the rocket on the ground as a second body with its replaying FC. |
-| Any (picked by hand) | **System overview** (`network`) | The network topology with live board and link health. |
+| Normal, HITL, testing | **Flight: fill system and vehicle on the pad** (`flight`) | The fill plumbing with the KG50 under the motor (fill mass), and the vehicle's AV bay: boards, buses, the radio to the GS and RRLS, the data the flight computer uses (its own IMU and barometer, GPS from the RF board; no magnetometer), the estimator, pyro channels, outputs and SD logging. The station's link health to the fill system, the AV bay and the RRLS. No KG1000, no chamber PT. |
+| Test fire | **Test fire: fill system and motor on the stand** (`test_fire`) | The fill plumbing and the motor on the stand with the KG50, the KG1000 (thrust) and the chamber PT, and the fill system's link health. No AV bay. |
+| Integrated ground test | **Integrated ground test: stand and rocket** (`ground_test`) | The test-fire view; while the test runs, the rocket on the ground as a second body with its replaying FC, and the AV bay's link health. |
+| Any (picked by hand) | **System overview** (`network`) | The network topology with live board health and the fill system, AV bay and RRLS link health. |
 
 In every view each valve shows whether it is open, closed, pending or stale,
 each line shows which fluid is flowing, and pressures and masses sit where they
 are measured.
+
+### Link health
+
+What the diagram shows about the station's links comes from the station, not
+from the client: `GET /api/network_topology` and the `NetworkTopology` frame
+carry `link_health[]` ([backend-contract.md](backend-contract.md),
+GroundStation `docs/live-diagrams.md#link-health`), and a topology binds an
+entry with `{"status": "link:<id>"}`. The client knows no link ids, boards or
+limits; it only:
+
+- shows a reading as the state and the station's summary ("Fresh · 4/4
+  boards", "Stale · 0/3 boards · 5 s ago", "Lost · not heard · 20 s ago"; idle
+  and unknown links show the summary alone). Lost is drawn in the critical
+  colour, stale greyed out;
+- draws a node or link bound to it up while fresh, down while stale or lost,
+  and neither (grey) while idle or unknown;
+- ages each entry between messages (`age_ms` plus the time since it arrived,
+  against the station's `stale_after_ms` and `lost_after_ms`), so a link turns
+  stale and then lost even when no message arrives. The binding's `stale_ms`
+  does not apply.
+
+A fresh link shows no age, so it changes nothing per second; a stale or lost
+one changes one text per second while the page is visible. The offline preview
+(demo, replays) has no station links: the readings show their `missing_text`.
+An older station without `link_health` is the same.
 
 The `spi` edge kind (the FC's IMU and barometer, the RF board's GPS) is a data
 link like `uart`.
@@ -51,7 +76,7 @@ larger text, for a wall display or OBS window capture.
 - Topologies, state rules and sources: GroundStation `docs/live-diagrams.md`.
 - Code:
   - `src/telemetry_dashboard/live_diagrams/topology.rs`: schema and validation.
-  - `derive.rs`: pure rules, unit-tested.
+  - `derive.rs`: pure rules, unit-tested (link health: `Value::Health`, `health_text`).
   - `shown.rs`: what each element shows, and its signal.
   - `render.rs`: SVG.
   - `pace.rs`: page visibility and animation frames.

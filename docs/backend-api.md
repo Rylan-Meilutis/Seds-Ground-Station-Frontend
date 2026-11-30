@@ -462,6 +462,23 @@ Enums:
 - `kind`: `router`, `endpoint`, `side`, `board`
 - `status`: `online`, `offline`, `simulated`
 
+Optional `link_health` (missing from older stations): the station's links to
+the systems it depends on, for the System overview
+([example](api-examples/network-topology.json),
+[live-diagrams.md](live-diagrams.md#link-health)):
+
+```json
+"link_health": [
+  { "id": "fill", "label": "Fill system", "state": "fresh", "age_ms": 200,
+    "stale_after_ms": 3000, "lost_after_ms": 12000, "summary": "4/4 boards",
+    "detail": "GW heard 0.2 s ago, …" }
+]
+```
+
+- `state`: `fresh`, `stale`, `lost`, `idle`, `unknown` (an unknown value reads as `unknown`)
+- `age_ms`, `stale_after_ms`, `lost_after_ms`: the client re-ages the entry with them; without them it keeps `state`
+- `summary`: shown beside the state; `detail`: the longer explanation
+
 ### `GET /api/network_time`
 
 Response type:

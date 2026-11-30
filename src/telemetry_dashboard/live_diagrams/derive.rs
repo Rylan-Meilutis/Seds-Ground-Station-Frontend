@@ -32,8 +32,33 @@ pub(crate) const STATUS_KEYS: &[&str] = &[
     "provenance",
 ];
 
+/// `topology:<sender>` (a node of the station's network topology) and
+/// `link:<id>` (a link the station judges: `link_health` of the topology)
+/// name any id; the station decides which exist.
 pub(crate) fn status_key_known(key: &str) -> bool {
-    STATUS_KEYS.contains(&key) || key.strip_prefix("topology:").is_some_and(|s| !s.is_empty())
+    STATUS_KEYS.contains(&key)
+        || ["topology:", "link:"]
+            .iter()
+            .any(|prefix| key.strip_prefix(prefix).is_some_and(|s| !s.is_empty()))
+}
+
+pub(crate) use crate::telemetry_dashboard::types::LinkHealthState as Health;
+
+/// The text a link shows: its state and the station's summary
+/// ("Fresh · 4/4 boards"); idle and unknown links show the summary alone.
+pub(crate) fn health_text(state: Health, summary: &str) -> String {
+    let word = match state {
+        Health::Fresh => "Fresh",
+        Health::Stale => "Stale",
+        Health::Lost => "Lost",
+        Health::Idle | Health::Unknown => "",
+    };
+    match (word, summary.trim()) {
+        ("", "") => "Unknown".into(),
+        ("", summary) => summary.into(),
+        (word, "") => word.into(),
+        (word, summary) => format!("{word} · {summary}"),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +68,10 @@ pub(crate) enum Value {
     Text(String),
     /// An ADC over-range telemetry channel: no valid number (shown as OVR).
     OverRange(crate::telemetry_dashboard::over_range::OverRange),
+    /// A link the station judges (`link:<id>`): its state, already aged,
+    /// and the station's summary. The station's limits apply, not the
+    /// binding's `stale_ms`.
+    Health(Health, String),
 }
 
 impl Value {
@@ -50,14 +79,16 @@ impl Value {
         match self {
             Value::Num(v) => Some(*v >= 0.5),
             Value::Bool(b) => Some(*b),
-            Value::Text(_) | Value::OverRange(_) => None,
+            Value::Health(Health::Fresh, _) => Some(true),
+            Value::Health(Health::Stale | Health::Lost, _) => Some(false),
+            Value::Text(_) | Value::OverRange(_) | Value::Health(..) => None,
         }
     }
     pub fn number(&self) -> Option<f32> {
         match self {
             Value::Num(v) => Some(*v),
             Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-            Value::Text(_) | Value::OverRange(_) => None,
+            Value::Text(_) | Value::OverRange(_) | Value::Health(..) => None,
         }
     }
 }
@@ -143,8 +174,10 @@ pub(crate) fn resolve(binding: &Binding, inputs: &dyn Inputs, stale_ms: i64) -> 
         Value::Num(v) => Value::Num(v * binding.scale),
         other => other,
     };
+    // A judged link is stale by its own state, not by the binding's limit.
+    let judged = matches!(value, Value::Health(..));
     Resolved {
-        stale: age_ms.is_some_and(|age| age > stale_ms),
+        stale: !judged && age_ms.is_some_and(|age| age > stale_ms),
         value: Some(value),
         age_ms,
         assumed: binding.assumed,
@@ -318,6 +351,8 @@ pub(crate) struct ReadingState {
     pub age_ms: Option<i64>,
     /// The bound channel is ADC over range; `text` is the OVR text.
     pub over_range: bool,
+    /// A judged link the station has lost (drawn as critical, with its age).
+    pub lost: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -594,8 +629,21 @@ pub(crate) fn reading_state(
             assumed: false,
             age_ms: None,
             over_range: false,
+            lost: false,
         };
     };
+    if let Value::Health(state, summary) = &value {
+        return ReadingState {
+            text: health_text(*state, summary),
+            stale: *state == Health::Stale,
+            missing: false,
+            warn: false,
+            assumed: false,
+            age_ms: resolved.age_ms,
+            over_range: false,
+            lost: *state == Health::Lost,
+        };
+    }
     if let Value::OverRange(state) = value {
         // Never a number and never a stale number; no unit, no warn limits.
         return ReadingState {
@@ -606,6 +654,7 @@ pub(crate) fn reading_state(
             assumed: false,
             age_ms: resolved.age_ms,
             over_range: true,
+            lost: false,
         };
     }
     let text = match (&value, reading.format) {
@@ -621,6 +670,7 @@ pub(crate) fn reading_state(
         }
         (Value::Num(v), Format::Integer) => format!("{}", v.round() as i64),
         (Value::Num(v), _) => format!("{v:.prec$}", prec = reading.precision),
+        (Value::Health(state, summary), _) => health_text(*state, summary),
     };
     let text = if reading.unit.is_empty()
         || !matches!(value, Value::Num(_))
@@ -647,6 +697,7 @@ pub(crate) fn reading_state(
         assumed: resolved.assumed,
         age_ms: resolved.age_ms,
         over_range: false,
+        lost: false,
     }
 }
 

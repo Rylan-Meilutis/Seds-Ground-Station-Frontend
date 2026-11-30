@@ -78,6 +78,7 @@ pub(crate) const CSS: &str = r#"
 .gs26-pid .pid-reading-value { font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; }
 .gs26-pid .pid-reading.stale .pid-reading-value, .gs26-pid .pid-reading.missing .pid-reading-value { fill:var(--pid-muted); font-weight:500; }
 .gs26-pid .pid-reading.warn .pid-reading-value { fill:var(--pid-warning-text); }
+.gs26-pid .pid-reading.lost .pid-reading-value { fill:var(--pid-critical); }
 .gs26-pid .pid-reading.assumed .pid-reading-value { font-style:italic; }
 .gs26-pid .pid-reading.over-range .pid-reading-value { fill:var(--pid-critical); font-weight:800; }
 .gs26-pid-wrap[data-program=true] .gs26-pid .pid-reading-value { font-size:21px; }

@@ -33,7 +33,7 @@
 .gs-pd .vl{font-size:13px;font-weight:650}.gs-pd .vs{font-size:12px;font-weight:700}.gs-pd .v.open .vs{fill:#3fd13f}.gs-pd .v.pending .vs{fill:#fab219}.gs-pd .v.stale .vs,.gs-pd .v.unknown .vs,.gs-pd .v.manual .vs{fill:#9fb0c0;font-weight:500}
 .gs-pd .rl{font-size:12px;fill:#9fb0c0}.gs-pd .rv{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
 .gs-pd .r.stale .rv,.gs-pd .r.missing .rv{fill:#7b8a99;font-weight:500}.gs-pd .r.warn .rv{fill:#fab219}
-.gs-pd .r.ovr .rv{fill:#ff6b6b}
+.gs-pd .r.ovr .rv,.gs-pd .r.lost .rv{fill:#ff6b6b}
 .gs-pd-fs{margin-left:auto;font:inherit;font-size:1.6vh;font-weight:600;padding:.6vh 1vw;border-radius:1vh;border:1px solid #3a4a5c;background:#152132;color:#e5ecf2;cursor:pointer;opacity:0;transition:opacity .3s}
 .gs-pd.awake .gs-pd-fs,.gs-pd-fs:focus-visible{opacity:1}
 .gs-pd-full{position:fixed!important;inset:0!important;z-index:2147483000;display:block!important}
@@ -65,12 +65,23 @@
     else if (b.board) { const s = (input.boards || []).find((x) => x.s === b.board); if (s) { value = s.seen; ageMs = s.age_ms ?? null; } }
     else if (b.control) { const c = (input.controls || []).find((x) => x.cmd === b.control); if (c && c.actuated != null) value = c.actuated; }
     else if (b.status) {
-      if (b.status.startsWith('topology:')) { const t = input.status?.topology?.[b.status.slice(9)]; if (t) { value = t.online; ageMs = t.age_ms ?? null; } }
+      // A link the station judged at the snapshot (diagrams::program_inputs):
+      // its state is not re-judged against the binding's stale_ms.
+      if (b.status.startsWith('link:')) { const l = input.status?.links?.[b.status.slice(5)]; if (l) { value = { health: l.state || 'unknown', summary: l.summary || '' }; ageMs = l.age_ms ?? null; } }
+      else if (b.status.startsWith('topology:')) { const t = input.status?.topology?.[b.status.slice(9)]; if (t) { value = t.online; ageMs = t.age_ms ?? null; } }
       else { const s = input.status?.[b.status]; if (s != null && s !== '') value = s; }
     }
-    return { value, ageMs, ovr, stale: ageMs != null && ageMs > staleMs, assumed: !!b.assumed };
+    const judged = value != null && typeof value === 'object';
+    return { value, ageMs, ovr, stale: !judged && ageMs != null && ageMs > staleMs, assumed: !!b.assumed };
   }
-  const truthy = (v) => (typeof v === 'boolean' ? v : typeof v === 'number' ? v >= 0.5 : null);
+  const truthy = (v) => (typeof v === 'boolean' ? v : typeof v === 'number' ? v >= 0.5
+    : v && typeof v === 'object' ? (v.health === 'fresh' ? true : v.health === 'stale' || v.health === 'lost' ? false : null) : null);
+  // Same text as the dashboard (derive.rs health_text).
+  function healthText(state, summary) {
+    const word = { fresh: 'Fresh', stale: 'Stale', lost: 'Lost' }[state] || '';
+    summary = (summary || '').trim();
+    return word && summary ? `${word} · ${summary}` : word || summary || 'Unknown';
+  }
 
   function valveState(v, input, staleMs) {
     if (!v.state) return { s: 'manual' };
@@ -146,6 +157,11 @@
       const ago = res.stale && res.ageMs != null ? ` · ${age(res.ageMs)} ago` : '';
       if (res.ovr) { readings[r.id] = { text: res.ovr + ago, stale: res.stale, ovr: true }; continue; }
       if (res.value == null) { readings[r.id] = { text: r.missing_text || '—', missing: true }; continue; }
+      if (typeof res.value === 'object') {
+        const h = res.value.health, late = (h === 'stale' || h === 'lost') && res.ageMs != null ? ` · ${age(res.ageMs)} ago` : '';
+        readings[r.id] = { text: healthText(h, res.value.summary) + late, stale: h === 'stale', lost: h === 'lost' };
+        continue;
+      }
       let text;
       if (typeof res.value === 'string') text = res.value;
       else if (r.format === 'bool' || typeof res.value === 'boolean') text = truthy(res.value) ? (r.true_text || 'On') : (r.false_text || 'Off');
@@ -274,7 +290,7 @@
     for (const rd of topo.readings || []) {
       const r = refs.readings[rd.id], s = st.readings[rd.id];
       r.g.style.display = visible(rd.when, st.igt) ? '' : 'none';
-      r.g.setAttribute('class', `r${s.stale ? ' stale' : ''}${s.missing ? ' missing' : ''}${s.warn ? ' warn' : ''}${s.ovr ? ' ovr' : ''}`);
+      r.g.setAttribute('class', `r${s.stale ? ' stale' : ''}${s.missing ? ' missing' : ''}${s.warn ? ' warn' : ''}${s.ovr ? ' ovr' : ''}${s.lost ? ' lost' : ''}`);
       r.value.textContent = s.text;
     }
   }
