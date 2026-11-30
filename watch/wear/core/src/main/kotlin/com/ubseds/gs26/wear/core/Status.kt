@@ -142,18 +142,11 @@ class AutoCycle(nowMs: Long, autostart: Boolean) {
         if (!isPaused) lastMoveMs = nowMs
     }
 
-    fun secondsToNext(nowMs: Long, intervalS: Int): Int? {
-        if (isPaused) return null
-        val remaining = (lastMoveMs + intervalS.coerceAtLeast(1) * 1000L - nowMs).coerceAtLeast(0)
-        return ((remaining + 999) / 1000).toInt()
-    }
-
-    /** "2/5 · next in 3s" or "2/5 · paused"; empty without items. */
-    fun footer(nowMs: Long, intervalS: Int, count: Int): String {
+    /** "2/5" or "2/5 · paused"; empty without items. No countdown: a ticking number pulls the eye off the data. */
+    fun footer(count: Int): String {
         if (count <= 0) return ""
         val position = "${minOf(index, count - 1) + 1}/$count"
-        val s = secondsToNext(nowMs, intervalS) ?: return "$position · paused"
-        return "$position · next in ${s}s"
+        return if (isPaused) "$position · paused" else position
     }
 }
 

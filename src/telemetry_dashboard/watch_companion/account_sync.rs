@@ -32,7 +32,9 @@ impl LocalRecord {
     /// Applies an edit from the phone or the watch. Returns false when the
     /// edit is older than the current copy or changes nothing.
     pub fn apply_edit(&mut self, edit: WatchSettings, by: Editor, now_ms: i64) -> bool {
-        let edit = edit.sanitize();
+        let mut edit = edit.sanitize();
+        // A page switched on or off here is the user's choice from now on.
+        edit.note_user_changes(&self.settings);
         match by {
             // Watch edits carry their own stamp; keep LWW across devices.
             Editor::Watch if !edit.newer_than(&self.settings) => return false,

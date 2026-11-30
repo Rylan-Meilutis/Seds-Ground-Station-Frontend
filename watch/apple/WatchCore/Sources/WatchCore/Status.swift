@@ -171,18 +171,11 @@ public struct AutoCycle: Equatable {
         if !isPaused { lastMoveMs = nowMs }
     }
 
-    /// Whole seconds (rounded up) until the next automatic advance.
-    public func secondsToNext(nowMs: Int64, intervalS: Int) -> Int? {
-        guard !isPaused else { return nil }
-        let remaining = max(0, lastMoveMs + Int64(max(1, intervalS)) * 1000 - nowMs)
-        return Int((remaining + 999) / 1000)
-    }
-
-    /// "2/5 · next in 3s" or "2/5 · paused"; empty without items.
-    public func footer(nowMs: Int64, intervalS: Int, count: Int) -> String {
+    /// "2/5" or "2/5 · paused"; empty without items. No countdown: a
+    /// ticking number pulls the eye off the data.
+    public func footer(count: Int) -> String {
         guard count > 0 else { return "" }
         let position = "\(min(index, count - 1) + 1)/\(count)"
-        guard let s = secondsToNext(nowMs: nowMs, intervalS: intervalS) else { return position + " · paused" }
-        return position + " · next in \(s)s"
+        return isPaused ? position + " · paused" : position
     }
 }

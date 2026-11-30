@@ -65,15 +65,9 @@ pub(crate) fn station_for_phase(phase: &PhonePhase) -> Station {
 }
 
 /// Why the Watch settings tab is or is not shown, for the diagnostics line.
-pub(crate) fn eligibility_reason(
-    companion_platform: bool,
-    signed_in: bool,
-    link: LinkState,
-) -> &'static str {
+pub(crate) fn eligibility_reason(companion_platform: bool, link: LinkState) -> &'static str {
     if !companion_platform || !link.supported {
         "hidden: this build has no watch bridge (iOS and Android apps only)"
-    } else if !signed_in {
-        "hidden: sign in with a named account"
     } else if !link.paired && !link.activated {
         "hidden: watch service still activating"
     } else if !link.paired {
@@ -154,47 +148,37 @@ mod tests {
 
     /// The iOS bridge reports only the bridge bit until WCSession activation
     /// completes; the tab must appear as soon as the activated state arrives,
-    /// and reachability never matters.
+    /// and neither reachability nor sign-in matters.
     #[test]
     fn activation_order_and_reasons() {
         let before = LinkState::from_bits(1);
-        assert!(!settings_eligible(true, true, before));
+        assert!(!settings_eligible(true, before));
         assert_eq!(
-            eligibility_reason(true, true, before),
+            eligibility_reason(true, before),
             "hidden: watch service still activating"
         );
         let installed_not_reachable = LinkState::from_bits(1 | 2 | 4 | 16);
-        assert!(settings_eligible(true, true, installed_not_reachable));
+        assert!(settings_eligible(true, installed_not_reachable));
+        assert_eq!(eligibility_reason(true, installed_not_reachable), "shown");
         assert_eq!(
-            eligibility_reason(true, true, installed_not_reachable),
-            "shown"
-        );
-        assert_eq!(
-            eligibility_reason(true, false, installed_not_reachable),
-            "hidden: sign in with a named account"
-        );
-        assert_eq!(
-            eligibility_reason(true, true, LinkState::from_bits(1 | 16)),
+            eligibility_reason(true, LinkState::from_bits(1 | 16)),
             "hidden: no paired watch"
         );
         assert_eq!(
-            eligibility_reason(true, true, LinkState::from_bits(1 | 2 | 16)),
+            eligibility_reason(true, LinkState::from_bits(1 | 2 | 16)),
             "hidden: GS watch app not installed on the paired watch"
         );
         assert!(
-            eligibility_reason(false, true, LinkState::from_bits(31))
-                .starts_with("hidden: this build")
+            eligibility_reason(false, LinkState::from_bits(31)).starts_with("hidden: this build")
         );
         // The reason and the gate never disagree.
         for bits in 0..32 {
-            for signed_in in [false, true] {
-                let link = LinkState::from_bits(bits);
-                assert_eq!(
-                    eligibility_reason(true, signed_in, link) == "shown",
-                    settings_eligible(true, signed_in, link),
-                    "bits={bits} signed_in={signed_in}"
-                );
-            }
+            let link = LinkState::from_bits(bits);
+            assert_eq!(
+                eligibility_reason(true, link) == "shown",
+                settings_eligible(true, link),
+                "bits={bits}"
+            );
         }
     }
 }

@@ -13,10 +13,23 @@
 //! [`MAX_DASHBOARD_ACTIONS`]); empty lists mean the station's defaults
 //! (`GET /api/watch/actions` `dashboard`). The `actions` page shows every
 //! watch action the station offers and keeps no lists of its own.
+//!
+//! Version 3 makes the auto-cycle page opt-in (off by default) and records
+//! which page switches the user set (`user_set`), so later default changes
+//! can move everyone else; see [`WatchSettings::migrate_to_v3`] and the
+//! `settings_migration` vectors in `watch/test-vectors.json`.
 use super::registry::{self, PageKind};
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 3;
+/// Pages whose default changed in version 3, with the new default. Every
+/// page was on by default before.
+pub const V3_PAGE_DEFAULTS: &[(&str, bool)] = &[("cycle", false), ("actions", true)];
+
+/// The `user_set` key recording that the user switched page `id` on or off.
+pub fn page_user_set_key(id: &str) -> String {
+    format!("page:{id}")
+}
 pub const MIN_INTERVAL_S: u32 = 2;
 pub const MAX_INTERVAL_S: u32 = 60;
 pub const MIN_STALE_S: u32 = 5;
@@ -302,6 +315,10 @@ pub struct WatchSettings {
     pub map: MapSetting,
     /// Voice chat (push-to-talk) on the watch.
     pub voice: VoiceSetting,
+    /// Settings the user chose (on any device) rather than took as defaults,
+    /// as `page:<id>` keys (a page switched on or off). A default change in
+    /// a later version moves only the settings not listed here. Sorted.
+    pub user_set: Vec<String>,
 }
 
 impl Default for WatchSettings {
@@ -321,6 +338,7 @@ impl Default for WatchSettings {
             direct_link: true,
             map: MapSetting::default(),
             voice: VoiceSetting::default(),
+            user_set: Vec::new(),
         }
     }
 }
@@ -337,6 +355,9 @@ impl WatchSettings {
     /// Unknown ids from a newer app are dropped rather than preserved; the
     /// registry is phone-owned so the newest phone defines the vocabulary.
     pub fn sanitize(mut self) -> Self {
+        if self.version < 3 {
+            self.migrate_to_v3();
+        }
         self.version = SETTINGS_VERSION;
         let mut seen = std::collections::HashSet::new();
         self.pages
@@ -416,8 +437,63 @@ impl WatchSettings {
         if self.compass.targets.is_empty() {
             self.compass.targets = CompassSetting::default().targets;
         }
+        self.user_set.retain(|key| {
+            key.strip_prefix("page:")
+                .is_some_and(|id| registry::page(id).is_some())
+        });
+        self.user_set.sort();
+        self.user_set.dedup();
         self.updated_ms = self.updated_ms.max(0);
         self
+    }
+
+    /// Moves a document from before version 3 to the version 3 defaults
+    /// (the auto-cycle page off, the Actions page on) unless the user chose
+    /// otherwise. Older documents carry no `user_set`, so a page still at
+    /// the old default (on) counts as not chosen and takes the new default;
+    /// a page switched off was chosen and stays off, flagged as the user's
+    /// when that differs from the new default (the Actions page).
+    pub fn migrate_to_v3(&mut self) {
+        const OLD_DEFAULT: bool = true;
+        for (id, new_default) in V3_PAGE_DEFAULTS {
+            let key = page_user_set_key(id);
+            if self.user_set.contains(&key) {
+                continue;
+            }
+            let Some(page) = self.pages.iter_mut().find(|p| p.id == *id) else {
+                // Not in the document: `sanitize` inserts it with the new default.
+                continue;
+            };
+            if page.enabled == OLD_DEFAULT {
+                page.enabled = *new_default;
+            } else if page.enabled != *new_default {
+                self.user_set.push(key);
+            }
+        }
+    }
+
+    /// Records the page switches this edit changed relative to `previous`
+    /// as the user's choice (`user_set`), keeping every earlier flag (an
+    /// edit from a watch that dropped them cannot clear them). Called for
+    /// every phone and watch edit before it is stored.
+    pub fn note_user_changes(&mut self, previous: &Self) {
+        for key in &previous.user_set {
+            if !self.user_set.contains(key) {
+                self.user_set.push(key.clone());
+            }
+        }
+        for page in &self.pages {
+            let changed = previous
+                .pages
+                .iter()
+                .find(|p| p.id == page.id)
+                .is_some_and(|p| p.enabled != page.enabled);
+            let key = page_user_set_key(&page.id);
+            if changed && !self.user_set.contains(&key) {
+                self.user_set.push(key);
+            }
+        }
+        self.user_set.sort();
     }
 
     /// Parses untrusted JSON.
@@ -572,6 +648,14 @@ impl WatchSettings {
             .filter(|_| !dashboard)
         {
             p.enabled = !p.enabled;
+        }
+    }
+
+    /// Switches a page on or off (the dashboard stays on).
+    pub fn set_page_enabled(&mut self, id: &str, enabled: bool) {
+        let dashboard = registry::page(id).is_some_and(|def| def.kind == PageKind::Dashboard);
+        if let Some(p) = self.pages.iter_mut().find(|p| p.id == id && !dashboard) {
+            p.enabled = enabled;
         }
     }
 
@@ -757,7 +841,7 @@ mod tests {
         let mut expected = WatchSettings::default();
         expected.updated_ms = 1_730_000_000_000;
         assert_eq!(migrated, expected);
-        assert_eq!(migrated.version, 2);
+        assert_eq!(migrated.version, SETTINGS_VERSION);
         assert!(migrated.direct_link);
         // Items pages carry the registry rows they always showed; no actions.
         for page in &migrated.pages {
@@ -768,9 +852,10 @@ mod tests {
             );
             assert!(page.actions.is_empty());
         }
-        // The resolved pages equal the version 1 layout, plus the pages
+        // The resolved pages keep the version 1 data pages, plus the pages
         // later builds add where the registry has them: the dashboard first,
-        // the Actions page after the data pages, voice last.
+        // voice last. The auto-cycle page is opt-in since version 3, and the
+        // Actions page needs an action the station offers this account.
         let pages =
             super::super::protocol::resolved_pages(&migrated, &super::super::actions::NO_ACTIONS);
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
@@ -782,8 +867,6 @@ mod tests {
                 "propulsion",
                 "trajectory",
                 "health",
-                "actions",
-                "cycle",
                 "compass",
                 "voice"
             ]
@@ -926,5 +1009,112 @@ mod tests {
         s.compass.targets = vec!["rocket".into()];
         s.toggle_target("rocket");
         assert_eq!(s.compass.targets, vec!["rocket"]);
+    }
+
+    fn offered(cmds: &[serde_json::Value]) -> super::super::actions::ActionCatalog {
+        let actions: Vec<_> = cmds
+            .iter()
+            .map(|c| serde_json::json!({"cmd": c, "label": c, "abort": c == "Abort"}))
+            .collect();
+        serde_json::from_value::<super::super::actions::ActionCatalog>(
+            serde_json::json!({ "actions": actions }),
+        )
+        .unwrap()
+        .sanitized()
+    }
+
+    /// `settings_migration` in watch/test-vectors.json (the watch cores
+    /// check the same cases).
+    #[test]
+    fn settings_migration_vectors() {
+        use super::super::account_sync::LocalRecord;
+        let raw = include_str!("../../../watch/test-vectors.json");
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let cases = v["settings_migration"]["cases"].as_array().unwrap();
+        assert!(cases.len() >= 8);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let stored = if case["stored"].is_null() {
+                WatchSettings::default()
+            } else {
+                WatchSettings::from_value(case["stored"].clone()).unwrap()
+            };
+            let mut record = LocalRecord {
+                settings: stored,
+                ..LocalRecord::default()
+            };
+            if let Some(edit) = case["edit"].as_object() {
+                let mut next = record.settings.clone();
+                for (id, on) in edit {
+                    next.set_page_enabled(id, on.as_bool().unwrap());
+                }
+                assert!(record.apply_edit(next, Editor::Phone, 1_000), "{name}");
+            }
+            let s = &record.settings;
+            let expect = &case["expect"];
+            assert_eq!(
+                s.version,
+                expect["version"].as_u64().unwrap() as u32,
+                "{name}"
+            );
+            for id in ["cycle", "actions"] {
+                assert_eq!(
+                    s.page_setting(id).unwrap().enabled,
+                    expect[id].as_bool().unwrap(),
+                    "{name}: {id}"
+                );
+            }
+            let user_set: Vec<String> = serde_json::from_value(expect["user_set"].clone()).unwrap();
+            assert_eq!(s.user_set, user_set, "{name}");
+            let catalog = offered(case["offered"].as_array().unwrap());
+            let pages: Vec<_> = super::super::protocol::resolved_pages(s, &catalog)
+                .into_iter()
+                .map(|p| p.id.to_string())
+                .collect();
+            let want: Vec<String> = serde_json::from_value(expect["pages"].clone()).unwrap();
+            assert_eq!(pages, want, "{name}");
+            // Migrating again changes nothing.
+            assert_eq!(s.clone().sanitize(), *s, "{name}: idempotent");
+        }
+    }
+
+    #[test]
+    fn migration_inserts_missing_pages_with_new_defaults_and_drops_unknown_flags() {
+        // A version 2 document from before the Actions page: inserted, on.
+        let s = WatchSettings::parse(
+            r#"{"version":2,"pages":[{"id":"flight","enabled":true},{"id":"cycle","enabled":true}],
+                "user_set":["page:nope","bogus","page:flight","page:flight"]}"#,
+        )
+        .unwrap();
+        assert!(s.page_setting("actions").unwrap().enabled);
+        assert!(!s.page_setting("cycle").unwrap().enabled);
+        assert_eq!(s.user_set, vec!["page:flight"]);
+        // A version 2 document without pages gets the defaults, unflagged.
+        let s = WatchSettings::parse(r#"{"version":2}"#).unwrap();
+        assert_eq!(s.pages, WatchSettings::default().pages);
+        assert!(s.user_set.is_empty());
+    }
+
+    #[test]
+    fn page_switches_are_flagged_from_phone_and_watch_edits() {
+        use super::super::account_sync::LocalRecord;
+        let mut record = LocalRecord::default();
+        let mut edit = record.settings.clone();
+        edit.set_page_enabled("cycle", true);
+        assert!(record.apply_edit(edit, Editor::Phone, 1_000));
+        assert_eq!(record.settings.user_set, vec!["page:cycle"]);
+        // A watch edit without flags (it only switched voice off).
+        let mut edit = record.settings.clone();
+        edit.user_set.clear();
+        edit.set_page_enabled("voice", false);
+        edit.updated_ms = 5_000;
+        assert!(record.apply_edit(edit, Editor::Watch, 2_000));
+        assert_eq!(record.settings.user_set, vec!["page:cycle", "page:voice"]);
+        // Other edits leave the flags alone; the dashboard cannot be switched.
+        let mut edit = record.settings.clone();
+        edit.units = Units::Imperial;
+        edit.set_page_enabled("dashboard", false);
+        assert!(record.apply_edit(edit, Editor::Phone, 6_000));
+        assert_eq!(record.settings.user_set, vec!["page:cycle", "page:voice"]);
     }
 }

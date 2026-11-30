@@ -377,13 +377,86 @@ pub fn take_incoming(max: usize) -> Vec<String> {
     (0..max).map_while(|_| imp::take_incoming()).collect()
 }
 
+/// How long a watch that was reachable still counts as reachable. iOS
+/// `isReachable` drops for a moment now and then (often in the simulators)
+/// while the watch app stays open; without the hold the status flipped
+/// between "Watch connected" and "not open" about once a second, and the
+/// publish rate with it.
+pub const REACHABLE_HOLD_MS: f64 = 5_000.0;
+
+/// Debounces the reachable bit: a drop shorter than [`REACHABLE_HOLD_MS`]
+/// is not reported. Becoming reachable is reported at once.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReachabilityFilter {
+    last_reachable_ms: Option<f64>,
+}
+
+impl ReachabilityFilter {
+    pub fn apply(&mut self, raw: LinkState, now_ms: f64) -> LinkState {
+        if raw.reachable {
+            self.last_reachable_ms = Some(now_ms);
+            return raw;
+        }
+        let held = raw.supported
+            && raw.activated
+            && raw.paired
+            && raw.installed
+            && self
+                .last_reachable_ms
+                .is_some_and(|at| now_ms - at < REACHABLE_HOLD_MS);
+        if held {
+            LinkState::from_bits(raw.bits | 8)
+        } else {
+            self.last_reachable_ms = None;
+            raw
+        }
+    }
+}
+
+static REACHABILITY: std::sync::Mutex<ReachabilityFilter> =
+    std::sync::Mutex::new(ReachabilityFilter {
+        last_reachable_ms: None,
+    });
+
 pub fn link_state() -> LinkState {
-    LinkState::from_bits(imp::state_bits())
+    let raw = LinkState::from_bits(imp::state_bits());
+    let now = crate::telemetry_dashboard::monotonic_now_ms();
+    REACHABILITY
+        .lock()
+        .map(|mut filter| filter.apply(raw, now))
+        .unwrap_or(raw)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brief_reachability_drops_are_held() {
+        let mut filter = ReachabilityFilter::default();
+        let open = LinkState::from_bits(0x1f);
+        let closed = LinkState::from_bits(0x17);
+        // Never reachable: nothing to hold.
+        assert_eq!(filter.apply(closed, 0.0), closed);
+        assert_eq!(filter.apply(open, 1_000.0), open);
+        // A drop of up to 5 s reads as still connected (the ~1 s flapping).
+        for t in [1_500.0, 2_000.0, 5_999.0] {
+            assert_eq!(
+                filter.apply(closed, t).summary(),
+                "Watch connected",
+                "t={t}"
+            );
+        }
+        assert_eq!(filter.apply(open, 6_100.0), open);
+        assert_eq!(filter.apply(closed, 7_000.0).bits, 0x1f);
+        // A real close shows once it lasts.
+        assert_eq!(filter.apply(closed, 11_100.0), closed);
+        assert_eq!(filter.apply(closed, 11_200.0), closed);
+        // Unpaired or uninstalled is never masked.
+        assert_eq!(filter.apply(open, 20_000.0), open);
+        let unpaired = LinkState::from_bits(1 | 16);
+        assert_eq!(filter.apply(unpaired, 20_500.0), unpaired);
+    }
 
     #[test]
     fn link_state_bits_and_summaries() {

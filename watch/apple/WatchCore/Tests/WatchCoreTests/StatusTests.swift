@@ -113,7 +113,7 @@ final class StatusTests: XCTestCase {
                 default: XCTFail("unknown op \(step.op)")
                 }
                 XCTAssertEqual(cycle.index, step.index, "\(c.name) @\(step.at)")
-                XCTAssertEqual(cycle.footer(nowMs: step.at, intervalS: c.interval_s, count: c.count), step.footer,
+                XCTAssertEqual(cycle.footer(count: c.count), step.footer,
                                "\(c.name) @\(step.at)")
             }
         }

@@ -2,7 +2,6 @@ use super::prelude::*;
 use once_cell::sync::Lazy;
 
 const FRONTEND_CARGO_TOML: &str = include_str!("../../Cargo.toml");
-#[cfg(not(target_arch = "wasm32"))]
 const DIOXUS_TOML: &str = include_str!("../../Dioxus.toml");
 const WORKSPACE_CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 const CONTRIBUTORS_MD: &str = include_str!("../../CONTRIBUTORS.md");
@@ -79,6 +78,18 @@ impl VersionInfo {
             contributors: parse_contributors(),
         }
     }
+}
+
+/// This app's version and build number, as the Version page shows them
+/// (the watch companion compares them with the watch app's).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(crate) fn app_version_and_build() -> (String, String) {
+    (
+        parse_toml_value(FRONTEND_CARGO_TOML, "package", "version")
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string()),
+        parse_toml_value(DIOXUS_TOML, "application", "build")
+            .unwrap_or_else(|| "unknown".to_string()),
+    )
 }
 
 fn parse_toml_value(text: &str, section: &str, key: &str) -> Option<String> {

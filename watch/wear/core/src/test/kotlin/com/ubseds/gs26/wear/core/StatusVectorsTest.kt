@@ -71,7 +71,7 @@ class StatusVectorsTest {
                     else -> error("unknown op $op")
                 }
                 assertEquals("$name @$at", step["index"]!!.jsonPrimitive.int, cycle.index)
-                assertEquals("$name @$at", step["footer"]!!.jsonPrimitive.content, cycle.footer(at, interval, count))
+                assertEquals("$name @$at", step["footer"]!!.jsonPrimitive.content, cycle.footer(count))
             }
         }
     }

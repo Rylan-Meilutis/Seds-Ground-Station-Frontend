@@ -81,12 +81,14 @@ struct CyclePage: View {
                         }
                     }
                     .tabViewStyle(.verticalPage)
-                    Text(cycle?.footer(nowMs: now, intervalS: settings.intervalS, count: ids.count) ?? "")
+                    Text(cycle?.footer(count: ids.count) ?? "")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .allowsHitTesting(false)
+                        // Above the horizontal page dots.
+                        .padding(.bottom, pageDotsInset)
                 }
             }
             .contentShape(Rectangle())

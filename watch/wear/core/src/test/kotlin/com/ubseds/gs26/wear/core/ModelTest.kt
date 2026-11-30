@@ -91,6 +91,15 @@ class ModelTest {
         val act = Json.parseToJsonElement(Protocol.activityMessage(true, "compass")).jsonObject
         assertEquals("activity", act["type"]!!.jsonPrimitive.content)
         assertEquals("compass", act["page"]!!.jsonPrimitive.content)
+        assertEquals(null, act["app"])
+        // The app version rides along in hello and activity.
+        val app = WatchAppInfo(version = "0.4.0", build = "1000000043")
+        assertEquals(
+            """{"v":1,"type":"hello","app":{"platform":"wearos","version":"0.4.0","build":"1000000043"}}""",
+            Protocol.helloMessage(app),
+        )
+        val withApp = Json.parseToJsonElement(Protocol.activityMessage(false, null, app)).jsonObject
+        assertEquals("0.4.0", withApp["app"]!!.jsonObject["version"]!!.jsonPrimitive.content)
         val set = Json.parseToJsonElement(Protocol.settingsMessage(WatchSettings().stamped(0, 5))).jsonObject
         assertEquals("settings", set["type"]!!.jsonPrimitive.content)
         val inner = set["settings"]!!.jsonObject
@@ -144,10 +153,13 @@ class ModelTest {
     fun optimisticEditSyncsWhenEchoed() {
         val s = snap()
         val st = WatchState().onSnapshot(s, 10_000)
+        // The version 1 document migrated: the auto-cycle page is off (opt-in).
+        assertFalse(st.settings.cycleOn)
         val edited = st.edit(5) { it.togglePage("cycle") }!!
         assertTrue(edited.syncing)
         assertEquals(s.settings.updatedMs + 1, edited.settings.updatedMs)
-        assertEquals(listOf("flight", "propulsion", "compass"), edited.pages().map { it.id })
+        assertEquals(listOf("page:cycle"), edited.settings.userSet)
+        assertEquals(listOf("flight", "propulsion", "cycle", "compass"), edited.pages().map { it.id })
         assertNull(edited.edit(6) { it }) // no-op edit sends nothing
         // An older snapshot keeps the local edit.
         assertTrue(edited.onSnapshot(s, 11_000).syncing)

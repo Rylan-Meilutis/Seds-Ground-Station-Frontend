@@ -18,6 +18,11 @@
 
 static const NSUInteger kMaxQueued = 32;
 static const NSUInteger kMaxMessageBytes = 32 * 1024;
+// isReachable drops for a moment now and then while the watch app stays
+// open (often in the simulators). A drop shorter than this is not reported,
+// so the phone's link status and publish rate do not flap. Rust applies the
+// same hold (bridge.rs ReachabilityFilter).
+static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
 
 @interface GS26WatchBridge : NSObject <WCSessionDelegate>
 @property(nonatomic, strong) NSMutableArray<NSString *> *incoming;
@@ -30,6 +35,9 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
 @property(nonatomic, copy) NSString *mapManifest;
 @property(nonatomic, assign) BOOL mapPending;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, NSDictionary *> *pendingTiles;
+// Last time the watch was seen reachable (isReachable or a message from it).
+@property(atomic, assign) CFAbsoluteTime lastReachableAt;
+@property(atomic, assign) BOOL loggedReachable;
 @end
 
 @implementation GS26WatchBridge
@@ -211,9 +219,17 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
     bits |= 16;
     if (session.isPaired) bits |= 2;
     if (session.isWatchAppInstalled) bits |= 4;
-    if (session.isReachable) bits |= 8;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (session.isReachable) self.lastReachableAt = now;
+    if (session.isReachable || (self.lastReachableAt > 0 && now - self.lastReachableAt < kReachableHoldSeconds)) {
+      bits |= 8;
+    }
   }
   return bits;
+}
+
+- (void)noteReachable {
+  self.lastReachableAt = CFAbsoluteTimeGetCurrent();
 }
 
 #pragma mark WCSessionDelegate
@@ -260,7 +276,13 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
 }
 
 - (void)sessionReachabilityDidChange:(WCSession *)session {
-  if (session.isReachable) [self flushPending];
+  BOOL reachable = session.isReachable;
+  if (reachable) [self noteReachable];
+  if (reachable != self.loggedReachable) {
+    self.loggedReachable = reachable;
+    NSLog(@"GS26 watch: reachable %d", reachable);
+  }
+  if (reachable) [self flushPending];
 }
 
 - (void)sessionDidBecomeInactive:(WCSession *)session {
@@ -291,6 +313,7 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
 }
 
 - (void)session:(WCSession *)session didReceiveMessage:(NSDictionary<NSString *, id> *)message {
+  [self noteReachable];
   [self enqueue:message[@"gs26_watch"]];
   [self enqueueVoice:message[@"gs26_watch_voice"]];
 }
@@ -298,6 +321,7 @@ static const NSUInteger kMaxMessageBytes = 32 * 1024;
 - (void)session:(WCSession *)session
     didReceiveMessage:(NSDictionary<NSString *, id> *)message
          replyHandler:(void (^)(NSDictionary<NSString *, id> *))replyHandler {
+  [self noteReachable];
   [self enqueue:message[@"gs26_watch"]];
   [self enqueueVoice:message[@"gs26_watch_voice"]];
   replyHandler(@{});

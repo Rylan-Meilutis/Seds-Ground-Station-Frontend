@@ -881,45 +881,45 @@
      "at": 0,
      "op": "tick",
      "index": 0,
-     "footer": "1/3 · next in 5s"
+     "footer": "1/3"
     },
     {
      "at": 4999,
      "op": "tick",
      "index": 0,
-     "footer": "1/3 · next in 1s"
+     "footer": "1/3"
     },
     {
      "at": 5000,
      "op": "tick",
      "index": 1,
-     "footer": "2/3 · next in 5s"
+     "footer": "2/3"
     },
     {
      "at": 6000,
      "op": "scroll",
      "to": 1,
      "index": 1,
-     "footer": "2/3 · next in 4s"
+     "footer": "2/3"
     },
     {
      "at": 7000,
      "op": "scroll",
      "to": 0,
      "index": 0,
-     "footer": "1/3 · next in 5s"
+     "footer": "1/3"
     },
     {
      "at": 10000,
      "op": "tick",
      "index": 0,
-     "footer": "1/3 · next in 2s"
+     "footer": "1/3"
     },
     {
      "at": 12000,
      "op": "tick",
      "index": 1,
-     "footer": "2/3 · next in 5s"
+     "footer": "2/3"
     },
     {
      "at": 13000,
@@ -944,13 +944,13 @@
      "at": 62000,
      "op": "tap",
      "index": 2,
-     "footer": "3/3 · next in 5s"
+     "footer": "3/3"
     },
     {
      "at": 67000,
      "op": "tick",
      "index": 0,
-     "footer": "1/3 · next in 5s"
+     "footer": "1/3"
     }
    ]
   },
@@ -976,13 +976,13 @@
      "at": 10000,
      "op": "tap",
      "index": 0,
-     "footer": "1/4 · next in 2s"
+     "footer": "1/4"
     },
     {
      "at": 100000,
      "op": "tick",
      "index": 1,
-     "footer": "2/4 · next in 2s"
+     "footer": "2/4"
     }
    ]
   },
@@ -1384,7 +1384,7 @@
  ],
  "page_layout": [
   {
-   "name": "v1_document_keeps_current_layout",
+   "name": "v1_document_keeps_its_data_pages_cycle_page_opt_in",
    "settings": {
     "version": 1,
     "pages": [
@@ -1519,12 +1519,6 @@
      "actions": []
     },
     {
-     "id": "cycle",
-     "kind": "cycle",
-     "items": [],
-     "actions": []
-    },
-    {
      "id": "compass",
      "kind": "compass",
      "items": [],
@@ -1535,7 +1529,7 @@
   {
    "name": "custom_rows_order_and_permitted_actions",
    "settings": {
-    "version": 2,
+    "version": 3,
     "pages": [
      {
       "id": "compass",
@@ -1712,7 +1706,7 @@
   {
    "name": "local_edit_shows_only_published_actions",
    "settings": {
-    "version": 2,
+    "version": 3,
     "pages": [
      {
       "id": "flight",
@@ -1887,7 +1881,7 @@
   {
    "name": "two_actions_truncated_before_filtering",
    "settings": {
-    "version": 2,
+    "version": 3,
     "pages": [
      {
       "id": "flight",
@@ -4307,6 +4301,706 @@
    {"name": "magnetic", "bearing_text": "32° NE mag", "age_line": "fix 9s", "expect": "32° NE mag · fix 9s"},
    {"name": "no bearing yet", "bearing_text": null, "age_line": "fix 3m", "expect": "fix 3m"},
    {"name": "prediction", "bearing_text": "10° N true", "age_line": "12s since last fix", "expect": "10° N true · 12s since last fix"}
+  ]
+ },
+ "settings_migration":{
+  "_comment": "Settings schema version 3 (settings.rs migrate_to_v3, WatchCore Settings.swift, Wear core Settings.kt). stored: the saved document (null = fresh install, the defaults). Before version 3 every page was on by default; a page still on takes the new default (cycle off, Actions on) unless user_set lists it; a page switched off stays off, flagged when that differs from the new default. offered: the watch actions the station lets the account run (empty = no command permission): the Actions page is shown only with at least one. edit: page switches applied afterwards as a user edit (flagged in user_set). pages: the resolved pages in order against catalog_pages (with the offered actions on the Actions page). expect is the phone result; watch overrides fields for the watch cores.",
+  "catalog_pages": [
+   {
+    "id": "dashboard",
+    "kind": "dashboard",
+    "title": "Dashboard",
+    "items": []
+   },
+   {
+    "id": "flight",
+    "kind": "items",
+    "title": "Flight",
+    "items": [
+     "flight_state",
+     "t_clock",
+     "altitude",
+     "velocity"
+    ]
+   },
+   {
+    "id": "propulsion",
+    "kind": "items",
+    "title": "Propulsion",
+    "items": [
+     "tank_pressure",
+     "chamber_pressure",
+     "loadcell_mass",
+     "fill_percent"
+    ]
+   },
+   {
+    "id": "trajectory",
+    "kind": "items",
+    "title": "Trajectory",
+    "items": [
+     "altitude",
+     "velocity",
+     "gps_altitude",
+     "gps_sats"
+    ]
+   },
+   {
+    "id": "health",
+    "kind": "items",
+    "title": "Health",
+    "items": [
+     "station_link",
+     "boards",
+     "av_battery",
+     "rocket_fix_age"
+    ]
+   },
+   {
+    "id": "actions",
+    "kind": "actions",
+    "title": "Actions",
+    "items": []
+   },
+   {
+    "id": "cycle",
+    "kind": "cycle",
+    "title": "Cycle",
+    "items": []
+   },
+   {
+    "id": "compass",
+    "kind": "compass",
+    "title": "Recovery",
+    "items": []
+   },
+   {
+    "id": "voice",
+    "kind": "voice",
+    "title": "Voice",
+    "items": []
+   }
+  ],
+  "cases": [
+   {
+    "name": "fresh_install_permitted",
+    "stored": null,
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "fresh_install_no_command_permission",
+    "stored": null,
+    "offered": [],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "v2_store_with_old_defaults",
+    "stored": {
+     "version": 2,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": true
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "v2_store_user_turned_actions_and_cycle_off",
+    "stored": {
+     "version": 2,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": false
+      },
+      {
+       "id": "cycle",
+       "enabled": false
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": false,
+     "user_set": [
+      "page:actions"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "v2_store_flagged_cycle_on_is_kept",
+    "stored": {
+     "version": 2,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": true
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ],
+     "user_set": [
+      "page:cycle"
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": true,
+     "actions": true,
+     "user_set": [
+      "page:cycle"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "cycle",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "v1_store",
+    "stored": {
+     "version": 1,
+     "pages": [
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": true
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      }
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "compass",
+      "voice"
+     ]
+    },
+    "watch": {
+     "actions": false,
+     "pages": [
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "compass"
+     ]
+    },
+    "_note": "watch: the watch cores keep a v1 page list as decoded (no Actions page); the phone inserts the pages the document predates and the watch only ever gets that sanitized copy"
+   },
+   {
+    "name": "v3_user_chose_cycle_on",
+    "stored": {
+     "version": 3,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": true
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ],
+     "user_set": [
+      "page:cycle"
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 3,
+     "cycle": true,
+     "actions": true,
+     "user_set": [
+      "page:cycle"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "cycle",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "v3_permission_lost_hides_actions",
+    "stored": {
+     "version": 3,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": false
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ]
+    },
+    "offered": [],
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "edit_turning_cycle_on_is_flagged",
+    "stored": {
+     "version": 3,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": false
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "edit": {
+     "cycle": true
+    },
+    "expect": {
+     "version": 3,
+     "cycle": true,
+     "actions": true,
+     "user_set": [
+      "page:cycle"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "cycle",
+      "compass",
+      "voice"
+     ]
+    }
+   },
+   {
+    "name": "edit_turning_actions_off_is_flagged",
+    "stored": null,
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "edit": {
+     "actions": false
+    },
+    "expect": {
+     "version": 3,
+     "cycle": false,
+     "actions": false,
+     "user_set": [
+      "page:actions"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "compass",
+      "voice"
+     ]
+    }
+   }
+  ]
+ },
+ "direct_link_setting":{
+  "_comment": "Watch Settings 'Use direct link' row: pref = settings.direct_link, configured = the watch holds a provisioned token, phone_signed_in = snapshot account.signed_in. Never shown on without credentials.",
+  "cases": [
+   {
+    "pref": true,
+    "configured": true,
+    "phone_signed_in": true,
+    "expect": {
+     "shown_on": true,
+     "enabled": true,
+     "note": null
+    }
+   },
+   {
+    "pref": true,
+    "configured": true,
+    "phone_signed_in": false,
+    "expect": {
+     "shown_on": true,
+     "enabled": true,
+     "note": null
+    }
+   },
+   {
+    "pref": true,
+    "configured": false,
+    "phone_signed_in": true,
+    "expect": {
+     "shown_on": true,
+     "enabled": true,
+     "note": "Setting up with the station…"
+    }
+   },
+   {
+    "pref": true,
+    "configured": false,
+    "phone_signed_in": false,
+    "expect": {
+     "shown_on": false,
+     "enabled": false,
+     "note": "Not set up: turns on once you sign in (GS app on the phone → Settings → Account → Sign in)."
+    }
+   },
+   {
+    "pref": false,
+    "configured": true,
+    "phone_signed_in": true,
+    "expect": {
+     "shown_on": false,
+     "enabled": true,
+     "note": null
+    }
+   },
+   {
+    "pref": false,
+    "configured": true,
+    "phone_signed_in": false,
+    "expect": {
+     "shown_on": false,
+     "enabled": true,
+     "note": null
+    }
+   },
+   {
+    "pref": false,
+    "configured": false,
+    "phone_signed_in": true,
+    "expect": {
+     "shown_on": false,
+     "enabled": true,
+     "note": "Off: the watch reads the station only through the phone."
+    }
+   },
+   {
+    "pref": false,
+    "configured": false,
+    "phone_signed_in": false,
+    "expect": {
+     "shown_on": false,
+     "enabled": false,
+     "note": "Not set up: sign in first (GS app on the phone → Settings → Account → Sign in), then turn it on here."
+    }
+   }
   ]
  }
 }

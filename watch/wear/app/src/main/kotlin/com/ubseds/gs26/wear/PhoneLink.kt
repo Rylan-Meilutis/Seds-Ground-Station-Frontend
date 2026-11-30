@@ -18,6 +18,7 @@ import com.google.android.gms.wearable.Wearable
 import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.Protocol
 import com.ubseds.gs26.wear.core.Search
+import com.ubseds.gs26.wear.core.WatchAppInfo
 import com.ubseds.gs26.wear.core.SearchRecorder
 import com.ubseds.gs26.wear.core.Snapshot
 import com.ubseds.gs26.wear.core.WatchSettings
@@ -197,7 +198,7 @@ class PhoneLink private constructor(context: Context) :
         scope.launch { readDirectProvision() }
         scope.launch { readMapItems() }
         scope.launch { refreshReachable() }
-        send(Protocol.helloMessage())
+        send(Protocol.helloMessage(appInfo))
     }
 
     @Synchronized
@@ -246,7 +247,15 @@ class PhoneLink private constructor(context: Context) :
             .onFailure { Log.w(TAG, "phone reachability query failed", it) }
     }
 
-    fun sendActivity(foreground: Boolean) = send(Protocol.activityMessage(foreground, currentPage))
+    fun sendActivity(foreground: Boolean) = send(Protocol.activityMessage(foreground, currentPage, appInfo))
+
+    /** This app's version and build, reported in `hello` and `activity`. */
+    private val appInfo: WatchAppInfo by lazy {
+        runCatching {
+            val info = app.packageManager.getPackageInfo(app.packageName, 0)
+            WatchAppInfo(version = info.versionName.orEmpty(), build = info.longVersionCode.toString())
+        }.getOrElse { WatchAppInfo(version = "", build = "") }
+    }
 
     /** Optimistic local edit, then message + DataItem to the phone. */
     fun editSettings(change: (WatchSettings) -> WatchSettings) {

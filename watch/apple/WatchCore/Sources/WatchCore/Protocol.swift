@@ -319,6 +319,9 @@ public struct Page: Decodable, Equatable, Identifiable {
         actions = []  // every stored property set before reading `pageKind`
         actions = Array(decoded.prefix(actionLimit(for: pageKind)))
     }
+
+    /// Not an Actions page without actions (the account may not run any).
+    public var shown: Bool { pageKind != .actions || !actions.isEmpty }
 }
 
 public struct CatalogItem: Decodable, Equatable, Identifiable {
@@ -359,7 +362,7 @@ public struct Catalog: Decodable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = c.lossyArray(.items)
-        pages = c.lossyArray(.pages)
+        pages = (c.lossyArray(.pages) as [Page]).filter(\.shown)
         targets = c.lossyArray(.targets)
     }
 }
@@ -400,7 +403,7 @@ public struct Snapshot: Decodable, Equatable {
         station = c.softOptional(.station)
         account = c.softOptional(.account)
         items = c.lossyMap(.items)
-        pages = c.lossyArray(.pages)
+        pages = (c.lossyArray(.pages) as [Page]).filter(\.shown)
         targets = c.lossyArray(.targets)
         settings = c.softOptional(.settings)
         catalog = c.softOptional(.catalog)
@@ -439,10 +442,29 @@ public struct Snapshot: Decodable, Equatable {
     }
 }
 
+/// This watch app's version, reported to the phone in `hello` and
+/// `activity` (the phone logs it and shows it next to its own).
+public struct WatchAppInfo: Encodable, Equatable {
+    public var platform = "watchos"
+    public var version: String
+    public var build: String
+
+    public init(version: String, build: String) {
+        self.version = version
+        self.build = build
+    }
+
+    /// `CFBundleShortVersionString` and `CFBundleVersion` of `bundle`.
+    public static func fromBundle(_ bundle: Bundle = .main) -> WatchAppInfo {
+        WatchAppInfo(version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                     build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
+    }
+}
+
 /// The only messages the watch sends.
 public enum WatchMessage: Encodable, Equatable {
-    case hello
-    case activity(foreground: Bool, page: String?)
+    case hello(app: WatchAppInfo?)
+    case activity(foreground: Bool, page: String?, app: WatchAppInfo?)
     case settings(WatchSettings)
     /// The map tiles the watch holds (`z/x/y`), so the phone sends only
     /// missing ones; `set` is the manifest it last received.
@@ -453,7 +475,7 @@ public enum WatchMessage: Encodable, Equatable {
     case searchTrack(sessionId: String, points: [SearchFix])
 
     enum CodingKeys: String, CodingKey {
-        case v, type, foreground, page, settings, set, have, sharing, points
+        case v, type, foreground, page, settings, set, have, sharing, points, app
         case sessionId = "session_id"
     }
 
@@ -461,12 +483,14 @@ public enum WatchMessage: Encodable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(protocolVersion, forKey: .v)
         switch self {
-        case .hello:
+        case let .hello(app):
             try c.encode("hello", forKey: .type)
-        case let .activity(foreground, page):
+            try c.encodeIfPresent(app, forKey: .app)
+        case let .activity(foreground, page, app):
             try c.encode("activity", forKey: .type)
             try c.encode(foreground, forKey: .foreground)
             try c.encodeIfPresent(page, forKey: .page)
+            try c.encodeIfPresent(app, forKey: .app)
         case let .settings(settings):
             try c.encode("settings", forKey: .type)
             try c.encode(settings, forKey: .settings)

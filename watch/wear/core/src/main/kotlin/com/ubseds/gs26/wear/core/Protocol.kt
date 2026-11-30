@@ -41,17 +41,24 @@ object Protocol {
         if (text.length > MAX_MESSAGE_BYTES) return null
         val s = runCatching { json.decodeFromString(Snapshot.serializer(), text) }.getOrNull() ?: return null
         if (s.v != VERSION) return null
-        return s.copy(pages = s.pages.map(Page::limited), catalog = s.catalog.copy(pages = s.catalog.pages.map(Page::limited)))
+        return s.copy(
+            pages = s.pages.map(Page::limited).filter(Page::shown),
+            catalog = s.catalog.copy(pages = s.catalog.pages.map(Page::limited).filter(Page::shown)),
+            settings = s.settings.migrated(),
+        )
     }
 
-    // The watch only ever sends these four messages.
-    fun helloMessage(): String = buildJsonObject {
+    // The watch only ever sends these messages. `hello` and `activity`
+    // carry this app's version (the phone logs and shows it).
+    fun helloMessage(app: WatchAppInfo? = null): String = buildJsonObject {
         put("v", VERSION); put("type", "hello")
+        if (app != null) put("app", app.json())
     }.toString()
 
-    fun activityMessage(foreground: Boolean, page: String?): String = buildJsonObject {
+    fun activityMessage(foreground: Boolean, page: String?, app: WatchAppInfo? = null): String = buildJsonObject {
         put("v", VERSION); put("type", "activity"); put("foreground", foreground)
         if (page != null) put("page", page)
+        if (app != null) put("app", app.json())
     }.toString()
 
     fun settingsMessage(settings: WatchSettings): String = JsonObject(
@@ -68,6 +75,13 @@ object Protocol {
         if (set != null) put("set", set)
         put("have", JsonArray(have.sorted().map { JsonPrimitive(it) }))
     }.toString()
+}
+
+/** This watch app's version: `versionName` and `versionCode`. */
+data class WatchAppInfo(val version: String, val build: String, val platform: String = "wearos") {
+    fun json(): JsonObject = buildJsonObject {
+        put("platform", platform); put("version", version); put("build", build)
+    }
 }
 
 object Mode {
@@ -236,6 +250,9 @@ data class Page(
 ) {
     /** As decoded: at most [actionLimit] actions for the page's kind. */
     fun limited(): Page = if (actions.size <= actionLimit(kind)) this else copy(actions = actions.take(actionLimit(kind)))
+
+    /** Not an Actions page without actions (the account may not run any). */
+    fun shown(): Boolean = kind != PageKind.ACTIONS || actions.isNotEmpty()
 }
 
 @Serializable

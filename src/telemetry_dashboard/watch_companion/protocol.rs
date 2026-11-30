@@ -258,9 +258,14 @@ impl Snapshot {
 /// Every page with its default content. The dashboard carries the
 /// station's default highlights and the Actions page every offered action
 /// (without confirmation text, which travels on the published pages): the
-/// watch's layout editor adds from these.
+/// watch's layout editor adds from these. Without any offered action there
+/// is no Actions page to add.
 pub fn catalog(actions: &super::actions::ActionCatalog) -> Catalog {
-    let mut pages: Vec<Page> = registry::PAGES.iter().map(page).collect();
+    let mut pages: Vec<Page> = registry::PAGES
+        .iter()
+        .filter(|p| p.kind != registry::PageKind::Actions || !actions.actions.is_empty())
+        .map(page)
+        .collect();
     for p in &mut pages {
         match p.kind {
             "dashboard" => {
@@ -332,7 +337,8 @@ fn dashboard_default_items(actions: &super::actions::ActionCatalog) -> Vec<Strin
 /// offers: the configured ones (at most two) on ordinary pages; on the
 /// dashboard the user's highlights, or the station's defaults while the
 /// user has none; on the Actions page all of them, in the catalog's order
-/// (`ActionCatalog::arranged`). An empty catalog shows no actions at all.
+/// (`ActionCatalog::arranged`). An empty catalog shows no actions at all,
+/// and no Actions page.
 pub fn resolved_pages(
     settings: &WatchSettings,
     catalog: &super::actions::ActionCatalog,
@@ -380,6 +386,11 @@ pub fn resolved_pages(
                     .collect(),
                 _ => super::actions::permitted(&s.actions, &catalog.actions, max),
             };
+            // The Actions page is shown only to an account the station lets
+            // run actions on the watch; it goes away when that permission does.
+            if def.kind == PageKind::Actions && chosen.is_empty() {
+                return None;
+            }
             out.actions = chosen.into_iter().map(PageAction::from_catalog).collect();
             Some(out)
         })
@@ -391,14 +402,20 @@ pub fn resolved_pages(
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WatchMessage {
-    /// Ask for a full snapshot now (watch app opened).
-    Hello,
+    /// Ask for a full snapshot now (watch app opened). Carries the watch
+    /// app's version (absent from builds before it was added).
+    Hello {
+        #[serde(default)]
+        app: Option<super::watch_app::WatchApp>,
+    },
     /// Watch app foreground state; raises or lowers the update rate.
     Activity {
         #[serde(default)]
         foreground: bool,
         #[serde(default)]
         page: Option<String>,
+        #[serde(default)]
+        app: Option<super::watch_app::WatchApp>,
     },
     /// A settings edit made on the watch.
     Settings { settings: serde_json::Value },
@@ -443,13 +460,26 @@ mod tests {
     fn watch_messages_parse_strictly() {
         assert_eq!(
             WatchMessage::parse(r#"{"v":1,"type":"hello"}"#),
-            Some(WatchMessage::Hello)
+            Some(WatchMessage::Hello { app: None })
+        );
+        assert_eq!(
+            WatchMessage::parse(
+                r#"{"v":1,"type":"hello","app":{"platform":"watchos","version":"0.4.0","build":"43"}}"#
+            ),
+            Some(WatchMessage::Hello {
+                app: Some(super::super::watch_app::WatchApp {
+                    platform: "watchos".into(),
+                    version: "0.4.0".into(),
+                    build: "43".into(),
+                })
+            })
         );
         assert_eq!(
             WatchMessage::parse(r#"{"v":1,"type":"activity","foreground":true,"page":"compass"}"#),
             Some(WatchMessage::Activity {
                 foreground: true,
-                page: Some("compass".into())
+                page: Some("compass".into()),
+                app: None,
             })
         );
         assert!(matches!(
@@ -494,15 +524,20 @@ mod tests {
                 "flight",
                 "trajectory",
                 "health",
-                "actions",
                 "compass",
-                "cycle",
                 "voice"
             ]
         );
         assert_eq!(
             catalog(&Default::default()).items.len(),
             registry::ITEMS.len()
+        );
+        // Without an offered action there is no Actions page to add either.
+        assert!(
+            catalog(&Default::default())
+                .pages
+                .iter()
+                .all(|p| p.kind != "actions")
         );
     }
 }

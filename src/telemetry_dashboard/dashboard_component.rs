@@ -2572,8 +2572,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let auth_button: Element = {
         use dioxus_router::use_navigator;
         let nav = use_navigator();
-        let base = UrlConfig::base_http();
-        let skip_tls = UrlConfig::_skip_tls_verify();
         let mut header_actions_expanded = header_actions_expanded;
         rsx! {
             button {
@@ -2588,22 +2586,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 ", theme.button_border, theme.button_background, theme.button_text),
                 onclick: move |_| {
                     header_actions_expanded.set(false);
-                    if auth::current_session().is_some() {
-                        let base = base.clone();
-                        spawn(async move {
-                            let _ = auth::logout(&base, skip_tls).await;
-                            auth::clear_current_session();
-                            set_dashboard_alive(false);
-                            bump_ws_epoch();
-                            reconnect_and_reseed_after_auth_change();
-                            let _ = nav.replace(Route::Login {});
-                        });
-                    } else {
-                        set_dashboard_alive(false);
-                        bump_ws_epoch();
-                        auth::clear_current_session();
-                        let _ = nav.replace(Route::Login {});
-                    }
+                    super::settings::account_settings::sign_in_or_out(nav);
                 },
                 "{auth_label}"
             }

@@ -42,7 +42,7 @@ data class WatchState(
     /** Applies an edit locally and stamps it. Returns null when nothing changed. */
     fun edit(nowMs: Long, change: (WatchSettings) -> WatchSettings): WatchState? {
         val current = settings
-        val next = change(current)
+        val next = change(current).notingUserChanges(current)
         if (next == current) return null
         return copy(pendingSettings = next.stamped(current.updatedMs, nowMs))
     }

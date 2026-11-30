@@ -53,7 +53,7 @@ fun levelColor(level: String): Color = when (level) {
 @Composable
 fun ItemsPage(page: Page, state: WatchState, now: Long) {
     val listState = rememberScalingLazyListState()
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = true)) {
         item { Text(page.title, style = MaterialTheme.typography.caption1, color = Dim) }
         items(page.items) { id -> ItemRow(state.item(id, now)) }
     }
@@ -152,9 +152,9 @@ fun CyclePage(state: WatchState, now: Long, visible: Boolean, onLongPress: () ->
                 if (item.stale && item.ageText != null) Text("stale · ${item.ageText}", fontSize = 10.sp, color = Dim)
             }
         }
-        // Small page indicator + countdown, secondary style.
+        // Small page indicator (and "paused"), secondary style; no countdown.
         Text(
-            auto.footer(now, cycle.intervalS, items.size),
+            auto.footer(items.size),
             fontSize = 10.sp,
             color = Dim,
             maxLines = 1,

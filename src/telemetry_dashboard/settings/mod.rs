@@ -3,6 +3,7 @@
 // Files here name dashboard-level items through `super::`.
 use super::*;
 
+pub(super) mod account_settings;
 pub(super) mod info_modal;
 pub(super) mod layout_settings_tab;
 pub(super) mod paired_settings;

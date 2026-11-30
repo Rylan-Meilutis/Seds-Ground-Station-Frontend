@@ -81,11 +81,16 @@ final class ModelTests: XCTestCase {
     }
 
     func testOutgoingMessages() throws {
-        XCTAssertEqual(WatchMessage.hello.json(), #"{"type":"hello","v":1}"#)
-        XCTAssertEqual(WatchMessage.activity(foreground: true, page: "compass").json(),
+        XCTAssertEqual(WatchMessage.hello(app: nil).json(), #"{"type":"hello","v":1}"#)
+        let app = WatchAppInfo(version: "0.4.0", build: "43")
+        XCTAssertEqual(WatchMessage.hello(app: app).json(),
+                       #"{"app":{"build":"43","platform":"watchos","version":"0.4.0"},"type":"hello","v":1}"#)
+        XCTAssertEqual(WatchMessage.activity(foreground: true, page: "compass", app: nil).json(),
                        #"{"foreground":true,"page":"compass","type":"activity","v":1}"#)
-        XCTAssertEqual(WatchMessage.activity(foreground: false, page: nil).json(),
-                       #"{"foreground":false,"type":"activity","v":1}"#)
+        XCTAssertEqual(WatchMessage.activity(foreground: false, page: nil, app: app).json(),
+                       #"{"app":{"build":"43","platform":"watchos","version":"0.4.0"},"foreground":false,"type":"activity","v":1}"#)
+        // The test bundle has no app version: empty strings, never a crash.
+        XCTAssertEqual(WatchAppInfo.fromBundle(Bundle(for: ModelTests.self)).platform, "watchos")
         let s = WatchSettings().stamped(previousMs: 0, nowMs: 5)
         let json = try XCTUnwrap(WatchMessage.settings(s).json())
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
@@ -100,7 +105,7 @@ final class ModelTests: XCTestCase {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         let json = String(decoding: try enc.encode(s), as: UTF8.self)
-        for key in ["\"version\":2", "\"direct_link\":true", "\"updated_ms\":0", "\"updated_by\":\"phone\"", "\"interval_s\":5", "\"autostart\":true",
+        for key in ["\"version\":3", "\"direct_link\":true", "\"updated_ms\":0", "\"updated_by\":\"phone\"", "\"interval_s\":5", "\"autostart\":true",
                     "\"north\":\"magnetic\"", "\"stale_after_s\":30", "\"units\":\"metric\"", "\"power\":\"balanced\"",
                     "\"enabled\":true"] {
             XCTAssertTrue(json.contains(key), "\(key) missing in \(json)")
@@ -166,6 +171,7 @@ final class ModelTests: XCTestCase {
 
     func testPageItemEditing() {
         var s = WatchSettings()
+        s.pages.removeAll { $0.id == dashboardPageId }  // flight first
         let defaults = defaultPageItems["flight"]!
         s.pages[0].items = []  // a version 1 document
         s.togglePageItem("flight", "tank_pressure", defaults: defaults)
@@ -196,9 +202,15 @@ final class ModelTests: XCTestCase {
     func testResolvedPages() throws {
         let snap = try XCTUnwrap(Snapshot.parse(Self.docSnapshot))
         var s = try XCTUnwrap(snap.settings)
+        // The version 1 document migrated: the auto-cycle page is opt-in.
+        XCTAssertFalse(s.cycleOn)
         s.togglePage("flight")
         s.movePage("compass", up: true)
-        let ids = resolvedPages(s, catalog: snap.catalog?.pages ?? []).map(\.id)
-        XCTAssertEqual(ids, ["propulsion", "compass", "cycle"])
+        XCTAssertEqual(resolvedPages(s, catalog: snap.catalog?.pages ?? []).map(\.id), ["propulsion", "compass"])
+        let before = s
+        s.setPageEnabled(cyclePageId, true)
+        s.noteUserChanges(from: before)
+        XCTAssertEqual(s.userSet, ["page:cycle"])
+        XCTAssertEqual(resolvedPages(s, catalog: snap.catalog?.pages ?? []).map(\.id), ["propulsion", "compass", "cycle"])
     }
 }
