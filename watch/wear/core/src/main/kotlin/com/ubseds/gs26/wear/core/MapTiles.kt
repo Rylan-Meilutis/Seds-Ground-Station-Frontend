@@ -59,6 +59,12 @@ data class MapCredit(
     val link: String? get() = url?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 }
 
+/** A point the phone built the tile set around ([id] is the target id: `rocket`, `ground_station`, `rrls`). */
+@Serializable
+data class MapCentre(val id: String = "", val lat: Double = Double.NaN, val lon: Double = Double.NaN) {
+    val position: LatLon get() = LatLon(lat, lon)
+}
+
 /** The phone's tile-set manifest (`type: map`). */
 @Serializable
 data class MapManifest(
@@ -71,6 +77,8 @@ data class MapManifest(
     @SerialName("max_zoom") val maxZoom: Int = 15,
     /** The station's credits in its order (map data first), as the phone's About page lists them. */
     val credits: List<MapCredit> = emptyList(),
+    /** The points the set covers ([MapTiles.COVERAGE_RADIUS_M] around each). */
+    val centres: List<MapCentre> = emptyList(),
 ) {
     /**
      * Credits for the settings page: the station's (entries without a name
@@ -86,6 +94,20 @@ data class MapManifest(
             Protocol.json.decodeFromString(serializer(), json)
         }.getOrNull()?.takeIf { it.v == Protocol.VERSION && it.type == "map" }
     }
+}
+
+/** The tile cache as the watch reports it (`tile_status` vectors). */
+sealed interface TileState {
+    /** Map background off. */
+    data object Off : TileState
+    /** No set from the phone and nothing cached. */
+    data object None : TileState
+    /** The phone sent a set without tiles: the station had none there. */
+    data object Empty : TileState
+    /** [have] of the set's [total] tiles cached so far. */
+    data class Partial(val have: Int, val total: Int) : TileState
+    /** Every tile of the set cached (or, without a set, [count] tiles fetched from the station directly). */
+    data class Ready(val count: Int) : TileState
 }
 
 /** One cached tile on the watch. */
@@ -242,5 +264,67 @@ object MapTiles {
         val (cu, cv) = tileXY(centerLat, centerLon, 0)
         val scale = TILE_PX * 2.0.pow(zoom)
         return (u - cu) * scale to (v - cv) * scale
+    }
+
+    /** How far around each centre the phone's tile set reaches (the widest level of its plan: zoom 11 within 10 km). */
+    const val COVERAGE_RADIUS_M = 10_000.0
+
+    /** A cached tile (or an ancestor it can be cut from) lies under ([lat], [lon]) at the tile level drawn for [zoom] (`covers` vectors). */
+    fun covers(keys: Set<String>, lat: Double, lon: Double, zoom: Double): Boolean {
+        if (keys.isEmpty() || !lat.isFinite() || !lon.isFinite() || !zoom.isFinite()) return false
+        val z = floor(zoom + 0.5).coerceAtLeast(0.0).toInt().coerceAtMost(MAX_KEY_ZOOM)
+        val tile = tileAt(lat, lon, z)
+        return tile.key in keys || ancestor(tile, { it in keys }) != null
+    }
+
+    fun tileState(enabled: Boolean, manifest: MapManifest?, cached: Set<String>): TileState {
+        if (!enabled) return TileState.Off
+        if (manifest == null) return if (cached.isEmpty()) TileState.None else TileState.Ready(cached.size)
+        if (manifest.tiles.isEmpty()) return if (cached.isEmpty()) TileState.Empty else TileState.Ready(cached.size)
+        val have = manifest.tiles.count { it in cached }
+        return if (have < manifest.tiles.size) TileState.Partial(have, manifest.tiles.size) else TileState.Ready(have)
+    }
+
+    /** "10 km around ground station, rocket": the area the set covers, null without centres. Names are the target ids, as sent. */
+    fun areaText(centres: List<MapCentre>): String? {
+        val names = centres.map { it.id.replace('_', ' ') }.filter { it.isNotEmpty() }
+        if (names.isEmpty()) return null
+        return "${(COVERAGE_RADIUS_M / 1000).toInt()} km around ${names.joinToString(", ")}"
+    }
+
+    /** The watch settings' status line for the map tiles (`tile_status` vectors). */
+    fun tileStatusText(enabled: Boolean, manifest: MapManifest?, cached: Set<String>): String {
+        val area = manifest?.let { areaText(it.centres) }
+        return when (val state = tileState(enabled, manifest, cached)) {
+            TileState.Off -> "Map background off"
+            TileState.None -> "No map tiles yet · the phone sends them while it is connected to the station"
+            TileState.Empty -> "The station has no map tiles" + (area?.let { " for $it" } ?: "")
+            is TileState.Partial -> "Map tiles: ${state.have} of ${state.total} received" + (area?.let { " · $it" } ?: "")
+            is TileState.Ready -> "${state.count} map tiles" + (area?.let { " · $it" } ?: "")
+        }
+    }
+
+    /**
+     * The hint on the map when no tile lies under the view ([viewCovered]
+     * false; [at] the view centre): why there is no imagery, null while tiles
+     * show (`tile_status` vectors).
+     */
+    fun tileHint(enabled: Boolean, manifest: MapManifest?, cached: Set<String>, viewCovered: Boolean, at: LatLon?): String? {
+        if (!enabled || viewCovered) return null
+        val state = tileState(enabled, manifest, cached)
+        when (state) {
+            TileState.Off -> return null
+            TileState.None -> return "No map tiles yet"
+            TileState.Empty -> return "No map tiles from the station"
+            else -> Unit
+        }
+        val area = manifest?.let { areaText(it.centres) }
+        if (manifest != null && at != null && area != null &&
+            manifest.centres.none { c -> Geodesy.distanceM(at, c.position)?.let { it <= COVERAGE_RADIUS_M } ?: false }
+        ) {
+            return "No map tiles here · tiles cover $area"
+        }
+        if (state is TileState.Partial) return "Map tiles: ${state.have} of ${state.total} received"
+        return "No map tiles here"
     }
 }

@@ -85,6 +85,31 @@ public struct MapCredit: Codable, Equatable {
     }
 }
 
+/// A point the phone built the tile set around (`id` is the target id:
+/// `rocket`, `ground_station`, `rrls`).
+public struct MapCentre: Codable, Equatable {
+    public var id: String
+    public var lat: Double
+    public var lon: Double
+
+    enum CodingKeys: String, CodingKey { case id, lat, lon }
+
+    public init(id: String, lat: Double, lon: Double) {
+        self.id = id
+        self.lat = lat
+        self.lon = lon
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.soft(.id, "")
+        lat = c.soft(.lat, Double.nan)
+        lon = c.soft(.lon, Double.nan)
+    }
+
+    public var position: LatLon { LatLon(lat: lat, lon: lon) }
+}
+
 /// The phone's tile-set manifest (`type: map`).
 public struct MapManifest: Codable, Equatable {
     public var set: String
@@ -95,19 +120,23 @@ public struct MapManifest: Codable, Equatable {
     /// The station's credits in its order (map data first), as the phone's
     /// About page lists them.
     public var credits: [MapCredit]
+    /// The points the set covers (`MapTiles.coverageRadiusM` around each).
+    public var centres: [MapCentre]
 
     enum CodingKeys: String, CodingKey {
-        case set, tiles, attribution, capBytes = "cap_bytes", maxZoom = "max_zoom", credits
+        case set, tiles, attribution, capBytes = "cap_bytes", maxZoom = "max_zoom", credits, centres
     }
 
     public init(set: String, tiles: [String], attribution: String = MapTiles.attribution,
-                capBytes: Int64 = 3 * 1024 * 1024, maxZoom: Int = 15, credits: [MapCredit] = []) {
+                capBytes: Int64 = 3 * 1024 * 1024, maxZoom: Int = 15, credits: [MapCredit] = [],
+                centres: [MapCentre] = []) {
         self.set = set
         self.tiles = tiles
         self.attribution = attribution
         self.capBytes = capBytes
         self.maxZoom = maxZoom
         self.credits = credits
+        self.centres = centres
     }
 
     public init(from decoder: Decoder) throws {
@@ -118,6 +147,7 @@ public struct MapManifest: Codable, Equatable {
         capBytes = c.soft(.capBytes, 3 * 1024 * 1024)
         maxZoom = c.soft(.maxZoom, 15)
         credits = c.lossyArray(.credits)
+        centres = c.lossyArray(.centres)
     }
 
     /// Credits for the settings page: the station's (entries without a name
@@ -336,6 +366,85 @@ public enum MapTiles {
         let c = tileXY(lat: centerLat, lon: centerLon, z: 0)
         let scale = tilePx * pow(2.0, zoom)
         return ((p.x - c.x) * scale, (p.y - c.y) * scale)
+    }
+
+    /// How far around each centre the phone's tile set reaches (the widest
+    /// level of its plan, `map_tiles::WATCH_LEVELS`: zoom 11 within 10 km).
+    public static let coverageRadiusM = 10_000.0
+
+    /// A cached tile (or an ancestor it can be cut from) lies under
+    /// (`lat`, `lon`) at the tile level drawn for `zoom` (`covers` vectors).
+    public static func covers(keys: Set<String>, lat: Double, lon: Double, zoom: Double) -> Bool {
+        guard !keys.isEmpty, lat.isFinite, lon.isFinite, zoom.isFinite else { return false }
+        let z = min(max(Int((zoom + 0.5).rounded(.down)), 0), maxKeyZoom)
+        let tile = tileAt(lat: lat, lon: lon, z: z)
+        return keys.contains(tile.key) || ancestor(tile, available: { keys.contains($0) }) != nil
+    }
+
+    /// The tile cache as the watch reports it (`tile_status` vectors).
+    public enum TileState: Equatable {
+        /// Map background off.
+        case off
+        /// No set from the phone and nothing cached.
+        case none
+        /// The phone sent a set without tiles: the station had none there.
+        case empty
+        /// `have` of the set's `total` tiles cached so far.
+        case partial(have: Int, total: Int)
+        /// Every tile of the set cached (or, without a set, `count` tiles
+        /// fetched from the station directly).
+        case ready(count: Int)
+    }
+
+    public static func tileState(enabled: Bool, manifest: MapManifest?, cached: Set<String>) -> TileState {
+        guard enabled else { return .off }
+        guard let manifest else { return cached.isEmpty ? .none : .ready(count: cached.count) }
+        if manifest.tiles.isEmpty { return cached.isEmpty ? .empty : .ready(count: cached.count) }
+        let have = manifest.tiles.reduce(0) { $0 + (cached.contains($1) ? 1 : 0) }
+        return have < manifest.tiles.count ? .partial(have: have, total: manifest.tiles.count) : .ready(count: have)
+    }
+
+    /// "10 km around ground station, rocket": the area the set covers,
+    /// nil without centres. Names are the target ids, as sent.
+    public static func areaText(_ centres: [MapCentre]) -> String? {
+        let names = centres.map { $0.id.replacingOccurrences(of: "_", with: " ") }.filter { !$0.isEmpty }
+        guard !names.isEmpty else { return nil }
+        return "\(Int(coverageRadiusM / 1000)) km around \(names.joined(separator: ", "))"
+    }
+
+    /// The watch settings' status line for the map tiles (`tile_status`).
+    public static func tileStatusText(enabled: Bool, manifest: MapManifest?, cached: Set<String>) -> String {
+        let area = manifest.flatMap { areaText($0.centres) }
+        switch tileState(enabled: enabled, manifest: manifest, cached: cached) {
+        case .off: return "Map background off"
+        case .none: return "No map tiles yet · the phone sends them while it is connected to the station"
+        case .empty: return "The station has no map tiles" + (area.map { " for \($0)" } ?? "")
+        case let .partial(have, total):
+            return "Map tiles: \(have) of \(total) received" + (area.map { " · \($0)" } ?? "")
+        case let .ready(count):
+            return "\(count) map tiles" + (area.map { " · \($0)" } ?? "")
+        }
+    }
+
+    /// The hint on the map when no tile lies under the view (`viewCovered`
+    /// false; `at` the view centre): why there is no imagery, nil while
+    /// tiles show (`tile_status` vectors).
+    public static func tileHint(enabled: Bool, manifest: MapManifest?, cached: Set<String>, viewCovered: Bool,
+                                at: LatLon?) -> String? {
+        guard enabled, !viewCovered else { return nil }
+        let state = tileState(enabled: enabled, manifest: manifest, cached: cached)
+        switch state {
+        case .off: return nil
+        case .none: return "No map tiles yet"
+        case .empty: return "No map tiles from the station"
+        case .partial, .ready: break
+        }
+        if let manifest, let at, let area = areaText(manifest.centres),
+           !manifest.centres.contains(where: { c in distanceM(at, c.position).map { $0 <= coverageRadiusM } ?? false }) {
+            return "No map tiles here · tiles cover \(area)"
+        }
+        if case let .partial(have, total) = state { return "Map tiles: \(have) of \(total) received" }
+        return "No map tiles here"
     }
 
     /// The `tiles` report (watch → phone): the tiles the watch holds.

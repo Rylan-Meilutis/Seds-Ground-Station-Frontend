@@ -141,4 +141,44 @@ final class MapTilesTests: XCTestCase {
         XCTAssertFalse(off.map.enabled)
         XCTAssertEqual(off.map.capBytes, 5 * 1024 * 1024)
     }
+
+    func testCovers() throws {
+        for c in try cases("covers") {
+            XCTAssertEqual(MapTiles.covers(keys: Set(strings(c["keys"])), lat: d(c["lat"]), lon: d(c["lon"]), zoom: d(c["zoom"])),
+                           c["expect"] as? Bool, c["name"] as? String ?? "")
+        }
+    }
+
+    func testTileStatus() throws {
+        for c in try cases("tile_status") {
+            let name = c["name"] as? String ?? ""
+            var manifest: MapManifest?
+            if let raw = c["manifest"] as? [String: Any] {
+                var full = raw
+                full["v"] = 1
+                full["type"] = "map"
+                let json = String(data: try JSONSerialization.data(withJSONObject: full), encoding: .utf8) ?? ""
+                manifest = try XCTUnwrap(MapManifest.parse(json), name)
+            }
+            let enabled = c["enabled"] as? Bool ?? false
+            let cached = Set(strings(c["cached"]))
+            let state = MapTiles.tileState(enabled: enabled, manifest: manifest, cached: cached)
+            let want: MapTiles.TileState
+            switch c["state"] as? String {
+            case "off": want = .off
+            case "none": want = .none
+            case "empty": want = .empty
+            case "partial": want = .partial(have: i(c["have"]), total: i(c["total"]))
+            default: want = .ready(count: i(c["count"]))
+            }
+            XCTAssertEqual(state, want, name)
+            XCTAssertEqual(MapTiles.tileStatusText(enabled: enabled, manifest: manifest, cached: cached),
+                           c["text"] as? String, name)
+            var at: LatLon?
+            if let a = c["at"] as? [NSNumber], a.count == 2 { at = LatLon(lat: a[0].doubleValue, lon: a[1].doubleValue) }
+            XCTAssertEqual(MapTiles.tileHint(enabled: enabled, manifest: manifest, cached: cached,
+                                             viewCovered: c["view_covered"] as? Bool ?? false, at: at),
+                           c["hint"] as? String, name)
+        }
+    }
 }

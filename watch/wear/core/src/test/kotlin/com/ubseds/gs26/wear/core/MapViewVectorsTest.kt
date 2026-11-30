@@ -109,6 +109,7 @@ class MapViewVectorsTest {
         center = o["center"]?.takeIf { it !is JsonNull }?.latLon(),
         heldRotationDeg = o["held"]!!.d(),
         zoomOffset = o["zoom_offset"]!!.d(),
+        panMode = o["pan_mode"]?.jsonPrimitive?.boolean ?: false,
     )
 
     @Test
@@ -125,6 +126,10 @@ class MapViewVectorsTest {
                     "locate" -> cam.tapLocate()
                     "zoom" -> cam.copy(zoomOffset = cam.zoomOffset + op["by"]!!.d())
                     "target" -> cam.targetChanged()
+                    "pan_mode" -> cam.togglePanMode(op["now_ms"]!!.jsonPrimitive.long)
+                    "touch" -> cam.touchPan(op["now_ms"]!!.jsonPrimitive.long)
+                    "idle" -> cam.endPanIfIdle(op["now_ms"]!!.jsonPrimitive.long)
+                    "leave" -> cam.endPanMode()
                     else -> error("unknown op $kind")
                 }
             }
@@ -136,6 +141,7 @@ class MapViewVectorsTest {
             assertEquals(name, want["zoom_offset"]!!.d(), cam.zoomOffset, 1e-9)
             assertEquals(name, want["rotation"]!!.d(), cam.rotationDeg(heading), 1e-9)
             assertEquals(name, want["heading_up"]!!.jsonPrimitive.boolean, cam.headingUp(heading))
+            want["pan_mode"]?.let { assertEquals(name, it.jsonPrimitive.boolean, cam.panMode) }
             val center = want["center"]
             if (center == null || center is JsonNull) {
                 assertNull(name, cam.center)
@@ -215,5 +221,36 @@ class MapViewVectorsTest {
         // A broken fix never breaks the snapshot and is never used.
         val broken = Protocol.json.decodeFromString(Snapshot.serializer(), """{"v":1,"phone_fix":{"age_ms":3}}""")
         assertNull(MapGeometry.userPosition(null, broken.phoneFix, 0, 0))
+    }
+
+    /** Pan mode is off by default: on the map page a swipe always changes page. */
+    @Test
+    fun panModeIsOffByDefault() {
+        assertFalse(MapCamera().panMode)
+        val on = MapCamera().togglePanMode(0)
+        assertFalse(on.panIdle(MapCamera.PAN_IDLE_MS - 1))
+        assertTrue(on.panIdle(MapCamera.PAN_IDLE_MS))
+    }
+
+    @Test
+    fun headingHint() {
+        for (c in cases("heading_hint")) {
+            val got = Compass.headingHint(
+                onMap = c["on_map"]!!.jsonPrimitive.boolean,
+                compass = c["compass"]!!.jsonPrimitive.boolean,
+                calibrate = c["calibrate"]!!.jsonPrimitive.boolean,
+                orientation = MapOrientation.valueOf(c["orientation"]!!.jsonPrimitive.content.uppercase()),
+            )
+            val want = c["expect"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            assertEquals(c.name(), want, got)
+        }
+    }
+
+    @Test
+    fun bearingLine() {
+        for (c in cases("bearing_line")) {
+            val text = c["bearing_text"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+            assertEquals(c.name(), c["expect"]!!.jsonPrimitive.content, Compass.bearingLine(text, c["age_line"]!!.jsonPrimitive.content))
+        }
     }
 }

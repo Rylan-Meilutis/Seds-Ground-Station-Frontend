@@ -19,7 +19,7 @@ final class CompassTests: XCTestCase {
         let reading = CompassReading(position: here, trueHeading: 180, declination: 10)
         var d = Compass.display(t, settings: settings, reading: reading, receivedAtMs: 0, nowMs: 0)
         XCTAssertEqual(d.distanceText, "1.46 km")
-        XCTAssertEqual(d.bearingText, "224° SW")
+        XCTAssertEqual(d.bearingText, "224° SW true")
         XCTAssertEqual(d.north, .trueNorth)
         XCTAssertEqual(try XCTUnwrap(d.arrowRotation), 44.47047, accuracy: 1e-4)
         XCTAssertNil(d.nearText)
@@ -27,14 +27,14 @@ final class CompassTests: XCTestCase {
 
         settings.compass.north = .magnetic
         d = Compass.display(t, settings: settings, reading: reading, receivedAtMs: 0, nowMs: 0)
-        XCTAssertEqual(d.bearingText, "214° SW")
+        XCTAssertEqual(d.bearingText, "214° SW mag")
         XCTAssertEqual(d.north, .magnetic)
         XCTAssertEqual(try XCTUnwrap(d.arrowRotation), 44.47047, accuracy: 1e-4, "arrow ignores the north setting")
 
         // Magnetic requested but declination unknown: stays true and says so.
         d = Compass.display(t, settings: settings, reading: CompassReading(position: here, trueHeading: 180),
                             receivedAtMs: 0, nowMs: 0)
-        XCTAssertEqual(d.bearingText, "224° SW")
+        XCTAssertEqual(d.bearingText, "224° SW true")
         XCTAssertEqual(d.north, .trueNorth)
 
         settings.units = .imperial
@@ -63,7 +63,7 @@ final class CompassTests: XCTestCase {
                                 receivedAtMs: 0, nowMs: 0)
         XCTAssertEqual(d.nearText, "Within 11 m — look around")
         XCTAssertNil(d.arrowRotation)
-        XCTAssertEqual(d.bearingText, "0° N")
+        XCTAssertEqual(d.bearingText, "0° N true")
         // The map still points at a near target.
         XCTAssertEqual(try XCTUnwrap(d.bearingTrue), 0, accuracy: 1e-6)
     }
@@ -91,7 +91,7 @@ final class CompassTests: XCTestCase {
         let d = Compass.display(t, settings: WatchSettings(), reading: CompassReading(position: here, trueHeading: 90),
                                 receivedAtMs: 0, nowMs: 0)
         XCTAssertEqual(try XCTUnwrap(d.distanceM), 100, accuracy: 0.01)
-        XCTAssertEqual(d.bearingText, "0° N")
+        XCTAssertEqual(d.bearingText, "0° N true")
         XCTAssertEqual(try XCTUnwrap(d.arrowRotation), 270, accuracy: 1e-6)
         let east = Compass.displaced(here, northM: 0, eastM: 50)
         XCTAssertEqual(try XCTUnwrap(distanceM(here, east)), 50, accuracy: 0.01)

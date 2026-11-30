@@ -93,7 +93,8 @@ final class MapCameraTests: XCTestCase {
                   orientation: MapOrientation(rawValue: o["orientation"] as? String ?? "") ?? .north,
                   center: latLon(o["center"]),
                   heldRotationDeg: d(o["held"]),
-                  zoomOffset: d(o["zoom_offset"]))
+                  zoomOffset: d(o["zoom_offset"]),
+                  panMode: o["pan_mode"] as? Bool ?? false)
     }
 
     func testCameraSequences() throws {
@@ -112,6 +113,10 @@ final class MapCameraTests: XCTestCase {
                 case "locate": cam.tapLocate()
                 case "zoom": cam.zoomOffset += d(op["by"])
                 case "target": cam.targetChanged()
+                case "pan_mode": cam.togglePanMode(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
+                case "touch": cam.touchPan(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
+                case "idle": cam.endPanIfIdle(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
+                case "leave": cam.endPanMode()
                 default: XCTFail("\(name): unknown op")
                 }
             }
@@ -122,6 +127,7 @@ final class MapCameraTests: XCTestCase {
             XCTAssertEqual(cam.zoomOffset, d(want["zoom_offset"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.rotationDeg(headingTrue: heading), d(want["rotation"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.headingUp(headingTrue: heading), want["heading_up"] as? Bool, name)
+            if let panMode = want["pan_mode"] as? Bool { XCTAssertEqual(cam.panMode, panMode, name) }
             if let center = latLon(want["center"]) {
                 assertLatLon(cam.center, center, name)
             } else {
@@ -160,6 +166,31 @@ final class MapCameraTests: XCTestCase {
         let fresh = MapCamera()
         XCTAssertTrue(fresh.headingUp(headingTrue: 90))
         XCTAssertEqual(fresh.rotationDeg(headingTrue: 90), 270, accuracy: 1e-9)
+    }
+
+    /// Pan mode is off by default: on the map page a swipe always changes page.
+    func testPanModeIsOffByDefault() {
+        XCTAssertFalse(MapCamera().panMode)
+        var cam = MapCamera()
+        cam.togglePanMode(nowMs: 0)
+        XCTAssertFalse(cam.panIdle(nowMs: MapCamera.panIdleMs - 1))
+        XCTAssertTrue(cam.panIdle(nowMs: MapCamera.panIdleMs))
+    }
+
+    func testHeadingHint() throws {
+        for c in try cases("heading_hint") {
+            let got = Compass.headingHint(onMap: c["on_map"] as? Bool ?? false, compass: c["compass"] as? Bool ?? false,
+                                          calibrate: c["calibrate"] as? Bool ?? false,
+                                          orientation: MapOrientation(rawValue: c["orientation"] as? String ?? "") ?? .north)
+            XCTAssertEqual(got, c["expect"] as? String, c["name"] as? String ?? "")
+        }
+    }
+
+    func testBearingLine() throws {
+        for c in try cases("bearing_line") {
+            XCTAssertEqual(Compass.bearingLine(bearingText: c["bearing_text"] as? String, ageLine: c["age_line"] as? String ?? ""),
+                           c["expect"] as? String, c["name"] as? String ?? "")
+        }
     }
 
     func testUserPosition() throws {

@@ -28,6 +28,9 @@ data class CompassTarget(
 ) {
     /** Age line under the bearing: `fix 12s`, or `12s since last fix` for a predicted target. */
     val ageLine: String get() = if (predicted) "$ageText since last fix" else "fix $ageText"
+
+    /** The line under the distance: bearing and fix age, `152° SE true · fix 1s` (`bearing_line` vectors). */
+    val bearingLine: String get() = Compass.bearingLine(bearingText, ageLine)
 }
 
 /**
@@ -120,6 +123,24 @@ object Compass {
      */
     fun cueLengthPx(targetPx: Double, facePx: Double): Double =
         (targetPx - CUE_MARKER_GAP_PX).coerceIn(CUE_MIN_FRACTION * facePx, CUE_MAX_FRACTION * facePx)
+
+    /** Bearing and fix age on one line (`bearing_line` vectors). */
+    fun bearingLine(bearingText: String?, ageLine: String): String = listOfNotNull(bearingText, ageLine).joinToString(" · ")
+
+    /**
+     * The compass hint about the heading (`heading_hint` vectors): a
+     * calibration prompt while the compass is uncalibrated; without a compass
+     * on the map "No compass · map north up" (whatever the orientation button
+     * was set to: without a heading the map is always drawn north-up), "No
+     * compass" when turned by hand, and off the map "No compass on this
+     * watch". Null with a working compass, also before its first reading.
+     */
+    fun headingHint(onMap: Boolean, compass: Boolean, calibrate: Boolean, orientation: MapOrientation): String? = when {
+        compass -> if (calibrate) "Move your wrist in a figure-8" else null
+        !onMap -> "No compass on this watch"
+        orientation == MapOrientation.FREE -> "No compass"
+        else -> "No compass · map north up"
+    }
 
     private const val CUE_MARKER_GAP_PX = 10.0
     private const val CUE_MIN_FRACTION = 0.1
