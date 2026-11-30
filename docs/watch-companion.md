@@ -653,15 +653,20 @@ for an eligible user (signed in, paired watch with the app installed) with
     stops following; heading-up then keeps the rotation it had, like the
     station map, until following again.
   * Orientation: heading-up (default; the watch's own compass heading at the
-    top, north-up while there is no heading), north-up, or free (turned by
-    hand). Rotation follows the fingers: Wear OS turns with two fingers
+    top), north-up, or free (turned by hand). Without a heading (no compass,
+    as in the watchOS simulator and on some watches; an uncalibrated one:
+    CoreLocation's invalid accuracy, Android's `SENSOR_STATUS_UNRELIABLE`;
+    or no reading yet) the map is drawn north-up, also when panned away,
+    and heading-up is not in effect (`heading_up`); it turns again when a
+    heading arrives. Rotation follows the fingers: Wear OS turns with two fingers
     (and pinches to zoom); watchOS has no two-finger rotation, so on both
     platforms dragging the orientation button around the face turns the map
     with the finger. Turning by hand keeps following.
   * Two buttons at 9 and 3 o'clock (30 pt/dp, dark, where no text sits):
     the orientation button shows north on screen (red tip), blue ring while
-    heading-up; tap: north-up → heading-up (with a compass; follows again),
-    heading-up or free → north-up. The locate button is filled blue while
+    heading-up, a faint ring while there is no heading; tap: north-up →
+    heading-up (only with a heading; follows again), heading-up or free →
+    north-up. The locate button is filled blue while
     following; tap: re-centre and follow, or while following back to the
     fitted zoom.
   * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
@@ -707,8 +712,16 @@ for an eligible user (signed in, paired watch with the app installed) with
   distance; the distance and one bearing · fix-age line at the bottom. The
   middle is left to the map and the cue. Without the map the page keeps
   its plain layout with the large arrow.
-* No tiles for the view (map off, nothing cached, far from every centre):
-  the plain compass, exactly as before.
+* When the map shows (`show_map` vectors, `MapCamera.showsMap`): the map
+  background is on, there is a centre, and some tiles are cached or the
+  watch has no working compass (none, or uncalibrated). Without a compass
+  the plain arrow cannot point, so the north-up map is drawn even with no
+  tiles: the watch dot, the targets and the arrow toward the selected one
+  on black, with the crown zoom, pan and both buttons. With a working
+  compass and nothing cached, or with the map off, the page shows the plain
+  compass (with the map off and no compass: "No compass on this watch").
+* No cached tile under the view (far from every centre): the dot, the
+  targets and the arrow still draw, on black.
 * Direct mode (the phone's data is not fresh and the direct link is
   provisioned): the watch fetches missing tiles of its current view from
   `GET /tiles/{z}/{x}/{y}.jpg` with its watch token (allowed read-only for

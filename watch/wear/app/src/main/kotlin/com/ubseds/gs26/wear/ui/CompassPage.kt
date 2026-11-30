@@ -79,10 +79,15 @@ import kotlin.math.floor
  * heading. While the watch has no fix, the phone's relayed location
  * (`phone_fix`, at most 2 min old) stands in, labelled "Phone GPS".
  *
- * With "Map background" on and tiles cached, the station map fills the
- * screen edge to edge, under the banners, with the station map's controls
- * (core `MapCamera`): it follows the watch (kept in the middle) and turns
- * heading-up with the watch's compass, or north-up, or by hand. Rotary
+ * With "Map background" on and tiles cached (or, on a watch without a
+ * working compass, even with none: the plain arrow could not point), the
+ * station map fills the screen edge to edge, under the banners, with the
+ * station map's controls (core `MapCamera`): it follows the watch (kept in
+ * the middle) and turns heading-up with the watch's compass, or north-up,
+ * or by hand. Without a heading (no rotation-vector sensor, an unreliable
+ * one, no reading yet) the map stays north-up, the orientation button shows
+ * north-up and cannot turn heading-up on, and the dot has no facing wedge;
+ * heading-up comes back when a heading arrives. Rotary
  * input zooms (a tick at every whole level, within the cached levels); a
  * drag pans (and stops following), two fingers turn and pinch, a drag from
  * the left or right edge changes tab. The button at 9 o'clock shows north
@@ -148,7 +153,9 @@ fun CompassPage(
 
     val fix = watchFix.value
     val declination = declinationAt(fix)
-    val headingTrue = heading?.let { Geodesy.magneticToTrueDeg(it.magneticDeg, declination) }
+    // An unreliable (uncalibrated) reading counts as no heading: north-up.
+    val headingTrue = heading?.takeUnless { it.unreliable }?.let { Geodesy.magneticToTrueDeg(it.magneticDeg, declination) }
+    val compassWorks = headingAvailable && heading?.unreliable != true
     // The watch's own fix; the phone's relayed one only while the watch has none.
     val user = MapGeometry.userPosition(fix?.let { LatLon(it.latitude, it.longitude) }, snapshot.phoneFix, state.receivedAtMs, now)
     val userPos = user?.position
@@ -170,7 +177,7 @@ fun CompassPage(
     val mapCenter = camera.viewCenter(userPos ?: selectedPos)
     val zoom = camera.viewZoom(fitZoom, zoomRange)
     val rotation = camera.rotationDeg(headingTrue)
-    val showMap = settings.map.enabled && mapCenter != null && cachedKeys.isNotEmpty()
+    val showMap = MapCamera.showsMap(settings.map.enabled, mapCenter != null, cachedKeys.isNotEmpty(), compassWorks)
     val haptics = LocalView.current
     fun zoomBy(levels: Double) {
         val offset = MapCamera.clampedOffset(camera.zoomOffset + levels, fitZoom, zoomRange)
@@ -255,8 +262,9 @@ fun CompassPage(
                         fromPhone -> add("Phone GPS · no watch fix" to Amber)
                         userPos == null -> add("Waiting for watch GPS" to Dim)
                         view.nearText != null -> add(view.nearText!! to Amber)
-                        showMap && heading == null && camera.orientation == MapOrientation.HEADING ->
+                        showMap && !headingAvailable && camera.orientation == MapOrientation.HEADING ->
                             add("No compass · map north up" to Dim)
+                        !showMap && !headingAvailable -> add("No compass on this watch" to Dim)
                     }
                     if (heading?.needsCalibration == true) add("Move watch in a figure-8" to Amber)
                 }
@@ -281,8 +289,9 @@ fun CompassPage(
             MapControls(
                 camera = camera,
                 rotationDeg = rotation,
-                headingActive = headingAvailable && heading != null,
-                onOrientation = { camera = camera.tapOrientation(headingAvailable) },
+                headingUp = camera.headingUp(headingTrue),
+                headingAvailable = headingTrue != null,
+                onOrientation = { camera = camera.tapOrientation(headingTrue != null) },
                 onTurn = { deg -> camera = camera.rotate(deg, headingTrue) },
                 onLocate = { camera = camera.tapLocate() },
             )

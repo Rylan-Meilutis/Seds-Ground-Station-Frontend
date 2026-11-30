@@ -58,8 +58,12 @@ fun WatchLocationEffect(active: Boolean, recovery: Boolean, permitted: Boolean, 
     }
 }
 
-/** Smoothed magnetic azimuth of the top of the watch face, degrees, plus calibration state. */
-data class Heading(val magneticDeg: Double, val needsCalibration: Boolean)
+/**
+ * Smoothed magnetic azimuth of the top of the watch face, degrees, plus
+ * calibration state. [unreliable]: the sensor says the reading is not to be
+ * trusted (uncalibrated); the compass then counts as having no heading.
+ */
+data class Heading(val magneticDeg: Double, val needsCalibration: Boolean, val unreliable: Boolean = false)
 
 @Composable
 fun rememberHeading(active: Boolean): MutableState<Heading?> {
@@ -95,7 +99,7 @@ private class HeadingListener(private val onHeading: (Heading) -> Unit) : Sensor
             cosS += ALPHA * (cos(az) - cosS)
         }
         val deg = Math.toDegrees(atan2(sinS, cosS)).let { if (it < 0) it + 360 else it }
-        onHeading(Heading(deg, needsCalibration(event.accuracy)))
+        onHeading(Heading(deg, needsCalibration(event.accuracy), event.accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE))
     }
 
     // Accuracy also arrives with every event; that is what drives the prompt.

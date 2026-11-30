@@ -8,11 +8,16 @@ import WatchCore
 /// while the watch has no fix, the phone's relayed location (`phone_fix`,
 /// at most 2 min old) stands in, labelled "Phone GPS".
 ///
-/// With "Map background" on and tiles cached, the station map fills the
-/// screen edge to edge (under the time, the banners and the page dots),
-/// with the station map's controls (WatchCore `MapCamera`): it follows the
+/// With "Map background" on and tiles cached (or, on a watch without a
+/// working compass, even with none: the plain arrow could not point), the
+/// station map fills the screen edge to edge (under the time, the banners
+/// and the page dots), with the station map's controls (WatchCore `MapCamera`): it follows the
 /// watch (kept in the middle of the safe area) and turns heading-up with
-/// the watch's compass, or north-up, or by hand. The Digital Crown zooms
+/// the watch's compass, or north-up, or by hand. Without a heading (no
+/// compass, as in the simulator, or an uncalibrated one) the map stays
+/// north-up, the orientation button shows north-up and cannot turn
+/// heading-up on, and the dot has no facing wedge; heading-up comes back
+/// when a heading arrives. The Digital Crown zooms
 /// (a detent and a haptic tick per zoom level, within the cached levels);
 /// a drag pans and stops following; a drag from the left or right edge
 /// still changes page. The button at 9 o'clock shows north and switches
@@ -92,7 +97,7 @@ struct CompassPage: View {
                 }
             }
         }
-        .focusable(showsMap)
+        .focusable(mapAllowed)
         .focused($crownFocused)
         .digitalCrownRotation($crownOffset, from: zoomRange.lowerBound - MapTiles.maxFitZoom,
                               through: zoomRange.upperBound - MapTiles.minFitZoom, by: 1,
@@ -116,9 +121,17 @@ struct CompassPage: View {
         camera.targetChanged()
     }
 
-    /// The map is on and some tiles are cached.
-    private var showsMap: Bool {
-        (link.settings?.map.enabled ?? true) && !link.tiles.keys.isEmpty
+    /// The map is on and some tiles are cached, or the watch has no working
+    /// compass (WatchCore `MapCamera.showsMap`); it also needs a centre.
+    private var mapAllowed: Bool {
+        MapCamera.showsMap(enabled: link.settings?.map.enabled ?? true, hasCenter: true,
+                           tilesCached: !link.tiles.keys.isEmpty, compass: compassWorks)
+    }
+
+    /// The watch has a compass and its last reading was not invalid
+    /// (uncalibrated). Until the first reading it counts as working.
+    private var compassWorks: Bool {
+        location.headingAvailable && !(location.needsCalibration && location.trueHeading == nil)
     }
 
     /// Crown range: the cached tile levels (WatchCore `viewZoomRange`).
@@ -126,7 +139,8 @@ struct CompassPage: View {
         MapTiles.viewZoomRange(keys: link.tiles.keys)
     }
 
-    /// The watch's true heading, nil without a compass or a reading yet.
+    /// The watch's true heading, nil without a compass, a valid reading or
+    /// a reading yet: the map is then drawn north-up.
     private var heading: Double? {
         location.headingAvailable ? location.trueHeading : nil
     }
@@ -154,7 +168,7 @@ struct CompassPage: View {
 
     /// The map sits under the text (then the text goes on plates).
     private func mapDrawn(selected: TargetDisplay, user: UserPosition?) -> Bool {
-        showsMap && camera.viewCenter(user: followPoint(selected: selected.id, user: user)) != nil
+        mapAllowed && camera.viewCenter(user: followPoint(selected: selected.id, user: user)) != nil
     }
 
     /// The target 36 pt (about 70 px, as on Wear OS) from the watch dot:
@@ -226,11 +240,14 @@ struct CompassPage: View {
 
     /// North on screen (red tip); tap: north-up ↔ heading-up, free →
     /// north-up; drag around the face: the map turns with the finger.
+    /// Without a heading it shows north-up with a faint ring: heading-up is
+    /// not available until a heading arrives.
     private func orientationButton(rotation: Double, pivot: CGPoint) -> some View {
-        let headingUp = camera.orientation == .heading && heading != nil
+        let headingUp = camera.headingUp(headingTrue: heading)
         return ZStack {
             Circle().fill(Color.black.opacity(0.75))
-            Circle().strokeBorder(headingUp ? Color.userBlue : Color.white.opacity(0.5), lineWidth: headingUp ? 2 : 1)
+            Circle().strokeBorder(headingUp ? Color.userBlue : Color.white.opacity(heading == nil ? 0.25 : 0.5),
+                                  lineWidth: headingUp ? 2 : 1)
             Needle()
                 .padding(6)
                 .rotationEffect(.degrees(rotation))
@@ -251,14 +268,15 @@ struct CompassPage: View {
                     turnFrom = value.location
                 }
                 .onEnded { _ in
-                    if turnFrom == nil { camera.tapOrientation(headingAvailable: location.headingAvailable) }
+                    if turnFrom == nil { camera.tapOrientation(headingAvailable: heading != nil) }
                     turnFrom = nil
                 }
         )
         .accessibilityElement()
         .accessibilityLabel(headingUp ? "Heading up" : camera.orientation == .free ? "Map turned" : "North up")
+        .accessibilityHint(heading == nil ? "Heading up needs the compass" : "")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { camera.tapOrientation(headingAvailable: location.headingAvailable) }
+        .accessibilityAction { camera.tapOrientation(headingAvailable: heading != nil) }
     }
 
     /// Filled while following the watch; tap: re-centre and follow, or
