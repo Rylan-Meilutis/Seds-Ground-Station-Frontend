@@ -27,7 +27,8 @@ pub(in crate::telemetry_dashboard) fn close_after_mobile_selection(mut collapsed
 /// `onKeyDown`: `canGoBack` -> `goBack`) and a browser's back pop it, which
 /// reports `dismiss`. Closing any other way pops that entry again so the
 /// history never grows. Focus moves to the current page's link on open, stays
-/// inside the panel (and its toggle) on Tab, and returns to the header toggle
+/// inside the panel (with its toggle and the header's safety controls, such as
+/// ABORT, which stay tappable above the veil) on Tab, and returns to the toggle
 /// on close. Above 900 px wide the sidebar is a column, not a pop-out: the
 /// script waits. iOS has no back gesture in the app's web view.
 const POPOUT_JS: &str = r#"
@@ -37,7 +38,8 @@ const phone = window.matchMedia('(max-width:900px)');
 const ours = () => !!(history.state && history.state[MARK] === true);
 const toggle = () => document.querySelector('.gs26-mobile-sidebar-toggle');
 let done = false, active = false;
-const items = rail => [toggle(), ...rail.querySelectorAll('a[href],button:not([disabled])')].filter(e => e && e.getClientRects().length);
+const safety = () => document.querySelectorAll('[data-safety-control]:not([disabled])');
+const items = rail => [toggle(), ...safety(), ...rail.querySelectorAll('a[href],button:not([disabled])')].filter(e => e && e.getClientRects().length);
 const onPop = () => { if (active && !ours()) end('dismiss'); };
 const onKey = e => {
   const rail = document.getElementById('gs26-sidebar-navigation');
@@ -247,6 +249,7 @@ mod tests {
         }
         let css = include_str!("navigation_rail.css");
         assert!(css.contains(".gs26-navigation-backdrop{display:none}"));
+        assert!(css.contains(":has([data-safety-control]){position:relative;z-index:2310"));
     }
 
     /// Every tab in turn; adding a tab without extending this fails to compile.

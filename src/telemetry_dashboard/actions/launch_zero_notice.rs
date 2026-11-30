@@ -41,6 +41,7 @@ pub(in crate::telemetry_dashboard) fn LaunchZeroNotice(
             if can_cancel {
                 div { class: "gs26-layout-notice-actions",
                     button {
+                        "data-safety-control": "true",
                         disabled: busy(),
                         onclick: move |_| {
                             busy.set(true);
