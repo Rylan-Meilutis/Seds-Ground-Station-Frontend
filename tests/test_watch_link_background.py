@@ -29,7 +29,7 @@ class WatchLinkKeepAlive(unittest.TestCase):
         self.assertIn(".onChange(of: voice.joined) { syncPresence() }", root)
         link = read("PhoneLink.swift")
         self.assertIn("var linkAlive: Bool { presence != .background || backgroundWork }", link)
-        self.assertIn("send(.activity(foreground: linkAlive, page: currentPage))", link)
+        self.assertIn("send(.activity(foreground: linkAlive, page: currentPage, app: Self.appInfo))", link)
         self.assertIn("direct.setActive(linkAlive, intervalMs: interval)", link)
         self.assertNotIn("private var foreground", link)
 

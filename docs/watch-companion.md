@@ -112,16 +112,30 @@ phone's latest context.
 
 ### Who gets watch settings
 
-Settings → Watch, account sync of the watch document and applying watch-side
-edits are only for a **signed-in user of the native iOS or Android app whose
-watch has the companion app** (`watch_companion::settings_eligible`):
+Settings → Watch and applying watch-side edits are for **any user of the
+native iOS or Android app whose watch has the companion app**, signed in or
+not (`watch_companion::settings_eligible`):
 
-* signed in: a named, non-anonymous session;
 * native phone build: iOS or Android (`COMPANION_PLATFORM`); never the
   web/wasm frontend or desktop builds;
 * companion present: the bridge reports a paired watch with the GS app
   installed (iOS `WCSession.isPaired` and `isWatchAppInstalled`; Android a
   known node advertising `gs26_watch`, reachable or not).
+
+What needs more than that:
+
+| | Anonymous phone (connected, not signed in) | Named account |
+| --- | --- | --- |
+| Watch settings (pages, cycle, units, map, voice options) | kept on the phone, sent to the watch, watch edits applied | the same, and synced with the account |
+| Actions page and page actions | hidden (the station offers no actions without an account) | the actions the station offers this account (`send_commands` and the per-account command list) |
+| Direct link (watch reaches the station itself) | never: no token is requested | provisioned when "Direct link" is on and the station issues a watch token for the account |
+
+Signing in is in the phone app's **Settings → Account → Sign in** (also
+the header's Sign in button, and a "Sign in…" link in Settings → Watch). The
+watch's Settings names that place. Nothing about the station's own rules
+changes: the watch token is issued by the station to a named account only
+(`POST /api/auth/watch-token`), and the phone never asks for one without a
+named session (`direct_want`).
 
 Bridge state bits: 1 bridge present, 2 paired, 4 watch app installed,
 8 reachable, 16 session activated (iOS `WCSession` activation complete;
@@ -132,14 +146,15 @@ the tab is polled every 2 s, so it appears as soon as activation completes.
 Settings → Maintenance shows a "Watch link" line with the raw bits, whether
 the user is signed in and why the Watch tab is shown or hidden.
 
-Everyone else sees no Watch tab. The persisted local copy is kept but not
-sent or applied: snapshots carry the default `WatchSettings`, settings
-messages from the watch are answered with that default, and nothing is read
-from or pushed to the account. The offline preview (no sign-in) behaves the
-same. Becoming eligible triggers an immediate account sync. Map tiles do not
-depend on it: the default settings have the map on, so the phone sends the
-map tiles to any paired watch with the app ("Map background" below), and
-the Maintenance "Watch link" line ends with the map tile status for everyone.
+Without the watch app (or on the web and desktop) there is no Watch tab.
+The persisted local copy is kept but not sent or applied: snapshots carry the
+default `WatchSettings`, settings messages from the watch are answered with
+that default, and nothing is read from or pushed to the account. Signing in
+triggers an immediate account sync (a pending edit made while signed out may
+win if it is newer, as below). Map tiles never need a sign-in: the phone
+sends them to any paired watch with the app while the effective settings
+have the map on ("Map background" below), and the Maintenance "Watch link"
+line ends with the map tile status for everyone.
 
 ### Settings sync
 
@@ -147,13 +162,13 @@ One local copy on the phone (`watch_settings_v1`) plus the account revision it
 was last synced with. Edits come from Settings → Watch on the phone or from the
 watch's settings screen and are stamped `updated_ms` (monotonic per document).
 
-* Eligible (above): the account document is the source of truth. On sign-in and
+* Signed in with a named account: the account document is the source of truth. On sign-in and
   every 60 s the phone reads `GET /api/account/client-settings/watch`. If the
   local copy has an unsynced edit based on the current account revision it is
   pushed; otherwise the account copy is adopted. A push that loses a race
   (HTTP 409) re-reads and keeps whichever copy has the newer `updated_ms`.
-* Station without the endpoint: local only (`account.sync = "local_only"`).
-  Not eligible: defaults only, as described above.
+* Station without the endpoint, or not signed in: local only
+  (`account.sync = "local_only"`). No watch app: defaults only, as above.
 * Phone → watch: settings travel in every snapshot. Watch → phone: a
   `settings` message; the phone applies it if newer and echoes the result.
 
@@ -178,18 +193,22 @@ preview, and Save with a list of the changes. Its lists:
   **… card rows** list (at most 8, never empty; Save is refused while one
   is empty) and **… card buttons** list (at most two offered actions).
 * **Tabs**: the other enabled pages (Actions, Cycle, Recovery, Voice), in
-  order. Taking a card or tab off turns its page off.
+  order. Taking a card or tab off turns its page off. The auto-cycle page is
+  off by default (opt-in, also from Settings → Watch → Auto-cycle and the
+  watch's Settings → Auto-cycle); the Actions page is on by default and is
+  listed only for an account the station offers actions.
 
 Cards and tabs move only within the positions their kind already holds in
 `pages` (as on the watch). An action the station no longer offers (another
 station, a changed account, a different mode) stays in the document,
 listed as "not offered now", and is hidden on the watch.
 
-The auto-cycle items are chosen in the Auto-cycle card as before. The watch's
+The auto-cycle items, interval and autostart are in the Auto-cycle card,
+shown only while the auto-cycling screen is on. The watch's
 own settings screen can change rows and remove actions; adding actions is
 phone-only, because only the phone knows what the station permits.
 
-The configuration is part of the watch settings document (version 2):
+The configuration is part of the watch settings document (version 3):
 `pages[].items` and `pages[].actions`, plus `direct_link`. It syncs to the
 account and is gated exactly like the rest of the document (signed-in user of
 the native app with the watch app installed). A version 1 document migrates
@@ -198,7 +217,10 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 ## Page actions
 
-* The Actions page carries every action the GS lists for the account,
+* The Actions page is on by default and shown only while the GS lists at
+  least one watch action for the account; an account without command
+  permission (or one that loses it) gets no Actions tab, and none to add.
+  It carries every action the GS lists for the account,
   ordered like the phone's Actions tab: sections in
   `action_sections::arrange` order for the station's current mode (Safety
   first), the layout's order within a section (`ActionCatalog::arranged`).
@@ -369,17 +391,35 @@ Snapshot (phone → watch), abridged:
 `WatchSettings`:
 
 ```json
-{"version":2,"updated_ms":1730000000000,"updated_by":"phone",
+{"version":3,"updated_ms":1730000000000,"updated_by":"phone",
  "pages":[{"id":"flight","enabled":true,"items":["flight_state","t_clock","altitude","velocity"],"actions":["Abort"]},
           {"id":"propulsion","enabled":true,"items":["tank_pressure","chamber_pressure","loadcell_mass","fill_percent"],"actions":[]},
           {"id":"trajectory","enabled":true,"items":["altitude","velocity","gps_altitude","gps_sats"],"actions":[]},
           {"id":"health","enabled":true,"items":["station_link","boards","av_battery","rocket_fix_age"],"actions":[]},
-          {"id":"cycle","enabled":true,"items":[],"actions":[]},{"id":"compass","enabled":true,"items":[],"actions":[]}],
+          {"id":"cycle","enabled":false,"items":[],"actions":[]},{"id":"compass","enabled":true,"items":[],"actions":[]}],
  "cycle":{"items":["flight_state","t_clock","altitude","velocity","tank_pressure"],"interval_s":5,"autostart":true},
  "compass":{"north":"true","stale_after_s":30,"targets":["rocket","ground_station","rrls"]},
  "units":"metric","power":"balanced","direct_link":true,
- "map":{"enabled":true,"cap_mb":3}}
+ "map":{"enabled":true,"cap_mb":3},
+ "user_set":["page:actions"]}
 ```
+
+Settings schema version 3 (`settings.rs` `migrate_to_v3`, WatchCore
+`Settings.swift`, Wear core `Settings.kt`; `settings_migration` vectors in
+`watch/test-vectors.json`):
+
+* New defaults: the auto-cycle page (`cycle`) off, the Actions page on.
+* `user_set` lists the settings the user chose rather than took as defaults,
+  as `page:<id>` (a page switched on or off). Every phone and watch edit
+  that switches a page adds its key; keys are never dropped by a later edit
+  (an edit from a watch that lost them cannot clear them).
+* Upgrading a document from before version 3 (every page was on by
+  default then, and nothing was flagged): a page still on takes the new
+  default unless `user_set` lists it (so `cycle` goes off, `actions` stays
+  on); a page switched off was the user's choice and stays off, flagged
+  when that differs from the new default (`actions` off becomes
+  `page:actions`). Version 1 and 2 documents both migrate this way, on the
+  phone (every parse) and on the watches (decoding a snapshot).
 
 Limits: `interval_s` 2–60, `stale_after_s` 5–600, `map.cap_mb` 1–5 (a
 document without `map` gets `{"enabled":true,"cap_mb":3}`), ≤ 12 cycle items, ≤ 8 rows
@@ -395,13 +435,37 @@ echo is authoritative.
 Watch → phone:
 
 ```json
-{"v":1,"type":"hello"}
-{"v":1,"type":"activity","foreground":true,"page":"compass"}
+{"v":1,"type":"hello","app":{"platform":"watchos","version":"0.4.0","build":"43"}}
+{"v":1,"type":"activity","foreground":true,"page":"compass","app":{"platform":"wearos","version":"0.4.0","build":"1000000043"}}
 {"v":1,"type":"settings","settings":{ ...WatchSettings with updated_by "watch"... }}
 {"v":1,"type":"tiles","set":"9f2c4e1ab03d7c55","have":["11/449/824","13/1797/3297"]}
 {"v":1,"type":"search_share","sharing":true}
 {"v":1,"type":"search_track","session_id":"rs-…","points":[{"seq":12,"t_ms":1767225600000,"lat":31.76,"lon":-102.03,"acc_m":6.0}]}
 ```
+
+### Watch app version
+
+`hello` and `activity` carry the watch app's `app` (`platform`
+`watchos`/`wearos`, `version` = `CFBundleShortVersionString` /
+`versionName`, `build` = `CFBundleVersion` / `versionCode`; absent from
+older builds). The phone logs it (`[watch] Apple Watch app 0.4.0 (43) · …`
+in the frontend log) when it changes and shows it in Settings → Watch next
+to its own version and build (`watch_app.rs`): "same as the phone app", or
+"versions differ; install the watch app that came with this phone build".
+watchOS builds embedded by `build.py` carry the iOS app's version and build;
+Wear OS release bundles the phone's version name. A difference is shown,
+never refused: both sides still speak wire format v1.
+
+### Reachability
+
+iOS `isReachable` drops for a moment now and then while the watch app stays
+open (most often in the simulators). The phone holds "reachable" for 5 s
+after it was last seen (in `WatchBridge.m` and again in `bridge.rs`
+`ReachabilityFilter`, which also covers Android), so the Settings status,
+the link log and the publish rate no longer flap between "Watch connected"
+and "Watch app installed, not open". A message from the watch counts as
+seen. The Apple Watch greets the phone (`hello`) at most every 5 s when its
+own reachability comes back.
 
 ## Watch layout
 
@@ -422,11 +486,37 @@ Both watches use the same pages and the same logic, checked against the
 * Station line: "Connecting to gs.local:3000…", "Connected to GroundStation",
   "Reconnecting to …", "Sign in on the phone (…)", "Can't reach …", "Phone
   not connected to a station", "Demo data (offline preview)".
-* The cycle page is a vertical pager (watchOS `.verticalPage`, Wear
-  `VerticalPager`) that advances every `interval_s`. The Digital Crown (Wear:
-  rotary input) is the primary control, swipe works too; a manual move
-  restarts the wait so the item stays for a full interval. Tap pauses or
-  resumes. A small footer shows "2/5 · next in 3s" or "2/5 · paused".
+* The cycle page (opt-in: off by default, turned on in the watch's
+  Settings → Auto-cycle or the phone's Settings → Watch) is a vertical pager
+  (watchOS `.verticalPage`, Wear `VerticalPager`) that advances every
+  `interval_s`. The Digital Crown (Wear: rotary input) is the primary
+  control, swipe works too; a manual move restarts the wait so the item
+  stays for a full interval. Tap pauses or resumes. A small footer shows
+  "2/5" or "2/5 · paused"; there is no countdown.
+
+### Watch Settings screen
+
+* The Digital Crown (Wear: rotary input) scrolls the settings list and
+  never changes a value while scrolling. A value row ("Cycle every",
+  "Stale after") takes the crown only after a tap selects it: it is
+  outlined (Wear: highlighted) with − / + buttons and "turn the crown"; a
+  second tap ("Done"), or scrolling the row out of view, releases it.
+  Pickers open their own list.
+* Auto-cycle: a switch for the auto-cycling screen; its items, interval and
+  autostart show only while it is on.
+* Direct link: "Use direct link" is never shown on without credentials.
+  Without a provisioned token and with the phone not signed in it is off
+  and disabled, with "Not set up: turns on once you sign in (GS app on the
+  phone → Settings → Account → Sign in)." The user's choice is kept, so the
+  link turns on by itself once the phone is signed in. With the phone
+  signed in but no token yet it shows the choice and "Setting up with the
+  station…" (`direct_link_setting` vectors, `DirectLinkRow`).
+* Layout: nothing draws behind the time and title or the page dots
+  (Apple: an opaque navigation bar and content clipped above the page
+  indicator; Wear: lists clipped below the time text and, on the tabs,
+  above the page dots; both `clearOfWatchChrome`). Applies to Settings, the
+  Dashboard, Data and Search tabs, the cycle footer and (Wear) the layout
+  editors.
 
 ## Watch tabs
 

@@ -154,3 +154,29 @@ fun actionButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boo
     if (state == null || !state.enabled) return ActionButtonState(false, state?.reason ?: "Disabled by the station", confirm)
     return ActionButtonState(true, null, confirm)
 }
+
+/**
+ * The watch's "Use direct link" row. The setting ([pref]) asks the phone to
+ * provision the link, which it does only for a named account the station
+ * authorises. Without credentials the row never shows on: off and disabled
+ * until the phone is signed in, keeping the user's choice (it turns on once
+ * set up). `direct_link_setting` vectors; same as WatchCore
+ * `directLinkRow`.
+ */
+data class DirectLinkRow(val shownOn: Boolean, val enabled: Boolean, val note: String?) {
+    companion object {
+        /** Where the phone signs in (Settings → Account on the GS phone app). */
+        const val SIGN_IN_PLACE = "GS app on the phone → Settings → Account → Sign in"
+
+        fun of(pref: Boolean, configured: Boolean, phoneSignedIn: Boolean): DirectLinkRow = when {
+            configured -> DirectLinkRow(shownOn = pref, enabled = true, note = null)
+            phoneSignedIn -> DirectLinkRow(
+                shownOn = pref,
+                enabled = true,
+                note = if (pref) "Setting up with the station…" else "Off: the watch reads the station only through the phone.",
+            )
+            pref -> DirectLinkRow(false, false, "Not set up: turns on once you sign in ($SIGN_IN_PLACE).")
+            else -> DirectLinkRow(false, false, "Not set up: sign in first ($SIGN_IN_PLACE), then turn it on here.")
+        }
+    }
+}

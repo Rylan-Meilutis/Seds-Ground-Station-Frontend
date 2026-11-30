@@ -321,8 +321,10 @@ fn arrange(settings: &mut WatchSettings, kind: PageKind, enabled: &[String]) {
     arrange_where(settings, |k| k == kind, enabled);
 }
 
-/// Placed pages are on, in `enabled` order, followed by the others (off) in
-/// their previous order, all within the positions pages of this kind held.
+/// Placed pages are on, in `enabled` order; the others are off and keep
+/// their slots (so an untouched layout with an opt-in page that is off, like
+/// the auto-cycle page, round-trips unchanged). All within the positions
+/// pages of this kind held.
 fn arrange_where(
     settings: &mut WatchSettings,
     is_kind: impl Fn(PageKind) -> bool,
@@ -336,19 +338,30 @@ fn arrange_where(
         .filter(|(_, page)| of_kind(&page.id))
         .map(|(i, _)| i)
         .collect();
-    let mut pages: Vec<_> = positions
+    let current: Vec<_> = positions
         .iter()
         .map(|i| settings.pages[*i].clone())
         .collect();
-    pages.sort_by_key(|page| {
-        enabled
-            .iter()
-            .position(|id| *id == page.id)
-            .unwrap_or(usize::MAX)
-    });
-    for page in &mut pages {
-        page.enabled = enabled.contains(&page.id);
-    }
+    let mut placed = enabled
+        .iter()
+        .filter_map(|id| current.iter().find(|page| page.id == *id).cloned());
+    let pages: Vec<_> = current
+        .iter()
+        .map(|page| {
+            if enabled.contains(&page.id) {
+                placed.next().map(|mut p| {
+                    p.enabled = true;
+                    p
+                })
+            } else {
+                Some(super::settings::PageSetting {
+                    enabled: false,
+                    ..page.clone()
+                })
+            }
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or(current);
     for (slot, page) in positions.into_iter().zip(pages) {
         settings.pages[slot] = page;
     }
@@ -543,7 +556,11 @@ mod tests {
             "an action is not a reading"
         );
         assert!(remove_item(&model, &mut a, "card/health"));
-        assert!(remove_item(&model, &mut a, "tab/cycle"));
+        assert!(remove_item(&model, &mut a, "tab/compass"));
+        assert!(
+            !model.initial[TABS].contains(&"tab/cycle".to_string()),
+            "the auto-cycle page is opt-in"
+        );
         let trajectory = a[CARDS]
             .iter()
             .position(|id| id == "card/trajectory")
@@ -556,6 +573,7 @@ mod tests {
         assert_eq!(dashboard.items, ["altitude"]);
         assert_eq!(dashboard.actions, ["Abort"]);
         assert!(!next.page_setting("health").unwrap().enabled);
+        assert!(!next.page_setting("compass").unwrap().enabled);
         assert!(!next.page_setting("cycle").unwrap().enabled);
         let order: Vec<&str> = next.pages.iter().map(|p| p.id.as_str()).collect();
         let pos = |id: &str| order.iter().position(|p| *p == id).unwrap();

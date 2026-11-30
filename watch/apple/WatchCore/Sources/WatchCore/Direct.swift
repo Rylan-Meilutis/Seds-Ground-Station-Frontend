@@ -227,3 +227,31 @@ public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: B
     }
     return ActionButtonState(enabled: true, note: nil, confirm: confirm)
 }
+
+/// Where the phone signs in (Settings → Account on the GS phone app).
+public let phoneSignInPlace = "GS app on the phone → Settings → Account → Sign in"
+
+/// The watch's "Use direct link" row. The setting (`pref`) asks the phone to
+/// provision the link, which it does only for a named account the station
+/// authorises. Without credentials the row never shows on: off and disabled
+/// until the phone is signed in, keeping the user's choice (it turns on once
+/// set up). `direct_link_setting` vectors; same as the Wear core
+/// `DirectLinkRow.of`.
+public struct DirectLinkRow: Equatable {
+    public var shownOn: Bool
+    public var enabled: Bool
+    public var note: String?
+
+    public init(pref: Bool, configured: Bool, phoneSignedIn: Bool) {
+        if configured {
+            (shownOn, enabled, note) = (pref, true, nil)
+        } else if phoneSignedIn {
+            (shownOn, enabled) = (pref, true)
+            note = pref ? "Setting up with the station…" : "Off: the watch reads the station only through the phone."
+        } else if pref {
+            (shownOn, enabled, note) = (false, false, "Not set up: turns on once you sign in (\(phoneSignInPlace)).")
+        } else {
+            (shownOn, enabled, note) = (false, false, "Not set up: sign in first (\(phoneSignInPlace)), then turn it on here.")
+        }
+    }
+}

@@ -7,7 +7,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +27,8 @@ import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.foundation.rotary.rotaryScrollable
 import androidx.wear.compose.material.Chip
 import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CompactButton
@@ -25,6 +37,8 @@ import androidx.wear.compose.material.Switch
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.ToggleChip
 import com.ubseds.gs26.wear.PhoneLink
+import com.ubseds.gs26.wear.core.DirectLinkRow
+import com.ubseds.gs26.wear.core.CatalogItem
 import com.ubseds.gs26.wear.core.MapCredit
 import com.ubseds.gs26.wear.core.MapManifest
 import com.ubseds.gs26.wear.core.MapTiles
@@ -42,6 +56,10 @@ import com.ubseds.gs26.wear.core.WatchState
 /**
  * Every change is applied locally at once and sent to the phone, which
  * sanitizes it and echoes the authoritative copy in the next snapshot.
+ *
+ * Rotary input (crown/bezel) always scrolls the list. A value control takes
+ * it only after a tap selects it; tapping it again, or scrolling it out of
+ * view, gives rotary input back to the list.
  */
 @Composable
 fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit, onDone: () -> Unit) {
@@ -58,8 +76,54 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
     // The station's credits from the map manifest; tiles fetched directly
     // (no manifest yet) still carry the imagery credit.
     val credits = (manifest ?: MapManifest().takeIf { tileKeys.isNotEmpty() })?.shownCredits.orEmpty()
+    // The value control holding rotary input (null: the list scrolls).
+    var selected by remember { mutableStateOf<String?>(null) }
+    val listFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { listFocus.requestFocus() } }
+    // Scrolled out of view (touch scroll): release it.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys: List<Any> ->
+            val held = selected
+            if (held != null && keys.none { it == held }) selected = null
+        }
+    }
+    val directRow = DirectLinkRow.of(
+        pref = s.directLink,
+        configured = direct.provision?.configured == true,
+        phoneSignedIn = state.snapshot?.account?.signedIn == true,
+    )
 
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    // Value steps of the selectable rows, by key.
+    val steppers: Map<String, (Int) -> Unit> = mapOf(
+        CYCLE_INTERVAL_KEY to { step -> edit { it.withInterval(it.cycle.intervalS + step) } },
+    )
+    val haptics = LocalHapticFeedback.current
+    var rotary by remember { mutableFloatStateOf(0f) }
+
+    ScalingLazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize()
+            .clearOfWatchChrome(pageDots = false)
+            // A selected row takes rotary input before the list scrolls;
+            // with none selected the event goes on to the list.
+            .onPreRotaryScrollEvent { event ->
+                val step = selected?.let { steppers[it] } ?: return@onPreRotaryScrollEvent false
+                rotary += event.verticalScrollPixels
+                val delta = when {
+                    rotary > ROTARY_VALUE_STEP_PX -> 1
+                    rotary < -ROTARY_VALUE_STEP_PX -> -1
+                    else -> 0
+                }
+                if (delta != 0) {
+                    rotary = 0f
+                    step(delta)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                true
+            }
+            .rotaryScrollable(RotaryScrollableDefaults.behavior(listState), focusRequester = listFocus),
+        rotaryScrollableBehavior = null,
+    ) {
         item { ListHeader { Text("Watch settings") } }
         item {
             Text(
@@ -90,19 +154,22 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
                 if (p != null && p.configured) {
                     "${p.address} · " + (if (p.commands.isEmpty()) "read-only" else p.commands.joinToString(", "))
                 } else {
-                    "Not set up. Sign in on the phone app."
+                    directRow.note.orEmpty()
                 },
                 fontSize = 11.sp,
-                color = Dim,
+                color = if (directRow.enabled) Dim else Amber,
                 textAlign = TextAlign.Center,
             )
         }
         item {
+            // Never shown on without credentials: off and disabled until the
+            // phone is signed in; the user's choice is kept for then.
             ToggleChip(
-                checked = s.directLink,
+                checked = directRow.shownOn,
+                enabled = directRow.enabled,
                 onCheckedChange = { edit { it.copy(directLink = !it.directLink) } },
                 label = { Text("Use direct link", fontSize = 12.sp) },
-                toggleControl = { Switch(checked = s.directLink) },
+                toggleControl = { Switch(checked = directRow.shownOn, enabled = directRow.enabled) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -174,33 +241,19 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
             )
         }
 
-        item { ListHeader { Text("Cycle") } }
-        item {
-            Stepper(
-                label = "Every ${s.cycle.intervalS} s",
-                onMinus = { edit { it.withInterval(it.cycle.intervalS - 1) } },
-                onPlus = { edit { it.withInterval(it.cycle.intervalS + 1) } },
+        // The auto-cycling screen is opt-in; its options show only while it is on.
+        item { ListHeader { Text("Auto-cycle") } }
+        item(key = "cycle-page") {
+            ToggleChip(
+                checked = s.cycleOn,
+                onCheckedChange = { on -> edit { it.withPageEnabled(WatchSettings.CYCLE_PAGE_ID, on) } },
+                label = { Text("Auto-cycling screen", fontSize = 12.sp) },
+                secondaryLabel = { Text(if (s.cycleOn) "One item at a time" else "Off · Data cards scroll", fontSize = 10.sp) },
+                toggleControl = { Switch(checked = s.cycleOn) },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        // Selected items first, in cycle order; then the rest of the catalog.
-        for (id in s.cycle.items) {
-            orderedToggle(
-                key = "cycle-$id",
-                label = itemLabels[id] ?: id,
-                checked = true,
-                onToggle = { edit { it.toggleCycleItem(id) { k -> k in knownItems } } },
-                onMove = { up -> edit { it.moveCycleItem(id, up) } },
-            )
-        }
-        for (ci in catalog?.items.orEmpty().filter { it.id !in s.cycle.items }) {
-            orderedToggle(
-                key = "cycle-${ci.id}",
-                label = ci.label,
-                checked = false,
-                onToggle = { edit { it.toggleCycleItem(ci.id) { k -> k in knownItems } } },
-                onMove = null,
-            )
-        }
+        if (s.cycleOn) cycleOptions(s, catalog?.items.orEmpty(), itemLabels, knownItems, selected, { selected = it }, edit)
 
         item { ListHeader { Text("Compass") } }
         item {
@@ -331,15 +384,84 @@ private fun ChoiceChip(title: String, value: String, onClick: () -> Unit) {
     )
 }
 
-@Composable
-private fun Stepper(label: String, onMinus: () -> Unit, onPlus: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        CompactButton(onClick = onMinus) { Text("−") }
-        Text(label, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-        CompactButton(onClick = onPlus) { Text("+") }
+/** The auto-cycle options: the interval (a crown stepper) and the items, selected first in order. */
+private fun ScalingLazyListScope.cycleOptions(
+    s: WatchSettings,
+    catalogItems: List<CatalogItem>,
+    itemLabels: Map<String, String>,
+    knownItems: Set<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    edit: ((WatchSettings) -> WatchSettings) -> Unit,
+) {
+    item(key = CYCLE_INTERVAL_KEY) {
+        CrownStepper(
+            title = "Cycle every",
+            value = "${s.cycle.intervalS} s",
+            selected = selected == CYCLE_INTERVAL_KEY,
+            onSelect = { onSelect(if (it) CYCLE_INTERVAL_KEY else null) },
+            onStep = { step -> edit { it.withInterval(it.cycle.intervalS + step) } },
+        )
+    }
+    for (id in s.cycle.items) {
+        orderedToggle(
+            key = "cycle-$id",
+            label = itemLabels[id] ?: id,
+            checked = true,
+            onToggle = { edit { it.toggleCycleItem(id) { k -> k in knownItems } } },
+            onMove = { up -> edit { it.moveCycleItem(id, up) } },
+        )
+    }
+    for (ci in catalogItems.filter { it.id !in s.cycle.items }) {
+        orderedToggle(
+            key = "cycle-${ci.id}",
+            label = ci.label,
+            checked = false,
+            onToggle = { edit { it.toggleCycleItem(ci.id) { k -> k in knownItems } } },
+            onMove = null,
+        )
     }
 }
+
+private const val CYCLE_INTERVAL_KEY = "cycle-interval"
+
+/**
+ * A value that rotary input changes only while selected: tap to select (it
+ * highlights, with − and + for touch; the list hands it rotary input), tap
+ * again to release. Unselected, rotary input scrolls the list as usual.
+ */
+@Composable
+private fun CrownStepper(
+    title: String,
+    value: String,
+    selected: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onStep: (Int) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Chip(
+            onClick = { onSelect(!selected) },
+            label = { Text(title, fontSize = 12.sp) },
+            secondaryLabel = { Text(if (selected) "$value · turn the crown" else value, fontSize = 11.sp) },
+            colors = if (selected) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (selected) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                CompactButton(onClick = { onStep(-1) }) { Text("−") }
+                CompactButton(onClick = { onSelect(false) }) { Text("Done", fontSize = 10.sp) }
+                CompactButton(onClick = { onStep(1) }) { Text("+") }
+            }
+        }
+    }
+}
+
+/** Rotary pixels per value step (about one crown/bezel detent). */
+private const val ROTARY_VALUE_STEP_PX = 40f

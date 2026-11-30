@@ -26,6 +26,7 @@ pub(crate) mod search_relay;
 pub(crate) mod settings;
 mod settings_section;
 pub(crate) mod snapshot;
+pub(crate) mod watch_app;
 // Native phone apps only: the browser build has no watch to relay for.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod voice_relay;
@@ -138,26 +139,20 @@ fn account_key() -> Option<String> {
 /// frontend and for desktop builds.
 pub(crate) const COMPANION_PLATFORM: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
-/// Watch settings exist only for a signed-in user of a native phone app whose
-/// watch has the companion app: a paired watch with the GS app installed.
-/// Everyone else gets no Watch settings UI, no account sync of the watch
-/// document and the default settings in snapshots.
-pub(crate) fn settings_eligible(
-    companion_platform: bool,
-    signed_in: bool,
-    link: bridge::LinkState,
-) -> bool {
-    companion_platform && signed_in && link.supported && link.paired && link.installed
+/// Watch settings exist for a native phone app whose watch has the
+/// companion app (a paired watch with the GS app installed), signed in or
+/// not: they are kept on the phone and sent to the watch. Account sync of
+/// the document additionally needs a named account (`sync_once`), and the
+/// direct link a named account the station authorises (`direct_want`).
+/// Elsewhere (web, desktop, no watch app) there is no Watch settings UI and
+/// snapshots carry the default settings.
+pub(crate) fn settings_eligible(companion_platform: bool, link: bridge::LinkState) -> bool {
+    companion_platform && link.supported && link.paired && link.installed
 }
 
 /// Current eligibility. Skips the native bridge query where there is none.
 pub(crate) fn watch_settings_available() -> bool {
-    COMPANION_PLATFORM
-        && settings_eligible(
-            COMPANION_PLATFORM,
-            account_key().is_some(),
-            bridge::link_state(),
-        )
+    COMPANION_PLATFORM && settings_eligible(COMPANION_PLATFORM, bridge::link_state())
 }
 
 /// The settings to send to the watch: the user's own for an eligible user,
@@ -180,7 +175,7 @@ pub(crate) fn watch_link_diagnostics() -> String {
         "{} · signed in: {} · Watch settings {} · {}",
         link.debug_text(),
         if signed_in { "yes" } else { "no" },
-        phone_status::eligibility_reason(COMPANION_PLATFORM, signed_in, link),
+        phone_status::eligibility_reason(COMPANION_PLATFORM, link),
         map_sync::status_text()
     )
 }
@@ -377,13 +372,13 @@ fn direct_device_id() -> String {
 /// What the direct link needs now: an eligible, signed-in user connected to
 /// a station with "Direct link" on.
 fn direct_want(eligible: bool) -> Option<direct::Want> {
-    let settings = current_settings();
-    if !eligible || !settings.direct_link {
-        return None;
-    }
-    let account = account_key()?;
     let session = crate::auth::current_session();
     let username = signed_in_user(session.as_ref())?.to_string();
+    let account = account_key()?;
+    let settings = current_settings();
+    if !direct_wanted(eligible, settings.direct_link, Some(username.as_str())) {
+        return None;
+    }
     Some(direct::Want {
         account,
         base: super::UrlConfig::base_http(),
@@ -393,6 +388,14 @@ fn direct_want(eligible: bool) -> Option<direct::Want> {
         commands: actions::token_commands(&settings, &catalog_actions()),
         voice: settings.voice_wanted(),
     })
+}
+
+/// The direct link is asked for only for a named (non-anonymous) account,
+/// with the watch app present and "Direct link" on. An anonymous phone keeps
+/// and sends the watch's settings but never asks the station for a token;
+/// the station issues watch tokens only to a named account it authorised.
+fn direct_wanted(eligible: bool, direct_link: bool, named_user: Option<&str>) -> bool {
+    eligible && direct_link && named_user.is_some_and(|u| !u.is_empty())
 }
 
 /// The watch token this phone holds now (the voice relay uses it).
@@ -588,37 +591,48 @@ mod eligibility_tests {
         assert_eq!(signed_in_user(Some(&session(None, false))), None);
     }
 
-    /// Every combination of platform, sign-in and watch link state: only a
-    /// signed-in user on a companion platform with the watch app installed
-    /// on a paired watch is eligible. Reachability does not matter.
+    /// Every combination of platform and watch link state: a companion
+    /// platform with the watch app installed on a paired watch is eligible,
+    /// signed in or not (an anonymous phone still keeps and sends the
+    /// watch's settings; account sync and the direct link need a named
+    /// account, see `account_and_direct_need_a_named_account`).
+    /// Reachability does not matter.
     #[test]
     fn gating_matrix() {
         for platform in [false, true] {
-            for signed_in in [false, true] {
-                for bits in 0..16 {
-                    let link = LinkState::from_bits(bits);
-                    let expected =
-                        platform && signed_in && link.supported && link.paired && link.installed;
-                    assert_eq!(
-                        settings_eligible(platform, signed_in, link),
-                        expected,
-                        "platform={platform} signed_in={signed_in} bits={bits}"
-                    );
-                }
+            for bits in 0..16 {
+                let link = LinkState::from_bits(bits);
+                let expected = platform && link.supported && link.paired && link.installed;
+                assert_eq!(
+                    settings_eligible(platform, link),
+                    expected,
+                    "platform={platform} bits={bits}"
+                );
             }
         }
         let installed = LinkState::from_bits(1 | 2 | 4);
-        assert!(settings_eligible(true, true, installed));
-        assert!(settings_eligible(true, true, LinkState::from_bits(15)));
-        // Web/desktop, signed out, no paired watch, watch app missing.
-        assert!(!settings_eligible(false, true, LinkState::from_bits(15)));
-        assert!(!settings_eligible(true, false, LinkState::from_bits(15)));
-        assert!(!settings_eligible(true, true, LinkState::from_bits(1)));
-        assert!(!settings_eligible(
-            true,
-            true,
-            LinkState::from_bits(1 | 2 | 8)
-        ));
+        assert!(settings_eligible(true, installed));
+        assert!(settings_eligible(true, LinkState::from_bits(15)));
+        // Web/desktop, no paired watch, watch app missing.
+        assert!(!settings_eligible(false, LinkState::from_bits(15)));
+        assert!(!settings_eligible(true, LinkState::from_bits(1)));
+        assert!(!settings_eligible(true, LinkState::from_bits(1 | 2 | 8)));
+    }
+
+    /// Anonymous phone (connected, not signed in): settings are eligible,
+    /// but there is no account to sync with and no direct link to provision.
+    #[test]
+    fn account_and_direct_need_a_named_account() {
+        // Anonymous connected phone: eligible for settings, never a token.
+        assert!(settings_eligible(true, LinkState::from_bits(0x1f)));
+        assert!(!direct_wanted(true, true, None));
+        assert!(!direct_wanted(true, true, Some("")));
+        // An anonymous session has no named user.
+        assert_eq!(signed_in_user(Some(&session(Some("ada"), true))), None);
+        // A named account with the watch app and Direct link on.
+        assert!(direct_wanted(true, true, Some("ada")));
+        assert!(!direct_wanted(true, false, Some("ada")));
+        assert!(!direct_wanted(false, true, Some("ada")));
     }
 
     #[test]

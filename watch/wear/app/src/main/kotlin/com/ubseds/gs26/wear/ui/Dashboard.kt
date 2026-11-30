@@ -74,7 +74,7 @@ fun DashboardTab(
     val search by link.search.collectAsStateWithLifecycle()
     val searchInfo = state.snapshot?.search
     val page = state.pages().firstOrNull { it.kind == PageKind.DASHBOARD }
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = true)) {
         if (searchInfo?.active == true || search.pending.isNotEmpty()) item { SearchSection(link, searchInfo, search) }
         item {
             Card {
@@ -139,7 +139,7 @@ private fun ScalingLazyListScope.alertsCard(state: WatchState, status: Connectio
 fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: PageActions, visible: Boolean, onEdit: () -> Unit) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val cards = state.pages().filter { it.kind == PageKind.ITEMS }
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = true)) {
         item { Text("Data", fontSize = 11.sp, color = Dim) }
         val station = status.station
         if (state.snapshot?.mode == Mode.DEMO) item { Text("DEMO", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Amber) }

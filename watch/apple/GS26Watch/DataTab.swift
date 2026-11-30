@@ -44,6 +44,7 @@ struct DataTab: View {
                     }
                 }
             }
+            .clearOfWatchChrome()
         }
         .onLongPressGesture(minimumDuration: 0.6) {
             if link.phoneSnapshot?.catalog != nil { editing = true }

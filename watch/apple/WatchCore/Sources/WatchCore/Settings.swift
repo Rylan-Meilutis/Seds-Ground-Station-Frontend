@@ -211,13 +211,22 @@ public struct VoiceSetting: Codable, Equatable {
     }
 }
 
+/// Settings schema version (settings.rs `SETTINGS_VERSION`).
+public let settingsVersion = 3
+public let cyclePageId = "cycle"
+public let actionsPageId = "actions"
+/// Pages whose default changed in version 3, with the new default.
+public let v3PageDefaults: [String: Bool] = [cyclePageId: false, actionsPageId: true]
+/// The `userSet` key recording that the user switched page `id` on or off.
+public func pageUserSetKey(_ id: String) -> String { "page:\(id)" }
+
 public struct WatchSettings: Codable, Equatable {
-    public var version = 2
+    public var version = settingsVersion
     public var updatedMs: Int64 = 0
     public var updatedBy = Editor.phone
-    /// Display order.
-    public var pages = ["flight", "propulsion", "trajectory", "health", "cycle", "compass", "voice"]
-        .map { PageSetting(id: $0, enabled: true, items: defaultPageItems[$0] ?? []) }
+    /// Display order (the phone registry's pages); the auto-cycle page is opt-in.
+    public var pages = ["dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice"]
+        .map { PageSetting(id: $0, enabled: $0 != cyclePageId, items: defaultPageItems[$0] ?? []) }
     public var cycle = CycleSetting()
     public var compass = CompassSetting()
     public var units = Units.metric
@@ -228,12 +237,14 @@ public struct WatchSettings: Codable, Equatable {
     public var map = MapSetting()
     /// Voice chat (push-to-talk) on the watch.
     public var voice = VoiceSetting()
+    /// Settings the user chose rather than took as defaults (`page:<id>`), sorted.
+    public var userSet: [String] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, updatedMs = "updated_ms", updatedBy = "updated_by", pages, cycle, compass, units, power
-        case directLink = "direct_link", map, voice
+        case directLink = "direct_link", map, voice, userSet = "user_set"
     }
 
     public init(from decoder: Decoder) throws {
@@ -250,9 +261,60 @@ public struct WatchSettings: Codable, Equatable {
         directLink = c.soft(.directLink, d.directLink)
         map = c.soft(.map, d.map)
         voice = c.soft(.voice, d.voice)
+        userSet = c.soft(.userSet, [])
+        migrateToV3()
     }
 
     public var metric: Bool { units == .metric }
+
+    public func pageEnabled(_ id: String) -> Bool { pages.contains { $0.id == id && $0.enabled } }
+
+    /// The auto-cycle page is on (opt-in since version 3).
+    public var cycleOn: Bool { pageEnabled(cyclePageId) }
+
+    /// Switches a page on or off (the dashboard stays on).
+    public mutating func setPageEnabled(_ id: String, _ enabled: Bool) {
+        guard id != dashboardPageId, let i = pages.firstIndex(where: { $0.id == id }) else { return }
+        pages[i].enabled = enabled
+    }
+
+    /// Moves a document from before version 3 to the version 3 defaults
+    /// (the auto-cycle page off, the Actions page on) unless the user chose
+    /// otherwise. Before version 3 every page was on by default and nothing
+    /// was flagged: a page still on takes the new default unless `userSet`
+    /// lists it; a page switched off stays off, flagged when that differs
+    /// from the new default. Same rules as settings.rs `migrate_to_v3`
+    /// (`settings_migration` vectors). Applied when decoding.
+    public mutating func migrateToV3() {
+        guard version < settingsVersion else { return }
+        var flags = userSet
+        for i in pages.indices {
+            guard let newDefault = v3PageDefaults[pages[i].id] else { continue }
+            let key = pageUserSetKey(pages[i].id)
+            if flags.contains(key) { continue }
+            if pages[i].enabled {
+                pages[i].enabled = newDefault
+            } else if newDefault {
+                flags.append(key)
+            }
+        }
+        userSet = Array(Set(flags)).sorted()
+        version = settingsVersion
+    }
+
+    /// Records the page switches this edit changed relative to `previous`
+    /// as the user's choice, keeping every earlier flag. Same as settings.rs
+    /// `note_user_changes`; the phone applies it again to every edit.
+    public mutating func noteUserChanges(from previous: WatchSettings) {
+        var flags = Set(userSet).union(previous.userSet)
+        for page in pages {
+            if let before = previous.pages.first(where: { $0.id == page.id }), before.enabled != page.enabled {
+                flags.insert(pageUserSetKey(page.id))
+            }
+        }
+        let sorted = flags.sorted()
+        if sorted != userSet { userSet = sorted }
+    }
 
     /// Stamps an edit; time never goes backwards relative to `previousMs`.
     public func stamped(previousMs: Int64, nowMs: Int64, by editor: Editor = .watch) -> WatchSettings {
@@ -411,6 +473,8 @@ public func resolvedPages(_ settings: WatchSettings, catalog: [Page], published:
         for cmd in wanted.prefix(actionLimit(for: page.pageKind)) {
             if let action = permitted[cmd], !actions.contains(where: { $0.cmd == cmd }) { actions.append(action) }
         }
+        // The Actions page only for an account the station lets run actions.
+        if page.pageKind == .actions && actions.isEmpty { return nil }
         page.actions = actions
         return page
     }

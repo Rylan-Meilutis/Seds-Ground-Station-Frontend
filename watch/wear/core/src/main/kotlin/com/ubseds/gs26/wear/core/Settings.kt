@@ -10,10 +10,10 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class WatchSettings(
-    val version: Int = 2,
+    val version: Int = VERSION,
     @SerialName("updated_ms") val updatedMs: Long = 0,
     @SerialName("updated_by") val updatedBy: String = "phone",
-    val pages: List<PageSetting> = DEFAULT_PAGES.map { PageSetting(it, true, DEFAULT_PAGE_ITEMS[it].orEmpty()) },
+    val pages: List<PageSetting> = DEFAULT_PAGES.map { PageSetting(it, it !in DEFAULT_OFF_PAGES, DEFAULT_PAGE_ITEMS[it].orEmpty()) },
     val cycle: CycleSetting = CycleSetting(),
     val compass: CompassSetting = CompassSetting(),
     val units: String = UNITS_METRIC,
@@ -24,11 +24,61 @@ data class WatchSettings(
     val map: MapSetting = MapSetting(),
     /** Voice chat (push-to-talk) on the watch. */
     val voice: VoiceSetting = VoiceSetting(),
+    /** Settings the user chose rather than took as defaults (`page:<id>`), sorted. */
+    @SerialName("user_set") val userSet: List<String> = emptyList(),
 ) {
     val metric: Boolean get() = units != UNITS_IMPERIAL
     val magneticNorth: Boolean get() = compass.north == NORTH_MAGNETIC
 
     fun togglePage(id: String) = copy(pages = pages.map { if (it.id == id) it.copy(enabled = !it.enabled) else it })
+
+    /** Switches a page on or off (the dashboard stays on). */
+    fun withPageEnabled(id: String, enabled: Boolean) =
+        if (id == DASHBOARD_PAGE_ID) this else copy(pages = pages.map { if (it.id == id) it.copy(enabled = enabled) else it })
+
+    fun pageEnabled(id: String): Boolean = pages.any { it.id == id && it.enabled }
+
+    /** The auto-cycle page is on (opt-in since version 3). */
+    val cycleOn: Boolean get() = pageEnabled(CYCLE_PAGE_ID)
+
+    /**
+     * Moves a document from before version 3 to the version 3 defaults (the
+     * auto-cycle page off, the Actions page on) unless the user chose
+     * otherwise. Before version 3 every page was on by default and nothing
+     * was flagged: a page still on takes the new default unless [userSet]
+     * lists it; a page switched off stays off, flagged when that differs
+     * from the new default. Same rules as settings.rs `migrate_to_v3`
+     * (`settings_migration` vectors).
+     */
+    fun migrated(): WatchSettings {
+        if (version >= VERSION) return this
+        val flags = userSet.toMutableList()
+        val next = pages.map { p ->
+            val newDefault = V3_PAGE_DEFAULTS[p.id] ?: return@map p
+            val key = pageUserSetKey(p.id)
+            when {
+                key in flags -> p
+                p.enabled -> p.copy(enabled = newDefault)
+                else -> { if (newDefault) flags += key; p }
+            }
+        }
+        return copy(version = VERSION, pages = next, userSet = flags.distinct().sorted())
+    }
+
+    /**
+     * Records the page switches this edit changed relative to [previous] as
+     * the user's choice, keeping every earlier flag. Same as settings.rs
+     * `note_user_changes`; the phone applies it again to every edit.
+     */
+    fun notingUserChanges(previous: WatchSettings): WatchSettings {
+        val flags = (userSet + previous.userSet).toMutableSet()
+        for (p in pages) {
+            val before = previous.pages.firstOrNull { it.id == p.id } ?: continue
+            if (before.enabled != p.enabled) flags += pageUserSetKey(p.id)
+        }
+        val sorted = flags.sorted()
+        return if (sorted == userSet) this else copy(userSet = sorted)
+    }
 
     fun movePage(id: String, up: Boolean) = copy(pages = moveIn(pages, up) { it.id == id })
 
@@ -133,6 +183,16 @@ data class WatchSettings(
     }
 
     companion object {
+        /** Settings schema version (settings.rs `SETTINGS_VERSION`). */
+        const val VERSION = 3
+        const val CYCLE_PAGE_ID = "cycle"
+        const val ACTIONS_PAGE_ID = "actions"
+        /** Pages whose default changed in version 3, with the new default. */
+        val V3_PAGE_DEFAULTS = mapOf(CYCLE_PAGE_ID to false, ACTIONS_PAGE_ID to true)
+        /** Pages off in a fresh document: the auto-cycle page is opt-in. */
+        val DEFAULT_OFF_PAGES = setOf(CYCLE_PAGE_ID)
+        fun pageUserSetKey(id: String) = "page:$id"
+
         const val MIN_INTERVAL_S = 2
         const val MAX_INTERVAL_S = 60
         const val MIN_STALE_S = 5
@@ -157,7 +217,8 @@ data class WatchSettings(
         const val POWER_RECOVERY = "recovery"
         const val EDITOR_WATCH = "watch"
 
-        val DEFAULT_PAGES = listOf("flight", "propulsion", "trajectory", "health", "cycle", "compass", "voice")
+        /** The phone registry's pages in order. */
+        val DEFAULT_PAGES = listOf("dashboard", "flight", "propulsion", "trajectory", "health", "actions", "cycle", "compass", "voice")
 
         /** Rows of each `items` page before page configuration existed (the phone registry's). */
         val DEFAULT_PAGE_ITEMS = mapOf(
@@ -224,6 +285,8 @@ fun resolvedPages(settings: WatchSettings, catalog: List<Page>, published: List<
             else -> s.actions
         }
         val actions = wanted.take(actionLimit(page.kind)).distinct().mapNotNull { permitted[it] }
+        // The Actions page only for an account the station lets run actions.
+        if (page.kind == PageKind.ACTIONS && actions.isEmpty()) return@mapNotNull null
         page.copy(items = items, actions = actions)
     }
 }

@@ -290,7 +290,9 @@ pub const PAGES: &[PageDef] = &[
         title: "Cycle",
         kind: PageKind::Cycle,
         items: &[],
-        default_enabled: true,
+        // Opt-in since settings version 3: the Data tab's cards are the
+        // usual view (`WatchSettings::migrate_to_v3`).
+        default_enabled: false,
     },
     PageDef {
         id: "compass",

@@ -285,6 +285,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard let current = settings else { return }
         var edited = current
         change(&edited)
+        // A page switched on or off here is the user's choice from now on.
+        edited.noteUserChanges(from: current)
         guard edited != current else { return }
         let stamped = edited.stamped(previousMs: current.updatedMs, nowMs: currentTimeMs())
         pendingSettings = stamped
@@ -309,10 +311,26 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         send(message)
     }
 
+    /// This app's version and build, reported in `hello` and `activity`.
+    static let appInfo = WatchAppInfo.fromBundle()
+
+    private var lastHelloMs: Int64 = 0
+
+    /// Asks the phone for a snapshot and reports this app's version. Returns
+    /// false when skipped because one went out within `minIntervalMs`.
+    @discardableResult
+    private func sendHello(minIntervalMs: Int64 = 0) -> Bool {
+        let now = currentTimeMs()
+        guard now - lastHelloMs >= minIntervalMs else { return false }
+        lastHelloMs = now
+        send(.hello(app: Self.appInfo))
+        return true
+    }
+
     /// `foreground` tells the phone to publish live: true whenever the link
     /// is kept up, not only while the screen is lit.
     private func sendActivity() {
-        send(.activity(foreground: linkAlive, page: currentPage))
+        send(.activity(foreground: linkAlive, page: currentPage, app: Self.appInfo))
     }
 
     private func send(_ message: WatchMessage) {
@@ -384,7 +402,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         DispatchQueue.main.async {
             self.phoneReachable = reachable
             if let context { self.receive(context, replayedContext: true) }
-            self.send(.hello)
+            self.sendHello()
             if self.linkAlive { self.sendActivity() }
             self.scheduleTileReport(after: 0)
         }
@@ -433,7 +451,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         DispatchQueue.main.async { self.phoneReachable = reachable }
         guard reachable else { return }
         DispatchQueue.main.async {
-            self.send(.hello)
+            // A brief reachability drop and return is not a new session:
+            // greet the phone at most every 5 s, so a flapping link does not
+            // turn into a burst of hello, activity and tile reports.
+            guard self.sendHello(minIntervalMs: 5_000) else { return }
             if self.linkAlive { self.sendActivity() }
             self.scheduleTileReport(after: 2)
         }

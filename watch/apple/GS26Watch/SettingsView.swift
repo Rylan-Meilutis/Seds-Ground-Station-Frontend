@@ -2,7 +2,9 @@ import SwiftUI
 import WatchCore
 
 /// Last page: edits every WatchSettings field. Edits apply locally at once
-/// and show "Syncing" until the phone echoes them back.
+/// and show "Syncing" until the phone echoes them back. The Digital Crown
+/// scrolls the list; a value row takes the crown only after a tap selects it
+/// (`CrownValueRow`), and pickers open their own list.
 struct SettingsView: View {
     @EnvironmentObject private var link: PhoneLink
     @State private var editingDashboard = false
@@ -21,39 +23,59 @@ struct SettingsView: View {
                         Button("Data cards") { editingCards = true }
                         NavigationLink("Tabs") { PagesEditor() }
                     }
-                    Section("Cycle") {
-                        NavigationLink("Items (\(s.cycle.items.count))") { CycleItemsEditor() }
-                        Stepper(value: binding(\.cycle.intervalS, set: { $0.setIntervalS($1) }), in: minIntervalS...maxIntervalS) {
-                            StepperLabel(title: "Cycle every", value: "\(s.cycle.intervalS) s")
+                    // The auto-cycling screen is opt-in; its options show only while it is on.
+                    Section("Auto-cycle") {
+                        Toggle("Auto-cycling screen", isOn: binding(\.cycleOn, set: { $0.setPageEnabled(cyclePageId, $1) }))
+                        if s.cycleOn {
+                            NavigationLink("Items (\(s.cycle.items.count))") { CycleItemsEditor() }
+                            CrownValueRow(title: "Cycle every", value: s.cycle.intervalS, range: minIntervalS...maxIntervalS) { v in
+                                link.edit { $0.setIntervalS(v) }
+                            }
+                            Toggle("Autostart", isOn: binding(\.cycle.autostart, set: { $0.cycle.autostart = $1 }))
+                        } else {
+                            Text("Off: the Data tab's cards scroll with the crown.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
-                        Toggle("Autostart", isOn: binding(\.cycle.autostart, set: { $0.cycle.autostart = $1 }))
                     }
                     Section("Compass") {
                         Picker("North", selection: binding(\.compass.north, set: { $0.compass.north = $1 })) {
                             Text("True").tag(North.trueNorth)
                             Text("Magnetic").tag(North.magnetic)
                         }
-                        Stepper(value: binding(\.compass.staleAfterS, set: { $0.setStaleAfterS($1) }), in: minStaleS...maxStaleS, step: 5) {
-                            StepperLabel(title: "Stale after", value: "\(s.compass.staleAfterS) s")
+                        .pickerStyle(.navigationLink)
+                        CrownValueRow(title: "Stale after", value: s.compass.staleAfterS, range: minStaleS...maxStaleS, step: 5) { v in
+                            link.edit { $0.setStaleAfterS(v) }
                         }
                         NavigationLink("Targets (\(s.compass.targets.count))") { TargetsEditor() }
                         Toggle("Map background", isOn: binding(\.map.enabled, set: { $0.map.enabled = $1 }))
                         MapTileStatus(tiles: link.tiles, enabled: s.map.enabled)
                     }
                     Section("Direct link") {
-                        Text(directText).font(.footnote)
-                        Toggle("Use direct link", isOn: binding(\.directLink, set: { $0.directLink = $1 }))
+                        let row = directRow(s)
+                        Text(row.note ?? directText)
+                            .font(.footnote)
+                            .foregroundStyle(row.enabled ? Color.primary : Color.orange)
+                        // Never shown on without credentials: off and disabled
+                        // until the phone is signed in; the choice is kept.
+                        Toggle("Use direct link", isOn: Binding(
+                            get: { row.shownOn },
+                            set: { on in link.edit { $0.directLink = on } }
+                        ))
+                        .disabled(!row.enabled)
                     }
                     Section("Display") {
                         Picker("Units", selection: binding(\.units, set: { $0.units = $1 })) {
                             Text("Metric").tag(Units.metric)
                             Text("Imperial").tag(Units.imperial)
                         }
+                        .pickerStyle(.navigationLink)
                         Picker("Power", selection: binding(\.power, set: { $0.power = $1 })) {
                             Text("Saver").tag(Power.saver)
                             Text("Balanced").tag(Power.balanced)
                             Text("Recovery").tag(Power.recovery)
                         }
+                        .pickerStyle(.navigationLink)
                     }
                 } else {
                     Text("Settings arrive with the first update from the phone")
@@ -63,14 +85,20 @@ struct SettingsView: View {
                 CreditsSection(tiles: link.tiles)
             }
             .navigationTitle("Settings")
+            .clearOfWatchChrome()
         }
         .sheet(isPresented: $editingDashboard) { DashboardEditor() }
         .sheet(isPresented: $editingCards) { DataCardsEditor() }
     }
 
+    private func directRow(_ s: WatchSettings) -> DirectLinkRow {
+        DirectLinkRow(pref: s.directLink, configured: link.direct.provision?.configured == true,
+                      phoneSignedIn: link.phoneSnapshot?.account?.signedIn == true)
+    }
+
     private var directText: String {
         guard let p = link.direct.provision, p.configured else {
-            return "Not set up. Sign in on the phone app to let the watch reach the station by itself."
+            return "Not set up: sign in on the phone (\(phoneSignInPlace))."
         }
         let actions = p.commands.isEmpty ? "read-only" : p.commands.joined(separator: ", ")
         return "\(p.address) · \(actions)"
@@ -272,5 +300,81 @@ struct TargetsEditor: View {
             }
         }
         .navigationTitle("Targets")
+    }
+}
+
+/// A value the Digital Crown changes only after the row is selected: tap to
+/// select it (outlined; the crown and − / + change the value), tap again or
+/// scroll it out of view to release it. Unselected, the crown scrolls the
+/// list, so scrolling past the row never changes it.
+struct CrownValueRow: View {
+    let title: String
+    let value: Int
+    let range: ClosedRange<Int>
+    var step = 1
+    var unit = "s"
+    let onChange: (Int) -> Void
+
+    @State private var selected = false
+    @State private var crown = 0.0
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Button { setSelected(!selected) } label: {
+                HStack {
+                    StepperLabel(title: title, value: "\(value) \(unit)")
+                    Spacer(minLength: 4)
+                    Text(selected ? "Done" : "Edit")
+                        .font(.caption2)
+                        .foregroundStyle(selected ? Color.green : Color.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if selected {
+                HStack(spacing: 6) {
+                    Button { change(by: -step) } label: { Image(systemName: "minus") }
+                    Text("Turn the crown")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Button { change(by: step) } label: { Image(systemName: "plus") }
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(4)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.green : Color.clear, lineWidth: 1.5))
+        // Only a selected row is focusable, so only then does the crown come here.
+        .focusable(selected)
+        .focused($focused)
+        .digitalCrownRotation($crown, from: Double(range.lowerBound), through: Double(range.upperBound), by: Double(step),
+                              sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: selected) { focused = selected }
+        .onChange(of: focused) { if !focused { selected = false } }
+        .onChange(of: crown) {
+            guard selected else { return }
+            let next = clamped(Int(crown.rounded()))
+            if next != value { onChange(next) }
+        }
+        .onDisappear { selected = false }
+    }
+
+    private func setSelected(_ on: Bool) {
+        if on { crown = Double(value) }
+        selected = on
+    }
+
+    private func change(by delta: Int) {
+        let next = clamped(value + delta)
+        crown = Double(next)
+        if next != value { onChange(next) }
+    }
+
+    private func clamped(_ v: Int) -> Int {
+        let snapped = range.lowerBound + ((v - range.lowerBound) / step) * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
     }
 }

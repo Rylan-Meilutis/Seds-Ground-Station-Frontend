@@ -151,11 +151,15 @@ impl Rate {
     fn handle_incoming(&mut self, now: f64, eligible: bool) {
         for raw in bridge::take_incoming(16) {
             match WatchMessage::parse(&raw) {
-                Some(WatchMessage::Hello) => {
+                Some(WatchMessage::Hello { app }) => {
+                    super::watch_app::note(app);
                     self.active_until = now + ACTIVE_HOLD_MS;
                     self.force = true;
                 }
-                Some(WatchMessage::Activity { foreground, .. }) => {
+                Some(WatchMessage::Activity {
+                    foreground, app, ..
+                }) => {
+                    super::watch_app::note(app);
                     self.active_until = if foreground {
                         now + ACTIVE_HOLD_MS
                     } else {
@@ -384,7 +388,7 @@ pub(crate) fn use_status_publisher() {
             let now = monotonic_now_ms();
             let link = bridge::link_state();
             let signed_in = super::account_key().is_some();
-            let eligible = super::settings_eligible(super::COMPANION_PLATFORM, signed_in, link);
+            let eligible = super::settings_eligible(super::COMPANION_PLATFORM, link);
             if last_bits != Some((link.bits, signed_in)) {
                 last_bits = Some((link.bits, signed_in));
                 let line = format!(
@@ -459,11 +463,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
             let now = monotonic_now_ms();
             let link = bridge::link_state();
             let eligible = super::COMPANION_PLATFORM
-                && super::settings_eligible(
-                    super::COMPANION_PLATFORM,
-                    super::account_key().is_some(),
-                    link,
-                );
+                && super::settings_eligible(super::COMPANION_PLATFORM, link);
             if eligible != was_eligible {
                 // Became eligible (signed in, watch app installed): sync now.
                 // Lost eligibility: resend so the watch drops the settings.

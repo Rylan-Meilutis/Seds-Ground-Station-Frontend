@@ -27,6 +27,9 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     #[props(default)]
     on_arrange: EventHandler<()>,
     #[props(default)] can_arrange: bool,
+    /// Opens Settings → Account (sign in).
+    #[props(default)]
+    on_account: EventHandler<()>,
 ) -> Element {
     let mut link = use_signal(bridge::link_state);
     use_future(move || async move {
@@ -42,6 +45,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     let mut catalog = use_signal(super::action_catalog);
     let mut direct_text = use_signal(super::direct_status_text);
     let mut map_text = use_signal(super::map_sync::status_text);
+    let mut app_text = use_signal(watch_app_text);
     use_future(move || async move {
         loop {
             sleep_ms(2_000).await;
@@ -57,10 +61,15 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
             if *map_text.peek() != next {
                 map_text.set(next);
             }
+            let next = watch_app_text();
+            if *app_text.peek() != next {
+                app_text.set(next);
+            }
         }
     });
     let settings: WatchSettings = WATCH_RECORD.read().settings.clone();
     let sync = *WATCH_SYNC.read();
+    let signed_in = super::account_key().is_some();
     let link_text = link.read().summary();
     let catalog_now = catalog.read().clone();
     let excluded_text = catalog_now
@@ -94,6 +103,8 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
         .filter(|i| !settings.cycle.items.iter().any(|s| s == i.id))
         .collect();
     let cycle_full = settings.cycle.items.len() >= MAX_CYCLE_ITEMS;
+    // The auto-cycle page is opt-in; its options show only while it is on.
+    let cycle_on = settings.pages.iter().any(|p| p.id == "cycle" && p.enabled);
 
     rsx! {
         div { style: "display:flex; flex-direction:column; gap:14px;", "data-testid": "watch-settings",
@@ -105,7 +116,17 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
                     "Settings changed here or on the watch stay in sync."
                 }
                 div { style: "{row}", strong { "Watch: " } span { "{link_text}" } }
+                div { style: "{row}", "data-testid": "watch-app-version", strong { "Version: " } span { "{app_text}" } }
                 div { style: "{row}", strong { "Settings: " } span { "{sync.label()}" } }
+                if !signed_in {
+                    div { style: "{row}",
+                        span { style: "{muted} flex:1;",
+                            "Not signed in: these settings stay on this phone and the watch can't reach the station by itself. "
+                            "Sign in to sync them with your account and turn on the direct link."
+                        }
+                        button { style: "{button}", onclick: move |_| on_account.call(()), "Sign in…" }
+                    }
+                }
             }
 
             div { style: "{card}",
@@ -155,7 +176,16 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
 
             div { style: "{card}",
                 h3 { style: "{heading}", "Auto-cycle" }
-                p { style: "{muted} margin:0;", "The cycle page shows one item at a time, in this order." }
+                label { style: "display:flex; align-items:center; gap:6px;",
+                    input { r#type: "checkbox", checked: cycle_on,
+                        onchange: move |_| edit_settings(|s| s.set_page_enabled("cycle", !cycle_on)) }
+                    "Auto-cycling screen on the watch"
+                }
+                p { style: "{muted} margin:0;",
+                    if cycle_on { "The cycle page shows one item at a time, in this order." }
+                    else { "Off: the watch's Data tab shows the cards to scroll through." }
+                }
+                if cycle_on {
                 div { style: "{row}",
                     span { "Interval" }
                     select { style: "{select}", value: "{settings.cycle.interval_s}",
@@ -200,6 +230,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -383,4 +414,10 @@ pub(in crate::telemetry_dashboard) fn WatchLinkDiagnostics(theme: ThemeConfig) -
             "Watch link: {line}"
         }
     }
+}
+
+/// Settings line: the watch app's reported version next to this phone app's.
+fn watch_app_text() -> String {
+    let (version, build) = crate::telemetry_dashboard::version_page::app_version_and_build();
+    super::watch_app::status_text(super::watch_app::current().as_ref(), &version, &build)
 }
