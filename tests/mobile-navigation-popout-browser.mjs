@@ -4,7 +4,8 @@
 // on touch and mouse; a tap inside the panel keeps it open; choosing a page
 // navigates and closes; Escape and back (history.back, which is what the
 // Android shell's back button and gesture do) close it without leaving the
-// page; focus moves into the panel and back to the toggle. Desktop: the
+// page; focus moves into the panel and back to the toggle; ABORT (and any
+// [data-safety-control]) stays above the veil and fires on one tap. Desktop: the
 // sidebar column is unchanged. GS_UI_ARTIFACTS gets light/dark screenshots.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,12 +33,12 @@ const open=async(page,how='tap')=>{
  await page.waitForFunction(()=>history.state?.gs26NavPopout===true&&document.getElementById('gs26-sidebar-navigation').contains(document.activeElement));
  await page.evaluate(()=>{window.__leaks=[];window.__activated=0;});
 };
-const closed=async page=>{
+const closed=async(page,refocus=true)=>{
  await page.locator('#gs26-sidebar-navigation[data-collapsed="true"]').waitFor({state:'attached'});
  assert.equal(await page.locator('#gs26-sidebar-navigation').isVisible(),false,'panel hidden');
  assert.equal(await page.locator('.gs26-navigation-backdrop').count(),0,'backdrop gone');
  await page.waitForFunction(()=>history.state?.gs26NavPopout!==true,null,{timeout:5000});
- await page.waitForFunction(()=>document.activeElement?.classList.contains('gs26-mobile-sidebar-toggle'),null,{timeout:5000});
+ if(refocus)await page.waitForFunction(()=>document.activeElement?.classList.contains('gs26-mobile-sidebar-toggle'),null,{timeout:5000});
 };
 const nothingActivated=async(page,what)=>{
  // Let any late synthesized click land before checking.
@@ -67,6 +68,38 @@ try {
   const veil=await page.locator('.gs26-navigation-backdrop').evaluate(e=>{const s=getComputedStyle(e);return {bg:s.backgroundColor,position:s.position};});
   assert.equal(veil.position,'fixed');assert.notEqual(veil.bg,'rgba(0, 0, 0, 0)','backdrop is visible');
   if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:path.join(shots,`nav-popout-${width}x${height}-${scheme}.png`)});}
+  // Manual ABORT is never delayed: above the veil and the panel at every
+  // phone width, and one tap sends it (demo station acknowledges) at once.
+  const abort=page.locator('.gs26-header-abort-mobile');
+  for(const w of [320,360,375,390,414,600,768,900]){
+   await page.setViewportSize({width:w,height});
+   assert(await abort.evaluate(b=>{const r=b.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width>0&&b.contains(hit);}),'ABORT is on top while the pop-out is open at '+w+' px');
+  }
+  await page.setViewportSize({width,height});
+  const ack=page.getByText(/Demo: “Abort” acknowledged/);
+  const acksBefore=await ack.count();
+  const ab=await abort.boundingBox();
+  await page.touchscreen.tap(ab.x+ab.width/2,ab.y+ab.height/2);
+  await ack.first().waitFor({timeout:5000});
+  await page.waitForTimeout(1000);
+  assert.equal(await ack.count()-acksBefore,1,'one tap on ABORT sends Abort once while the pop-out is open');
+  if(shots)await page.screenshot({path:path.join(shots,`nav-popout-abort-${width}x${height}-${scheme}.png`)});
+  // Any shell row holding a safety control rises the same way; only the
+  // control itself takes the tap, the rest of the row still reaches the veil.
+  const lifted=await page.evaluate(()=>{
+   const row=document.createElement('div');row.id='nav-test-safety-row';row.style.cssText='position:fixed;left:0;right:0;bottom:120px;height:50px;display:flex;gap:10px';
+   row.innerHTML='<button data-safety-control="true" style="width:120px">Cancel Launch</button><button id="nav-test-plain" style="width:120px">Plain</button>';
+   document.querySelector('.gs26-dashboard-shell').appendChild(row);
+   const at=e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);};
+   const out={safety:at(row.firstChild)===row.firstChild,plain:at(row.lastChild)?.className};row.remove();return out;
+  });
+  assert(lifted.safety,'a safety control in another row is tappable over the veil');
+  assert.equal(lifted.plain,'gs26-navigation-backdrop','other controls in that row stay under the veil');
+  await page.keyboard.press('Escape');
+  // Focus stays on ABORT, where the operator left it.
+  await closed(page,false);
+  assert(await abort.evaluate(b=>b===document.activeElement||!document.getElementById('gs26-sidebar-navigation').contains(document.activeElement)));
+  await open(page);
   const target=await page.locator('#nav-test-target').boundingBox();
   await page.touchscreen.tap(target.x+target.width/2,target.y+target.height/2);
   await closed(page);
@@ -115,15 +148,18 @@ try {
   await open(page);
   await page.keyboard.press('Escape');
   await closed(page);
-  // Tab stays inside the open panel (and its toggle).
+  // Tab stays inside the open panel, its toggle and the safety controls (ABORT reachable).
   await open(page);
+  const tabbed=new Set();
   for(let i=0;i<40;i++){
    await page.keyboard.press('Tab');
-   const where=await page.evaluate(()=>{const a=document.activeElement;return document.getElementById('gs26-sidebar-navigation').contains(a)||a.classList.contains('gs26-mobile-sidebar-toggle')?'in':a.outerHTML.slice(0,160);});
+   const where=await page.evaluate(()=>{const a=document.activeElement;return document.getElementById('gs26-sidebar-navigation').contains(a)||a.classList.contains('gs26-mobile-sidebar-toggle')||a.matches('[data-safety-control]')?'in':a.outerHTML.slice(0,160);});
    assert.equal(where,'in','focus stays in the pop-out (tab '+i+')');
+   if(await page.evaluate(()=>document.activeElement.classList.contains('gs26-header-abort-mobile')))tabbed.add('abort');
   }
+  assert(tabbed.has('abort'),'Tab reaches ABORT while the pop-out is open');
   await page.keyboard.press('Escape');
-  await closed(page);
+  await closed(page,false);
 
   // Back (history.back: the Android shell's back button/gesture) closes it and stays on the page.
   await open(page);

@@ -58,6 +58,13 @@
     and toasts included): a tap outside lands on the veil, which closes the
     pop-out without activating what it covers. Out of flow: no layout shift. */
  .gs26-dashboard-shell .gs26-navigation-backdrop{display:block;position:fixed;inset:0;z-index:2290;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;background:rgba(0,0,0,.18);background:color-mix(in srgb,var(--gs26-app-background,#020617) 45%,transparent)}
+ /* Manual safety controls (ABORT, Cancel Launch: [data-safety-control]) are
+    never delayed: their row rises above the veil and the panel, and only the
+    controls themselves take taps there; the rest of the row lets taps through
+    to the veil, which closes the pop-out as before. */
+ .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false]>:has([data-safety-control]){position:relative;z-index:2310 !important;pointer-events:none}
+ .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false]>:has([data-safety-control]) :not([data-safety-control]){pointer-events:none !important}
+ .gs26-dashboard-shell[data-navigation=sidebar][data-rail-collapsed=false] [data-safety-control]{pointer-events:auto}
  .gs26-dashboard-shell .gs26-navigation-rail{grid-area:auto;grid-row:summary-start / -1;grid-column:1;position:absolute;inset:0 0 auto;width:100% !important;height:min(360px,100%);min-height:0;margin:0;padding:8px !important;z-index:2300;box-shadow:0 12px 28px #0008}
  .gs26-navigation-rail[data-collapsed=true]{display:none}
  .gs26-navigation-rail[data-collapsed=false] a>span{display:block;min-width:0;overflow-wrap:anywhere}
