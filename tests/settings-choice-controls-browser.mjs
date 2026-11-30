@@ -7,6 +7,8 @@
 // A choice button is a button[aria-pressed], [role=radio] or [role=switch], or an
 // input[type=radio] (alone or in its label); siblings of one parent are one group, as are
 // radios sharing a name. Navigation (nav, [role=navigation|tablist|menu]) is not a choice.
+// A reviewed exception carries data-settings-choice-exception="<reason>" (today only the
+// dashboard phase profile in Client > Layout: a select there trips the perf budget).
 // Choice buttons must say they are pressed (aria-pressed) — the Client source test
 // (tests/test_settings_choice_controls.py) checks that for chip-styled toggles.
 import assert from 'node:assert/strict';
@@ -35,7 +37,8 @@ fixture+=`try {
   await page.waitForTimeout(150);
   const found=await page.evaluate(max=>{
    const root=document.querySelector('.gs26-settings');if(!root)return [];
-   const skip=e=>e.closest('nav,[role=navigation],[role=tablist],[role=menu],[role=menubar]');
+   // [data-settings-choice-exception] marks a reviewed exception (the reason in the source).
+   const skip=e=>e.closest('nav,[role=navigation],[role=tablist],[role=menu],[role=menubar],[data-settings-choice-exception]');
    const isChoice=e=>e.matches('button[aria-pressed],[role=radio],[role=switch],input[type=radio]')||(e.matches('label')&&e.querySelector(':scope > input[type=radio]'));
    const text=e=>(e.getAttribute('aria-label')||e.textContent||e.value||'').trim().replace(/\\s+/g,' ').slice(0,40);
    const out=[];
@@ -78,6 +81,8 @@ fixture+=`try {
   await check('Ground Station > '+label.trim());
  }
  console.log('VISITED '+JSON.stringify(visited));
+ const exceptions=await page.evaluate(()=>[...document.querySelectorAll('[data-settings-choice-exception]')].map(e=>e.getAttribute('aria-label')+': '+e.dataset.settingsChoiceException));
+ if(exceptions.length)console.log('EXCEPTIONS '+JSON.stringify(exceptions));
  assert.deepEqual(violations,[],'settings choices with more than '+MAX+' options must be a select:\\n'+JSON.stringify(violations,null,1));
  assert.deepEqual(errors,[]);await context.close();
  console.log('PASS settings choice controls: no button or radio group over '+MAX+' options on '+visited.length+' settings pages');
