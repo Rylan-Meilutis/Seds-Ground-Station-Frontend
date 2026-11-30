@@ -681,7 +681,9 @@ out.
 `GET /api/network_topology` (and the `NetworkTopology` message) drives the
 Network tab: `nodes` and `links` for the diagram
 ([example](api-examples/network-topology.json)), and `health` rows for the
-network health card.
+network health card. Optional `link_health` entries are your own links (any
+ids you choose) that System overview diagrams bind as
+`{"status": "link:<id>"}` ([live-diagrams.md](live-diagrams.md#link-health)).
 
 A `health` row can carry `health_lines`, your own one-line status items shown
 as given:

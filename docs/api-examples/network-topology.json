@@ -32,5 +32,27 @@
       "label": "RF",
       "status": "online"
     }
+  ],
+  "link_health": [
+    {
+      "id": "fill",
+      "label": "Fill system",
+      "state": "fresh",
+      "age_ms": 200,
+      "stale_after_ms": 3000,
+      "lost_after_ms": 12000,
+      "summary": "4/4 boards",
+      "detail": "GW heard 0.2 s ago, VB heard 0.3 s ago, AB heard 0.4 s ago, DAQ heard 0.2 s ago"
+    },
+    {
+      "id": "rrls_relay",
+      "label": "RRLS relay",
+      "state": "idle",
+      "age_ms": null,
+      "stale_after_ms": null,
+      "lost_after_ms": null,
+      "summary": "standby",
+      "detail": null
+    }
   ]
 }

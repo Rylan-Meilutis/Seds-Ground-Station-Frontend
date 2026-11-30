@@ -590,6 +590,76 @@ pub struct NetworkTopologyMsg {
     pub links: Vec<NetworkTopologyLink>,
     #[serde(default)]
     pub traffic: Option<NetworkTrafficSnapshot>,
+    /// The station's links to the fill system, the AV bay and the RRLS
+    /// (GroundStation `link_health.rs`); empty from an older station.
+    #[serde(default)]
+    pub link_health: Vec<NetworkLinkHealth>,
+}
+
+/// How the station hears one link.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Eq, PartialEq, Hash, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkHealthState {
+    Fresh,
+    Stale,
+    Lost,
+    Idle,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+/// One link the station depends on, as the station judges it. The client
+/// re-ages it between messages (`current_state`).
+#[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq, Hash)]
+pub struct NetworkLinkHealth {
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub state: LinkHealthState,
+    #[serde(default)]
+    pub age_ms: Option<u64>,
+    #[serde(default)]
+    pub stale_after_ms: Option<u64>,
+    #[serde(default)]
+    pub lost_after_ms: Option<u64>,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(skip, default = "board_status_received_ms")]
+    pub received_mono_ms: i64,
+}
+
+impl NetworkLinkHealth {
+    pub fn current_age_ms(&self, now_mono_ms: i64) -> Option<u64> {
+        self.age_ms.map(|age| {
+            age.saturating_add(now_mono_ms.saturating_sub(self.received_mono_ms).max(0) as u64)
+        })
+    }
+
+    /// The station's state, aged to now: a link the station called fresh
+    /// turns stale and then lost while no newer message arrives. Entries
+    /// without an age or limits keep the station's state.
+    pub fn current_state(&self, now_mono_ms: i64) -> LinkHealthState {
+        match (
+            self.current_age_ms(now_mono_ms),
+            self.stale_after_ms,
+            self.lost_after_ms,
+        ) {
+            (Some(age), Some(stale), Some(lost)) if self.state != LinkHealthState::Unknown => {
+                if age <= stale {
+                    LinkHealthState::Fresh
+                } else if age <= lost {
+                    LinkHealthState::Stale
+                } else {
+                    LinkHealthState::Lost
+                }
+            }
+            _ => self.state,
+        }
+    }
 }
 
 fn default_true() -> bool {

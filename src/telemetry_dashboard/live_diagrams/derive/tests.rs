@@ -9,6 +9,8 @@ pub(crate) struct Fake {
     pub controls: HashMap<String, ControlView>,
     pub boards: HashMap<String, i64>,
     pub statuses: HashMap<String, String>,
+    /// `link:<id>`: state, summary and current age.
+    pub links: HashMap<String, (Health, String, Option<i64>)>,
     pub igt: bool,
     pub over_range:
         HashMap<(String, usize), (crate::telemetry_dashboard::over_range::OverRange, i64)>,
@@ -52,6 +54,14 @@ impl Inputs for Fake {
         })
     }
     fn status(&self, key: &str) -> Option<Observed> {
+        if let Some((state, summary, age_ms)) =
+            key.strip_prefix("link:").and_then(|id| self.links.get(id))
+        {
+            return Some(Observed {
+                value: Value::Health(*state, summary.clone()),
+                age_ms: *age_ms,
+            });
+        }
         self.statuses.get(key).map(|t| Observed {
             value: Value::Text(t.clone()),
             age_ms: None,
@@ -376,5 +386,103 @@ fn the_flight_view_keeps_the_av_bay_radio_staleness() {
     assert_eq!(
         derive(&topology, &fake).nodes["fc"].online,
         Some(Link::Down)
+    );
+}
+
+/// The station's link health drives the link readings, the links and the
+/// RRLS node: fresh links are up, a lost one is critical with its age, an
+/// idle relay is neither up nor down. The station's limits apply, not the
+/// topology's `stale_ms`.
+#[test]
+fn link_health_drives_the_station_links() {
+    let topology = fill();
+    let mut fake = Fake::default();
+    let mut link = |id: &str, state: Health, summary: &str, age: Option<i64>| {
+        fake.links.insert(id.into(), (state, summary.into(), age));
+    };
+    link("fill", Health::Fresh, "4/4 boards", Some(9_000));
+    link("av_bay", Health::Stale, "0/3 boards", Some(4_200));
+    link("rrls", Health::Lost, "not heard", Some(20_000));
+    link("rrls_relay", Health::Idle, "standby", None);
+    let state = derive(&topology, &fake);
+    let fill = &state.readings["fill_link"];
+    assert_eq!(fill.text, "Fresh · 4/4 boards");
+    assert!(
+        !fill.stale && !fill.lost,
+        "the station's limits, not stale_ms"
+    );
+    assert_eq!(state.edges["gs_fill"].link, Some(Link::Up));
+    let av = &state.readings["av_bay_link"];
+    assert_eq!(
+        (av.text.as_str(), av.stale, av.lost),
+        ("Stale · 0/3 boards", true, false)
+    );
+    let rrls = &state.readings["rrls_link"];
+    assert_eq!(
+        (rrls.text.as_str(), rrls.stale, rrls.lost),
+        ("Lost · not heard", false, true)
+    );
+    assert_eq!(state.nodes["rrls"].online, Some(Link::Down));
+    assert_eq!(state.nodes["rrls"].age_ms, Some(20_000));
+    assert_eq!(state.edges["gs_rrls"].link, Some(Link::Down));
+    assert_eq!(state.readings["rrls_relay"].text, "standby");
+    assert_eq!(state.edges["rf_rrls"].link, Some(Link::Unknown));
+
+    let shown = super::super::shown::Shown::new(&topology, &state);
+    let rrls = shown.readings["rrls_link"].clone().unwrap();
+    assert!(rrls.class.contains(" lost"), "{}", rrls.class);
+    assert_eq!(rrls.value, "Lost · not heard · 20 s ago");
+    assert_eq!(
+        shown.readings["fill_link"].clone().unwrap().value,
+        "Fresh · 4/4 boards",
+        "a fresh link shows no age, so it does not change every second"
+    );
+
+    fake.links.clear();
+    let state = derive(&topology, &fake);
+    assert!(state.readings["fill_link"].missing, "an older station");
+    assert_eq!(state.edges["gs_fill"].link, Some(Link::Unknown));
+}
+
+#[test]
+fn health_text_names_the_state_and_the_station_summary() {
+    assert_eq!(
+        health_text(Health::Fresh, "3/3 boards · direct"),
+        "Fresh · 3/3 boards · direct"
+    );
+    assert_eq!(health_text(Health::Lost, ""), "Lost");
+    assert_eq!(health_text(Health::Idle, "standby"), "standby");
+    assert_eq!(health_text(Health::Unknown, ""), "Unknown");
+    assert!(status_key_known("link:fill") && !status_key_known("link:"));
+}
+
+/// Between messages the client ages a link itself: a link the station
+/// called fresh turns stale and then lost when no newer message arrives.
+#[test]
+fn a_link_ages_between_station_messages() {
+    use crate::telemetry_dashboard::types::NetworkLinkHealth;
+    let link: NetworkLinkHealth = serde_json::from_value(serde_json::json!({
+        "id": "fill", "state": "fresh", "age_ms": 500,
+        "stale_after_ms": 3000, "lost_after_ms": 12000, "summary": "4/4 boards"
+    }))
+    .unwrap();
+    let at = |elapsed: i64| link.current_state(link.received_mono_ms + elapsed);
+    assert_eq!(at(0), Health::Fresh);
+    assert_eq!(at(2_600), Health::Stale);
+    assert_eq!(at(11_600), Health::Lost);
+    let relay: NetworkLinkHealth = serde_json::from_value(serde_json::json!({
+        "id": "rrls_relay", "state": "idle", "summary": "standby"
+    }))
+    .unwrap();
+    assert_eq!(
+        relay.current_state(relay.received_mono_ms + 60_000),
+        Health::Idle
+    );
+    let future: NetworkLinkHealth =
+        serde_json::from_value(serde_json::json!({"id": "x", "state": "degraded"})).unwrap();
+    assert_eq!(
+        future.state,
+        Health::Unknown,
+        "an unknown state from a newer station"
     );
 }

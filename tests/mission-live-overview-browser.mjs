@@ -4,7 +4,9 @@
 // area, sized to it, with the programme bar kept below; its values update in
 // place and stop while the page is hidden. A camera that plays takes the area
 // back; a station without a diagram of its own keeps the programme's artwork
-// and valve panel.
+// and valve panel. The station's link health (NetworkTopology link_health)
+// shows how it hears the fill system, the AV bay and the RRLS, and a link it
+// loses turns lost in place.
 //
 //   GS_UI_BUNDLE=target/dx/groundstation_frontend/release/web/public node tests/mission-live-overview-browser.mjs
 //   (GS_UI_ARTIFACTS=dir saves desktop and phone screenshots)
@@ -62,11 +64,16 @@ try{
   const canPlay=HTMLMediaElement.prototype.canPlayType;HTMLMediaElement.prototype.canPlayType=function(type){return type==='application/vnd.apple.mpegurl'?'maybe':canPlay.call(this,type);};
   if(location.pathname!=='/program')localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));
  },{session,origin});
- const sockets=new Set();let pressure=400;
+ const sockets=new Set();let pressure=400,avBay='fresh';
+ const link=(id,label,state,summary,age_ms,stale_after_ms,lost_after_ms)=>({id,label,state,summary,age_ms,stale_after_ms,lost_after_ms,detail:null});
+ const linkHealth=()=>[link('fill','Fill system','fresh','4/4 boards',200,3000,12000),
+  avBay==='fresh'?link('av_bay','AV bay','fresh','3/3 boards · direct',300,3000,12000):link('av_bay','AV bay','lost','0/3 boards',20000,3000,12000),
+  link('rrls','RRLS','fresh','standby (direct radio)',1500,7500,14999),link('rrls_relay','RRLS relay','idle','standby',null,null,null)];
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
  await context.routeWebSocket(url=>url.pathname==='/ws',s=>{sockets.add(s);s.onClose(()=>sockets.delete(s));s.onMessage(()=>{});});
  pump=setInterval(()=>{pressure+=1;const now=Date.now();const data=[{timestamp_ms:now,data_type:'PRESSURE_TRANSDUCER_CALIBRATED',sender_id:'VB',values:[pressure]},{timestamp_ms:now,data_type:'VALVE_STATE',sender_id:'GB',values:[0,1,0,0,1,0,1]}];
-  for(const s of sockets){s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:now}}));s.send(JSON.stringify({ty:'TelemetryBatch',data}));}},300);
+  for(const s of sockets){s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:now}}));s.send(JSON.stringify({ty:'TelemetryBatch',data}));
+   s.send(JSON.stringify({ty:'NetworkTopology',data:{generated_ms:now,simulated:false,nodes:[],links:[],health:[],link_health:linkHealth()}}));}},300);
  const page=await context.newPage();page.setDefaultTimeout(30000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const overlay=page.getByTestId('mission-live-overview');
  const programFrame=async()=>(await page.locator('#gs26-program-frame').elementHandle()).contentFrame();
@@ -104,6 +111,21 @@ try{
  assert.match(await frame.locator('#banner').innerText(),/T CLOCK|T clock/i);
  assert.equal(await frame.locator('.gs26-valve-lane:visible').count(),0,'no valve panel drawn behind the overview');
  await checkFits('desktop');
+ const reading=id=>overlay.locator(`[data-reading="${id}"] .pid-reading-value`);
+ const waitText=(id,text)=>page.waitForFunction(([id,text])=>document.querySelector(`[data-testid=mission-live-overview] [data-reading="${id}"] .pid-reading-value`)?.textContent===text,[id,text]);
+ await waitText('fill_link','Fresh · 4/4 boards');
+ assert.equal(await reading('av_bay_link').textContent(),'Fresh · 3/3 boards · direct');
+ assert.equal(await reading('rrls_link').textContent(),'Fresh · standby (direct radio)');
+ assert.equal(await reading('rrls_relay').textContent(),'standby');
+ assert.match(await overlay.locator('[data-edge="gs_fill"] polyline').first().getAttribute('class'),/link-up/,'the umbilical link is up');
+ assert.match(await overlay.locator('[data-edge="rf_rrls"] polyline').first().getAttribute('class'),/link-unknown/,'an idle relay is neither up nor down');
+ assert.equal(await overlay.locator('[data-node="mag"]').count(),0,'no magnetometer: the FC has none');
+ if(shots)await page.screenshot({path:path.join(shots,'mission-live-desktop-links.png')});
+ avBay='lost';
+ await waitText('av_bay_link','Lost · 0/3 boards · 20 s ago');
+ assert.match(await overlay.locator('[data-reading="av_bay_link"]').getAttribute('class'),/\blost\b/);
+ avBay='fresh';
+ await waitText('av_bay_link','Fresh · 3/3 boards · direct');
  const tank=overlay.locator('[data-reading="tank_pt"]');
  await page.waitForFunction(()=>/\d/.test(document.querySelector('[data-testid=mission-live-overview] [data-reading="tank_pt"]')?.textContent||''));
  await overlay.evaluate(el=>{el.querySelector('svg.gs26-pid').__kept=1;el.querySelector('[data-reading="tank_pt"]').__kept=1;});

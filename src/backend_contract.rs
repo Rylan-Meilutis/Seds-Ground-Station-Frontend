@@ -74,6 +74,8 @@ pub(crate) const COVERED: &[&str] = &[
     // map_3d.rs: the live track, the recorded trajectory and terrain, with phases.
     "flight-phases/live",
     "network-diagnostics/fc-health-card",
+    // backend_contract_tests.rs `link_health_decodes_and_covers_the_diagram_bindings`.
+    "network-topology/link-health",
     "network-diagnostics/radio-tx-budget",
     "proximity/ignore",
     "proximity/status-active",

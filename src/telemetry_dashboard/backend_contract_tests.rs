@@ -520,6 +520,32 @@ fn fc_estimator_frame_and_route_decode_into_the_launch_notice() {
     );
 }
 
+/// The station's link health (NetworkTopology `link_health`) decodes with
+/// the dashboard's types and reaches the live diagrams' `link:<id>`
+/// bindings: every link the shipped flight view binds is served.
+#[test]
+fn link_health_decodes_and_covers_the_diagram_bindings() {
+    use super::types::{LinkHealthState, NetworkTopologyMsg};
+    let mut raw = fixture("network-topology/link-health");
+    raw["generated_ms"] = 0.into();
+    let msg: NetworkTopologyMsg = serde_json::from_value(raw).expect("NetworkTopology");
+    let link = |id: &str| {
+        msg.link_health
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap_or_else(|| panic!("link {id}"))
+    };
+    assert_eq!(link("fill").state, LinkHealthState::Fresh);
+    assert_eq!(link("fill").stale_after_ms, Some(3_000));
+    assert!(link("av_bay").summary.contains("via RRLS"));
+    assert_eq!(link("rrls").summary, "relaying both ways");
+    assert_eq!(link("rrls_relay").age_ms, None);
+    let flight = super::live_diagrams::topology::bundled_text("flight");
+    for id in ["fill", "av_bay", "rrls", "rrls_relay"] {
+        assert!(flight.contains(&format!("\"link:{id}\"")), "{id}");
+    }
+}
+
 /// The FC's card in the network health section: the station describes its
 /// Kalman line (Disabled / Armed / Running, the FC state and who started it)
 /// and the card renders it as given.

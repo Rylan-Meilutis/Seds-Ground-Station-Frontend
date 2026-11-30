@@ -69,6 +69,23 @@ s = derive(fill, input([0, 0, 0, 0, 0, 0, 0], 1, 100, { boards: [{ s: 'FC', seen
 assert.strictEqual(s.nodes.fc.online, 'up');
 assert.strictEqual(s.nodes.vb.online, 'down');
 
+// The station's link health (status.links) drives the link readings, links
+// and the RRLS node with the same text as the dashboard (derive.rs).
+s = derive(fill, input([0, 0, 0, 0, 0, 0, 0], 1, 100, { status: { igt: false, links: {
+  fill: { state: 'fresh', summary: '4/4 boards', age_ms: 9000 },
+  av_bay: { state: 'stale', summary: '0/3 boards', age_ms: 4200 },
+  rrls: { state: 'lost', summary: 'not heard', age_ms: 20000 },
+  rrls_relay: { state: 'idle', summary: 'standby', age_ms: null } } } }));
+assert.deepStrictEqual(s.readings.fill_link, { text: 'Fresh · 4/4 boards', stale: false, lost: false });
+assert.deepStrictEqual(s.readings.av_bay_link, { text: 'Stale · 0/3 boards · 4 s ago', stale: true, lost: false });
+assert.deepStrictEqual(s.readings.rrls_link, { text: 'Lost · not heard · 20 s ago', stale: false, lost: true });
+assert.strictEqual(s.readings.rrls_relay.text, 'standby');
+assert.strictEqual(s.edges.gs_fill.link, 'up', 'the station judges, not the binding stale_ms');
+assert.strictEqual(s.edges.gs_rrls.link, 'down');
+assert.strictEqual(s.edges.rf_rrls.link, 'unknown', 'an idle relay is neither up nor down');
+assert.strictEqual(s.nodes.rrls.online, 'down');
+assert.strictEqual(derive(fill, input([0, 0, 0, 0, 0, 0, 0], 1)).readings.fill_link.missing, true, 'an older station');
+
 s = derive(fill, input([0, 0, 0, 0, 1, 1, 0], 300));
 assert.deepStrictEqual(s.edges.fill_line.fluids, ['n2', 'n2o_liquid']);
 assert.ok(s.readings.tank_pt.text.startsWith('300 psi'));

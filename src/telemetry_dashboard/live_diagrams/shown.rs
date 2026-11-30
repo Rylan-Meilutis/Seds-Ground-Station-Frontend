@@ -208,12 +208,13 @@ impl Shown {
                         (s.warn, " warn"),
                         (s.assumed, " assumed"),
                         (s.over_range, " over-range"),
+                        (s.lost, " lost"),
                     ] {
                         if on {
                             class.push_str(name);
                         }
                     }
-                    let suffix = match (s.stale, s.age_ms) {
+                    let suffix = match (s.stale || s.lost, s.age_ms) {
                         (true, Some(age)) => format!(" · {} ago", format_age(age)),
                         _ => String::new(),
                     };

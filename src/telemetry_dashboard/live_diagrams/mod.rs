@@ -200,6 +200,15 @@ impl Inputs for LiveInputs {
                 age_ms: None,
             })
         };
+        if let Some(id) = key.strip_prefix("link:") {
+            let link = self.topology.link_health.iter().find(|l| l.id == id)?;
+            return Some(Observed {
+                value: Value::Health(link.current_state(self.now_mono_ms), link.summary.clone()),
+                age_ms: link
+                    .current_age_ms(self.now_mono_ms)
+                    .map(|a| a.min(i64::MAX as u64) as i64),
+            });
+        }
         if let Some(sender) = key.strip_prefix("topology:") {
             let node = self
                 .topology
