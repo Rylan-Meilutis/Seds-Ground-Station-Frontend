@@ -3627,6 +3627,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 items:configured_main_tabs(&layout,*abort_only_mode.read(),*calibration_has_sensors.read(),&dashboard_customization.read()).into_iter().map(|tab|navigation_rail::NavigationItem{id:main_tab_to_str(tab).into(),label:main_tab_label(&layout,tab)}).collect(),
                                 collapsed:*rail_collapsed.read(),
                                 on_toggle:move |_|{let next=!*rail_collapsed.read();rail_collapsed.set(next);persist::set_string("navigation-rail-collapsed",if next {"true"}else{"false"});},
+                                on_dismiss:move |_|{rail_collapsed.set(true);persist::set_string("navigation-rail-collapsed","true");},
                                 warning_alert:active_warning_alert,
                                 error_alert:active_error_alert,
                                 active:main_tab_to_str(*active_main_tab.read()).to_string(),
