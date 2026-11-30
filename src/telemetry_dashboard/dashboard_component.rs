@@ -3603,6 +3603,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         "data-navigation":if *navigation_rail::SIDEBAR_NAVIGATION.read() {"sidebar"}else{"tabs"},
                         "data-rail-collapsed":rail_collapsed.read().to_string(),
                         "data-streamer": if *streamer_mode.read() { "true" } else { "false" },
+                        // Settings (and the layout editor) cover the whole page:
+                        // the alert pulses under them stop (navigation_rail.css).
+                        "data-covered": settings_overlay_open.to_string(),
 
                         style: "
                 --gs-control-bg:{theme.button_background};

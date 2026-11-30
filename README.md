@@ -397,7 +397,7 @@ The History tab includes two operator-facing telemetry timeline controls:
 - Each is a drop-down of 5, 10, 20, 30 and 60 min plus `Custom…`, which shows a minutes field (`5` to `60` minutes; for `Show charts for`, up to the kept duration). A saved value that is not a preset opens on `Custom…` with the value in the field.
 - In `Show charts for`, durations longer than `Keep recent data` are listed but disabled ("longer than kept data"). Shortening `Keep recent data` below the chart window shortens the chart window to match and says so under the control.
 
-Choice controls: a setting with more than three options is a drop-down; three or fewer may be a row of buttons, each marked pressed or not (`aria-pressed`). `tests/settings-choice-controls-browser.mjs` walks every Client and Ground Station settings page and fails on a larger button group; `tests/test_settings_choice_controls.py` checks the Client sources. One reviewed exception, marked `data-settings-choice-exception`: the dashboard phase profile in `Layout` stays a row of buttons, because a select there trips the performance smoke's layout-editor budget (idle style recalcs 3/s to about 12/s).
+Choice controls: a setting with more than three options is a drop-down; three or fewer may be a row of buttons, each marked pressed or not (`aria-pressed`). `tests/settings-choice-controls-browser.mjs` walks every Client and Ground Station settings page and fails on a larger button group; `tests/test_settings_choice_controls.py` checks the Client sources.
 
 WebSocket connection handling:
 

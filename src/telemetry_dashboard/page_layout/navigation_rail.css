@@ -19,6 +19,13 @@
 [data-alert=warning]::after{background:rgba(250,204,21,.26);border-color:#facc15}
 [data-alert=error]::after{background:rgba(248,113,113,.3);border-color:#f87171}
 @media(prefers-reduced-motion:reduce){:is([data-alert=warning],[data-alert=error])::after{animation:none;opacity:.6}}
+/* Off while Settings covers the page. A running pulse is composited, but
+   Chrome still restyles it on the main thread in frames the page draws for
+   other reasons, and in every such frame once the document holds a drop-down
+   <select> (as Settings does): idle work under the opaque overlay for an
+   animation nobody can see. Paused is not enough (still restyled); none is.
+   It starts again when Settings closes. */
+.gs26-dashboard-shell[data-covered=true] :is([data-alert=warning],[data-alert=error])::after{animation:none}
 .gs26-utility-menu{position:relative}.gs26-utility-menu>summary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:44px;padding:8px 14px;border:1px solid var(--gs-control-border,#42536d);border-radius:10px;background:var(--gs-control-bg,#162235);color:var(--gs-control-text,#edf3ff);font-size:14px;font-weight:600;cursor:pointer;list-style:none}.gs26-utility-menu>summary::-webkit-details-marker{display:none}.gs26-utility-menu>summary:after{content:'⌄';margin-left:10px;color:var(--gs26-text-muted)}.gs26-utility-menu>div{box-sizing:border-box;max-width:calc(100vw - 32px);position:absolute;right:0;top:calc(100% + 8px);z-index:2200;min-width:190px;padding:6px;display:grid;gap:6px;border:1px solid var(--gs26-border);border-radius:12px;background:var(--gs26-panel-background,#0b1220);box-shadow:0 12px 32px #0006}.gs26-utility-menu>div>button{box-sizing:border-box;min-width:0;max-width:100%;width:100%;height:auto!important;text-align:left;white-space:normal;overflow-wrap:anywhere}.gs26-header-abort-menu{margin-left:8px !important;box-shadow:none !important}
 
 /* Desktop workspace columns own their space. */
