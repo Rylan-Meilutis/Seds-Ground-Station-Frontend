@@ -36,6 +36,8 @@ fn aggregate_caption() -> &'static str {
     window_caption(super::dashboard_launch_window())
 }
 
+const PRESSED: &str = "border-color:#38bdf8;background:#16354a;color:#b8e4f3;";
+
 fn window_caption(window: Option<(i64, i64)>) -> &'static str {
     match window {
         None => "Launch aggregate unavailable · admitted action time unknown",
@@ -80,22 +82,21 @@ pub(in crate::telemetry_dashboard) fn DashboardViewSettings() -> Element {
                 }
                 small { if unavailable || aggregate { "{window_caption(window)}" } else { "Live · last 60 seconds" } }
             }
-            // A drop-down (more than three choices). Settings re-renders this
-            // only when what it shows changes (the memos above), so the select
-            // is not restyled on every timer tick.
-            crate::telemetry_dashboard::settings::form_controls::SettingSelect {
-                label: "Show".to_string(),
-                aria_label: "Dashboard phase profile".to_string(),
-                test_id: "dashboard-phase-profile".to_string(),
-                value: preview.map_or("auto", |phase| phase.key()).to_string(),
-                options: std::iter::once(crate::telemetry_dashboard::settings::form_controls::SelectOption::new("auto", "Automatic"))
-                    .chain(super::mission_phase::Phase::ALL.iter().map(|phase| {
-                        crate::telemetry_dashboard::settings::form_controls::SelectOption::new(phase.key(), phase.label())
-                    }))
-                    .collect::<Vec<_>>(),
-                onchange: move |value: String| {
-                    *DASHBOARD_PREVIEW_PHASE.write() = super::mission_phase::Phase::from_key(&value);
-                },
+            // Buttons, not a <select>: a select in the open Settings made
+            // the hidden page restyle on every timer tick. The one exception
+            // to the settings rule (more than three options is a select):
+            // even a static <select> here raises the perf smoke's
+            // layout-editor idle style recalcs from 3/s to about 12/s.
+            div { role: "group", "aria-label": "Dashboard phase profile",
+                "data-settings-choice-exception": "perf",
+                style: "display:flex;gap:6px;align-items:center;flex-wrap:wrap;",
+                span { "Show" }
+                button { r#type: "button", "aria-pressed": preview.is_none().to_string(),
+                    style: if preview.is_none() { PRESSED } else { "" }, onclick: move |_| { *DASHBOARD_PREVIEW_PHASE.write() = None; }, "Automatic" }
+                for phase in super::mission_phase::Phase::ALL {
+                    button { key: "{phase.key()}", r#type: "button", "aria-pressed": (preview == Some(phase)).to_string(),
+                        style: if preview == Some(phase) { PRESSED } else { "" }, onclick: move |_| { *DASHBOARD_PREVIEW_PHASE.write() = Some(phase); }, "{phase.label()}" }
+                }
             }
             small { class: "gs26-phase-profile-caption", "{phase_caption(preview, live_phase, auto_switch)}" }
         }
