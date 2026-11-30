@@ -372,6 +372,7 @@ fn firmware_mode_and_review_are_answered_from_the_session() {
         "/api/fill_targets",
         "/api/safety/about",
         "/api/fc/launch-site",
+        "/api/station/parameters",
     ] {
         assert_eq!(
             replay.request_at("GET", route, None, EPOCH).status,

@@ -1,0 +1,410 @@
+//! Station parameters (GroundStation26 `docs/backend/station-parameters.md`):
+//! equipment values set ahead of time, such as the N2 and N2O regulator set
+//! pressures. The station serves them as one generic list; this renders
+//! whatever the list holds, one card per group, in the Settings > Ground
+//! Station section each parameter names. Nothing here is specific to a
+//! parameter: a new one on the station appears without a UI change.
+use super::station_settings_request;
+use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub(crate) const PATH: &str = "/api/station/parameters";
+
+/// The section keys this dashboard shows parameters in; any other key is
+/// shown in Fill & launch (`mission`).
+const SECTIONS: [&str; 7] = [
+    "mission",
+    "loadcells",
+    "sequences",
+    "flight",
+    "network",
+    "safety",
+    "administration",
+];
+
+/// One parameter as `GET /api/station/parameters` serves it.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct Parameter {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub section: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub unit: String,
+    /// `number` or `integer`.
+    #[serde(rename = "type", default = "number")]
+    pub kind: String,
+    pub min: f64,
+    pub max: f64,
+    #[serde(default)]
+    pub step: Option<f64>,
+    pub default: f64,
+    pub value: f64,
+    #[serde(default)]
+    pub configured: bool,
+    #[serde(default)]
+    pub help: String,
+    /// `send_commands` or `admin`.
+    #[serde(default)]
+    pub edit_permission: String,
+    #[serde(default)]
+    pub editable: bool,
+    #[serde(default)]
+    pub updated_at_ms: Option<i64>,
+    #[serde(default)]
+    pub updated_by: Option<String>,
+}
+
+fn number() -> String {
+    "number".into()
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+pub(crate) struct List {
+    #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub parameters: Vec<Parameter>,
+}
+
+/// `PUT /api/station/parameters`: `None` returns a parameter to its default.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub(crate) struct Update {
+    pub expected_revision: u64,
+    pub values: BTreeMap<String, Option<f64>>,
+}
+
+/// A value being edited: typed text, or "use the default".
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Draft {
+    Text(String),
+    Default,
+}
+
+/// The section a parameter is shown in.
+pub(crate) fn section_of(parameter: &Parameter) -> &str {
+    if SECTIONS.contains(&parameter.section.as_str()) {
+        &parameter.section
+    } else {
+        "mission"
+    }
+}
+
+/// The groups of one section in list order, each with its parameters.
+pub(crate) fn groups<'a>(list: &'a List, section: &str) -> Vec<(String, Vec<&'a Parameter>)> {
+    let mut out: Vec<(String, Vec<&Parameter>)> = Vec::new();
+    for parameter in list.parameters.iter().filter(|p| section_of(p) == section) {
+        let group = if parameter.group.trim().is_empty() {
+            "Station parameters".to_owned()
+        } else {
+            parameter.group.clone()
+        };
+        match out.iter_mut().find(|(name, _)| *name == group) {
+            Some((_, items)) => items.push(parameter),
+            None => out.push((group, vec![parameter])),
+        }
+    }
+    out
+}
+
+/// A number as typed into the field: no trailing ".0".
+pub(crate) fn format_value(value: f64) -> String {
+    let text = format!("{value}");
+    text.strip_suffix(".0").map(str::to_owned).unwrap_or(text)
+}
+
+fn with_unit(value: f64, unit: &str) -> String {
+    if unit.is_empty() {
+        format_value(value)
+    } else {
+        format!("{} {unit}", format_value(value))
+    }
+}
+
+/// The station's rule, checked before sending: a number, a whole number for
+/// `integer`, inside `min..=max`.
+pub(crate) fn check(parameter: &Parameter, text: &str) -> Result<f64, String> {
+    let value: f64 = text
+        .trim()
+        .parse()
+        .map_err(|_| format!("{} must be a number.", parameter.label))?;
+    if !value.is_finite() {
+        return Err(format!("{} must be a number.", parameter.label));
+    }
+    if parameter.kind == "integer" && value.fract() != 0.0 {
+        return Err(format!("{} must be a whole number.", parameter.label));
+    }
+    if value < parameter.min || value > parameter.max {
+        return Err(format!(
+            "{} must be between {} and {}.",
+            parameter.label,
+            format_value(parameter.min),
+            with_unit(parameter.max, &parameter.unit)
+        ));
+    }
+    Ok(value)
+}
+
+/// The values to send for one group's drafts: only the changed ones. The
+/// first invalid draft is the error.
+pub(crate) fn changes(
+    parameters: &[&Parameter],
+    drafts: &BTreeMap<String, Draft>,
+) -> Result<BTreeMap<String, Option<f64>>, String> {
+    let mut out = BTreeMap::new();
+    for parameter in parameters {
+        match drafts.get(&parameter.id) {
+            None => {}
+            Some(Draft::Default) => {
+                if parameter.configured {
+                    out.insert(parameter.id.clone(), None);
+                }
+            }
+            Some(Draft::Text(text)) => {
+                let value = check(parameter, text)?;
+                if value != parameter.value {
+                    out.insert(parameter.id.clone(), Some(value));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Why a read-only group cannot be edited.
+pub(crate) fn read_only_reason(parameters: &[&Parameter]) -> Option<String> {
+    if parameters.iter().any(|p| p.editable) {
+        return None;
+    }
+    let admin = parameters.iter().any(|p| p.edit_permission == "admin");
+    Some(if admin {
+        "Read only: an administrator changes these.".into()
+    } else {
+        "Read only: changing these requires command permission.".into()
+    })
+}
+
+fn updated_text(parameter: &Parameter) -> String {
+    match (&parameter.updated_by, parameter.configured) {
+        (_, false) => format!(
+            "Default ({})",
+            with_unit(parameter.default, &parameter.unit)
+        ),
+        (Some(by), true) => format!(
+            "Set by {by}; default {}",
+            with_unit(parameter.default, &parameter.unit)
+        ),
+        (None, true) => format!("Default {}", with_unit(parameter.default, &parameter.unit)),
+    }
+}
+
+const CONFLICT_TEXT: &str = "Not saved: the station parameters changed since they were read. They have been reloaded; check the values and save again.";
+
+/// An older station without the list answers 404: show nothing.
+fn missing_route(error: &str) -> bool {
+    error.contains("404") || error.to_ascii_lowercase().contains("not found")
+}
+
+/// The station parameters of one Settings > Ground Station section.
+#[component]
+pub(in crate::telemetry_dashboard) fn StationParameterCards(
+    section: String,
+    theme: super::layout::ThemeConfig,
+) -> Element {
+    let factory = station_settings_request::use_factory();
+    let mut list = use_signal(|| None::<Result<List, String>>);
+    let mut reload = use_signal(|| 0_u64);
+    use_effect(move || {
+        let _ = reload();
+        spawn(async move {
+            match factory.get::<List>(PATH).await {
+                Err(_) if !factory.current() => {}
+                fetched => list.set(Some(fetched)),
+            }
+        });
+    });
+    let current = list.read().clone();
+    match current {
+        None => rsx! {},
+        Some(Err(error)) if missing_route(&error) => rsx! {},
+        Some(Err(error)) => rsx! {
+            section { class: "gs-card gs26-station-card", "data-station-parameters-error": "",
+                p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;",
+                    "Cannot read the station parameters: {super::igt::refusal(&error)}"
+                }
+            }
+        },
+        Some(Ok(loaded)) => {
+            let cards: Vec<(String, Vec<Parameter>)> = groups(&loaded, &section)
+                .into_iter()
+                .map(|(name, items)| (name, items.into_iter().cloned().collect()))
+                .collect();
+            rsx! {
+                for (name, items) in cards {
+                    ParameterGroup {
+                        key: "{name}",
+                        name: name.clone(),
+                        parameters: items,
+                        revision: loaded.revision,
+                        theme: theme.clone(),
+                        on_saved: move |next: List| list.set(Some(Ok(next))),
+                        on_reload: move |_| reload += 1,
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn ParameterGroup(
+    name: String,
+    parameters: Vec<Parameter>,
+    revision: u64,
+    theme: super::layout::ThemeConfig,
+    on_saved: EventHandler<List>,
+    on_reload: EventHandler<()>,
+) -> Element {
+    let factory = station_settings_request::use_factory();
+    let mut drafts = use_signal(BTreeMap::<String, Draft>::new);
+    let mut sending = use_signal(|| false);
+    let mut result = use_signal(|| None::<(bool, String)>);
+    let refs: Vec<&Parameter> = parameters.iter().collect();
+    let reason = read_only_reason(&refs);
+    let pending = changes(&refs, &drafts.read());
+    let group_parameters = parameters.clone();
+    let save = move |_| {
+        if *sending.peek() {
+            return;
+        }
+        let refs: Vec<&Parameter> = group_parameters.iter().collect();
+        let values = match changes(&refs, &drafts.peek()) {
+            Ok(values) if !values.is_empty() => values,
+            _ => return,
+        };
+        let body = Update {
+            expected_revision: revision,
+            values,
+        };
+        let owner = factory.capture();
+        sending.set(true);
+        result.set(None);
+        spawn(async move {
+            let reply = station_settings_request::put_captured::<_, List>(PATH, &body, owner).await;
+            sending.set(false);
+            match reply {
+                Ok(next) => {
+                    drafts.set(BTreeMap::new());
+                    result.set(Some((
+                        true,
+                        "Saved. The station uses these values now.".into(),
+                    )));
+                    on_saved.call(next);
+                }
+                Err(_) if !factory.current() => {}
+                // A stale revision (the station adds the list now); an offline
+                // replay's refusal is a plain 409 and reads as itself.
+                Err(error) if error.starts_with("HTTP 409") && error.contains("\"current\"") => {
+                    result.set(Some((false, CONFLICT_TEXT.into())));
+                    on_reload.call(());
+                }
+                Err(error) => result.set(Some((
+                    false,
+                    format!("Not saved: {}", super::igt::refusal(&error)),
+                ))),
+            }
+        });
+    };
+    let can_save = reason.is_none() && matches!(&pending, Ok(values) if !values.is_empty());
+    rsx! {
+        section { class: "gs-card gs26-station-card", "data-station-parameters-group": "{name}",
+            h3 { "{name}" }
+            if let Some(reason) = reason.clone() {
+                p { class: "gs26-station-note", "data-station-parameters-readonly": "", "{reason}" }
+            }
+            for parameter in parameters.iter().cloned() {
+                {
+                    let id = parameter.id.clone();
+                    let input_id = format!("gs26-station-parameter-{id}");
+                    let draft = drafts.read().get(&id).cloned();
+                    let text = match &draft {
+                        Some(Draft::Text(text)) => text.clone(),
+                        Some(Draft::Default) => format_value(parameter.default),
+                        None => format_value(parameter.value),
+                    };
+                    let problem = match &draft {
+                        Some(Draft::Text(text)) => check(&parameter, text).err(),
+                        _ => None,
+                    };
+                    let invalid = problem.is_some();
+                    let disabled = !parameter.editable || sending();
+                    let note = if matches!(draft, Some(Draft::Default)) {
+                        format!("Returns to the default ({}) when saved", with_unit(parameter.default, &parameter.unit))
+                    } else {
+                        updated_text(&parameter)
+                    };
+                    let step = parameter.step.filter(|s| *s > 0.0).map(format_value).unwrap_or_else(|| "any".into());
+                    let id_for_input = id.clone();
+                    let id_for_default = id.clone();
+                    let show_default = parameter.editable && (parameter.configured || draft.is_some());
+                    rsx! {
+                        div { key: "{id}", "data-station-parameter": "{id}", style: "display:grid;gap:4px;min-width:0;",
+                            div { class: "gs26-info-heading",
+                                label { r#for: "{input_id}", class: "gs26-station-label", "{parameter.label}" }
+                                if !parameter.help.is_empty() {
+                                    super::info_modal::InfoButton { title: parameter.label.clone(), body: parameter.help.clone() }
+                                }
+                            }
+                            div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;",
+                                input { id: "{input_id}", r#type: "number", inputmode: "decimal",
+                                    min: "{format_value(parameter.min)}", max: "{format_value(parameter.max)}", step: "{step}",
+                                    value: "{text}", disabled,
+                                    "aria-invalid": if invalid { "true" } else { "false" },
+                                    style: "padding:8px;border-radius:6px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;width:9em;max-width:100%;box-sizing:border-box;",
+                                    oninput: move |event| { drafts.write().insert(id_for_input.clone(), Draft::Text(event.value())); },
+                                }
+                                if !parameter.unit.is_empty() { span { "{parameter.unit}" } }
+                                if show_default {
+                                    button { r#type: "button", class: "gs-btn", disabled,
+                                        onclick: move |_| { drafts.write().insert(id_for_default.clone(), Draft::Default); },
+                                        "Use default"
+                                    }
+                                }
+                            }
+                            p { class: "gs26-station-note", "{note}" }
+                            if let Some(problem) = problem {
+                                p { role: "alert", class: "gs-notice gs-notice--warn", "data-station-parameter-error": "", style: "margin:0;", "{problem}" }
+                            }
+                        }
+                    }
+                }
+            }
+            if reason.is_none() {
+                div { class: "gs26-station-actions",
+                    button { r#type: "button", class: "gs-btn gs-btn--primary", "data-station-parameters-save": "",
+                        disabled: !can_save || sending(), onclick: save,
+                        if sending() { "Saving…" } else { "Save" }
+                    }
+                    if drafts.read().len() > 0 {
+                        button { r#type: "button", class: "gs-btn", disabled: sending(),
+                            onclick: move |_| { drafts.set(BTreeMap::new()); result.set(None); },
+                            "Discard changes"
+                        }
+                    }
+                }
+            }
+            if let Some((ok, text)) = result() {
+                p { role: if ok { "status" } else { "alert" }, "data-station-parameters-result": if ok { "saved" } else { "refused" },
+                    class: if ok { "gs-notice" } else { "gs-notice gs-notice--danger" }, style: "margin:0;", "{text}" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,183 @@
+use super::*;
+use crate::backend_contract::{decode, fixture};
+
+fn operator() -> List {
+    decode("station-parameters/list-operator")
+}
+
+#[test]
+fn the_station_list_decodes_and_groups_into_cards() {
+    let list = operator();
+    assert_eq!(list.version, 1);
+    let cards = groups(&list, "mission");
+    assert_eq!(cards.len(), 1, "one card per group");
+    let (name, items) = &cards[0];
+    assert_eq!(name, "Fill system supply");
+    let ids: Vec<&str> = items.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "n2_regulator_set_psi",
+            "n2o_regulator_set_psi",
+            "n2_bottle_psi"
+        ],
+        "both regulators, each with its own set pressure, in the station's order"
+    );
+    assert!(items.iter().all(|p| p.editable && !p.configured));
+    assert!(groups(&list, "loadcells").is_empty());
+    assert_eq!(read_only_reason(&items.to_vec()), None);
+    let viewer: List = decode("station-parameters/list-viewer");
+    let cards = groups(&viewer, "mission");
+    assert_eq!(
+        read_only_reason(&cards[0].1),
+        Some("Read only: changing these requires command permission.".into())
+    );
+}
+
+#[test]
+fn saved_values_conflicts_and_refusals_decode() {
+    let saved: List = decode("station-parameters/put-saved");
+    let n2o = saved
+        .parameters
+        .iter()
+        .find(|p| p.id == "n2o_regulator_set_psi")
+        .unwrap();
+    assert_eq!((n2o.value, n2o.configured), (650.0, true));
+    assert_eq!(n2o.updated_by.as_deref(), Some("operator"));
+    assert!(updated_text(n2o).contains("Set by operator"));
+    assert!(saved.revision > operator().revision);
+    let invalid = fixture("station-parameters/put-invalid");
+    let refusal = super::super::igt::refusal(&format!("HTTP 422: {invalid}"));
+    assert_eq!(
+        refusal,
+        "N2O regulator set pressure must be between 0 and 1500 psi."
+    );
+    let forbidden = fixture("station-parameters/put-forbidden");
+    assert!(
+        super::super::igt::refusal(&format!("HTTP 403: {forbidden}"))
+            .contains("requires command permission")
+    );
+    let conflict = fixture("station-parameters/put-conflict");
+    let current: List = serde_json::from_value(conflict["current"].clone()).unwrap();
+    assert_eq!(current.revision, saved.revision);
+    let audit = fixture("station-parameters/audit");
+    assert_eq!(audit["entries"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn values_are_checked_like_the_station_does() {
+    let list = operator();
+    let n2o = list
+        .parameters
+        .iter()
+        .find(|p| p.id == "n2o_regulator_set_psi")
+        .unwrap();
+    assert_eq!(check(n2o, " 650 "), Ok(650.0));
+    assert_eq!(check(n2o, "0"), Ok(0.0));
+    assert_eq!(
+        check(n2o, "1501"),
+        Err("N2O regulator set pressure must be between 0 and 1500 psi.".into())
+    );
+    assert!(check(n2o, "-1").is_err());
+    assert!(check(n2o, "abc").is_err());
+    assert!(check(n2o, "NaN").is_err());
+    assert!(check(n2o, "").is_err());
+    let mut whole = n2o.clone();
+    whole.kind = "integer".into();
+    assert_eq!(
+        check(&whole, "1.5"),
+        Err("N2O regulator set pressure must be a whole number.".into())
+    );
+}
+
+#[test]
+fn only_changed_values_are_sent() {
+    let list = operator();
+    let items: Vec<&Parameter> = list.parameters.iter().collect();
+    let mut drafts = BTreeMap::new();
+    assert!(changes(&items, &drafts).unwrap().is_empty());
+    drafts.insert("n2_regulator_set_psi".into(), Draft::Text("1000".into()));
+    assert!(changes(&items, &drafts).unwrap().is_empty(), "unchanged");
+    drafts.insert("n2o_regulator_set_psi".into(), Draft::Text("700".into()));
+    drafts.insert("n2_bottle_psi".into(), Draft::Default);
+    assert_eq!(
+        changes(&items, &drafts).unwrap(),
+        BTreeMap::from([("n2o_regulator_set_psi".to_string(), Some(700.0))]),
+        "a default at its default sends nothing"
+    );
+    drafts.insert("n2_bottle_psi".into(), Draft::Text("x".into()));
+    assert!(changes(&items, &drafts).is_err());
+    // A configured value returned to its default is sent as null.
+    let saved: List = decode("station-parameters/put-saved");
+    let items: Vec<&Parameter> = saved.parameters.iter().collect();
+    let drafts = BTreeMap::from([("n2o_regulator_set_psi".to_string(), Draft::Default)]);
+    assert_eq!(
+        changes(&items, &drafts).unwrap(),
+        BTreeMap::from([("n2o_regulator_set_psi".to_string(), None)])
+    );
+}
+
+#[test]
+fn an_unknown_section_shows_in_fill_and_launch() {
+    let mut list = operator();
+    list.parameters[0].section = "equipment".into();
+    list.parameters[1].section = "loadcells".into();
+    list.parameters[1].group = String::new();
+    assert_eq!(section_of(&list.parameters[0]), "mission");
+    assert_eq!(groups(&list, "loadcells")[0].0, "Station parameters");
+    assert_eq!(groups(&list, "mission")[0].1.len(), 2);
+    assert_eq!(format_value(2200.0), "2200");
+    assert_eq!(format_value(802.5), "802.5");
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct HostProps {
+    list: List,
+}
+
+#[allow(non_snake_case)]
+fn Host(props: HostProps) -> Element {
+    let (name, items) = groups(&props.list, "mission").remove(0);
+    let parameters: Vec<Parameter> = items.into_iter().cloned().collect();
+    rsx! {
+        ParameterGroup {
+            name,
+            parameters,
+            revision: props.list.revision,
+            theme: super::super::layout::ThemeConfig::default(),
+            on_saved: move |_| {},
+            on_reload: move |_| {},
+        }
+    }
+}
+
+fn render(list: List) -> String {
+    let mut dom = VirtualDom::new_with_props(Host, HostProps { list });
+    dom.rebuild_in_place();
+    dioxus::ssr::render(&dom)
+}
+
+#[test]
+fn a_group_renders_one_card_with_help_behind_info() {
+    let html = render(operator());
+    assert!(
+        html.contains("data-station-parameters-group=\"Fill system supply\""),
+        "{html}"
+    );
+    assert!(html.contains("N2O regulator set pressure"));
+    assert!(
+        html.contains("About N2O regulator set pressure"),
+        "help behind (i)"
+    );
+    assert!(
+        html.contains("min=\"0\"") && html.contains("max=\"1500\"") && html.contains("step=\"5\"")
+    );
+    assert!(html.contains("value=\"800\""));
+    assert!(html.contains("Default (800 psi)"));
+    assert!(html.contains("data-station-parameters-save"));
+    assert!(!html.contains("Read only"));
+    let viewer = render(decode("station-parameters/list-viewer"));
+    assert!(viewer.contains("Read only: changing these requires command permission."));
+    assert!(!viewer.contains("data-station-parameters-save"));
+    assert!(viewer.contains("disabled"));
+}

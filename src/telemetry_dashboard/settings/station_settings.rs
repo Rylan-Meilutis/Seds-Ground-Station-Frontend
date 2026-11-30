@@ -155,6 +155,9 @@ fn StationSettingsBody(
                 }
             }},
         }
+        // The station's generic parameter list (regulator set pressures and
+        // the like): the cards of the parameters that name this section.
+        super::station_parameters::StationParameterCards {section:section.key().to_string(),theme:theme.clone()}
     }
 }
 
