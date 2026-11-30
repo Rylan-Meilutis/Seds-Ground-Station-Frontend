@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -46,10 +47,7 @@ import com.ubseds.gs26.wear.core.MapOrientation
 import com.ubseds.gs26.wear.core.ScreenOffset
 import kotlin.math.log2
 
-/** A drag that starts this close to the left or right edge changes tab instead of panning the map. */
-val PAGER_EDGE = 26.dp
-
-/** Keeps the compass map's camera across page changes. */
+/** Keeps the compass map's camera across page changes (pan mode is not kept: leaving the page ends it). */
 val CameraSaver: Saver<MapCamera, Any> = listSaver(
     save = {
         listOf(
@@ -73,25 +71,28 @@ val CameraSaver: Saver<MapCamera, Any> = listSaver(
 private fun Offset.screen() = ScreenOffset(x.toDouble(), y.toDouble())
 
 /**
- * Map gestures: one finger pans (after the touch slop; the map moves with
- * the finger), two fingers turn the map with them and pinch to zoom
- * ([onTwist] gets degrees clockwise and zoom levels). A touch that starts
- * within [edgePx] of the left or right edge is left to the pager.
+ * Map gestures. Two fingers turn the map with them and pinch to zoom
+ * ([onTwist] gets degrees clockwise and zoom levels). One finger pans (after
+ * the touch slop; the map moves with the finger) only in [panMode]: otherwise
+ * a one-finger swipe is never consumed and goes to the pager, so the page can
+ * always be left; a one-finger move the pager has taken also ends a
+ * two-finger gesture before it starts.
  */
 suspend fun PointerInputScope.mapGestures(
-    edgePx: Float,
+    panMode: () -> Boolean,
     onPan: (Offset) -> Unit,
     onTwist: (deg: Double, levels: Double) -> Unit,
 ) {
     awaitEachGesture {
-        val down = awaitFirstDown()
-        if (down.position.x < edgePx || down.position.x > size.width - edgePx) return@awaitEachGesture
+        awaitFirstDown(requireUnconsumed = false)
         var moving = false
         var travel = Offset.Zero
         while (true) {
             val event = awaitPointerEvent()
             val pressed = event.changes.filter { it.pressed }
             if (pressed.isEmpty()) break
+            // The pager is scrolling: leave the whole gesture to it.
+            if (!moving && event.changes.any { it.isConsumed }) break
             if (pressed.size >= 2) {
                 val a = pressed[0]
                 val b = pressed[1]
@@ -104,7 +105,7 @@ suspend fun PointerInputScope.mapGestures(
                 moving = true
                 onTwist(deg, levels)
                 event.changes.forEach { it.consume() }
-            } else {
+            } else if (panMode()) {
                 val c = pressed[0]
                 val delta = c.positionChange()
                 if (!moving) {
@@ -128,12 +129,16 @@ private val NorthRed = Color(0xFFFF5252)
 private val ControlBlue = Color(0xFF4FC3F7)
 
 /**
- * The map's two buttons, at 9 and 3 o'clock where no text sits: the
+ * The map's buttons, at 9 and 3 o'clock where no text sits: the
  * orientation button (a needle pointing to north on screen; tap: north-up
- * ↔ heading-up, free → north-up; drag around the face to turn the map by
- * hand, it turns with the finger; without a heading it stays north-up with
- * a faint ring) and the locate button (filled while
+ * ↔ heading-up, free → north-up; in pan mode drag it around the face to
+ * turn the map by hand, it turns with the finger; without a heading it
+ * stays north-up with a faint ring), and at 3 o'clock the pan button (four
+ * arrows; tap for pan mode, then a check mark to finish; hidden with
+ * TalkBack, [showPan] false) above the locate button (filled while
  * following the watch; tap to re-centre and follow, or to refit the zoom).
+ * Outside pan mode every button is a plain click, so a swipe starting on one
+ * still changes page.
  */
 @Composable
 fun BoxScope.MapControls(
@@ -143,8 +148,10 @@ fun BoxScope.MapControls(
     headingUp: Boolean,
     /** A heading to turn by right now; without one heading-up is unavailable. */
     headingAvailable: Boolean,
+    showPan: Boolean,
     onOrientation: () -> Unit,
     onTurn: (Double) -> Unit,
+    onPanMode: () -> Unit,
     onLocate: () -> Unit,
 ) {
     var page by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -159,6 +166,34 @@ fun BoxScope.MapControls(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val turn by rememberUpdatedState(onTurn)
     val tap by rememberUpdatedState(onOrientation)
+    val turning = if (camera.panMode) {
+        // Pan mode: a drag around the face turns the map, a tap switches orientation.
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                var moved = false
+                var travel = Offset.Zero
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) break
+                    travel += c.positionChange()
+                    if (!moved && travel.getDistance() > viewConfiguration.touchSlop) moved = true
+                    if (moved) {
+                        // Turn around the middle of the page, in this button's coordinates.
+                        val pivot = page.center - origin
+                        turn(MapGeometry.turnDeg(pivot.screen(), c.previousPosition.screen(), c.position.screen()))
+                    }
+                    c.consume()
+                }
+                if (!moved) tap()
+            }
+        }
+    } else {
+        // A plain click: a swipe starting here still changes page.
+        Modifier.clickable(role = Role.Button) { tap() }
+    }
     Box(
         Modifier.align(Alignment.CenterStart).padding(start = 5.dp).size(CONTROL)
             .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
@@ -169,32 +204,11 @@ fun BoxScope.MapControls(
                 if (heading) ControlBlue else Color.White.copy(alpha = if (headingAvailable) 0.5f else 0.25f),
                 CircleShape,
             )
+            .then(turning)
             .semantics {
                 role = Role.Button
                 contentDescription = orientationLabel
                 onClick { tap(); true }
-            }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    var moved = false
-                    var travel = Offset.Zero
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val c = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!c.pressed) break
-                        travel += c.positionChange()
-                        if (!moved && travel.getDistance() > viewConfiguration.touchSlop) moved = true
-                        if (moved) {
-                            // Turn around the middle of the page, in this button's coordinates.
-                            val pivot = page.center - origin
-                            turn(MapGeometry.turnDeg(pivot.screen(), c.previousPosition.screen(), c.position.screen()))
-                        }
-                        c.consume()
-                    }
-                    if (!moved) tap()
-                }
             },
     ) {
         Canvas(Modifier.fillMaxSize().padding(6.dp)) {
@@ -213,8 +227,49 @@ fun BoxScope.MapControls(
             }
         }
     }
+    if (showPan) {
+        Box(
+            Modifier.align(Alignment.CenterEnd).offset(y = -CONTROL_STEP / 2).padding(end = 7.dp).size(CONTROL)
+                .background(if (camera.panMode) ControlBlue else ControlBack, CircleShape)
+                .border(1.dp, if (camera.panMode) ControlBlue else Color.White.copy(alpha = 0.5f), CircleShape)
+                // A plain click: a drag from here still changes tab.
+                .clickable(
+                    onClickLabel = if (camera.panMode) "Done moving the map" else "Move the map",
+                    role = Role.Button,
+                    onClick = onPanMode,
+                )
+                .semantics { contentDescription = if (camera.panMode) "Moving the map" else "Move the map" },
+        ) {
+            Canvas(Modifier.fillMaxSize().padding(7.dp)) {
+                val stroke = 2.dp.toPx()
+                if (camera.panMode) {
+                    // A check mark: tap to finish.
+                    val path = Path().apply {
+                        moveTo(size.width * 0.12f, size.height * 0.55f)
+                        lineTo(size.width * 0.42f, size.height * 0.82f)
+                        lineTo(size.width * 0.9f, size.height * 0.2f)
+                    }
+                    drawPath(path, Color.Black, style = Stroke(stroke * 1.2f, cap = StrokeCap.Round))
+                } else {
+                    // Four arrows: move the map.
+                    val c = center
+                    val r = size.minDimension / 2f
+                    val head = r * 0.36f
+                    drawLine(Color.White, Offset(c.x - r, c.y), Offset(c.x + r, c.y), stroke, StrokeCap.Round)
+                    drawLine(Color.White, Offset(c.x, c.y - r), Offset(c.x, c.y + r), stroke, StrokeCap.Round)
+                    for ((dx, dy) in listOf(0f to -1f, 1f to 0f, 0f to 1f, -1f to 0f)) {
+                        val tip = Offset(c.x + dx * r, c.y + dy * r)
+                        // The two barbs of each arrowhead, back from the tip.
+                        val back = Offset(tip.x - dx * head, tip.y - dy * head)
+                        drawLine(Color.White, tip, Offset(back.x + dy * head, back.y + dx * head), stroke, StrokeCap.Round)
+                        drawLine(Color.White, tip, Offset(back.x - dy * head, back.y - dx * head), stroke, StrokeCap.Round)
+                    }
+                }
+            }
+        }
+    }
     Box(
-        Modifier.align(Alignment.CenterEnd).padding(end = 5.dp).size(CONTROL)
+        Modifier.align(Alignment.CenterEnd).offset(y = if (showPan) CONTROL_STEP / 2 else 0.dp).padding(end = 7.dp).size(CONTROL)
             .background(ControlBack, CircleShape)
             .border(if (camera.follow) 2.dp else 1.dp, if (camera.follow) ControlBlue else Color.White.copy(alpha = 0.5f), CircleShape)
             // A plain click: a drag from here still changes tab.
@@ -242,4 +297,6 @@ fun BoxScope.MapControls(
     }
 }
 
-private val CONTROL = 30.dp
+private val CONTROL = 28.dp
+/** Centre-to-centre distance of the pan and locate buttons. */
+private val CONTROL_STEP = 34.dp

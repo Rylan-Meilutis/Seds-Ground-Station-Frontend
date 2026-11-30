@@ -90,6 +90,8 @@ fun MapLayer(
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }.toDouble()
         val h = with(density) { maxHeight.toPx() }.toDouble()
+        // Nothing until the layout knows the screen (no partial first frame).
+        if (w < 1.0 || h < 1.0) return@BoxWithConstraints
         val visible = MapTiles.visibleTiles(view.center.lat, view.center.lon, view.zoom, w, h)
         val keys = visible.tiles.map { it.tile.key }
         LaunchedEffect(keys) { onVisible(keys) }

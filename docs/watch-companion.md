@@ -136,7 +136,10 @@ Everyone else sees no Watch tab. The persisted local copy is kept but not
 sent or applied: snapshots carry the default `WatchSettings`, settings
 messages from the watch are answered with that default, and nothing is read
 from or pushed to the account. The offline preview (no sign-in) behaves the
-same. Becoming eligible triggers an immediate account sync.
+same. Becoming eligible triggers an immediate account sync. Map tiles do not
+depend on it: the default settings have the map on, so the phone sends the
+map tiles to any paired watch with the app ("Map background" below), and
+the Maintenance "Watch link" line ends with the map tile status for everyone.
 
 ### Settings sync
 
@@ -597,9 +600,12 @@ station credits (an older station, or tiles fetched directly before any
 manifest) it lists the manifest's `attribution` ("Imagery © Esri, Maxar,
 Earthstar Geographics") under "Map imagery".
 
-**Phone side** (`map_sync.rs`, dashboard publisher, every 15 s). Runs only
-for an eligible user (signed in, paired watch with the app installed) with
-"Map background" on while the dashboard is connected to a station.
+**Phone side** (`map_sync.rs`, dashboard publisher, every 15 s). Runs while
+the dashboard is connected to a station for a paired watch with the app
+installed and "Map background" on in the effective settings (the user's
+when signed in, else the default: on). It used to need a signed-in user, so
+a watch whose phone was not signed in drew the map (it has the default
+settings) but never got a tile.
 
 * Centres: the snapshot's targets in priority order: rocket (last fix),
   ground station, RRLS. Demo targets and the predicted rocket position are
@@ -633,6 +639,15 @@ for an eligible user (signed in, paired watch with the app installed) with
 
 **Watch side** (`TileStore.swift`, `TileCache.kt`).
 
+* Status (`tile_status` vectors, `MapTiles.tileStatusText` / `tileHint`):
+  the watch settings show it under the "Map background" switch: "No map
+  tiles yet · the phone sends them while it is connected to the station",
+  "Map tiles: 40 of 120 received · 10 km around ground station", "120 map
+  tiles · 10 km around ground station, rocket", or "The station has no map
+  tiles for …" (the phone sent an empty set). The area is the manifest's
+  `centres` (target ids, `_` as spaces) and the plan's widest radius,
+  10 km (`coverageRadiusM`).
+
 * Tiles live in the app container (Application Support `map_tiles/`,
   excluded from backup; Wear `filesDir/map_tiles`), capped at the manifest's
   `cap_bytes` (the user's cap). Eviction (`evict` vectors): tiles outside the
@@ -649,7 +664,7 @@ for an eligible user (signed in, paired watch with the app installed) with
 * Camera (`map_view` vectors, `MapCamera` in both cores), with the station
   map's follow and orientation semantics:
   * Follow location (default): the watch stays in the middle (the selected
-    target before the first fix). A drag pans the map with the finger and
+    target before the first fix). In pan mode a drag pans the map with the finger and
     stops following; heading-up then keeps the rotation it had, like the
     station map, until following again.
   * Orientation: heading-up (default; the watch's own compass heading at the
@@ -658,27 +673,47 @@ for an eligible user (signed in, paired watch with the app installed) with
     CoreLocation's invalid accuracy, Android's `SENSOR_STATUS_UNRELIABLE`;
     or no reading yet) the map is drawn north-up, also when panned away,
     and heading-up is not in effect (`heading_up`); it turns again when a
-    heading arrives. Rotation follows the fingers: Wear OS turns with two fingers
+    heading arrives. The hint "No compass · map north up" then shows
+    whatever the orientation button was set to ("No compass" while turned by
+    hand; `heading_hint` vectors, `Compass.headingHint`); earlier it showed
+    only while heading-up was chosen, so after a tap on the orientation
+    button (which looks the same without a heading) it disappeared. Rotation follows the fingers: Wear OS turns with two fingers
     (and pinches to zoom); watchOS has no two-finger rotation, so on both
-    platforms dragging the orientation button around the face turns the map
-    with the finger. Turning by hand keeps following.
-  * Two buttons at 9 and 3 o'clock (30 pt/dp, dark, where no text sits):
-    the orientation button shows north on screen (red tip), blue ring while
+    platforms, in pan mode, dragging the orientation button around the face
+    turns the map with the finger. Turning by hand keeps following.
+  * Buttons (28 pt/dp, dark, where no text sits): at 9 o'clock the
+    orientation button shows north on screen (red tip), blue ring while
     heading-up, a faint ring while there is no heading; tap: north-up →
     heading-up (only with a heading; follows again), heading-up or free →
-    north-up. The locate button is filled blue while
-    following; tap: re-centre and follow, or while following back to the
-    fitted zoom.
+    north-up. At 3 o'clock, above, the pan button (four arrows; a blue
+    check mark while pan mode is on) and below it the locate button, filled
+    blue while following; tap: re-centre and follow, or while following
+    back to the fitted zoom; it also ends pan mode.
   * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
     zoom from the fitted zoom, a detent and a haptic tick at every whole
     level, within the cached tile levels (`zoom_range`: half a level below
     the lowest to two above the highest, 10–17 with nothing cached). The
     compass page takes crown focus only while it is on screen, so the other
     pages keep their crown scrolling and the cycle page its crown.
-  * Paging: a drag that starts within 22 pt (Wear: 26 dp) of the left or
-    right edge still changes page; elsewhere it pans. A tap on the map
-    still selects the next target; without the map the page behaves as
-    before (Wear: a vertical swipe also changes target).
+  * Paging and pan mode (`map_view` camera vectors, `MapCamera.panMode`):
+    one-finger swipes always belong to the page pager, so the map page is
+    left like any other page, anywhere on the screen. The map takes a drag
+    only in pan mode: tap the pan button, then drag to move the map (the
+    hint plate says "Drag to move the map"; Wear OS: two fingers turn and
+    pinch at any time). Pan mode ends with the check mark, the locate
+    button, on leaving the page, or 10 s after the last drag
+    (`panIdleMs`); while it is on, a swipe pans instead of changing page.
+    With VoiceOver or TalkBack the pan button is not shown and pan mode
+    never starts, so the screen reader's own page gestures work as on the
+    other pages; "Next target" is an accessibility action of the target
+    text. A tap on the map still selects the next target; without the map
+    the page behaves as before (Wear: a vertical swipe also changes
+    target). An earlier version let a drag anywhere but the outer 22 pt
+    (26 dp) pan: on the watchOS `TabView(.page)` the map's `DragGesture`
+    took every swipe, and the page could not be left. On watchOS the map
+    therefore carries no drag gesture at all outside pan mode (a
+    conditional view, not a disabled gesture), and the orientation button
+    is a plain tap target there.
   * Position: the watch's own GPS and compass (CoreLocation with heading on
     watchOS; fused location and the rotation-vector sensor on Wear OS), run
     only while the compass page is on screen and the app is in front (also
@@ -702,14 +737,17 @@ for an eligible user (signed in, paired watch with the app installed) with
   of the marker and 10–20 % of the face long; white with a dark outline,
   dashed pink to a prediction, faded when stale. The map also points at a
   target inside the 30 m "look around" radius. Without a heading the map is
-  north-up, there is no wedge and (while heading-up is chosen) the hint
-  says "No compass · map north up"; the bearing stays in the text. No north tick and no line to the
+  north-up, there is no wedge and the hint says "No compass · map north
+  up"; the bearing stays in the text. No north tick and no line to the
   target.
 * Text: on dark rounded plates (black at 72 %: white text keeps at least
   7:1 on the brightest imagery) over a lightly dimmed map with darker bands
   at the top and the bottom: the target name and "saved position" at the
-  top; any hint (GPS, look around, calibration) on its own plate above the
-  distance; the distance and one bearing · fix-age line at the bottom. The
+  top; up to two hints (pan mode, GPS, look around, tiles, compass) on their
+  own plate above the distance; the distance and one bearing · fix-age
+  line at the bottom, the same on both platforms (`bearing_line` vectors):
+  "152° SE true · fix 1s" ("mag" for magnetic north; Apple Watch printed
+  "152° SE T  fix 1s"). The
   middle is left to the map and the cue. Without the map the page keeps
   its plain layout with the large arrow.
 * When the map shows (`show_map` vectors, `MapCamera.showsMap`): the map
@@ -720,8 +758,18 @@ for an eligible user (signed in, paired watch with the app installed) with
   on black, with the crown zoom, pan and both buttons. With a working
   compass and nothing cached, or with the map off, the page shows the plain
   compass (with the map off and no compass: "No compass on this watch").
-* No cached tile under the view (far from every centre): the dot, the
-  targets and the arrow still draw, on black.
+* No cached tile under the view (`covers` vectors: the view centre's tile
+  at the drawn level or an ancestor up to 6 levels up): the dot, the
+  targets and the arrow still draw, on black, and the hint plate says why
+  (`tileHint`): "No map tiles yet", "Map tiles: 40 of 120 received", "No
+  map tiles from the station", or, more than 10 km from every centre, "No
+  map tiles here · tiles cover 10 km around ground station". Crown zoom,
+  pan mode and the buttons still work, so the map stays usable around the
+  target.
+* First frame: the map is drawn only once the page has its size (Apple
+  Watch: the canvas draws nothing until its size matches the page's
+  geometry; Wear OS: nothing at a zero size), so the watch dot and the
+  target never flash at the left edge while the page lays out.
 * Direct mode (the phone's data is not fresh and the direct link is
   provisioned): the watch fetches missing tiles of its current view from
   `GET /tiles/{z}/{x}/{y}.jpg` with its watch token (allowed read-only for
@@ -729,10 +777,15 @@ for an eligible user (signed in, paired watch with the app installed) with
   at most six at a time, a tile the station lacks not again for a minute.
 
 **Settings.** Phone Settings → Watch → "Map background": on/off (default
-on) and the size cap (1–5 MB), with a status line ("120 tiles (2.4 MB)
-around rocket, ground station; 118 confirmed on the watch"). The watch's
-own settings screen has the on/off toggle. Both edit `settings.map` in the
-synced watch settings document.
+on) and the size cap (1–5 MB), with a status line (`map_sync::status_line`):
+"120 tiles (2.4 MB) cover 10 km around rocket, ground station; 118 of 120
+confirmed on the watch", "Preparing map tiles from the station…", "The
+station has no map tiles for …", "Station map tiles unavailable; retrying
+every minute", or "Map tiles not sent: the watch app is not installed" (or
+"map background is off"). The same line ends the Settings → Maintenance
+"Watch link" line, which shows without a signed-in user. The watch's own
+settings screen has the on/off toggle and the watch-side status. Both edit
+`settings.map` in the synced watch settings document.
 
 ## Voice
 
@@ -1144,6 +1197,17 @@ app, ad hoc signs it, installs it on the watch simulator with `simctl install`
 and launches it; the iPhone simulator gets no app. `watchos_sim_deploy with_ios`
 also builds the simulator iOS app with the watch app embedded and installs and
 launches it on the iPhone simulator.
+
+Map tiles in the simulator: tiles reach the simulated watch the same way as
+a real one, by WatchConnectivity file transfers from the paired iPhone
+simulator, so it needs `with_ios`, the phone app connected to a station
+(dashboard open) and the station serving tiles around a target (the
+rocket's last fix, the ground station or the RRLS). The set covers 10 km
+around those targets: set the simulated location (Simulator › Features ›
+Location › Custom Location, or
+`xcrun simctl location <watch UDID> set <lat>,<lon>`) within that area.
+Phone Settings → Maintenance → "Watch link" and the watch's settings show
+how far the transfer got.
 
 ### Wear OS
 

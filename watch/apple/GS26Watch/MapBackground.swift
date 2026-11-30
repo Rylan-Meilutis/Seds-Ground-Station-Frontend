@@ -43,11 +43,14 @@ struct MapViewState: Equatable {
 /// area) the watch dot, the targets and the arrow still draw, on black. The
 /// imagery credit is in Settings (the station's credits), not on the map.
 /// `onVisible` gets the keys of the view's tiles (to fetch missing ones in
-/// direct mode).
+/// direct mode). `size` is the screen the map fills (the page's geometry):
+/// a frame that does not match it yet (the first layout pass) draws
+/// nothing, so the watch dot never flashes off centre.
 struct MapBackground: View {
     @ObservedObject var tiles: TileStore
     let state: MapViewState
     let markers: [MapMarker]
+    let size: CGSize
     let onVisible: ([String]) -> Void
 
     private struct Source {
@@ -57,30 +60,31 @@ struct MapBackground: View {
         var crop: AncestorCrop?
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            // Tall enough to cover the screen around the shifted centre.
-            let visible = MapTiles.visibleTiles(lat: state.center.lat, lon: state.center.lon, zoom: state.zoom,
-                                                width: Double(geo.size.width),
-                                                height: Double(geo.size.height) + 2 * abs(state.centerOffsetY))
-            let keys = visible.tiles.map(\.tile.key)
-            let sources = visible.tiles.compactMap { p -> Source? in
-                if tiles.keys.contains(p.tile.key), let image = tiles.image(p.tile.key) {
-                    return Source(left: p.left, top: p.top, image: image, crop: nil)
-                }
-                guard let crop = MapTiles.ancestor(p.tile, available: { tiles.keys.contains($0) }),
-                      let image = tiles.image(crop.key)
-                else { return nil }
-                return Source(left: p.left, top: p.top, image: image, crop: crop)
+    var body: some View { layer().allowsHitTesting(false) }
+
+    private func layer() -> some View {
+        // Tall enough to cover the screen around the shifted centre.
+        let visible = MapTiles.visibleTiles(lat: state.center.lat, lon: state.center.lon, zoom: state.zoom,
+                                            width: Double(size.width),
+                                            height: Double(size.height) + 2 * abs(state.centerOffsetY))
+        let keys = visible.tiles.map(\.tile.key)
+        let sources = visible.tiles.compactMap { p -> Source? in
+            if tiles.keys.contains(p.tile.key), let image = tiles.image(p.tile.key) {
+                return Source(left: p.left, top: p.top, image: image, crop: nil)
             }
-            Canvas { context, size in
-                draw(&context, size: size, sources: sources, tilePx: visible.tilePx)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .onAppear { onVisible(keys) }
-            .onChange(of: keys) { onVisible(keys) }
+            guard let crop = MapTiles.ancestor(p.tile, available: { tiles.keys.contains($0) }),
+                  let image = tiles.image(crop.key)
+            else { return nil }
+            return Source(left: p.left, top: p.top, image: image, crop: crop)
         }
-        .allowsHitTesting(false)
+        return Canvas { context, canvasSize in
+            // Only at the size the page laid out: never a partial frame.
+            guard abs(canvasSize.width - size.width) < 1, abs(canvasSize.height - size.height) < 1 else { return }
+            draw(&context, size: canvasSize, sources: sources, tilePx: visible.tilePx)
+        }
+        .frame(width: size.width, height: size.height)
+        .onAppear { onVisible(keys) }
+        .onChange(of: keys) { onVisible(keys) }
     }
 
     private func color(_ id: String) -> Color {
