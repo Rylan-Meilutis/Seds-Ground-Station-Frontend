@@ -8,7 +8,7 @@
 //   view.setTerrain(heightmapDoc, status)   GET /api/terrain/heightmap (+ /api/terrain/status)
 //   view.setBuildings(doc), view.setBuildingsEnabled(on)   GET /api/buildings (buildings.js)
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
-//   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}]
+//   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}] (gs, rrls, pad)
 //   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
@@ -37,7 +37,7 @@ export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_
 export const GUIDE_COLOR = '#ef4444';
 /** One-finger orbit: radians of turn per pixel dragged. */
 export const ORBIT_RAD_PER_PX = 0.005;
-const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS'});
+const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
 
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 export const normalizeDeg = d => ((d % 360) + 360) % 360;
@@ -482,17 +482,23 @@ export class Map3dView {
     this.stationMarkers = [];
     if (!this.origin) return;
     const saved = this.markers;this.markers = this.stationMarkers;
-    // The pad: the scene origin, a flat ring on the terrain (the rocket glyph marks the rocket).
-    const padY = this.heightAt(0, 0);
+    // The pad: a flat ring on the terrain at the station's saved pad (its badge comes with the
+    // stations below), else at the scene origin with a plain label (the rocket glyph marks the rocket).
+    const served = this.stations.find(s => s?.role === 'pad' && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon)));
+    const padAt = (served && this.local(Number(served.lat), Number(served.lon), this.origin[2])) || null;
+    const [padX, padZ] = padAt ? [padAt[0], padAt[2]] : [0, 0];
+    const padY = this.heightAt(padX, padZ);
     const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
-    pad.rotation.x = -Math.PI / 2;pad.position.set(0, padY + 1.5, 0);pad.name = 'pad-marker';pad.renderOrder = 3;this.stationGroup.add(pad);
-    this.markers.push({position: new T.Vector3(0, padY + 30, 0), label: 'Pad', color: PHASE_COLORS.pad});
-    // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) on a mast.
+    pad.rotation.x = -Math.PI / 2;pad.position.set(padX, padY + 1.5, padZ);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;this.stationGroup.add(pad);
+    if (!padAt) this.markers.push({position: new T.Vector3(0, padY + 30, 0), label: 'Pad', color: PHASE_COLORS.pad});
+    // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) on a mast;
+    // the pad's badge sits over its ring.
     this.stationLabelData = [];
     for (const s of this.stations.slice(0, 8)) {
       const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const y = this.heightAt(l[0], l[2]);
+      if (s.role === 'pad') {this.stationLabelData.push({position: new T.Vector3(l[0], y + 30, l[2]), label: STATION_NAMES.pad, live: s.live === true, role: 'pad'});continue;}
       const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(l[0], y + 15, l[2]);mast.name = 'station-' + (s.role || 'station');this.stationGroup.add(mast);
       this.stationLabelData.push({position: new T.Vector3(l[0], y + 42, l[2]), label: STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase(), live: s.live === true, role: s.role});
     }

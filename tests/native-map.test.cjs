@@ -104,16 +104,17 @@ test('GroundStation and RRLS markers show live and saved positions on both rende
     assert.equal(vm.runInContext('stationMarkers.length', context), 1);
     vm.runInContext('initGroundMap("gs26://local/tiles/{z}/{x}/{y}.jpg", 42, -78, 10, 15, "Rocket")', context);
     const visible = () => container.children.flatMap(function walk(n){return [n,...(n.children||[]).flatMap(walk)];})
-        .filter(n => n.textContent === 'GS' || n.textContent === 'RRLS');
+        .filter(n => n.textContent === 'GS' || n.textContent === 'RRLS' || n.textContent === 'Pad');
     assert.deepEqual(visible().map(n => [n.textContent, n.style.border]), [['GS', '2px dashed #fbbf24']]);
     window.setGroundMapStations([{role:'gs',lat:42.0005,lon:-78.0005,live:true},{role:'rrls',lat:41.999,lon:-77.999,live:false},
-        {role:'rocket',lat:42,lon:-78},{role:'rrls',lat:95,lon:0}]);
+        {role:'rocket',lat:42,lon:-78},{role:'rrls',lat:95,lon:0},{role:'pad',lat:42.0002,lon:-77.9995,live:false}]);
     assert.deepEqual(visible().map(n => [n.textContent, n.style.border]),
-        [['GS', '2px solid #f8fafc'], ['RRLS', '2px dashed #fbbf24']], 'unknown roles, duplicates and bad coordinates are ignored');
+        [['GS', '2px solid #f8fafc'], ['RRLS', '2px dashed #fbbf24'], ['Pad', '2px dashed #fbbf24']], 'unknown roles, duplicates and bad coordinates are ignored; the served pad is a saved badge');
     const features = JSON.parse(JSON.stringify(vm.runInContext('overlayFeatureCollection(null, null, NaN, stationMarkers)', context).features));
     assert.deepEqual(features.map(f => [f.properties.role, f.properties.station, f.properties.icon, f.geometry.coordinates]), [
         ['station', 'gs', 'gs26-station-gs-live', [-78.0005, 42.0005]],
         ['station', 'rrls', 'gs26-station-rrls-saved', [-77.999, 41.999]],
+        ['station', 'pad', 'gs26-station-pad-saved', [-77.9995, 42.0002]],
     ]);
     const style = vm.runInContext('makeMapStyle("gs26://local/tiles/{z}/{x}/{y}.jpg", 12)', context);
     const ids = style.layers.map(layer => layer.id);

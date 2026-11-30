@@ -1,4 +1,4 @@
-//! Positions on the Data tab: the rocket's, the GroundStation's and the RRLS's fixes exactly as
+//! Positions on the Data tab: the rocket's, the pad's, the GroundStation's and the RRLS's fixes exactly as
 //! the station reports them (`GET /api/antenna/status`), each with where it came from. They used
 //! to be written over the map; the map now only draws the markers.
 use super::layout::ThemeConfig;
@@ -11,6 +11,7 @@ const POLL_MS: u32 = 3_000;
 pub(crate) fn position_rows(snapshot: &Snapshot) -> Vec<(&'static str, String, String)> {
     [
         ("Rocket", &snapshot.rocket),
+        ("Pad", &snapshot.pad),
         ("GS", &snapshot.ground_station),
         ("RRLS", &snapshot.rrls),
     ]
@@ -98,6 +99,11 @@ mod tests {
                 source: "Saved RRLS (manual)".into(),
                 ..fix(31.7552, -102.0418)
             }),
+            pad: Some(StationFix {
+                manual: true,
+                source: "Saved Pad (manual)".into(),
+                ..fix(31.75, -102.05)
+            }),
         };
         let rows = position_rows(&snapshot);
         assert_eq!(
@@ -107,6 +113,11 @@ mod tests {
                     "Rocket",
                     "31.76000, -102.04000, 1290 m".to_string(),
                     "live GPS, 0 s old".to_string()
+                ),
+                (
+                    "Pad",
+                    "31.75000, -102.05000".to_string(),
+                    "saved, manual entry".to_string()
                 ),
                 (
                     "RRLS",
