@@ -255,7 +255,7 @@
         r.anim.setAttribute('class', s.flow === 'flowing' ? 'a on' : 'a');
       } else {
         r.base.setAttribute('class', `l ${k === 'mechanical' ? 'mechanical' : s.link}`);
-        r.anim.setAttribute('class', s.link === 'up' && ['can', 'radio', 'uart', 'ethernet'].includes(k) ? 'a on' : 'a');
+        r.anim.setAttribute('class', s.link === 'up' && ['can', 'radio', 'uart', 'spi', 'ethernet'].includes(k) ? 'a on' : 'a');
         r.anim.style.stroke = '#0ca30c';
       }
     }

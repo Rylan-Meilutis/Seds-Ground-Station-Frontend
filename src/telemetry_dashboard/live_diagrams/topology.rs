@@ -220,6 +220,7 @@ pub(crate) enum EdgeKind {
     Can,
     Radio,
     Uart,
+    Spi,
     Ethernet,
     Power,
     Mechanical,

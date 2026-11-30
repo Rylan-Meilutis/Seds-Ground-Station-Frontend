@@ -10,7 +10,7 @@ keep working (a station label still replaces the name). The module is still
 
 | Station mode | View | Shows |
 | --- | --- | --- |
-| Normal, HITL, testing | **Flight: fill system and vehicle on the pad** (`flight`) | The fill plumbing with the KG50 under the motor (fill mass), and the vehicle's AV bay: boards, buses, the radio to the GS and RRLS, sensors, the estimator, pyro channels, outputs and SD logging. No KG1000, no chamber PT. |
+| Normal, HITL, testing | **Flight: fill system and vehicle on the pad** (`flight`) | The fill plumbing with the KG50 under the motor (fill mass), and the vehicle's AV bay: boards, buses, the radio to the GS and RRLS, the data the flight computer uses (its own IMU and barometer, GPS from the RF board; no magnetometer), the estimator, pyro channels, outputs and SD logging. No KG1000, no chamber PT. |
 | Test fire | **Test fire: fill system and motor on the stand** (`test_fire`) | The fill plumbing and the motor on the stand with the KG50, the KG1000 (thrust) and the chamber PT. No AV bay. |
 | Integrated ground test | **Integrated ground test: stand and rocket** (`ground_test`) | The test-fire view; while the test runs, the rocket on the ground as a second body with its replaying FC. |
 | Any (picked by hand) | **System overview** (`network`) | The network topology with live board and link health. |
@@ -18,6 +18,9 @@ keep working (a station label still replaces the name). The module is still
 In every view each valve shows whether it is open, closed, pending or stale,
 each line shows which fluid is flowing, and pressures and masses sit where they
 are measured.
+
+The `spi` edge kind (the FC's IMU and barometer, the RF board's GPS) is a data
+link like `uart`.
 
 The view comes from the station's layout (`live_diagram`, which GroundStation
 resolves per mode). A layout without it (an older station or replay bundle)
