@@ -319,7 +319,8 @@ const OVERLAY_ROLE_ROCKET = "rocket";
 const OVERLAY_ROLE_USER = "user";
 const OVERLAY_ROLE_USER_HEADING = "user-heading";
 const OVERLAY_ROLE_STATION = "station";
-const STATION_LABELS = {gs: "GS", rrls: "RRLS"};
+// Station badges by role; the pad is the station-served saved pad (always a saved badge).
+const STATION_LABELS = {gs: "GS", rrls: "RRLS", pad: "Pad"};
 const MAP_STATE_STORAGE_KEY = "gs26_ground_map_state_v3";
 const MAP_MAX_ZOOM_STORAGE_KEY = "gs26_ground_map_max_zoom_v1";
 const USER_ICON_IMAGE_ID = "gs26-user-icon";

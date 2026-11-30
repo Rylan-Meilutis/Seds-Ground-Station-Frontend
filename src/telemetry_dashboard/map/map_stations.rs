@@ -1,6 +1,6 @@
-//! GroundStation and RRLS markers for the map. Positions come from the
+//! GroundStation, RRLS and pad markers for the map. Positions come from the
 //! backend's antenna snapshot: fresh station GPS first, then the administrator's
-//! saved fallback, then the last stale fix.
+//! saved fallback, then the last stale fix; the pad is always the saved one.
 use super::station_fix::{STATUS_PATH, Snapshot};
 use super::{http_get_json, js_eval};
 use dioxus::prelude::*;
@@ -8,7 +8,11 @@ use dioxus::prelude::*;
 const POLL_MS: u32 = 3_000;
 
 fn stations_payload(snapshot: &Snapshot) -> serde_json::Value {
-    let entries: Vec<serde_json::Value> = [("gs", &snapshot.ground_station), ("rrls", &snapshot.rrls)]
+    let entries: Vec<serde_json::Value> = [
+        ("gs", &snapshot.ground_station),
+        ("rrls", &snapshot.rrls),
+        ("pad", &snapshot.pad),
+    ]
         .into_iter()
         .filter_map(|(role, fix)| {
             let fix = fix.as_ref().filter(|f| f.usable())?;
@@ -101,6 +105,7 @@ mod tests {
                 latitude: f64::NAN,
                 ..fix()
             }),
+            pad: None,
         };
         assert_eq!(
             stations_payload(&snapshot),
@@ -110,11 +115,26 @@ mod tests {
             rocket: None,
             ground_station: None,
             rrls: Some(fix()),
+            pad: None,
         };
         assert_eq!(
             stations_payload(&live),
             serde_json::json!([{"role": "rrls", "lat": 43.02, "lon": -78.82, "live": true}])
         );
         assert!(stations_js(&live).contains("window.setGroundMapStations("));
+    }
+    #[test]
+    fn the_served_pad_is_a_saved_station_badge() {
+        let snapshot: Snapshot = serde_json::from_str(
+            r#"{"rocket":null,"ground_station":null,"rrls":null,"pad":{"latitude":31.0,"longitude":-102.0,"age_ms":0,"stale":false,"source":"Saved Pad (manual)","manual":true},"rssi":null,"gpsd_configured":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            stations_payload(&snapshot),
+            serde_json::json!([{"role": "pad", "lat": 31.0, "lon": -102.0, "live": false}])
+        );
+        // Older stations have no pad.
+        let old: Snapshot = serde_json::from_str(r#"{"ground_station":null,"rrls":null}"#).unwrap();
+        assert_eq!(stations_payload(&old), serde_json::json!([]));
     }
 }
