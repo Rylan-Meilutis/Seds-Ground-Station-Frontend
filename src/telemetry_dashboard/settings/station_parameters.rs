@@ -70,7 +70,50 @@ pub(crate) struct List {
     pub revision: u64,
     #[serde(default)]
     pub parameters: Vec<Parameter>,
+    /// Set points the station says are above their regulator.
+    #[serde(default)]
+    pub warnings: Vec<SupplyWarning>,
 }
+
+/// A pressure set point above the regulator that feeds it, as the station
+/// words it (a warning only). Shown in every section it names.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+pub(crate) struct SupplyWarning {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub target_psi: f64,
+    #[serde(default)]
+    pub regulator: String,
+    #[serde(default)]
+    pub regulator_label: String,
+    #[serde(default)]
+    pub regulator_psi: f64,
+    /// Settings > Ground Station section keys; none: Fill & launch.
+    #[serde(default)]
+    pub sections: Vec<String>,
+    pub message: String,
+}
+
+/// The warnings shown in one section.
+pub(crate) fn warnings_in<'a>(list: &'a List, section: &str) -> Vec<&'a SupplyWarning> {
+    list.warnings
+        .iter()
+        .filter(|w| {
+            if w.sections.is_empty() {
+                section == "mission"
+            } else {
+                w.sections.iter().any(|s| s == section)
+            }
+        })
+        .collect()
+}
+
+/// How often an open section re-reads the list, so a warning follows a fill
+/// target or GSE setting changed elsewhere.
+const REFRESH_MS: u64 = 2_000;
 
 /// `PUT /api/station/parameters`: `None` returns a parameter to its default.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -228,6 +271,24 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
             }
         });
     });
+    // Keep the warnings current while the page is open; a station without
+    // the list (or an error) is not asked again until reopened.
+    use_future(move || async move {
+        loop {
+            crate::telemetry_dashboard::clock::sleep_ms(REFRESH_MS).await;
+            if !factory.current() {
+                return;
+            }
+            if !matches!(&*list.peek(), Some(Ok(_))) {
+                continue;
+            }
+            if let Ok(fetched) = factory.get::<List>(PATH).await {
+                if factory.current() && list.peek().as_ref() != Some(&Ok(fetched.clone())) {
+                    list.set(Some(Ok(fetched)));
+                }
+            }
+        }
+    });
     let current = list.read().clone();
     match current {
         None => rsx! {},
@@ -244,7 +305,25 @@ pub(in crate::telemetry_dashboard) fn StationParameterCards(
                 .into_iter()
                 .map(|(name, items)| (name, items.into_iter().cloned().collect()))
                 .collect();
+            let warnings: Vec<SupplyWarning> = warnings_in(&loaded, &section)
+                .into_iter()
+                .cloned()
+                .collect();
             rsx! {
+                if !warnings.is_empty() {
+                    section { class: "gs-card gs26-station-card", "data-station-supply-warnings": "",
+                        h3 { "Set point above its regulator" }
+                        for warning in warnings {
+                            p { key: "{warning.id}", role: "alert", class: "gs-notice gs-notice--warn",
+                                "data-station-supply-warning": "{warning.id}", style: "margin:0;",
+                                "{warning.message}"
+                            }
+                        }
+                        p { class: "gs26-station-note",
+                            "A warning only: the station refuses and changes nothing because of it. Raise the regulator or lower the set point."
+                        }
+                    }
+                }
                 for (name, items) in cards {
                     ParameterGroup {
                         key: "{name}",

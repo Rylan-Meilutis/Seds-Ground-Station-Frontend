@@ -721,6 +721,16 @@ behind (i). Read only when `editable` is false.
 - `value` is the effective value (`default` unless `configured`).
 - `edit_permission`: `send_commands` or `admin`; `editable` is for the
   requesting account.
+- `warnings` (may be absent from an older station: none): each pressure set
+  point above the regulator feeding it, `{id, target, target_psi, regulator,
+  regulator_label, regulator_psi, sections, message}`, e.g.
+  `{"id": "n2o_fill_target", "target": "N2O fill target", "target_psi": 750.0,
+  "regulator": "n2o_regulator_set_psi", "regulator_label": "N2O regulator set
+  pressure", "regulator_psi": 650.0, "sections": ["mission"], "message": "N2O
+  fill target 750 psi is above the N2O regulator set pressure 650 psi; it
+  can't be reached."}`. The UI shows `message` in each section `sections`
+  names (none: Fill & launch) and re-reads the list every 2 s while a section
+  is open. A warning only; the station also posts it on the warnings channel.
 
 ### `PUT /api/station/parameters`
 

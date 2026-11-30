@@ -32,7 +32,11 @@ card and press **Save**; the (i) button beside each value says what uses it.
 Values outside the station's range are flagged before anything is sent, **Use
 default** returns a value to the station's default, and accounts without command
 permission see the card read-only. A parameter the station adds appears in the
-section it names without a UI change.
+section it names without a UI change. When a fill target or GSE set point is above its
+regulator's set pressure the station warns, and the section it names shows the
+station's words with both values ("N2 fill target 1100 psi is above the N2
+regulator set pressure 1000 psi; it can't be reached."); the open page re-reads
+the list every 2 s, so the warning follows either value. It is a warning only.
 
 Calibration keeps sensor selection, guided capture, points and fit review together.
 Advanced fitting tools and temperature diagnostics are secondary sections.

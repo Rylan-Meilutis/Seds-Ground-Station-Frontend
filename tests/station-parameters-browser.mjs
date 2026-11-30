@@ -2,8 +2,9 @@
 // Settings > Ground Station renders the station's generic parameter list (regulator set
 // pressures and the like, backend contract fixture station-parameters/list-operator): one
 // card per group in the section each parameter names, help behind (i), checked edits saved
-// with the list's revision, the station's refusals shown, and read only without command
-// permission. Desktop and phone widths.
+// with the list's revision, the station's refusals shown, read only without command
+// permission, and the station's supply warning (a fill target above its regulator) shown,
+// cleared and followed live. Desktop and phone widths.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,13 +27,16 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
       globalThis.parameters.revision++;
     }
     const list=structuredClone(globalThis.parameters);for(const p of list.parameters)p.editable=!!session.permissions.send_commands;
+    // The station's supply warning: the nitrous fill target above the N2O regulator.
+    const reg=list.parameters.find(p=>p.id==='n2o_regulator_set_psi').value,target=globalThis.nitrousFillTarget;
+    list.warnings=target>reg?[{id:'n2o_fill_target',target:'N2O fill target',target_psi:target,regulator:'n2o_regulator_set_psi',regulator_label:'N2O regulator set pressure',regulator_psi:reg,sections:['mission'],message:'N2O fill target '+target+' psi is above the N2O regulator set pressure '+reg+" psi; it can't be reached."}]:[];
     res.end(JSON.stringify(list));return;
   }
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
  const fresh=()=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-operator.json','utf8'));
- globalThis.parameters=fresh();globalThis.parameterPuts=[];globalThis.parameterRefuse=null;
+ globalThis.parameters=fresh();globalThis.parameterPuts=[];globalThis.parameterRefuse=null;globalThis.nitrousFillTarget=750;
  async function open(width){
   const context=await browser.newContext({viewport:{width,height:width<600?844:1000}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
@@ -63,7 +67,7 @@ fixture+=`try {
 
  for(const width of [1280,390]){
   const tag=width<600?'phone':'desktop';
-  globalThis.parameters=fresh();globalThis.parameterPuts=[];globalThis.parameterRefuse=null;
+  globalThis.parameters=fresh();globalThis.parameterPuts=[];globalThis.parameterRefuse=null;globalThis.nitrousFillTarget=750;
   session.roles=['admin'];session.permissions.send_commands=true;
   // Render: the station's three parameters, in its order, with units, defaults and help behind (i).
   {
@@ -100,6 +104,12 @@ fixture+=`try {
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:0,values:{n2o_regulator_set_psi:650}});
    assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'650');
    assert.match(await card.locator('[data-station-parameter="n2o_regulator_set_psi"]').innerText(),/Set by ui-test; default 750 psi/);
+   // Below the 750 psi nitrous fill target: the station's warning, with both values (a warning only).
+   const supply=page.locator('[data-station-supply-warning="n2o_fill_target"]');
+   await supply.waitFor();
+   assert.equal(await supply.innerText(),"N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached.");
+   assert.equal(await supply.getAttribute('role'),'alert');
+   if(artifacts)await page.locator('[data-station-supply-warnings]').screenshot({path:artifacts+'/station-parameters-supply-warning-'+tag+'.png'});
    if(artifacts)await card.screenshot({path:artifacts+'/station-parameters-saved-'+tag+'.png'});
 
    // The station refuses a value the form allows: its message is shown, nothing changes.
@@ -116,6 +126,14 @@ fixture+=`try {
    await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:1,values:{n2o_regulator_set_psi:null}});
    assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'750');
+   // Back at 750 psi: the warning clears.
+   await supply.waitFor({state:'detached'});
+   // The fill target changed elsewhere (another client, the fill targets page): the open page follows.
+   globalThis.nitrousFillTarget=800;
+   await supply.waitFor({timeout:10000});
+   assert.equal(await supply.innerText(),"N2O fill target 800 psi is above the N2O regulator set pressure 750 psi; it can't be reached.");
+   globalThis.nitrousFillTarget=750;
+   await supply.waitFor({state:'detached',timeout:10000});
 
    // Permission denied by the station (an account changed under the page): its refusal.
    globalThis.parameterRefuse='forbidden';
@@ -141,6 +159,6 @@ fixture+=`try {
    session.roles=['admin'];session.permissions.send_commands=true;
   }
  }
- console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, station refusal, defaults, permission denied, read only) at 1280 and 390 px');
+ console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, supply warning shown, cleared and followed live, station refusal, defaults, permission denied, read only) at 1280 and 390 px');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}
