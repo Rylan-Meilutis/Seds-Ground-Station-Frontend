@@ -111,7 +111,11 @@ impl Shown {
                     let animate = link == Link::Up
                         && matches!(
                             edge.kind,
-                            EdgeKind::Can | EdgeKind::Radio | EdgeKind::Uart | EdgeKind::Ethernet
+                            EdgeKind::Can
+                                | EdgeKind::Radio
+                                | EdgeKind::Uart
+                                | EdgeKind::Spi
+                                | EdgeKind::Ethernet
                         );
                     EdgeShown::Link {
                         css,
