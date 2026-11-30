@@ -121,4 +121,14 @@ object LiveStatusPolicy {
 
     /** Availability for Rust: 2 shown, 1 notifications off for this app. */
     fun availability(notificationsEnabled: Boolean): Int = if (notificationsEnabled) 2 else 1
+
+    /**
+     * Live Updates for Rust (Settings note): 2 available, 1 turned off for
+     * this app (the plain ongoing notification shows), 0 before Android 16.
+     */
+    fun liveUpdates(sdk: Int, canPostPromoted: Boolean): Int = when {
+        sdk < SDK_LIVE_UPDATES -> 0
+        canPostPromoted -> 2
+        else -> 1
+    }
 }

@@ -42,6 +42,29 @@ device, key `gs_live_activity_mode`):
 - **While connected**: whenever the dashboard is connected to a station.
 - **Off**.
 
+Under the choices Settings says only what is missing on this device
+(`live_activity/settings.rs`, from what the platform bridge reports):
+
+| Device | Note | Choices |
+| --- | --- | --- |
+| iOS 16.2+, build with the Live Activity, allowed | none | enabled |
+| iOS older than 16.2 | "Needs iOS 16.2 or later (this device runs iOS 15.8)." | disabled, Off shown |
+| A build without the Live Activity (simulator builds, a build without the profile) | "This build doesn't include the Live Activity." | disabled, Off shown |
+| Live Activities turned off for the app | "Live Activities are off for this app. Turn them on in iOS Settings …" | enabled |
+| Android, notifications not allowed | "Notifications are off for this app. Allow them in Android Settings …" | enabled (choosing one asks for the permission) |
+| Android 15 or older | "Shows as an ongoing notification. Live Updates (the status-bar chip) need Android 16 or later (this device runs Android 14)." | enabled |
+| Android 16, Live Updates turned off for the app | "Live Updates are off for this app, so it shows as an ongoing notification. …" | enabled |
+
+While it can't run, the saved choice is kept (for a later build or device)
+and Off shows as selected. The iOS version comes from `kern.osproductversion`
+and "in this build" from whether `GS26LiveActivityKit` loads; Android reports
+`LiveStatusBridge.liveUpdates` (0 before Android 16, 1 turned off,
+2 available, from `NotificationManager.canPostPromotedNotifications()`) and
+`LiveStatusBridge.osVersion`. The web build has no card; the browser test
+`tests/live-status-settings-browser.mjs` stands in a phone with
+`window.__gs26LiveStatusCapability` (`{platform, os_version, in_build,
+availability, live_updates}` with the native codes).
+
 It ends when the dashboard goes (sign-out, another station, the connect
 page), when the operation ends, after 5 minutes without the station, and on
 the next app start (left-overs). Demo and replay stations never start it.

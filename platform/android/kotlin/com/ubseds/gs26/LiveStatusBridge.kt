@@ -46,6 +46,24 @@ object LiveStatusBridge {
     @JvmStatic
     fun availability(context: Context): Int = LiveStatusPolicy.availability(enabled(context))
 
+    /** 2: Live Updates available, 1: turned off for this app, 0: before Android 16. */
+    @JvmStatic
+    fun liveUpdates(context: Context): Int {
+        val sdk = Build.VERSION.SDK_INT
+        val canPromote = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            try {
+                manager(context)?.canPostPromotedNotifications() ?: false
+            } catch (t: Throwable) {
+                Log.w(TAG, "could not read the Live Updates setting", t)
+                false
+            }
+        return LiveStatusPolicy.liveUpdates(sdk, canPromote)
+    }
+
+    /** The Android version shown in Settings ("14"). */
+    @JvmStatic
+    fun osVersion(): String = Build.VERSION.RELEASE ?: ""
+
     /** Posts or updates the notification. 1 when shown, 0 when not allowed (yet), -1 on error. */
     @JvmStatic
     fun update(context: Context, json: String): Int {
