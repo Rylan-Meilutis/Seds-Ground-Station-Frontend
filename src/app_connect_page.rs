@@ -124,9 +124,11 @@ pub fn Connect() -> Element {
                 div {
                     class: "gs26-connect-body",
                     style: "flex:1 1 auto; min-height:0; overflow:auto; padding-right:4px;",
-                    div { class: "gs26-connect-replay", style: format!("margin:0 0 16px 0; padding:0 0 16px 0; border-bottom:1px solid {}; display:flex; flex-direction:column; gap:8px;", theme.border_soft),
-                        p { style: "margin:0; color:{theme.text_muted};", "Watch a recording with no station: open a replay file (.gsreplay or .seds-replay.json)." }
-                        OpenReplayFile { status: replay_status }
+                    // Open replay file itself sits in the button row below;
+                    // only desktops' recent replays and a failed open show here.
+                    div { class: "gs26-connect-replay",
+                        RecentReplays { status: replay_status }
+                        OpenReplayStatus { status: replay_status }
                     }
                     p { style: "margin:0 0 16px 0; color:{theme.text_muted};",
                         "Enter the station host and port. Example: ",
@@ -406,15 +408,19 @@ pub fn Connect() -> Element {
                     }
                 }
 
-                // Explore sits alone on the left; the station actions (Discover,
-                // Test connection, Connect) are grouped on the right.
+                // The no-station actions (Explore offline, Open replay file)
+                // sit on the left; the station actions (Discover, Test
+                // connection, Connect) are grouped on the right.
                 div { class: "gs26-connect-actions", style: format!("display:flex; gap:12px; margin-top:16px; padding-top:16px; align-items:center; flex-wrap:wrap; border-top:1px solid {};", theme.border_soft),
+                    div { class: "gs26-connect-offline-actions",
                     button {
                         class: "gs26-connect-explore",
                         style: shell_button_alt_style(&theme),
                         disabled: testing(),
                         onclick: move |_| { let _ = nav.replace(Route::Preview {}); },
                         "Explore offline"
+                    }
+                    OpenReplayButton { status: replay_status }
                     }
                     div { class: "gs26-connect-primary-actions",
                     button {

@@ -583,7 +583,10 @@ async fn fresh_device_connect_page_opens_a_replay_file_without_demo_mode() {
         html.contains("aria-label=\"Open replay file\""),
         "the Connect page offers Open replay file"
     );
-    assert!(html.contains("or drop a .gsreplay file here"));
+    // It sits in the bottom button row; dropping a file is offered in its
+    // title, and no description block pushes the station form down.
+    assert!(html.contains("or drop one on this screen"));
+    assert!(!html.contains("Watch a recording with no station"));
     assert_eq!(
         telemetry_dashboard::local_station::live_sessions(),
         0,
