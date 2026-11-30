@@ -181,3 +181,34 @@ fn a_group_renders_one_card_with_help_behind_info() {
     assert!(!viewer.contains("data-station-parameters-save"));
     assert!(viewer.contains("disabled"));
 }
+
+#[test]
+fn supply_warnings_decode_and_show_in_the_sections_they_name() {
+    assert!(operator().warnings.is_empty(), "defaults: no warning");
+    let saved: List = decode("station-parameters/put-saved");
+    assert_eq!(
+        saved.warnings.len(),
+        1,
+        "N2O regulator 650 psi below the 750 psi fill target"
+    );
+    let warning = &saved.warnings[0];
+    assert_eq!(warning.id, "n2o_fill_target");
+    assert_eq!((warning.target_psi, warning.regulator_psi), (750.0, 650.0));
+    assert_eq!(warning.regulator, "n2o_regulator_set_psi");
+    assert_eq!(
+        warning.message,
+        "N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached."
+    );
+    assert_eq!(warnings_in(&saved, "mission").len(), 1);
+    assert!(warnings_in(&saved, "sequences").is_empty());
+    let mut gse = saved.clone();
+    gse.warnings[0].sections = vec!["sequences".into(), "mission".into()];
+    assert_eq!(warnings_in(&gse, "sequences").len(), 1);
+    gse.warnings[0].sections.clear();
+    assert_eq!(
+        warnings_in(&gse, "mission").len(),
+        1,
+        "no section: Fill & launch"
+    );
+    assert!(warnings_in(&gse, "sequences").is_empty());
+}
