@@ -13,6 +13,10 @@ pub(crate) struct ManualWeather {
     pub wind_1km_from_deg: Option<f64>,
     pub wind_3km_mps: Option<f64>,
     pub wind_3km_from_deg: Option<f64>,
+    pub relative_humidity_pct: Option<f64>,
+    /// Manual-weather fields a newer station adds, sent back as served.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for ManualWeather {
@@ -27,6 +31,8 @@ impl Default for ManualWeather {
             wind_1km_from_deg: None,
             wind_3km_mps: None,
             wind_3km_from_deg: None,
+            relative_humidity_pct: None,
+            extra: serde_json::Map::new(),
         }
     }
 }
@@ -58,6 +64,33 @@ pub(crate) struct Settings {
     /// served it so a save never resets them.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Settings {
+    /// The archive fires the motor fit uses (None: every accepted fire).
+    pub(crate) fn fit_fire_ids(&self) -> Option<Vec<String>> {
+        self.extra
+            .get("fit_fire_ids")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .flatten()
+    }
+    pub(crate) fn set_fit_fire_ids(&mut self, ids: Option<Vec<String>>) {
+        self.extra.insert(
+            "fit_fire_ids".into(),
+            ids.map_or(serde_json::Value::Null, |v| serde_json::json!(v)),
+        );
+    }
+    /// Whether the station uses the FC barometer for the surface pressure (on unless it says no).
+    pub(crate) fn use_station_pressure(&self) -> bool {
+        self.extra
+            .get("use_station_pressure")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    }
+    pub(crate) fn set_use_station_pressure(&mut self, on: bool) {
+        self.extra
+            .insert("use_station_pressure".into(), serde_json::Value::Bool(on));
+    }
 }
 
 impl Default for Settings {
@@ -105,7 +138,11 @@ pub(crate) struct Weather {
     pub valid_time_ms: i64,
     pub request_url: Option<String>,
     pub surface_temp_c: f64,
-    pub surface_pressure_pa: f64,
+    /// None: standard pressure for the site.
+    pub surface_pressure_pa: Option<f64>,
+    pub relative_humidity_pct: Option<f64>,
+    /// Where the surface pressure came from when not the provider ("FC barometer on the pad, …").
+    pub pressure_source: Option<String>,
     pub wind_mps: f64,
     pub wind_from_deg: f64,
     pub gust_mps: f64,
@@ -121,6 +158,81 @@ pub(crate) struct Limits {
     pub max_supercharge_psi: f64,
     pub vapour_pressure_psi: f64,
     pub limit_sources: Vec<String>,
+    pub fill_limit_sources: Vec<String>,
+    pub regulators: Regulators,
+    pub launch_mass_window_kg: Option<[f64; 2]>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct Regulators {
+    pub n2_psi: Option<f64>,
+    pub n2o_psi: Option<f64>,
+    pub source: String,
+}
+
+/// One factor of the plan's uncertainty band.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct Sensitivity {
+    pub factor: String,
+    pub label: String,
+    pub minus_apogee_m: f64,
+    pub plus_apogee_m: f64,
+    pub sigma_m: f64,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct LatLon {
+    pub lat_deg: f64,
+    pub lon_deg: f64,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct LandingEllipse {
+    pub semi_major_m: f64,
+    pub semi_minor_m: f64,
+    pub major_bearing_deg: f64,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ApogeeSpread {
+    pub p05: f64,
+    pub p95: f64,
+}
+
+/// The plan flown as a stored flight plan: its trajectory and landing zone.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct LandingZone {
+    pub flight_plan_id: String,
+    pub landing: Option<LatLon>,
+    pub landing_ellipse: Option<LandingEllipse>,
+    pub apogee_m: Option<ApogeeSpread>,
+    pub samples: u32,
+    pub compute_ms: f64,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct FireQuality {
+    pub fire: String,
+    pub impulse_error_pct: f64,
+    pub thrust_rms_n: f64,
+    pub tank_rms_psi: Option<f64>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct PhysicsFitView {
+    pub source: String,
+    pub reduced_chi2: f64,
+    pub fire_ids: Vec<String>,
+    pub quality: Vec<FireQuality>,
+    pub impulse_sigma_rel: f64,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -170,6 +282,10 @@ pub(crate) struct Plan {
     pub vehicle_source: String,
     pub motor_fit: PlanFit,
     pub current_targets: Targets,
+    pub sensitivity: Vec<Sensitivity>,
+    pub apogee_per_kg_m: f64,
+    pub landing_zone: Option<LandingZone>,
+    pub physics_fit: Option<PhysicsFitView>,
 }
 
 impl Plan {
@@ -275,6 +391,93 @@ impl Default for FlightCalibration {
     }
 }
 
+/// What "Use as fill targets" would write and why it is refused now, if it is.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ApplyPreview {
+    pub plan_id: String,
+    pub computed_ms: i64,
+    pub from: Targets,
+    pub to: Targets,
+    pub warnings: Vec<String>,
+    pub basis: String,
+    pub allowed: bool,
+    pub refusal: Option<String>,
+}
+
+/// A fire the motor fit may use.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct AvailableFire {
+    pub id: String,
+    pub label: String,
+    pub fill_kg: f64,
+    pub impulse_ns: f64,
+    pub impulse_sigma_ns: f64,
+    pub has_thrust_curve: bool,
+    pub selected: bool,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct StationLimits {
+    pub regulators: Regulators,
+    pub launch_mass_window_kg: Option<[f64; 2]>,
+    pub fill_tolerance_kg: f64,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct StationPressure {
+    pub pressure_pa: f64,
+    pub age_s: f64,
+    pub source: String,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct WeatherFetch {
+    pub last_attempt_ms: Option<i64>,
+    pub last_error: Option<String>,
+    pub in_flight: bool,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct RecoveryDevice {
+    pub name: String,
+    pub kind: String,
+    pub cd: f64,
+    pub area_m2: f64,
+    pub deploy_event: String,
+    pub deploy_altitude_agl_m: Option<f64>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct RecoveryView {
+    pub source: String,
+    pub devices: Vec<RecoveryDevice>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ApogeeOnly {
+    pub apogee_m: f64,
+}
+
+/// One of the vehicle file's stored OpenRocket simulations flown by the station.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct OrkCheck {
+    pub name: String,
+    pub status: String,
+    pub openrocket: ApogeeOnly,
+    pub station: ApogeeOnly,
+    pub apogee_error_pct: f64,
+}
+
 /// `GET /api/apogee_planner`.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
@@ -289,6 +492,13 @@ pub(crate) struct Status {
     pub post_flight: Option<PostFlight>,
     pub flight_calibration: FlightCalibration,
     pub online_request_preview: String,
+    pub apply_preview: Option<ApplyPreview>,
+    pub available_fires: Vec<AvailableFire>,
+    pub station_limits: StationLimits,
+    pub station_pressure: Option<StationPressure>,
+    pub weather_fetch: WeatherFetch,
+    pub recovery: Option<RecoveryView>,
+    pub openrocket_check: Vec<OrkCheck>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

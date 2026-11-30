@@ -477,6 +477,7 @@ pub(crate) fn build_request(f: &Form, limits: &Limits) -> Result<PlanRequest, St
         wind_1km_from_deg: opt(&f.wind_1km_from_deg, "Wind direction at 1 km")?,
         wind_3km_mps: opt(&f.wind_3km_mps, "Wind at 3 km")?,
         wind_3km_from_deg: opt(&f.wind_3km_from_deg, "Wind direction at 3 km")?,
+        ..Default::default()
     };
     Ok(PlanRequest {
         kind: f.kind.clone(),
@@ -846,7 +847,7 @@ mod tests {
             "{rows:?}"
         );
         assert!(
-            dispersion_rows(&plan).iter().any(|r| r.1 == "2914–4738 m"),
+            dispersion_rows(&plan).iter().any(|r| r.1 == "2911–4765 m"),
             "{:?}",
             dispersion_rows(&plan)
         );

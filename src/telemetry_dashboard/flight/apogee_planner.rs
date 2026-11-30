@@ -2,10 +2,14 @@
 //! and the day's weather become the nitrous fill mass target and the
 //! supercharge (Turbocharge) pressure target. Administrators edit the planner
 //! settings; anyone who may send commands can compute a plan and, after an
-//! explicit confirmation, apply it to the fill targets. The station refuses an
-//! apply in Test fire and Testing modes and once the fill has started; the
-//! reason it gives is shown as is. Applying only sets targets, it never
-//! actuates anything.
+//! explicit confirmation, use it as the fill targets ("Use as fill targets",
+//! the same gate as editing them by hand: command permission and Actions
+//! enabled). The station refuses in Test fire and Testing modes, once the fill
+//! has started, above the N2 regulator and outside the Launch mass window; the
+//! reason it gives is shown as is. It only sets the two nitrous targets, it
+//! never starts a fill or actuates anything. Everything shown (weather,
+//! fires, vehicle, recovery, OpenRocket check, band, landing zone) is the
+//! station's.
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -32,9 +36,13 @@ pub(crate) const M_PER_FT: f64 = 0.3048;
 #[component]
 pub(in crate::telemetry_dashboard) fn ApogeePlannerSettings(
     theme: super::layout::ThemeConfig,
+    /// Whether the fill targets may be edited by hand now (Actions enabled
+    /// when the layout requires it); "Use as fill targets" follows it.
+    #[props(default = true)]
+    fill_targets_editable: bool,
 ) -> Element {
     rsx! {
-        ApogeePlannerView { theme, admin: crate::auth::is_admin(), can_send: crate::auth::can_view_actions(), initial: None }
+        ApogeePlannerView { theme, admin: crate::auth::is_admin(), can_send: crate::auth::can_view_actions(), fill_targets_editable, initial: None }
     }
 }
 
@@ -45,6 +53,7 @@ pub(super) fn ApogeePlannerView(
     theme: super::layout::ThemeConfig,
     admin: bool,
     can_send: bool,
+    #[props(default = true)] fill_targets_editable: bool,
     initial: Option<Status>,
 ) -> Element {
     let factory = super::station_settings_request::use_factory();
@@ -116,7 +125,7 @@ pub(super) fn ApogeePlannerView(
     let dirty = d != s.settings;
     let editable = admin && !busy();
     let plan = s.last_plan.clone();
-    let apply_reason = apply_disabled_reason(&s, plan.as_ref(), can_send);
+    let apply_reason = apply_disabled_reason(&s, plan.as_ref(), can_send, fill_targets_editable);
     let parsed_target = parse_altitude(&target_text.read(), &unit);
 
     // One action at a time; every reply refreshes the view.
@@ -253,6 +262,18 @@ pub(super) fn ApogeePlannerView(
                     .unwrap_or_default();
                 next.applied = Some(applied);
                 Ok(Some(next))
+            }),
+        );
+    };
+    let mut show_zone = move |id: String| {
+        let work =
+            factory.get::<super::flight_plans::PlanDoc>(&super::flight_plans::plan_path(&id));
+        run(
+            "Trajectory and landing zone shown on the Map tab",
+            Box::pin(async move {
+                let doc = work.await?;
+                super::flight_plans_view::show_on_map(&doc)?;
+                Ok(None)
             }),
         );
     };
@@ -405,6 +426,13 @@ pub(super) fn ApogeePlannerView(
             |s, v| s.manual_weather.wind_3km_from_deg = v,
             true,
         ),
+        (
+            "rh",
+            "Relative humidity (%, optional)",
+            opt_text(d.manual_weather.relative_humidity_pct),
+            |s, v| s.manual_weather.relative_humidity_pct = v,
+            true,
+        ),
     ];
     let limit_fields: Vec<(&'static str, &'static str, String, NumberSetter, bool)> = vec![
         (
@@ -451,11 +479,26 @@ pub(super) fn ApogeePlannerView(
         ),
     ];
     let input_style = "font:inherit;min-height:36px;width:12ch;padding:4px 8px;";
-    let label_style = "display:grid;gap:2px;font-weight:700;";
+    let label_style =
+        "display:grid;gap:2px;font-weight:700;max-width:100%;min-width:0;overflow-wrap:anywhere;";
     let rev = draft_rev();
-    let show_fetch = s.settings.online_weather_enabled && s.settings.weather_source == "open_meteo";
+    let show_fetch = s.settings.online_weather_enabled
+        && matches!(s.settings.weather_source.as_str(), "open_meteo" | "auto");
     let dialog_plan = confirming();
-    let dialog_lines = dialog_plan.as_ref().map(|p| confirm_lines(p, &unit));
+    let dialog_lines = dialog_plan.as_ref().map(|p| {
+        match s.apply_preview.as_ref().filter(|pr| pr.plan_id == p.id) {
+            Some(preview) => preview_lines(preview),
+            None => confirm_lines(p, &unit),
+        }
+    });
+    let selection = d.fit_fire_ids();
+    let station_pressure = d.use_station_pressure();
+    let zone_id = plan
+        .as_ref()
+        .and_then(|p| p.landing_zone.as_ref())
+        .map(|z| z.flight_plan_id.clone())
+        .filter(|id| !id.is_empty());
+    let fit_quality = plan.as_ref().and_then(|p| p.physics_fit.clone());
 
     rsx! {
         section { class: "gs26-apogee-planner", "data-apogee-planner": "", style: "display:grid;gap:10px;min-width:0;",
@@ -488,8 +531,9 @@ pub(super) fn ApogeePlannerView(
                         }
                     }
                     label { style: label_style, "Weather source"
-                        select { value: "{d.weather_source}", style: "font:inherit;min-height:36px;",
+                        select { value: "{d.weather_source}", title: "Automatic: the forecast when online weather is on, else the cached forecast, else the manual entry.", style: "font:inherit;min-height:36px;max-width:100%;",
                             onchange: move |e| { let v = e.value(); edit(&|s: &mut Settings| s.weather_source = v.clone()); },
+                            option { value: "auto", "Automatic" }
                             option { value: "manual", "Manual entry" }
                             option { value: "open_meteo", "Open-Meteo forecast (online)" }
                             option { value: "cached", "Last cached forecast" }
@@ -503,6 +547,17 @@ pub(super) fn ApogeePlannerView(
                     input { r#type: "checkbox", checked: d.online_weather_enabled, "data-online-weather": "",
                         onchange: move |e| { let on = e.checked(); edit(&|s: &mut Settings| s.online_weather_enabled = on); } }
                     "Allow online weather (sends the launch site to Open-Meteo)"
+                }
+                label { style: "display:flex;gap:8px;align-items:center;",
+                    input { r#type: "checkbox", checked: station_pressure, "data-station-pressure": "",
+                        onchange: move |e| { let on = e.checked(); edit(&|s: &mut Settings| s.set_use_station_pressure(on)); } }
+                    "Use the flight computer's barometer on the pad for the surface pressure"
+                }
+                if let Some(sp) = s.station_pressure.as_ref() {
+                    p { "data-station-pressure-reading": "", style: "margin:0;color:{theme.text_muted};", "{sp.source}: {sp.pressure_pa / 100.0:.1} hPa, {sp.age_s:.0} s old." }
+                }
+                if let Some(err) = s.weather_fetch.last_error.as_ref() {
+                    p { role: "status", "data-weather-fetch-error": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "Last forecast fetch failed: {err}. The cached forecast, else the manual entry, is used." }
                 }
                 details { class: "gs-info", "data-online-preview": "",
                     summary { "What is sent" }
@@ -563,6 +618,13 @@ pub(super) fn ApogeePlannerView(
             if let Some(p) = plan.clone() {
                 PlanPanel { theme: theme.clone(), plan: p, unit: unit.clone() }
             }
+            if let Some(id) = zone_id.clone() {
+                div { style: "display:flex;flex-wrap:wrap;gap:8px;",
+                    button { r#type: "button", class: "gs-btn", "data-show-landing-zone": "", disabled: busy(),
+                        onclick: move |_| show_zone(id.clone()),
+                        "Show trajectory and landing zone on the map" }
+                }
+            }
             div { style: "display:grid;gap:4px;",
                 button { r#type: "button", class: "gs-btn gs-btn--primary", "data-apply": "", disabled: apply_reason.is_some() || busy(),
                     onclick: move |_| {
@@ -570,7 +632,7 @@ pub(super) fn ApogeePlannerView(
                             confirming.set(Some(p));
                         }
                     },
-                    "Apply to fill targets…"
+                    "Use as fill targets…"
                 }
                 if let Some(reason) = apply_reason.clone() {
                     p { role: "status", "data-apply-disabled-reason": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
@@ -607,6 +669,50 @@ pub(super) fn ApogeePlannerView(
                         li { key: "{f.id}", "{f.label}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} kN·s, weight {f.weight:.2}" }
                     }
                 }
+                if !s.available_fires.is_empty() {
+                    fieldset { "data-fit-fires": "", disabled: !editable, style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
+                        legend { "Fires used for the fit" }
+                        for f in s.available_fires.iter().cloned() {
+                            label { key: "{f.id}", style: "display:flex;gap:8px;align-items:center;overflow-wrap:anywhere;",
+                                input { r#type: "checkbox", "data-fit-fire": "{f.id}",
+                                    checked: selection.as_ref().is_none_or(|ids| ids.contains(&f.id)),
+                                    onchange: {
+                                        let id = f.id.clone();
+                                        let all: Vec<String> = s.available_fires.iter().map(|x| x.id.clone()).collect();
+                                        move |e: Event<FormData>| {
+                                            let on = e.checked();
+                                            let id = id.clone();
+                                            let all = all.clone();
+                                            edit(&move |st: &mut Settings| {
+                                                let mut ids = st.fit_fire_ids().unwrap_or_else(|| all.clone());
+                                                ids.retain(|x| *x != id);
+                                                if on { ids.push(id.clone()); }
+                                                // Every fire ticked: no selection (new fires join automatically).
+                                                let every = all.iter().all(|a| ids.contains(a));
+                                                st.set_fit_fire_ids(if every { None } else { Some(ids) });
+                                            });
+                                        }
+                                    }
+                                }
+                                "{f.label}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} ± {f.impulse_sigma_ns / 1000.0:.2} kN·s"
+                                if !f.has_thrust_curve { " (no thrust curve)" }
+                            }
+                        }
+                        if admin { p { style: "margin:0;color:{theme.text_muted};font-size:13px;", "Save the settings to fit from the ticked fires." } }
+                    }
+                }
+                if let Some(q) = fit_quality.as_ref().filter(|q| !q.quality.is_empty()) {
+                    table { "data-fit-quality": "", style: "border-collapse:collapse;",
+                        caption { style: "text-align:left;", "Fit quality ({q.source}, reduced χ² {q.reduced_chi2:.2}, impulse ±{q.impulse_sigma_rel * 100.0:.0}%)" }
+                        thead { tr { th { "Fire" } th { "Impulse error" } th { "Thrust RMS" } th { "Tank RMS" } } }
+                        tbody {
+                            for f in q.quality.iter() {
+                                tr { key: "{f.fire}", td { "{f.fire}" } td { "{f.impulse_error_pct:+.1} %" } td { "{f.thrust_rms_n:.0} N" }
+                                    td { match f.tank_rms_psi { Some(t) => format!("{t:.0} psi"), None => "—".to_owned() } } }
+                            }
+                        }
+                    }
+                }
                 if !s.motor_fit.history.is_empty() {
                     table { style: "border-collapse:collapse;",
                         thead { tr { th { "Fit at" } th { "c (N·s/kg)" } th { "n" } th { "Fires" } } }
@@ -624,6 +730,30 @@ pub(super) fn ApogeePlannerView(
                 for w in s.vehicle.warnings.iter() {
                     p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{w}" }
                 }
+                if let Some(r) = s.recovery.as_ref() {
+                    div { "data-recovery": "{r.source}", style: "display:grid;gap:2px;",
+                        strong { "Recovery ({r.source})" }
+                        for d in r.devices.iter() {
+                            span { key: "{d.name}", "{d.name}: Cd {d.cd:.2}, {d.area_m2:.2} m², at {d.deploy_event}"
+                                if let Some(h) = d.deploy_altitude_agl_m { if d.deploy_event == "altitude" { " {h:.0} m AGL" } } }
+                        }
+                        for n in r.notes.iter() { span { "{n}" } }
+                    }
+                }
+                if !s.openrocket_check.is_empty() {
+                    div { style: "overflow-x:auto;max-width:100%;",
+                        table { "data-ork-check": "", style: "border-collapse:collapse;",
+                            caption { style: "text-align:left;", "The file's OpenRocket simulations flown by the station" }
+                            thead { tr { th { "Simulation" } th { "OpenRocket" } th { "Station" } th { "Error" } } }
+                            tbody {
+                                for c in s.openrocket_check.iter() {
+                                    tr { key: "{c.name}", td { "{c.name}" } td { "{altitude_label(c.openrocket.apogee_m, &unit)}" }
+                                        td { "{altitude_label(c.station.apogee_m, &unit)}" } td { "{c.apogee_error_pct:+.1} %" } }
+                                }
+                            }
+                        }
+                    }
+                }
                 if admin {
                     div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
                         label { style: label_style, "Import OpenRocket .ork"
@@ -640,8 +770,8 @@ pub(super) fn ApogeePlannerView(
             }
         }
         if let (Some(p), Some(lines)) = (dialog_plan, dialog_lines) {
-            super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Apply the apogee plan to the fill targets?".to_string(), lines,
-                confirm_label: "Apply to fill targets".to_string(),
+            super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Use this plan as the fill targets?".to_string(), lines,
+                confirm_label: "Use as fill targets".to_string(),
                 busy: busy(),
                 on_cancel: move |_| confirming.set(None),
                 on_confirm: move |_| apply(p.clone()),
@@ -665,6 +795,8 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
     let problem = status_label(&plan, &unit);
     let rail_low = rail_exit_low(&plan);
     let limits = plan.limits.limit_sources.join("; ");
+    let fill_limits = plan.limits.fill_limit_sources.join("; ");
+    let sensitivity = sensitivity_rows(&plan, &unit);
     rsx! {
         section { "data-plan": "{plan.status}", style: "display:grid;gap:6px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
             h4 { style: "margin:0;", "Plan for {altitude_label(plan.target_apogee_m, &unit)} (computed {hhmm_utc(plan.computed_ms)})" }
@@ -690,8 +822,24 @@ fn PlanPanel(theme: super::layout::ThemeConfig, plan: Plan, unit: String) -> Ele
                     }
                 }
             }
+            if !sensitivity.is_empty() {
+                div { style: "overflow-x:auto;max-width:100%;",
+                    table { "data-plan-sensitivity": "", style: "border-collapse:collapse;",
+                        caption { style: "text-align:left;", "Apogee band, factor by factor (±1σ each)" }
+                        thead { tr { th { "Factor" } th { "Apogee −1σ … +1σ" } th { "Contribution" } } }
+                        tbody {
+                            for (label, range, sigma) in sensitivity {
+                                tr { key: "{label}", td { "{label}" } td { "{range}" } td { "{sigma}" } }
+                            }
+                        }
+                    }
+                }
+            }
             if !plan.limits.limit_sources.is_empty() {
-                p { style: "margin:0;color:{theme.text_muted};font-size:13px;", "Limits: {limits}" }
+                p { style: "margin:0;color:{theme.text_muted};font-size:13px;", "Pressure limits: {limits}" }
+            }
+            if !plan.limits.fill_limit_sources.is_empty() {
+                p { style: "margin:0;color:{theme.text_muted};font-size:13px;", "Fill limits: {fill_limits}" }
             }
         }
     }

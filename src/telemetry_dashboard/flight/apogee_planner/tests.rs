@@ -157,27 +157,27 @@ fn apply_gate_reason_comes_from_the_station() {
         ),
     );
     assert_eq!(
-        apply_disabled_reason(&refused, refused.last_plan.as_ref(), true).unwrap(),
+        apply_disabled_reason(&refused, refused.last_plan.as_ref(), true, true).unwrap(),
         "Test fire mode: plans are not applied to fill targets."
     );
     let ok = status_fixture(Some(plan.clone()), (true, None));
     assert_eq!(
-        apply_disabled_reason(&ok, ok.last_plan.as_ref(), true),
+        apply_disabled_reason(&ok, ok.last_plan.as_ref(), true, true),
         None
     );
     assert!(
-        apply_disabled_reason(&ok, ok.last_plan.as_ref(), false)
+        apply_disabled_reason(&ok, ok.last_plan.as_ref(), false, true)
             .unwrap()
             .contains("permission")
     );
     assert!(
-        apply_disabled_reason(&ok, None, true)
+        apply_disabled_reason(&ok, None, true, true)
             .unwrap()
             .contains("Compute")
     );
     let high = status_fixture(Some(plan_fixture("unreachable_high")), (true, None));
     assert!(
-        apply_disabled_reason(&high, high.last_plan.as_ref(), true)
+        apply_disabled_reason(&high, high.last_plan.as_ref(), true, true)
             .unwrap()
             .contains("does not reach")
     );
@@ -232,16 +232,229 @@ fn applied_note_only_while_targets_match() {
 }
 
 fn render(admin: bool, can_send: bool, status: Status) -> String {
+    render_gated(admin, can_send, true, status)
+}
+
+fn render_gated(admin: bool, can_send: bool, editable: bool, status: Status) -> String {
     let mut dom = VirtualDom::new_with_props(
-        |(admin, can_send, status): (bool, bool, Status)| {
+        |(admin, can_send, editable, status): (bool, bool, bool, Status)| {
             rsx! {
-                ApogeePlannerView { theme: super::super::layout::ThemeConfig::default(), admin, can_send, initial: Some(status) }
+                ApogeePlannerView { theme: super::super::layout::ThemeConfig::default(), admin, can_send, fill_targets_editable: editable, initial: Some(status) }
             }
         },
-        (admin, can_send, status),
+        (admin, can_send, editable, status),
     );
     dom.rebuild_in_place();
     dioxus::ssr::render(&dom)
+}
+
+/// The station's newer fields: band by factor, landing zone, regulators,
+/// window, fires, recovery, the OpenRocket check and the apply preview.
+fn station_status(preview: serde_json::Value) -> Status {
+    let mut plan = plan_fixture("ok");
+    plan.rail_exit_mps = 40.0;
+    let extra: Plan = serde_json::from_value(json!({
+        "sensitivity": [
+            {"factor": "impulse", "label": "motor impulse ±10 %", "minus_apogee_m": 2700.0, "plus_apogee_m": 3400.0, "sigma_m": 350.0},
+            {"factor": "wind", "label": "wind ±3.0 m/s", "minus_apogee_m": 3045.0, "plus_apogee_m": 3051.0, "sigma_m": 3.0},
+            {"factor": "temperature", "label": "air and tank temperature ±3.0 °C", "minus_apogee_m": 3070.0, "plus_apogee_m": 3030.0, "sigma_m": 20.0},
+            {"factor": "fill", "label": "fill cutoff ±0.07 kg", "minus_apogee_m": 3020.0, "plus_apogee_m": 3080.0, "sigma_m": 30.0}],
+        "apogee_per_kg_m": 430.0,
+        "limits": {"max_fill_kg": 8.9, "min_fill_kg": 4.1, "max_supercharge_psi": 750.0, "vapour_pressure_psi": 640.0,
+            "limit_sources": ["planner MEOP 750 psi", "N2 regulator set pressure 1000 psi (station default)"],
+            "fill_limit_sources": ["Launch mass window 4.00..9.00 kg less the ±0.07 kg fill tolerance"],
+            "regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station default"},
+            "launch_mass_window_kg": [4.0, 9.0]},
+        "landing_zone": {"flight_plan_id": "fp-1767225600000-1a2b3c4d", "landing": {"lat_deg": 31.7612, "lon_deg": -102.0371},
+            "landing_ellipse": {"semi_major_m": 640.0, "semi_minor_m": 210.0, "major_bearing_deg": 95.0}, "samples": 50, "compute_ms": 40.0},
+        "physics_fit": {"source": "station", "reduced_chi2": 0.94, "fire_ids": ["2026-11-16_static"], "impulse_sigma_rel": 0.1,
+            "quality": [{"fire": "2026-11-16_static", "impulse_error_pct": 1.2, "thrust_rms_n": 210.0, "tank_rms_psi": 18.0}]}
+    }))
+    .unwrap();
+    plan.sensitivity = extra.sensitivity;
+    plan.apogee_per_kg_m = extra.apogee_per_kg_m;
+    plan.limits = extra.limits;
+    plan.landing_zone = extra.landing_zone;
+    plan.physics_fit = extra.physics_fit;
+    let mut s = status_fixture(Some(plan), (true, None));
+    let more: Status = serde_json::from_value(json!({
+        "apply_preview": preview,
+        "available_fires": [
+            {"id": "2026-11-16_static", "label": "2026-11-16 static fire", "fill_kg": 5.65, "impulse_ns": 9192.0, "impulse_sigma_ns": 900.0, "has_thrust_curve": true, "selected": true},
+            {"id": "2026-12-01_static", "label": "2026-12-01 static fire", "fill_kg": 7.0, "impulse_ns": 11000.0, "impulse_sigma_ns": 600.0, "has_thrust_curve": true, "selected": true}],
+        "station_limits": {"regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station default"}, "launch_mass_window_kg": [4.0, 9.0], "fill_tolerance_kg": 0.07},
+        "station_pressure": {"pressure_pa": 90512.0, "age_s": 3.0, "source": "FC barometer"},
+        "weather_fetch": {"last_error": "Forecast request failed: offline"},
+        "recovery": {"source": "ork", "devices": [{"name": "Reefed Parachute", "kind": "parachute", "cd": 0.55, "area_m2": 2.48, "deploy_event": "apogee"},
+            {"name": "Main Parachute", "kind": "parachute", "cd": 1.4, "area_m2": 9.93, "deploy_event": "altitude", "deploy_altitude_agl_m": 457.2}],
+            "notes": ["Drogue: Reefed Parachute at apogee, 24.6 m/s at 1500 m AGL."]},
+        "openrocket_check": [{"name": "IREC_STANDARDREPORT", "status": "uptodate", "openrocket": {"apogee_m": 2111.5}, "station": {"apogee_m": 2081.9}, "apogee_error_pct": -1.4}]
+    }))
+    .unwrap();
+    s.apply_preview = more.apply_preview;
+    s.available_fires = more.available_fires;
+    s.station_limits = more.station_limits;
+    s.station_pressure = more.station_pressure;
+    s.weather_fetch = more.weather_fetch;
+    s.recovery = more.recovery;
+    s.openrocket_check = more.openrocket_check;
+    s
+}
+
+fn preview(allowed: bool, refusal: Option<&str>, warnings: &[&str]) -> serde_json::Value {
+    json!({"plan_id": "plan-1", "computed_ms": 1_795_000_000_000i64,
+        "from": {"nitrous_target_mass_kg": 8.0, "nitrous_target_pressure_psi": 750.0},
+        "to": {"nitrous_target_mass_kg": 6.4, "nitrous_target_pressure_psi": 700.0},
+        "warnings": warnings, "basis": "Plan plan-1 computed 2026-11-30 17:40 UTC by operator: target 3048 m AGL, open_meteo weather.",
+        "allowed": allowed, "refusal": refusal})
+}
+
+#[test]
+fn use_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
+    let ok = station_status(preview(true, None, &[]));
+    let page = render_gated(false, true, true, ok.clone());
+    assert!(page.contains("Use as fill targets"), "{page}");
+    assert!(!page.contains("data-apply-disabled-reason"), "{page}");
+    // Without command permission, and with Actions disabled: the manual-edit gate.
+    assert!(
+        render_gated(false, false, true, ok.clone())
+            .contains("Command permission is required to set the fill targets")
+    );
+    let off = render_gated(false, true, false, ok.clone());
+    assert!(
+        off.contains("data-apply-disabled-reason") && off.contains("Actions are disabled"),
+        "{off}"
+    );
+    // The station refuses (above the regulator): its reason, never a silent clamp.
+    let reason = "The plan's supercharge (800 psi) is above the N2 regulator set pressure (700 psi): raise the regulator setting and compute again, or set the targets by hand.";
+    let refused = render_gated(
+        false,
+        true,
+        true,
+        station_status(preview(false, Some(reason), &[])),
+    );
+    assert!(
+        refused.contains("N2 regulator set pressure (700 psi)"),
+        "{refused}"
+    );
+    // The confirmation: old → new, each warning, the plan it came from, nothing else changes.
+    let warn = station_status(preview(
+        true,
+        None,
+        &[
+            "The N2O regulator set pressure (600 psi) is below the N2O vapour pressure in the run tank (745 psi at 20.0 °C).",
+        ],
+    ));
+    let lines = preview_lines(warn.apply_preview.as_ref().unwrap());
+    assert_eq!(lines[0], "Nitrous fill mass target: 8.00 kg → 6.40 kg.");
+    assert_eq!(lines[1], "Supercharge pressure target: 750 psi → 700 psi.");
+    assert!(lines[2].starts_with("Warning: The N2O regulator"));
+    assert!(lines[3].starts_with("From: Plan plan-1"));
+    assert!(lines.last().unwrap().contains("The fill is not started"));
+}
+
+#[test]
+fn the_station_fields_render() {
+    let page = render(true, true, station_status(preview(true, None, &[])));
+    for needle in [
+        "data-plan-sensitivity",
+        "motor impulse ±10 %",
+        "fill cutoff ±0.07 kg",
+        "Apogee per kg of fill",
+        "N2 1000 psi, N2O 750 psi",
+        "Launch mass window",
+        "4.00–9.00 kg",
+        "data-show-landing-zone",
+        "95% zone 1280 × 420 m",
+        "data-ork-check",
+        "IREC_STANDARDREPORT",
+        "-1.4 %",
+        "data-recovery",
+        "Main Parachute",
+        "data-fit-fire",
+        "2026-12-01 static fire",
+        "data-fit-quality",
+        "reduced χ² 0.94",
+        "data-station-pressure-reading",
+        "905.1 hPa",
+        "data-weather-fetch-error",
+        "Relative humidity",
+        "Automatic",
+    ] {
+        assert!(page.contains(needle), "{needle} missing");
+    }
+}
+
+#[test]
+fn humidity_and_the_fire_selection_round_trip() {
+    let served = json!({"manual_weather": {"surface_temp_c": 20.0, "relative_humidity_pct": 55.0, "future": 1},
+        "fit_fire_ids": null, "use_station_pressure": false});
+    let mut s: Settings = serde_json::from_value(served).unwrap();
+    assert_eq!(s.manual_weather.relative_humidity_pct, Some(55.0));
+    assert!(s.fit_fire_ids().is_none() && !s.use_station_pressure());
+    s.set_fit_fire_ids(Some(vec!["a".into()]));
+    let saved = serde_json::to_value(&s).unwrap();
+    assert_eq!(saved["fit_fire_ids"], json!(["a"]));
+    assert_eq!(saved["manual_weather"]["relative_humidity_pct"], 55.0);
+    assert_eq!(saved["manual_weather"]["future"], 1, "kept as served");
+    s.set_fit_fire_ids(None);
+    assert_eq!(
+        serde_json::to_value(&s).unwrap()["fit_fire_ids"],
+        serde_json::Value::Null,
+        "null: every fire"
+    );
+}
+
+/// Fragments for tests/apogee-planner-browser.mjs (run with GS_APOGEE_PLANNER_PREVIEW_DIR set).
+#[test]
+fn write_browser_preview_fragments() {
+    let Some(dir) = std::env::var_os("GS_APOGEE_PLANNER_PREVIEW_DIR") else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let regulator = "The plan's supercharge (800 psi) is above the N2 regulator set pressure (700 psi): raise the regulator setting and compute again, or set the targets by hand.";
+    let window = "The plan's fill (8.95 kg ± 0.07 kg cutoff tolerance) is outside the 4.00..9.00 kg Launch mass window: compute it again.";
+    let warn = "The N2O regulator set pressure (600 psi) is below the N2O vapour pressure in the run tank (745 psi at 20.0 °C): the fill stalls before the tank is full, and the planned fill may not be reached.";
+    for (name, can_send, editable, p) in [
+        ("permitted", true, true, preview(true, None, &[])),
+        ("no-permission", false, true, preview(true, None, &[])),
+        ("actions-disabled", true, false, preview(true, None, &[])),
+        (
+            "above-regulator",
+            true,
+            true,
+            preview(false, Some(regulator), &[]),
+        ),
+        (
+            "outside-window",
+            true,
+            true,
+            preview(false, Some(window), &[]),
+        ),
+        ("warning", true, true, preview(true, None, &[warn])),
+    ] {
+        let status = station_status(p);
+        std::fs::write(
+            dir.join(format!("{name}.html")),
+            render_gated(false, can_send, editable, status.clone()),
+        )
+        .unwrap();
+        if name == "warning" {
+            let lines = preview_lines(status.apply_preview.as_ref().unwrap());
+            let mut dom = VirtualDom::new_with_props(
+                |lines: Vec<String>| {
+                    rsx! {
+                        super::super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Use this plan as the fill targets?".to_string(), lines,
+                            confirm_label: "Use as fill targets".to_string(), busy: false, on_cancel: move |_| {}, on_confirm: move |_| {} }
+                    }
+                },
+                lines,
+            );
+            dom.rebuild_in_place();
+            std::fs::write(dir.join("confirm.html"), dioxus::ssr::render(&dom)).unwrap();
+        }
+    }
 }
 
 #[test]

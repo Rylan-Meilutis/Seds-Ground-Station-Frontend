@@ -123,7 +123,7 @@ fn StationSettingsBody(
                 div {class:"gs-card gs26-station-card",super::launch_site::LaunchSiteSettings {theme:theme.clone()}}
             },
             StationSection::Flight=>rsx! {
-                div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone()}}
+                div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:!abort_only_mode&&crate::auth::can_view_actions()&&(!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
                 div {class:"gs-card gs26-station-card",super::flight_plans_view::FlightSimSettings {theme:theme.clone()}}
                 div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}
                 div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}
