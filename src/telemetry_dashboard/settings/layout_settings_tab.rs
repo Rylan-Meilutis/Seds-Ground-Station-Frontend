@@ -1,5 +1,4 @@
 use super::{
-    MAX_TELEMETRY_HISTORY_MINUTES, MIN_TELEMETRY_HISTORY_MINUTES, TELEMETRY_HISTORY_PRESET_MINUTES,
     builtin_theme_presets, js_eval, layout::ThemeConfig, localized_copy, persist,
     set_preferred_language,
 };
@@ -8,79 +7,7 @@ use dioxus::prelude::*;
 use dioxus_signals::Signal;
 use std::collections::HashMap;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DataFilterSettingsRow {
-    pub id: String,
-    pub label: String,
-    pub backend_default: String,
-    pub backend_window_ms: Option<u64>,
-    pub backend_cutoff_hz: Option<f32>,
-    pub backend_alpha: Option<f32>,
-    pub backend_deadband: Option<f32>,
-    pub backend_max_rate_per_sec: Option<f32>,
-}
-
-fn data_filter_storage_key(tab_id: &str) -> String {
-    format!("gs26_data_filter::{tab_id}")
-}
-
-fn data_filter_param_storage_key(tab_id: &str, param: &str) -> String {
-    format!("gs26_data_filter_param::{tab_id}::{param}")
-}
-
-fn data_filter_param_storage_prefix(tab_id: &str) -> String {
-    format!("gs26_data_filter_param::{tab_id}::")
-}
-
-fn data_filter_has_param_override(tab_id: &str) -> bool {
-    [
-        "window_ms",
-        "cutoff_hz",
-        "alpha",
-        "deadband",
-        "max_rate_per_sec",
-    ]
-    .iter()
-    .any(|param| persist::get_string(&data_filter_param_storage_key(tab_id, param)).is_some())
-}
-
-fn data_filter_label(kind: &str) -> &'static str {
-    match kind {
-        "time_average" => "Average",
-        "low_pass" => "Low-pass",
-        "high_pass" => "High-pass",
-        "exponential_average" => "EMA",
-        "median" => "Median",
-        "min_max" => "Min/max",
-        "deadband" => "Deadband",
-        "rate_limit" => "Rate limit",
-        _ => "Raw",
-    }
-}
-
-fn data_filter_param_string(
-    tab_id: &str,
-    param: &str,
-    backend_value: Option<f32>,
-    fallback: f32,
-) -> String {
-    persist::get_string(&data_filter_param_storage_key(tab_id, param)).unwrap_or_else(|| {
-        let value = backend_value.unwrap_or(fallback);
-        if value.fract().abs() < f32::EPSILON {
-            format!("{}", value as i64)
-        } else {
-            format!("{value:.3}")
-                .trim_end_matches('0')
-                .trim_end_matches('.')
-                .to_string()
-        }
-    })
-}
-
-fn data_filter_window_string(tab_id: &str, backend_window_ms: Option<u64>) -> String {
-    persist::get_string(&data_filter_param_storage_key(tab_id, "window_ms"))
-        .unwrap_or_else(|| backend_window_ms.unwrap_or(500).to_string())
-}
+pub use super::data_filter_settings::DataFilterSettingsRow;
 
 /// The open client Settings section ("" = the list).
 pub(in crate::telemetry_dashboard) const SETTINGS_SECTION_KEY: &str = "settings-client-section";
@@ -175,8 +102,6 @@ pub fn SettingsPage(
         }
     });
     let show_watch_settings = *watch_settings_available.read();
-    let telemetry_retention_custom_input = use_signal(String::new);
-    let telemetry_view_window_custom_input = use_signal(String::new);
     let language = language_code.read().clone();
     let title = title
         .filter(|value| !value.trim().is_empty())
@@ -197,15 +122,6 @@ pub fn SettingsPage(
     let topology_vertical_enabled = *network_topology_vertical.read();
     let state_chart_labels_vertical_enabled = *state_chart_labels_vertical.read();
     let chart_interpolated_gap_ms_value = (*chart_interpolated_gap_ms.read()).clamp(0, 60_000);
-    let data_filter_overrides_value = data_filter_overrides.read().clone();
-    let telemetry_retention_ms_value = *telemetry_retention_ms.read();
-    let telemetry_view_window_ms_value =
-        (*telemetry_view_window_ms.read()).min(telemetry_retention_ms_value);
-    let telemetry_retention_minutes = telemetry_retention_ms_value / 60_000;
-    let telemetry_view_window_minutes = telemetry_view_window_ms_value / 60_000;
-    let telemetry_retention_custom_input_value = telemetry_retention_custom_input.read().clone();
-    let telemetry_view_window_custom_input_value =
-        telemetry_view_window_custom_input.read().clone();
     let data_cache_enabled_value = *data_cache_enabled.read();
     let map_tile_cache_enabled_value = *map_tile_cache_enabled.read();
     let cache_budget_mb_value = (*cache_budget_mb.read()).clamp(1, 100_000);
@@ -259,14 +175,8 @@ pub fn SettingsPage(
         "padding:16px; border-radius:14px; border:1px solid {}; background:{}; display:flex; flex-direction:column; gap:12px;",
         theme.border, theme.panel_background
     );
-    let chip_selected = format!(
-        "padding:8px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-family:var(--gs-font); font-size:0.9rem; font-weight:700; cursor:pointer;",
-        theme.info_accent, theme.info_background, theme.text_primary
-    );
-    let chip_idle = format!(
-        "padding:8px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-family:var(--gs-font); font-size:0.9rem; font-weight:600; cursor:pointer;",
-        theme.button_border, theme.button_background, theme.button_text
-    );
+    let chip_selected = super::form_controls::choice_chip_style(&theme, true);
+    let chip_idle = super::form_controls::choice_chip_style(&theme, false);
     let chip_disabled = format!(
         "padding:8px 12px; border-radius:999px; border:1px solid {}; background:{}; color:{}; font-family:var(--gs-font); font-size:0.9rem; font-weight:600; cursor:not-allowed; opacity:0.5; filter:saturate(0.7);",
         theme.button_border, theme.button_background, theme.button_text
@@ -288,7 +198,6 @@ pub fn SettingsPage(
     let settings_tab_history = localized_copy(&language, "History", "Historial", "Historique");
     let settings_tab_maintenance =
         localized_copy(&language, "Maintenance", "Mantenimiento", "Maintenance");
-    let section_history = localized_copy(&language, "History", "Historial", "Historique");
     let section_data_filters = localized_copy(
         &language,
         "Data Display Filters",
@@ -301,79 +210,12 @@ pub fn SettingsPage(
         "Los ajustes solo cambian como se muestran los datos en vivo. La telemetria sin procesar se guarda y conserva sin cambios.",
         "Ces reglages ne changent que l'affichage des donnees en direct. La telemetrie brute reste enregistree et mise en cache sans modification.",
     );
-    let data_filter_groundstation_default = localized_copy(
-        &language,
-        "Groundstation default",
-        "Predeterminado de la estacion",
-        "Defaut station sol",
-    );
-    let data_filter_raw = localized_copy(&language, "Raw", "Sin filtro", "Brut");
-    let data_filter_average = localized_copy(&language, "Average", "Promedio", "Moyenne");
-    let data_filter_low_pass = localized_copy(&language, "Low-pass", "Paso bajo", "Passe-bas");
-    let data_filter_high_pass = localized_copy(&language, "High-pass", "Paso alto", "Passe-haut");
-    let data_filter_ema = localized_copy(&language, "EMA", "EMA", "Moy. exp.");
-    let data_filter_median = localized_copy(&language, "Median", "Mediana", "Mediane");
-    let data_filter_min_max = localized_copy(&language, "Min/max", "Min/max", "Min/max");
-    let data_filter_deadband = localized_copy(&language, "Deadband", "Banda muerta", "Zone morte");
-    let data_filter_rate_limit =
-        localized_copy(&language, "Rate limit", "Limite de tasa", "Limite de taux");
-    let data_filter_window_label =
-        localized_copy(&language, "Window ms", "Ventana ms", "Fenetre ms");
-    let data_filter_cutoff_label = localized_copy(&language, "Cutoff Hz", "Corte Hz", "Coupure Hz");
-    let data_filter_alpha_label = localized_copy(&language, "Alpha", "Alfa", "Alpha");
-    let data_filter_deadband_label =
-        localized_copy(&language, "Deadband", "Banda muerta", "Zone morte");
-    let data_filter_rate_label =
-        localized_copy(&language, "Max rate/s", "Tasa max/s", "Taux max/s");
     let data_filter_none_configured = localized_copy(
         &language,
         "No groundstation data tabs are available yet.",
         "Aun no hay pestanas de datos de la estacion disponibles.",
         "Aucun onglet de donnees station sol n'est encore disponible.",
     );
-    let history_retention_title = localized_copy(
-        &language,
-        "Keep recent data",
-        "Conservar datos recientes",
-        "Conserver les donnees recentes",
-    );
-    let history_retention_desc = localized_copy(
-        &language,
-        "How long the dashboard keeps recent telemetry available locally before older samples are dropped.",
-        "Cuanto tiempo el panel conserva la telemetria reciente localmente antes de descartar las muestras antiguas.",
-        "Combien de temps le tableau de bord conserve la telemetrie recente localement avant de supprimer les anciens echantillons.",
-    );
-    let history_view_title = localized_copy(
-        &language,
-        "Show charts for",
-        "Mostrar graficas durante",
-        "Afficher les graphiques sur",
-    );
-    let history_view_desc = localized_copy(
-        &language,
-        "How much recent telemetry the charts show at once. This cannot be longer than the kept data duration.",
-        "Cuanta telemetria reciente muestran las graficas a la vez. No puede ser mayor que la duracion de datos conservados.",
-        "Combien de telemetrie recente les graphiques affichent a la fois. Cela ne peut pas depasser la duree de conservation.",
-    );
-    let history_custom_minutes_title = localized_copy(
-        &language,
-        "Custom minutes",
-        "Minutos personalizados",
-        "Minutes personnalisees",
-    );
-    let history_custom_minutes_hint = localized_copy(
-        &language,
-        "Enter a value from 5 to 60 minutes.",
-        "Ingresa un valor entre 5 y 60 minutos.",
-        "Saisissez une valeur entre 5 et 60 minutes.",
-    );
-    let history_view_custom_minutes_hint = localized_copy(
-        &language,
-        "Enter a value from 5 minutes up to the kept data duration.",
-        "Ingresa un valor desde 5 minutos hasta la duracion conservada.",
-        "Saisissez une valeur entre 5 minutes et la duree conservee.",
-    );
-    let minutes_suffix = localized_copy(&language, "min", "min", "min");
     let section_cache_control = localized_copy(
         &language,
         "Cache Control",
@@ -752,26 +594,6 @@ pub fn SettingsPage(
         "Efface les donnees, les tuiles de carte et les dispositions en cache.",
     );
 
-    {
-        let telemetry_retention_ms = telemetry_retention_ms;
-        let mut telemetry_retention_custom_input = telemetry_retention_custom_input;
-        use_effect(move || {
-            let next_value = ((*telemetry_retention_ms.read()) / 60_000).to_string();
-            if telemetry_retention_custom_input.read().as_str() != next_value.as_str() {
-                telemetry_retention_custom_input.set(next_value);
-            }
-        });
-    }
-    {
-        let telemetry_view_window_ms = telemetry_view_window_ms;
-        let mut telemetry_view_window_custom_input = telemetry_view_window_custom_input;
-        use_effect(move || {
-            let next_value = ((*telemetry_view_window_ms.read()) / 60_000).to_string();
-            if telemetry_view_window_custom_input.read().as_str() != next_value.as_str() {
-                telemetry_view_window_custom_input.set(next_value);
-            }
-        });
-    }
     let prefetch_now_title = localized_copy(
         &language,
         "Prefetch Map Tiles",
@@ -994,6 +816,7 @@ pub fn SettingsPage(
         style { {include_str!("../controls.css")} }
         style { {super::info_modal::INFO_CSS} }
         style { {SETTINGS_LIST_CSS} }
+        style { {super::form_controls::SETTINGS_FORM_CSS} }
         div { class:"gs26-settings", "aria-label": "{title}", style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",
             // Station settings exist only while connected to a station's
             // dashboard; disconnected, Settings shows client preferences only.
@@ -1127,8 +950,8 @@ pub fn SettingsPage(
                 div { style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "Viewing mode" } super::info_modal::InfoButton { title: format!("Viewing mode"), body: format!("The dashboard supports custom telemetry and live camera cards. Optionally show ground controls below your cards. Streamer mode shows delayed video and cycling telemetry; no stream-manager role is needed to watch.") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
-                        button { style: if !streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(false), "Dashboard" }
-                        button { style: if streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(true), "Streamer" }
+                        button { aria_pressed: !streamer_mode_enabled, style: if !streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(false), "Dashboard" }
+                        button { aria_pressed: streamer_mode_enabled, style: if streamer_mode_enabled { chip_selected.clone() } else { chip_idle.clone() }, onclick: move |_| streamer_mode.set(true), "Streamer" }
                         label { input { r#type:"checkbox", checked:*ground_station_view.read(), onchange:move |event| {let enabled=event.checked();ground_station_view.set(enabled);persist::set_string(&super::ground_station_view_key(),if enabled {"on"}else{"off"});} } " Show ground controls on Dashboard" }
                     }
                 }
@@ -1137,6 +960,7 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{language_title}" } super::info_modal::InfoButton { title: format!("{language_title}"), body: format!("{language_desc}") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: selected_language == "en",
                             style: if selected_language == "en" { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| {
                                 let code = "en".to_string();
@@ -1146,6 +970,7 @@ pub fn SettingsPage(
                             "{english_label}"
                         }
                         button {
+                            aria_pressed: selected_language == "es",
                             style: if selected_language == "es" { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| {
                                 let code = "es".to_string();
@@ -1155,6 +980,7 @@ pub fn SettingsPage(
                             "{spanish_label}"
                         }
                         button {
+                            aria_pressed: selected_language == "fr",
                             style: if selected_language == "fr" { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| {
                                 let code = "fr".to_string();
@@ -1167,11 +993,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; margin-top:10px; display:flex; align-items:center; gap:2px;", span { "{time_format_title}" } super::info_modal::InfoButton { title: format!("{time_format_title}"), body: format!("{time_format_desc}") } }
                     div { style: "display:flex; gap:8px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: !clock_24h_enabled,
                             style: if !clock_24h_enabled { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| clock_24h.set(false),
                             "{time_format_12h}"
                         }
                         button {
+                            aria_pressed: clock_24h_enabled,
                             style: if clock_24h_enabled { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| clock_24h.set(true),
                             "{time_format_24h}"
@@ -1182,23 +1010,15 @@ pub fn SettingsPage(
                 div { style: "{card_style}",
                     div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_appearance}" }
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{theme_title}" } super::info_modal::InfoButton { title: format!("{theme_title}"), body: format!("{theme_desc}") } }
-                    div { style: "display:flex; gap:8px; flex-wrap:wrap;",
-                        button {
-                            style: if selected_theme == "backend" { chip_selected.clone() } else { chip_idle.clone() },
-                            onclick: move |_| theme_preset.set("backend".to_string()),
-                            "{backend_theme_label}"
-                        }
-                        for preset in theme_presets.iter() {
-                            button {
-                                key: "{preset.id}",
-                                style: if selected_theme == preset.id.as_str() { chip_selected.clone() } else { chip_idle.clone() },
-                                onclick: {
-                                    let id = preset.id.clone();
-                                    move |_| theme_preset.set(id.clone())
-                                },
-                                "{preset.label.localized(&language, &preset.id)}"
-                            }
-                        }
+                    super::form_controls::SettingSelect {
+                        label: String::new(),
+                        aria_label: theme_title.clone(),
+                        test_id: "theme".to_string(),
+                        value: selected_theme.clone(),
+                        options: std::iter::once(super::form_controls::SelectOption::new("backend", backend_theme_label.clone()))
+                            .chain(theme_presets.iter().map(|preset| super::form_controls::SelectOption::new(preset.id.clone(), preset.label.localized(&language, &preset.id))))
+                            .collect::<Vec<_>>(),
+                        onchange: move |value: String| theme_preset.set(value),
                     }
                 }
             }
@@ -1210,11 +1030,13 @@ pub fn SettingsPage(
                 div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{units_title}" } super::info_modal::InfoButton { title: format!("{units_title}"), body: format!("{units_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
+                        aria_pressed: metric_enabled,
                         style: if metric_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| distance_units_metric.set(true),
                         "{metric_label}"
                     }
                     button {
+                        aria_pressed: !metric_enabled,
                         style: if !metric_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| distance_units_metric.set(false),
                         "{imperial_label}"
@@ -1227,11 +1049,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{map_header_distance_title}" } super::info_modal::InfoButton { title: format!("{map_header_distance_title}"), body: format!("{map_header_distance_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: map_header_distance_visible_value,
                             style: if map_header_distance_visible_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_header_distance_visible.set(true),
                             "{map_header_on}"
                         }
                         button {
+                            aria_pressed: !map_header_distance_visible_value,
                             style: if !map_header_distance_visible_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_header_distance_visible.set(false),
                             "{map_header_off}"
@@ -1242,11 +1066,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{map_header_altitude_title}" } super::info_modal::InfoButton { title: format!("{map_header_altitude_title}"), body: format!("{map_header_altitude_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: map_header_altitude_visible_value,
                             style: if map_header_altitude_visible_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_header_altitude_visible.set(true),
                             "{map_header_on}"
                         }
                         button {
+                            aria_pressed: !map_header_altitude_visible_value,
                             style: if !map_header_altitude_visible_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_header_altitude_visible.set(false),
                             "{map_header_off}"
@@ -1258,11 +1084,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{user_location_title}" } super::info_modal::InfoButton { title: format!("{user_location_title}"), body: format!("{user_location_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: !user_location_manual_value,
                             style: if !user_location_manual_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| user_location_manual.set(false),
                             "{user_location_sensor_label}"
                         }
                         button {
+                            aria_pressed: user_location_manual_value,
                             style: if user_location_manual_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| user_location_manual.set(true),
                             "{user_location_manual_label}"
@@ -1303,11 +1131,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{user_heading_title}" } super::info_modal::InfoButton { title: format!("{user_heading_title}"), body: format!("{user_heading_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: !user_heading_manual_value,
                             style: if !user_heading_manual_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| user_heading_manual.set(false),
                             "{user_heading_sensor_label}"
                         }
                         button {
+                            aria_pressed: user_heading_manual_value,
                             style: if user_heading_manual_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| user_heading_manual.set(true),
                             "{user_heading_manual_label}"
@@ -1334,11 +1164,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_title}" } super::info_modal::InfoButton { title: format!("{prefetch_title}"), body: format!("{prefetch_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: map_prefetch_enabled_value,
                             style: if map_prefetch_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_prefetch_enabled.set(true),
                             "{prefetch_on}"
                         }
                         button {
+                            aria_pressed: !map_prefetch_enabled_value,
                             style: if !map_prefetch_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| map_prefetch_enabled.set(false),
                             "{prefetch_off}"
@@ -1467,221 +1299,13 @@ pub fn SettingsPage(
                 if data_filter_rows.is_empty() {
                     div { style: "font-size:13px; color:{theme.text_muted};", "{data_filter_none_configured}" }
                 }
-                for row in data_filter_rows.iter() {
-                    {
-                        let persisted = persist::get_string(&data_filter_storage_key(&row.id));
-                        let has_param_override = data_filter_has_param_override(&row.id);
-                        let current = data_filter_overrides_value
-                            .get(&row.id)
-                            .cloned()
-                            .or_else(|| persisted.clone())
-                            .unwrap_or_else(|| row.backend_default.clone());
-                        let is_groundstation_default = persisted.is_none()
-                            && !has_param_override
-                            && current == row.backend_default;
-                        let options = [
-                            ("raw", data_filter_raw.as_str()),
-                            ("time_average", data_filter_average.as_str()),
-                            ("low_pass", data_filter_low_pass.as_str()),
-                            ("high_pass", data_filter_high_pass.as_str()),
-                            ("exponential_average", data_filter_ema.as_str()),
-                            ("median", data_filter_median.as_str()),
-                            ("min_max", data_filter_min_max.as_str()),
-                            ("deadband", data_filter_deadband.as_str()),
-                            ("rate_limit", data_filter_rate_limit.as_str()),
-                        ];
-                        let window_value = data_filter_window_string(&row.id, row.backend_window_ms);
-                        let cutoff_value = data_filter_param_string(
-                            &row.id,
-                            "cutoff_hz",
-                            row.backend_cutoff_hz,
-                            8.0,
-                        );
-                        let alpha_value = data_filter_param_string(
-                            &row.id,
-                            "alpha",
-                            row.backend_alpha,
-                            0.25,
-                        );
-                        let deadband_value = data_filter_param_string(
-                            &row.id,
-                            "deadband",
-                            row.backend_deadband,
-                            0.1,
-                        );
-                        let rate_value = data_filter_param_string(
-                            &row.id,
-                            "max_rate_per_sec",
-                            row.backend_max_rate_per_sec,
-                            10.0,
-                        );
-                        rsx! {
-                            div { style: "display:flex; flex-direction:column; gap:8px; padding:10px; border-radius:12px; border:1px solid {theme.border_soft}; background:{theme.panel_background_alt};",
-                                div { style: "display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;",
-                                    div { style: "font-size:14px; color:{theme.text_primary}; font-weight:700;", "{row.label}" }
-                                    div { style: "font-size:12px; color:{theme.text_muted};", "{data_filter_groundstation_default}: {data_filter_label(&row.backend_default)}" }
-                                }
-                                div { style: "display:flex; gap:8px; flex-wrap:wrap;",
-                                    button {
-                                        style: if is_groundstation_default { chip_selected.clone() } else { chip_idle.clone() },
-                                        onclick: {
-                                            let row_id = row.id.clone();
-                                            let mut data_filter_overrides = data_filter_overrides;
-                                            move |_| {
-                                                let mut next = data_filter_overrides.read().clone();
-                                                next.remove(&row_id);
-                                                data_filter_overrides.set(next);
-                                                persist::_remove(&data_filter_storage_key(&row_id));
-                                                persist::remove_prefix(&data_filter_param_storage_prefix(&row_id));
-                                            }
-                                        },
-                                        "{data_filter_groundstation_default}"
-                                    }
-                                    for (kind, label) in options {
-                                        button {
-                                            style: if current == kind { chip_selected.clone() } else { chip_idle.clone() },
-                                            onclick: {
-                                                let row_id = row.id.clone();
-                                                let kind = kind.to_string();
-                                                let mut data_filter_overrides = data_filter_overrides;
-                                                move |_| {
-                                                    let mut next = data_filter_overrides.read().clone();
-                                                    next.insert(row_id.clone(), kind.clone());
-                                                    data_filter_overrides.set(next);
-                                                    persist::set_string(&data_filter_storage_key(&row_id), &kind);
-                                                }
-                                            },
-                                            "{label}"
-                                        }
-                                    }
-                                }
-                                if current != "raw" {
-                                    div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(132px, 1fr)); gap:8px;",
-                                        if matches!(current.as_str(), "time_average" | "median" | "min_max") {
-                                            label { style: "display:flex; flex-direction:column; gap:4px; font-size:12px; color:{theme.text_soft};",
-                                                "{data_filter_window_label}"
-                                                input {
-                                                    r#type: "number",
-                                                    min: "20",
-                                                    step: "20",
-                                                    value: "{window_value}",
-                                                    style: "padding:7px 8px; border-radius:8px; border:1px solid {theme.border}; background:{theme.app_background}; color:{theme.text_primary};",
-                                                    onchange: {
-                                                        let row_id = row.id.clone();
-                                                        let current_kind = current.clone();
-                                                        let mut data_filter_overrides = data_filter_overrides;
-                                                        move |evt| {
-                                                            persist::set_string(&data_filter_param_storage_key(&row_id, "window_ms"), &evt.value());
-                                                            persist::set_string(&data_filter_storage_key(&row_id), &current_kind);
-                                                            let mut next = data_filter_overrides.read().clone();
-                                                            next.entry(row_id.clone()).or_insert_with(|| current_kind.clone());
-                                                            data_filter_overrides.set(next);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if matches!(current.as_str(), "low_pass" | "high_pass") {
-                                            label { style: "display:flex; flex-direction:column; gap:4px; font-size:12px; color:{theme.text_soft};",
-                                                "{data_filter_cutoff_label}"
-                                                input {
-                                                    r#type: "number",
-                                                    min: "0.01",
-                                                    step: "0.1",
-                                                    value: "{cutoff_value}",
-                                                    style: "padding:7px 8px; border-radius:8px; border:1px solid {theme.border}; background:{theme.app_background}; color:{theme.text_primary};",
-                                                    onchange: {
-                                                        let row_id = row.id.clone();
-                                                        let current_kind = current.clone();
-                                                        let mut data_filter_overrides = data_filter_overrides;
-                                                        move |evt| {
-                                                            persist::set_string(&data_filter_param_storage_key(&row_id, "cutoff_hz"), &evt.value());
-                                                            persist::set_string(&data_filter_storage_key(&row_id), &current_kind);
-                                                            let mut next = data_filter_overrides.read().clone();
-                                                            next.entry(row_id.clone()).or_insert_with(|| current_kind.clone());
-                                                            data_filter_overrides.set(next);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if current == "exponential_average" {
-                                            label { style: "display:flex; flex-direction:column; gap:4px; font-size:12px; color:{theme.text_soft};",
-                                                "{data_filter_alpha_label}"
-                                                input {
-                                                    r#type: "number",
-                                                    min: "0.01",
-                                                    max: "1",
-                                                    step: "0.01",
-                                                    value: "{alpha_value}",
-                                                    style: "padding:7px 8px; border-radius:8px; border:1px solid {theme.border}; background:{theme.app_background}; color:{theme.text_primary};",
-                                                    onchange: {
-                                                        let row_id = row.id.clone();
-                                                        let current_kind = current.clone();
-                                                        let mut data_filter_overrides = data_filter_overrides;
-                                                        move |evt| {
-                                                            persist::set_string(&data_filter_param_storage_key(&row_id, "alpha"), &evt.value());
-                                                            persist::set_string(&data_filter_storage_key(&row_id), &current_kind);
-                                                            let mut next = data_filter_overrides.read().clone();
-                                                            next.entry(row_id.clone()).or_insert_with(|| current_kind.clone());
-                                                            data_filter_overrides.set(next);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if current == "deadband" {
-                                            label { style: "display:flex; flex-direction:column; gap:4px; font-size:12px; color:{theme.text_soft};",
-                                                "{data_filter_deadband_label}"
-                                                input {
-                                                    r#type: "number",
-                                                    min: "0",
-                                                    step: "0.01",
-                                                    value: "{deadband_value}",
-                                                    style: "padding:7px 8px; border-radius:8px; border:1px solid {theme.border}; background:{theme.app_background}; color:{theme.text_primary};",
-                                                    onchange: {
-                                                        let row_id = row.id.clone();
-                                                        let current_kind = current.clone();
-                                                        let mut data_filter_overrides = data_filter_overrides;
-                                                        move |evt| {
-                                                            persist::set_string(&data_filter_param_storage_key(&row_id, "deadband"), &evt.value());
-                                                            persist::set_string(&data_filter_storage_key(&row_id), &current_kind);
-                                                            let mut next = data_filter_overrides.read().clone();
-                                                            next.entry(row_id.clone()).or_insert_with(|| current_kind.clone());
-                                                            data_filter_overrides.set(next);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        if current == "rate_limit" {
-                                            label { style: "display:flex; flex-direction:column; gap:4px; font-size:12px; color:{theme.text_soft};",
-                                                "{data_filter_rate_label}"
-                                                input {
-                                                    r#type: "number",
-                                                    min: "0",
-                                                    step: "0.1",
-                                                    value: "{rate_value}",
-                                                    style: "padding:7px 8px; border-radius:8px; border:1px solid {theme.border}; background:{theme.app_background}; color:{theme.text_primary};",
-                                                    onchange: {
-                                                        let row_id = row.id.clone();
-                                                        let current_kind = current.clone();
-                                                        let mut data_filter_overrides = data_filter_overrides;
-                                                        move |evt| {
-                                                            persist::set_string(&data_filter_param_storage_key(&row_id, "max_rate_per_sec"), &evt.value());
-                                                            persist::set_string(&data_filter_storage_key(&row_id), &current_kind);
-                                                            let mut next = data_filter_overrides.read().clone();
-                                                            next.entry(row_id.clone()).or_insert_with(|| current_kind.clone());
-                                                            data_filter_overrides.set(next);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                for row in data_filter_rows.iter().cloned() {
+                    super::data_filter_settings::DataFilterGroup {
+                        key: "{row.id}",
+                        row,
+                        data_filter_overrides,
+                        language: language.clone(),
+                        theme: theme.clone(),
                     }
                 }
             }
@@ -1693,11 +1317,13 @@ pub fn SettingsPage(
                 div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{network_anim_title}" } super::info_modal::InfoButton { title: format!("{network_anim_title}"), body: format!("{network_anim_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
+                        aria_pressed: flow_animation_enabled,
                         style: if flow_animation_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| network_flow_animation_enabled.set(true),
                         "{flow_on_label}"
                     }
                     button {
+                        aria_pressed: !flow_animation_enabled,
                         style: if !flow_animation_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| network_flow_animation_enabled.set(false),
                         "{flow_off_label}"
@@ -1707,11 +1333,13 @@ pub fn SettingsPage(
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{topology_layout_title}" } super::info_modal::InfoButton { title: format!("{topology_layout_title}"), body: format!("{topology_layout_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                         button {
+                            aria_pressed: !topology_vertical_enabled,
                             style: if !topology_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| network_topology_vertical.set(false),
                             "{topology_columns_label}"
                         }
                         button {
+                            aria_pressed: topology_vertical_enabled,
                             style: if topology_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
                             onclick: move |_| network_topology_vertical.set(true),
                             "{topology_rows_label}"
@@ -1724,11 +1352,13 @@ pub fn SettingsPage(
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700; display:flex; align-items:center; gap:2px;", span { "{remote_alert_ack_title}" } super::info_modal::InfoButton { title: format!("{remote_alert_ack_title}"), body: format!("{remote_alert_ack_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:10px;",
                     button {
+                        aria_pressed: remote_alert_acks_enabled_value,
                         style: if remote_alert_acks_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| remote_alert_acks_enabled.set(true),
                         "{flow_on_label}"
                     }
                     button {
+                        aria_pressed: !remote_alert_acks_enabled_value,
                         style: if !remote_alert_acks_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| remote_alert_acks_enabled.set(false),
                         "{flow_off_label}"
@@ -1741,11 +1371,13 @@ pub fn SettingsPage(
                 div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{chart_labels_title}" } super::info_modal::InfoButton { title: format!("{chart_labels_title}"), body: format!("{chart_labels_desc}") } }
                 div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                     button {
+                        aria_pressed: !state_chart_labels_vertical_enabled,
                         style: if !state_chart_labels_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| state_chart_labels_vertical.set(false),
                         "{chart_labels_side}"
                     }
                     button {
+                        aria_pressed: state_chart_labels_vertical_enabled,
                         style: if state_chart_labels_vertical_enabled { chip_selected.clone() } else { chip_idle.clone() },
                         onclick: move |_| state_chart_labels_vertical.set(true),
                         "{chart_labels_vertical}"
@@ -1795,112 +1427,13 @@ pub fn SettingsPage(
             }
 
             if active_settings_tab.read().as_str() == "history" {
-            div { style: "margin-top:12px; {card_style}",
-                div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_history}" }
-                div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{history_retention_title}" } super::info_modal::InfoButton { title: format!("{history_retention_title}"), body: format!("{history_retention_desc}") } }
-                div { style: "display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;",
-                    for preset_minutes in TELEMETRY_HISTORY_PRESET_MINUTES {
-                        button {
-                            key: "retention-{preset_minutes}",
-                            style: if telemetry_retention_minutes == preset_minutes { chip_selected.clone() } else { chip_idle.clone() },
-                            onclick: {
-                                let mut telemetry_retention_ms = telemetry_retention_ms;
-                                let mut telemetry_view_window_ms = telemetry_view_window_ms;
-                                move |_| {
-                                    let next_ms = preset_minutes * 60_000;
-                                    telemetry_retention_ms.set(next_ms);
-                                    if *telemetry_view_window_ms.read() > next_ms {
-                                        telemetry_view_window_ms.set(next_ms);
-                                    }
-                                }
-                            },
-                            "{preset_minutes} min"
-                        }
-                    }
+                super::history_settings::HistorySettings {
+                    telemetry_retention_ms,
+                    telemetry_view_window_ms,
+                    language: language.clone(),
+                    theme: theme.clone(),
+                    card_style: card_style.clone(),
                 }
-                div { style: "display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted}; min-width:120px;", "{history_custom_minutes_title}" }
-                    input {
-                        style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:120px;",
-                        r#type: "number",
-                        min: "{MIN_TELEMETRY_HISTORY_MINUTES}",
-                        max: "{MAX_TELEMETRY_HISTORY_MINUTES}",
-                        step: "1",
-                        value: "{telemetry_retention_custom_input_value}",
-                        oninput: {
-                            let mut telemetry_retention_custom_input = telemetry_retention_custom_input;
-                            let mut telemetry_retention_ms = telemetry_retention_ms;
-                            let mut telemetry_view_window_ms = telemetry_view_window_ms;
-                            move |e| {
-                                let raw = e.value();
-                                telemetry_retention_custom_input.set(raw.clone());
-                                if let Ok(value) = raw.trim().parse::<u64>() {
-                                    let next_minutes = value.clamp(
-                                        MIN_TELEMETRY_HISTORY_MINUTES,
-                                        MAX_TELEMETRY_HISTORY_MINUTES,
-                                    );
-                                    let next_ms = next_minutes * 60_000;
-                                    telemetry_retention_ms.set(next_ms);
-                                    if *telemetry_view_window_ms.read() > next_ms {
-                                        telemetry_view_window_ms.set(next_ms);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{minutes_suffix}" }
-                }
-                div { style: "font-size:12px; color:{theme.text_soft};", "{history_custom_minutes_hint}" }
-                div { style: "font-size:13px; color:{theme.text_muted}; margin-top:12px; display:flex; align-items:center; gap:2px;", span { "{history_view_title}" } super::info_modal::InfoButton { title: format!("{history_view_title}"), body: format!("{history_view_desc}") } }
-                div { style: "display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;",
-                    for preset_minutes in TELEMETRY_HISTORY_PRESET_MINUTES {
-                        button {
-                            key: "view-{preset_minutes}-{telemetry_retention_minutes}",
-                            style: if telemetry_view_window_minutes == preset_minutes { chip_selected.clone() } else if preset_minutes > telemetry_retention_minutes { chip_disabled.clone() } else { chip_idle.clone() },
-                            disabled: preset_minutes > telemetry_retention_minutes,
-                            onclick: {
-                                let telemetry_retention_ms = telemetry_retention_ms;
-                                let mut telemetry_view_window_ms = telemetry_view_window_ms;
-                                move |_| {
-                                    let retention_ms = *telemetry_retention_ms.read();
-                                    telemetry_view_window_ms
-                                        .set((preset_minutes * 60_000).min(retention_ms));
-                                }
-                            },
-                            "{preset_minutes} min"
-                        }
-                    }
-                }
-                div { style: "display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px;",
-                    div { style: "font-size:13px; color:{theme.text_muted}; min-width:120px;", "{history_custom_minutes_title}" }
-                    input {
-                        style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:120px;",
-                        r#type: "number",
-                        min: "{MIN_TELEMETRY_HISTORY_MINUTES}",
-                        max: "{telemetry_retention_minutes.max(MIN_TELEMETRY_HISTORY_MINUTES)}",
-                        step: "1",
-                        value: "{telemetry_view_window_custom_input_value}",
-                        oninput: {
-                            let mut telemetry_view_window_custom_input = telemetry_view_window_custom_input;
-                            let mut telemetry_view_window_ms = telemetry_view_window_ms;
-                            let telemetry_retention_ms = telemetry_retention_ms;
-                            move |e| {
-                                let raw = e.value();
-                                telemetry_view_window_custom_input.set(raw.clone());
-                                if let Ok(value) = raw.trim().parse::<u64>() {
-                                    let retention_minutes = (*telemetry_retention_ms.read() / 60_000)
-                                        .max(MIN_TELEMETRY_HISTORY_MINUTES);
-                                    let next_minutes =
-                                        value.clamp(MIN_TELEMETRY_HISTORY_MINUTES, retention_minutes);
-                                    telemetry_view_window_ms.set(next_minutes * 60_000);
-                                }
-                            }
-                        }
-                    }
-                    div { style: "font-size:13px; color:{theme.text_soft};", "{minutes_suffix}" }
-                }
-                div { style: "font-size:12px; color:{theme.text_soft};", "{history_view_custom_minutes_hint}" }
-            }
             }
 
             if active_settings_tab.read().as_str() == "maintenance" {
@@ -2022,11 +1555,13 @@ pub fn SettingsPage(
                         div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{data_cache_title}" } super::info_modal::InfoButton { title: format!("{data_cache_title}"), body: format!("{data_cache_desc}") } }
                         div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                             button {
+                                aria_pressed: data_cache_enabled_value,
                                 style: if data_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                                 onclick: move |_| data_cache_enabled.set(true),
                                 "{prefetch_on}"
                             }
                             button {
+                                aria_pressed: !data_cache_enabled_value,
                                 style: if !data_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                                 onclick: move |_| data_cache_enabled.set(false),
                                 "{prefetch_off}"
@@ -2037,11 +1572,13 @@ pub fn SettingsPage(
                         div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{tile_cache_title}" } super::info_modal::InfoButton { title: format!("{tile_cache_title}"), body: format!("{tile_cache_desc}") } }
                         div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
                             button {
+                                aria_pressed: map_tile_cache_enabled_value,
                                 style: if map_tile_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                                 onclick: move |_| map_tile_cache_enabled.set(true),
                                 "{prefetch_on}"
                             }
                             button {
+                                aria_pressed: !map_tile_cache_enabled_value,
                                 style: if !map_tile_cache_enabled_value { chip_selected.clone() } else { chip_idle.clone() },
                                 onclick: move |_| map_tile_cache_enabled.set(false),
                                 "{prefetch_off}"
