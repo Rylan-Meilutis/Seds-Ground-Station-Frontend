@@ -55,12 +55,12 @@ fixture+=`try {
  while(!sockets.size)await page.waitForTimeout(20);
  // The view settings are in Settings → Layout → Dashboard, not on the dashboard.
  assert.equal(await page.getByRole('button',{name:'Show launch aggregate',exact:true}).count(),0,'no aggregate switch on the dashboard');
- assert.equal(await page.getByRole('group',{name:'Dashboard phase profile'}).count(),0,'no state chooser on the dashboard');
+ assert.equal(await page.getByLabel('Dashboard phase profile',{exact:true}).count(),0,'no state chooser on the dashboard');
  const layoutSettings=async()=>{const entry=page.getByRole('link',{name:'Settings',exact:true}).or(page.getByRole('button',{name:'Settings',exact:true}));const tools=page.getByRole('button',{name:'Tools',exact:true});await entry.or(tools).first().waitFor({state:'attached'});if(!await entry.count()||!await entry.first().isVisible())await tools.click();await entry.first().click();await page.locator('.gs26-settings').first().waitFor();const client=page.getByRole('button',{name:'Client',exact:true});if(await client.count())await client.click();const back=page.getByRole('button',{name:'Back to all settings',exact:true});if(await back.count())await back.click();await page.locator('[data-settings-tab="layout"]').click();};
  const closeSettings=()=>page.getByRole('button',{name:'Close',exact:true}).first().click();
  await layoutSettings();
  const aggregate=page.locator('.gs26-settings').getByRole('button',{name:'Show launch aggregate',exact:true});
- await aggregate.waitFor();await page.locator('.gs26-settings').getByRole('group',{name:'Dashboard phase profile'}).waitFor();
+ await aggregate.waitFor();await page.locator('.gs26-settings').getByLabel('Dashboard phase profile',{exact:true}).waitFor();
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-settings button')).some(e=>e.textContent==='Show launch aggregate'&&!e.disabled));
  await closeSettings();
  const card=page.locator('.gs26-dashboard-card').filter({has:page.getByText('50 kg loadcell',{exact:true})});
@@ -110,7 +110,7 @@ fixture+=`try {
  await layoutSettings();
  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.gs26-settings button')).some(e=>e.textContent==='Show launch aggregate'&&e.disabled));
  // Previewing a state's dashboard from Settings shows a note with a way back.
- const states=page.locator('.gs26-settings').getByRole('group',{name:'Dashboard phase profile'});assert.equal(await states.getByRole('button',{name:'Automatic',exact:true}).getAttribute('aria-pressed'),'true');await states.getByRole('button').nth(1).click();await closeSettings();
+ const states=page.locator('.gs26-settings').getByLabel('Dashboard phase profile',{exact:true});assert.equal(await states.inputValue(),'auto');assert.equal(await states.evaluate(e=>e.tagName),'SELECT');await states.selectOption({index:1});await closeSettings();
  const note=page.locator('.gs26-dashboard-view-note');await note.getByText(/^Previewing the /).waitFor();
  await note.getByRole('button',{name:'Back to automatic',exact:true}).click();await note.waitFor({state:'detached'});
  assert.deepEqual(errors,[]);await context.close();console.log('PASS launch capture value, extrema, timestamp, isolated points, missing data, and live/capture switching');

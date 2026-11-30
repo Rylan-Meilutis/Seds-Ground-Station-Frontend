@@ -1,0 +1,99 @@
+"""Settings choice rule, source side: more than three options is a <select>.
+
+The browser test tests/settings-choice-controls-browser.mjs walks every settings
+page and counts choice buttons (aria-pressed). This test keeps the Client
+settings sources honest so that walk sees every toggle:
+
+* every chip-styled toggle (style switches on ``chip_selected``) says whether
+  it is pressed (``aria_pressed`` / ``"aria-pressed"``);
+* a ``for`` loop that renders chip toggles iterates a literal list of at most
+  three entries (a longer or open-ended list is a select).
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_BUTTON_CHOICES = 3
+CLIENT_SETTINGS = [
+    "src/telemetry_dashboard/settings/layout_settings_tab.rs",
+    "src/telemetry_dashboard/settings/data_filter_settings.rs",
+    "src/telemetry_dashboard/settings/history_settings.rs",
+    "src/telemetry_dashboard/settings/form_controls.rs",
+    "src/telemetry_dashboard/live_activity/settings.rs",
+    "src/telemetry_dashboard/watch_companion/settings_section.rs",
+]
+# Literal iterables known to have at most three entries.
+SHORT_CONSTANTS = {"Mode::ALL": 3}
+
+
+def button_blocks(text):
+    """(start, body) for each ``button {`` element, body up to its first child text."""
+    for match in re.finditer(r"\bbutton\s*\{", text):
+        start = match.end()
+        depth, index = 1, start
+        while index < len(text) and depth:
+            depth += {"{": 1, "}": -1}.get(text[index], 0)
+            index += 1
+        yield match.start(), text[start:index]
+
+
+def literal_len(iterable):
+    iterable = iterable.strip()
+    if iterable in SHORT_CONSTANTS:
+        return SHORT_CONSTANTS[iterable]
+    if iterable.startswith("[") and iterable.endswith("]"):
+        inner = iterable[1:-1].strip()
+        if not inner:
+            return 0
+        depth, count = 0, 1
+        for char in inner:
+            if char in "([{":
+                depth += 1
+            elif char in ")]}":
+                depth -= 1
+            elif char == "," and depth == 0:
+                count += 1
+        return count - (1 if inner.rstrip().endswith(",") else 0)
+    return None
+
+
+class SettingsChoiceControlsTest(unittest.TestCase):
+    def test_rule_is_documented_where_controls_live(self):
+        controls = (ROOT / "src/telemetry_dashboard/settings/form_controls.rs").read_text()
+        self.assertIn(f"MAX_BUTTON_CHOICES: usize = {MAX_BUTTON_CHOICES}", controls)
+        self.assertTrue((ROOT / "tests/settings-choice-controls-browser.mjs").exists())
+        self.assertIn("const MAX=3", (ROOT / "tests/settings-choice-controls-browser.mjs").read_text())
+
+    def test_chip_toggles_say_whether_they_are_pressed(self):
+        missing = []
+        for rel in CLIENT_SETTINGS:
+            text = (ROOT / rel).read_text()
+            for start, body in button_blocks(text):
+                if "chip_selected" in body or "chip(" in body:
+                    if "aria_pressed" not in body and '"aria-pressed"' not in body:
+                        missing.append(f"{rel}:{text.count(chr(10), 0, start) + 1}")
+        self.assertEqual(missing, [], "chip toggles without aria-pressed")
+
+    def test_looped_chip_toggles_have_at_most_three_options(self):
+        too_many = []
+        for rel in CLIENT_SETTINGS:
+            text = (ROOT / rel).read_text()
+            for loop in re.finditer(r"\bfor\s+\S.*?\s+in\s+(.+?)\s*\{\s*\n\s*button\s*\{", text):
+                start = loop.end()
+                body = text[start:start + 600]
+                if "aria_pressed" not in body and '"aria-pressed"' not in body:
+                    continue
+                length = literal_len(loop.group(1))
+                if length is None or length > MAX_BUTTON_CHOICES:
+                    too_many.append(f"{rel}:{text.count(chr(10), 0, loop.start()) + 1}: {loop.group(1).strip()}")
+        self.assertEqual(too_many, [], "use a select for more than three options")
+
+    def test_literal_lengths(self):
+        self.assertEqual(literal_len('[("client", "Client"), ("station", "Ground Station")]'), 2)
+        self.assertEqual(literal_len("Mode::ALL"), 3)
+        self.assertIsNone(literal_len("TELEMETRY_HISTORY_PRESET_MINUTES"))
+
+
+if __name__ == "__main__":
+    unittest.main()

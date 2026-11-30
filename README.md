@@ -354,9 +354,10 @@ Distribution signing requires an `Apple Distribution:` identity that matches the
 
 The Settings overlay is split into tabs:
 
-- `General` groups language, time format, and theme controls.
+- `General` groups language, time format, theme (a drop-down of the Ground Station theme and the built-in presets) and, in the phone apps, lock screen status controls.
 - `Map` groups map header, manual location/heading, and map tile prefetch controls.
 - `Telemetry` groups network, remote alert acknowledgement, chart, and calibration capture controls.
+- `Data` sets the display filter of each data group: one drop-down per group. Its first entry, "Groundstation default (Low-pass)", follows the station's filter for that group (named in brackets, its values shown read-only underneath); the other entries pick a filter on this device, with that filter's values (window, cutoff, alpha, deadband or rate) underneath. The line under each group's name always says what the station default is. Filters change only how live data is displayed; raw telemetry is kept unchanged.
 - `History` groups recent telemetry timeline settings.
 - `Maintenance` groups storage inspection, rotating debug logs, cache controls, and reset actions.
 
@@ -364,7 +365,10 @@ The History tab includes two operator-facing telemetry timeline controls:
 
 - `Keep recent data` sets how long recent telemetry is retained locally before older samples are dropped.
 - `Show charts for` sets how much recent telemetry the charts show at once. It is automatically capped so it cannot exceed the retained data duration.
-- Both controls include preset buttons plus a custom minutes field with a supported range of `5` to `60` minutes.
+- Each is a drop-down of 5, 10, 20, 30 and 60 min plus `Custom…`, which shows a minutes field (`5` to `60` minutes; for `Show charts for`, up to the kept duration). A saved value that is not a preset opens on `Custom…` with the value in the field.
+- In `Show charts for`, durations longer than `Keep recent data` are listed but disabled ("longer than kept data"). Shortening `Keep recent data` below the chart window shortens the chart window to match and says so under the control.
+
+Choice controls: a setting with more than three options is a drop-down; three or fewer may be a row of buttons, each marked pressed or not (`aria-pressed`). `tests/settings-choice-controls-browser.mjs` walks every Client and Ground Station settings page and fails on a larger button group; `tests/test_settings_choice_controls.py` checks the Client sources.
 
 WebSocket connection handling:
 
