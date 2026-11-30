@@ -70,10 +70,10 @@ fixture+=`try {
    const {context,page,errors,card}=await open(width);
    const rows=card.locator('[data-station-parameter]');
    assert.deepEqual(await rows.evaluateAll(n=>n.map(e=>e.dataset.stationParameter)),['n2_regulator_set_psi','n2o_regulator_set_psi','n2_bottle_psi']);
-   assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'800');
+   assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'750');
    assert.equal(await field(card,'n2o_regulator_set_psi').getAttribute('max'),'1500');
    assert.match(await card.innerText(),/N2O regulator set pressure/);
-   assert.match(await card.innerText(),/Default \\(800 psi\\)/);
+   assert.match(await card.innerText(),/Default \\(750 psi\\)/);
    assert.equal(await card.locator('[data-station-parameters-readonly]').count(),0);
    await card.getByRole('button',{name:'About N2O regulator set pressure',exact:true}).click();
    const dialog=page.getByRole('dialog',{name:'N2O regulator set pressure'});await dialog.waitFor();
@@ -99,7 +99,7 @@ fixture+=`try {
    await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:0,values:{n2o_regulator_set_psi:650}});
    assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'650');
-   assert.match(await card.locator('[data-station-parameter="n2o_regulator_set_psi"]').innerText(),/Set by ui-test; default 800 psi/);
+   assert.match(await card.locator('[data-station-parameter="n2o_regulator_set_psi"]').innerText(),/Set by ui-test; default 750 psi/);
    if(artifacts)await card.screenshot({path:artifacts+'/station-parameters-saved-'+tag+'.png'});
 
    // The station refuses a value the form allows: its message is shown, nothing changes.
@@ -115,7 +115,7 @@ fixture+=`try {
    await card.locator('[data-station-parameters-save]').click();
    await card.locator('[data-station-parameters-result="saved"]').waitFor();
    assert.deepEqual(globalThis.parameterPuts.at(-1),{expected_revision:1,values:{n2o_regulator_set_psi:null}});
-   assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'800');
+   assert.equal(await field(card,'n2o_regulator_set_psi').inputValue(),'750');
 
    // Permission denied by the station (an account changed under the page): its refusal.
    globalThis.parameterRefuse='forbidden';

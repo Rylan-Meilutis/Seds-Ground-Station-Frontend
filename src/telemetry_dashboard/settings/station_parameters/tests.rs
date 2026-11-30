@@ -172,8 +172,8 @@ fn a_group_renders_one_card_with_help_behind_info() {
     assert!(
         html.contains("min=\"0\"") && html.contains("max=\"1500\"") && html.contains("step=\"5\"")
     );
-    assert!(html.contains("value=\"800\""));
-    assert!(html.contains("Default (800 psi)"));
+    assert!(html.contains("value=\"750\""));
+    assert!(html.contains("Default (750 psi)"));
     assert!(html.contains("data-station-parameters-save"));
     assert!(!html.contains("Read only"));
     let viewer = render(decode("station-parameters/list-viewer"));

@@ -1093,7 +1093,7 @@ for another vehicle should only need to supply different data on these routes.
 | Map centre, zoom limits, titles, tiles | `/api/map_config`, `/tiles/...` |
 | Station modes and labels, simulation pairing | `/api/station-modes`, `/api/station_mode` |
 | Fill targets, flight setup, GSE sequence parameters | `/api/fill_targets`, `/api/flight_setup`, `/api/gse/config`, `/api/gse/status` |
-| Equipment values set ahead of time (regulator set pressures, N2 bottle pressure): ids, labels, sections, cards, units, ranges, defaults, help and who may edit | `/api/station/parameters` (the UI has no list of its own: a parameter the station adds appears in Settings → Ground Station without a UI change); contract fixtures `station-parameters/*` |
+| Equipment values set ahead of time (regulator set pressures, N2 bottle pressure): ids, labels, sections, cards, units, ranges, defaults (today N2 regulator 1000 psi, N2O regulator 750 psi, N2 bottle 2200 psi), help and who may edit | `/api/station/parameters` (the UI has no list of its own: a parameter the station adds appears in Settings → Ground Station without a UI change); contract fixtures `station-parameters/*` |
 | Camera angles, broadcast stats, programme | `/api/live_streams` |
 | Stream manager layouts, scenes, sources (cameras, diagrams, telemetry views, overlays, graphics), aspect presets | `/api/studio` |
 | Watch actions | `/api/watch/actions` |
