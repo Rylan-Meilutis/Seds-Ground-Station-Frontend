@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -134,6 +135,7 @@ class MapViewVectorsTest {
             assertEquals(name, want["held"]!!.d(), cam.heldRotationDeg, 1e-9)
             assertEquals(name, want["zoom_offset"]!!.d(), cam.zoomOffset, 1e-9)
             assertEquals(name, want["rotation"]!!.d(), cam.rotationDeg(heading), 1e-9)
+            assertEquals(name, want["heading_up"]!!.jsonPrimitive.boolean, cam.headingUp(heading))
             val center = want["center"]
             if (center == null || center is JsonNull) {
                 assertNull(name, cam.center)
@@ -141,6 +143,44 @@ class MapViewVectorsTest {
                 assertLatLon(name, center.latLon(), cam.center!!)
             }
         }
+    }
+
+    /**
+     * No rotation-vector sensor (or an unreliable one): the map still shows,
+     * north-up, and heading-up is not in effect until a heading arrives.
+     */
+    @Test
+    fun noHeadingKeepsTheMapNorthUp() {
+        for (c in cases("show_map")) {
+            assertEquals(
+                c.name(),
+                c["expect"]!!.jsonPrimitive.boolean,
+                MapCamera.showsMap(
+                    c["enabled"]!!.jsonPrimitive.boolean,
+                    c["has_center"]!!.jsonPrimitive.boolean,
+                    c["tiles_cached"]!!.jsonPrimitive.boolean,
+                    c["compass"]!!.jsonPrimitive.boolean,
+                ),
+            )
+        }
+        assertTrue(MapCamera.showsMap(enabled = true, hasCenter = true, tilesCached = false, compass = false))
+        var cam = MapCamera()
+        assertEquals(MapOrientation.HEADING, cam.orientation)
+        assertEquals(0.0, cam.rotationDeg(null), 1e-9)
+        assertFalse(cam.headingUp(null))
+        // Tapping north-up with no heading cannot turn heading-up on.
+        cam = cam.tapOrientation(headingAvailable = false)
+        assertEquals(MapOrientation.NORTH, cam.orientation)
+        cam = cam.tapOrientation(headingAvailable = false)
+        assertEquals(MapOrientation.NORTH, cam.orientation)
+        assertFalse(cam.headingUp(null))
+        // No wedge without a heading; the arrow toward the target stays.
+        val cue = Compass.mapCue(58.0, null, cam.rotationDeg(null))
+        assertNull(cue.facingDeg)
+        assertEquals(58.0, cue.arrowDeg!!, 1e-9)
+        // The heading comes back: heading-up again (default choice kept).
+        assertTrue(MapCamera().headingUp(90.0))
+        assertEquals(270.0, MapCamera().rotationDeg(90.0), 1e-9)
     }
 
     @Test

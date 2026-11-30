@@ -121,12 +121,45 @@ final class MapCameraTests: XCTestCase {
             XCTAssertEqual(cam.heldRotationDeg, d(want["held"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.zoomOffset, d(want["zoom_offset"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.rotationDeg(headingTrue: heading), d(want["rotation"]), accuracy: 1e-9, name)
+            XCTAssertEqual(cam.headingUp(headingTrue: heading), want["heading_up"] as? Bool, name)
             if let center = latLon(want["center"]) {
                 assertLatLon(cam.center, center, name)
             } else {
                 XCTAssertNil(cam.center, name)
             }
         }
+    }
+
+    /// No compass (the watchOS simulator, watches without one) or an
+    /// uncalibrated one: the map still shows, north-up, and heading-up is
+    /// not in effect until a heading arrives.
+    func testNoHeadingKeepsTheMapNorthUp() throws {
+        for c in try cases("show_map") {
+            XCTAssertEqual(MapCamera.showsMap(enabled: c["enabled"] as? Bool ?? false,
+                                              hasCenter: c["has_center"] as? Bool ?? false,
+                                              tilesCached: c["tiles_cached"] as? Bool ?? false,
+                                              compass: c["compass"] as? Bool ?? false),
+                           c["expect"] as? Bool, c["name"] as? String ?? "")
+        }
+        XCTAssertTrue(MapCamera.showsMap(enabled: true, hasCenter: true, tilesCached: false, compass: false))
+        var cam = MapCamera()
+        XCTAssertEqual(cam.orientation, .heading, "heading-up is the default choice")
+        XCTAssertEqual(cam.rotationDeg(headingTrue: nil), 0, accuracy: 1e-9)
+        XCTAssertFalse(cam.headingUp(headingTrue: nil))
+        // Tapping north-up with no heading cannot turn heading-up on.
+        cam.tapOrientation(headingAvailable: false)
+        XCTAssertEqual(cam.orientation, .north)
+        cam.tapOrientation(headingAvailable: false)
+        XCTAssertEqual(cam.orientation, .north)
+        XCTAssertFalse(cam.headingUp(headingTrue: nil))
+        // No wedge without a heading; the arrow toward the target stays.
+        let cue = Compass.mapCue(bearingTrue: 58, headingTrue: nil, mapRotationDeg: cam.rotationDeg(headingTrue: nil))
+        XCTAssertNil(cue.facingDeg)
+        XCTAssertEqual(try XCTUnwrap(cue.arrowDeg), 58, accuracy: 1e-9)
+        // The heading comes back: heading-up again (default choice kept).
+        let fresh = MapCamera()
+        XCTAssertTrue(fresh.headingUp(headingTrue: 90))
+        XCTAssertEqual(fresh.rotationDeg(headingTrue: 90), 270, accuracy: 1e-9)
     }
 
     func testUserPosition() throws {

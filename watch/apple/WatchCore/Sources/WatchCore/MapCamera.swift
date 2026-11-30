@@ -54,16 +54,33 @@ public struct MapCamera: Equatable {
     }
 
     /// Rotation drawn, degrees clockwise: 0 north-up, the held angle while
-    /// free, the negated true heading while heading-up and following (0
-    /// without a heading), the held angle while heading-up and panned away.
+    /// free, the negated true heading while heading-up and following, the
+    /// held angle while heading-up and panned away. Heading-up without a
+    /// heading (no compass, an uncalibrated one, no reading yet) is drawn
+    /// north-up; it turns again when a heading arrives.
     public func rotationDeg(headingTrue: Double?) -> Double {
         switch orientation {
         case .north: return 0
         case .free: return normalizeDeg(heldRotationDeg)
         case .heading:
-            guard follow else { return normalizeDeg(heldRotationDeg) }
-            return headingTrue.map { normalizeDeg(-$0) } ?? 0
+            guard let headingTrue else { return 0 }
+            return follow ? normalizeDeg(-headingTrue) : normalizeDeg(heldRotationDeg)
         }
+    }
+
+    /// Heading-up is in effect (what the orientation button shows): chosen,
+    /// and a heading to turn by. Otherwise the button shows north-up.
+    public func headingUp(headingTrue: Double?) -> Bool {
+        orientation == .heading && headingTrue != nil
+    }
+
+    /// The compass page draws the map when the map background is on, it
+    /// has a centre, and some tiles are cached or the watch has no working
+    /// compass (`compass` false: none, or uncalibrated). Without one the
+    /// plain arrow cannot point, while the north-up map still shows the
+    /// watch, the targets and the arrow toward the selected one.
+    public static func showsMap(enabled: Bool, hasCenter: Bool, tilesCached: Bool, compass: Bool) -> Bool {
+        enabled && hasCenter && (tilesCached || !compass)
     }
 
     /// The view's centre: `user` (the watch, or the target before a fix)

@@ -44,18 +44,23 @@ data class MapCamera(
 ) {
     /**
      * Rotation drawn, degrees clockwise: 0 north-up, the held angle while
-     * free, the negated true heading while heading-up and following (0
-     * without a heading), the held angle while heading-up and panned away.
+     * free, the negated true heading while heading-up and following, the
+     * held angle while heading-up and panned away. Heading-up without a
+     * heading (no rotation-vector sensor, an unreliable one, no reading yet)
+     * is drawn north-up; it turns again when a heading arrives.
      */
     fun rotationDeg(headingTrueDeg: Double?): Double = when (orientation) {
         MapOrientation.NORTH -> 0.0
         MapOrientation.FREE -> Geodesy.normalizeDeg(heldRotationDeg)
         MapOrientation.HEADING -> when {
-            !follow -> Geodesy.normalizeDeg(heldRotationDeg)
-            headingTrueDeg != null -> Geodesy.normalizeDeg(-headingTrueDeg)
-            else -> 0.0
+            headingTrueDeg == null -> 0.0
+            follow -> Geodesy.normalizeDeg(-headingTrueDeg)
+            else -> Geodesy.normalizeDeg(heldRotationDeg)
         }
     }
+
+    /** Heading-up is in effect (what the orientation button shows): chosen, and a heading to turn by. Otherwise it shows north-up. */
+    fun headingUp(headingTrueDeg: Double?): Boolean = orientation == MapOrientation.HEADING && headingTrueDeg != null
 
     /** The view's centre: [user] (the watch, or the target before a fix) while following, else where the map was panned to. */
     fun viewCenter(user: LatLon?): LatLon? = if (follow) user else center ?: user
@@ -99,6 +104,17 @@ data class MapCamera(
     fun targetChanged(): MapCamera = copy(zoomOffset = 0.0)
 
     companion object {
+        /**
+         * The compass page draws the map when the map background is on, it
+         * has a centre, and some tiles are cached or the watch has no
+         * working compass ([compass] false: no rotation-vector sensor, or an
+         * unreliable one). Without one the plain arrow cannot point, while
+         * the north-up map still shows the watch, the targets and the arrow
+         * toward the selected one.
+         */
+        fun showsMap(enabled: Boolean, hasCenter: Boolean, tilesCached: Boolean, compass: Boolean): Boolean =
+            enabled && hasCenter && (tilesCached || !compass)
+
         /** Rotary offset kept so the view zoom stays within [range]. */
         fun clampedOffset(offset: Double, fit: Double, range: ClosedFloatingPointRange<Double>): Double =
             offset.coerceIn(range.start - fit, range.endInclusive - fit)
