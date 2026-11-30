@@ -77,6 +77,9 @@ pub(in crate::telemetry_dashboard) fn SettingSelect(
     /// `data-setting-select` value for tests.
     #[props(default)]
     test_id: Option<String>,
+    /// Element id, for a `label for` outside the control.
+    #[props(default)]
+    id: Option<String>,
     value: String,
     options: Vec<SelectOption>,
     #[props(default)] disabled: bool,
@@ -88,6 +91,7 @@ pub(in crate::telemetry_dashboard) fn SettingSelect(
         label { class: "gs26-setting-field",
             if !label.is_empty() { span { "{label}" } }
             select {
+                id: id.clone(),
                 class: "gs26-setting-select",
                 "aria-label": "{name}",
                 "data-setting-select": "{test_id}",
@@ -109,12 +113,21 @@ pub(in crate::telemetry_dashboard) fn SettingSelect(
 }
 
 /// A number field with its unit beside it ("20 min"), the label above. The
-/// unit never wraps away from the field.
+/// unit never wraps away from the field. An empty `label` leaves the heading to
+/// the caller (with `aria_label` naming the field).
 #[component]
 pub(in crate::telemetry_dashboard) fn NumberWithUnit(
     label: String,
+    #[props(default)] aria_label: Option<String>,
+    /// Element id, for a `label for` outside the control.
+    #[props(default)]
+    id: Option<String>,
     unit: String,
     value: String,
+    #[props(default)] disabled: bool,
+    /// Marks the value as refused (`aria-invalid`).
+    #[props(default)]
+    invalid: bool,
     #[props(default)] min: Option<String>,
     #[props(default)] max: Option<String>,
     #[props(default)] step: Option<String>,
@@ -122,18 +135,22 @@ pub(in crate::telemetry_dashboard) fn NumberWithUnit(
     oninput: EventHandler<String>,
 ) -> Element {
     // Named explicitly: a label around the field would add its value to the name.
+    let base = aria_label.unwrap_or_else(|| label.clone());
     let name = if unit.is_empty() {
-        label.clone()
+        base
     } else {
-        format!("{label} ({unit})")
+        format!("{base} ({unit})")
     };
     rsx! {
         label { class: "gs26-setting-field",
-            span { "{label}" }
+            if !label.is_empty() { span { "{label}" } }
             span { class: "gs26-number-unit",
                 input {
+                    id: id.clone(),
                     r#type: "number",
                     "aria-label": "{name}",
+                    "aria-invalid": if invalid { "true" } else { "false" },
+                    disabled,
                     inputmode: "decimal",
                     min: min.clone().unwrap_or_default(),
                     max: max.clone().unwrap_or_default(),

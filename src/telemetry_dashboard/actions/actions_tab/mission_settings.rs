@@ -78,15 +78,18 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                     if let Some(cfg) = flight_setup.read().clone() {
                         div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap:12px; align-items:start; min-width:0;",
                             div { style: "display:flex; flex-direction:column; gap:8px; min-width:0;",
-                                label { r#for: "gs26-flight-profile", style: "font-size:13px; font-weight:600; color:{theme.text_primary};", "{translate_text(\"Flight profile\")}" }
-                                select {
-                                    id: "gs26-flight-profile",
-                                    style: "{input_style(&theme)} max-width:100%; min-width:0;",
-                                    value: "{cfg.selected_profile_id}",
+                                crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                                    label: translate_text("Flight profile"),
+                                    id: "gs26-flight-profile".to_string(),
+                                    test_id: "flight-profile".to_string(),
+                                    value: cfg.selected_profile_id.clone(),
+                                    options: cfg.profiles.iter().map(|profile| crate::telemetry_dashboard::settings::form_controls::SelectOption::new(
+                                        profile.id.clone(),
+                                        format!("{} (wind {})", profile.label, profile.wind_level),
+                                    )).collect::<Vec<_>>(),
                                     disabled: abort_only_mode || flight_setup_busy(),
                                     onchange: {
-                                        move |evt| {
-                                            let next_id = evt.value();
+                                        move |next_id: String| {
                                             let Some(mut next_cfg) = flight_setup.read().clone() else {
                                                 return;
                                             };
@@ -110,12 +113,6 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                             });
                                         }
                                     },
-                                    for profile in cfg.profiles.iter() {
-                                        option {
-                                            value: "{profile.id}",
-                                            "{profile.label} (wind {profile.wind_level})"
-                                        }
-                                    }
                                 }
                                 button {
                                     class: "gs-btn gs-btn--primary", style: "justify-self:start;",

@@ -73,12 +73,18 @@ fixture+=`try {
  assert(await scope.count(),'connected: Ground Station settings shown');
  await scope.getByRole('button',{name:'Ground Station',exact:true}).click();
  await page.waitForTimeout(800);
+ // A list of category rows (named by aria-label); each opens its own page with a way back.
  const stationNav=page.getByRole('navigation',{name:'Ground Station settings sections'});
- const stationSections=(await stationNav.count())?await stationNav.getByRole('button').allTextContents():[];
- if(stationSections.length===0)await check('Ground Station');
+ await stationNav.waitFor();
+ const stationSections=await stationNav.getByRole('button').evaluateAll(els=>els.map(e=>e.getAttribute('aria-label')));
+ assert(stationSections.length>=7,'station sections: '+stationSections);
+ const stationBack=page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});
  for(const label of stationSections){
-  await stationNav.getByRole('button',{name:label.trim(),exact:true}).click();
-  await check('Ground Station > '+label.trim());
+  await stationNav.getByRole('button',{name:label,exact:true}).click();
+  await stationBack.waitFor();
+  await check('Ground Station > '+label);
+  await stationBack.click();
+  await stationNav.waitFor();
  }
  console.log('VISITED '+JSON.stringify(visited));
  const exceptions=await page.evaluate(()=>[...document.querySelectorAll('[data-settings-choice-exception]')].map(e=>e.getAttribute('aria-label')+': '+e.dataset.settingsChoiceException));
