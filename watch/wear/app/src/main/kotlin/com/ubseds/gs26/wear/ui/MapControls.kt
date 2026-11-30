@@ -131,25 +131,30 @@ private val ControlBlue = Color(0xFF4FC3F7)
  * The map's two buttons, at 9 and 3 o'clock where no text sits: the
  * orientation button (a needle pointing to north on screen; tap: north-up
  * ↔ heading-up, free → north-up; drag around the face to turn the map by
- * hand, it turns with the finger) and the locate button (filled while
+ * hand, it turns with the finger; without a heading it stays north-up with
+ * a faint ring) and the locate button (filled while
  * following the watch; tap to re-centre and follow, or to refit the zoom).
  */
 @Composable
 fun BoxScope.MapControls(
     camera: MapCamera,
     rotationDeg: Double,
-    headingActive: Boolean,
+    /** Heading-up is in effect (core `MapCamera.headingUp`). */
+    headingUp: Boolean,
+    /** A heading to turn by right now; without one heading-up is unavailable. */
+    headingAvailable: Boolean,
     onOrientation: () -> Unit,
     onTurn: (Double) -> Unit,
     onLocate: () -> Unit,
 ) {
     var page by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     Box(Modifier.matchParentSize().onGloballyPositioned { page = it.boundsInRoot() })
-    val heading = camera.orientation == MapOrientation.HEADING && headingActive
+    val heading = headingUp
     val orientationLabel = when {
         heading -> "Heading up. Tap for north up"
         camera.orientation == MapOrientation.FREE -> "Map turned by hand. Tap for north up"
-        else -> "North up. Tap for heading up"
+        headingAvailable -> "North up. Tap for heading up"
+        else -> "North up. Heading up needs the compass"
     }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val turn by rememberUpdatedState(onTurn)
@@ -158,7 +163,12 @@ fun BoxScope.MapControls(
         Modifier.align(Alignment.CenterStart).padding(start = 5.dp).size(CONTROL)
             .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
             .background(ControlBack, CircleShape)
-            .border(if (heading) 2.dp else 1.dp, if (heading) ControlBlue else Color.White.copy(alpha = 0.5f), CircleShape)
+            // A faint ring while heading-up is unavailable (no heading).
+            .border(
+                if (heading) 2.dp else 1.dp,
+                if (heading) ControlBlue else Color.White.copy(alpha = if (headingAvailable) 0.5f else 0.25f),
+                CircleShape,
+            )
             .semantics {
                 role = Role.Button
                 contentDescription = orientationLabel

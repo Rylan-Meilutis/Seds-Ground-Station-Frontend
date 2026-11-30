@@ -71,8 +71,9 @@ private val MarkerColors = mapOf(
  * cut to size where a level is missing), lightly dimmed with darker bands at
  * the top and the bottom under the text, the targets, and on the watch dot
  * the direction cue (core `Compass.mapCue`): a wedge for the way the watch
- * faces and an arrow toward the selected target. Draws nothing when no tile
- * covers the view, so the plain compass shows through. The imagery credit
+ * faces and an arrow toward the selected target. Where no cached tile
+ * covers the view (none cached, or far from the cached area) the watch dot,
+ * the targets and the arrow still draw, on black. The imagery credit
  * is in the settings (the station's credits), not on the map. [onVisible]
  * gets the keys of the view's tiles at the drawn zoom (to fetch missing ones
  * directly).
@@ -102,7 +103,6 @@ fun MapLayer(
                 }
             }
         }
-        if (sources.isEmpty()) return@BoxWithConstraints
         Canvas(Modifier.fillMaxSize()) {
             val c = center
             rotate(view.rotationDeg.toFloat(), c) {
