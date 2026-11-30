@@ -361,14 +361,19 @@ fn ParameterGroup(
                                 }
                             }
                             div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;",
-                                input { id: "{input_id}", r#type: "number", inputmode: "decimal",
-                                    min: "{format_value(parameter.min)}", max: "{format_value(parameter.max)}", step: "{step}",
-                                    value: "{text}", disabled,
-                                    "aria-invalid": if invalid { "true" } else { "false" },
-                                    style: "padding:8px;border-radius:6px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;width:9em;max-width:100%;box-sizing:border-box;",
-                                    oninput: move |event| { drafts.write().insert(id_for_input.clone(), Draft::Text(event.value())); },
+                                super::form_controls::NumberWithUnit {
+                                    label: String::new(),
+                                    aria_label: parameter.label.clone(),
+                                    id: input_id.clone(),
+                                    unit: parameter.unit.clone(),
+                                    value: text,
+                                    min: format_value(parameter.min),
+                                    max: format_value(parameter.max),
+                                    step,
+                                    disabled,
+                                    invalid,
+                                    oninput: move |raw: String| { drafts.write().insert(id_for_input.clone(), Draft::Text(raw)); },
                                 }
-                                if !parameter.unit.is_empty() { span { "{parameter.unit}" } }
                                 if show_default {
                                     button { r#type: "button", class: "gs-btn", disabled,
                                         onclick: move |_| { drafts.write().insert(id_for_default.clone(), Draft::Default); },

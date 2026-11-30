@@ -263,23 +263,29 @@ fn FillSourceSetting(
         });
     });
     rsx! {section {class:"gs-card gs26-station-card",
-        label {r#for:"fill-cutoff-loadcell",class:"gs26-station-label","Fill cutoff loadcell"}
-        select {id:"fill-cutoff-loadcell",value:value.read().as_ref().map(|cfg|cfg.fill_source.clone()).unwrap_or_default(),disabled:disabled||busy()||!supported()||value.read().is_none(),
-            onchange:move|event|{
-                if disabled||busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
-                let requested=event.value();if !matches!(requested.as_str(),"kg50"|"kg1000_absolute"){return;}
-                cfg.fill_source=requested.clone();busy.set(true);
-                spawn(async move {match settings_owner.post::<_,FillTargetsConfig>("/api/fill_targets",&cfg).await {
-                    Ok(saved)=>{let confirmed=saved.fill_source==requested;fill_targets.set(Some(saved.clone()));value.set(Some(saved));message.set(if confirmed {"Fill source saved"}else{"The station did not confirm this fill source. Review the current selection."}.into());},
-                    Err(_) if !settings_owner.current() => return,
-                    Err(error) =>message.set(format!("Fill source not changed: {error}")),
-                }busy.set(false);});
-            },
-            option {value:"kg50","50 kg loadcell (signed calibrated value)"}
-            option {value:"kg1000_absolute","1000 kg loadcell (absolute calibrated value)"}
-        }
-        if !message().is_empty(){p {role:"status",class:"gs26-station-note","{message}"}}
-    }}
+            super::form_controls::SettingSelect {
+                label: "Fill cutoff loadcell".to_string(),
+                id: "fill-cutoff-loadcell".to_string(),
+                test_id: "fill-cutoff-loadcell".to_string(),
+                value: value.read().as_ref().map(|cfg|cfg.fill_source.clone()).unwrap_or_default(),
+                options: vec![
+                    super::form_controls::SelectOption::new("kg50", "50 kg loadcell (signed calibrated value)"),
+                    super::form_controls::SelectOption::new("kg1000_absolute", "1000 kg loadcell (absolute calibrated value)"),
+                ],
+                disabled: disabled||busy()||!supported()||value.read().is_none(),
+                onchange:move|requested:String|{
+                    if disabled||busy()||!supported(){return;}let Some(mut cfg)=value.read().clone()else{return;};
+    if !matches!(requested.as_str(),"kg50"|"kg1000_absolute"){return;}
+                    cfg.fill_source=requested.clone();busy.set(true);
+                    spawn(async move {match settings_owner.post::<_,FillTargetsConfig>("/api/fill_targets",&cfg).await {
+                        Ok(saved)=>{let confirmed=saved.fill_source==requested;fill_targets.set(Some(saved.clone()));value.set(Some(saved));message.set(if confirmed {"Fill source saved"}else{"The station did not confirm this fill source. Review the current selection."}.into());},
+                        Err(_) if !settings_owner.current() => return,
+                        Err(error) =>message.set(format!("Fill source not changed: {error}")),
+                    }busy.set(false);});
+                },
+            }
+            if !message().is_empty(){p {role:"status",class:"gs26-station-note","{message}"}}
+        }}
 }
 
 /// The station's MCP3564R reference setting (volts), as last loaded or saved
@@ -392,10 +398,17 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
             super::info_modal::InfoButton {title:"MCP3564R reference",body:MCP_VREF_HELP}
         }
         div {style:"display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
-            input {id:"mcp-vref",r#type:"number",min:"1.900",max:"2.600",step:"0.001",inputmode:"decimal",value:"{text}",
-                disabled:disabled||busy()||unavailable,
-                style:"padding:8px;border-radius:6px;background:{theme.button_background};color:{theme.text_primary};border:1px solid {theme.border};font:inherit;width:9em;",
-                oninput:move |event| text.set(event.value()),
+            super::form_controls::NumberWithUnit {
+                label: String::new(),
+                aria_label: "MCP3564R reference".to_string(),
+                id: "mcp-vref".to_string(),
+                unit: "V".to_string(),
+                value: text(),
+                min: "1.900".to_string(),
+                max: "2.600".to_string(),
+                step: "0.001".to_string(),
+                disabled: disabled||busy()||unavailable,
+                oninput: move |raw: String| text.set(raw),
             }
             button {r#type:"button",class:"gs-btn",disabled:disabled||busy()||unavailable,onclick:save,"Save reference"}
         }

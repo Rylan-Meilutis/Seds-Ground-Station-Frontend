@@ -2,7 +2,7 @@
 
 The browser test tests/settings-choice-controls-browser.mjs walks every settings
 page and counts choice buttons (aria-pressed). This test keeps the Client
-settings sources honest so that walk sees every toggle:
+and Ground Station settings sources honest so that walk sees every toggle:
 
 * every chip-styled toggle (style switches on ``chip_selected``) says whether
   it is pressed (``aria_pressed`` / ``"aria-pressed"``);
@@ -22,7 +22,16 @@ CLIENT_SETTINGS = [
     "src/telemetry_dashboard/settings/form_controls.rs",
     "src/telemetry_dashboard/live_activity/settings.rs",
     "src/telemetry_dashboard/watch_companion/settings_section.rs",
+    "src/telemetry_dashboard/settings/account_settings.rs",
 ]
+# Settings > Ground Station: the category list and the pages it opens.
+STATION_SETTINGS = [
+    "src/telemetry_dashboard/settings/station_settings.rs",
+    "src/telemetry_dashboard/settings/station_parameters.rs",
+    "src/telemetry_dashboard/settings/paired_settings.rs",
+    "src/telemetry_dashboard/actions/actions_tab/mission_settings.rs",
+]
+SETTINGS_SOURCES = CLIENT_SETTINGS + STATION_SETTINGS
 # Literal iterables known to have at most three entries.
 SHORT_CONSTANTS = {"Mode::ALL": 3}
 
@@ -67,7 +76,7 @@ class SettingsChoiceControlsTest(unittest.TestCase):
 
     def test_chip_toggles_say_whether_they_are_pressed(self):
         missing = []
-        for rel in CLIENT_SETTINGS:
+        for rel in SETTINGS_SOURCES:
             text = (ROOT / rel).read_text()
             for start, body in button_blocks(text):
                 if "chip_selected" in body or "chip(" in body:
@@ -77,7 +86,7 @@ class SettingsChoiceControlsTest(unittest.TestCase):
 
     def test_looped_chip_toggles_have_at_most_three_options(self):
         too_many = []
-        for rel in CLIENT_SETTINGS:
+        for rel in SETTINGS_SOURCES:
             text = (ROOT / rel).read_text()
             for loop in re.finditer(r"\bfor\s+\S.*?\s+in\s+(.+?)\s*\{\s*\n\s*button\s*\{", text):
                 start = loop.end()
@@ -88,6 +97,20 @@ class SettingsChoiceControlsTest(unittest.TestCase):
                 if length is None or length > MAX_BUTTON_CHOICES:
                     too_many.append(f"{rel}:{text.count(chr(10), 0, loop.start()) + 1}: {loop.group(1).strip()}")
         self.assertEqual(too_many, [], "use a select for more than three options")
+
+    def test_ground_station_pages_use_the_shared_controls(self):
+        # The station's own choice and number fields are the shared SettingSelect /
+        # NumberWithUnit, so they look and name themselves like Client settings.
+        for rel in [
+            "src/telemetry_dashboard/settings/station_settings.rs",
+            "src/telemetry_dashboard/settings/station_parameters.rs",
+            "src/telemetry_dashboard/actions/actions_tab/mission_settings.rs",
+        ]:
+            text = (ROOT / rel).read_text()
+            self.assertNotRegex(text, r"\bselect\s*\{", rel + ": use form_controls::SettingSelect")
+            self.assertNotRegex(text, r'r#type\s*:\s*"number"', rel + ": use form_controls::NumberWithUnit")
+        browser = (ROOT / "tests/settings-choice-controls-browser.mjs").read_text()
+        self.assertIn("Back to all Ground Station settings", browser)
 
     def test_literal_lengths(self):
         self.assertEqual(literal_len('[("client", "Client"), ("station", "Ground Station")]'), 2)
