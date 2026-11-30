@@ -641,11 +641,11 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/fire_archive` | → `Archive` | Fire archive | view_data | M |
 | PATCH | `/api/fire_archive/{id}` | patch → `Fire` | Fire archive | send_commands | M |
 | GET | `/api/fire_archive/{id}/thrust` | → `Curve` | Fire archive | view_data | M |
-| GET | `/api/apogee_planner` | → planner `Status` | Apogee planner | view_data | H |
+| GET | `/api/apogee_planner` | → planner `Status` (below) | Apogee planner | view_data | H |
 | PUT | `/api/apogee_planner/settings` | settings → `Status` (merged into the stored settings; the UI sends back every field it was served, including ones it does not model; another `version` → 409) | same | send_commands | M |
 | POST | `/api/apogee_planner/compute` | `{}` → `Plan` | same | send_commands | M |
-| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied` | same | send_commands | M |
-| POST | `/api/apogee_planner/weather/fetch` | `{}` → `Weather` | same | send_commands | M |
+| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Use as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the N2 regulator, outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
+| POST | `/api/apogee_planner/weather/fetch` | `{}` → `Weather`; 429 while one runs; within 60 s of the last request the cache is returned | same | send_commands | M |
 | POST | `/api/apogee_planner/sim_environment/apply` | `{}` → any | same | send_commands | M |
 | POST | `/api/apogee_planner/calibrate_flight` | `{actual_apogee_m}` → `Status` | same | send_commands | M |
 | POST | `/api/apogee_planner/ork` | OpenRocket file (octet-stream) → `Status` | same | send_commands | M |
@@ -754,6 +754,45 @@ p95}`, `landing_ellipse {center_lat_deg, center_lon_deg, semi_major_m,
 semi_minor_m, major_bearing_deg, confidence, polygon}`, `landing_points`),
 `warnings[]` (text) and `overlay` (a `MapOverlay`).
 
+Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
+`last_plan`, `applied`, `weather_cache`, `vehicle`, `motor_fit`, `apply_gate`,
+`post_flight`, `flight_calibration` and `online_request_preview`:
+
+- `apply_preview` (null without a plan): `{plan_id, computed_ms, from: Targets,
+  to: Targets, warnings[], basis, allowed, refusal}` — the confirmation of
+  "Use as fill targets" is built from it (old → new, each warning, `basis` =
+  the plan it came from); `refusal` is the station's reason when `allowed` is
+  false.
+- `available_fires[]`: `{id, label, fill_kg, impulse_ns, impulse_sigma_ns,
+  tank_psi_at_ignition, ambient_c, has_thrust_curve, selected}`; the
+  selection is the setting `fit_fire_ids` (null: every fire).
+- `station_limits`: `{regulators: {n2_psi, n2o_psi, source},
+  launch_mass_window_kg: [min, max] | null, fill_tolerance_kg}`.
+- `station_pressure`: `{pressure_pa, age_s, source}` | null (FC barometer on
+  the pad, used when the setting `use_station_pressure` is on).
+- `weather_fetch`: `{last_attempt_ms, last_error, in_flight, min_interval_s,
+  auto_refresh_s, auto_max_age_s}`.
+- `recovery`: `{source: "ork" | "vehicle.json", config, devices[{name, kind,
+  cd, area_m2, deploy_event, deploy_altitude_agl_m, deploy_delay_s}], notes[]}`.
+- `openrocket_check[]`: `{name, status, dry_mass_kg, propellant_kg,
+  rod_length_m, rod_angle_deg, wind_mps, site_msl_m, openrocket: Summary,
+  station: Summary, apogee_error_pct}` with `Summary` = `{apogee_m,
+  max_velocity_mps, time_to_apogee_s, rail_exit_mps, max_mach}`.
+
+Settings add `weather_source: "auto"`, `manual_weather.relative_humidity_pct`,
+`fit_fire_ids`, `use_station_pressure` and `landing_samples` (the UI sends
+back what it does not edit). `Plan` adds `sensitivity[] {factor, label,
+minus_apogee_m, plus_apogee_m, sigma_m}`, `apogee_per_kg_m`, `landing_en_m`,
+`landing_zone {flight_plan_id, landing, landing_ellipse, apogee_m, samples,
+sigmas, compute_ms, drift_m, drift_bearing_deg, landing_s}` (the plan flown as
+a stored flight plan; the UI fetches `GET /api/flight_plans/{id}` to draw it
+on the map), `physics_fit {source, reduced_chi2, fire_ids, quality[], ...}`
+and, in `limits`, `fill_limit_sources[]`, `regulators` and
+`launch_mass_window_kg`. `weather` adds `relative_humidity_pct` and
+`pressure_source`; `surface_pressure_pa` may be null (standard pressure).
+Flight plan `dispersion.sigmas` adds `temp_k`, `fill_rel`, `main_deploy_m`
+and `drogue_delay_s`.
+
 `LosState` (`GET /api/los_prediction`, and the simulate reply):
 
     {"state": "predicting", "label": "Predicted: no signal", "advisory": true, "settings": {"enabled": true, "timeout_s": 5},
@@ -765,10 +804,13 @@ semi_minor_m, major_bearing_deg, confidence, polygon}`, `landing_points`),
      "wind_source": "manual", "overlay": {"…": "MapOverlay, kind los_prediction"}, "comparison": null, "history": []}
 
 - `state`: `idle` (not in flight or disabled), `armed` (in flight with
-  signal), `predicting` (no rocket packet for `timeout_s` between launch and
-  Landed), `resolved` (signal or a GPS fix came back; `comparison` =
+  signal), `predicting` (no rocket packet, or no rocket GPS fix, for
+  `timeout_s` between launch and Landed; packets without a position keep it
+  predicting), `resolved` (signal or a GPS fix came back; `comparison` =
   `{resolved_ms, resolved_by: "signal"|"gps_fix", predicted, actual, error_m,
   since_fix_s}`). `history` holds the last 10 comparisons.
+- While predicting: `basis` (what the estimate stands on, in words) and
+  `deployments_seen {drogue, main}`.
 - Every field except `state`, `label`, `advisory`, `settings` and `history`
   may be null.
 - The Map tab shows the card and overlay while `predicting` or `resolved`.
@@ -1001,7 +1043,11 @@ While a loss-of-signal prediction is `predicting`, `targets` in
 `{"id": "rocket_predicted", "label": "Predicted: no signal", "lat", "lon",
 "alt_m", "age_ms": <since the last fix>, "stale": false, "source":
 "Prediction", "fallback": false, "predicted": true}`. Every other target
-carries `"predicted": false`. Watches draw it distinctly and never as the
+carries `"predicted": false`, except `landing_planned` (`"label": "Planned
+landing (prediction)"`, `"source": "Apogee plan"`, `"predicted": true`,
+`age_ms` since the plan was applied): the applied apogee plan's predicted
+landing, present until the rocket lands and while no loss-of-signal
+prediction runs. Watches draw it distinctly and never as the
 real rocket ([watch-companion.md](watch-companion.md)). The watches talk to the station directly only in direct
 mode, with a watch token issued through the phone.
 

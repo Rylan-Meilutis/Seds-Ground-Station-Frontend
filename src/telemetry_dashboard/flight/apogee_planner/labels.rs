@@ -70,6 +70,7 @@ pub(crate) fn provider_label(provider: &str) -> &'static str {
         "open_meteo" => "Open-Meteo forecast",
         "manual" => "Manual entry",
         "cached" => "Cached forecast",
+        "auto" => "Automatic",
         _ => "Unknown source",
     }
 }
@@ -99,14 +100,23 @@ pub(crate) fn rail_exit_low(plan: &Plan) -> bool {
     plan.rail_exit_mps > 0.0 && plan.rail_exit_mps < MIN_RAIL_EXIT_MPS
 }
 
-/// Why Apply is unavailable, or None. The station's own reason comes first.
+/// Why "Use as fill targets" is unavailable, or None: the same gate as
+/// editing the fill targets by hand (command permission, Actions enabled when
+/// the layout requires it), then the station's own reason.
 pub(crate) fn apply_disabled_reason(
     status: &Status,
     plan: Option<&Plan>,
     can_send: bool,
+    fill_targets_editable: bool,
 ) -> Option<String> {
     if !can_send {
-        return Some("Command permission is required to apply a plan.".into());
+        return Some("Command permission is required to set the fill targets.".into());
+    }
+    if !fill_targets_editable {
+        return Some(
+            "Actions are disabled: enable Actions to change the fill targets, as for a manual edit."
+                .into(),
+        );
     }
     if !status.apply_gate.allowed {
         return Some(
@@ -123,7 +133,62 @@ pub(crate) fn apply_disabled_reason(
     if !plan.reachable() {
         return Some("This plan does not reach the target; it cannot be applied.".into());
     }
+    if let Some(p) = status
+        .apply_preview
+        .as_ref()
+        .filter(|p| p.plan_id == plan.id)
+        && !p.allowed
+    {
+        return Some(
+            p.refusal
+                .clone()
+                .unwrap_or_else(|| "The station refuses this plan now.".into()),
+        );
+    }
     None
+}
+
+/// The confirmation for "Use as fill targets": the station's preview (old →
+/// new, every warning, the plan it came from) when it has one for this plan.
+pub(crate) fn preview_lines(preview: &ApplyPreview) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "Nitrous fill mass target: {:.2} kg → {:.2} kg.",
+            preview.from.nitrous_target_mass_kg, preview.to.nitrous_target_mass_kg
+        ),
+        format!(
+            "Supercharge pressure target: {:.0} psi → {:.0} psi.",
+            preview.from.nitrous_target_pressure_psi, preview.to.nitrous_target_pressure_psi
+        ),
+    ];
+    lines.extend(preview.warnings.iter().map(|w| format!("Warning: {w}")));
+    if !preview.basis.is_empty() {
+        lines.push(format!("From: {}", preview.basis));
+    }
+    lines.push("Only these two nitrous targets change, as when editing them by hand. The fill is not started and nothing is actuated. The station logs who set them and from which plan.".into());
+    lines
+}
+
+/// "±1σ" rows of the band, factor by factor.
+pub(crate) fn sensitivity_rows(plan: &Plan, unit: &str) -> Vec<(String, String, String)> {
+    plan.sensitivity
+        .iter()
+        .map(|f| {
+            (
+                f.label.clone(),
+                format!(
+                    "{} … {}",
+                    altitude_label(f.minus_apogee_m, unit),
+                    altitude_label(f.plus_apogee_m, unit)
+                ),
+                format!(
+                    "±{:.0} {}",
+                    to_unit(f.sigma_m, unit),
+                    if is_feet(unit) { "ft" } else { "m" }
+                ),
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn confirm_lines(plan: &Plan, unit: &str) -> Vec<String> {
@@ -242,18 +307,81 @@ pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
             ),
         ),
     ];
+    if plan.apogee_per_kg_m > 0.0 {
+        rows.push((
+            "Apogee per kg of fill".to_owned(),
+            format!(
+                "{:.0} {}/kg",
+                to_unit(plan.apogee_per_kg_m, unit),
+                if is_feet(unit) { "ft" } else { "m" }
+            ),
+        ));
+    }
+    let r = &plan.limits.regulators;
+    if r.n2_psi.is_some() || r.n2o_psi.is_some() {
+        let v = |x: Option<f64>| x.map_or("not set".to_owned(), |p| format!("{p:.0} psi"));
+        rows.push((
+            "Regulators".to_owned(),
+            format!("N2 {}, N2O {} ({})", v(r.n2_psi), v(r.n2o_psi), r.source),
+        ));
+    }
+    if let Some([lo, hi]) = plan.limits.launch_mass_window_kg {
+        rows.push((
+            "Launch mass window".to_owned(),
+            format!("{lo:.2}–{hi:.2} kg"),
+        ));
+    }
+    if let Some(z) = plan.landing_zone.as_ref() {
+        if let Some(l) = z.landing.as_ref() {
+            let zone = z
+                .landing_ellipse
+                .as_ref()
+                .map(|e| {
+                    format!(
+                        "; 95% zone {:.0} × {:.0} m along {:.0}° ({} flights)",
+                        2.0 * e.semi_major_m,
+                        2.0 * e.semi_minor_m,
+                        e.major_bearing_deg,
+                        z.samples
+                    )
+                })
+                .unwrap_or_default();
+            rows.push((
+                "Predicted landing".to_owned(),
+                format!("{:.5}, {:.5}{zone}", l.lat_deg, l.lon_deg),
+            ));
+        }
+    }
+    let pressure = plan
+        .weather
+        .pressure_source
+        .as_deref()
+        .map(|src| format!(" (pressure: {src})"))
+        .unwrap_or_default();
+    let hpa = plan
+        .weather
+        .surface_pressure_pa
+        .map_or("standard pressure".to_owned(), |p| {
+            format!("{:.0} hPa", p / 100.0)
+        });
+    let humidity = plan
+        .weather
+        .relative_humidity_pct
+        .map(|h| format!(", {h:.0} % RH"))
+        .unwrap_or_default();
     rows.push((
         "Weather used".to_owned(),
         format!(
-            "{}, {} — {:.1} °C, {:.0} hPa, wind {:.1} m/s from {:.0}° (gust {:.1})",
+            "{}, {} — {:.1} °C, {hpa}, wind {:.1} m/s from {:.0}° (gust {:.1})",
             provider_label(&plan.weather.provider),
             age_label(plan.weather_age_s),
             plan.weather.surface_temp_c,
-            plan.weather.surface_pressure_pa / 100.0,
             plan.weather.wind_mps,
             plan.weather.wind_from_deg,
             plan.weather.gust_mps
-        ),
+        ) + &humidity
+            + &format!(", {} level(s) aloft", plan.weather.levels.len())
+            + &pressure,
     ));
     rows
 }

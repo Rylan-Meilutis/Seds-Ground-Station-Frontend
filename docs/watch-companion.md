@@ -657,6 +657,15 @@ target:
   "Predicted: no signal"). A prediction the phone received more than 30 s
   ago is dropped rather than shown frozen; a station without the route
   (404 three times in a row) is asked only every 30 s.
+* Before a flight (and in flight while the signal holds), the station also
+  lists the applied apogee plan's predicted landing as `landing_planned`
+  (`"label":"Planned landing (prediction)"`, `"source":"Apogee plan"`,
+  `"predicted":true`, `age_ms` since the plan was applied). It is gone after
+  Landed and while `rocket_predicted` is shown. It is in `/api/watch/status`
+  (direct link) only; the phone relay does not add it. A watch with a compass
+  target selection shows it only when `landing_planned` is selected; with no
+  selection it lists every target and draws this one as a prediction
+  (`predicted: true`).
 * `rocket_predicted` is never in `settings.compass.targets`: the compass
   lists it right after `rocket` whenever `rocket` is selected (and not
   otherwise). Tap cycles to it like any target. The rocket's own items

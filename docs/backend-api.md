@@ -1602,3 +1602,21 @@ layout file's `live_diagrams` map (mode → view id). See
 [live-diagrams.md](live-diagrams.md).
 
 Flight-state wire codes follow the flight computer: `11` is `Descent`, `12` is `Reefing`, and `13` is `Landed`. Layout, vehicle and rundown phase maps returned by the backend include `flight_phase_version: 1`. Saved maps without that field are converted on read, preserving their original numeric phase meaning; this requires no database migration. Vehicle and broadcast mutations require `flight_phase_version: 1` in the vehicle or rundown object. Requests from an older UI that drops this field are rejected without changing saved settings; reload the updated UI before editing. New clients preserve the returned version when editing a map and omit version 0 when talking to older backends.
+
+## Apogee planner (Settings → Flight)
+
+`GET /api/apogee_planner` serves everything the planner panel shows; the UI
+adds nothing of its own. A plan (`POST /api/apogee_planner/compute`) is the
+N2O fill mass and supercharge pressure for the target apogee, from the
+station's weather (forecast with winds and temperatures aloft, cached, FC
+barometer, or manual entry), its archive fires (`fit_fire_ids` narrows them)
+and its vehicle (the default or an imported `.ork`, with its recovery). The
+panel shows the band factor by factor, the landing zone ("Show trajectory and
+landing zone on the map" fetches `GET /api/flight_plans/{landing_zone.flight_plan_id}`
+and draws it on the Map tab), the OpenRocket check, and the station limits.
+"Use as fill targets…" (`POST /api/apogee_planner/apply {plan_id}`) is enabled
+only when a manual fill-target edit would be (command permission; Actions
+enabled when the layout requires it) and the station's `apply_preview.allowed`
+is true; its confirmation lists old → new, every warning and the plan it came
+from. Shapes: [backend-contract.md](backend-contract.md) section 5.8.1; the
+station's documentation: GroundStation26 `docs/apogee-planner.md`.
