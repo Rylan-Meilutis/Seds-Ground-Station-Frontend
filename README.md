@@ -12,6 +12,17 @@ GSE limits, plumbing configuration, station clocks and paired-setting conflicts.
 Station editors retain backend permissions, interlocks and explicit save controls.
 The DAQ input selector is no longer duplicated in Data or Calibration.
 
+Equipment values set ahead of an operation, such as the N2 and N2O regulator set
+pressures and the N2 bottle pressure, come from the station as a generic list
+(`GET /api/station/parameters`, [backend-api.md](docs/backend-api.md#get-apistationparameters)).
+Before an operation, open **Settings → Ground Station → Fill & launch**, read the
+regulator dials and the bottle gauge, enter them in the **Fill system supply**
+card and press **Save**; the (i) button beside each value says what uses it.
+Values outside the station's range are flagged before anything is sent, **Use
+default** returns a value to the station's default, and accounts without command
+permission see the card read-only. A parameter the station adds appears in the
+section it names without a UI change.
+
 Calibration keeps sensor selection, guided capture, points and fit review together.
 Advanced fitting tools and temperature diagnostics are secondary sections.
 Changing the page layout does not alter captured samples or calibration math.

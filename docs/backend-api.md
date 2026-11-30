@@ -677,6 +677,65 @@ Response type:
 
 Request and response are the same shape as `GET /api/fill_targets`.
 
+### `GET /api/station/parameters`
+
+Equipment values the operators set ahead of time (GroundStation26
+`docs/backend/station-parameters.md`): today the N2 and N2O regulator set
+pressures and the N2 bottle pressure. The UI renders whatever the list holds
+in Settings → Ground Station: the section named by `section` (`mission` = Fill
+& launch, `loadcells`, `sequences`, `flight`, `network`, `safety`,
+`administration`; any other key shows under Fill & launch), one card per
+`group` in list order, each parameter with its unit, range, default and `help`
+behind (i). Read only when `editable` is false.
+
+```json
+{
+  "version": 1,
+  "revision": 0,
+  "parameters": [
+    {
+      "id": "n2o_regulator_set_psi",
+      "label": "N2O regulator set pressure",
+      "section": "mission",
+      "group": "Fill system supply",
+      "unit": "psi",
+      "type": "number",
+      "min": 0.0,
+      "max": 1500.0,
+      "step": 5.0,
+      "default": 800.0,
+      "value": 800.0,
+      "configured": false,
+      "help": "The outlet pressure the nitrous bottle's regulator is set to. ...",
+      "edit_permission": "send_commands",
+      "editable": true,
+      "updated_at_ms": null,
+      "updated_by": null
+    }
+  ]
+}
+```
+
+- `type`: `number` or `integer` (whole numbers only). `step` is the input
+  increment; the station checks only the range.
+- `value` is the effective value (`default` unless `configured`).
+- `edit_permission`: `send_commands` or `admin`; `editable` is for the
+  requesting account.
+
+### `PUT /api/station/parameters`
+
+```json
+{"expected_revision": 0, "values": {"n2o_regulator_set_psi": 650, "n2_bottle_psi": null}}
+```
+
+Only the changed values; `null` returns a parameter to its default. All or
+nothing. 200 returns the list (as `GET`). Refusals are `{"error": "..."}`:
+400 malformed or unknown id, 403 without the parameter's `edit_permission`,
+409 stale `expected_revision` (adds `current`, the list now; the UI reloads),
+422 out of range or not a whole number. Each change is a station message and
+an entry in `GET /api/station/parameters/audit`
+(`{entries:[{at_ms, by, id, label, from, to, reset}]}`).
+
 ### `GET /api/calibration_config`
 
 Response type:

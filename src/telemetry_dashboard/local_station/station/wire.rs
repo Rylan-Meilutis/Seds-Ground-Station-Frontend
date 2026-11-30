@@ -186,7 +186,7 @@ pub(super) fn state_wire(
 
 /// Station settings a replay bundle snapshots (GroundStation26
 /// `recording_bundle_settings`); a session without them says so.
-pub(crate) const STATION_SETTINGS: [&str; 8] = [
+pub(crate) const STATION_SETTINGS: [&str; 9] = [
     "/api/fill_targets",
     "/api/flight_setup",
     "/api/auto_zero",
@@ -195,6 +195,7 @@ pub(crate) const STATION_SETTINGS: [&str; 8] = [
     "/api/fc/launch-site",
     "/api/safety/about",
     "/api/apogee_planner",
+    "/api/station/parameters",
 ];
 
 /// Routes that only a live station can answer, with what the panel says.

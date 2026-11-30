@@ -129,6 +129,15 @@ pub(crate) const COVERED: &[&str] = &[
     "requests/gse-self-test-confirmation",
     "rrls/status",
     "rrls/status-relaying",
+    // Settings > Ground Station station parameters
+    // (settings/station_parameters/tests.rs).
+    "station-parameters/audit",
+    "station-parameters/list-operator",
+    "station-parameters/list-viewer",
+    "station-parameters/put-conflict",
+    "station-parameters/put-forbidden",
+    "station-parameters/put-invalid",
+    "station-parameters/put-saved",
     "station-mode/status",
     "station-modes/confirm-accepted",
     "station-modes/prepare-in-process",
