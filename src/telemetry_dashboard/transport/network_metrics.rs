@@ -162,7 +162,11 @@ pub(in crate::telemetry_dashboard) fn note_ws_connection_notification(
     let item = PersistentNotification {
         id: now_ms as u64,
         timestamp_ms: now_ms,
-        message: format!("{} connection lost. Reconnecting…", auth::station_name()),
+        message: ws_disconnect_message(
+            &auth::station_name(),
+            reason,
+            super::link_resilience::os_reports_network_down(),
+        ),
         persistent: false,
         action_label: None,
         action_cmd: None,
@@ -192,6 +196,26 @@ pub(in crate::telemetry_dashboard) fn note_ws_connection_notification(
     let mut unread_vec: Vec<u64> = unread.into_iter().collect();
     unread_vec.sort_unstable();
     unread_notification_ids.set(unread_vec);
+}
+
+/// The one disconnect notice. A "no route" failure (ENETUNREACH or
+/// EHOSTUNREACH, or the OS saying the path is down) is this device's network
+/// or VPN being down, not the station failing, and says so.
+pub(in crate::telemetry_dashboard) fn ws_disconnect_message(
+    station: &str,
+    reason: &str,
+    os_network_down: bool,
+) -> String {
+    let network_down = os_network_down
+        || super::link_resilience::classify_link_error(reason)
+            == super::link_resilience::LinkFailure::NetworkDown;
+    if network_down {
+        format!(
+            "{station} connection lost. Reconnecting… This device's network is down (no route to the station); reconnecting as soon as it returns."
+        )
+    } else {
+        format!("{station} connection lost. Reconnecting…")
+    }
 }
 
 pub(in crate::telemetry_dashboard) fn clear_ws_connection_notification(
@@ -293,5 +317,43 @@ pub(in crate::telemetry_dashboard) fn note_http_rtt_ms(rtt_ms: f64) {
             Some(prev) => prev * 0.82 + rtt_ms * 0.18,
             None => rtt_ms,
         });
+    }
+}
+
+#[cfg(test)]
+mod disconnect_message_tests {
+    use super::*;
+
+    #[test]
+    fn unreachable_network_is_named_once_in_the_disconnect_notice() {
+        let down = ws_disconnect_message(
+            "GroundStation",
+            "[WS] connect failed: IO error: Network is unreachable (os error 51)",
+            false,
+        );
+        assert!(
+            down.starts_with(WS_DISCONNECT_NOTIFICATION_PREFIX),
+            "{down}"
+        );
+        assert!(down.contains("network is down"), "{down}");
+        let timeout =
+            ws_disconnect_message("GroundStation", "[WS] connect timed out after 8s", false);
+        assert_eq!(timeout, WS_DISCONNECT_NOTIFICATION_PREFIX);
+        // The OS path monitor alone is enough.
+        assert!(
+            ws_disconnect_message("GroundStation", "websocket closed", true)
+                .contains("network is down")
+        );
+        // Both variants are the same single notice (replaced, never stacked).
+        let notice = |message: String| PersistentNotification {
+            id: 1,
+            timestamp_ms: 1,
+            message,
+            persistent: false,
+            action_label: None,
+            action_cmd: None,
+        };
+        assert!(is_ws_disconnect_notification(&notice(down)));
+        assert!(is_ws_disconnect_notification(&notice(timeout)));
     }
 }

@@ -54,7 +54,9 @@ once, so the views showing it update too.
 - Watch updates, the Live Activity / ongoing notification, proximity
   reporting, voice and search track: these run from native services and the
   data model, not from page rendering.
-- Reconnects (1.5 s back-off while hidden instead of 250 ms).
+- Reconnects (exponential back-off with jitter: from 250 ms up to 10 s while
+  visible, at least 1.5 s and up to 30 s while hidden; an OS network change
+  reconnects at once).
 
 When the page shows again the dashboard redraws at once (in the browser the
 header clock wakes on `visibilitychange`; in the native apps the visibility

@@ -7,6 +7,7 @@ pub(super) mod dashboard_history;
 pub(super) mod incoming_epoch;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(super) mod incoming_epoch_native_tests;
+pub(crate) mod link_resilience;
 pub(super) mod network_metrics;
 pub(super) mod reseed_buffer;
 pub(crate) mod station_link;

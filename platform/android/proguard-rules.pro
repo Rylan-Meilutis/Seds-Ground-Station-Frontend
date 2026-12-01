@@ -4,6 +4,7 @@
 -keep class com.ubseds.gs26.SearchTrackBridge { *; }
 -keep class com.ubseds.gs26.OpenedFileBridge { *; }
 -keep class com.ubseds.gs26.VoiceAudioBridge { *; }
+-keep class com.ubseds.gs26.NetworkPathBridge { *; }
 -keep,includedescriptorclasses class org.rustls.platformverifier.** { *; }
 -keep public class com.google.vending.licensing.ILicensingService { void <init>(); }
 -keep public class com.android.vending.licensing.ILicensingService { void <init>(); }
