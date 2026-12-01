@@ -12,15 +12,26 @@
 //   window.__gs26_flight_track + 'gs26-flight-track' event   the same doc as setTrack
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
+//   window.__gs26_user_alt/_alt_ref, __gs26_rocket_alt/_alt_ref, stations' alt_m/alt_ref   heights and their datum
+// Markers stand at their real height (converted to the terrain's datum by terrain.js) with a thin
+// line down to the ground and their height above it; without an altitude they sit on the ground.
 // On-map controls match the 2D map's (static/ground_map/): zoom, locate (off -> follow me -> follow me
 // heading up -> off; dragging the map ends following) and the compass (reset north, shown when rotated).
+// The locate button's icons, labels and colours are the 2D map's (LOCATE_ICONS; tests/map-3d.test.mjs).
+// Switching 2D <-> 3D keeps the view: centre, zoom (as the camera distance at the same ground scale),
+// bearing and the follow mode pass between the views (viewState / setViewState, the 2D map's
+// getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres.
+// The ground follows the view: wantedTerrainCentre() tells the app (map_3d.rs) where to fetch the
+// station's heightmap next when the view moves away from the ground built so far.
+// Load and camera problems (no DEM, imagery tiles failing, a camera that is not a number or under the
+// ground, lost WebGL context) are queued, rate-limited, on window.__gs26_map3d_log for the app's log.
 // One-finger drag orbits the way MapLibre rotates: dragging right turns the map with the finger.
 // Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi.
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
 import {gpsToLocal, validGps} from './replay-scene.js';
-import {loadTerrain, groundOffset, TERRAIN_DEFAULTS} from './terrain.js';
+import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
@@ -29,6 +40,8 @@ export const PHASE_ORDER = Object.freeze(['pad', 'boost', 'coast', 'apogee', 'dr
 export const LOS_COLOR = '#f472b6', PLAN_ELLIPSE_COLOR = '#a78bfa', SWATH_COLOR = '#22c55e', UNCOVERED_COLOR = '#ef4444';
 export const SEARCHER_COLORS = Object.freeze(['#0ea5e9', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']);
 const VIEWS = new Set();
+/** The 3D tilt last used, so switching back to 3D keeps it (the 2D map has none). */
+let lastTilt = null;
 // The rocket and viewer markers, shared with the 2D map (static/ground_map/03_geometry_and_markers.js
 // draws the same path and colours; tests/map-3d.test.mjs checks they stay identical).
 export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15.2 20.6H8.8L5.2 22.5V19L8 16.4V11.2C8 7.2 9.3 3.7 12 1.5Z';
@@ -56,6 +69,73 @@ export function nextFollowMode(mode, compass) {
   if (mode === 'follow') return compass ? 'user-up' : 'idle';
   return mode === 'user-up' ? 'idle' : 'follow';
 }
+// ---- the locate button (identical in static/ground_map/06_controls_and_sources.js)
+/** Not following: an outline arrow. Following: the same arrow filled. Heading up: an upright arrow. */
+export const LOCATE_ICON_IDLE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICON_FOLLOW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICON_USER_UP = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 2.5L19.5 20.5L12 16.6L4.5 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICONS = Object.freeze({idle: LOCATE_ICON_IDLE, follow: LOCATE_ICON_FOLLOW, 'user-up': LOCATE_ICON_USER_UP});
+/** Following: white on a solid blue button with a light ring, in light and dark themes alike. */
+export const LOCATE_ACTIVE_BACKGROUND = '#1d4ed8', LOCATE_ACTIVE_TEXT = '#ffffff', LOCATE_ACTIVE_RING = '#93c5fd';
+/** What the locate button says in each mode (its label and tooltip). */
+export function locateLabel(mode, compass) {
+  if (mode === 'user-up') return 'Following your location, heading up. Tap to stop following';
+  if (mode === 'follow') return compass ? 'Following your location. Tap for heading up' : 'Following your location. Tap to stop following';
+  return 'Not following your location. Tap to follow';
+}
+
+// ---- keeping the view across the 2D/3D switch
+/** MapLibre's ground resolution (512 px tiles): metres per pixel at a latitude and zoom. */
+export function metresPerPixel(lat, zoom) {return 40075016.686 * Math.cos(rad(lat)) / (512 * 2 ** zoom);}
+/** The camera distance that shows the ground at the target at the 2D map's scale for that zoom. */
+export function distanceForZoom(zoom, lat, heightPx, fovDeg = 50) {
+  return metresPerPixel(lat, zoom) * heightPx / (2 * Math.tan(rad(fovDeg) / 2));
+}
+/** The 2D zoom with the ground scale the 3D camera shows at its target. */
+export function zoomForDistance(distance, lat, heightPx, fovDeg = 50) {
+  return Math.log2(40075016.686 * Math.cos(rad(lat)) * heightPx / (512 * 2 * Math.tan(rad(fovDeg) / 2) * distance));
+}
+const FOLLOW_MODES = new Set(['idle', 'follow', 'user-up']);
+/** A view state is {lat, lon, zoom, bearing, follow} (the 2D map's, or this view's); null when unusable. */
+export function normalizeViewState(state) {
+  if (!state || typeof state !== 'object') return null;
+  const lat = Number(state.lat), lon = Number(state.lon), zoom = Number(state.zoom), bearing = Number(state.bearing);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Number.isFinite(zoom)) return null;
+  return {lat, lon, zoom, bearing: Number.isFinite(bearing) ? normalizeDeg(bearing) : 0, follow: FOLLOW_MODES.has(state.follow) ? state.follow : 'idle'};
+}
+
+// ---- the 3D map's log (window.__gs26_map3d_log; map_3d.rs writes it to frontend.log)
+const REPORTED = new Map();
+const REPORT_EVERY_MS = 60000, REPORT_QUEUE_MAX = 40;
+/** Queues one log line; a kind is logged at most once a minute. Returns whether it was queued. */
+export function report3d(kind, detail, now = Date.now()) {
+  const last = REPORTED.get(kind);
+  if (last != null && now - last < REPORT_EVERY_MS) return false;
+  REPORTED.set(kind, now);
+  const line = `${kind}: ${detail}`;
+  try {console.warn('[3D map]', line);} catch {}
+  if (typeof window === 'undefined') return true;
+  const queue = Array.isArray(window.__gs26_map3d_log) ? window.__gs26_map3d_log : (window.__gs26_map3d_log = []);
+  queue.push(line);if (queue.length > REPORT_QUEUE_MAX) queue.splice(0, queue.length - REPORT_QUEUE_MAX);
+  return true;
+}
+export function resetReports() {REPORTED.clear();}
+const fmt = (lat, lon) => `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+
+// ---- sky and haze: a gradient dome around the camera; the fog's colour is its horizon
+export const SKY_ZENITH = '#4f86c6', SKY_HORIZON = '#c9dcec';
+/** Sky colour at an elevation (sin of the angle above the horizon, -1..1). */
+export function skyColorAt(t) {
+  const k = Math.max(0, Math.min(1, t / 0.45)) ** 0.7;
+  const a = new T.Color(SKY_HORIZON), b = new T.Color(SKY_ZENITH);
+  return a.lerp(b, k);
+}
+/** Haze over the ground: from a little past the view's centre to a few ground widths beyond it. */
+export function hazeRange(distance, extent) {
+  const near = Math.max(1500, distance * 0.9 + extent * 0.3), far = Math.max(near + 4000, distance * 1.4 + extent * 1.6);
+  return {near, far};
+}
+
 /** Whether this device can give a compass heading (now or after the permission prompt). */
 export function compassPossible(heading) {
   if (Number.isFinite(heading)) return true;
@@ -91,13 +171,8 @@ const CONTROL_CSS = `
 .gs26-map3d-ctrl-group button+button{border-top:1px solid var(--gs26-border,#46566e)}
 .gs26-map3d-ctrl-group button:hover:not(:disabled){filter:brightness(1.15)}
 .gs26-map3d-ctrl-group button:focus-visible{outline:2px solid #60a5fa;outline-offset:-3px}
-.gs26-map3d-locate i{position:absolute;left:50%;top:50%;width:17px;height:17px;transform:translate(-50%,-50%);border:2px solid currentColor;border-radius:999px;box-sizing:border-box}
-.gs26-map3d-locate i::before,.gs26-map3d-locate i::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:currentColor}
-.gs26-map3d-locate i::before{width:2px;height:11px}.gs26-map3d-locate i::after{width:11px;height:2px}
-.gs26-map3d-locate[data-mode="follow"]{color:#60a5fa}.gs26-map3d-locate[data-mode="follow"] i{background:#60a5fa33}
-.gs26-map3d-locate[data-mode="user-up"]{color:#60a5fa}
-.gs26-map3d-locate[data-mode="user-up"] i{width:0;height:0;border:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:16px solid currentColor;border-radius:0;background:transparent;transform:translate(-50%,calc(-50% - 1px))}
-.gs26-map3d-locate[data-mode="user-up"] i::before,.gs26-map3d-locate[data-mode="user-up"] i::after{display:none}
+.gs26-map3d-locate i{display:grid;place-items:center;width:22px;height:22px;font-style:normal;line-height:0}
+.gs26-map3d-ctrl-group button.gs26-map3d-locate[data-mode="follow"],.gs26-map3d-ctrl-group button.gs26-map3d-locate[data-mode="user-up"]{background:${LOCATE_ACTIVE_BACKGROUND};color:${LOCATE_ACTIVE_TEXT};box-shadow:inset 0 0 0 2px ${LOCATE_ACTIVE_RING}}
 .gs26-map3d-north i{position:relative;display:block;width:18px;height:18px;transform-origin:50% 50%}
 .gs26-map3d-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
 .gs26-map3d-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
@@ -215,7 +290,12 @@ export class Map3dView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.maxPixelRatio || 1.5));
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
-    this.scene = new T.Scene();this.scene.background = new T.Color(0x9ec5e8);this.scene.fog = new T.Fog(0x9ec5e8, 60000, 160000);
+    this.scene = new T.Scene();this.scene.background = new T.Color(SKY_HORIZON);this.scene.fog = new T.Fog(SKY_HORIZON, 60000, 160000);
+    this.sky = this.makeSky();this.scene.add(this.sky);
+    // A lost GPU context (iOS frees them under memory pressure) is logged and redrawn when it returns.
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('webglcontextlost', e => {e.preventDefault();this.contextLost = true;host.dataset.webglContext = 'lost';report3d('webgl-context-lost', 'the 3D map lost its WebGL context; redrawing when it returns');});
+    canvas.addEventListener('webglcontextrestored', () => {this.contextLost = false;host.dataset.webglContext = 'restored';report3d('webgl-context-restored', 'the 3D map got its WebGL context back');this.terrainKey = '';this.rebuild();});
     this.scene.add(new T.HemisphereLight(0xffffff, 0x4b5563, 2.2));const sun = new T.DirectionalLight(0xffffff, 1.4);sun.position.set(-3, 5, 2);this.scene.add(sun);
     this.camera = new T.PerspectiveCamera(50, 1, 5, 400000);
     this.world = new T.Group();this.scene.add(this.world);
@@ -225,6 +305,10 @@ export class Map3dView {
     // The viewer and the rocket: DOM markers drawn like the 2D map's, placed at each render.
     this.userEl = document.createElement('div');this.userEl.className = 'gs26-map3d-marker gs26-map3d-user';this.userEl.innerHTML = userSvg();this.userEl.style.display = 'none';
     this.userHeadingEl = this.userEl.querySelector('.gs26-map3d-user-heading');
+    // The viewer's height above the ground, under the dot (only when above it).
+    this.userHeightEl = document.createElement('div');this.userHeightEl.className = 'gs26-map3d-user-height';
+    this.userHeightEl.style.cssText = 'display:none;position:absolute;left:32px;top:50px;transform:translateX(-50%);padding:1px 5px;border-radius:5px;background:#0f172acc;color:#f8fafc;font:600 11px/1.3 system-ui;white-space:nowrap';
+    this.userEl.append(this.userHeightEl);
     this.rocketEl = document.createElement('div');this.rocketEl.className = 'gs26-map3d-marker gs26-map3d-rocket';this.rocketEl.innerHTML = rocketSvg();this.rocketEl.style.display = 'none';
     this.labelLayer.append(this.userEl, this.rocketEl);
     this.legend = document.createElement('div');this.legend.className = 'gs26-map3d-legend';this.legend.setAttribute('role', 'list');this.legend.setAttribute('aria-label', 'Flight phase legend');
@@ -244,14 +328,73 @@ export class Map3dView {
     if (Array.isArray(window.__gs26_pending_stations)) this.stations = window.__gs26_pending_stations;
     if (window.__gs26_flight_track) this.doc = window.__gs26_flight_track;
     if (window.__gs26_map3d_buildings) this.buildingsDoc = window.__gs26_map3d_buildings;
-    host.dataset.webgl = 'true';VIEWS.add(this);this.rebuild();
+    host.dataset.webgl = 'true';VIEWS.add(this);
+    const start = normalizeViewState(opts.viewState);if (start) this.setViewState(start);
+    this.rebuild();
+  }
+
+  /** A gradient dome (horizon to zenith) drawn behind everything and kept around the camera. */
+  makeSky() {
+    const g = new T.SphereGeometry(300000, 32, 16), pos = g.getAttribute('position'), colors = [];
+    for (let i = 0; i < pos.count; i++) {const c = skyColorAt(pos.getY(i) / 300000);colors.push(c.r, c.g, c.b);}
+    g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+    const sky = new T.Mesh(g, new T.MeshBasicMaterial({vertexColors: true, side: T.BackSide, fog: false, depthWrite: false, depthTest: false}));
+    sky.name = 'sky';sky.renderOrder = -1;sky.frustumCulled = false;
+    return sky;
+  }
+
+  // ---- the view across the 2D/3D switch
+  /** The view as the 2D map understands it: {lat, lon, zoom, bearing, follow}; null before there is a scene. */
+  viewState() {
+    if (!this.origin) return null;
+    const focus = this.follow !== 'idle' && this.userPosition() ? this.userPosition() : [this.target.x, this.target.y, this.target.z];
+    const [lat, lon] = this.gpsOf(focus[0], focus[2]);
+    const heightPx = this.host?.clientHeight || 600;
+    return {lat, lon, zoom: zoomForDistance(this.distance, lat, heightPx, this.camera?.fov || 50), bearing: this.bearing, follow: this.follow, tilt: this.phi};
+  }
+  /** Takes a view state (the 2D map's): the same centre, ground scale, bearing and follow mode. */
+  setViewState(state) {
+    const v = normalizeViewState(state);if (!v) return false;
+    this.pendingView = v;
+    if (Number.isFinite(state.tilt)) this.phi = Math.max(0.12, Math.min(1.52, state.tilt));
+    this.follow = v.follow;this.bearing = v.bearing;this.northAnim = null;
+    const heightPx = this.host?.clientHeight || 600;
+    this.distance = Math.max(80, Math.min(250000, distanceForZoom(v.zoom, v.lat, heightPx, this.camera?.fov || 50)));
+    if (this.origin) this.placePendingView();
+    this.updateControls();this.invalidate();
+    return true;
+  }
+  placePendingView() {
+    const v = this.pendingView;if (!v || !this.origin) return false;
+    const l = this.local(v.lat, v.lon, this.origin[2]);if (!l) return false;
+    this.target.set(l[0], this.heightAt(l[0], l[2]), l[2]);this.pendingView = null;this.cameraPlaced = true;
+    return true;
+  }
+  /** [lat, lon] of a local point on the ground. */
+  gpsOf(x, z) {return localToGps(this.origin[0], this.origin[1], x, -z);}
+  /** Where the ground should be centred: the view's centre once it is well away from the ground built so far. */
+  wantedTerrainCentre() {
+    if (!this.origin) return null;
+    const u = this.follow !== 'idle' ? this.userPosition() : null, focus = u ? [u[0], u[2]] : [this.target.x, this.target.z];
+    if (!focus.every(Number.isFinite)) return null;
+    const current = this.terrainCentre || [this.origin[0], this.origin[1]];
+    const at = this.local(current[0], current[1], this.origin[2]) || [0, 0, 0];
+    const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;
+    if (Math.hypot(focus[0] - at[0], focus[1] - at[2]) < extent * 0.3) return current;
+    const [lat, lon] = this.gpsOf(focus[0], focus[1]);
+    return [Math.round(lat * 1000) / 1000, Math.round(lon * 1000) / 1000];
   }
 
   // ---- inputs
   setTrack(doc, {at_ms} = {}) {this.doc = doc && typeof doc === 'object' ? doc : null;this.atMs = at_ms;this.rebuild();}
   setOverlays(list) {this.overlays = Array.isArray(list) ? list.slice(0, MAX_OVERLAYS) : [];this.rebuildOverlays();this.renderLegend();this.invalidate();}
-  setStations(list) {this.stations = Array.isArray(list) ? list : [];this.rebuildStations();this.invalidate();}
-  setTerrain(heightmap, status) {this.heightmap = heightmap || null;if (status !== undefined) this.status = status;this.terrainKey = '';this.rebuild();}
+  setStations(list) {this.stations = Array.isArray(list) ? list : [];if (!this.origin) {this.rebuild();return;}this.rebuildStations();this.invalidate();}
+  /** centre: [lat, lon] the heightmap was fetched around (the ground's centre), else the origin. */
+  setTerrain(heightmap, status, centre) {
+    this.heightmap = heightmap || null;if (status !== undefined) this.status = status;
+    if (Array.isArray(centre) && Number.isFinite(centre[0]) && Number.isFinite(centre[1])) this.terrainCentre = [centre[0], centre[1]];
+    this.terrainKey = '';this.rebuild();
+  }
   setOrigin(origin) {this.fallbackOrigin = origin;this.rebuild();}
   setDropLines(on) {this.dropLines = !!on;this.rebuildTrack();this.invalidate();}
   setShadow(on) {this.shadow = !!on;this.rebuildTrack();this.invalidate();}
@@ -262,9 +405,14 @@ export class Map3dView {
   readPositions() {
     const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;};
     const user = pair('__gs26_user_lat', '__gs26_user_lon'), rocket = pair('__gs26_rocket_lat', '__gs26_rocket_lon');
+    const userAlt = user ? orthometricHeight(window.__gs26_user_alt, window.__gs26_user_alt_ref, user[0], user[1]) : null;
+    const rocketAlt = rocket ? orthometricHeight(window.__gs26_rocket_alt, window.__gs26_rocket_alt_ref, rocket[0], rocket[1]) : null;
+    const altChanged = (a, b) => (a == null) !== (b == null) || (a != null && Math.abs(a - b) >= 1);
+    const heightsChanged = altChanged(userAlt, this.userAlt) || (!this.trackRocket && altChanged(rocketAlt, this.rocketAlt));
+    this.userAlt = userAlt;this.rocketAlt = rocketAlt;
     // About a metre; the live rocket matters only while there is no track to draw it from.
     const same = (a, b) => (!a && !b) || (a && b && Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5);
-    const changed = !same(user, this.user) || (!this.trackRocket && !same(rocket, this.liveRocket));
+    const changed = !same(user, this.user) || (!this.trackRocket && !same(rocket, this.liveRocket)) || heightsChanged;
     if (changed || !same(user, this.user)) this.user = user;
     if (!same(rocket, this.liveRocket)) this.liveRocket = rocket;
     const flag = user ? 'true' : 'false';
@@ -274,6 +422,7 @@ export class Map3dView {
   /** Telemetry moves the markers many times a second: redraw at most every 250 ms, and only for a visible change. */
   setPositions() {
     if (!this.readPositions() || this.positionsTimer) return;
+    if (!this.origin && this.user) {this.rebuild();return;}
     const due = Math.max(0, (this.positionsAt || 0) + 250 - performance.now());
     this.positionsTimer = setTimeout(() => {this.positionsTimer = null;this.positionsAt = performance.now();if (this.disposed) return;this.rebuildGuide();this.invalidate();}, due);
   }
@@ -306,14 +455,27 @@ export class Map3dView {
     if (!this.renderer || !this.buildings) return;
     const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
     this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
+    const doc = this.buildingsDoc;
+    if (doc && this.origin && this.buildingsEnabled) {
+      if (doc.available !== true) report3d('buildings-unavailable', `the station sent no 3D buildings${doc.reason ? ': ' + doc.reason : ''}`);
+      else if (!stats.tiles) report3d('buildings-undecoded', `the station's buildings reply (${doc.buildings ?? '?'} buildings, ${Array.isArray(doc.tiles) ? doc.tiles.length : 0} tiles) had no usable tile`);
+    }
   }
 
-  /** The scene origin: the track's first fix (the pad), else the configured fallback. */
+  /**
+   * The scene origin: the track's first fix (the pad), else the app's fallback (the station's launch
+   * site), else the station's saved pad, else the viewer. Never 0,0: a missing point is no origin.
+   */
   pickOrigin() {
     const first = (this.doc?.points || []).find(p => validGps([p.latitude, p.longitude, p.altitude_m]));
     if (first) return [first.latitude, first.longitude, first.altitude_m];
+    const alt = () => Number.isFinite(this.heightmap?.min_m) ? this.heightmap.min_m : 0;
+    const usable = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
     const f = this.fallbackOrigin;
-    if (Array.isArray(f) && Number.isFinite(f[0]) && Number.isFinite(f[1])) return [f[0], f[1], Number.isFinite(f[2]) ? f[2] : (this.heightmap?.min_m ?? 0)];
+    if (Array.isArray(f) && usable(f[0], f[1])) return [f[0], f[1], Number.isFinite(f[2]) ? f[2] : alt()];
+    const pad = this.stations.find(s => s?.role === 'pad' && usable(Number(s.lat), Number(s.lon)));
+    if (pad) return [Number(pad.lat), Number(pad.lon), alt()];
+    if (this.user && usable(this.user[0], this.user[1])) return [this.user[0], this.user[1], alt()];
     return null;
   }
 
@@ -321,34 +483,71 @@ export class Map3dView {
     if (!this.renderer) return;
     const origin = this.pickOrigin();
     const moved = !this.origin || !origin || Math.hypot(...(gpsToLocal([origin[0], origin[1], this.origin[2]], this.origin) || [1e9, 0, 0]).filter((_, i) => i !== 1)) > 1500;
-    if (origin && (moved || !this.terrain)) {this.origin = origin;this.terrainKey = '';this.resetCamera = true;}
-    const key = this.origin ? `${this.origin.join(',')}:${this.heightmap ? (this.heightmap.available ? this.heightmap.lat_deg + ',' + this.heightmap.lon_deg : 'none') : 'pending'}` : '';
+    const groundReady = this.terrain && !this.terrain.placeholder;
+    if (origin && (moved || !groundReady)) {
+      const changed = !this.origin || origin.some((v, i) => v !== this.origin[i]);
+      // The camera keeps its place on the ground when the origin moves under it.
+      if (changed && this.cameraPlaced && !this.pendingView) this.pendingView = this.viewState();
+      this.origin = origin;
+      if (changed) {this.terrainKey = '';this.resetCamera = true;}
+    }
+    if (!this.origin && !this.reportedNoOrigin && (this.heightmap || this.fallbackOrigin)) {
+      this.reportedNoOrigin = true;report3d('no-origin', 'no track, launch site, saved pad or location to place the 3D map around');
+    }
+    const centre = this.terrainCentre || (this.origin ? [this.origin[0], this.origin[1]] : null);
+    const key = this.origin ? `${this.origin.join(',')}:${centre.join(',')}:${this.heightmap ? (this.heightmap.available ? this.heightmap.lat_deg + ',' + this.heightmap.lon_deg : 'none') : 'pending'}` : '';
     if (this.origin && key !== this.terrainKey) {
       this.terrainKey = key;
       const generation = (this.generation = (this.generation || 0) + 1);
       const hm = this.heightmap?.available ? this.heightmap : null;
+      // Plain ground at once: the scene never shows only sky while the real ground loads.
+      if (!this.terrain || this.terrain.placeholder) {
+        if (this.terrain) {this.world.remove(this.terrain.group);this.terrain.dispose();}
+        this.terrain = placeholderTerrain(T, this.origin, centre);if (this.terrain.group) this.world.add(this.terrain.group);
+        this.host.dataset.terrainSource = 'pending';
+      }
+      if (this.heightmap && !hm) report3d('no-dem', `the station has no terrain (DEM) around ${fmt(centre[0], centre[1])}${this.heightmap.reason ? ': ' + this.heightmap.reason : ''}; the ground is drawn flat`);
+      const started = performance.now(), slow = setTimeout(() => {if (generation === this.generation) report3d('terrain-slow', `the 3D ground around ${fmt(centre[0], centre[1])} is still loading after 5 s`);}, 5000);
       const terrain = await loadTerrain(T, this.origin, {
+        centre,
         extent_m: this.opts.extent_m || TERRAIN_DEFAULTS.extent_m,
         // The heightmap comes from the app (it holds the station credentials); imagery uses the
         // 2D map's own tile source and caches (static/ground_map/06_controls_and_sources.js gs26FetchMapTileBitmap).
         bundle: {heightmap: hm, tiles: this.opts.tiles || null},
         fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
         fetchImage: this.opts.fetchImage,
-        maxTextureSize: Math.min(this.opts.maxTextureSize || (this.opts.lowPower ? 1024 : 2048), this.renderer.capabilities.maxTextureSize || 2048),
+        // 2048 on phones too: at 1024 the ground under the camera was blurry (about 5 m a pixel).
+        maxTextureSize: Math.min(this.opts.maxTextureSize || 2048, this.renderer.capabilities.maxTextureSize || 2048),
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
         maxImageryZoom: this.opts.maxImageryZoom || 17,
         onUpdate: () => this.invalidate(),
       });
+      clearTimeout(slow);
       if (generation !== this.generation) {terrain.dispose();return;}
       if (this.terrain) {this.world.remove(this.terrain.group);this.terrain.dispose();}
       this.terrain = terrain;if (terrain.group) this.world.add(terrain.group);
-      this.host.dataset.terrainSource = terrain.source;
+      this.host.dataset.terrainSource = terrain.source;this.host.dataset.terrainCentre = centre.map(v => v.toFixed(4)).join(',');
+      if (!terrain.group) report3d('terrain-failed', `no 3D ground could be built around ${fmt(centre[0], centre[1])}`);
+      if (terrain.probeTimedOut) report3d('imagery-slow', `the first imagery tile around ${fmt(centre[0], centre[1])} took over ${TERRAIN_DEFAULTS.probeTimeoutMs} ms; flat ground shown, imagery drawn as it arrives`);
+      if (performance.now() - started > 5000) report3d('terrain-loaded-late', `the 3D ground took ${Math.round(performance.now() - started)} ms`);
+      // The camera target stands on the new ground.
+      if (this.cameraPlaced && this.follow === 'idle' && Number.isFinite(this.target.x) && Number.isFinite(this.target.z)) this.target.y = this.heightAt(this.target.x, this.target.z);
       // Buildings stand on this terrain: rebuild them on it.
       this.rebuildBuildings();
-      terrain.ready.then(() => {this.host.dataset.imageryReady = 'true';this.invalidate();});
+      terrain.ready.then(drawn => {
+        if (generation !== this.generation) return;
+        this.host.dataset.imageryReady = 'true';
+        const tiles = [].concat(drawn).reduce((a, b) => a + (Number(b) || 0), 0);this.host.dataset.imageryTiles = String(tiles);
+        const wanted = terrain.group?.userData?.imageryZooms;
+        if (Array.isArray(wanted) && wanted.length && tiles === 0) report3d('imagery-missing', `no imagery tile loaded for the 3D ground around ${fmt(centre[0], centre[1])} (zoom ${wanted.join('/')})`);
+        this.invalidate();
+      });
     }
     this.rebuildTrack();this.rebuildOverlays();this.rebuildStations();this.rebuildGuide();this.renderLegend();this.renderStatus();
-    if (this.resetCamera) {this.fitCamera();this.resetCamera = false;}
+    if (this.resetCamera && this.origin) {
+      if (!this.placePendingView()) this.fitCamera();
+      this.resetCamera = false;this.cameraPlaced = true;
+    }
     this.invalidate();
   }
 
@@ -394,18 +593,44 @@ export class Map3dView {
   rocketPosition() {
     if (this.trackRocket) return this.trackRocket;
     if (!this.liveRocket || !this.origin) return null;
-    const l = this.local(this.liveRocket[0], this.liveRocket[1], this.origin[2]);
-    return l ? {position: [l[0], this.heightAt(l[0], l[2]) + 2, l[2]], movement: null} : null;
+    const at = this.placeMarker(this.liveRocket[0], this.liveRocket[1], this.rocketAlt, 2);
+    return at ? {position: at.position, movement: null, aboveGround: at.aboveGround, clamped: at.clamped} : null;
   }
   userPosition() {
     if (!this.user || !this.origin) return null;
-    const l = this.local(this.user[0], this.user[1], this.origin[2]);
-    return l ? [l[0], this.heightAt(l[0], l[2]) + 1.5, l[2]] : null;
+    return this.placeMarker(this.user[0], this.user[1], this.userAlt, 1.5)?.position || null;
+  }
+  /** The viewer's height above the ground (0 on it) and whether it had no altitude. */
+  userHeight() {return this.user && this.origin ? this.placeMarker(this.user[0], this.user[1], this.userAlt, 1.5) : null;}
+  /**
+   * A marker at its height (orthometric metres, the terrain's datum) when it has one above the
+   * ground, else on the ground (lift metres up). {position, ground, aboveGround, clamped}.
+   */
+  placeMarker(lat, lon, height, lift = 0) {
+    const flat = this.local(lat, lon, this.origin[2]);if (!flat) return null;
+    const ground = this.heightAt(flat[0], flat[2]);
+    // Heights are compared with real terrain only: over flat stand-in ground (no DEM) the ground's
+    // own height is a guess, so markers stay on it.
+    const y = height == null || this.terrain?.source !== 'dem' ? null : this.local(lat, lon, height)?.[1];
+    const m = markerHeight(y, ground);
+    return {position: [flat[0], m.aboveGround > 0 ? m.height : ground + lift, flat[2]], ground, aboveGround: m.aboveGround, clamped: m.clamped};
   }
   /** The red line from the viewer to the rocket, as on the 2D map. */
   rebuildGuide() {
     if (!this.renderer) return;
     if (this.guide) {this.world.remove(this.guide);disposeTree(this.guide);this.guide = null;}
+    if (this.dropGroup) {this.world.remove(this.dropGroup);disposeTree(this.dropGroup);this.dropGroup = null;}
+    // A thin line down to the ground under the viewer and the live rocket when above it.
+    const drops = [];
+    const uh = this.userHeight(), lr = this.trackRocket ? null : this.rocketPosition();
+    if (uh && uh.aboveGround > 0) drops.push(['drop-user', uh.position, uh.ground]);
+    if (lr && lr.aboveGround > 0) drops.push(['drop-rocket', lr.position, lr.position[1] - lr.aboveGround]);
+    if (this.host) {this.host.dataset.userAboveGround = uh ? String(Math.round(uh.aboveGround)) : '';this.host.dataset.userAltitude = uh ? (uh.clamped ? 'none' : 'known') : '';}
+    if (drops.length) {
+      this.dropGroup = new T.Group();this.dropGroup.name = 'marker-drop-lines';
+      for (const [name, p, g] of drops) {const line = makeLine([p[0], p[1], p[2], p[0], g, p[2]], {color: '#f8fafc', opacity: 0.8});line.name = name;this.dropGroup.add(line);}
+      this.world.add(this.dropGroup);
+    }
     const u = this.userPosition(), r = this.rocketPosition();
     if (!u || !r) return;
     this.guide = makeLine([...u, ...r.position], {color: GUIDE_COLOR, opacity: 0.95});this.guide.name = 'guide-line';this.world.add(this.guide);
@@ -499,8 +724,13 @@ export class Map3dView {
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const y = this.heightAt(l[0], l[2]);
       if (s.role === 'pad') {this.stationLabelData.push({position: new T.Vector3(l[0], y + 30, l[2]), label: STATION_NAMES.pad, live: s.live === true, role: 'pad'});continue;}
-      const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(l[0], y + 15, l[2]);mast.name = 'station-' + (s.role || 'station');this.stationGroup.add(mast);
-      this.stationLabelData.push({position: new T.Vector3(l[0], y + 42, l[2]), label: STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase(), live: s.live === true, role: s.role});
+      // At the station's own height (its GPS altitude in the terrain's datum) when above the ground.
+      const at = this.placeMarker(lat, lon, orthometricHeight(s.alt_m, s.alt_ref, lat, lon));
+      const top = at ? at.position[1] : y, name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
+      const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(l[0], top + 15, l[2]);mast.name = 'station-' + (s.role || 'station');mast.userData = {aboveGround: at?.aboveGround || 0, clamped: at ? at.clamped : true};this.stationGroup.add(mast);
+      if (at && at.aboveGround > 0) {const drop = makeLine([l[0], top, l[2], l[0], y, l[2]], {color: '#f8fafc', opacity: 0.8});drop.name = 'drop-station-' + (s.role || 'station');this.stationGroup.add(drop);}
+      const height = aboveGroundText(at?.aboveGround);
+      this.stationLabelData.push({position: new T.Vector3(l[0], top + 42, l[2]), label: height ? `${name} · ${height}` : name, live: s.live === true, role: s.role});
     }
     this.markers = saved;
   }
@@ -531,6 +761,7 @@ export class Map3dView {
     for (const p of pts) box.expandByPoint(new T.Vector3(p[0], p[1] + (this.offset || 0), p[2]));
     box.getCenter(this.target);const size = box.getSize(new T.Vector3());
     this.distance = Math.max(1500, Math.min(120000, Math.max(size.x, size.y, size.z) * 1.6));
+    this.cameraPlaced = true;
   }
 
   // ---- interaction (orbit / pan / zoom, mouse, touch, keyboard)
@@ -581,7 +812,7 @@ export class Map3dView {
       b.addEventListener('click', e => {e.preventDefault();e.stopPropagation();onClick();});return b;
     };
     group(button('gs26-map3d-zoom-in', 'Zoom in', '+', () => this.zoomBy(0.6)), button('gs26-map3d-zoom-out', 'Zoom out', '−', () => this.zoomBy(1 / 0.6)));
-    this.locateButton = button('gs26-map3d-locate', 'Center On Me', '<i aria-hidden="true"></i>', () => this.onLocate());group(this.locateButton);
+    this.locateButton = button('gs26-map3d-locate', locateLabel('idle'), `<i aria-hidden="true">${LOCATE_ICON_IDLE}</i>`, () => this.onLocate());group(this.locateButton);
     this.northButton = button('gs26-map3d-north', 'Reset North Up', '<i aria-hidden="true"></i>', () => this.onNorth());this.northGroup = group(this.northButton);
     this.host.append(bar);this.controlBar = bar;this.updateControls();
   }
@@ -591,8 +822,10 @@ export class Map3dView {
     const b = this.bearing, rotated = Math.abs(((b + 540) % 360) - 180) >= 1, key = `${this.follow}|${rotated ? Math.round(b) : 0}`;
     if (key === this.controlsKey) return;
     this.controlsKey = key;
-    const label = this.follow === 'user-up' ? 'User Up Enabled' : this.follow === 'follow' ? 'Auto Center Enabled' : 'Center On Me';
+    const label = locateLabel(this.follow, compassPossible(this.heading));
+    if (this.locateButton.dataset.mode !== this.follow) this.locateButton.firstChild.innerHTML = LOCATE_ICONS[this.follow] || LOCATE_ICON_IDLE;
     this.locateButton.dataset.mode = this.follow;this.locateButton.title = label;this.locateButton.setAttribute('aria-label', label);
+    this.locateButton.setAttribute('aria-pressed', this.follow === 'idle' ? 'false' : 'true');
     this.host.dataset.follow = this.follow;
     this.northGroup.hidden = !rotated;this.northButton.firstChild.style.transform = `rotate(${-Math.round(b)}deg)`;
   }
@@ -615,11 +848,16 @@ export class Map3dView {
       if (this.follow === 'user-up' && Number.isFinite(this.heading)) this.bearing = this.heading;
     }
     this.updateControls();
+    this.checkCamera();
     const c = Math.cos(this.phi), s = Math.sin(this.phi);
     this.camera.position.set(this.target.x + this.distance * s * Math.cos(this.theta), this.target.y + this.distance * c, this.target.z + this.distance * s * Math.sin(this.theta));
     // Never under the terrain.
     const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 20;if (this.camera.position.y < ground) this.camera.position.y = ground;
     this.camera.lookAt(this.target);
+    // The sky dome stays around the camera; the haze fades the far ground into its horizon.
+    this.sky.position.copy(this.camera.position);
+    const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m, haze = hazeRange(this.distance, extent);
+    this.scene.fog.near = haze.near;this.scene.fog.far = haze.far;
     // Buildings near the view centre (a few tiles built per frame until done).
     const pending = this.buildings?.update(this.target, this.distance);
     if (this.host.dataset) this.host.dataset.buildingsShown = String(this.buildings?.group.visible ? this.buildings.stats.shown : 0);
@@ -627,6 +865,24 @@ export class Map3dView {
     this.renderLabels(w, h);
     this.host.dataset.rendered = String((Number(this.host.dataset.rendered) || 0) + 1);
     if (pending || again) this.invalidate();
+  }
+
+  /** A camera that is not a number, or a target buried under the ground, is logged and put right. */
+  checkCamera() {
+    const values = [this.target.x, this.target.y, this.target.z, this.distance, this.theta, this.phi];
+    if (!values.every(Number.isFinite)) {
+      report3d('camera-invalid', `the 3D camera was not a number (target ${values.slice(0, 3).map(v => Number(v).toFixed(1)).join(',')}, distance ${this.distance}); reset to the pad`);
+      this.theta = Number.isFinite(this.theta) ? this.theta : thetaOfBearing(0);this.phi = Number.isFinite(this.phi) ? this.phi : 1.05;
+      this.distance = Number.isFinite(this.distance) ? this.distance : 6000;
+      this.target.set(0, this.heightAt(0, 0), 0);if (!Number.isFinite(this.target.y)) this.target.y = 0;
+      this.host.dataset.cameraReset = String((Number(this.host.dataset.cameraReset) || 0) + 1);
+      return;
+    }
+    const ground = this.heightAt(this.target.x, this.target.z);
+    if (this.origin && Number.isFinite(ground) && this.target.y < ground - 200) {
+      report3d('camera-below-ground', `the 3D view centre was ${Math.round(ground - this.target.y)} m under the ground at ${fmt(...this.gpsOf(this.target.x, this.target.z))}; lifted onto it`);
+      this.target.y = ground;
+    }
   }
 
   renderLabels(w, h) {
@@ -666,6 +922,8 @@ export class Map3dView {
       }
       this.userHeadingEl.style.display = fan == null ? 'none' : '';if (fan != null) this.userHeadingEl.style.transform = `rotate(${fan.toFixed(1)}deg)`;
       this.userEl.dataset.heading = fan == null ? '' : fan.toFixed(1);
+      const uh = this.userHeight(), text = uh ? aboveGroundText(uh.aboveGround) : '';
+      if (this.userHeightEl.textContent !== text) {this.userHeightEl.textContent = text;this.userHeightEl.style.display = text ? 'block' : 'none';}
     } else this.userEl.style.display = 'none';
   }
 
@@ -675,7 +933,7 @@ export class Map3dView {
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
     this.resizeObserver?.disconnect();
-    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide]) disposeTree(g);
+    for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
     this.buildings?.dispose();this.terrain?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }
@@ -705,12 +963,22 @@ export function setMapViewMode(container, mode, opts = {}) {
   if (!container) return null;
   const map2d = opts.map2d || null;
   if (mode !== '3d') {
+    // Back to 2D where the 3D view was: same centre, scale, bearing and follow mode.
+    const state = container.__gs26Map3d?.renderer ? container.__gs26Map3d.viewState() : null;
+    if (state) lastTilt = state.tilt;
     unmountMap3d(container);container.dataset.mapView = '2d';container.style.display = 'none';
     if (map2d) map2d.style.visibility = '';
     window.setGroundMapCovered?.(false);
+    if (state) {try {window.applyGroundMapViewState?.(state);} catch (e) {report3d('view-handoff', `the 2D map did not take the 3D view: ${e}`);}}
     return null;
   }
   container.style.display = 'block';container.dataset.mapView = '3d';
+  // Into 3D where the 2D map is (a new view only: a mounted one keeps its own).
+  if (!container.__gs26Map3d && opts.viewState === undefined) {
+    let state = null;try {state = window.getGroundMapViewState?.() || null;} catch {}
+    if (state && Number.isFinite(lastTilt)) state = {...state, tilt: lastTilt};
+    opts = {...opts, viewState: state};
+  }
   const view = mountMap3d(container, opts);
   if (!view?.renderer) {container.dataset.mapView = '3d-unavailable';return view;}
   if (map2d) map2d.style.visibility = 'hidden';

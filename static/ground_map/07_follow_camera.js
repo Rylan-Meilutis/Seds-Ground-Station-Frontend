@@ -554,3 +554,68 @@ function animateUserMarkerTo(targetLatLng) {
     userMarkerAnimationFrame = requestAnimationFrame(step);
 }
 
+
+// ---- the view across the 2D/3D switch (station_ui/rendering/three/map-3d.js viewState/setViewState)
+/** The 2D view: {lat, lon, zoom, bearing, follow: idle | follow | user-up}; null before the map has one. */
+function getGroundMapViewState() {
+    let lat = null, lon = null, zoom = null, bearing = mapBearingDeg;
+    if (usingRasterFallback()) {
+        lat = rasterFallbackCenterLat;
+        lon = rasterFallbackCenterLon;
+        zoom = rasterFallbackZoom;
+    } else if (groundMap) {
+        try {
+            const center = groundMap.getCenter();
+            lat = center.lat;
+            lon = center.lng;
+            zoom = groundMap.getZoom();
+            bearing = groundMap.getBearing();
+        } catch (e) {
+            return null;
+        }
+    } else if (lastMapView) {
+        lat = lastMapView.lat;
+        lon = lastMapView.lon;
+        zoom = lastMapView.zoom;
+    }
+    if (![lat, lon, zoom].every(Number.isFinite)) return null;
+    return {lat, lon, zoom, bearing: normalizeAngle(Number(bearing) || 0), follow: centerControlMode()};
+}
+
+/** Takes a view (the 3D map's) as it is: centre, zoom, bearing and follow mode; no re-centring. */
+function applyGroundMapViewState(state) {
+    if (!state || typeof state !== "object") return false;
+    const lat = Number(state.lat), lon = Number(state.lon), zoom = Number(state.zoom);
+    const bearing = normalizeAngle(Number(state.bearing) || 0);
+    if (![lat, lon, zoom].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+    const follow = state.follow === "follow" || state.follow === "user-up" ? state.follow : "idle";
+    followUserEnabled = follow !== "idle";
+    followEnableGuardUntilMs = 0;
+    if (!followUserEnabled) followCameraCenterLocked = false;
+    orientationMode = follow === "user-up" ? "user" : (Math.abs(shortestAngleDiff(0, bearing)) < 0.5 ? "north" : "manual");
+    pendingUserUpRealign = false;
+    mapBearingDeg = orientationMode === "north" ? 0 : bearing;
+    if (usingRasterFallback()) {
+        rasterFallbackCenterLat = lat;
+        rasterFallbackCenterLon = lon;
+        rasterFallbackZoom = zoom;
+        rememberRasterFallbackView();
+        renderRasterFallbackMap();
+    } else if (groundMap) {
+        markInternalCameraUpdate(300);
+        groundMap.jumpTo({center: [lon, lat], zoom, bearing: mapBearingDeg});
+        rememberMapView();
+    } else {
+        lastMapView = {lat, lon, zoom};
+        lastMapZoom = zoom;
+    }
+    syncWindowMapControlState();
+    persistMapState();
+    try {
+        window.dispatchEvent(new CustomEvent("gs26-follow-user-changed", {detail: {enabled: followUserEnabled}}));
+    } catch (e) {
+    }
+    if (followUserEnabled) applyFollowUserIfPossible();
+    updateCenterControlAppearance();
+    return true;
+}

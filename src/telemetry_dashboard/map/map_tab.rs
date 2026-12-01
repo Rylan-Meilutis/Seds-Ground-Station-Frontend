@@ -444,6 +444,25 @@ pub fn MapTab(
 
             js_update_markers(r_lat, r_lon, u_lat, u_lon);
         });
+        // Their altitudes, for the 3D view only (markers at their real height).
+        use_effect(move || {
+            #[cfg(target_os = "android")]
+            let user_altitude = {
+                let _ = effective_user();
+                gps_android::latest_gps_altitude_m()
+            };
+            #[cfg(not(target_os = "android"))]
+            let user_altitude =
+                sanitize_altitude_m(user_altitude_m.as_ref().and_then(|signal| *signal.read()));
+            let user_altitude = user_altitude.filter(|_| !user_location_manual);
+            let rocket_altitude =
+                sanitize_altitude_m(rocket_altitude_m.as_ref().and_then(|signal| *signal.read()));
+            js_eval(&marker_altitudes_js(
+                user_altitude,
+                user_altitude_reference(),
+                rocket_altitude,
+            ));
+        });
     }
 
     let on_toggle_fullscreen = move |_| {

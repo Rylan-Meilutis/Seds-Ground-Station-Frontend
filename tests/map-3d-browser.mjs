@@ -121,7 +121,7 @@ try{
  checks.noStatusText=!host.querySelector('.gs26-map3d-info')&&!/No rocket track|Offline coverage|DEM \d|imagery \d|Terrain:/.test(host.textContent)&&host.dataset.terrainZoom===String((${heightmap}).zoom);
  // Controls like the 2D map's: zoom, locate, compass (hidden while north is up).
  const btn=c=>host.querySelector('.gs26-map3d-controls .'+c);
- checks.controls=['gs26-map3d-zoom-in','gs26-map3d-zoom-out','gs26-map3d-locate','gs26-map3d-north'].every(c=>btn(c))&&btn('gs26-map3d-north').parentElement.hidden===true&&btn('gs26-map3d-locate').getAttribute('aria-label')==='Center On Me';
+ checks.controls=['gs26-map3d-zoom-in','gs26-map3d-zoom-out','gs26-map3d-locate','gs26-map3d-north'].every(c=>btn(c))&&btn('gs26-map3d-north').parentElement.hidden===true&&btn('gs26-map3d-locate').getAttribute('aria-label')===m.locateLabel('idle')&&btn('gs26-map3d-locate').getAttribute('aria-pressed')==='false';
  const d0=view.distance;btn('gs26-map3d-zoom-in').click();const d1=view.distance;btn('gs26-map3d-zoom-out').click();
  checks.zoomButtons=d1<d0&&Math.abs(view.distance-d0)<1e-6;
  // The viewer: same dot and heading fan as the 2D map, from the window and its events.
@@ -143,7 +143,7 @@ try{
  locate.click();await wait(()=>Number(host.dataset.rendered)>0);
  const u=view.userPosition();
  await wait(()=>Math.hypot(view.target.x-u[0],view.target.z-u[2])<1);
- checks.followMe=host.dataset.follow==='follow'&&locate.dataset.mode==='follow'&&locate.getAttribute('aria-label')==='Auto Center Enabled';
+ checks.followMe=host.dataset.follow==='follow'&&locate.dataset.mode==='follow'&&locate.getAttribute('aria-label').startsWith('Following your location')&&locate.getAttribute('aria-pressed')==='true';
  locate.click();
  await wait(()=>Math.abs(view.bearing-90)<0.5);
  checks.headingUp=host.dataset.follow==='user-up'&&locate.dataset.mode==='user-up';

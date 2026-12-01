@@ -385,9 +385,8 @@ function addOverlayControls() {
             const button = document.createElement("button");
             button.type = "button";
             button.className = "gs26-map-center-control";
-            button.title = "Center On Me";
-            button.setAttribute("aria-label", "Center On Me");
             button.innerHTML = '<span class="gs26-map-center-control-icon" aria-hidden="true"></span>';
+            applyLocateButtonMode(button, "idle");
             button.addEventListener("click", safeMapCallback("center control click", (event) => {
                 event.preventDefault();
                 activateLocateControl();

@@ -64,6 +64,10 @@
     window.setGroundMapRuntimeActive = api.setGroundMapRuntimeActive;
     api.setGroundMapCovered = safeMapCallback("api setGroundMapCovered", setGroundMapCovered);
     window.setGroundMapCovered = api.setGroundMapCovered;
+    api.getGroundMapViewState = safeMapCallback("api getGroundMapViewState", getGroundMapViewState);
+    api.applyGroundMapViewState = safeMapCallback("api applyGroundMapViewState", applyGroundMapViewState);
+    window.getGroundMapViewState = api.getGroundMapViewState;
+    window.applyGroundMapViewState = api.applyGroundMapViewState;
 
     api.state = api.state || {};
     Object.assign(api.state, {
