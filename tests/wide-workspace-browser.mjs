@@ -60,9 +60,30 @@ fixture+=`try {
  };
  const changeLayoutMarker=()=>{fixtureLayoutRevision++;dashboardLayout.branding.app_name='Workspace fixture layout '+fixtureLayoutRevision;};
 
+ // Split view is a Tools menu item showing its state; choosing it closes the
+ // menu. The standalone workspace toolbar no longer carries the toggle.
+ const tools=page.locator('details.gs26-utility-menu'),toolsSummary=tools.locator(':scope>summary');
+ const splitItem=()=>tools.getByRole('button',{name:'Split view',exact:true});
+ const toolsClosed=()=>page.waitForFunction(()=>!document.querySelector('details.gs26-utility-menu').open);
+ const toggleSplit=async from=>{
+  await toolsSummary.click();await splitItem().waitFor();
+  assert.equal(await splitItem().getAttribute('aria-pressed'),String(from));
+  assert.equal((await splitItem().locator('.gs26-split-state').textContent()).trim(),from?'On':'Off');
+  await splitItem().click();await toolsClosed();
+ };
+ const toggleSplitByKeyboard=async from=>{
+  await toolsSummary.focus();await page.keyboard.press('Enter');await splitItem().waitFor();
+  for(let i=0;i<8&&!await splitItem().evaluate(node=>node===document.activeElement);i++)await page.keyboard.press('Tab');
+  assert.equal(await splitItem().evaluate(node=>node===document.activeElement),true,'Split view reachable by Tab');
+  assert.equal(await splitItem().getAttribute('aria-pressed'),String(from));
+  await page.keyboard.press('Enter');await toolsClosed();
+  assert.equal(await toolsSummary.evaluate(node=>node===document.activeElement),true,'focus returns to Tools');
+ };
  await page.goto(origin+'/dashboard');await waitTabs(['state']);
+ assert.equal(await page.locator('.gs26-workspace-tools').count(),0,'no standalone split toolbar while off');
  // Split view is an opt-in mode; turning it on restores the saved panes.
- await page.getByRole('button',{name:'Split view',exact:true}).click();await waitTabs(['data','actions']);
+ await toggleSplit(false);await waitTabs(['data','actions']);
+ assert.equal(await page.locator('.gs26-workspace-tools .gs26-split-toggle').count(),0,'toggle lives only in Tools');
  assert.equal(await page.getByRole('button',{name:'Arm',exact:true}).count(),1,'one Actions instance');
  for(const width of [1440,1920]){
   await page.setViewportSize({width,height:1000});await waitTabs(['data','actions']);
@@ -130,11 +151,14 @@ fixture+=`try {
  // Narrow mobile has one mounted view, not a CSS-hidden second editor/control.
  await page.setViewportSize({width:390,height:844});await waitTabs(['data']);
  assert.equal(await page.locator('.gs26-workspace-tools').count(),0);assert.equal(await page.locator('.gs26-action-control').count(),0);
+ assert.equal(await splitItem().count(),0,'phones have no Split view item');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(process.env.GS_WORKSPACE_EVIDENCE)await page.screenshot({path:path.join(process.env.GS_WORKSPACE_EVIDENCE,'workspace-390.png')});
  await page.setViewportSize({width:1440,height:1000});await waitTabs(['data','actions']);
  await page.getByRole('button',{name:'Close second pane',exact:true}).click();await waitTabs(['data']);
- await page.reload();await waitTabs(['data']);await page.getByRole('button',{name:'Split view',exact:true}).click();await waitTabs(['data','actions']);
+ await page.reload();await waitTabs(['data']);await toggleSplitByKeyboard(false);await waitTabs(['data','actions']);
+ if(process.env.GS_WORKSPACE_EVIDENCE){await toolsSummary.click();await splitItem().waitFor();await page.screenshot({path:path.join(process.env.GS_WORKSPACE_EVIDENCE,'tools-split-on-1440.png')});await toolsSummary.click();await toolsClosed();}
+ await toggleSplit(true);await waitTabs(['data']);await toggleSplit(false);await waitTabs(['data','actions']);
  assert.equal(commands.length,2,'resize/reload/preferences never issue commands');
  // Existing auth refresh really removes the grant and remounts its old context.
  const revokeDeadline=Date.now()+9000;fixtureSessionRevision++;session.roles=[];session.permissions.send_commands=false;const revokedReply=sessionResponse(fixtureSessionRevision,revokeDeadline);
@@ -161,7 +185,7 @@ fixture+=`try {
  assert.equal(await page.getByLabel('Second workspace pane').locator('option[value="actions"]').count(),0);
  session.username='other-workspace-account';fixtureSessionRevision++;changeLayoutMarker();await reloadObservedContext();await waitTabs(['data']);
  assert.equal(await page.getByRole('button',{name:'Arm',exact:true}).count(),0,'another account gets its own layout choice');
- await page.getByRole('button',{name:'Split view',exact:true}).click();await waitTabs(['data','actions']);
+ await toggleSplit(false);await waitTabs(['data','actions']);
  assert.equal(await page.getByRole('button',{name:'Arm',exact:true}).count(),1);
  assert.equal(popups,0);assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);
  assert.equal(requests.filter(r=>r.path==='/api/command').length,0);

@@ -42,5 +42,5 @@
   .gs26-status-shell > * { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
   .gs26-status-network { display: none !important; }
   .gs26-status-launch { margin-left: auto; }
-  .gs26-workspace-tools { display: none !important; }
+  .gs26-workspace-tools, .gs26-utility-menu .gs26-split-toggle { display: none !important; }
 }

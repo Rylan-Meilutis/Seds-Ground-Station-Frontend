@@ -86,12 +86,7 @@ fn resolve(primary: MainTab, secondary: &str, available: &[MainTab], split: bool
         available.first().copied().unwrap_or(MainTab::State)
     };
     let mut tabs = vec![primary];
-    if split
-        && !matches!(
-            primary,
-            MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media
-        )
-    {
+    if split && split_primary(primary) {
         let mut candidates = available
             .iter()
             .copied()
@@ -138,6 +133,27 @@ impl Workspace {
     pub fn contains(self, tab: MainTab) -> bool {
         self.tabs.read().contains(&tab)
     }
+    /// Split view applies only on a wide window and beside a pane that can
+    /// share the screen; elsewhere the Tools menu leaves the toggle out.
+    pub fn split_available(self) -> bool {
+        *self.wide.read() && split_primary(self.tabs.read()[0])
+    }
+    pub fn split_on(self) -> bool {
+        self.tabs.read().len() == 2
+    }
+    pub fn toggle_split(self) {
+        let mut preference = self.preference;
+        let mut next = preference.read().clone();
+        next.enabled = !next.enabled;
+        preference.set(next);
+    }
+}
+
+fn split_primary(primary: MainTab) -> bool {
+    !matches!(
+        primary,
+        MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media
+    )
 }
 
 pub(in crate::telemetry_dashboard) fn use_workspace(
@@ -271,47 +287,43 @@ pub(in crate::telemetry_dashboard) fn WorkspaceToolbar(
     let mut preference = workspace.preference;
     let mut selected_primary = workspace.primary;
     let views = available.into_iter().zip(labels).collect::<Vec<_>>();
+    let (Some(secondary), true) = (secondary, *workspace.wide.read() && split_primary(primary))
+    else {
+        return rsx! {};
+    };
+    // The Split view toggle itself lives in the Tools menu; this row only
+    // picks the two panes while split view is on.
     rsx! {
-        if *workspace.wide.read() && !matches!(primary, MainTab::Mission | MainTab::StreamManager | MainTab::VoiceChat | MainTab::Media) {
-            div { class: "gs26-workspace-tools", "aria-label": "Workspace layout", "data-split": secondary.is_some().to_string(),
-                button { r#type: "button", class: "gs26-split-toggle", "aria-pressed": secondary.is_some().to_string(),
-                    title: if secondary.is_some() { "Show one tab" } else { "Show two tabs side by side" },
-                    onclick: move |_| { let mut next = preference.read().clone(); next.enabled = !next.enabled; preference.set(next); },
-                    span { class: "gs26-split-icon", "aria-hidden": "true" }
-                    "Split view"
-                }
-                if let Some(secondary) = secondary {
-                    label { span { "Left" }
-                        select { "aria-label": "First workspace pane",
-                            onchange: move |event| selected_primary.set(main_tab_from_str(&event.value())),
-                            for (tab, label) in views.iter().cloned() {
-                                option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == primary, "{label}" }
-                            }
-                        }
+        div { class: "gs26-workspace-tools", "aria-label": "Workspace layout", "data-split": "true",
+            label { span { "Left" }
+                select { "aria-label": "First workspace pane",
+                    onchange: move |event| selected_primary.set(main_tab_from_str(&event.value())),
+                    for (tab, label) in views.iter().cloned() {
+                        option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == primary, "{label}" }
                     }
-                    label { span { "Right" }
-                        select { "aria-label": "Second workspace pane",
-                            onchange: move |event| {
-                                let chosen = main_tab_from_str(&event.value());
-                                if chosen == primary {
-                                    // Same tab on both sides: swap them. The
-                                    // primary-change effect moves the old
-                                    // primary into the second pane.
-                                    selected_primary.set(secondary);
-                                } else {
-                                    let mut next = preference.read().clone();
-                                    next.secondary = event.value();
-                                    preference.set(next);
-                                }
-                            },
-                            for (tab, label) in views.iter().cloned().filter(|(tab, _)| *tab == primary || secondary_allowed(*tab, primary)) {
-                                option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == secondary, "{label}" }
-                            }
-                        }
-                    }
-                    button { r#type: "button", class: "gs26-split-close", "aria-label": "Close second pane", onclick: move |_| { let mut next = preference.read().clone(); next.enabled = false; preference.set(next); }, "×" }
                 }
             }
+            label { span { "Right" }
+                select { "aria-label": "Second workspace pane",
+                    onchange: move |event| {
+                        let chosen = main_tab_from_str(&event.value());
+                        if chosen == primary {
+                            // Same tab on both sides: swap them. The
+                            // primary-change effect moves the old
+                            // primary into the second pane.
+                            selected_primary.set(secondary);
+                        } else {
+                            let mut next = preference.read().clone();
+                            next.secondary = event.value();
+                            preference.set(next);
+                        }
+                    },
+                    for (tab, label) in views.iter().cloned().filter(|(tab, _)| *tab == primary || secondary_allowed(*tab, primary)) {
+                        option { key: "{main_tab_to_str(tab)}", value: main_tab_to_str(tab), selected: tab == secondary, "{label}" }
+                    }
+                }
+            }
+            button { r#type: "button", class: "gs26-split-close", "aria-label": "Close second pane", onclick: move |_| { let mut next = preference.read().clone(); next.enabled = false; preference.set(next); }, "×" }
         }
     }
 }

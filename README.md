@@ -193,6 +193,14 @@ pinned to the centered status bar. The boxed active-tab selector opens the tab
 picker without pushing content down. The previous
 “My Dashboard” tab now maps to Dashboard and retains its saved cards.
 
+**Tools → Split view** shows two pages side by side; the item reads On or Off
+and the menu closes once it is chosen. While it is on, the **Left** and
+**Right** pickers above the panes choose each page and **×** closes the second
+pane. Split view needs a window at least 1024 px wide (desktop, iPad landscape
+or iPad Split View), so the item is left out on phones, in phone landscape and
+beside Mission, Stream manager, Voice chat or Share camera. The choice is kept
+per account and station.
+
 The 3D model is confined to the delayed stream: it appears when no cameras are
 available, or when a stream operator selects **3D model** or **Cameras + 3D model**.
 **Settings → General → Viewing mode** can add ground controls beneath dashboard
