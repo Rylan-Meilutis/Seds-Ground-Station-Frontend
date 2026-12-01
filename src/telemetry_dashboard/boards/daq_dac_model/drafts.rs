@@ -294,8 +294,9 @@ pub(super) fn parse_whole(text: &str, name: &str, min: u32, max: u32) -> Result<
     }
 }
 
-/// Body for `POST /api/daq/dac/config` (and `/preview`). Range clamping is
-/// the GS's job (it reports `clamped`); this only rejects text that is not a
+/// Body for `POST /api/daq/dac/config` (and `/preview`). Range checks are
+/// the GS's job (it refuses a voltage outside the output limit and reports
+/// any other field it `clamped`); this only rejects text that is not a
 /// usable number. Every key the waveform uses is sent.
 pub(in crate::telemetry_dashboard::boards) fn config_body(
     channel: u8,
@@ -425,8 +426,8 @@ pub(super) fn custom_body(custom: &CustomDraft) -> Result<Value, String> {
     Ok(body)
 }
 
-/// Local note when the requested span leaves the reachable connector range.
-/// The GS still decides and reports what it clamped.
+/// Local note when the requested span leaves the connector output limit.
+/// The GS still decides; it refuses such a request.
 pub(in crate::telemetry_dashboard::boards) fn range_hint(
     draft: &ConfigDraft,
     range: Option<[f64; 2]>,
@@ -441,7 +442,7 @@ pub(in crate::telemetry_dashboard::boards) fn range_hint(
     let (min, max) = (offset - amplitude, offset + amplitude);
     (min < lo - 1e-9 || max > hi + 1e-9).then(|| {
         format!(
-            "Requested {} to {} V is outside the reachable {} to {} V at P10; the GS will clamp it.",
+            "Requested {} to {} V is outside the {} to {} V output limit at P10; the GS will refuse it.",
             number_text(min),
             number_text(max),
             number_text(lo),
