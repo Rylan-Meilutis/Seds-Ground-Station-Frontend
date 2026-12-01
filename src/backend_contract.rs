@@ -164,6 +164,8 @@ pub(crate) const COVERED: &[&str] = &[
     "buildings/area-unavailable",
     // version_page.rs `station_credits_decode_and_list_map_data_first`.
     "credits/station",
+    // definitions_version.rs `the_reply_matches_the_station_contract`.
+    "definitions/version",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
     "vehicle/geometry",

@@ -255,5 +255,51 @@ class ReloadPath(unittest.TestCase):
         self.assertIn("web content process", notes)
 
 
+class ReloadButton(unittest.TestCase):
+    """The Reload button starts the app over like a browser reload on every platform."""
+
+    def setUp(self):
+        self.vendor = ROOT / "vendor-dioxus-desktop/src"
+        self.reload = (ROOT / "src/telemetry_dashboard/app_reload.rs").read_text()
+
+    def test_the_button_takes_the_full_reload(self):
+        dashboard = (ROOT / "src/telemetry_dashboard/dashboard_component.rs").read_text()
+        button = body_of(dashboard, "let reload_button: Element = {", "\n    };\n")
+        self.assertIn('app_reload::reload_app("Reload button"', button)
+        # The in-place refresh is only the fallback when no event loop exists.
+        self.assertLess(button.index("reload_app("), button.index("hard_reload_dashboard_data()"))
+
+    def test_each_platform_reloads_its_document(self):
+        web = body_of(self.reload, '#[cfg(target_arch = "wasm32")]\nfn platform_reload(', "\n}\n")
+        self.assertIn("location().reload()", web)
+        native = body_of(self.reload, '#[cfg(not(target_arch = "wasm32"))]\nfn platform_reload(', "\n}\n")
+        self.assertIn("dioxus_desktop::request_app_reload(reason)", native)
+
+    def test_a_requested_reload_takes_the_recovery_path_to_a_fresh_dom(self):
+        recovery = (self.vendor / "recovery.rs").read_text()
+        request = body_of(recovery, "pub fn request_app_reload(", "\n}\n")
+        self.assertIn("UserWindowEvent::ReloadApp", request)
+        launch = (self.vendor / "launch.rs").read_text()
+        self.assertIn("UserWindowEvent::ReloadApp { reason } => app.reload_app(&reason)", launch)
+        app = (self.vendor / "app.rs").read_text()
+        reload = body_of(app, "pub fn reload_app(", "\n    }\n")
+        self.assertIn("self.recovery.request(None,", reload)
+        self.assertIn("self.reload_documents(reload)", reload)
+        documents = body_of(app, "fn reload_documents(", "\n    }\n")
+        self.assertIn("view.reload_document(&line)", documents, "the armed reload, then remount_fresh_dom")
+        self.assertIn("pub use recovery::{request_app_reload, request_webview_reload};",
+                      (self.vendor / "lib.rs").read_text())
+
+    def test_a_command_being_sent_is_never_cut_off(self):
+        start = body_of(self.reload, "pub(crate) fn reload_app(", "\n}\n")
+        self.assertLess(start.index("command_in_flight()"), start.index("run_reload("))
+        for held in ("PENDING_COMMAND_PRESS", "LAST_COMMAND_ACTIVATION", "COMMAND_PROXY_MESSAGE", "buffered_amount()"):
+            self.assertIn(held, self.reload)
+
+    def test_patch_notes_describe_the_requested_reload(self):
+        notes = (ROOT / "vendor-dioxus-desktop/GROUNDSTATION-PATCH.md").read_text()
+        self.assertIn("request_app_reload", notes)
+
+
 if __name__ == "__main__":
     unittest.main()

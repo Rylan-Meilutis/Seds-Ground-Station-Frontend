@@ -50,6 +50,13 @@ pub(super) fn note_station_mode_changed(change: StationModeChangedMsg) {
     *station_mode_observer::REFRESH.write() = refresh;
 }
 
+/// The station reports a new layout version (`definitions_version`): read the
+/// layout and action policy again the way a mode switch does.
+pub(super) fn note_station_layout_changed() {
+    let sequence = STATION_MODE_CHANGE.peek().0.wrapping_add(1);
+    *STATION_MODE_CHANGE.write() = (sequence, None);
+}
+
 /// A layout refresh in flight: its generation and the epoch it will display.
 pub(super) type RuntimeLayoutRequest = Option<(u64, Option<String>)>;
 

@@ -110,10 +110,33 @@ larger text, for a wall display or OBS window capture.
   - `mod.rs`: the tab, its live inputs and the update loop.
 - Bundled fallback topologies: `live_diagrams/topologies/*.json`. Keep them identical to GroundStation `backend/layout/diagrams/`. The station's copies replace them at load.
 
+### Changes on the station
+
+The station's diagrams are read when the view opens and again whenever the
+station reports a new diagrams version: the dashboard polls
+`GET /api/definitions/version` every 10 s while the page shows
+(`definitions_version.rs`), and the view re-reads `GET /api/diagrams` only when
+the version differs from the one it read. An edited file or a Settings value
+the diagrams draw (the regulator set pressures) shows within about 10 s
+without a reload; the same content under a new version rebuilds nothing. A
+station without the route is not polled again until the app reloads; a local
+station (demo, replay file) is not polled. The same poll reads the layout
+again when its version changes, as after a mode switch.
+
+**Tools → Reload** starts the app over and reads everything from the station
+again, the same on every platform: the browser reloads the page, and the
+desktop, iOS and Android apps reload their webview's document and mount a fresh
+app on the same page (`app_reload.rs`; the path a web content process recovery
+takes). Sign-in, settings and the open page are kept. A command being sent
+(an Abort just pressed, a primary request pending) is never cut off: the
+reload waits up to 5 s for it.
+
 ### Rendering
 
-- **Built once, updated in place.** The SVG is built once per topology (a
-  station copy or another view mounts a new one). The inputs (the latest-row
+- **Built once, updated in place.** The SVG is built once per topology: a
+  view is mounted under its id plus a hash of its content (`view_key`), so
+  reading the same topology again keeps it, and a changed topology or another
+  view mounts a new one. The inputs (the latest-row
   store, the action policy, board status) are sampled every 100 ms without
   subscribing, derived (`derive.rs`) and turned into what each element shows
   (`shown.rs`: class, text, colour; ages at the seconds the labels show). Each

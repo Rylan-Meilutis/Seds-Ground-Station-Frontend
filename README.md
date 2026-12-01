@@ -485,6 +485,8 @@ When the app reconnects or explicitly reseeds, it keeps existing chart history v
 - the live 20-minute history window is pruned using local receive time, not packet/network timestamp, so delayed or skewed packets do not incorrectly evict visible history
 - native builds keep the last valid layout per Ground Station URL plus a compact local telemetry snapshot so a failed connection attempt can still open the dashboard with the last remembered data/GPS/map state. Without a cached layout for that URL, the app shows the connection failure page.
 
+**Tools → Reload** starts the app over like a browser page reload on every platform (native apps reload their webview document and mount a fresh app); layout, diagrams and every other station definition are read again. It waits for a command being sent. Station-side edits to the layout and System overview diagrams also arrive without a reload (`GET /api/definitions/version`, polled every 10 s; see [`docs/live-diagrams.md`](docs/live-diagrams.md#changes-on-the-station)).
+
 If you are implementing the backend streaming path, use [`docs/backend-recent-streaming.md`](docs/backend-recent-streaming.md).
 
 ## Calibration Behavior

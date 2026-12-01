@@ -350,10 +350,28 @@ impl App {
         }
     }
 
+    /// The app asked for a fresh document (its Reload button). Shares the
+    /// recovery gate, so it waits for an inactive app and collapses with a
+    /// reload already under way.
+    pub fn reload_app(&mut self, reason: &str) {
+        let reason = crate::recovery::app_reload_reason(reason);
+        match self.recovery.request(None, &reason, std::time::Instant::now()) {
+            Some(reload) => self.reload_documents(reload),
+            None if self.recovery.is_deferred() => {
+                let line = crate::recovery::deferred_log_line(&reason);
+                if let Some(view) = self.webviews.values().next() {
+                    view.log_recovery(&line);
+                }
+            }
+            None => {}
+        }
+    }
+
     fn reload_documents(&self, reload: crate::recovery::PendingReload) {
+        let line = crate::recovery::reload_log_line(&reload.reason);
         for (window_id, view) in self.webviews.iter() {
             if reload.window.is_none_or(|id| id == *window_id) {
-                view.reload_document(&reload.reason);
+                view.reload_document(&line);
             }
         }
     }

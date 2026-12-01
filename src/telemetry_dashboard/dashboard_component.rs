@@ -865,6 +865,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     // A successful in-place policy/domain change (announced over the websocket
     // or seen as a new observed epoch) refreshes actual backend layout and
     // policy without restarting auth, websocket, clocks or recording IDs.
+    // Station-side edits to the layout or diagrams reach the open dashboard.
+    super::definitions_version::use_definitions_version_poll();
     use_runtime_mode_layout_refresh(RuntimeLayoutSignals {
         layout_config,
         layout_loading,
@@ -2688,10 +2690,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 font-weight:800;
                 cursor:pointer;
             ", theme.button_border, theme.button_background, theme.button_text),
+                title: "Start the app over and read everything from the station again",
                 onclick: move |_| {
                     header_actions_expanded.set(false);
-                    _refresh_layout();
-                    hard_reload_dashboard_data();
+                    // A full reload like the browser's; refresh in place only
+                    // if the platform cannot reload its document.
+                    super::app_reload::reload_app("Reload button", move || {
+                        _refresh_layout();
+                        hard_reload_dashboard_data();
+                    });
                 },
                 "{reload_button_label}"
             }
