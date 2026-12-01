@@ -90,13 +90,16 @@ try{
  }
  const geometry=()=>page.evaluate(()=>{const o=document.querySelector('[data-testid=mission-live-overview]').getBoundingClientRect(),f=document.querySelector('#gs26-program-frame'),r=f.getBoundingClientRect(),d=f.contentDocument;
   const v=d.querySelector('#viewport').getBoundingClientRect(),b=d.querySelector('#program-bar').getBoundingClientRect(),svg=document.querySelector('[data-testid=mission-live-overview] svg.gs26-pid').getBoundingClientRect();
-  return {overlay:[o.left,o.top,o.width,o.height],frame:[r.left,r.top,r.width,r.height],viewport:v.height,barTop:r.top+b.top,svg:[svg.left,svg.top,svg.right,svg.bottom],scroll:document.documentElement.scrollWidth<=innerWidth};});
+  // The diagram may be taller than the area (it keeps a readable scale and
+  // scrolls; on a phone it follows the summary): what shows is clipped to the area.
+  const page=document.querySelector('[data-testid=mission-live-overview] .gs26-pid-page').getBoundingClientRect();
+  return {overlay:[o.left,o.top,o.width,o.height],frame:[r.left,r.top,r.width,r.height],viewport:v.height,barTop:r.top+b.top,svg:[svg.left,Math.min(svg.top,page.bottom),svg.right,Math.min(svg.bottom,page.bottom)],svgH:svg.height,scroll:document.documentElement.scrollWidth<=innerWidth};});
  async function checkFits(label){
   await page.waitForFunction(()=>{const o=document.querySelector('[data-testid=mission-live-overview]'),d=document.querySelector('#gs26-program-frame')?.contentDocument;return o&&d&&Math.abs(o.getBoundingClientRect().height-d.querySelector('#viewport').getBoundingClientRect().height)<=1;});
   const g=await geometry();
   assert(Math.abs(g.overlay[0]-g.frame[0])<=1&&Math.abs(g.overlay[1]-g.frame[1])<=1&&Math.abs(g.overlay[2]-g.frame[2])<=1,label+': overview starts where the programme does '+JSON.stringify(g));
   assert(g.overlay[1]+g.overlay[3]<=g.barTop+1,label+': the programme bar stays visible below '+JSON.stringify(g));
-  assert(g.svg[0]>=g.overlay[0]-1&&g.svg[1]>=g.overlay[1]-1&&g.svg[2]<=g.overlay[0]+g.overlay[2]+1&&g.svg[3]<=g.overlay[1]+g.overlay[3]+1&&g.svg[3]-g.svg[1]>80,label+': the diagram fits its area '+JSON.stringify(g));
+  assert(g.svg[0]>=g.overlay[0]-1&&g.svg[1]>=g.overlay[1]-1&&g.svg[2]<=g.overlay[0]+g.overlay[2]+1&&g.svg[3]<=g.overlay[1]+g.overlay[3]+1&&g.svgH>80,label+': the diagram fits its area '+JSON.stringify(g));
   assert(g.scroll,label+': no horizontal overflow');
  }
 

@@ -308,6 +308,10 @@ pub(crate) struct Reading {
     pub anchor: Anchor,
     #[serde(default)]
     pub when: Option<When>,
+    /// Rank among the key values of the compact summary a phone shows above
+    /// the diagram, lowest first (`summary.rs`). Absent: not summarised.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u32>,
 }
 
 /// Where a value comes from. Exactly one of `telemetry`, `constant`,

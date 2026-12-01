@@ -15,6 +15,7 @@ pub(crate) mod render;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod render_tests;
 pub(crate) mod shown;
+pub(crate) mod summary;
 pub(crate) mod topology;
 
 use super::layout::ThemeConfig;
@@ -392,7 +393,10 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-full-btn { margin-left:auto; font:inherit; font-size:13px; min-height:36px; padding:4px 12px; border-radius:10px; border:1px solid var(--pid-border); background:var(--pid-surface-alt); color:var(--pid-text); cursor:pointer; }
 .gs26-pid-svg { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; }
 .gs26-pid-wrap[data-program=false][data-full=false] { flex:0 0 auto; }
-.gs26-pid-wrap[data-program=false][data-full=false] .gs26-pid-svg > .gs26-pid { max-height:calc(100vh - 96px); }
+/* Fit the width; fit the height too unless that would draw it below the
+   readable scale (--pid-readable-h, render::READABLE_SCALE): then it scrolls. */
+.gs26-pid-wrap[data-program=false][data-full=false] .gs26-pid-svg { display:block; }
+.gs26-pid-wrap[data-program=false][data-full=false] .gs26-pid-svg > .gs26-pid { max-height:max(calc(100vh - 96px), var(--pid-readable-h, 0px)); }
 .gs26-pid-wrap[data-full=true] { position:fixed; inset:0; z-index:2147483000; width:auto; height:auto; max-width:none; aspect-ratio:auto; margin:0; border:0; border-radius:0; box-sizing:border-box;
   padding:max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); overflow:hidden; }
 .gs26-pid-wrap[data-full=true] .gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }
@@ -403,10 +407,49 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-dot { display:inline-block; width:12px; height:12px; border-radius:3px; box-sizing:border-box; }
 .gs26-pid-page[data-embedded=true] { overflow:hidden; padding:8px; }
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:1 1 auto; min-height:0; }
-.gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }
+.gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg { overflow:auto; overscroll-behavior:contain; }
+.gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { width:100%; height:auto; max-height:max(100%, var(--pid-readable-h, 0px)); }
 .gs26-pid-page[data-embedded=true] .gs26-pid-desc { display:none; }
-@media (max-width:640px) { .gs26-pid-page { padding:6px; } .gs26-pid-desc { display:none; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; } }
+@media (max-width:640px) {
+  .gs26-pid-page { padding:6px; } .gs26-pid-desc { display:none; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; }
+  /* A phone: the summary, the diagram and the legend scroll as one page. */
+  .gs26-pid-page[data-embedded=true] { overflow:auto; }
+  .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:0 0 auto; }
+  .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg { flex:0 0 auto; overflow:visible; }
+  .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { max-height:none; }
+}
 "#;
+
+/// Phone width: the summary shows above the diagram (`summary.rs`). The same
+/// breakpoint as the page CSS.
+const NARROW_QUERY: &str = "(max-width:640px)";
+static NARROW_WATCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the page is phone width, updated only when it crosses the
+/// breakpoint (a `matchMedia` listener, removed with the component).
+fn use_narrow() -> Signal<bool> {
+    let mut narrow = use_signal(|| false);
+    let id = use_hook(|| NARROW_WATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    use_future(move || async move {
+        let mut script = document::eval(&format!(
+            "const media = window.matchMedia('{NARROW_QUERY}');
+             const changed = () => dioxus.send(media.matches);
+             window.__gs26PidNarrow{id}?.();
+             window.__gs26PidNarrow{id} = () => {{ media.removeEventListener('change', changed); delete window.__gs26PidNarrow{id}; }};
+             media.addEventListener('change', changed);
+             changed();"
+        ));
+        while let Ok(value) = script.recv::<bool>().await {
+            if *narrow.peek() != value {
+                narrow.set(value);
+            }
+        }
+    });
+    use_drop(move || {
+        document::eval(&format!("window.__gs26PidNarrow{id}?.()"));
+    });
+    narrow
+}
 
 /// The panel shown full screen (`FULLSCREEN_JS`).
 const PANEL_ID: &str = "gs26-pid-panel";
@@ -495,6 +538,7 @@ pub(crate) fn DiagramPanel(
     #[props(default)] mode_view: bool,
 ) -> Element {
     let full = fullscreen.is_some_and(|f| *f.on.read());
+    let narrow = *use_narrow().read();
     rsx! {
         div { class: "gs26-pid-wrap", id: PANEL_ID, tabindex: "-1", "data-program": program.to_string(), "data-full": full.to_string(),
             "data-diagram-panel": topology.id.clone(), role: if full { "dialog" } else { "group" },
@@ -517,6 +561,9 @@ pub(crate) fn DiagramPanel(
                 }
             }
             if !program { p { class: "gs26-pid-desc", "{topology.description}" } }
+            if narrow && !program && !full {
+                summary::Summary { topology: topology.clone(), store: store.clone() }
+            }
             div { class: "gs26-pid-svg", render::DiagramSvg { topology: topology.clone(), store: store.clone() } }
             render::Legend { topology: topology.clone() }
         }
@@ -727,7 +774,7 @@ pub(crate) fn LiveDiagramsTab(
     let key = format!("{}-{}", current.id, station.generation.read());
     let source_note = station.note.read().clone();
     rsx! {
-        style { {render::CSS} {PAGE_CSS} }
+        style { {render::CSS} {PAGE_CSS} {summary::CSS} }
         div { class: "gs26-pid-page", style: "{vars}color:{theme.text_primary};",
             div { class: "gs26-pid-toolbar", role: "toolbar", "aria-label": "Diagram",
                 for t in list.iter() {
@@ -793,7 +840,7 @@ pub(crate) fn EmbeddedOverview(
     let vars = render::theme_vars(&theme);
     let key = format!("{}-{}", current.id, station.generation.read());
     rsx! {
-        style { {render::CSS} {PAGE_CSS} }
+        style { {render::CSS} {PAGE_CSS} {summary::CSS} }
         div { class: "gs26-pid-page", "data-embedded": "true", style: "{vars}color:{theme.text_primary};",
             {live_view(key, true, current, live, false, fullscreen)}
         }
