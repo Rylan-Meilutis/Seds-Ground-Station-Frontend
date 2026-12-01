@@ -12,6 +12,7 @@ use super::igt_view::ConfirmDialog;
 use super::layout::ThemeConfig;
 use super::proximity_lock::{self as model, *};
 use super::proximity_native::{self as native, Background, Fence};
+use crate::telemetry_dashboard::location::location_diag;
 use crate::telemetry_dashboard::sleep_ms;
 use dioxus::prelude::*;
 use std::sync::Mutex;
@@ -158,12 +159,38 @@ fn current_permission() -> Permission {
     }
 }
 
-fn current_fix() -> Option<OwnFix> {
+/// The fix and its source, for the app's log.
+fn current_fix_with_source() -> (Option<OwnFix>, &'static str) {
     if native::NATIVE_MOBILE {
-        native::own_fix()
+        match native::own_fix_with_source() {
+            Some((fix, source)) => (Some(fix), source),
+            None => (None, "native location"),
+        }
     } else {
-        FOREGROUND_FIX.lock().ok().and_then(|f| *f)
+        let source = if cfg!(target_arch = "wasm32") {
+            "browser geolocation"
+        } else {
+            "desktop location"
+        };
+        (FOREGROUND_FIX.lock().ok().and_then(|f| *f), source)
     }
+}
+
+/// Why background location is on or off (the app's log).
+fn background_reason(
+    native_mobile: bool,
+    participation: Participation,
+    permission: Permission,
+    station_heard_age_ms: Option<i64>,
+) -> String {
+    if !native_mobile {
+        return "no background location on this platform".into();
+    }
+    let heard = match station_heard_age_ms {
+        Some(age) => format!("station heard {} s ago", age / 1000),
+        None => "station not heard".into(),
+    };
+    format!("{participation:?}, permission {permission:?}, {heard}")
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +220,7 @@ pub(in crate::telemetry_dashboard) fn ProximityRuntime() -> Element {
     let foreground_source =
         !native::NATIVE_MOBILE && own.participation.participating() && explained();
     rsx! {
+        location_diag::LocationDiagnostics {}
         if foreground_source {
             ForegroundLocation {}
         }
@@ -230,6 +258,22 @@ fn ForegroundLocation() -> Element {
                     set_foreground(Some(fix), Permission::Foreground);
                 } else {
                     // 1 PERMISSION_DENIED, 2 POSITION_UNAVAILABLE, 3 TIMEOUT, 0 no API.
+                    let code = message["code"].as_i64().unwrap_or(-1);
+                    crate::debug_log::event(
+                        "location",
+                        &format!("web-error:{code}"),
+                        crate::debug_log::Every::Ms(60_000),
+                        &format!(
+                            "proximity lock: browser geolocation error {}",
+                            match code {
+                                1 => "permission denied (1)",
+                                2 => "position unavailable (2)",
+                                3 => "timeout (3)",
+                                0 => "no Geolocation API (0)",
+                                _ => "unknown",
+                            }
+                        ),
+                    );
                     let permission = match message["code"].as_i64() {
                         Some(1) => Permission::Denied,
                         Some(0) => Permission::Unsupported,
@@ -257,6 +301,12 @@ fn ForegroundLocation() -> Element {
                     Permission::Foreground,
                 ),
                 Err(error) => {
+                    crate::debug_log::event(
+                        "location",
+                        "desktop-error",
+                        crate::debug_log::Every::Ms(60_000),
+                        &format!("proximity lock: desktop location failed: {error}"),
+                    );
                     let lower = error.to_lowercase();
                     let permission = if lower.contains("denied") || lower.contains("restricted") {
                         Permission::Denied
@@ -336,7 +386,19 @@ async fn tick(r: &mut Reporter) {
         permission,
     );
     let reference = choose_reference(status.as_ref().and_then(|s| s.pad));
-    let fix = participation.participating().then(current_fix).flatten();
+    let (fix, source) = if participation.participating() {
+        current_fix_with_source()
+    } else {
+        (None, "")
+    };
+    if participation.participating() {
+        location_diag::note_source("proximity lock", source, fix.is_some());
+        if let Some(f) = fix
+            && now.saturating_sub(f.at_ms) > model::OWN_FIX_FRESH_MS
+        {
+            location_diag::note_stale("proximity lock", source, now.saturating_sub(f.at_ms));
+        }
+    }
     let geofence = Geofence::of(&settings);
     let result = participation
         .participating()
@@ -358,6 +420,17 @@ async fn tick(r: &mut Reporter) {
         &geofence,
     );
     if !r.background.is_some_and(|b| b.same_as(&want, 25.0)) {
+        if native::NATIVE_MOBILE {
+            location_diag::note_background(
+                !matches!(want, Background::Off),
+                &background_reason(
+                    native::NATIVE_MOBILE,
+                    participation,
+                    permission,
+                    model::status_heard_age_ms(now),
+                ),
+            );
+        }
         native::set_background(want);
         r.background = Some(want);
     }

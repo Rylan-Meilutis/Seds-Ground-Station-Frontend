@@ -268,7 +268,7 @@ window.__gs26Map3dModule ||= import({url});
 window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map2d,lowPower:{low_power},buildings:window.__gs26_map3d_buildings_enabled!==false}});window.__gs26Map3dView=view;
  if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre);
  if(view&&window.__gs26_map3d_origin)view.setOrigin(window.__gs26_map3d_origin);
- if(view&&view.setBuildings&&window.__gs26_map3d_buildings)view.setBuildings(window.__gs26_map3d_buildings);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);}});}})();"#
+ if(view&&view.setBuildings&&window.__gs26_map3d_buildings)view.setBuildings(window.__gs26_map3d_buildings);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);(window.__gs26_map3d_log||=[]).push('warn module-load: the 3D map module could not load from the station: '+String(e&&e.message||e));}});}})();"#
     )
 }
 
@@ -325,27 +325,93 @@ pub(crate) fn centre_key(centre: (f64, f64)) -> (i64, i64) {
     )
 }
 
-/// The log line for a heightmap reply that has no DEM (None when it has one).
-pub(crate) fn heightmap_log(heightmap: &serde_json::Value, centre: (f64, f64)) -> Option<String> {
+/// One 3D map log event: (key, rate, text). Successes once per area and
+/// session, failures at most once a minute per area (`debug_log::event`).
+pub(crate) type LogEvent = (String, crate::debug_log::Every, String);
+const FAILURE_EVERY: crate::debug_log::Every = crate::debug_log::Every::Ms(60_000);
+
+/// Where an area is, for the log, relative to the scene origin (the pad): the
+/// log holds no coordinates (README, "Logs ... exclude location coordinates").
+pub(crate) fn place_text(origin: Option<(f64, f64)>, centre: (f64, f64)) -> String {
+    let Some(origin) = origin.filter(|o| usable_point(o.0, o.1)) else {
+        return "an unplaced area".into();
+    };
+    const M_PER_DEG: f64 = 111_195.0;
+    let north = (centre.0 - origin.0) * M_PER_DEG;
+    let east = (centre.1 - origin.1) * M_PER_DEG * origin.0.to_radians().cos();
+    let d = north.hypot(east);
+    if d < 500.0 {
+        return "the pad area".into();
+    }
+    let dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    let bearing = east.atan2(north).to_degrees().rem_euclid(360.0);
+    let dir = dirs[((bearing / 45.0).round() as usize) % 8];
+    if d >= 10_000.0 {
+        format!("{:.0} km {dir} of the pad", d / 1000.0)
+    } else {
+        format!("{:.1} km {dir} of the pad", d / 1000.0)
+    }
+}
+
+/// The log event for a heightmap reply: what DEM it has, or why none.
+pub(crate) fn heightmap_log(
+    heightmap: &serde_json::Value,
+    centre: (f64, f64),
+    origin: Option<(f64, f64)>,
+) -> LogEvent {
+    let area = |c| place_text(origin, c);
+    let key = format!("{:?}", centre_key(centre));
+    let num = |k: &str| heightmap.get(k).and_then(|v| v.as_f64());
     if heightmap.get("available").and_then(|v| v.as_bool()) == Some(true) {
-        return None;
+        let text = format!(
+            "terrain (DEM) around {}: zoom {}, {} samples over {:.1} km, heights {:.1}-{:.1} m, coverage {:.2}",
+            area(centre),
+            num("zoom").map_or("?".into(), |z| format!("{z:.0}")),
+            num("size").map_or("?".into(), |n| format!("{n:.0}x{n:.0}")),
+            num("extent_m").unwrap_or(f64::NAN) / 1000.0,
+            num("min_m").unwrap_or(f64::NAN),
+            num("max_m").unwrap_or(f64::NAN),
+            num("coverage").unwrap_or(f64::NAN),
+        );
+        return (format!("dem-ok:{key}"), crate::debug_log::Every::Once, text);
     }
     let reason = heightmap
         .get("reason")
         .and_then(|v| v.as_str())
         .unwrap_or("no reason given");
-    Some(format!(
-        "3D map: no terrain (DEM) from the station around {:.4},{:.4}: {reason}",
-        centre.0, centre.1
-    ))
+    (
+        format!("dem-none:{key}"),
+        FAILURE_EVERY,
+        format!(
+            "no terrain (DEM) from the station around {}: {reason}; the ground is drawn flat",
+            area(centre)
+        ),
+    )
 }
 
-/// The log line for a buildings reply with nothing to draw (None when it has buildings).
-pub(crate) fn buildings_log(doc: &serde_json::Value, centre: (f64, f64)) -> Option<String> {
+/// The log event for a buildings reply: how many, or why none.
+pub(crate) fn buildings_log(
+    doc: &serde_json::Value,
+    centre: (f64, f64),
+    origin: Option<(f64, f64)>,
+) -> LogEvent {
+    let area = |c| place_text(origin, c);
+    let key = format!("{:?}", centre_key(centre));
     let available = doc.get("available").and_then(|v| v.as_bool()) == Some(true);
     let count = doc.get("buildings").and_then(|v| v.as_u64()).unwrap_or(0);
     if available && count > 0 {
-        return None;
+        let tiles = doc
+            .get("tiles")
+            .and_then(|v| v.as_array())
+            .map_or(0, |t| t.len());
+        return (
+            format!("buildings-ok:{key}"),
+            crate::debug_log::Every::Once,
+            format!(
+                "3D buildings around {}: {count} buildings in {tiles} tiles",
+                area(centre)
+            ),
+        );
     }
     let reason = doc
         .get("reason")
@@ -355,11 +421,22 @@ pub(crate) fn buildings_log(doc: &serde_json::Value, centre: (f64, f64)) -> Opti
         } else {
             "no reason given"
         });
-    Some(format!(
-        "3D map: no 3D buildings from the station around {:.4},{:.4}: {reason}",
-        centre.0, centre.1
-    ))
+    (
+        format!("buildings-none:{key}"),
+        FAILURE_EVERY,
+        format!(
+            "no 3D buildings from the station around {}: {reason}",
+            area(centre)
+        ),
+    )
 }
+
+fn log3d((key, every, text): LogEvent) {
+    crate::debug_log::event("3d-map", &key, every, &text);
+}
+
+/// Whether the 3D view was opened this session: its log queue is read from then on.
+static VIEW_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn low_power_device() -> bool {
     cfg!(any(target_os = "ios", target_os = "android"))
@@ -401,12 +478,20 @@ pub(super) fn Map3dPanel() -> Element {
     let mut buildings_generation = use_signal(|| 0_u64);
     use_future(move || async move {
         loop {
-            if *MAP_VIEW_3D.peek()
+            if *MAP_VIEW_3D.peek() {
+                VIEW_OPENED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            // Read the log queue while 3D is open and once more after it closes.
+            if VIEW_OPENED.load(std::sync::atomic::Ordering::Relaxed)
                 && super::dashboard_page_visible()
                 && let Ok(report) = document::eval(VIEW_REPORT_JS).recv::<ViewReport>().await
             {
+                // The view rate-limits its own lines (report3d / info3d in map-3d.js).
                 for line in &report.log {
-                    crate::debug_log::append(&format!("3D map: {line}"));
+                    crate::debug_log::append(&format!("[3d-map] {line}"));
+                }
+                if !*MAP_VIEW_3D.peek() {
+                    VIEW_OPENED.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
                 let next = report.centre.filter(|c| usable_point(c.0, c.1));
                 if next.map(centre_key) != (*wanted_centre.peek()).map(centre_key) {
@@ -440,8 +525,10 @@ pub(super) fn Map3dPanel() -> Element {
             let raw_status = match http_get_json::<serde_json::Value>("/api/terrain/status").await {
                 Ok(raw) => raw,
                 Err(error) => {
-                    crate::debug_log::append(&format!(
-                        "3D map: terrain status request failed: {error}"
+                    log3d((
+                        "status-failed".into(),
+                        FAILURE_EVERY,
+                        format!("terrain status request failed: {error}"),
                     ));
                     serde_json::Value::Null
                 }
@@ -454,9 +541,11 @@ pub(super) fn Map3dPanel() -> Element {
                 .filter(|p| usable_point(p.0, p.1));
             status.set(parsed);
             let Some((lat, lon)) = wanted.or(scene) else {
-                crate::debug_log::append(
-                    "3D map: no track or launch site from the station; placing the view at the saved pad or the viewer",
-                );
+                log3d((
+                    "no-origin".into(),
+                    FAILURE_EVERY,
+                    "no track or launch site from the station; placing the view at the saved pad or the viewer".into(),
+                ));
                 js_eval(&terrain_js(
                     &serde_json::json!({"available": false, "reason": "no point to fetch terrain around"}),
                     &raw_status,
@@ -468,21 +557,25 @@ pub(super) fn Map3dPanel() -> Element {
             let path = format!(
                 "/api/terrain/heightmap?lat={lat:.6}&lon={lon:.6}&extent_m={TERRAIN_EXTENT_M}&size={TERRAIN_GRID_SIZE}"
             );
+            log3d((
+                format!("dem-request:{:?}", centre_key((lat, lon))),
+                crate::debug_log::Every::Once,
+                format!(
+                    "terrain requested around {} ({} km square)",
+                    place_text(scene, (lat, lon)),
+                    TERRAIN_EXTENT_M / 1000
+                ),
+            ));
             let heightmap = match http_get_json::<serde_json::Value>(&path).await {
                 Ok(doc) => doc,
                 Err(error) => {
-                    crate::debug_log::append(&format!(
-                        "3D map: heightmap request around {lat:.4},{lon:.4} failed: {error}"
-                    ));
                     serde_json::json!({"available": false, "reason": format!("request failed: {error}")})
                 }
             };
             if *terrain_generation.peek() != generation {
                 return;
             }
-            if let Some(line) = heightmap_log(&heightmap, (lat, lon)) {
-                crate::debug_log::append(&line);
-            }
+            log3d(heightmap_log(&heightmap, (lat, lon), scene));
             js_eval(&terrain_js(
                 &heightmap,
                 &raw_status,
@@ -505,15 +598,21 @@ pub(super) fn Map3dPanel() -> Element {
     });
     use_effect(move || {
         let ((three_d, _, _), enabled, _) = *buildings_key.read();
-        let origin = wanted_centre
+        // The scene origin (the pad), for the log's "N km from the pad".
+        let scene = track
             .peek()
-            .or_else(|| track.peek().origin().map(|o| (o.0, o.1)))
+            .origin()
+            .map(|o| (o.0, o.1))
             .or_else(|| {
                 status
                     .peek()
                     .as_ref()
                     .map(|s| (s.check.lat_deg, s.check.lon_deg))
             })
+            .filter(|p| usable_point(p.0, p.1));
+        let origin = wanted_centre
+            .peek()
+            .or(scene)
             .filter(|p| usable_point(p.0, p.1));
         let generation = *buildings_generation.peek() + 1;
         buildings_generation.set(generation);
@@ -535,8 +634,13 @@ pub(super) fn Map3dPanel() -> Element {
             {
                 Ok(doc) => Some(doc),
                 Err(error) => {
-                    crate::debug_log::append(&format!(
-                        "3D map: buildings request around {lat:.4},{lon:.4} failed: {error}"
+                    log3d((
+                        format!("buildings-failed:{:?}", centre_key((lat, lon))),
+                        FAILURE_EVERY,
+                        format!(
+                            "3D buildings request around {} failed: {error}",
+                            place_text(scene, (lat, lon))
+                        ),
                     ));
                     None
                 }
@@ -544,8 +648,8 @@ pub(super) fn Map3dPanel() -> Element {
             if *buildings_generation.peek() != generation {
                 return;
             }
-            if let Some(line) = doc.as_ref().and_then(|d| buildings_log(d, (lat, lon))) {
-                crate::debug_log::append(&line);
+            if let Some(d) = doc.as_ref() {
+                log3d(buildings_log(d, (lat, lon), scene));
             }
             js_eval(&buildings_js(doc.as_ref(), true));
         });
@@ -709,6 +813,10 @@ mod tests {
             "2D never loads the 3D module"
         );
         assert!(DISPOSE_JS.contains("disposeDetached()"));
+        assert!(
+            view_js(true, false).contains("__gs26_map3d_log||=[]).push('warn module-load:"),
+            "a module that fails to load is logged"
+        );
         let js = terrain_js(
             &serde_json::json!({"available": false}),
             &serde_json::Value::Null,
@@ -744,36 +852,60 @@ mod tests {
             VIEW_REPORT_JS.contains("splice(0)") && VIEW_REPORT_JS.contains("wantedTerrainCentre")
         );
         assert_eq!(centre_key((43.00049, -78.7891)), (43_000, -78_789));
-        let none = heightmap_log(
-            &serde_json::json!({"available": false, "reason": "no DEM tiles cached"}),
+        // UB North as the station serves it: a z11 grid, 14 m of relief; 1,822 buildings.
+        let pad = Some((43.0008, -78.789));
+        let (key, every, text) = heightmap_log(
+            &serde_json::json!({"available": true, "zoom": 11, "size": 129, "extent_m": 12000.0, "min_m": 173.4, "max_m": 187.2, "coverage": 1.0}),
             (43.0008, -78.789),
-        )
-        .unwrap();
-        assert!(
-            none.starts_with("3D map: no terrain")
-                && none.contains("43.0008,-78.7890")
-                && none.contains("no DEM tiles cached")
+            pad,
         );
+        assert_eq!(every, crate::debug_log::Every::Once);
+        assert!(key.starts_with("dem-ok:"));
         assert_eq!(
-            heightmap_log(&serde_json::json!({"available": true}), (1.0, 1.0)),
-            None
+            text,
+            "terrain (DEM) around the pad area: zoom 11, 129x129 samples over 12.0 km, heights 173.4-187.2 m, coverage 1.00"
+        );
+        let (key, every, text) = heightmap_log(
+            &serde_json::json!({"available": false, "reason": "no DEM tiles cached"}),
+            (42.9625, -77.364),
+            Some((42.98, -77.364)),
+        );
+        assert!(key.starts_with("dem-none:") && every == FAILURE_EVERY);
+        assert!(
+            text.starts_with("no terrain (DEM)")
+                && text.contains("around 1.9 km S of the pad")
+                && text.contains("no DEM tiles cached"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("42.9") && !text.contains("77.3"),
+            "no coordinates in the log: {text}"
+        );
+        assert_eq!(place_text(None, (1.0, 1.0)), "an unplaced area");
+        assert_eq!(
+            place_text(Some((43.0, -78.8)), (43.0, -77.0)),
+            "146 km E of the pad"
+        );
+        let (_, every, text) = buildings_log(
+            &serde_json::json!({"available": true, "buildings": 1822, "tiles": [{}, {}, {}]}),
+            (43.0008, -78.789),
+            pad,
+        );
+        assert_eq!(every, crate::debug_log::Every::Once);
+        assert_eq!(
+            text,
+            "3D buildings around the pad area: 1822 buildings in 3 tiles"
         );
         assert!(
             buildings_log(
                 &serde_json::json!({"available": true, "buildings": 0}),
-                (1.0, 1.0)
+                (1.0, 1.0),
+                None
             )
-            .unwrap()
+            .2
             .contains("no buildings in the area")
         );
-        assert!(buildings_log(&serde_json::json!({"available": false, "reason": "outside the high-detail regions"}), (1.0, 1.0)).unwrap().contains("outside the high-detail regions"));
-        assert_eq!(
-            buildings_log(
-                &serde_json::json!({"available": true, "buildings": 12}),
-                (1.0, 1.0)
-            ),
-            None
-        );
+        assert!(buildings_log(&serde_json::json!({"available": false, "reason": "outside the high-detail regions"}), (1.0, 1.0), None).2.contains("outside the high-detail regions"));
         assert!(
             !usable_point(0.0, 0.0) && !usable_point(f64::NAN, 1.0) && usable_point(43.0, -78.8)
         );

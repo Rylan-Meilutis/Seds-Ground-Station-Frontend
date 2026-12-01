@@ -30,24 +30,25 @@ const PAD = [43.0008, -78.789], USER = [42.9828, -78.789]; // the viewer ~2 km s
 const ORIGIN = 'http://map3d.localhost';
 
 /** A synthetic heightmap around a point: hills with 100 m of relief, in the station's encoding. */
-function heightmap(lat, lon) {
-  const size = 129, extent = 12000, base = 170, bytes = Buffer.alloc(size * size * 2);
+function heightmap(lat, lon, {base = 170, scale = 1} = {}) {
+  const size = 129, extent = 12000, bytes = Buffer.alloc(size * size * 2);
   for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
     const e = -extent / 2 + c * extent / (size - 1), n = extent / 2 - r * extent / (size - 1);
-    const h = 40 + 35 * Math.sin(e / 900) * Math.cos(n / 1100) + 25 * Math.exp(-(((e - 1500) / 1400) ** 2 + ((n + 800) / 1000) ** 2));
+    const h = scale * (40 + 35 * Math.sin(e / 900) * Math.cos(n / 1100) + 25 * Math.exp(-(((e - 1500) / 1400) ** 2 + ((n + 800) / 1000) ** 2)));
     bytes.writeUInt16LE(Math.round(h / 0.1), (r * size + c) * 2);
   }
   return {available: true, format: 'gs26.heightmap', version: 1, lat_deg: lat, lon_deg: lon, extent_m: extent, size, spacing_m: extent / (size - 1), zoom: 11,
-    min_m: base, max_m: base + 110, encoding: 'u16le-base64', base_m: base, scale_m: 0.1, values: bytes.toString('base64'), exact_fraction: 1, coverage: 1, source: 'synthetic', attribution: 'Terrain: synthetic'};
+    min_m: base, max_m: base + 110 * scale, encoding: 'u16le-base64', base_m: base, scale_m: 0.1, values: bytes.toString('base64'), exact_fraction: 1, coverage: 1, source: 'synthetic', attribution: 'Terrain: synthetic'};
 }
 /** Synthetic buildings around a point (z15 tiles of blocks, gs26-bldg-v1). */
-function buildings(lat, lon) {
+function buildings(lat, lon, grid = 6) {
   const z = 15, n = 2 ** z, r = lat * Math.PI / 180, fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
   const tiles = [];let total = 0;
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
     const out = [0x47, 0x53, 0x42, 0x31], varint = v => {while (v >= 0x80) {out.push((v & 0x7f) | 0x80);v = Math.floor(v / 128);} out.push(v);};
     const zig = v => (v < 0 ? -2 * v - 1 : 2 * v), list = [];
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {const x = 300 + i * 600, y = 300 + j * 600;list.push({top: 8 + ((i + j) % 4) * 6, ring: [[x, y], [x + 300, y], [x + 300, y + 220], [x, y + 220]]});}
+    const step = Math.floor(3600 / grid);
+    for (let i = 0; i < grid; i++) for (let j = 0; j < grid; j++) {const x = 300 + i * step, y = 300 + j * step;list.push({top: 8 + ((i + j) % 4) * 6, ring: [[x, y], [x + Math.min(300, step - 40), y], [x + Math.min(300, step - 40), y + Math.min(220, step - 40)], [x, y + Math.min(220, step - 40)]]});}
     varint(list.length);
     for (const b of list) {varint(b.top * 10);varint(0);varint(b.ring.length);let px = 0, py = 0;for (const [x, y] of b.ring) {varint(zig(x - px));varint(zig(y - py));px = x;py = y;}}
     tiles.push({x: Math.floor(fx) + dx, y: Math.floor(fy) + dy, count: list.length, data: Buffer.from(out).toString('base64')});total += list.length;
@@ -110,7 +111,7 @@ const setUser = (page, at) => page.evaluate(at => {
 }, at);
 const view2d = page => page.evaluate(() => window.getGroundMapViewState());
 /** Switches like map_3d.rs view_js + terrain_js: the module, then the station's terrain around `centre`. */
-const to3d = (page, {dem = true, centre = PAD} = {}) => page.evaluate(async ({dem, centre, hm, PAD, bld}) => {
+const to3d = (page, {dem = true, centre = PAD, hmDoc = null, bldDoc = null} = {}) => page.evaluate(async ({dem, centre, hm, PAD, bld}) => {
   const m = await import('/three/map-3d.js');window.__m = m;
   const el = document.getElementById('gs26-map-3d'), map2d = document.getElementById('ground-map');
   const view = m.setMapViewMode(el, '3d', {map2d, lowPower: true});window.__view = view;
@@ -118,7 +119,7 @@ const to3d = (page, {dem = true, centre = PAD} = {}) => page.evaluate(async ({de
   view.setTerrain(dem ? hm : {available: false, reason: 'no DEM tiles cached for this area'}, {}, centre);
   view.setBuildings(bld);
   return true;
-}, {dem, centre, hm: heightmap(centre[0], centre[1]), PAD, bld: buildings(PAD[0], PAD[1])});
+}, {dem, centre, hm: hmDoc || heightmap(centre[0], centre[1]), PAD, bld: bldDoc || buildings(PAD[0], PAD[1])});
 const to2d = page => page.evaluate(() => {window.__m.setMapViewMode(document.getElementById('gs26-map-3d'), '2d', {map2d: document.getElementById('ground-map')});return window.getGroundMapViewState();});
 const near = (a, b, metres) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180)) <= metres;
 const bearingClose = (a, b, tol = 0.5) => Math.abs(((a - b + 540) % 360) - 180) <= tol;
@@ -268,6 +269,34 @@ try {
     await page.close();
   }
 
+  // ---- 3b. UB North as the live station serves it: a z11 grid with 14 m of relief (173.4-187.2 m)
+  // and 1,822 buildings, on a phone (low power); the log has one line per success.
+  {
+    const page = await openPage();
+    await setUser(page, PAD);
+    await page.evaluate(() => groundMap.jumpTo({zoom: 15.6}));
+    const flat = heightmap(PAD[0], PAD[1], {base: 173.4, scale: 13.8 / 110}), bld = buildings(PAD[0], PAD[1], 15);
+    bld.tiles = bld.tiles.slice(0, 9);bld.buildings = bld.tiles.reduce((n, t) => n + t.count, 0);
+    // 9 z15 tiles of 15 x 15 blocks: 2,025 buildings, about the 1,822 the station sends there.
+    check(flat.max_m - flat.min_m < 15, `near-flat DEM (${(flat.max_m - flat.min_m).toFixed(1)} m of relief)`);
+    await to3d(page, {hmDoc: flat, bldDoc: bld});
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem' && window.__view.host.dataset.imageryReady === 'true', null, {timeout: 20000});
+    await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.target.set(0, v.heightAt(0, 0), 0);v.phi = 0.9;v.distance = 1500;v.invalidate();});
+    await page.waitForFunction(() => {window.__view.invalidate();return Number(window.__view.host.dataset.buildingsShown) > 0;}, null, {timeout: 10000});
+    // The same data again (a re-render, a status refresh): no second success line.
+    await page.evaluate(({flat}) => {const v = window.__view;v.setTerrain(flat, {}, [flat.lat_deg, flat.lon_deg]);}, {flat});
+    await page.waitForTimeout(800);
+    const f = await canvasFacts(page);
+    const count = k => f.log.filter(l => l.startsWith(k)).length;
+    check(f.source === 'dem' && f.colours > 40, `UB North: DEM ground with imagery (${f.colours} colours)`);
+    check(f.buildingsShown > 0 && Number(await page.evaluate(() => window.__view.host.dataset.buildings)) === bld.buildings, `UB North: ${bld.buildings} buildings decoded, ${f.buildingsShown} tiles shown at campus zoom`);
+    check(count('info view-ready:') === 1 && count('info terrain-built:') === 1 && count('info imagery-loaded:') === 1 && count('info buildings-decoded:') === 1,
+      `one log line per success: ${JSON.stringify(f.log)}`);
+    check(!f.log.some(l => l.startsWith('warn ')), 'no warnings for a complete area');
+    if (shots) await page.locator('#card').screenshot({path: `${shots}/map-3d-ub-north.png`});
+    await page.close();
+  }
+
   // ---- 4. No location: 3D still opens on the pad with ground.
   {
     const page = await openPage();
@@ -300,13 +329,13 @@ try {
     f = await canvasFacts(page);
     check(f.source === 'flat-imagery' && f.colours > 3 && f.follow === 'follow' && f.userAt && Math.abs(f.userAt[1] - f.size[1] / 2) < 4, `after the tile probe times out: flat ground, camera on the viewer (${f.source}, ${f.colours} colours)`);
     check(Math.abs(f.state.lat - USER[0]) < 1e-4, 'the view stays on the viewer');
-    check(f.log.some(l => l.startsWith('no-dem:')) && f.log.some(l => l.startsWith('imagery-slow:')), `the missing DEM and the slow imagery are logged: ${JSON.stringify(f.log)}`);
+    check(f.log.some(l => l.startsWith('warn no-dem:')) && f.log.some(l => l.startsWith('warn imagery-slow:')), `the missing DEM and the slow imagery are logged: ${JSON.stringify(f.log)}`);
     const origin = await page.evaluate(() => window.__view.origin.slice(0, 2));
     check(near(origin, PAD, 1), 'with no track or launch site the scene is placed at the saved pad, never 0,0');
     // A camera that is not a number is put right and logged.
     await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.target.x = NaN;v.render();});
     f = await canvasFacts(page);
-    check(Number.isFinite(f.state.lat) && f.log.some(l => l.startsWith('camera-invalid:')), 'an invalid camera is reset and logged');
+    check(Number.isFinite(f.state.lat) && f.log.some(l => l.startsWith('warn camera-invalid:')), 'an invalid camera is reset and logged');
     // The view asks for ground at the viewer when it is far from the ground built so far.
     const close = await page.evaluate(() => {const v = window.__view;v.setFollowMode('follow');v.render();return v.wantedTerrainCentre();});
     check(close && near(close, PAD, 1), `2 km out the ground stays where it is (${close})`);

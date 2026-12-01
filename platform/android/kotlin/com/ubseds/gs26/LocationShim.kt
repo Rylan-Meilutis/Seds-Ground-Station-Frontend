@@ -55,6 +55,38 @@ object LocationShim : LocationListener, SensorEventListener {
     @JvmStatic
     external fun nativeOnHeadingUpdate(headingDeg: Float)
 
+    // Location events for the app's log (frontend.log; codes in gps_android.rs
+    // android_location_event): no coordinates, only what happened.
+    const val EVENT_STARTED = 1
+    const val EVENT_STOPPED = 2
+    const val EVENT_PERMISSION_MISSING = 3
+    const val EVENT_PERMISSION_REFUSED = 4
+    const val EVENT_PROVIDER_DISABLED = 5
+    const val EVENT_PROVIDER_ENABLED = 6
+    const val EVENT_FUSED_STARTED = 7
+    const val EVENT_FUSED_STOPPED = 8
+    const val EVENT_FUSED_FAILED = 9
+    const val PROVIDER_GPS = 1
+    const val PROVIDER_NETWORK = 2
+
+    @JvmStatic
+    external fun nativeOnLocationEvent(code: Int, value: Int)
+
+    /** Logs a location event; never throws (the Rust library may not be loaded). */
+    @JvmStatic
+    fun logEvent(code: Int, value: Int = 0) {
+        try {
+            nativeOnLocationEvent(code, value)
+        } catch (_: UnsatisfiedLinkError) {
+        }
+    }
+
+    private fun providerCode(provider: String?): Int = when (provider) {
+        LocationManager.GPS_PROVIDER -> PROVIDER_GPS
+        LocationManager.NETWORK_PROVIDER -> PROVIDER_NETWORK
+        else -> 0
+    }
+
     @JvmStatic
     external fun nativeOnBarometricAltitudeUpdate(altitudeM: Double)
 
@@ -70,6 +102,7 @@ object LocationShim : LocationListener, SensorEventListener {
         val activity = this.activity
         if (activity != null) {
             activity.runOnUiThread {
+                if (started) logEvent(EVENT_STOPPED)
                 locationManager?.removeUpdates(this)
                 sensorManager?.unregisterListener(this)
                 started = false
@@ -101,6 +134,7 @@ object LocationShim : LocationListener, SensorEventListener {
 
     private fun ensureStarted(activity: Activity) {
         if (!hasLocationPermission(activity)) {
+            logEvent(EVENT_PERMISSION_MISSING, if (permissionRequested) 1 else 0)
             requestLocationPermission(activity)
             return
         }
@@ -123,6 +157,7 @@ object LocationShim : LocationListener, SensorEventListener {
         }
 
         started = true
+        var providers = 0
 
         try {
             locationManager.requestLocationUpdates(
@@ -131,8 +166,10 @@ object LocationShim : LocationListener, SensorEventListener {
                 LOCATION_MIN_DISTANCE_M,
                 this
             )
+            providers = providers or PROVIDER_GPS
         } catch (_: SecurityException) {
             started = false
+            logEvent(EVENT_PERMISSION_REFUSED, PROVIDER_GPS)
             return
         } catch (_: IllegalArgumentException) {
         }
@@ -144,11 +181,14 @@ object LocationShim : LocationListener, SensorEventListener {
                 LOCATION_MIN_DISTANCE_M,
                 this
             )
+            providers = providers or PROVIDER_NETWORK
         } catch (_: SecurityException) {
             started = false
+            logEvent(EVENT_PERMISSION_REFUSED, PROVIDER_NETWORK)
             return
         } catch (_: IllegalArgumentException) {
         }
+        logEvent(EVENT_STARTED, providers)
 
         rotationVectorSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
@@ -206,9 +246,13 @@ object LocationShim : LocationListener, SensorEventListener {
         emitLocation(location)
     }
 
-    override fun onProviderEnabled(provider: String) {}
+    override fun onProviderEnabled(provider: String) {
+        logEvent(EVENT_PROVIDER_ENABLED, providerCode(provider))
+    }
 
-    override fun onProviderDisabled(provider: String) {}
+    override fun onProviderDisabled(provider: String) {
+        logEvent(EVENT_PROVIDER_DISABLED, providerCode(provider))
+    }
 
     @Deprecated("Deprecated in Android framework; kept for compatibility with older LocationListener APIs.")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}

@@ -9,3 +9,4 @@ pub(super) mod gps_linux;
 pub(super) mod gps_webview;
 #[cfg(target_os = "windows")]
 pub(super) mod gps_windows;
+pub(crate) mod location_diag;

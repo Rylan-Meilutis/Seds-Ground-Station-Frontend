@@ -40,6 +40,11 @@
 static atomic_int g_auth = 0;
 // The app has been active (opened by the user) in this process.
 static atomic_int g_opened = 0;
+// For the app's log (location_diag.rs): 0 off, 1 running, 2 waiting for the
+// user to open the app (background launch), 3 asked to start but not
+// authorised; and the last CLLocationManager error code (-1: none).
+static atomic_int g_state = 0;
+static atomic_int g_last_error = -1;
 static double g_lat = NAN, g_lon = NAN, g_acc = NAN, g_unix_s = NAN;
 static NSObject *g_fix_lock;
 
@@ -120,14 +125,17 @@ static NSObject *g_fix_lock;
     self.pendingLat = lat;
     self.pendingLon = lon;
     self.pendingRadius = radius;
+    atomic_store(&g_state, 2);
     return;
   }
   self.pendingStart = NO;
   CLLocationManager *m = [self manager];
   [self refreshAuth];
   if (![self authorized]) {
+    atomic_store(&g_state, 3);
     return;
   }
+  atomic_store(&g_state, 1);
   m.allowsBackgroundLocationUpdates = YES;
   m.pausesLocationUpdatesAutomatically = NO;
   m.showsBackgroundLocationIndicator = YES;
@@ -166,6 +174,7 @@ static NSObject *g_fix_lock;
 
 - (void)stop {
   self.pendingStart = NO;
+  atomic_store(&g_state, 0);
   if (!self.mgr) {
     return;
   }
@@ -234,6 +243,8 @@ static NSObject *g_fix_lock;
 
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
   // kCLErrorLocationUnknown is transient; denial arrives as an authorization change.
+  // Kept for the app's log only.
+  atomic_store(&g_last_error, (int)error.code);
 }
 
 @end
@@ -248,6 +259,9 @@ int gs26_proximity_auth_status(void) {
   }
   return atomic_load(&g_auth);
 }
+
+int gs26_proximity_state(void) { return atomic_load(&g_state); }
+int gs26_proximity_last_error_code(void) { return atomic_load(&g_last_error); }
 
 void gs26_proximity_request(int always) {
   dispatch_async(dispatch_get_main_queue(), ^{

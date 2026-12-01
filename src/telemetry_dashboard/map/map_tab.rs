@@ -430,6 +430,20 @@ pub fn MapTab(
         .clone()
         .or_else(|| native_compass_warning.clone());
 
+    // Which source the map's viewer position comes from, and whether it has
+    // one, for the app's log (the banner above says the same on screen).
+    use_effect(move || {
+        let available = effective_user().is_some();
+        let source = if user_location_manual {
+            "manual position"
+        } else if cfg!(target_arch = "wasm32") {
+            "browser geolocation"
+        } else {
+            "native GPS"
+        };
+        crate::telemetry_dashboard::location::location_diag::note_source("map", source, available);
+    });
+
     // --- 3) Update markers whenever rocket/user changes ---
     {
         // Read the location signal inside the effect: a value captured from

@@ -38,6 +38,10 @@ fn native_storage_base_dir() -> std::path::PathBuf {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn log_directory_path() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(dir) = TEST_LOG_PATH.get().and_then(|p| p.parent()) {
+        return dir.to_path_buf();
+    }
     if let Ok(path) = std::env::var("GS26_FRONTEND_LOG")
         && !path.trim().is_empty()
     {
@@ -49,8 +53,16 @@ fn log_directory_path() -> std::path::PathBuf {
     native_storage_base_dir().join("gs26").join("logs")
 }
 
+/// Tests write the log here instead of the user's own log directory.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+static TEST_LOG_PATH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
 #[cfg(not(target_arch = "wasm32"))]
 fn log_file_path() -> std::path::PathBuf {
+    #[cfg(test)]
+    if let Some(path) = TEST_LOG_PATH.get() {
+        return path.clone();
+    }
     if let Ok(path) = std::env::var("GS26_FRONTEND_LOG")
         && !path.trim().is_empty()
     {
@@ -239,6 +251,69 @@ mod logcat {
                 }
             }
         }
+    }
+}
+
+/// How often one kind of diagnostic event may be logged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Every {
+    /// Once per app session (successes: "first fix", "terrain loaded for this area").
+    Once,
+    /// At most once per this many milliseconds (failures and state that can flap).
+    Ms(i64),
+}
+
+/// Rate limits diagnostic events by key. A line logged after others were
+/// held back says how many.
+#[derive(Default)]
+pub(crate) struct Limiter {
+    last: std::collections::HashMap<String, i64>,
+    held: std::collections::HashMap<String, u32>,
+}
+
+impl Limiter {
+    /// Whether the event may be logged now; Some(held back since the last line).
+    pub(crate) fn admit(&mut self, key: &str, now_ms: i64, every: Every) -> Option<u32> {
+        let due = match (self.last.get(key), every) {
+            (None, _) => true,
+            (Some(_), Every::Once) => false,
+            (Some(last), Every::Ms(ms)) => now_ms.saturating_sub(*last) >= ms,
+        };
+        if !due {
+            *self.held.entry(key.to_owned()).or_default() += 1;
+            return None;
+        }
+        self.last.insert(key.to_owned(), now_ms);
+        Some(self.held.remove(key).unwrap_or(0))
+    }
+}
+
+/// The line a diagnostic event writes: `[tag] message`, plus how many were held back.
+pub(crate) fn event_line(tag: &str, message: &str, held: u32) -> String {
+    if held == 0 {
+        format!("[{tag}] {message}")
+    } else {
+        format!("[{tag}] {message} ({held} more since the last line)")
+    }
+}
+
+static LIMITER: std::sync::Mutex<Option<Limiter>> = std::sync::Mutex::new(None);
+
+/// Writes a diagnostic event to the app's log (Settings, debug log export),
+/// rate-limited by `key` (tag-scoped). Returns whether a line was written.
+pub(crate) fn event(tag: &str, key: &str, every: Every, message: &str) -> bool {
+    let now = timestamp_ms() as i64;
+    let admitted = LIMITER.lock().ok().and_then(|mut guard| {
+        guard
+            .get_or_insert_with(Limiter::default)
+            .admit(&format!("{tag}:{key}"), now, every)
+    });
+    match admitted {
+        Some(held) => {
+            append(&event_line(tag, message, held));
+            true
+        }
+        None => false,
     }
 }
 
@@ -473,5 +548,82 @@ mod console_tests {
         let mut kept = Vec::new();
         super::echo_to_console(&mut kept, "[test] line");
         assert_eq!(kept, b"[test] line\n");
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod event_tests {
+    use super::*;
+
+    #[test]
+    fn each_event_writes_one_line_within_its_rate_limit() {
+        let mut l = Limiter::default();
+        assert_eq!(l.admit("a", 0, Every::Ms(60_000)), Some(0));
+        for t in [1, 1_000, 59_999] {
+            assert_eq!(l.admit("a", t, Every::Ms(60_000)), None, "held back at {t}");
+        }
+        assert_eq!(
+            l.admit("a", 60_000, Every::Ms(60_000)),
+            Some(3),
+            "the next line counts the held ones"
+        );
+        assert_eq!(
+            l.admit("b", 1, Every::Ms(60_000)),
+            Some(0),
+            "keys are independent"
+        );
+        assert_eq!(l.admit("once", 0, Every::Once), Some(0));
+        assert_eq!(
+            l.admit("once", 10_000_000, Every::Once),
+            None,
+            "once per session"
+        );
+        assert_eq!(
+            event_line("location", "first fix", 0),
+            "[location] first fix"
+        );
+        assert_eq!(
+            event_line("3d-map", "no DEM", 2),
+            "[3d-map] no DEM (2 more since the last line)"
+        );
+    }
+
+    #[test]
+    fn events_reach_the_exported_log_once() {
+        let dir = std::env::temp_dir().join(format!("gs26-log-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = TEST_LOG_PATH.set(dir.join(LOG_FILE_NAME));
+        let marker = format!("export-check-{}", timestamp_ms());
+        for _ in 0..5 {
+            event(
+                "location",
+                &marker,
+                Every::Ms(60_000),
+                &format!("{marker} location stopped"),
+            );
+            event(
+                "3d-map",
+                &marker,
+                Every::Once,
+                &format!("{marker} terrain loaded"),
+            );
+        }
+        // What Settings exports: the log artifacts, read back.
+        let ids: Vec<String> = list_log_artifacts().into_iter().map(|a| a.id).collect();
+        assert!(ids.contains(&LOG_FILE_NAME.to_string()), "{ids:?}");
+        let exported = String::from_utf8(read_log_artifact_bytes(LOG_FILE_NAME).unwrap()).unwrap();
+        assert_eq!(
+            exported
+                .matches(&format!("[location] {marker} location stopped"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            exported
+                .matches(&format!("[3d-map] {marker} terrain loaded"))
+                .count(),
+            1
+        );
+        assert_eq!(read_logs().unwrap().matches(&marker).count(), 2);
     }
 }

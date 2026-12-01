@@ -111,7 +111,21 @@ mod imp {
     /// background location, so in the foreground the dashboard's fix may be
     /// the only one. Both are judged by the same freshness rule.
     pub fn own_fix() -> Option<OwnFix> {
-        super::super::proximity_lock::newest_fix(shim_fix(), dashboard_fix())
+        own_fix_with_source().map(|(fix, _)| fix)
+    }
+
+    /// The fix and which session gave it (for the app's log).
+    pub fn own_fix_with_source() -> Option<(OwnFix, &'static str)> {
+        let (shim, dashboard) = (shim_fix(), dashboard_fix());
+        let fix = super::super::proximity_lock::newest_fix(shim, dashboard)?;
+        Some((
+            fix,
+            if Some(fix) == shim {
+                "proximity CoreLocation session"
+            } else {
+                "dashboard CoreLocation session (the map's)"
+            },
+        ))
     }
 
     fn shim_fix() -> Option<OwnFix> {
@@ -326,6 +340,22 @@ pub(crate) fn request_permission(background: bool) {
 }
 pub(crate) fn own_fix() -> Option<OwnFix> {
     imp::own_fix()
+}
+
+/// The native fix and which source gave it (for the app's log).
+pub(crate) fn own_fix_with_source() -> Option<(OwnFix, &'static str)> {
+    #[cfg(target_os = "ios")]
+    {
+        imp::own_fix_with_source()
+    }
+    #[cfg(target_os = "android")]
+    {
+        imp::own_fix().map(|f| (f, "Android location (shared with the map)"))
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        imp::own_fix().map(|f| (f, "none"))
+    }
 }
 pub(crate) fn set_background(want: Background) {
     imp::set_background(want)
