@@ -299,6 +299,25 @@ pub(crate) struct OwnFix {
     pub at_ms: i64,
 }
 
+/// The newer of two fixes of this device (one source may have stopped while
+/// the other runs: on iOS the proximity shim's own location manager and the
+/// dashboard's, which also draws the viewer on the map). A fix that is not a
+/// real position is ignored. Freshness is then judged once, by [`evaluate`].
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn newest_fix(a: Option<OwnFix>, b: Option<OwnFix>) -> Option<OwnFix> {
+    let real = |f: &OwnFix| {
+        f.lat.is_finite()
+            && f.lon.is_finite()
+            && f.lat.abs() <= 90.0
+            && f.lon.abs() <= 180.0
+            && (f.lat != 0.0 || f.lon != 0.0)
+    };
+    match (a.filter(real), b.filter(real)) {
+        (Some(a), Some(b)) => Some(if b.at_ms > a.at_ms { b } else { a }),
+        (a, b) => a.or(b),
+    }
+}
+
 pub(crate) fn accuracy_class(accuracy_m: Option<f64>) -> Accuracy {
     match accuracy_m.filter(|a| a.is_finite() && *a >= 0.0) {
         Some(a) if a <= 20.0 => Accuracy::High,
