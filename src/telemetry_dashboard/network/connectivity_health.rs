@@ -22,8 +22,10 @@ pub fn ConnectivityHealthSection(
     let mut message = use_signal(String::new);
     let mut token = use_signal(|| None::<u32>);
     let modem_theme = theme.clone();
+    let stats_theme = theme.clone();
     rsx! {
         super::radio_modem_health::RadioModemHealth { ws_connected, theme: modem_theme }
+        super::radio_link_stats::RadioLinkStats { ws_connected, theme: stats_theme }
         NetworkHealthSection {
             rows, ws_connected, generated_ms, simulated, theme,
             recovery_renderer: |(slot, board_id, ws_connected, theme): (super::network_health::RecoverySlot, String, bool, ThemeConfig)| {

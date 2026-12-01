@@ -351,8 +351,9 @@ GroundStation26 `backend/src/resource_push.rs` (`docs/frontend/api.md`,
 The routes GroundStation26 pushes: `/api/gse/status`, `/api/station_mode`,
 `/api/station-modes`, `/api/rrls/control`, `/api/recovery`,
 `/api/radio/reject-test`, `/api/rrls/status`, `/api/igt`, `/api/proximity`,
-`/api/board-config/status`, `/api/radio/modem`, `/api/antenna/status`,
-`/api/flight_phases`, `/api/firmware-sim`, `/api/los_prediction`.
+`/api/board-config/status`, `/api/radio/modem`, `/api/radio/link_stats`,
+`/api/antenna/status`, `/api/flight_phases`, `/api/firmware-sim`,
+`/api/los_prediction`.
 
 ### 4.2 Raw stream feed
 
@@ -532,6 +533,8 @@ The command vocabulary is backend-defined (`layout.actions_tab`,
 | POST | `/api/network-health/daq/sd/retry` | `{}` → any | network health (DAQ storage) | send_commands | M |
 | GET | `/api/radio/modem` | → `ModemStatus` | radio modem health | view_data | H |
 | POST | `/api/radio/modem/check` | `{mode}` → `CheckReply` | same | send_commands | M |
+| GET | `/api/radio/link_stats` | → `LinkStatsStatus` | radio link statistics | view_data | H |
+| POST | `/api/radio/link_stats/read` | `{}` → `ReadReply` | same | send_commands | M |
 | GET | `/api/radio/reject-test` | → `RadioTestStatus` | radio reject test | view_data | H |
 | POST | `/api/radio/reject-test/start` | `{variant, duration_s, confirm:true}` → any | same | send_commands | M |
 | POST | `/api/radio/reject-test/stop` | `{}` → any | same | send_commands | M |
@@ -1800,6 +1803,8 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `POST /api/network-health/daq/sd/retry`
 - `GET /api/radio/modem`
 - `POST /api/radio/modem/check`
+- `GET /api/radio/link_stats`
+- `POST /api/radio/link_stats/read`
 - `GET /api/radio/reject-test`
 - `POST /api/radio/reject-test/start`
 - `POST /api/radio/reject-test/stop`
