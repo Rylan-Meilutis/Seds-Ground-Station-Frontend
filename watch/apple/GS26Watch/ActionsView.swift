@@ -12,7 +12,9 @@ import WatchCore
 /// tap cannot send) except for Abort. The step closes by itself after a
 /// few seconds without a tap, and when the grid leaves the screen. A button
 /// shows the station's enable state and reason; Abort is never disabled
-/// (the station admits a manual Abort under every policy). The press goes
+/// (the station admits a manual Abort under every policy) unless this
+/// account cannot send it at all (`unavailable`: not signed in, no
+/// permission), which disables any button with that reason. The press goes
 /// to the station's ordinary POST /api/command with the watch token (never
 /// retried), with a haptic on send and on the result (accepted, refused
 /// with the station's reason, or outcome unknown).
@@ -99,7 +101,8 @@ struct ActionsGrid: View {
     }
 
     private func buttonState(_ action: PageAction, fresh: Bool) -> ActionButtonState {
-        actionButton(abort: action.abort, state: link.actionState(action.cmd), fresh: fresh, token: link.direct.configured)
+        actionButton(abort: action.abort, state: link.actionState(action.cmd), fresh: fresh, token: link.direct.configured,
+                     unavailable: action.unavailable)
     }
 
     private func expand(_ action: PageAction) {

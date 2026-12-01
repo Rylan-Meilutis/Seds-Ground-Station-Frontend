@@ -52,6 +52,8 @@ import com.ubseds.gs26.wear.core.WatchSettings.Companion.POWER_SAVER
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_IMPERIAL
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_METRIC
 import com.ubseds.gs26.wear.core.WatchState
+import com.ubseds.gs26.wear.core.actionsSettingsNotes
+import com.ubseds.gs26.wear.core.actionsSettingsRows
 
 /**
  * Every change is applied locally at once and sent to the phone, which
@@ -135,13 +137,37 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
 
         // Layout: the same editors as touch-and-hold on the Dashboard and Data tabs.
         item { ListHeader { Text("Layout") } }
-        for ((label, which) in listOf("Dashboard" to EDIT_DASHBOARD, "Data cards" to EDIT_CARDS, "Tabs" to EDIT_TABS)) {
+        for ((label, which) in listOf("Dashboard" to EDIT_DASHBOARD, "Edit cards" to EDIT_CARDS, "Tabs" to EDIT_TABS)) {
             item(key = "layout-$which") {
                 Chip(
                     onClick = { onEdit(which) },
                     label = { Text(label, fontSize = 12.sp) },
                     enabled = catalog?.pages?.isNotEmpty() == true,
                     colors = ChipDefaults.secondaryChipColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        // Actions: why actions are disabled (the notes the Actions tab leaves
+        // out) and which actions the tab shows. Opt-out: everything is shown,
+        // also actions the station adds later. Logic: core
+        // `actionsSettingsNotes`, `actionsSettingsRows`.
+        val actionRows = actionsSettingsRows(s, catalog?.pages.orEmpty(), state.snapshot?.pages.orEmpty())
+        item { ListHeader { Text("Actions") } }
+        for ((index, note) in actionsSettingsNotes(state.snapshot, actionRows, direct.configured).withIndex()) {
+            item(key = "actions-note-$index") {
+                Text(note, fontSize = 11.sp, color = Dim, textAlign = TextAlign.Center)
+            }
+        }
+        for (row in actionRows) {
+            item(key = "action-${row.cmd}") {
+                ToggleChip(
+                    checked = !row.hidden,
+                    onCheckedChange = { shown -> edit { it.withActionHidden(row.cmd, !shown) } },
+                    label = { Text(row.label, fontSize = 12.sp, maxLines = 2) },
+                    secondaryLabel = row.unavailable?.let { reason -> { Text(reason, fontSize = 10.sp, maxLines = 1) } },
+                    toggleControl = { Switch(checked = !row.hidden) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

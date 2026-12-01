@@ -202,7 +202,7 @@ private fun MainPager(
     onOpenSettings: () -> Unit,
     onEdit: (String) -> Unit,
 ) {
-    val tabs = tabPages(state.pages())
+    val tabs = state.tabPages()
     val count = FIXED_TABS + tabs.size + 1 // final tab opens settings
     val pager = rememberPagerState { count }
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -267,7 +267,7 @@ private fun MainPager(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     when {
                         index == DASHBOARD_TAB -> DashboardTab(state, status, route, now, link, actions, visible, onEdit = { onEdit(EDIT_DASHBOARD) })
-                        index == DATA_TAB -> DataTab(state, status, now, actions, visible, onEdit = { onEdit(EDIT_CARDS) })
+                        index == DATA_TAB -> DataTab(state, status, now, actions, visible)
                         page == null -> SettingsEntry(onOpenSettings, enabled = state.snapshot != null)
                         page.kind == PageKind.ACTIONS -> ActionsTab(page, actions, visible)
                         page.kind == PageKind.CYCLE -> CyclePage(state, now, visible, onLongPress = onOpenSettings)
@@ -284,9 +284,6 @@ private fun MainPager(
         PageDots(count, pager.currentPage, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp))
     }
 }
-
-/** Pages with a tab of their own: everything but the dashboard and the items pages (the Dashboard and Data tabs). */
-fun tabPages(pages: List<Page>): List<Page> = pages.filter { it.kind != PageKind.ITEMS && it.kind != PageKind.DASHBOARD }
 
 /** Dashboard and Data come before the configured tabs. */
 private const val DASHBOARD_TAB = 0

@@ -105,7 +105,7 @@ final class ModelTests: XCTestCase {
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]
         let json = String(decoding: try enc.encode(s), as: UTF8.self)
-        for key in ["\"version\":3", "\"direct_link\":true", "\"updated_ms\":0", "\"updated_by\":\"phone\"", "\"interval_s\":5", "\"autostart\":true",
+        for key in ["\"version\":4", "\"hidden_actions\":[]", "\"direct_link\":true", "\"updated_ms\":0", "\"updated_by\":\"phone\"", "\"interval_s\":5", "\"autostart\":true",
                     "\"north\":\"magnetic\"", "\"stale_after_s\":30", "\"units\":\"metric\"", "\"power\":\"balanced\"",
                     "\"enabled\":true"] {
             XCTAssertTrue(json.contains(key), "\(key) missing in \(json)")

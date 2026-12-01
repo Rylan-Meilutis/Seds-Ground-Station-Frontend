@@ -247,17 +247,22 @@ public struct PageAction: Decodable, Equatable, Identifiable {
     public var section: String?
     /// The station's (or phone's) confirmation text, shown in the confirm step.
     public var confirm: ActionConfirm?
+    /// Shown but not sendable from this account (not signed in, no
+    /// permission), with the reason the disabled button shows. Abort too.
+    public var unavailable: String?
     public var id: String { cmd }
 
-    public init(cmd: String, label: String, abort: Bool, section: String? = nil, confirm: ActionConfirm? = nil) {
+    public init(cmd: String, label: String, abort: Bool, section: String? = nil, confirm: ActionConfirm? = nil,
+                unavailable: String? = nil) {
         self.cmd = cmd
         self.label = label
         self.abort = abort
         self.section = section
         self.confirm = confirm
+        self.unavailable = unavailable
     }
 
-    enum CodingKeys: String, CodingKey { case cmd, label, abort, section, confirm }
+    enum CodingKeys: String, CodingKey { case cmd, label, abort, section, confirm, unavailable }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -266,6 +271,7 @@ public struct PageAction: Decodable, Equatable, Identifiable {
         abort = c.soft(.abort, cmd == "Abort")
         section = c.softOptional(.section)
         confirm = c.softOptional(.confirm)
+        unavailable = c.softOptional(.unavailable)
     }
 }
 
@@ -309,6 +315,14 @@ public struct Page: Decodable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey { case id, kind, title, items, actions }
 
+    public init(id: String, kind: String, title: String, items: [String] = [], actions: [PageAction] = []) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.items = items
+        self.actions = actions
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -320,8 +334,9 @@ public struct Page: Decodable, Equatable, Identifiable {
         actions = Array(decoded.prefix(actionLimit(for: pageKind)))
     }
 
-    /// Not an Actions page without actions (the account may not run any).
-    public var shown: Bool { pageKind != .actions || !actions.isEmpty }
+    /// The Actions tab while the phone has not sent one yet: always there,
+    /// its actions arrive with the phone's snapshot.
+    public static let placeholderActions = Page(id: actionsPageId, kind: "actions", title: "Actions")
 }
 
 public struct CatalogItem: Decodable, Equatable, Identifiable {
@@ -362,7 +377,7 @@ public struct Catalog: Decodable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = c.lossyArray(.items)
-        pages = (c.lossyArray(.pages) as [Page]).filter(\.shown)
+        pages = c.lossyArray(.pages)
         targets = c.lossyArray(.targets)
     }
 }
@@ -403,7 +418,7 @@ public struct Snapshot: Decodable, Equatable {
         station = c.softOptional(.station)
         account = c.softOptional(.account)
         items = c.lossyMap(.items)
-        pages = (c.lossyArray(.pages) as [Page]).filter(\.shown)
+        pages = c.lossyArray(.pages)
         targets = c.lossyArray(.targets)
         settings = c.softOptional(.settings)
         catalog = c.softOptional(.catalog)

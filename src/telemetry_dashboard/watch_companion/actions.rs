@@ -1,10 +1,13 @@
 //! Watch actions. The phone never sends a command for the watch: it only
-//! decides which actions the watch may show (those the GS lists for this
-//! account in `GET /api/watch/actions`: all of them on the Actions page, the
-//! highlighted ones on the dashboard, opt-in buttons on items pages) and
-//! reports their enable state from the live action policy. The watch sends a
-//! press itself, to the GS's ordinary `POST /api/command`, with its scoped
-//! watch token.
+//! decides which actions the watch may show and reports their enable state
+//! from the live action policy. The Actions page always lists every action
+//! of the station's Actions tab that may go on a watch: those the GS lists
+//! for this account in `GET /api/watch/actions` can be pressed, the others
+//! (not signed in, no permission) are shown disabled with the reason
+//! (`with_layout`). The dashboard highlights and items-page buttons carry
+//! only actions the account may send. The watch sends a press itself, to
+//! the GS's ordinary `POST /api/command`, with its scoped watch token, so
+//! the station still decides every press.
 use super::protocol::{ActionState, Page};
 use super::settings::WatchSettings;
 use crate::telemetry_dashboard::ActionPolicyMsg;
@@ -32,6 +35,26 @@ pub const LAUNCH_AND_PYRO: &[&str] = &[
     "ExpandParachute",
 ];
 
+/// Commands the GS keeps off the watch for other reasons (their own
+/// confirmation flow in the full app). With the Testing section (HITL bench
+/// controls) and [`LAUNCH_AND_PYRO`] this mirrors GS `watch::excluded_reason`,
+/// so a signed-out phone, which has no catalog, lists the same set.
+pub const FULL_APP_ONLY: &[&str] = &[
+    "RecoverStation",
+    "IgtEnter",
+    "IgtLivePyro",
+    "RadioRejectTest",
+];
+
+/// Reason on an action the phone cannot send for lack of a named account.
+pub const REASON_SIGN_IN: &str = "Sign in on the phone";
+/// Reason on an action the station does not let this account send.
+pub const REASON_NO_PERMISSION: &str = "Not permitted for your account";
+/// Reason while the station's list for this account has not arrived yet.
+pub const REASON_LOADING: &str = "Checking your permissions";
+/// Reason on every action while the phone has no station connection.
+pub const REASON_NO_STATION: &str = "Station not connected";
+
 /// One entry of `GET /api/watch/actions`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct CatalogAction {
@@ -51,6 +74,109 @@ pub struct CatalogAction {
     /// The layout's confirmation text for this command, if it has one.
     #[serde(default)]
     pub confirm: Option<ActionConfirm>,
+    /// Phone-side: shown but not sendable from this account, with the
+    /// reason (`with_layout`). Never read from the GS reply.
+    #[serde(skip)]
+    pub unavailable: Option<String>,
+}
+
+/// One button of the station's served Actions tab (`layout.actions_tab`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutAction {
+    pub cmd: String,
+    pub label: String,
+    pub section: Option<ActionSection>,
+    pub confirm: Option<ActionConfirm>,
+}
+
+impl LayoutAction {
+    pub fn from_spec(spec: &crate::telemetry_dashboard::layout::ActionSpec) -> Self {
+        Self {
+            cmd: spec.cmd.clone(),
+            label: spec.label.clone(),
+            section: spec.section,
+            confirm: spec.confirm.clone(),
+        }
+    }
+}
+
+/// Never on the watch, whatever the account may do (GS `excluded_reason`).
+pub fn never_on_watch(cmd: &str, section: Option<ActionSection>) -> bool {
+    LAUNCH_AND_PYRO.contains(&cmd)
+        || FULL_APP_ONLY.contains(&cmd)
+        || section == Some(ActionSection::Testing)
+}
+
+/// What the phone knows about the account's watch actions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Access<'a> {
+    /// No named account: the station lists no actions.
+    SignedOut,
+    /// Signed in; the station's list has not arrived yet.
+    Loading,
+    /// The station's list for this account.
+    Listed(&'a ActionCatalog),
+}
+
+/// The Actions page's full list: every watch-eligible button of the
+/// station's Actions tab (`layout`, in its order), the ones `access` lists
+/// sendable and the rest shown disabled with the reason, then anything the
+/// station lists that its layout does not. Excluded and Launch/pyro-class
+/// commands never appear. The GS's `excluded` list and dashboard defaults
+/// carry over.
+pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog {
+    let listed = match access {
+        Access::Listed(catalog) => catalog.clone(),
+        _ => ActionCatalog::default(),
+    };
+    let reason = match access {
+        Access::SignedOut => REASON_SIGN_IN,
+        Access::Loading => REASON_LOADING,
+        Access::Listed(_) => REASON_NO_PERMISSION,
+    };
+    let mut actions: Vec<CatalogAction> = Vec::new();
+    for entry in layout {
+        if actions.iter().any(|a| a.cmd == entry.cmd)
+            || !super::settings::command_name_valid(&entry.cmd)
+        {
+            continue;
+        }
+        if let Some(sendable) = listed.actions.iter().find(|a| a.cmd == entry.cmd) {
+            actions.push(sendable.clone());
+            continue;
+        }
+        if never_on_watch(&entry.cmd, entry.section)
+            || listed.excluded.iter().any(|e| e.cmd == entry.cmd)
+        {
+            continue;
+        }
+        actions.push(CatalogAction {
+            cmd: entry.cmd.clone(),
+            label: if entry.label.trim().is_empty() {
+                entry.cmd.clone()
+            } else {
+                entry.label.clone()
+            },
+            section: entry
+                .section
+                .and_then(|s| serde_json::to_value(s).ok())
+                .and_then(|v| v.as_str().map(str::to_owned)),
+            abort: entry.cmd == "Abort",
+            confirm: entry.confirm.clone(),
+            unavailable: Some(reason.to_owned()),
+            ..CatalogAction::default()
+        });
+    }
+    for sendable in &listed.actions {
+        if !actions.iter().any(|a| a.cmd == sendable.cmd) {
+            actions.push(sendable.clone());
+        }
+    }
+    ActionCatalog {
+        actions,
+        excluded: listed.excluded,
+        dashboard: listed.dashboard,
+    }
 }
 
 impl CatalogAction {
@@ -142,13 +268,14 @@ impl ActionCatalog {
     }
 }
 
-fn allowed_class(action: &CatalogAction) -> bool {
+pub fn allowed_class(action: &CatalogAction) -> bool {
     action.watch_safe || !LAUNCH_AND_PYRO.contains(&action.cmd.as_str())
 }
 
 /// The page's configured actions that `catalog` offers, in the page's
 /// order, at most `max`. An action the account may not run, that this
-/// station mode does not have, or that is Launch/pyro class is dropped.
+/// station mode does not have, or that is Launch/pyro class is dropped
+/// (only the Actions page shows unavailable actions).
 pub fn permitted<'a>(
     page_actions: &[String],
     catalog: &'a [CatalogAction],
@@ -161,6 +288,7 @@ pub fn permitted<'a>(
         }
         if let Some(entry) = catalog.iter().find(|a| &a.cmd == cmd)
             && allowed_class(entry)
+            && entry.unavailable.is_none()
             && !out.iter().any(|a| a.cmd == entry.cmd)
         {
             out.push(entry);
@@ -169,13 +297,17 @@ pub fn permitted<'a>(
     out
 }
 
-/// Commands the watch token must carry: every action the enabled pages
-/// show, deduplicated in page order.
+/// Commands the watch token must carry: every sendable action the enabled
+/// pages show, deduplicated in page order (an action shown disabled because
+/// the account may not send it is never asked for).
 pub fn token_commands(settings: &WatchSettings, catalog: &ActionCatalog) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for page in super::protocol::resolved_pages(settings, catalog) {
         for action in page.actions {
-            if !out.contains(&action.cmd) && out.len() < MAX_TOKEN_COMMANDS {
+            if action.unavailable.is_none()
+                && !out.contains(&action.cmd)
+                && out.len() < MAX_TOKEN_COMMANDS
+            {
                 out.push(action.cmd);
             }
         }
@@ -209,17 +341,31 @@ pub fn state_from_policy(cmd: &str, policy: &ActionPolicyMsg) -> ActionState {
     ActionState { enabled, reason }
 }
 
-/// Enable state of every action on `pages`.
-pub fn states(pages: &[Page], policy: Option<&ActionPolicyMsg>) -> BTreeMap<String, ActionState> {
+/// Enable state of every action on `pages`. An action the account may not
+/// send is disabled with its reason (Abort too: the press would be refused).
+/// Without a policy, `station_connected` picks the reason.
+pub fn states(
+    pages: &[Page],
+    policy: Option<&ActionPolicyMsg>,
+    station_connected: bool,
+) -> BTreeMap<String, ActionState> {
     pages
         .iter()
         .flat_map(|p| p.actions.iter())
         .map(|a| {
             let state = match policy {
+                _ if a.unavailable.is_some() => ActionState {
+                    enabled: false,
+                    reason: a.unavailable.clone(),
+                },
                 Some(policy) => state_from_policy(&a.cmd, policy),
                 None if a.abort => ActionState {
                     enabled: true,
                     reason: None,
+                },
+                None if !station_connected => ActionState {
+                    enabled: false,
+                    reason: Some(REASON_NO_STATION.into()),
                 },
                 None => ActionState {
                     enabled: false,
@@ -483,7 +629,7 @@ mod tests {
             control("Dump", false, Some("Fill in progress.")),
             control("ToggleFlightBuzzer", true, None),
         ];
-        let states = states(&pages, Some(&policy));
+        let states = states(&pages, Some(&policy), true);
         assert!(states["Abort"].enabled);
         assert_eq!(
             states["Dump"],
@@ -494,11 +640,161 @@ mod tests {
         );
         assert!(states["ToggleFlightBuzzer"].enabled);
         policy.software_buttons_enabled = false;
-        let states = super::states(&pages, Some(&policy));
+        let states = super::states(&pages, Some(&policy), true);
         assert!(states["Abort"].enabled);
         assert!(!states["ToggleFlightBuzzer"].enabled);
-        let unknown = super::states(&pages, None);
+        let unknown = super::states(&pages, None, true);
         assert!(unknown["Abort"].enabled && !unknown["Dump"].enabled);
+    }
+
+    fn layout_of(cmds: &[(&str, Option<ActionSection>)]) -> Vec<LayoutAction> {
+        cmds.iter()
+            .map(|(cmd, section)| LayoutAction {
+                cmd: (*cmd).into(),
+                label: format!("{cmd} button"),
+                section: *section,
+                confirm: None,
+            })
+            .collect()
+    }
+
+    fn actions_page(s: &WatchSettings, catalog: &ActionCatalog) -> Vec<(String, Option<String>)> {
+        resolved_pages(s, catalog)
+            .into_iter()
+            .find(|p| p.id == "actions")
+            .expect("the Actions tab is always there")
+            .actions
+            .into_iter()
+            .map(|a| (a.cmd, a.unavailable))
+            .collect()
+    }
+
+    #[test]
+    fn the_actions_tab_is_there_signed_out_with_every_action_disabled_and_why() {
+        let layout = layout_of(&[
+            ("Abort", Some(ActionSection::Safety)),
+            ("Launch", Some(ActionSection::Safety)),
+            ("Dump", Some(ActionSection::FillSystem)),
+            ("HitlBench", Some(ActionSection::Testing)),
+            ("RecoverStation", None),
+        ]);
+        let merged = with_layout(Access::SignedOut, &layout);
+        let s = WatchSettings::default();
+        // Launch/pyro, bench and full-app-only commands never appear.
+        assert_eq!(
+            actions_page(&s, &merged),
+            vec![
+                ("Abort".into(), Some(REASON_SIGN_IN.into())),
+                ("Dump".into(), Some(REASON_SIGN_IN.into())),
+            ]
+        );
+        let pages = resolved_pages(&s, &merged);
+        // Disabled with the reason, Abort included; nothing goes into the token.
+        let state = states(&pages, None, true);
+        assert_eq!(
+            state["Abort"],
+            ActionState {
+                enabled: false,
+                reason: Some(REASON_SIGN_IN.into())
+            }
+        );
+        assert!(token_commands(&s, &merged).is_empty());
+        // Dashboard and card buttons carry only what the account may send.
+        assert!(
+            pages
+                .iter()
+                .filter(|p| p.id != "actions")
+                .all(|p| p.actions.is_empty())
+        );
+        // Nothing known yet (no layout, no list): the tab is still there, empty.
+        assert!(actions_page(&s, &with_layout(Access::SignedOut, &[])).is_empty());
+        // While signed in and loading, the reason says so.
+        let loading = with_layout(Access::Loading, &layout);
+        assert_eq!(
+            actions_page(&s, &loading)[0].1.as_deref(),
+            Some(REASON_LOADING)
+        );
+    }
+
+    #[test]
+    fn a_signed_in_account_sends_what_it_may_and_sees_the_rest_disabled() {
+        let layout = layout_of(&[
+            ("Abort", Some(ActionSection::Safety)),
+            ("Dump", Some(ActionSection::FillSystem)),
+            ("Vent", Some(ActionSection::FillSystem)),
+            ("Odd", Some(ActionSection::FillSystem)),
+        ]);
+        let listed = ActionCatalog {
+            actions: vec![entry("Abort"), entry("Dump"), entry("StationOnly")],
+            excluded: vec![ExcludedAction {
+                cmd: "Odd".into(),
+                reason: "Needs the full app.".into(),
+            }],
+            ..ActionCatalog::default()
+        };
+        let merged = with_layout(Access::Listed(&listed), &layout);
+        let mut s = WatchSettings::default();
+        assert_eq!(
+            actions_page(&s, &merged),
+            vec![
+                ("Abort".into(), None),
+                ("Dump".into(), None),
+                ("Vent".into(), Some(REASON_NO_PERMISSION.into())),
+                ("StationOnly".into(), None),
+            ]
+        );
+        assert_eq!(
+            token_commands(&s, &merged),
+            vec!["Abort", "Dump", "StationOnly"]
+        );
+        let pages = resolved_pages(&s, &merged);
+        let policy = ActionPolicyMsg::default_locked();
+        let state = states(&pages, Some(&policy), true);
+        assert!(state["Abort"].enabled);
+        assert_eq!(state["Vent"].reason.as_deref(), Some(REASON_NO_PERMISSION));
+        // No station: the policy is unknown and the reason says why.
+        let state = states(&pages, None, false);
+        assert!(state["Abort"].enabled);
+        assert_eq!(state["Dump"].reason.as_deref(), Some(REASON_NO_STATION));
+        // Hiding is opt-out: hidden ones leave the tab (and the token), and a
+        // command the station adds later shows up without any change.
+        s.set_action_hidden("Dump", true);
+        s.set_action_hidden("Vent", true);
+        assert_eq!(
+            actions_page(&s, &merged),
+            vec![("Abort".into(), None), ("StationOnly".into(), None)]
+        );
+        assert_eq!(token_commands(&s, &merged), vec!["Abort", "StationOnly"]);
+        let mut later = listed.clone();
+        later.actions.push(entry("NewThing"));
+        let merged = with_layout(Access::Listed(&later), &layout);
+        assert!(
+            actions_page(&s, &merged)
+                .iter()
+                .any(|(c, _)| c == "NewThing")
+        );
+        // The catalog's Actions page lists hidden ones too (the hide list).
+        let all: Vec<String> =
+            crate::telemetry_dashboard::watch_companion::protocol::catalog(&merged)
+                .pages
+                .into_iter()
+                .find(|p| p.id == "actions")
+                .unwrap()
+                .actions
+                .into_iter()
+                .map(|a| a.cmd)
+                .collect();
+        assert_eq!(
+            all,
+            vec!["Abort", "Dump", "Vent", "StationOnly", "NewThing"]
+        );
+        // The user can still switch the whole tab off.
+        s.toggle_page("actions");
+        assert!(
+            resolved_pages(&s, &merged)
+                .iter()
+                .all(|p| p.id != "actions")
+        );
     }
 
     #[test]

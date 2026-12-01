@@ -1380,6 +1380,34 @@
     "note": "Direct link not set up on the phone",
     "confirm": "tap"
    }
+  },
+  {
+   "name": "unavailable_disables_even_abort",
+   "abort": true,
+   "enabled": true,
+   "reason": null,
+   "fresh": true,
+   "token": true,
+   "unavailable": "Sign in on the phone",
+   "expect": {
+    "enabled": false,
+    "note": "Sign in on the phone",
+    "confirm": "tap"
+   }
+  },
+  {
+   "name": "unavailable_before_the_token_note",
+   "abort": false,
+   "enabled": true,
+   "reason": null,
+   "fresh": true,
+   "token": false,
+   "unavailable": "Not permitted for your account",
+   "expect": {
+    "enabled": false,
+    "note": "Not permitted for your account",
+    "confirm": "hold"
+   }
   }
  ],
  "page_layout": [
@@ -4304,7 +4332,7 @@
   ]
  },
  "settings_migration":{
-  "_comment": "Settings schema version 3 (settings.rs migrate_to_v3, WatchCore Settings.swift, Wear core Settings.kt). stored: the saved document (null = fresh install, the defaults). Before version 3 every page was on by default; a page still on takes the new default (cycle off, Actions on) unless user_set lists it; a page switched off stays off, flagged when that differs from the new default. offered: the watch actions the station lets the account run (empty = no command permission): the Actions page is shown only with at least one. edit: page switches applied afterwards as a user edit (flagged in user_set). pages: the resolved pages in order against catalog_pages (with the offered actions on the Actions page). expect is the phone result; watch overrides fields for the watch cores.",
+  "_comment": "Settings schema version 4 (settings.rs migrate_to_v3 and sanitize, WatchCore Settings.swift, Wear core Settings.kt). stored: the saved document (null = fresh install, the defaults). Before version 3 every page was on by default; a page still on takes the new default (cycle off, Actions on) unless user_set lists it; a page switched off stays off, flagged when that differs from the new default. Version 4 adds hidden_actions (commands taken off the Actions tab; opt-out, kept while not offered); a version 3 document keeps every choice. offered: the watch actions on the catalog's Actions page (empty = none known yet): the Actions page is shown whenever enabled, also with none. edit: page switches applied afterwards as a user edit (flagged in user_set). pages: the resolved pages in order against catalog_pages. Optional expect fields: hidden_actions, page_items (rows and buttons of named pages), actions_page (the commands on the resolved Actions page). expect is the phone result; watch overrides fields for the watch cores.",
   "catalog_pages": [
    {
     "id": "dashboard",
@@ -4390,7 +4418,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": true,
      "user_set": [],
@@ -4403,6 +4431,11 @@
       "actions",
       "compass",
       "voice"
+     ],
+     "hidden_actions": [],
+     "actions_page": [
+      "Abort",
+      "Dump"
      ]
     }
    },
@@ -4411,7 +4444,7 @@
     "stored": null,
     "offered": [],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": true,
      "user_set": [],
@@ -4421,9 +4454,11 @@
       "propulsion",
       "trajectory",
       "health",
+      "actions",
       "compass",
       "voice"
-     ]
+     ],
+     "actions_page": []
     }
    },
    {
@@ -4474,7 +4509,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": true,
      "user_set": [],
@@ -4538,7 +4573,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": false,
      "user_set": [
@@ -4606,7 +4641,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": true,
      "actions": true,
      "user_set": [
@@ -4661,7 +4696,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": true,
      "user_set": [],
@@ -4739,7 +4774,7 @@
      "Dump"
     ],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": true,
      "actions": true,
      "user_set": [
@@ -4759,7 +4794,7 @@
     }
    },
    {
-    "name": "v3_permission_lost_hides_actions",
+    "name": "v3_permission_lost_keeps_the_actions_tab",
     "stored": {
      "version": 3,
      "pages": [
@@ -4803,7 +4838,7 @@
     },
     "offered": [],
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": true,
      "user_set": [],
@@ -4813,9 +4848,11 @@
       "propulsion",
       "trajectory",
       "health",
+      "actions",
       "compass",
       "voice"
-     ]
+     ],
+     "actions_page": []
     }
    },
    {
@@ -4869,7 +4906,7 @@
      "cycle": true
     },
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": true,
      "actions": true,
      "user_set": [
@@ -4899,7 +4936,7 @@
      "actions": false
     },
     "expect": {
-     "version": 3,
+     "version": 4,
      "cycle": false,
      "actions": false,
      "user_set": [
@@ -4913,6 +4950,263 @@
       "health",
       "compass",
       "voice"
+     ]
+    }
+   },
+   {
+    "name": "v3_store_keeps_every_choice",
+    "stored": {
+     "version": 3,
+     "updated_ms": 1764000000000,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true,
+       "items": [
+        "tank_pressure"
+       ],
+       "actions": [
+        "Abort"
+       ]
+      },
+      {
+       "id": "flight",
+       "enabled": true,
+       "items": [
+        "altitude",
+        "velocity"
+       ],
+       "actions": [
+        "Dump"
+       ]
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": true
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ],
+     "user_set": [
+      "page:cycle"
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump"
+    ],
+    "expect": {
+     "version": 4,
+     "cycle": true,
+     "actions": true,
+     "user_set": [
+      "page:cycle"
+     ],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "cycle",
+      "compass",
+      "voice"
+     ],
+     "hidden_actions": [],
+     "page_items": {
+      "flight": {
+       "items": [
+        "altitude",
+        "velocity"
+       ],
+       "actions": [
+        "Dump"
+       ]
+      },
+      "dashboard": {
+       "items": [
+        "tank_pressure"
+       ],
+       "actions": [
+        "Abort"
+       ]
+      }
+     },
+     "actions_page": [
+      "Abort",
+      "Dump"
+     ]
+    }
+   },
+   {
+    "name": "v4_hidden_action_is_left_off_the_actions_tab",
+    "stored": {
+     "version": 4,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": false
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ],
+     "hidden_actions": [
+      "Dump"
+     ]
+    },
+    "offered": [
+     "Abort",
+     "Dump",
+     "Vent"
+    ],
+    "expect": {
+     "version": 4,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "compass",
+      "voice"
+     ],
+     "hidden_actions": [
+      "Dump"
+     ],
+     "actions_page": [
+      "Abort",
+      "Vent"
+     ]
+    }
+   },
+   {
+    "name": "v4_hidden_action_not_offered_now_stays_hidden",
+    "stored": {
+     "version": 4,
+     "pages": [
+      {
+       "id": "dashboard",
+       "enabled": true
+      },
+      {
+       "id": "flight",
+       "enabled": true
+      },
+      {
+       "id": "propulsion",
+       "enabled": true
+      },
+      {
+       "id": "trajectory",
+       "enabled": true
+      },
+      {
+       "id": "health",
+       "enabled": true
+      },
+      {
+       "id": "actions",
+       "enabled": true
+      },
+      {
+       "id": "cycle",
+       "enabled": false
+      },
+      {
+       "id": "compass",
+       "enabled": true
+      },
+      {
+       "id": "voice",
+       "enabled": true
+      }
+     ],
+     "hidden_actions": [
+      "Vent",
+      "bad name!",
+      "Vent"
+     ]
+    },
+    "offered": [
+     "Abort"
+    ],
+    "expect": {
+     "version": 4,
+     "cycle": false,
+     "actions": true,
+     "user_set": [],
+     "pages": [
+      "dashboard",
+      "flight",
+      "propulsion",
+      "trajectory",
+      "health",
+      "actions",
+      "compass",
+      "voice"
+     ],
+     "hidden_actions": [
+      "Vent"
+     ],
+     "actions_page": [
+      "Abort"
      ]
     }
    }

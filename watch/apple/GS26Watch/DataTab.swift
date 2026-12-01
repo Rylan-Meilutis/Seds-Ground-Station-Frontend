@@ -3,7 +3,8 @@ import WatchCore
 
 /// The Data tab: every enabled items page as a card (its rows and any
 /// buttons), scrolling vertically, instead of one horizontal page each.
-/// Touch and hold (or "Edit cards") to rearrange the cards and their rows.
+/// Touch and hold (or Settings › Layout › Edit cards) to rearrange the
+/// cards and their rows.
 struct DataTab: View {
     /// This tab is on screen.
     let visible: Bool
@@ -33,14 +34,6 @@ struct DataTab: View {
                                 ActionsRow(actions: page.actions, active: visible)
                             }
                         }
-                    }
-                    if link.phoneSnapshot?.catalog != nil {
-                        Button {
-                            editing = true
-                        } label: {
-                            Label("Edit cards", systemImage: "square.and.pencil")
-                        }
-                        .font(.footnote)
                     }
                 }
             }

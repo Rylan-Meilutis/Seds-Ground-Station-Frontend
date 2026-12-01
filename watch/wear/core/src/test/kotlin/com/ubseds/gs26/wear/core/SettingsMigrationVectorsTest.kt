@@ -18,8 +18,9 @@ import java.io.File
 
 /**
  * `settings_migration` vectors (settings.rs and SettingsMigrationTests.swift
- * check the same cases): settings schema version 3, the opt-in auto-cycle
- * page, the Actions page for permitted accounts only and the user-set flags.
+ * check the same cases): settings schema version 4, the opt-in auto-cycle
+ * page, the always-present Actions page, the hidden actions and the
+ * user-set flags.
  * Cases: fresh install, old store with defaults, old store with values the
  * user changed, permission on and off, edits after the upgrade.
  */
@@ -73,7 +74,17 @@ class SettingsMigrationVectorsTest {
             assertEquals(name, want["actions"]!!.jsonPrimitive.boolean, s.pageEnabled(WatchSettings.ACTIONS_PAGE_ID))
             assertEquals(name, want["user_set"]!!.jsonArray.map { it.jsonPrimitive.content }, s.userSet)
             val offered = c["offered"]!!.jsonArray.map { it.jsonPrimitive.content }
-            assertEquals(name, want["pages"]!!.jsonArray.map { it.jsonPrimitive.content }, resolvedPages(s, catalog(offered)).map { it.id })
+            val resolved = resolvedPages(s, catalog(offered))
+            assertEquals(name, want["pages"]!!.jsonArray.map { it.jsonPrimitive.content }, resolved.map { it.id })
+            want["hidden_actions"]?.let { hidden -> assertEquals(name, hidden.jsonArray.map { it.jsonPrimitive.content }, s.hiddenActions) }
+            want["page_items"]?.jsonObject?.forEach { (id, lists) ->
+                val page = s.pages.first { it.id == id }
+                assertEquals("$name: $id", lists.jsonObject["items"]!!.jsonArray.map { it.jsonPrimitive.content }, page.items)
+                assertEquals("$name: $id", lists.jsonObject["actions"]!!.jsonArray.map { it.jsonPrimitive.content }, page.actions)
+            }
+            want["actions_page"]?.let { cmds ->
+                assertEquals(name, cmds.jsonArray.map { it.jsonPrimitive.content }, resolved.firstOrNull { it.id == WatchSettings.ACTIONS_PAGE_ID }?.actions?.map { it.cmd })
+            }
             // Encoding and migrating again changes nothing.
             val again = Protocol.json.decodeFromString(WatchSettings.serializer(), Protocol.json.encodeToString(WatchSettings.serializer(), s)).migrated()
             assertEquals(name, s, again)
@@ -81,7 +92,7 @@ class SettingsMigrationVectorsTest {
     }
 
     @Test
-    fun snapshotDropsAnEmptyActionsPageAndMigratesSettings() {
+    fun snapshotKeepsAnEmptyActionsPageAndMigratesSettings() {
         val json = JsonObject(
             mapOf(
                 "v" to JsonPrimitive(1),
@@ -93,9 +104,9 @@ class SettingsMigrationVectorsTest {
             ),
         ).toString()
         val snap = Protocol.parseSnapshot(json)!!
-        assertEquals(listOf("compass"), snap.pages.map { it.id })
-        assertTrue(snap.catalog.pages.isEmpty())
-        assertEquals(3, snap.settings.version)
+        assertEquals(listOf("actions", "compass"), snap.pages.map { it.id })
+        assertEquals(1, snap.catalog.pages.size)
+        assertEquals(4, snap.settings.version)
         assertFalse(snap.settings.cycleOn)
         assertFalse(snap.settings.pageEnabled("actions"))
         assertEquals(listOf("page:actions"), snap.settings.userSet)

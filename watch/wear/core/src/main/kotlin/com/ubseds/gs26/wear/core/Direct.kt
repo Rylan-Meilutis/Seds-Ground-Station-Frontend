@@ -142,12 +142,17 @@ enum class ConfirmStyle {
 data class ActionButtonState(val enabled: Boolean, val note: String?, val confirm: ConfirmStyle)
 
 /**
- * How a page action button looks. Abort is never disabled by the policy or
- * stale data (the station admits a manual Abort under every policy);
- * everything else follows the station's enable state and needs fresh data.
+ * How a page action button looks. An action this account cannot send
+ * ([unavailable]: not signed in, no permission) is disabled with that reason,
+ * Abort included (the station would refuse the press). Otherwise Abort is
+ * never disabled by the policy or stale data (the station admits a manual
+ * Abort under every policy); everything else follows the station's enable
+ * state and needs fresh data.
  */
-fun actionButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boolean): ActionButtonState {
+fun actionButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boolean, unavailable: String? = null): ActionButtonState {
     val confirm = if (abort) ConfirmStyle.TAP else ConfirmStyle.HOLD
+    // Not sendable from this account (shown so the tab lists every action), Abort included.
+    if (unavailable != null) return ActionButtonState(false, unavailable, confirm)
     if (!token) return ActionButtonState(false, "Direct link not set up on the phone", confirm)
     if (abort) return ActionButtonState(true, state?.reason, confirm)
     if (!fresh) return ActionButtonState(false, "No fresh station data", confirm)

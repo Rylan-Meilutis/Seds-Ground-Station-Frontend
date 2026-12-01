@@ -303,21 +303,58 @@ static DIRECT: std::sync::Mutex<DirectState> = std::sync::Mutex::new(DirectState
     sent: None,
 });
 
-/// The cached catalog for the current account, grouped like the Actions tab
-/// for the station's current mode; empty for anyone else.
+/// The served layout's Actions-tab buttons, per station base URL: the
+/// Actions page lists them also for an account that may not send them.
+static LAYOUT_ACTIONS: std::sync::Mutex<Option<(String, Vec<actions::LayoutAction>)>> =
+    std::sync::Mutex::new(None);
+
+/// Called by the dashboard whenever the served layout changes.
+pub(crate) fn note_layout_actions(specs: &[super::layout::ActionSpec]) {
+    let base = super::UrlConfig::base_http();
+    let list: Vec<actions::LayoutAction> =
+        specs.iter().map(actions::LayoutAction::from_spec).collect();
+    if let Ok(mut slot) = LAYOUT_ACTIONS.lock() {
+        let next = Some((base, list));
+        if *slot != next {
+            *slot = next;
+            PUBLISH_REQUESTED.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn layout_actions() -> Vec<actions::LayoutAction> {
+    let base = super::UrlConfig::base_http();
+    LAYOUT_ACTIONS
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .filter(|(at, _)| *at == base)
+        .map(|(_, list)| list)
+        .unwrap_or_default()
+}
+
+/// The Actions page's list for the current account and station, grouped
+/// like the Actions tab for the station's current mode: the cached GS list
+/// for a signed-in account, plus the layout's other watch actions shown
+/// disabled with the reason (`actions::with_layout`).
 pub(crate) fn catalog_actions() -> actions::ActionCatalog {
     let key = account_key();
     let mode = super::action_sections::OperatingMode::from_effective(
         super::station_mode::OPERATING_MODE.peek()["effective_mode"].as_str(),
         false,
     );
-    ACTION_CATALOG
+    let listed = ACTION_CATALOG
         .lock()
         .ok()
         .and_then(|g| g.clone())
         .filter(|(account, _)| Some(account) == key.as_ref())
-        .map(|(_, c)| c.arranged(mode))
-        .unwrap_or_default()
+        .map(|(_, c)| c);
+    let access = match (&key, &listed) {
+        (None, _) => actions::Access::SignedOut,
+        (Some(_), None) => actions::Access::Loading,
+        (Some(_), Some(catalog)) => actions::Access::Listed(catalog),
+    };
+    actions::with_layout(access, &layout_actions()).arranged(mode)
 }
 
 /// Full cached catalog (with exclusions) for the Settings section.

@@ -111,6 +111,69 @@ class ActionsTab(unittest.TestCase):
         self.assertIn("if abort { return ActionButtonState(enabled: true", abort_rule)
 
 
+class ActionsTabAlwaysThere(unittest.TestCase):
+    """The Actions tab is never gated on sign-in or permission; actions the
+    account cannot send are shown disabled with the reason; the notes, the
+    hide list and the card editor live in Settings (both watch apps)."""
+
+    WEAR = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear/ui"
+    WEAR_CORE = ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core"
+
+    def test_phone_never_drops_the_actions_page(self):
+        protocol = read(ROOT / "src/telemetry_dashboard/watch_companion/protocol.rs")
+        resolved = protocol[protocol.index("pub fn resolved_pages("):protocol.index("pub enum WatchMessage")]
+        self.assertNotIn("chosen.is_empty()", resolved)
+        self.assertIn("action_hidden", resolved)
+        catalog = protocol[protocol.index("pub fn catalog("):protocol.index("pub fn page(")]
+        self.assertNotIn("actions.actions.is_empty()", catalog)
+
+    def test_watches_keep_an_empty_actions_page_and_a_placeholder(self):
+        # No "drop an empty Actions page" filter on either watch.
+        for source in [read(CORE / "Protocol.swift"), read(self.WEAR_CORE / "Protocol.kt")]:
+            self.assertNotIn("filter(\\.shown)", source)
+            self.assertNotIn("Page::shown", source)
+            self.assertNotIn("var shown: Bool", source)
+            self.assertNotIn("fun shown()", source)
+        for source in [read(CORE / "Settings.swift"), read(self.WEAR_CORE / "Settings.kt")]:
+            self.assertNotIn("actions.isEmpty { return nil }", source)
+            self.assertNotIn("actions.isEmpty()) return@mapNotNull null", source)
+        self.assertIn("placeholderActions", read(APP / "RootView.swift"))
+        self.assertIn("PLACEHOLDER_ACTIONS", read(self.WEAR_CORE / "WatchState.kt"))
+        self.assertIn("state.tabPages()", read(self.WEAR / "WatchApp.kt"))
+
+    def test_unavailable_actions_are_disabled_with_their_reason(self):
+        self.assertIn("unavailable: action.unavailable", read(APP / "ActionsView.swift"))
+        self.assertIn("direct.configured, action.unavailable", read(self.WEAR / "Actions.kt"))
+        for direct in [read(CORE / "Direct.swift"), read(self.WEAR_CORE / "Direct.kt")]:
+            rule = direct[re.search(r"fun(c)? actionButton\(", direct).start():]
+            # The account check comes before the Abort rule; the Abort rule stays.
+            self.assertLess(rule.index("unavailable"), rule.index("if (abort)") if "if (abort)" in rule
+                            else rule.index("if abort"))
+
+    def test_actions_tab_shows_only_the_buttons(self):
+        page = read(APP / "ActionsPage.swift")
+        self.assertNotIn("for your account", page)
+        self.assertIn("see Settings", page)
+        wear = read(self.WEAR / "Actions.kt")
+        self.assertNotIn("for your account", wear)
+        self.assertIn("see Settings", wear)
+
+    def test_notes_hide_list_and_edit_cards_are_in_settings(self):
+        settings = read(APP / "SettingsView.swift")
+        self.assertIn('Button("Edit cards") { editingCards = true }', settings)
+        self.assertIn("ActionsSettingsSection(settings: s)", settings)
+        self.assertIn("actionsSettingsNotes(", settings)
+        self.assertIn("setActionHidden(row.cmd, !shown)", settings)
+        self.assertNotIn('"Edit cards"', read(APP / "DataTab.swift").replace("Settings › Layout › Edit cards", ""))
+        wear = read(self.WEAR / "SettingsScreen.kt")
+        self.assertIn('"Edit cards" to EDIT_CARDS', wear)
+        self.assertIn("actionsSettingsNotes(", wear)
+        self.assertIn("withActionHidden(row.cmd, !shown)", wear)
+        dashboard = read(self.WEAR / "Dashboard.kt")
+        data_tab = dashboard[dashboard.index("fun DataTab("):dashboard.index("private fun EditChip(")]
+        self.assertNotIn("EditChip(", data_tab)
+
+
 class LayoutEditor(unittest.TestCase):
     def test_drag_to_reorder_add_remove_and_confirmed_done(self):
         editor = read(APP / "LayoutEditor.swift")

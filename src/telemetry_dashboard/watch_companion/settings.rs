@@ -18,10 +18,17 @@
 //! which page switches the user set (`user_set`), so later default changes
 //! can move everyone else; see [`WatchSettings::migrate_to_v3`] and the
 //! `settings_migration` vectors in `watch/test-vectors.json`.
+//!
+//! Version 4 adds `hidden_actions`: commands the user took off the watch's
+//! Actions tab (an opt-out list; every other action the station has is
+//! shown, also ones it adds later). A version 3 document migrates with
+//! nothing hidden and every other choice unchanged.
 use super::registry::{self, PageKind};
 use serde::{Deserialize, Serialize};
 
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 4;
+/// Most commands `hidden_actions` keeps (the GS watch token limit).
+pub const MAX_HIDDEN_ACTIONS: usize = 64;
 /// Pages whose default changed in version 3, with the new default. Every
 /// page was on by default before.
 pub const V3_PAGE_DEFAULTS: &[(&str, bool)] = &[("cycle", false), ("actions", true)];
@@ -319,6 +326,11 @@ pub struct WatchSettings {
     /// as `page:<id>` keys (a page switched on or off). A default change in
     /// a later version moves only the settings not listed here. Sorted.
     pub user_set: Vec<String>,
+    /// GS commands the user hid from the Actions tab (version 4). Opt-out:
+    /// every other action is shown, including ones the station adds later.
+    /// Kept while the station does not offer a command, so it stays hidden
+    /// when it comes back.
+    pub hidden_actions: Vec<String>,
 }
 
 impl Default for WatchSettings {
@@ -339,6 +351,7 @@ impl Default for WatchSettings {
             map: MapSetting::default(),
             voice: VoiceSetting::default(),
             user_set: Vec::new(),
+            hidden_actions: Vec::new(),
         }
     }
 }
@@ -443,8 +456,49 @@ impl WatchSettings {
         });
         self.user_set.sort();
         self.user_set.dedup();
+        dedupe_known(
+            &mut self.hidden_actions,
+            command_name_valid,
+            MAX_HIDDEN_ACTIONS,
+        );
         self.updated_ms = self.updated_ms.max(0);
         self
+    }
+
+    /// Parses a settings edit from the watch. A watch build from before a
+    /// field existed (an older app on the other side of the link) leaves it
+    /// out; the phone keeps its current value for such a field instead of
+    /// resetting it (`hidden_actions`, version 4).
+    pub fn from_watch_value(mut value: serde_json::Value, current: &Self) -> Option<Self> {
+        if let Some(object) = value.as_object_mut()
+            && !object.contains_key("hidden_actions")
+        {
+            object.insert(
+                "hidden_actions".into(),
+                serde_json::to_value(&current.hidden_actions).ok()?,
+            );
+        }
+        Self::from_value(value)
+    }
+
+    /// Shows or hides one command on the watch's Actions tab.
+    pub fn set_action_hidden(&mut self, cmd: &str, hidden: bool) {
+        let at = self.hidden_actions.iter().position(|c| c == cmd);
+        match (hidden, at) {
+            (true, None)
+                if command_name_valid(cmd) && self.hidden_actions.len() < MAX_HIDDEN_ACTIONS =>
+            {
+                self.hidden_actions.push(cmd.into());
+            }
+            (false, Some(i)) => {
+                self.hidden_actions.remove(i);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn action_hidden(&self, cmd: &str) -> bool {
+        self.hidden_actions.iter().any(|c| c == cmd)
     }
 
     /// Moves a document from before version 3 to the version 3 defaults
@@ -854,8 +908,8 @@ mod tests {
         }
         // The resolved pages keep the version 1 data pages, plus the pages
         // later builds add where the registry has them: the dashboard first,
-        // voice last. The auto-cycle page is opt-in since version 3, and the
-        // Actions page needs an action the station offers this account.
+        // voice last. The auto-cycle page is opt-in since version 3; the
+        // Actions page is there also before the station offers any action.
         let pages =
             super::super::protocol::resolved_pages(&migrated, &super::super::actions::NO_ACTIONS);
         let ids: Vec<_> = pages.iter().map(|p| p.id).collect();
@@ -867,6 +921,7 @@ mod tests {
                 "propulsion",
                 "trajectory",
                 "health",
+                "actions",
                 "compass",
                 "voice"
             ]
@@ -1073,9 +1128,93 @@ mod tests {
                 .collect();
             let want: Vec<String> = serde_json::from_value(expect["pages"].clone()).unwrap();
             assert_eq!(pages, want, "{name}");
+            if let Some(hidden) = expect.get("hidden_actions") {
+                let hidden: Vec<String> = serde_json::from_value(hidden.clone()).unwrap();
+                assert_eq!(s.hidden_actions, hidden, "{name}");
+            }
+            if let Some(kept) = expect.get("page_items").and_then(|v| v.as_object()) {
+                for (id, want) in kept {
+                    let page = s.page_setting(id).unwrap();
+                    assert_eq!(
+                        serde_json::json!(page.items),
+                        want["items"],
+                        "{name}: {id} items"
+                    );
+                    assert_eq!(
+                        serde_json::json!(page.actions),
+                        want["actions"],
+                        "{name}: {id} actions"
+                    );
+                }
+            }
+            if let Some(want) = expect.get("actions_page") {
+                let got: Vec<String> = super::super::protocol::resolved_pages(s, &catalog)
+                    .into_iter()
+                    .find(|p| p.id == "actions")
+                    .map(|p| p.actions.into_iter().map(|a| a.cmd).collect())
+                    .unwrap_or_default();
+                let want: Vec<String> = serde_json::from_value(want.clone()).unwrap();
+                assert_eq!(got, want, "{name}: Actions tab");
+            }
             // Migrating again changes nothing.
             assert_eq!(s.clone().sanitize(), *s, "{name}: idempotent");
         }
+    }
+
+    #[test]
+    fn hidden_actions_round_trip_and_survive_an_older_watch_edit() {
+        let mut s = WatchSettings::default();
+        s.set_action_hidden("Dump", true);
+        s.set_action_hidden("Dump", true);
+        s.set_action_hidden("not valid!", true);
+        assert_eq!(s.hidden_actions, vec!["Dump"]);
+        assert!(s.action_hidden("Dump") && !s.action_hidden("Abort"));
+        // Phone -> watch -> phone: the watch echoes the list it was sent.
+        let wire = serde_json::to_value(&s).unwrap();
+        assert_eq!(wire["hidden_actions"], serde_json::json!(["Dump"]));
+        let back = WatchSettings::from_watch_value(wire, &WatchSettings::default()).unwrap();
+        assert_eq!(back.hidden_actions, vec!["Dump"]);
+        // A watch edit that un-hides it is applied.
+        let mut edit = serde_json::to_value(&s).unwrap();
+        edit["hidden_actions"] = serde_json::json!([]);
+        assert!(
+            WatchSettings::from_watch_value(edit, &s)
+                .unwrap()
+                .hidden_actions
+                .is_empty()
+        );
+        // An older watch build (no such field) keeps the phone's list.
+        let mut old = serde_json::to_value(&s).unwrap();
+        old.as_object_mut().unwrap().remove("hidden_actions");
+        old["version"] = serde_json::json!(3);
+        let kept = WatchSettings::from_watch_value(old, &s).unwrap();
+        assert_eq!(kept.hidden_actions, vec!["Dump"]);
+        assert_eq!(kept.version, SETTINGS_VERSION);
+        s.set_action_hidden("Dump", false);
+        assert!(s.hidden_actions.is_empty());
+    }
+
+    #[test]
+    fn version_3_documents_keep_every_choice() {
+        let raw = r#"{"version":3,"updated_ms":5,"pages":[
+            {"id":"dashboard","enabled":true,"items":["altitude"],"actions":["Abort"]},
+            {"id":"flight","enabled":true,"items":["velocity","altitude"],"actions":["Dump"]},
+            {"id":"actions","enabled":false},{"id":"cycle","enabled":true}],
+            "user_set":["page:actions","page:cycle"],"units":"imperial"}"#;
+        let s = WatchSettings::parse(raw).unwrap();
+        assert_eq!(s.version, 4);
+        assert!(s.hidden_actions.is_empty());
+        assert!(!s.page_setting("actions").unwrap().enabled);
+        assert!(s.page_setting("cycle").unwrap().enabled);
+        assert_eq!(s.user_set, vec!["page:actions", "page:cycle"]);
+        assert_eq!(
+            s.page_setting("flight").unwrap().items,
+            vec!["velocity", "altitude"]
+        );
+        assert_eq!(s.page_setting("flight").unwrap().actions, vec!["Dump"]);
+        assert_eq!(s.page_setting("dashboard").unwrap().actions, vec!["Abort"]);
+        assert_eq!(s.units, Units::Imperial);
+        assert_eq!(s.updated_ms, 5);
     }
 
     #[test]
