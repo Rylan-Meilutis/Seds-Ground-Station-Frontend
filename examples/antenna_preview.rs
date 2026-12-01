@@ -2,6 +2,15 @@
 //! Build with `dx build --example antenna_preview --platform web`.
 use dioxus::prelude::*;
 use serde::de::DeserializeOwned;
+// The shared numeric field, at the path the dashboard code names it by.
+#[allow(dead_code)]
+#[path = "../src/telemetry_dashboard"]
+mod telemetry_dashboard {
+    pub(crate) mod settings {
+        pub(crate) mod number_field;
+        pub(crate) mod numeric_draft;
+    }
+}
 #[path = "../src/telemetry_dashboard/map/antenna_aiming.rs"]
 mod antenna_aiming;
 #[path = "../src/telemetry_dashboard/map/antenna_math.rs"]

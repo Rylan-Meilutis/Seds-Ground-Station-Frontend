@@ -448,8 +448,21 @@ pub(super) fn RecordingStorePanel(
         (Some(a), Some(b)) => format!("{} ({} → now)", duration_label(b - a), utc_label(a)),
         _ => "no data yet".to_owned(),
     };
+    let minutes_rule =
+        crate::telemetry_dashboard::settings::numeric_draft::NumberRule::from_attributes(
+            Some("1"),
+            Some("240"),
+            true,
+            false,
+        );
+    let minutes_checked =
+        crate::telemetry_dashboard::settings::numeric_draft::validate(&minutes(), &minutes_rule);
+    let minutes_problem = minutes_checked.clone().err();
     let snapshot = move |_| {
-        let minutes_value: u32 = minutes().trim().parse().unwrap_or(2).min(240);
+        let Ok(Some(minutes_value)) = minutes_checked.clone() else {
+            return;
+        };
+        let minutes_value = minutes_value as u32;
         let body = serde_json::json!({"label": label(), "before_s": minutes_value * 60});
         busy.set(true);
         authority.spawn(async move {
@@ -499,8 +512,9 @@ pub(super) fn RecordingStorePanel(
                 p { "Copies the last minutes of the rolling store into a protected capture (events/manual) that is never overwritten." }
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
                     label { "Label " input { r#type: "text", maxlength: "80", value: "{label}", placeholder: "e.g. Leak check", oninput: move |e| label.set(e.value()) } }
-                    label { "Minutes before now " input { r#type: "number", min: "1", max: "240", value: "{minutes}", oninput: move |e| minutes.set(e.value()) } }
-                    button { disabled: busy() || !current.always_on, onclick: snapshot, "Save protected capture" }
+                    label { "Minutes before now " crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "240", integer: true, value: "{minutes}", oninput: move |raw: String| minutes.set(raw) } }
+                    button { disabled: busy() || !current.always_on || minutes_problem.is_some(), onclick: snapshot, "Save protected capture" }
+                    if let Some(problem) = minutes_problem.clone() { span { role: "status", "Minutes before now: {problem}" } }
                 }
             }
             if current.board_sd_fetch.iter().any(|f| !f.done) {
@@ -757,8 +771,20 @@ fn FcCollectPanel(fc: FcCollect, busy: bool, on_action: EventHandler<&'static st
     }
 }
 
-fn number_input(value: u64, on: impl Fn(u64) + 'static) -> Element {
-    rsx! { input { r#type: "number", min: "0", value: "{value}", style: "width:7em;", oninput: move |e| on(e.value().trim().parse().unwrap_or(0)) } }
+/// A whole-number setting, applied on blur or Enter once valid; while its
+/// text is unusable `errors` holds it and Save waits.
+fn number_input(
+    name: String,
+    value: u64,
+    errors: Signal<crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors>,
+    on: impl Fn(u64) + 'static,
+) -> Element {
+    rsx! {
+        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+            aria_label: name, min: "0", integer: true, value: "{value}", input_style: "width:7em;", form: errors,
+            oncommit: move |v: Option<f64>| if let Some(v) = v { on(v as u64) },
+        }
+    }
 }
 
 #[component]
@@ -769,14 +795,17 @@ fn RecordingSettingsForm(
     on_save: EventHandler<Settings>,
 ) -> Element {
     let s = settings.clone();
+    let errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
+    let problem = crate::telemetry_dashboard::settings::numeric_draft::form_problem(&errors.read());
     rsx! {
         div { style: "display:flex;flex-direction:column;gap:6px;",
             div { style: "display:flex;gap:10px;flex-wrap:wrap;",
-                label { "Rolling store size (MB) " {number_input(s.ring_budget_mb, { let s = s.clone(); move |v| { let mut n = s.clone(); n.ring_budget_mb = v; on_change.call(n); } })} }
-                label { "Segment size (MB) " {number_input(s.segment_mb, { let s = s.clone(); move |v| { let mut n = s.clone(); n.segment_mb = v; on_change.call(n); } })} }
-                label { "Warn below free (MB) " {number_input(s.warn_free_mb, { let s = s.clone(); move |v| { let mut n = s.clone(); n.warn_free_mb = v; on_change.call(n); } })} }
-                label { "Keep free for captures and the OS (MB) " {number_input(s.reserve_free_mb, { let s = s.clone(); move |v| { let mut n = s.clone(); n.reserve_free_mb = v; on_change.call(n); } })} }
-                label { "Shrink ring below free (MB) " {number_input(s.critical_free_mb, { let s = s.clone(); move |v| { let mut n = s.clone(); n.critical_free_mb = v; on_change.call(n); } })} }
+                label { "Rolling store size (MB) " {number_input("Rolling store size (MB)".to_string(), s.ring_budget_mb, errors, { let s = s.clone(); move |v| { let mut n = s.clone(); n.ring_budget_mb = v; on_change.call(n); } })} }
+                label { "Segment size (MB) " {number_input("Segment size (MB)".to_string(), s.segment_mb, errors, { let s = s.clone(); move |v| { let mut n = s.clone(); n.segment_mb = v; on_change.call(n); } })} }
+                label { "Warn below free (MB) " {number_input("Warn below free (MB)".to_string(), s.warn_free_mb, errors, { let s = s.clone(); move |v| { let mut n = s.clone(); n.warn_free_mb = v; on_change.call(n); } })} }
+                label { "Keep free for captures and the OS (MB) " {number_input("Keep free for captures and the OS (MB)".to_string(), s.reserve_free_mb, errors, { let s = s.clone(); move |v| { let mut n = s.clone(); n.reserve_free_mb = v; on_change.call(n); } })} }
+                label { "Shrink ring below free (MB) " {number_input("Shrink ring below free (MB)".to_string(), s.critical_free_mb, errors, { let s = s.clone(); move |v| { let mut n = s.clone(); n.critical_free_mb = v; on_change.call(n); } })} }
             }
             table { class: "gs26-capture-policies",
                 thead { tr { th { "Event" } th { "Auto-capture" } th { "Pre-roll (s)" } th { "Post-roll (s)" } th { "Max length (s)" } } }
@@ -785,9 +814,9 @@ fn RecordingSettingsForm(
                         tr { key: "{kind}",
                             td { "{kind}" }
                             td { input { r#type: "checkbox", checked: policy.auto, disabled: kind == "manual", onchange: { let s = s.clone(); let kind = kind.clone(); move |e: Event<FormData>| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.auto = e.checked(); } on_change.call(n); } } } }
-                            td { {number_input(policy.pre_roll_s.into(), { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.pre_roll_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
-                            td { {number_input(policy.post_roll_s.into(), { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.post_roll_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
-                            td { {number_input(policy.max_duration_s.into(), { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.max_duration_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
+                            td { {number_input(format!("{kind} pre-roll (s)"), policy.pre_roll_s.into(), errors, { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.pre_roll_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
+                            td { {number_input(format!("{kind} post-roll (s)"), policy.post_roll_s.into(), errors, { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.post_roll_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
+                            td { {number_input(format!("{kind} max length (s)"), policy.max_duration_s.into(), errors, { let s = s.clone(); let kind = kind.clone(); move |v| { let mut n = s.clone(); if let Some(p) = n.events.get_mut(&kind) { p.max_duration_s = v.min(u32::MAX.into()) as u32; } on_change.call(n); } })} }
                         }
                     }
                 }
@@ -797,7 +826,8 @@ fn RecordingSettingsForm(
                 label { input { r#type: "checkbox", checked: s.fc_sd_leadup, disabled: !s.fc_sd_auto_collect, onchange: { let s = s.clone(); move |e: Event<FormData>| { let mut n = s.clone(); n.fc_sd_leadup = e.checked(); on_change.call(n); } } } " Also fetch the FC's 60 s lead-up" }
             }
             p { "Values are clamped by the station (ring at least 256 MB; pre/post-roll at most 4 h)." }
-            button { disabled: busy, onclick: { let s = s.clone(); move |_| on_save.call(s.clone()) }, "Save recording settings" }
+            if let Some(problem) = problem.clone() { p { role: "alert", "Save unavailable: {problem}" } }
+            button { disabled: busy || problem.is_some(), onclick: { let s = s.clone(); move |_| on_save.call(s.clone()) }, "Save recording settings" }
         }
     }
 }

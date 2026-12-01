@@ -311,6 +311,23 @@ pub(super) fn LongZeroPanel(
     let mut tau = use_signal(|| "100".to_string());
     let mut known_zero = use_signal(|| false);
     let mut thermal = use_signal(|| true);
+    // Checked as typed: the buttons wait for usable values (the fields say why).
+    let duration_s = {
+        use crate::telemetry_dashboard::settings::numeric_draft::{NumberRule, validate};
+        validate(
+            &duration.read(),
+            &NumberRule::from_attributes(Some("60"), Some("86400"), true, false),
+        )
+        .map(|v| v.unwrap_or_default() as u64)
+    };
+    let tau_ms = {
+        use crate::telemetry_dashboard::settings::numeric_draft::{NumberRule, validate};
+        validate(
+            &tau.read(),
+            &NumberRule::from_attributes(Some("0"), Some("2000"), false, false),
+        )
+        .map(|v| v.unwrap_or_default() as f32)
+    };
     use_future(move || async move {
         loop {
             if let Ok(value) = settings_owner
@@ -374,11 +391,12 @@ pub(super) fn LongZeroPanel(
                     }
                     div { class: "gs26-cal-row", style:"display:flex; gap:10px; align-items:end; flex-wrap:wrap;",
                         label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Duration (seconds)"
-                            input { style:"{control}; width:140px;", r#type:"number", min:"60", max:"86400", value:"{duration}", oninput:move|e|duration.set(e.value()) }
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { input_style: "{control}; width:140px;", min: "60", max: "86400", integer: true, value: "{duration}", oninput: move |raw: String| duration.set(raw) }
                         }
-                        button { style:"{control}", disabled:running || !*known_zero.read() || dirty,
+                        button { style:"{control}", disabled:running || !*known_zero.read() || dirty || duration_s.is_err(),
                             onclick:move |_| {
-                                let body=serde_json::json!({"sensor_id":sensor,"duration_s":duration.read().parse::<u64>().unwrap_or(0),"known_zero":*known_zero.read()});
+                                let Ok(duration_s)=duration_s.clone() else { return };
+                                let body=serde_json::json!({"sensor_id":sensor,"duration_s":duration_s,"known_zero":*known_zero.read()});
                                 spawn(async move {match settings_owner.post::<serde_json::Value,serde_json::Value>("/api/calibration/long_zero",&body).await {
                                     Ok(v)=>{status.set(v);message.set("Recording readings. Keep unloaded and hold each temperature until settled.".into());},Err(_) if !settings_owner.current() => (),
     Err(e) =>message.set(e),
@@ -429,11 +447,12 @@ pub(super) fn LongZeroPanel(
                         }
                         div { class: "gs26-cal-row", style:"display:flex; align-items:end; gap:10px; flex-wrap:wrap;",
                             label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "Smoothing time constant (ms)"
-                                input { style:"{control}; width:140px;", r#type:"number",min:"0",max:"2000",value:"{tau}",oninput:move|e|tau.set(e.value()) }
+                                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { input_style: "{control}; width:140px;", min: "0", max: "2000", value: "{tau}", oninput: move |raw: String| tau.set(raw) }
                             }
-                            button { style:"{control}", disabled:!ready || dirty || (*thermal.read() && !thermal_ready),
+                            button { style:"{control}", disabled:!ready || dirty || (*thermal.read() && !thermal_ready) || tau_ms.is_err(),
                                 onclick:move |_| {
-                                    let body=serde_json::json!({"session_id":id,"apply_thermal":*thermal.read(),"tau_ms":tau.read().parse::<f32>().unwrap_or(-1.)});
+                                    let Ok(tau_ms)=tau_ms.clone() else { return };
+                                    let body=serde_json::json!({"session_id":id,"apply_thermal":*thermal.read(),"tau_ms":tau_ms});
                                     spawn(async move {match settings_owner.post::<serde_json::Value,CalibrationFile>("/api/calibration/long_zero/apply",&body).await {
                                         Ok(v)=>{on_applied.call(v);message.set("Calibration saved and sent to DAQ. Verify zero and a known mass.".into());},Err(_) if !settings_owner.current() => (),
     Err(e) =>message.set(e),
@@ -519,8 +538,12 @@ pub(super) fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
                 div { style:"display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));",
                     for (i, label) in labels.iter().enumerate() {
                         label { style:"display:grid; gap:5px; font-size:12px; color:{theme.text_secondary};", "{label}"
-                            input { style:"{control}; width:100%; box-sizing:border-box;", r#type:"number", step:"any", value:"{values.read()[i]}",
-                                oninput:move |e| values.write()[i] = e.value() }
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                                input_style: "{control}; width:100%; box-sizing:border-box;",
+                                step: "any",
+                                value: "{values.read()[i]}",
+                                oninput: move |raw: String| values.write()[i] = raw,
+                            }
                         }
                     }
                 }
@@ -599,14 +622,14 @@ pub(super) fn ManualLinearCalibration(
                 label { class: "gs26-cal-field",
                     span { "Slope" }
                     span { class: "gs26-cal-unit",
-                        input { r#type: "number", step: "any", aria_label: "Calibration slope", placeholder: "{slope_placeholder}", value: "{slope}", oninput: move |e| slope.set(e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { step: "any", aria_label: "Calibration slope", placeholder: "{slope_placeholder}", value: "{slope}", oninput: move |raw: String| slope.set(raw) }
                         if !slope_unit.is_empty() { span { "{slope_unit}" } }
                     }
                 }
                 label { class: "gs26-cal-field",
                     span { "Offset" }
                     span { class: "gs26-cal-unit",
-                        input { r#type: "number", step: "any", aria_label: "Calibration offset", placeholder: "{offset_placeholder}", value: "{offset}", oninput: move |e| offset.set(e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { step: "any", aria_label: "Calibration offset", placeholder: "{offset_placeholder}", value: "{offset}", oninput: move |raw: String| offset.set(raw) }
                         if !offset_unit.is_empty() { span { "{offset_unit}" } }
                     }
                 }

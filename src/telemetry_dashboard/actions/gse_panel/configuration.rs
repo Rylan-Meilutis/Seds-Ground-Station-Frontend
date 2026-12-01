@@ -15,6 +15,9 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
     let mut message = use_signal(String::new);
     let mut busy = use_signal(|| false);
     let mut online = use_signal(|| false);
+    // Limit fields whose typed text is not a usable value yet: Save waits.
+    let limit_errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
     use_future(move || async move {
         loop {
             if config_grant
@@ -90,6 +93,8 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
     let fill_error = validated_fill(&fill)
         .err()
         .or_else(|| validated_launch_window(&fill, launch_window_supported).err());
+    let limit_error =
+        crate::telemetry_dashboard::settings::numeric_draft::form_problem(&limit_errors.read());
     rsx! {
         section { class: "gs26-station-gse-settings", style: "display:grid;gap:12px;min-width:0;",
             super::super::info_modal::InfoHeading { title: "GSE limits and plumbing", info: "Changes apply to the next operation; permissions and interlocks still apply." }
@@ -106,13 +111,13 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                     legend {style:"padding:0 5px;font-size:13px;", "Step {index + 1}"}
                                     div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;align-items:end;",
                                         label {style:"display:grid;gap:5px;min-width:0;", "Pressure (psi)"
-                                            input {r#type:"number",min:"0.1",step:"0.1",value:row.pressure.clone(),disabled:!can_edit,aria_label:"Step {index + 1} pressure in psi",style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",oninput:move |event|{nitrogen_rows.write()[index].pressure=event.value();}}
+                                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0.1", step: "0.1", value: row.pressure.clone(), disabled:!can_edit, aria_label: "Step {index + 1} pressure in psi", input_style: "box-sizing:border-box;width:100%;min-width:0;min-height:44px;", oninput: move |raw: String| {nitrogen_rows.write()[index].pressure=raw;} }
                                         }
                                         label {style:"display:grid;gap:5px;min-width:0;", "Settle wait (s)"
-                                            input {r#type:"number",min:"1",max:"600",step:"0.1",value:row.settle.clone(),disabled:!can_edit,aria_label:"Step {index + 1} settling seconds",style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",oninput:move |event|{nitrogen_rows.write()[index].settle=event.value();}}
+                                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "600", step: "0.1", value: row.settle.clone(), disabled:!can_edit, aria_label: "Step {index + 1} settling seconds", input_style: "box-sizing:border-box;width:100%;min-width:0;min-height:44px;", oninput: move |raw: String| {nitrogen_rows.write()[index].settle=raw;} }
                                         }
                                         label {style:"display:grid;gap:5px;min-width:0;", "Leak-test hold (s)"
-                                            input {r#type:"number",min:"1",max:"600",step:"0.1",value:row.hold.clone(),disabled:!can_edit,aria_label:"Step {index + 1} holding seconds",style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",oninput:move |event|{nitrogen_rows.write()[index].hold=event.value();}}
+                                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "600", step: "0.1", value: row.hold.clone(), disabled:!can_edit, aria_label: "Step {index + 1} holding seconds", input_style: "box-sizing:border-box;width:100%;min-width:0;min-height:44px;", oninput: move |raw: String| {nitrogen_rows.write()[index].hold=raw;} }
                                         }
                                     }
                                     div {style:"display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;",
@@ -132,11 +137,11 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                             if let Some(error)=step_error.as_ref() {p {role:"alert",style:"margin:0;font-size:13px;color:{theme.text_primary};", "{error}"}}
                         }
                         div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;padding-top:16px;max-width:880px;",
-                            label {style:"display:grid;gap:5px;min-width:0;", "Maximum acceptable empty-tank PT offset (psi, required)" input {style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",r#type:"number",min:"0",step:"0.1",value:cfg.maximum_zero_offset_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,oninput:move |e|{if let Some(c)=settings.write().as_mut(){c.maximum_zero_offset_psi=e.value().parse().ok();}}}}
-                            label {style:"display:grid;gap:5px;min-width:0;", "Hardware pressure ceiling (psi; required for Turbocharge)" input {style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",r#type:"number",min:"0.1",step:"0.1",value:cfg.pressure_ceiling_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,oninput:move |e|{if let Some(c)=settings.write().as_mut(){c.pressure_ceiling_psi=e.value().parse().ok();}}}}
+                            label {style:"display:grid;gap:5px;min-width:0;", "Maximum acceptable empty-tank PT offset (psi, required)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {input_style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",min:"0",step:"0.1",value:cfg.maximum_zero_offset_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,form:limit_errors,aria_label:"Maximum acceptable empty-tank PT offset (psi, required)",oncommit:move |v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.maximum_zero_offset_psi=v.map(|v|v as f32);}}}}
+                            label {style:"display:grid;gap:5px;min-width:0;", "Hardware pressure ceiling (psi; required for Turbocharge)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {input_style:"box-sizing:border-box;width:100%;min-width:0;min-height:44px;",min:"0.1",step:"0.1",optional:true,value:cfg.pressure_ceiling_psi.map(|v|v.to_string()).unwrap_or_default(),disabled:!can_edit,form:limit_errors,aria_label:"Hardware pressure ceiling (psi; required for Turbocharge)",oncommit:move |v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.pressure_ceiling_psi=v.map(|v|v as f32);}}}}
                         }
                         label {style:"display:grid;gap:5px;max-width:440px;", "Maximum added nitrogen mass (kg, required for Turbocharge)"
-                            input {r#type:"number",min:"0.001",step:"0.01",disabled:!can_edit,value:cfg.turbocharge_max_added_mass_kg.map(|v|v.to_string()).unwrap_or_default(),oninput:move|event|{if let Some(c)=settings.write().as_mut(){c.turbocharge_max_added_mass_kg=event.value().parse().ok();}}}
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0.001",step:"0.01",optional:true,disabled:!can_edit,form:limit_errors,aria_label:"Maximum added nitrogen mass (kg, required for Turbocharge)",value:cfg.turbocharge_max_added_mass_kg.map(|v|v.to_string()).unwrap_or_default(),oncommit:move|v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.turbocharge_max_added_mass_kg=v.map(|v|v as f32);}}}
                             small {"Blank disables Turbocharge. This cumulative allowance is separate from liquid-fill tolerance."}
                         }
                         label {style:"display:grid;gap:6px;max-width:440px;min-width:0;", "Turbocharge pressure deadband (psi)"
@@ -152,7 +157,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                             if !turbo_deadband_supported {small {role:"status","Turbocharge deadband configuration is unavailable on this ground station; other settings can still be saved."}}
                         }
                         label {style:"display:grid;gap:6px;margin-top:16px;max-width:400px;min-width:0;", "Cold Flow nitrogen target (psi)"
-                            input {r#type:"number",min:"0.001",step:"0.1",disabled:!can_edit||!cold_flow_supported,value:cfg.cold_flow_target_psi.map(|v|v.to_string()).unwrap_or_default(),style:"width:100%;min-height:44px;box-sizing:border-box;",oninput:move|event|{if let Some(c)=settings.write().as_mut(){c.cold_flow_target_psi=event.value().parse().ok();}}}
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0.001",step:"0.1",optional:true,disabled:!can_edit||!cold_flow_supported,form:limit_errors,aria_label:"Cold Flow nitrogen target (psi)",value:cfg.cold_flow_target_psi.map(|v|v.to_string()).unwrap_or_default(),input_style:"width:100%;min-height:44px;box-sizing:border-box;",oncommit:move|v:Option<f64>|{if let Some(c)=settings.write().as_mut(){c.cold_flow_target_psi=v.map(|v|v as f32);}}}
                             small {"Blank disables Auto Cold Flow. This target is separate from nitrogen tests, fill and Turbocharge."}
                             if !cold_flow_supported {small {role:"status","Cold Flow configuration is unavailable on this ground station; other settings can still be saved."}}
                         }
@@ -160,22 +165,22 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                             legend {style:"padding:0 5px;font-size:13px;", "Nitrous fill precision"}
                             div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;",
                                 label {style:"display:grid;gap:5px;min-width:0;", "Overfill allowance (kg)"
-                                    input {r#type:"number",min:"0",max:"0.1",step:"0.01",value:fill.overfill.clone(),disabled:!can_edit,style:"width:100%;min-width:0;min-height:44px;box-sizing:border-box;",oninput:move |event|fill_draft.write().overfill=event.value()}
+                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", max: "0.1", step: "0.01", value: fill.overfill.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().overfill=raw }
                                 }
                                 label {style:"display:grid;gap:5px;min-width:0;", "Mass tolerance (kg)"
-                                    input {r#type:"number",min:"0.001",max:"0.07",step:"0.01",value:fill.tolerance.clone(),disabled:!can_edit,style:"width:100%;min-width:0;min-height:44px;box-sizing:border-box;",oninput:move |event|fill_draft.write().tolerance=event.value()}
+                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0.001", max: "0.07", step: "0.01", value: fill.tolerance.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().tolerance=raw }
                                 }
                                 label {style:"display:grid;gap:5px;min-width:0;", "Vent settling wait (s)"
-                                    input {r#type:"number",min:"1",max:"600",step:"0.1",value:fill.settle.clone(),disabled:!can_edit,style:"width:100%;min-width:0;min-height:44px;box-sizing:border-box;",oninput:move |event|fill_draft.write().settle=event.value()}
+                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "600", step: "0.1", value: fill.settle.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().settle=raw }
                                 }
                             }
                             if launch_window_supported {
                                 div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin-top:10px;",
                                     label {style:"display:grid;gap:5px;min-width:0;", "Launch mass minimum (kg)"
-                                        input {r#type:"number",min:"0",step:"0.1",value:fill.launch_min.clone(),disabled:!can_edit,style:"width:100%;min-width:0;min-height:44px;box-sizing:border-box;",oninput:move |event|fill_draft.write().launch_min=event.value()}
+                                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", step: "0.1", value: fill.launch_min.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().launch_min=raw }
                                     }
                                     label {style:"display:grid;gap:5px;min-width:0;", "Launch mass maximum (kg)"
-                                        input {r#type:"number",min:"0",step:"0.1",value:fill.launch_max.clone(),disabled:!can_edit,style:"width:100%;min-width:0;min-height:44px;box-sizing:border-box;",oninput:move |event|fill_draft.write().launch_max=event.value()}
+                                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", step: "0.1", value: fill.launch_max.clone(), disabled:!can_edit, input_style: "width:100%;min-width:0;min-height:44px;box-sizing:border-box;", oninput: move |raw: String| fill_draft.write().launch_max=raw }
                                     }
                                 }
                                 small {"Launch, plumbing retraction and the first Turbocharge need a nitrous mass inside this window, limits included. The fill target is still the automatic cutoff and hold level."}
@@ -183,7 +188,8 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                             ControlHelp {title:"fill precision",compact:true,paragraphs:vec!["The overfill allowance is limited to 0.1 kg. Mass tolerance accounts for load-cell noise and is limited to ±0.07 kg. The settling wait lets the mass stabilize between vent adjustments.".into(),"These limits control the automated sequence; they are not a guarantee of sensor accuracy. Existing pressure and connection interlocks remain active.".into()]}
                             if let Some(error)=fill_error.as_ref() {p {role:"alert",style:"margin:0;font-size:13px;color:{theme.text_primary};", "{error}"}}
                         }
-                        button {style:"margin-top:12px;padding:10px 14px;min-height:44px;width:auto;max-width:100%;",disabled:!can_edit||step_error.is_some()||fill_error.is_some(),onclick:move |_|{
+                        button {style:"margin-top:12px;padding:10px 14px;min-height:44px;width:auto;max-width:100%;",disabled:!can_edit||step_error.is_some()||fill_error.is_some()||limit_error.is_some(),onclick:move |_|{
+                            if !limit_errors.peek().is_empty() {return;}
                             let Some(mut cfg)=settings.read().clone() else{return;};
                             if let Err(error)=install_nitrogen_drafts(&mut cfg,&nitrogen_rows.read()) {message.set(error);return;}
                             let (overfill,tolerance,settle)=match validated_fill(&fill_draft.read()) {Ok(next)=>next,Err(error)=>{message.set(error);return;}};
@@ -203,6 +209,7 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
                                 busy.set(false);
                             });
                         },"Save GSE configuration"}
+                        if let Some(error)=limit_error.as_ref() {p {role:"alert","data-gse-limit-error":"",style:"margin:0;font-size:13px;color:{theme.text_primary};", "Save unavailable: {error}"}}
                     }
                 }
             if !message.read().is_empty() { p { role: "status", "{message}" } }

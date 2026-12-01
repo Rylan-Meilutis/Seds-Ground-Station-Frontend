@@ -51,10 +51,10 @@ pub(super) fn ChannelCard(
     let hint = range_hint(&draft, connector_range);
     let field = field_style(&theme);
     let set = move |apply: fn(&mut ConfigDraft, String)| {
-        move |event: FormEvent| {
+        move |raw: String| {
             let mut drafts = drafts;
             let mut all = drafts.write();
-            apply(&mut all[index], event.value());
+            apply(&mut all[index], raw);
         }
     };
     let enable_disabled = enable_block.is_some() || busy();
@@ -136,51 +136,99 @@ pub(super) fn ChannelCard(
                 if fields.offset {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         if draft.waveform == Waveform::Dc { "Level (V)" } else { "Offset / centre (V)" }
-                        input { r#type: "number", step: "any", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.offset_v}", oninput: set(|d, v| d.offset_v = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.offset_v}",
+                            oninput: set(|d, v| d.offset_v = v),
+                        }
                     }
                 }
                 if fields.amplitude {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Amplitude, peak (V)"
-                        input { r#type: "number", step: "any", min: "0", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.amplitude_v}", oninput: set(|d, v| d.amplitude_v = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "0",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.amplitude_v}",
+                            oninput: set(|d, v| d.amplitude_v = v),
+                        }
                     }
                 }
                 if fields.frequency {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "{draft.waveform.frequency_label()}"
-                        input { r#type: "number", step: "any", min: "0.01", max: "{draft.waveform.frequency_max()}", style: "{field}", disabled: enable_disabled,
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "0.01",
+                            max: "{draft.waveform.frequency_max()}",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
                             placeholder: if fields.custom && draft.custom.kind == CustomKind::Wav { "from playback rate" } else { "" },
-                            value: "{draft.frequency_hz}", oninput: set(|d, v| d.frequency_hz = v) }
+                            value: "{draft.frequency_hz}",
+                            // A WAV plays at its own rate when left blank.,
+                            optional: fields.custom && draft.custom.kind == CustomKind::Wav,
+                            oninput: set(|d, v| d.frequency_hz = v),
+                        }
                     }
                 }
                 if fields.steps {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Steps (2–256)"
-                        input { r#type: "number", step: "1", min: "2", max: "256", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.steps}", oninput: set(|d, v| d.steps = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "1",
+                            min: "2",
+                            max: "256",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.steps}",
+                            integer: true,
+                            oninput: set(|d, v| d.steps = v),
+                        }
                     }
                 }
                 if fields.dwell {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Dwell per step (ms)"
-                        input { r#type: "number", step: "1", min: "10", max: "20000", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.dwell_ms}", oninput: set(|d, v| d.dwell_ms = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "1",
+                            min: "10",
+                            max: "20000",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.dwell_ms}",
+                            integer: true,
+                            oninput: set(|d, v| d.dwell_ms = v),
+                        }
                     }
                 }
                 if fields.phase {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Start phase (°)"
-                        input { r#type: "number", step: "any", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.phase_deg}", oninput: set(|d, v| d.phase_deg = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.phase_deg}",
+                            oninput: set(|d, v| d.phase_deg = v),
+                        }
                     }
                 }
                 if fields.duty {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Duty, high (%)"
-                        input { r#type: "number", step: "any", min: "1", max: "99", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.duty_pct}", oninput: set(|d, v| d.duty_pct = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "1",
+                            max: "99",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.duty_pct}",
+                            oninput: set(|d, v| d.duty_pct = v),
+                        }
                     }
                 }
                 if fields.ramp {
@@ -193,13 +241,27 @@ pub(super) fn ChannelCard(
                 if fields.chirp {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Stop frequency (Hz)"
-                        input { r#type: "number", step: "any", min: "0.01", max: "10000", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.frequency_stop_hz}", oninput: set(|d, v| d.frequency_stop_hz = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "0.01",
+                            max: "10000",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.frequency_stop_hz}",
+                            oninput: set(|d, v| d.frequency_stop_hz = v),
+                        }
                     }
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Sweep time (s)"
-                        input { r#type: "number", step: "any", min: "0.1", max: "600", style: "{field}", disabled: enable_disabled,
-                            value: "{draft.sweep_s}", oninput: set(|d, v| d.sweep_s = v) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "0.1",
+                            max: "600",
+                            input_style: "{field}",
+                            disabled: enable_disabled,
+                            value: "{draft.sweep_s}",
+                            oninput: set(|d, v| d.sweep_s = v),
+                        }
                     }
                     label { style: "display:flex; align-items:center; gap:6px; font-size:12px;",
                         input { r#type: "checkbox", disabled: enable_disabled, checked: draft.log_sweep,

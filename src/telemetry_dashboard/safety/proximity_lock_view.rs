@@ -826,7 +826,7 @@ fn IgnoreDevice(devices: Vec<DeviceView>) -> Element {
                 }
             }
             label { style: "display:grid;gap:2px;", "Minutes (1–30)"
-                input { r#type: "number", min: "1", max: "30", value: "{minutes}", style: "width:6ch;", oninput: move |e| minutes.set(e.value()) }
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "30", integer: true, value: "{minutes}", input_style: "width:6ch;", oninput: move |raw: String| minutes.set(raw) }
             }
             label { style: "display:grid;gap:2px;flex:1;min-width:16ch;", "Reason"
                 input { r#type: "text", value: "{reason}", placeholder: "phone crashed in the trailer", oninput: move |e| reason.set(e.value()) }
@@ -877,7 +877,7 @@ fn StartOverride() -> Element {
     rsx! {
         div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
             label { style: "display:grid;gap:2px;", "Override minutes (1–30)"
-                input { r#type: "number", min: "1", max: "30", value: "{minutes}", style: "width:6ch;", oninput: move |e| minutes.set(e.value()) }
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "30", integer: true, value: "{minutes}", input_style: "width:6ch;", oninput: move |raw: String| minutes.set(raw) }
             }
             label { style: "display:grid;gap:2px;flex:1;min-width:16ch;", "Reason"
                 input { r#type: "text", value: "{reason}", placeholder: "pad team filling on purpose", oninput: move |e| reason.set(e.value()) }
@@ -1058,10 +1058,15 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
     let mut confirming = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
+    // Fields whose typed text is not a usable value yet; Discard drops their drafts.
+    let field_errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
+    let mut discards = use_signal(|| 0_u64);
     let next = draft();
     let update = SettingsUpdate::between(&current, &next);
     let valid = validate_settings(&next);
-    let number = |text: String, fallback: u32| text.trim().parse::<u32>().unwrap_or(fallback);
+    let form_problem =
+        crate::telemetry_dashboard::settings::numeric_draft::form_problem(&field_errors.read());
     rsx! {
         section { "data-proximity-admin": "", style: "display:grid;gap:10px;min-width:0;",
             super::info_modal::InfoHeading { title: "Proximity lock settings".to_string(),
@@ -1074,16 +1079,16 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                 }
                 div { style: "display:flex;flex-wrap:wrap;gap:12px;",
                     label { style: "display:grid;gap:2px;", "Radius (25–2000 m)"
-                        input { r#type: "number", min: "25", max: "2000", "data-proximity-radius": "", value: "{next.radius_m}", style: "width:9ch;",
-                            oninput: move |e| draft.with_mut(|d| d.radius_m = number(e.value(), d.radius_m)) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "25", max: "2000", integer: true, data_field: "proximity-radius", aria_label: "Radius (25–2000 m)", value: "{next.radius_m}", input_style: "width:9ch;", form: field_errors, reset: discards(),
+                            oncommit: move |v: Option<f64>| if let Some(v) = v { draft.with_mut(|d| d.radius_m = v as u32) } }
                     }
                     label { style: "display:grid;gap:2px;", "Exit margin (5–500 m)"
-                        input { r#type: "number", min: "5", max: "500", value: "{next.exit_margin_m}", style: "width:8ch;",
-                            oninput: move |e| draft.with_mut(|d| d.exit_margin_m = number(e.value(), d.exit_margin_m)) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "5", max: "500", integer: true, aria_label: "Exit margin (5–500 m)", value: "{next.exit_margin_m}", input_style: "width:8ch;", form: field_errors, reset: discards(),
+                            oncommit: move |v: Option<f64>| if let Some(v) = v { draft.with_mut(|d| d.exit_margin_m = v as u32) } }
                     }
                     label { style: "display:grid;gap:2px;", "Heartbeat timeout (30–600 s)"
-                        input { r#type: "number", min: "30", max: "600", value: "{next.heartbeat_timeout_s}", style: "width:8ch;",
-                            oninput: move |e| draft.with_mut(|d| d.heartbeat_timeout_s = number(e.value(), d.heartbeat_timeout_s)) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "30", max: "600", integer: true, aria_label: "Heartbeat timeout (30–600 s)", value: "{next.heartbeat_timeout_s}", input_style: "width:8ch;", form: field_errors, reset: discards(),
+                            oncommit: move |v: Option<f64>| if let Some(v) = v { draft.with_mut(|d| d.heartbeat_timeout_s = v as u32) } }
                     }
                 }
                 div { role: "group", "aria-label": "Blocked actions", style: "display:flex;flex-wrap:wrap;gap:12px;",
@@ -1127,15 +1132,15 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                         onchange: move |_| draft.with_mut(|d| d.stale_policy = StalePolicy::Block) }
                         " Blocks (safest): treated as in range until it reports again or an administrator removes it." }
                 }
-                if let Err(problem) = valid.as_ref() {
+                if let Some(problem) = form_problem.clone().or_else(|| valid.as_ref().err().cloned()) {
                     p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "{problem}" }
                 }
                 if admin {
                     div { style: "display:flex;gap:8px;",
-                        button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: update.is_empty() || valid.is_err() || busy(),
+                        button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: update.is_empty() || valid.is_err() || form_problem.is_some() || busy(),
                             onclick: move |_| { result.set(None); confirming.set(true); }, "Save…" }
-                        button { r#type: "button", class: "gs-btn", disabled: update.is_empty() || busy(),
-                            onclick: { let current = current.clone(); move |_| draft.set(current.clone()) }, "Discard" }
+                        button { r#type: "button", class: "gs-btn", disabled: (update.is_empty() && form_problem.is_none()) || busy(),
+                            onclick: { let current = current.clone(); move |_| { draft.set(current.clone()); discards += 1; } }, "Discard" }
                     }
                 }
             }

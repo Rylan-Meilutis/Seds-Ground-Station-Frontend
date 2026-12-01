@@ -578,9 +578,9 @@ fn StationPositionsEditor() -> Element {
                         if index == PAD {
                             p {class:"station-location-hint","data-pad-hint":"","The proximity lock measures distance to this point. While it is not set and the lock is on, the station only warns: distance can't be checked."}
                         }
-                        label {"Latitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].latitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].latitude=e.value();f[index].edited();}}}
-                        label {"Longitude (°)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].longitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].longitude=e.value();f[index].edited();}}}
-                        label {"Altitude (m, optional)" input {r#type:"text",inputmode:"decimal",autocomplete:"off",value:forms.read()[index].altitude.clone(),oninput:move|e|{let mut f=forms.write();f[index].altitude=e.value();f[index].edited();}}}
+                        label {"Latitude (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: forms.read()[index].latitude.clone(), oninput: move |raw: String| {let mut f=forms.write();f[index].latitude=raw;f[index].edited();} }}
+                        label {"Longitude (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: forms.read()[index].longitude.clone(), oninput: move |raw: String| {let mut f=forms.write();f[index].longitude=raw;f[index].edited();} }}
+                        label {"Altitude (m, optional)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: forms.read()[index].altitude.clone(), oninput: move |raw: String| {let mut f=forms.write();f[index].altitude=raw;f[index].edited();} }}
                         p {class:"station-location-source","data-station":"{STATIONS[index]}",{forms.read()[index].describe()}}
                         if index == ROCKET {
                             p {class:"station-location-live","data-rocket-source":"",{rocket_source_label(stations.read().rocket.as_ref())}}

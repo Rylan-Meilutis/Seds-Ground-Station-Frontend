@@ -9,6 +9,8 @@ pub(super) mod form_controls;
 pub(super) mod history_settings;
 pub(super) mod info_modal;
 pub(super) mod layout_settings_tab;
+pub(super) mod number_field;
+pub(super) mod numeric_draft;
 pub(super) mod paired_settings;
 pub(super) mod settings_navigation;
 pub(super) mod station_parameters;

@@ -36,15 +36,6 @@ pub(in crate::telemetry_dashboard) fn clamp_view(view_ms: u64, retention_ms: u64
     }
 }
 
-fn parse_minutes(raw: &str, max: u64) -> Option<u64> {
-    raw.trim().parse::<u64>().ok().map(|value| {
-        value.clamp(
-            MIN_TELEMETRY_HISTORY_MINUTES,
-            max.max(MIN_TELEMETRY_HISTORY_MINUTES),
-        )
-    })
-}
-
 #[component]
 pub(in crate::telemetry_dashboard) fn HistorySettings(
     telemetry_retention_ms: Signal<u64>,
@@ -55,8 +46,6 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
 ) -> Element {
     let mut retention_custom = use_signal(|| false);
     let mut view_custom = use_signal(|| false);
-    let mut retention_input = use_signal(String::new);
-    let mut view_input = use_signal(String::new);
     // Minutes the chart window was shortened to by the last kept-data change.
     let mut view_shortened = use_signal(|| None::<u64>);
 
@@ -144,7 +133,6 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
         let (view_ms, shortened) = clamp_view(*telemetry_view_window_ms.peek(), next_ms);
         if shortened {
             telemetry_view_window_ms.set(view_ms);
-            view_input.set((view_ms / MINUTE_MS).to_string());
             view_shortened.set(Some(view_ms / MINUTE_MS));
         }
     };
@@ -162,23 +150,6 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
             &format!("L'affichage des graphiques a ete reduit a {minutes} min pour tenir dans les donnees conservees."),
         )
     });
-    let retention_input_value = {
-        let raw = retention_input.read().clone();
-        if raw.is_empty() {
-            retention_minutes.to_string()
-        } else {
-            raw
-        }
-    };
-    let view_input_value = {
-        let raw = view_input.read().clone();
-        if raw.is_empty() {
-            view_minutes.to_string()
-        } else {
-            raw
-        }
-    };
-
     rsx! {
         div { style: "margin-top:12px; {card_style}", "data-history-settings": "true",
             div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{title}" }
@@ -195,11 +166,9 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
                     options: retention_options,
                     onchange: move |value: String| {
                         if value == CUSTOM {
-                            retention_input.set(retention_minutes.to_string());
                             retention_custom.set(true);
                         } else if let Ok(minutes) = value.parse::<u64>() {
                             retention_custom.set(false);
-                            retention_input.set(String::new());
                             set_retention(minutes);
                         }
                     },
@@ -208,15 +177,16 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
                     NumberWithUnit {
                         label: custom_title.clone(),
                         unit: min_word.clone(),
-                        value: retention_input_value,
+                        value: retention_minutes.to_string(),
                         min: MIN_TELEMETRY_HISTORY_MINUTES.to_string(),
                         max: MAX_TELEMETRY_HISTORY_MINUTES.to_string(),
                         step: "1".to_string(),
+                        integer: true,
                         hint: retention_hint,
-                        oninput: move |raw: String| {
-                            retention_input.set(raw.clone());
-                            if let Some(minutes) = parse_minutes(&raw, MAX_TELEMETRY_HISTORY_MINUTES) {
-                                set_retention(minutes);
+                        // Applied on blur or Enter, once the minutes are in range.
+                        oncommit: move |minutes: Option<f64>| {
+                            if let Some(minutes) = minutes {
+                                set_retention(minutes as u64);
                             }
                         },
                     }
@@ -235,11 +205,9 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
                     options: view_options,
                     onchange: move |value: String| {
                         if value == CUSTOM {
-                            view_input.set(view_minutes.to_string());
                             view_custom.set(true);
                         } else if let Ok(minutes) = value.parse::<u64>() {
                             view_custom.set(false);
-                            view_input.set(String::new());
                             set_view(minutes);
                         }
                     },
@@ -248,16 +216,15 @@ pub(in crate::telemetry_dashboard) fn HistorySettings(
                     NumberWithUnit {
                         label: custom_title.clone(),
                         unit: min_word.clone(),
-                        value: view_input_value,
+                        value: view_minutes.to_string(),
                         min: MIN_TELEMETRY_HISTORY_MINUTES.to_string(),
                         max: retention_minutes.max(MIN_TELEMETRY_HISTORY_MINUTES).to_string(),
                         step: "1".to_string(),
+                        integer: true,
                         hint: view_hint,
-                        oninput: move |raw: String| {
-                            view_input.set(raw.clone());
-                            let kept = *telemetry_retention_ms.peek() / MINUTE_MS;
-                            if let Some(minutes) = parse_minutes(&raw, kept) {
-                                set_view(minutes);
+                        oncommit: move |minutes: Option<f64>| {
+                            if let Some(minutes) = minutes {
+                                set_view(minutes as u64);
                             }
                         },
                     }
@@ -299,11 +266,18 @@ mod tests {
     }
 
     #[test]
-    fn custom_minutes_stay_in_range() {
-        assert_eq!(parse_minutes("3", 60), Some(MIN_TELEMETRY_HISTORY_MINUTES));
-        assert_eq!(parse_minutes("90", 60), Some(60));
-        assert_eq!(parse_minutes("45", 20), Some(20));
-        assert_eq!(parse_minutes(" 12 ", 60), Some(12));
-        assert_eq!(parse_minutes("", 60), None);
+    fn custom_minutes_are_checked_not_clamped() {
+        use super::super::numeric_draft::{NumberRule, validate};
+        let rule = NumberRule::from_attributes(
+            Some(&MIN_TELEMETRY_HISTORY_MINUTES.to_string()),
+            Some(&MAX_TELEMETRY_HISTORY_MINUTES.to_string()),
+            true,
+            false,
+        );
+        assert_eq!(validate("3", &rule), Err("Enter 5 to 60".into()));
+        assert_eq!(validate("90", &rule), Err("Enter 5 to 60".into()));
+        assert_eq!(validate(" 12 ", &rule), Ok(Some(12.0)));
+        assert_eq!(validate("12.5", &rule), Err("Enter a whole number".into()));
+        assert_eq!(validate("", &rule), Err("Required".into()));
     }
 }

@@ -89,7 +89,8 @@ fixture+=`try {
   await select('ACCEL').selectOption('median');
   const window=group('ACCEL').getByLabel('Window (ms)',{exact:true});await window.waitFor();
   assert.equal(await page.evaluate(()=>localStorage.getItem('gs26_data_filter::ACCEL')),'median');
-  await window.fill('240');
+  // Applied on Enter (or leaving the field), never while typing.
+  await window.fill('240');await window.press('Enter');
   assert.equal(await page.evaluate(()=>localStorage.getItem('gs26_data_filter_param::ACCEL::window_ms')),'240');
   // Keyboard: the native select moves with the arrow keys.
   await select('GPS').focus();await page.keyboard.press('ArrowDown');
@@ -123,7 +124,7 @@ fixture+=`try {
    assert(await fits(page),'no horizontal scroll at '+viewport.name);
   }
   await page.setViewportSize({width:1280,height:1000});
-  await field.locator('input').fill('15');
+  await field.locator('input').fill('15');await field.locator('input').press('Enter');
   await page.locator('[data-history-shortened]').waitFor();
   assert.equal(await page.locator('[data-history-shortened]').innerText(),'Show charts for was shortened to 15 min to fit Keep recent data.');
   assert.equal(await show.inputValue(),'custom','15 min is not a preset');

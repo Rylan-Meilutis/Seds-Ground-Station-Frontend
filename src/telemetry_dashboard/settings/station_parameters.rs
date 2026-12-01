@@ -172,6 +172,9 @@ fn with_unit(value: f64, unit: &str) -> String {
 /// The station's rule, checked before sending: a number, a whole number for
 /// `integer`, inside `min..=max`.
 pub(crate) fn check(parameter: &Parameter, text: &str) -> Result<f64, String> {
+    if text.trim().is_empty() {
+        return Err(format!("{} is required.", parameter.label));
+    }
     let value: f64 = text
         .trim()
         .parse()
@@ -449,8 +452,11 @@ fn ParameterGroup(
                                     min: format_value(parameter.min),
                                     max: format_value(parameter.max),
                                     step,
+                                    integer: parameter.kind == "integer",
                                     disabled,
                                     invalid,
+                                    // The message below the row says why.
+                                    quiet: true,
                                     oninput: move |raw: String| { drafts.write().insert(id_for_input.clone(), Draft::Text(raw)); },
                                 }
                                 if show_default {

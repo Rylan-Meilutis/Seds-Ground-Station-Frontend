@@ -303,6 +303,9 @@ pub(super) const MCP_VREF_MAX_V: f32 = 2.6;
 
 /// An operator-entered reference: 1.9–2.6 V, kept to 3 decimals.
 pub(super) fn parse_mcp_vref(text: &str) -> Result<f32, String> {
+    if text.trim().is_empty() {
+        return Err("Required".into());
+    }
     let value: f32 = text
         .trim()
         .parse()
@@ -353,6 +356,8 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
         });
     });
     let unavailable = saved.read().is_none();
+    // Checked as typed; Save waits for a usable value and says why.
+    let problem = parse_mcp_vref(&text.read()).err();
     let save = move |_| {
         if disabled || busy() || saved.peek().is_none() {
             return;
@@ -408,9 +413,10 @@ fn McpVrefSetting(theme: ThemeConfig, disabled: bool) -> Element {
                 max: "2.600".to_string(),
                 step: "0.001".to_string(),
                 disabled: disabled||busy()||unavailable,
+                error: (!unavailable).then(|| problem.clone()).flatten(),
                 oninput: move |raw: String| text.set(raw),
             }
-            button {r#type:"button",class:"gs-btn",disabled:disabled||busy()||unavailable,onclick:save,"Save reference"}
+            button {r#type:"button",class:"gs-btn",disabled:disabled||busy()||unavailable||problem.is_some(),onclick:save,"Save reference"}
         }
         if !message().is_empty() {p {role:"status",class:"gs26-station-note","{message}"}}
     }}
@@ -429,7 +435,8 @@ mod mcp_vref_tests {
         assert!(parse_mcp_vref("1.899").is_err());
         assert!(parse_mcp_vref("2.601").is_err());
         assert!(parse_mcp_vref("NaN").is_err());
-        assert!(parse_mcp_vref("").is_err());
+        assert_eq!(parse_mcp_vref(""), Err("Required".into()));
+        assert_eq!(parse_mcp_vref("  "), Err("Required".into()));
     }
 
     #[test]

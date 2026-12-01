@@ -881,9 +881,9 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
                                             let target = field_slot.clone();
                                             rsx! {
                                                 label { "{label}"
-                                                    input { r#type: "number", min: "0", max: "100", step: "{model::GRID}", value: "{value}",
-                                                        onchange: move |e| {
-                                                            let Ok(v) = e.value().parse::<f64>() else { return };
+                                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", max: "100", step: "{model::GRID}", value: "{value}",
+                                                        oncommit: move |v: Option<f64>| {
+                                                            let Some(v) = v else { return };
                                                             let g = [target.x, target.y, target.width, target.height];
                                                             let mut n = g; n[which] = v;
                                                             let next = model::with_geometry(&target, n[0], n[1], n[2], n[3]);
@@ -906,8 +906,8 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
                                                 {field("Width", slot.width, 2)}
                                                 {field("Height", slot.height, 3)}
                                                 label { "Layer"
-                                                    input { r#type: "number", min: "0", max: "9", step: "1", value: "{slot.z}",
-                                                        onchange: move |e| { if let Ok(z) = e.value().parse::<u8>() { if let Some(l) = layouts.write().iter_mut().find(|l| l.id == z_layout) { if let Some(s) = l.slots.iter_mut().find(|s| s.id == z_slot) { s.z = z.min(9); } } layouts_dirty.set(true); } } }
+                                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "0", max: "9", step: "1", integer: true, value: "{slot.z}",
+                                                        oncommit: move |z: Option<f64>| { if let Some(z) = z.map(|z| z as u8) { if let Some(l) = layouts.write().iter_mut().find(|l| l.id == z_layout) { if let Some(s) = l.slots.iter_mut().find(|s| s.id == z_slot) { s.z = z.min(9); } } layouts_dirty.set(true); } } }
                                                 }
                                                 button { r#type: "button", disabled: in_use || layout.slots.len() <= 1, title: if in_use { "A scene fills this slot" } else { "" },
                                                     onclick: move |_| { if let Some(l) = layouts.write().iter_mut().find(|l| l.id == remove_layout) { l.slots.retain(|s| s.id != remove_slot); } layouts_dirty.set(true); selected_slot.set(None); }, "Remove slot" }

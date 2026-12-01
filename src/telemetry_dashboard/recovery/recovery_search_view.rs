@@ -686,8 +686,16 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                                 "Start search"
                             }
                         }
-                        input { r#type: "number", min: "2", max: "500", step: "1", placeholder: "swath m", "aria-label": "Swath width (m)",
-                            style: "width:6em;", value: "{swath}", oninput: move |e| swath.set(e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            min: "2",
+                            max: "500",
+                            step: "1",
+                            placeholder: "swath m",
+                            aria_label: "Swath width (m)",
+                            input_style: "width:6em;",
+                            value: "{swath}",
+                            oninput: move |raw: String| swath.set(raw),
+                        }
                         button { r#type: "button", disabled: busy() || swath().trim().is_empty(),
                             style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
                             onclick: move |_| {

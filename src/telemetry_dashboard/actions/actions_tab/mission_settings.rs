@@ -20,6 +20,9 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
     let mut fill_targets = use_signal(|| None::<FillTargetsConfig>);
     let mut fill_targets_status = use_signal(String::new);
     let mut fill_targets_busy = use_signal(|| false);
+    // Target fields whose typed text is not a usable value yet.
+    let fill_target_errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
     use_effect(move || {
         if !settings_owner.current() {
             return;
@@ -180,15 +183,17 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                     if let Some(cfg) = fill_targets.read().clone() {
                         div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap:10px;",
                             for (field, title, target) in fill_target_editors(&layout, &cfg) {
-                                FillTargetEditor { key: "{field}-{target.target_mass_kg:.2}-{target.target_pressure_psi:.1}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, enabled: fill_targets_editable }
+                                // Keyed by fluid only: a value arriving from the station must not
+                                // remount (and wipe) a field being typed in.
+                                FillTargetEditor { key: "{field}", title, field, target, theme: theme.clone(), fill_targets: fill_targets, fill_targets_status: fill_targets_status, errors: fill_target_errors, enabled: fill_targets_editable }
                             }
                         }
                         super::super::apogee_planner::AppliedPlanNote { theme: theme.clone(), nitrous_mass_kg: f64::from(cfg.nitrous.target_mass_kg), nitrous_psi: f64::from(cfg.nitrous.target_pressure_psi) }
                         button {
                             class: "gs-btn gs-btn--primary", style: "justify-self:start;",
-                            disabled: *fill_targets_busy.read() || !fill_targets_editable,
+                            disabled: *fill_targets_busy.read() || !fill_targets_editable || !fill_target_errors.read().is_empty(),
                             onclick: move |_| {
-                                if *fill_targets_busy.read() || !fill_targets_editable {
+                                if *fill_targets_busy.read() || !fill_targets_editable || !fill_target_errors.peek().is_empty() {
                                     return;
                                 }
                                 let Some(next_cfg) = fill_targets.read().clone() else {
@@ -216,7 +221,7 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                             },
                             "{translate_text(\"Save fill targets\")}"
                         }
-                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:(!fill_targets_editable).then(|| if abort_only_mode { "Actions Disabled is on (header toggle).".to_string() } else { translate_text("Enable actions to edit fill targets.") }),control:"save-fill-targets".to_string()}
+                        super::super::disabled_reason::DisabledReason {subject:"Saving".to_string(),reason:(!fill_targets_editable).then(|| if abort_only_mode { "Actions Disabled is on (header toggle).".to_string() } else { translate_text("Enable actions to edit fill targets.") }).or_else(|| crate::telemetry_dashboard::settings::numeric_draft::form_problem(&fill_target_errors.read())),control:"save-fill-targets".to_string()}
                         if !fill_targets_status.read().is_empty() {
                             div { style: "font-size:12px; color:{theme.text_muted};", "{fill_targets_status.read().clone()}" }
                         }
@@ -339,12 +344,6 @@ pub(super) fn flight_setup_metric(label: &str, value: String, theme: &ThemeConfi
     }
 }
 
-pub(super) fn sanitize_fill_target_input(raw: &str) -> String {
-    raw.chars()
-        .filter(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.'))
-        .collect()
-}
-
 pub(super) fn commit_fill_target_mass(
     title: &str,
     field: &str,
@@ -420,15 +419,18 @@ pub(super) fn FillTargetEditor(
     theme: ThemeConfig,
     fill_targets: Signal<Option<FillTargetsConfig>>,
     fill_targets_status: Signal<String>,
+    errors: Signal<crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors>,
     enabled: bool,
 ) -> Element {
     let mut fill_targets = fill_targets;
     let mut fill_targets_status = fill_targets_status;
-    let mut mass_draft = use_signal(|| format!("{:.2}", target.target_mass_kg));
-    let mut pressure_draft = use_signal(|| format!("{:.1}", target.target_pressure_psi));
     let committed_mass_value = format!("{:.2}", target.target_mass_kg);
     let committed_pressure_value = format!("{:.1}", target.target_pressure_psi);
-    let cursor = if enabled { "text" } else { "not-allowed" };
+    let input_css = format!(
+        "{} cursor:{};",
+        input_style(&theme),
+        if enabled { "text" } else { "not-allowed" }
+    );
     let opacity = if enabled { "1.0" } else { "0.6" };
     let (mass_title, mass_field) = (title.clone(), field.clone());
     let (pressure_title, pressure_field) = (title.clone(), field.clone());
@@ -437,76 +439,36 @@ pub(super) fn FillTargetEditor(
             div { style: "font-size:14px; font-weight:700; color:{theme.text_primary};", "{translate_text(&title)}" }
             div { style: "display:flex; flex-direction:column; gap:6px;",
                 label { style: "font-size:12px; color:{theme.text_muted}; font-weight:600;", "{translate_text(\"Target mass (kg)\")}" }
-                input {
-                    aria_label: "{title} target mass (kg)",
-                    r#type: "text",
-                    inputmode: "decimal",
+                // Typed freely; applied to the draft targets on blur or Enter.
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                    aria_label: format!("{title} target mass (kg)"),
+                    value: committed_mass_value,
                     disabled: !enabled,
-                    style: "{input_style(&theme)} cursor:{cursor};",
-                    value: "{mass_draft.read().clone()}",
-                    oninput: move |evt| {
-                        if !enabled {
-                            return;
+                    input_style: input_css.clone(),
+                    form: errors,
+                    oncommit: move |value: Option<f64>| {
+                        let Some(value) = value else { return };
+                        if let Err(err) = commit_fill_target_mass(&mass_title, &mass_field, &value.to_string(), &mut fill_targets, &mut fill_targets_status) {
+                            fill_targets_status.set(err);
                         }
-                        mass_draft.set(sanitize_fill_target_input(&evt.value()));
                     },
-                    onblur: move |_| {
-                        if !enabled {
-                            mass_draft.set(committed_mass_value.clone());
-                            return;
-                        }
-                        let current_draft = mass_draft.read().clone();
-                        match commit_fill_target_mass(
-                            &mass_title,
-                            &mass_field,
-                            current_draft.as_str(),
-                            &mut fill_targets,
-                            &mut fill_targets_status,
-                        ) {
-                            Ok(next) => mass_draft.set(next),
-                            Err(err) => {
-                                fill_targets_status.set(err);
-                                mass_draft.set(committed_mass_value.clone());
-                            }
-                        }
-                    }
                 }
             }
             div { style: "display:flex; flex-direction:column; gap:6px;",
                 label { style: "font-size:12px; color:{theme.text_muted}; font-weight:600;", "{translate_text(\"Target pressure (psi)\")}" }
-                input {
-                    aria_label: "{title} target pressure (psi)",
-                    r#type: "text",
-                    inputmode: "decimal",
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                    aria_label: format!("{title} target pressure (psi)"),
+                    value: committed_pressure_value,
                     disabled: !enabled,
-                    style: "{input_style(&theme)} cursor:{cursor};",
-                    value: "{pressure_draft.read().clone()}",
-                    oninput: move |evt| {
-                        if !enabled {
-                            return;
+                    min: "0".to_string(),
+                    input_style: input_css,
+                    form: errors,
+                    oncommit: move |value: Option<f64>| {
+                        let Some(value) = value else { return };
+                        if let Err(err) = commit_fill_target_pressure(&pressure_title, &pressure_field, &value.to_string(), &mut fill_targets, &mut fill_targets_status) {
+                            fill_targets_status.set(err);
                         }
-                        pressure_draft.set(sanitize_fill_target_input(&evt.value()));
                     },
-                    onblur: move |_| {
-                        if !enabled {
-                            pressure_draft.set(committed_pressure_value.clone());
-                            return;
-                        }
-                        let current_draft = pressure_draft.read().clone();
-                        match commit_fill_target_pressure(
-                            &pressure_title,
-                            &pressure_field,
-                            current_draft.as_str(),
-                            &mut fill_targets,
-                            &mut fill_targets_status,
-                        ) {
-                            Ok(next) => pressure_draft.set(next),
-                            Err(err) => {
-                                fill_targets_status.set(err);
-                                pressure_draft.set(committed_pressure_value.clone());
-                            }
-                        }
-                    }
                 }
             }
         }

@@ -54,12 +54,6 @@ impl BundleMedia {
 #[component]
 pub(crate) fn BundleMediaToggles(choice: Signal<BundleMedia>) -> Element {
     let current = choice();
-    let cap = |value: String, max: u32, default: u32| {
-        value
-            .trim()
-            .parse::<u32>()
-            .map_or(default, |v| v.clamp(1, max))
-    };
     rsx! {
         fieldset { class: "gs26-bundle-media", "data-testid": "bundle-media-options",
             style: "display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;border:0;padding:0;margin:4px 0;font-size:13px;min-width:0;",
@@ -68,16 +62,16 @@ pub(crate) fn BundleMediaToggles(choice: Signal<BundleMedia>) -> Element {
                 input { r#type: "checkbox", checked: current.video, "aria-label": "Camera video",
                     onchange: move |e| choice.with_mut(|c| c.video = e.checked()) }
                 "Camera video, up to"
-                input { r#type: "number", min: "1", max: "{VIDEO_MB.1}", value: "{current.video_mb}", disabled: !current.video, style: "width:4.5em;", "aria-label": "Camera video cap (MiB)",
-                    onchange: move |e| choice.with_mut(|c| c.video_mb = cap(e.value(), VIDEO_MB.1, VIDEO_MB.0)) }
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "{VIDEO_MB.1}", integer: true, value: "{current.video_mb}", disabled: !current.video, input_style: "width:4.5em;", aria_label: "Camera video cap (MiB)",
+                    oncommit: move |v: Option<f64>| if let Some(v) = v { choice.with_mut(|c| c.video_mb = v as u32) } }
                 "MiB"
             }
             label { style: "display:flex;gap:6px;align-items:center;",
                 input { r#type: "checkbox", checked: current.voice, "aria-label": "Voice chat",
                     onchange: move |e| choice.with_mut(|c| c.voice = e.checked()) }
                 "Voice chat, up to"
-                input { r#type: "number", min: "1", max: "{VOICE_MB.1}", value: "{current.voice_mb}", disabled: !current.voice, style: "width:4.5em;", "aria-label": "Voice chat cap (MiB)",
-                    onchange: move |e| choice.with_mut(|c| c.voice_mb = cap(e.value(), VOICE_MB.1, VOICE_MB.0)) }
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { min: "1", max: "{VOICE_MB.1}", integer: true, value: "{current.voice_mb}", disabled: !current.voice, input_style: "width:4.5em;", aria_label: "Voice chat cap (MiB)",
+                    oncommit: move |v: Option<f64>| if let Some(v) = v { choice.with_mut(|c| c.voice_mb = v as u32) } }
                 "MiB"
             }
         }

@@ -81,7 +81,14 @@ fn values_are_checked_like_the_station_does() {
     assert!(check(n2o, "-1").is_err());
     assert!(check(n2o, "abc").is_err());
     assert!(check(n2o, "NaN").is_err());
-    assert!(check(n2o, "").is_err());
+    assert_eq!(
+        check(n2o, ""),
+        Err("N2O regulator set pressure is required.".into())
+    );
+    assert_eq!(
+        check(n2o, "  "),
+        Err("N2O regulator set pressure is required.".into())
+    );
     let mut whole = n2o.clone();
     whole.kind = "integer".into();
     assert_eq!(

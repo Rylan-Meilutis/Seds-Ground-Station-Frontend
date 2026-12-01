@@ -72,8 +72,18 @@ pub(super) fn CustomEditor(
                 div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap:6px;",
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                         "Playback rate (S/s)"
-                        input { r#type: "number", step: "any", min: "1", max: "200000", style: "{field}", disabled, placeholder: "file rate",
-                            value: "{custom.wav_rate}", oninput: move |event| { drafts.write()[index].custom.wav_rate = event.value(); } }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            step: "any",
+                            min: "1",
+                            max: "200000",
+                            input_style: "{field}",
+                            disabled: disabled,
+                            placeholder: "file rate",
+                            value: "{custom.wav_rate}",
+                            // Blank: the file's own rate.,
+                            optional: true,
+                            oninput: move |raw: String| { drafts.write()[index].custom.wav_rate = raw; },
+                        }
                     }
                     label { style: "display:flex; align-items:center; gap:6px; font-size:12px;",
                         input { r#type: "checkbox", disabled, checked: custom.wav_normalize,
@@ -84,8 +94,18 @@ pub(super) fn CustomEditor(
             }
             label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px; max-width:200px;",
                 "Shape samples (16–512, blank = auto)"
-                input { r#type: "number", step: "2", min: "16", max: "512", style: "{field}", disabled,
-                    value: "{custom.samples}", oninput: move |event| { drafts.write()[index].custom.samples = event.value(); } }
+                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                    step: "2",
+                    min: "16",
+                    max: "512",
+                    input_style: "{field}",
+                    disabled: disabled,
+                    value: "{custom.samples}",
+                    // Blank: automatic.,
+                    optional: true,
+                    integer: true,
+                    oninput: move |raw: String| { drafts.write()[index].custom.samples = raw; },
+                }
             }
             if !file_message().is_empty() {
                 span { role: "status", style: "font-size:12px;", "{file_message}" }

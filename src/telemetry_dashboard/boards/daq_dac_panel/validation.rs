@@ -72,8 +72,14 @@ pub(super) fn ValidationSection(
                 }
                 label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                     "External attenuation k (input V = P10 V × k)"
-                    input { r#type: "number", step: "any", min: "0", style: "{field}", disabled: select_disabled,
-                        value: "{attenuation}", oninput: move |event| attenuation.set(event.value()) }
+                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                        step: "any",
+                        min: "0",
+                        input_style: "{field}",
+                        disabled: select_disabled,
+                        value: "{attenuation}",
+                        oninput: move |raw: String| attenuation.set(raw),
+                    }
                 }
                 if selected.as_ref().is_some_and(DacInput::is_load_cell) {
                     label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
@@ -155,13 +161,30 @@ pub(super) fn ValidationSection(
                 }
                 label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                     "Steps (blank = default)"
-                    input { r#type: "number", step: "1", min: "2", style: "{field}", disabled: sweep_block.is_some(),
-                        value: "{sweep_steps}", oninput: move |event| sweep_steps.set(event.value()) }
+                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                        step: "1",
+                        min: "2",
+                        input_style: "{field}",
+                        disabled: sweep_block.is_some(),
+                        value: "{sweep_steps}",
+                        // Blank: the default.,
+                        optional: true,
+                        integer: true,
+                        oninput: move |raw: String| sweep_steps.set(raw),
+                    }
                 }
                 label { style: "display:flex; flex-direction:column; gap:2px; font-size:12px;",
                     "Dwell per step, ms (blank = default)"
-                    input { r#type: "number", step: "1", min: "100", style: "{field}", disabled: sweep_block.is_some(),
-                        value: "{sweep_dwell}", oninput: move |event| sweep_dwell.set(event.value()) }
+                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                        step: "1",
+                        min: "100",
+                        input_style: "{field}",
+                        disabled: sweep_block.is_some(),
+                        value: "{sweep_dwell}",
+                        optional: true,
+                        integer: true,
+                        oninput: move |raw: String| sweep_dwell.set(raw),
+                    }
                 }
             }
             div { style: "display:flex; gap:8px; flex-wrap:wrap; align-items:center;",
