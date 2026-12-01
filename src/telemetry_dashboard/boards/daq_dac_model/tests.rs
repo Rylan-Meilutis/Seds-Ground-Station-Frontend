@@ -4,8 +4,8 @@ const STATUS: &str = r#"{
       "allowed": false,
       "refusal": "Flight state is Fill; DAC output is allowed only in Startup or Idle.",
       "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
-      "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.1, 2.0],
-      "connector_range_v": [0.2, 4.0],
+      "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.05, 1.0],
+      "connector_range_v": [0.1, 2.0],
       "channels": [{"channel": 0, "label": "DAC1 OUT1 (PA4) -> P10 pin 2",
         "desired": {"channel": 0, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
                     "frequency_hz": 0.5, "steps": 8, "dwell_ms": 1000},
@@ -28,7 +28,7 @@ fn status() -> DacStatus {
 fn contract_status_is_parsed() {
     let s = status();
     assert!(s.any_active && !s.allowed && s.status_fresh);
-    assert_eq!(s.connector_range_v, Some([0.2, 4.0]));
+    assert_eq!(s.connector_range_v, Some([0.1, 2.0]));
     assert_eq!(s.channels[0].clamped, vec!["frequency".to_string()]);
     assert_eq!(s.channels[0].readback_v, None);
     assert!(s.inputs[1].is_load_cell() && !s.inputs[0].is_load_cell());
@@ -83,7 +83,7 @@ fn config_body_carries_every_key_with_neutral_unused_values() {
     };
     assert_eq!(
         config_body(0, &sine).unwrap(),
-        json!({"channel": 0, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
+        json!({"channel": 0, "waveform": "sine", "amplitude_v": 0.5, "offset_v": 1.0,
                "frequency_hz": 0.5, "steps": 2, "dwell_ms": 1000, "phase_deg": 0.0})
     );
     let stairs = ConfigDraft {
@@ -154,7 +154,7 @@ fn config_body_rejects_unusable_text_but_leaves_range_checks_to_the_gs() {
     };
     assert_eq!(config_body(0, &wide).unwrap()["offset_v"], 9.0);
     assert!(
-        range_hint(&wide, Some([0.2, 4.0]))
+        range_hint(&wide, Some([0.1, 2.0]))
             .unwrap()
             .contains("refuse")
     );
@@ -162,13 +162,13 @@ fn config_body_rejects_unusable_text_but_leaves_range_checks_to_the_gs() {
         waveform: Waveform::Sine,
         ..Default::default()
     };
-    assert_eq!(range_hint(&sine, Some([0.2, 4.0])), None);
+    assert_eq!(range_hint(&sine, Some([0.1, 2.0])), None);
     let wide_sine = ConfigDraft {
         waveform: Waveform::Sine,
         amplitude_v: "2".into(),
         ..Default::default()
     };
-    assert!(range_hint(&wide_sine, Some([0.2, 4.0])).is_some());
+    assert!(range_hint(&wide_sine, Some([0.1, 2.0])).is_some());
     assert_eq!(range_hint(&wide_sine, None), None);
 }
 

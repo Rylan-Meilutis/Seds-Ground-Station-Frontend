@@ -4,7 +4,7 @@ fn status() -> DacStatus {
     serde_json::from_value(serde_json::json!({
         "allowed": false, "refusal": "Flight state is Fill; DAC output is allowed only in Startup or Idle.",
         "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
-        "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.1, 2.0], "connector_range_v": [0.2, 4.0],
+        "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.05, 1.0], "connector_range_v": [0.1, 2.0],
         "channels": [{"channel": 0, "active": true, "waveform": "staircase", "amplitude_v": 1.0,
             "offset_v": 2.0, "steps": 8, "dwell_ms": 500, "clamped": ["dwell"], "output_v": 2.5,
             "readback_v": 2.49, "last_result": "ok", "disable_reason": "none", "sequence": 17}],
@@ -35,7 +35,10 @@ fn active_banner_and_refusal_render_with_disable_still_enabled() {
     assert!(html.contains("DAC OUTPUT ACTIVE"));
     assert!(html.contains("P10 pin 2: Staircase"), "{html}");
     assert!(html.contains("Flight state is Fill"));
-    assert!(html.contains("Reachable at P10: 0.20 to 4.00 V"));
+    assert!(
+        html.contains("Reachable at P10: 0.10 to 2.00 V (DAC pin 0.05 to 1.00 V"),
+        "{html}"
+    );
     assert!(html.contains("DAQ status 0.4 s old"));
     let disable = html.split("Disable all outputs").next().unwrap();
     assert!(
@@ -156,7 +159,7 @@ fn preview_box_shows_readout_plot_warnings_and_listen() {
             "clamped": ["frequency"], "warnings": ["3 of 4 shape samples were outside the normalized -1..1 range and were clipped."]
         })).unwrap();
         let audio = use_signal(String::new);
-        rsx! { PreviewBox { theme: ThemeConfig::default(), preview: Some(Ok(preview.clone())), connector_range: Some([0.2, 4.0]), audio_message: audio, chirp_stop: None } }
+        rsx! { PreviewBox { theme: ThemeConfig::default(), preview: Some(Ok(preview.clone())), connector_range: Some([0.1, 2.0]), audio_message: audio, chirp_stop: None } }
     });
     assert!(html.contains(
         "Achieved 100 Hz (+0.0 ppm) · 4 samples/period at 0.4000 kS/s · table CRC A7B93781"

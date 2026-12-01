@@ -94,6 +94,11 @@ pub(crate) struct SupplyWarning {
     /// Settings > Ground Station section keys; none: Fill & launch.
     #[serde(default)]
     pub sections: Vec<String>,
+    /// For the nitrous tank target, the station's supercharge rule that
+    /// chose the regulator (`supercharge`, `no_supercharge`,
+    /// `supercharge_unknown`); shown only through `message`.
+    #[serde(default)]
+    pub basis: Option<String>,
     pub message: String,
 }
 

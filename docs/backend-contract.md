@@ -442,7 +442,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers (2D and 3D, incl. the pad), Data tab "Positions" card (rocket, pad, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
 | GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Settings → Fill & launch → Launch site | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` request → any | same | send_commands | M |
-| GET | `/api/station/parameters` | → `{version, revision, parameters:[{id, label, section, group, unit, type, min, max, step, default, value, configured, help, edit_permission, editable, updated_at_ms?, updated_by?}], warnings?:[{id, target, target_psi, regulator, regulator_label, regulator_psi, sections, message}]}` ([detail](backend-api.md#get-apistationparameters)); generic list of equipment values set ahead of time (today the N2 and N2O regulator set pressures and the N2 bottle pressure) | Settings → Ground Station: one card per `group` in the section `section` names (unknown keys: Fill & launch), help behind (i); each warning's `message` in the sections it names (a set point above its regulator; re-read every 2 s while open) | view_data | H (404 from an older station: nothing shown; other errors: a notice) |
+| GET | `/api/station/parameters` | → `{version, revision, parameters:[{id, label, section, group, unit, type, min, max, step, default, value, configured, help, edit_permission, editable, updated_at_ms?, updated_by?}], warnings?:[{id, target, target_psi, regulator, regulator_label, regulator_psi, sections, basis?, message}]}` ([detail](backend-api.md#get-apistationparameters)); generic list of equipment values set ahead of time (today the N2 and N2O regulator set pressures and the N2 bottle pressure) | Settings → Ground Station: one card per `group` in the section `section` names (unknown keys: Fill & launch), help behind (i); each warning's `message` in the sections it names (a set point above its regulator; re-read every 2 s while open) | view_data | H (404 from an older station: nothing shown; other errors: a notice) |
 | PUT | `/api/station/parameters` | `{expected_revision, values:{id: number\|null}}` (null = default; all or nothing) → the list; 400 malformed/unknown id, 403 without `edit_permission`, 409 stale revision (`{error, current}`), 422 out of range | same | per parameter `edit_permission`: `send_commands` (`admin` reserved) | M (the station's `error` text; 409 reloads the list) |
 | GET | `/api/station/parameters/audit` | → `{entries:[{at_ms, by, id, label, from, to, reset}]}` | not shown yet | view_data | — |
 
@@ -553,9 +553,11 @@ The command vocabulary is backend-defined (`layout.actions_tab`,
 | GET | `/api/firmware-sim` | → simulator status | firmware simulator panel, DAC sim patch | view_data | H |
 | POST | `/api/firmware-sim/control` | control body → status (sections replace; `faults` and `patch` merge per key, so the UI sends the keys it edits, off as false/0) | same | send_commands | M |
 
-DAQ DAC output limit: `GET /api/daq/dac` serves `dac_pin_range_v` and
-`connector_range_v` (pin range x `buffer_gain`; currently 0.10-2.00 V and
-0.20-4.00 V); the UI reads them from there. `POST /api/daq/dac/config` and
+DAQ DAC output limit: the limit is at the P10 connector. `GET /api/daq/dac`
+serves `connector_range_v` (currently 0.10-2.00 V), `buffer_gain` (connector
+volts per DAC-pin volt, currently 2) and `dac_pin_range_v` (derived:
+connector range / gain, currently 0.05-1.00 V); the UI reads them from there
+and every request is in connector volts. `POST /api/daq/dac/config` and
 `/preview` refuse a voltage request outside that limit (DC: offset;
 otherwise offset +/- amplitude) with `400 {"error": "..."}` naming the
 limits; they no longer clamp it, so `clamped` lists only timing fields
@@ -659,7 +661,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/apogee_planner` | → planner `Status` (below) | Apogee planner | view_data | H |
 | PUT | `/api/apogee_planner/settings` | settings → `Status` (merged into the stored settings; the UI sends back every field it was served, including ones it does not model; another `version` → 409) | same | send_commands | M |
 | POST | `/api/apogee_planner/compute` | `{}` → `Plan` | same | send_commands | M |
-| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Set as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the N2 regulator, outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
+| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Set as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the regulator that caps the tank pressure (N2 supercharged, N2O not), outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
 | POST | `/api/apogee_planner/weather/fetch` | `{}` → `Weather`; 429 while one runs; within 60 s of the last request the cache is returned | same | send_commands | M |
 | POST | `/api/apogee_planner/sim_environment/apply` | `{}` → any | same | send_commands | M |
 | POST | `/api/apogee_planner/calibrate_flight` | `{actual_apogee_m}` → `Status` | same | send_commands | M |
@@ -777,8 +779,10 @@ Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
   to: Targets, warnings[], supply_warnings[], basis, allowed, refusal}` — the
   confirmation of "Set as fill targets" is built from it (old → new, each
   warning, `basis` = the plan it came from); `refusal` is the station's reason
-  when `allowed` is false (above the N2 regulator, a regulator set pressure
-  changed since the plan, outside the Launch mass window, stale, mid-fill).
+  when `allowed` is false (the tank pressure target above the regulator that
+  caps it: N2 when supercharged or not known, N2O when Turbocharge is off; a
+  regulator set pressure changed or Turbocharge switched since the plan,
+  outside the Launch mass window, stale, mid-fill).
   `supply_warnings[]` (absent from older stations: none) is the station's own
   supply-warning `message` (as in `/api/station/parameters` `warnings`) that
   the plan's nitrous pressure target would raise once applied; shown under the
@@ -786,10 +790,14 @@ Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
 - The regulators (`station_limits.regulators`, each plan's
   `limits.regulators`) are the station parameters (`source` "station
   parameters"); the planner adds no regulator values of its own.
+  `supercharge` (true/false/null, absent from older stations) is whether the
+  tank is supercharged (GSE Turbocharge configured), which picks the
+  regulator that caps the tank pressure target; the UI shows it, the station
+  applies it.
 - `available_fires[]`: `{id, label, fill_kg, impulse_ns, impulse_sigma_ns,
   tank_psi_at_ignition, ambient_c, has_thrust_curve, selected}`; the
   selection is the setting `fit_fire_ids` (null: every fire).
-- `station_limits`: `{regulators: {n2_psi, n2o_psi, source},
+- `station_limits`: `{regulators: {n2_psi, n2o_psi, source, supercharge},
   launch_mass_window_kg: [min, max] | null, fill_tolerance_kg}`.
 - `station_pressure`: `{pressure_pa, age_s, source}` | null (FC barometer on
   the pad, used when the setting `use_station_pressure` is on).
