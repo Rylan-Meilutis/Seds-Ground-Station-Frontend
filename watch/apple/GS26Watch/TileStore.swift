@@ -1,6 +1,11 @@
 import Foundation
+import os
 import UIKit
 import WatchCore
+
+/// Map tile receipt and the reports to the phone (Console: subsystem
+/// com.ubseds.gs26.watch, category tiles).
+let tileLog = Logger(subsystem: "com.ubseds.gs26.watch", category: "tiles")
 
 /// Map tiles on the watch (docs/watch-companion.md "Map background"): JPEG
 /// files in Application Support/map_tiles, capped at the phone's size cap
@@ -58,14 +63,10 @@ final class TileStore: ObservableObject {
     }
 
     private func url(for key: String) -> URL {
-        dir.appendingPathComponent(key.replacingOccurrences(of: "/", with: "_") + ".jpg")
+        dir.appendingPathComponent(MapTiles.fileName(for: key) ?? "invalid")
     }
 
-    private static func key(of name: String) -> String? {
-        guard name.hasSuffix(".jpg") else { return nil }
-        let key = String(name.dropLast(4)).replacingOccurrences(of: "_", with: "/")
-        return TileId.parse(key) == nil ? nil : key
-    }
+    private static func key(of name: String) -> String? { MapTiles.key(forFileName: name) }
 
     /// The station's credits from the manifest for the settings page; tiles
     /// fetched directly (no manifest yet) still carry the imagery credit.
@@ -85,7 +86,11 @@ final class TileStore: ObservableObject {
     // MARK: Updates (call on the main queue)
 
     func apply(manifestJSON json: String) {
-        guard let next = MapManifest.parse(json) else { return }
+        guard let next = MapManifest.parse(json) else {
+            tileLog.error("map manifest not understood (\(json.count) bytes)")
+            return
+        }
+        tileLog.info("map manifest: set \(next.set, privacy: .public), \(next.tiles.count) tiles")
         defaults.set(json, forKey: Keys.manifest)
         manifest = next
         evict(settingsCap: nil)
@@ -98,12 +103,16 @@ final class TileStore: ObservableObject {
         guard TileId.parse(key) != nil,
               let size = (try? source.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
               size > 0, size <= Self.maxTileBytes
-        else { return false }
+        else {
+            tileLog.error("tile \(key, privacy: .public) rejected (bad key or size)")
+            return false
+        }
         let target = url(for: key)
         try? FileManager.default.removeItem(at: target)
         do {
             try FileManager.default.moveItem(at: source, to: target)
         } catch {
+            tileLog.error("tile \(key, privacy: .public) not stored: \(error.localizedDescription, privacy: .public)")
             return false
         }
         lock.lock()

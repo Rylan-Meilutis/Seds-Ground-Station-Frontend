@@ -270,6 +270,17 @@ object MapTiles {
     const val COVERAGE_RADIUS_M = 10_000.0
 
     /** A cached tile (or an ancestor it can be cut from) lies under ([lat], [lon]) at the tile level drawn for [zoom] (`covers` vectors). */
+    /**
+     * File name of a cached tile ("15/5/9" -> "15_5_9.jpg"). The cache writes
+     * tiles under it and the map loader reads them back by [keyOfFileName];
+     * the phone names its outgoing files the same way (map_sync.rs).
+     */
+    fun fileName(key: String): String? = TileId.parse(key)?.let { "${it.z}_${it.x}_${it.y}.jpg" }
+
+    /** The tile key of a cache file name, null for anything else. */
+    fun keyOfFileName(name: String): String? =
+        if (!name.endsWith(".jpg")) null else TileId.parse(name.removeSuffix(".jpg").replace('_', '/'))?.key
+
     fun covers(keys: Set<String>, lat: Double, lon: Double, zoom: Double): Boolean {
         if (keys.isEmpty() || !lat.isFinite() || !lon.isFinite() || !zoom.isFinite()) return false
         val z = floor(zoom + 0.5).coerceAtLeast(0.0).toInt().coerceAtMost(MAX_KEY_ZOOM)

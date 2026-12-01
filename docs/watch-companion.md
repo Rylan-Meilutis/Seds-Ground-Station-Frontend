@@ -821,13 +821,41 @@ settings) but never got a tile.
   station, retried after a minute on failure; `url` and `license` optional,
   the watch shows only http(s) links); it is not part of `set`, and a change
   resends the manifest.
-* Sending only what is missing: the phone keeps what the watch reported
-  (`tiles` message) plus what it has sent since; `manifest_diff` gives the
-  tiles to send. A sent tile is not resent for 10 minutes unless a later
-  report still misses it. A report naming another `set` (watch reinstalled)
-  gets the manifest again. iOS cancels queued file transfers for tiles that
-  left the set; Android deletes tile DataItems once reported or out of the
-  set. Tile files wait in the app's temporary directory until sent.
+* Driven by the watch's own report: what is sent follows the watch's
+  latest `tiles` message (its `set` and the tiles it holds), never what
+  the phone sent earlier. The phone persists only the manifest; after it
+  starts (also after an app update) and whenever the watch app's install
+  or pairing state changes, it knows nothing about the watch's tiles and
+  sends only the manifest, which makes the watch report 5 s after it
+  arrives. Then `manifest_diff` gives the tiles to send, at once (a report
+  or a change of the bridge bits starts a round immediately, not at the
+  next 15 s tick).
+  * A report naming no set or another set (the watch app was reinstalled,
+    its cache cleared, the manifest not applied yet) gets the manifest
+    again, and every tile it lacks is sent at once, also tiles sent
+    shortly before.
+  * A report with fewer tiles of the current set than before (the cache
+    was trimmed or cleared) gets the lost tiles at once.
+  * Otherwise a sent tile is not resent for 10 minutes unless a later
+    report still misses it (the transfer may still be running).
+  * No report within 30 s of the manifest while the watch app is open
+    (reachable): the phone stops waiting and sends the whole set.
+  Build 44 and earlier persisted the watch's last report on the phone, so
+  after a watch reinstall the phone believed the empty watch held every
+  tile and sent nothing; and iOS dropped an identical manifest as a
+  duplicate, so a reinstalled watch never got it again.
+  iOS cancels queued file transfers for tiles that left the set; Android
+  deletes tile DataItems once reported or out of the set. Tile files wait
+  in the app's temporary directory until sent. These pushes are
+  `transferUserInfo` / `transferFile` (iOS) and DataItems (Android): they
+  never launch the watch or the phone app, and the watch's report follows
+  the rules of "When the watch wakes the phone app" (live only to a
+  running phone app, else queued).
+* Log lines (`[watch] map: …` in the phone's frontend log): "built set …",
+  "sent the manifest of set …", "watch reports N tiles of set …", "sent N
+  tiles of set …". On the Apple Watch, Console subsystem
+  `com.ubseds.gs26.watch`, category `tiles`, logs each manifest, rejected
+  tile file and report; Wear OS logs the report under `GsPhoneLink`.
 
 **Watch side** (`TileStore.swift`, `TileCache.kt`).
 
@@ -844,7 +872,7 @@ settings) but never got a tile.
   excluded from backup; Wear `filesDir/map_tiles`), capped at the manifest's
   `cap_bytes` (the user's cap). Eviction (`evict` vectors): tiles outside the
   current set first, then least recently used.
-* After receiving tiles (debounced 5 s), at launch and when the phone
+* After receiving tiles or a manifest (debounced 5 s), at launch and when the phone
   becomes reachable the watch sends the `tiles` report.
 * Rendering: the map fills the screen edge to edge (under the time, the
   banners and the page dots; Apple Watch ignores the safe area for the map
@@ -974,7 +1002,13 @@ on) and the size cap (1–5 MB), with a status line (`map_sync::status_line`):
 confirmed on the watch", "Preparing map tiles from the station…", "The
 station has no map tiles for …", "Station map tiles unavailable; retrying
 every minute", or "Map tiles not sent: the watch app is not installed" (or
-"map background is off"). The same line ends the Settings → Maintenance
+"the watch session is not active yet", "no paired watch", "map background
+is off"). The link part comes from the bridge's current bits: build 44
+showed the reason from the last 15 s round, so right after an install the
+"Watch link" line said "not installed" next to bits that said installed
+(the first round ran before WatchConnectivity had activated, when iOS
+reads every watch as not installed), and the tiles followed only at the
+next round. The same line ends the Settings → Maintenance
 "Watch link" line, which shows without a signed-in user. The watch's own
 settings screen has the on/off toggle and the watch-side status. Both edit
 `settings.map` in the synced watch settings document.

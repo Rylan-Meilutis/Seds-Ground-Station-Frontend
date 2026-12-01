@@ -447,6 +447,22 @@ public enum MapTiles {
         return "No map tiles here"
     }
 
+    /// File name of a cached tile ("15/5/9" → "15_5_9.jpg"). The cache
+    /// writes received and fetched tiles under it and the map loader reads
+    /// them back by `key(forFileName:)`; the phone names its outgoing files
+    /// the same way (map_sync.rs `tile_path`).
+    public static func fileName(for key: String) -> String? {
+        guard let tile = TileId.parse(key) else { return nil }
+        return "\(tile.z)_\(tile.x)_\(tile.y).jpg"
+    }
+
+    /// The tile key of a cache file name, nil for anything else.
+    public static func key(forFileName name: String) -> String? {
+        guard name.hasSuffix(".jpg") else { return nil }
+        let key = String(name.dropLast(4)).replacingOccurrences(of: "_", with: "/")
+        return TileId.parse(key)?.key
+    }
+
     /// The `tiles` report (watch → phone): the tiles the watch holds.
     public static func reportJSON(set: String?, have: Set<String>) -> String? {
         WatchMessage.tiles(set: set, have: have.sorted()).json()

@@ -85,5 +85,33 @@ class WatchVoiceLiveness(unittest.TestCase):
         self.assertIn("if self.transport == .none, self.reconnectTimer == nil { self.connect() }", activate)
 
 
+
+class WatchMapTileDelivery(unittest.TestCase):
+    """Build 44: a reinstalled watch never got tiles again, and the phone
+    logged "the watch app is not installed" next to bits that said it was
+    (docs/watch-companion.md "Map background")."""
+
+    def test_ios_resends_an_identical_manifest(self):
+        bridge = (ROOT / "assets/WatchBridge.m").read_text(encoding="utf-8")
+        start = bridge.index("- (void)setMapJSON:")
+        body = bridge[start:bridge.index("\n}\n", start)]
+        self.assertNotIn("isEqualToString", body)
+
+    def test_the_phone_runs_a_round_on_a_report_or_a_link_change(self):
+        publisher = (ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs").read_text(encoding="utf-8")
+        self.assertIn("super::map_sync::take_round_request()", publisher)
+        self.assertIn("last_map_bits != Some(link.bits)", publisher)
+        sync = (ROOT / "src/telemetry_dashboard/watch_companion/map_sync.rs").read_text(encoding="utf-8")
+        self.assertIn("link_idle_reason(super::super::bridge::link_state())", sync)
+
+    def test_both_watches_store_and_load_tiles_under_one_name(self):
+        store = read("TileStore.swift")
+        self.assertIn("MapTiles.fileName(for: key)", store)
+        self.assertIn("MapTiles.key(forFileName: name)", store)
+        cache = (ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear/TileCache.kt").read_text(encoding="utf-8")
+        self.assertIn("MapTiles.fileName(key)", cache)
+        self.assertIn("MapTiles.keyOfFileName(name)", cache)
+
+
 if __name__ == "__main__":
     unittest.main()

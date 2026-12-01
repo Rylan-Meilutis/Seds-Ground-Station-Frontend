@@ -374,6 +374,7 @@ class PhoneLink private constructor(context: Context) :
         reportJob?.cancel()
         reportJob = scope.launch {
             delay(delayMs)
+            Log.i(TAG, "tile report: ${tiles.keys.value.size} tiles of set ${tiles.manifest.value?.set ?: "none"}")
             send(tiles.report())
         }
     }

@@ -53,10 +53,9 @@ class TileCache private constructor(context: Context) {
         }
     }
 
-    private fun fileOf(key: String) = File(dir, key.replace('/', '_') + ".jpg")
+    private fun fileOf(key: String) = File(dir, MapTiles.fileName(key) ?: "invalid")
 
-    private fun keyOf(name: String): String? =
-        name.removeSuffix(".jpg").replace('_', '/').takeIf { name.endsWith(".jpg") && TileId.parse(it) != null }
+    private fun keyOf(name: String): String? = MapTiles.keyOfFileName(name)
 
     fun has(key: String): Boolean = synchronized(lock) { key in entries }
 

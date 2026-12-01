@@ -25,6 +25,11 @@ pub const MAX_REPORT_KEYS: usize = 1024;
 /// A sent tile is not sent again for this long unless the watch reports it
 /// missing after the transfer had time to finish.
 pub const RESEND_AFTER_MS: i64 = 10 * 60 * 1000;
+/// Without a `tiles` report from the watch this long after the manifest
+/// went out while the watch app is reachable (open), the phone stops
+/// waiting and sends the whole set (a lost report must not keep the watch
+/// without tiles).
+pub const REPORT_WAIT_MS: i64 = 30 * 1000;
 /// After a failed build (station unreachable) wait this long.
 pub const RETRY_AFTER_MS: i64 = 60 * 1000;
 /// Give up a build after this many consecutive failed tile reads (the
@@ -264,15 +269,43 @@ pub fn status_line(activity: Activity, state: &SyncState) -> String {
     }
 }
 
-/// What the phone knows about the watch's tiles.
+/// Why the phone sends no tiles because of the watch link, from the
+/// bridge's current bits (None: the link allows sending). Before the
+/// native session has activated, `paired` and `installed` read false
+/// without meaning "not paired" or "not installed".
+pub fn link_idle_reason(link: super::bridge::LinkState) -> Option<&'static str> {
+    if !link.activated {
+        Some("the watch session is not active yet")
+    } else if !link.paired {
+        Some("no paired watch")
+    } else if !link.installed {
+        Some("the watch app is not installed")
+    } else {
+        None
+    }
+}
+
+pub const MAP_OFF: &str = "map background is off";
+
+/// What the phone knows about the watch's tiles. Only the manifest (and the
+/// station's zoom) is persisted: what the watch holds is learnt from its
+/// own `tiles` report in this run of the phone app, never assumed from an
+/// earlier run, because the watch app may have been reinstalled or its
+/// cache cleared meanwhile.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SyncState {
     pub manifest: Option<Manifest>,
     /// Tiles the watch reported (plus ones sent since).
+    #[serde(skip)]
     pub have: HashSet<String>,
     /// Tiles sent and not yet confirmed, with the send time.
-    #[serde(default)]
+    #[serde(skip)]
     pub in_flight: HashMap<String, i64>,
+    /// The watch has reported its tiles since this state was loaded or the
+    /// watch app's install state last changed. Until then nothing is sent
+    /// but the manifest (which makes the watch report).
+    #[serde(skip)]
+    pub reported: bool,
     #[serde(default)]
     pub max_zoom: Option<(String, u32)>,
 }
@@ -315,22 +348,62 @@ impl SyncState {
         self.manifest = Some(manifest);
     }
 
-    /// The watch's report replaces what it holds.
-    pub fn on_report(&mut self, have: Vec<String>) {
+    /// The watch's report replaces what it holds. A report naming no set or
+    /// another set (the watch app was reinstalled, its cache cleared, or the
+    /// manifest has not arrived) forgets every pending send, so the missing
+    /// tiles go out at once; so do tiles the watch reported before and lost
+    /// since. Returns true when the watch does not hold the current
+    /// manifest (send it again).
+    pub fn on_report(&mut self, set: Option<&str>, have: Vec<String>) -> bool {
         let have: HashSet<String> = have
             .into_iter()
             .take(MAX_REPORT_KEYS)
             .filter(|k| TileId::parse(k).is_some())
             .collect();
-        self.in_flight.retain(|k, _| !have.contains(k));
+        let current = self.manifest.as_ref().map(|m| m.set.as_str());
+        let other_set = current.is_some() && set != current;
+        if other_set {
+            self.in_flight.clear();
+        } else {
+            let lost: HashSet<String> = self.have.difference(&have).cloned().collect();
+            self.in_flight
+                .retain(|k, _| !have.contains(k) && !lost.contains(k));
+        }
         self.have = have;
+        self.reported = true;
+        other_set
     }
 
-    /// Tiles to send now: in the set, not on the watch, not sent recently.
+    /// The watch app was installed, reinstalled or removed, or another
+    /// watch was paired: nothing is known about its tiles until it reports.
+    pub fn forget_watch(&mut self) {
+        self.have.clear();
+        self.in_flight.clear();
+        self.reported = false;
+    }
+
+    /// No report arrived `REPORT_WAIT_MS` after the manifest went out while
+    /// the watch app was open: send as if it holds nothing.
+    pub fn report_overdue(
+        &self,
+        manifest_sent_ms: Option<i64>,
+        reachable: bool,
+        now_ms: i64,
+    ) -> bool {
+        !self.reported
+            && reachable
+            && manifest_sent_ms.is_some_and(|at| now_ms.saturating_sub(at) >= REPORT_WAIT_MS)
+    }
+
+    /// Tiles to send now: in the set, not on the watch (as it last
+    /// reported), not sent recently. Nothing before the first report.
     pub fn to_send(&self, now_ms: i64) -> Vec<String> {
         let Some(m) = &self.manifest else {
             return Vec::new();
         };
+        if !self.reported {
+            return Vec::new();
+        }
         map_tiles::manifest_diff(&m.tiles, &self.have)
             .into_iter()
             .filter(|k| {
@@ -367,6 +440,27 @@ mod runtime {
     static CREDITS_FAILURE_MS: Mutex<Option<i64>> = Mutex::new(None);
     /// Why the last round did nothing (None: it ran).
     static IDLE: Mutex<Option<&'static str>> = Mutex::new(None);
+    /// When the current manifest was last handed to the bridge.
+    static MANIFEST_SENT_MS: Mutex<Option<i64>> = Mutex::new(None);
+    /// (paired, installed) at the last round, once the session is active.
+    static LAST_WATCH: Mutex<Option<(bool, bool)>> = Mutex::new(None);
+    /// A watch report or a link change asks for a round now instead of at
+    /// the next 15 s tick.
+    static ROUND_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+    /// True once after a watch report asked for a round.
+    pub fn take_round_request() -> bool {
+        ROUND_REQUESTED.swap(false, Ordering::AcqRel)
+    }
+
+    fn forget_sent_manifest() {
+        if let Ok(mut sent) = SENT_MANIFEST.lock() {
+            *sent = None;
+        }
+        if let Ok(mut at) = MANIFEST_SENT_MS.lock() {
+            *at = None;
+        }
+    }
 
     fn set_idle(why: Option<&'static str>) {
         if let Ok(mut slot) = IDLE.lock() {
@@ -406,22 +500,23 @@ mod runtime {
         }
     }
 
-    /// A `tiles` report from the watch. A watch that does not hold the
-    /// current manifest (reinstalled, cleared) gets it again.
+    /// A `tiles` report from the watch: what it holds now drives what is
+    /// sent. A watch that does not hold the current manifest (reinstalled,
+    /// cleared) gets it again, and the missing tiles go out at the next
+    /// round, which the report asks for at once.
     pub fn on_report(set: Option<String>, have: Vec<String>) {
         let keys: Vec<String> = have.iter().take(MAX_REPORT_KEYS).cloned().collect();
-        let current = with_state(|s| {
-            s.on_report(have);
-            save(s);
-            s.manifest.as_ref().map(|m| m.set.clone())
-        })
-        .flatten();
-        if current.is_some()
-            && current != set
-            && let Ok(mut sent) = SENT_MANIFEST.lock()
-        {
-            *sent = None;
+        let count = keys.len();
+        let resend = with_state(|s| s.on_report(set.as_deref(), have)).unwrap_or(false);
+        if resend {
+            forget_sent_manifest();
         }
+        line(&format!(
+            "watch reports {count} tiles of set {}{}",
+            set.as_deref().unwrap_or("none"),
+            if resend { "; resending the set" } else { "" }
+        ));
+        ROUND_REQUESTED.store(true, Ordering::Release);
         if let Ok(json) = serde_json::to_string(&keys) {
             super::super::bridge::tiles_delivered(&json);
         }
@@ -444,15 +539,23 @@ mod runtime {
         if !super::super::COMPANION_PLATFORM {
             return;
         }
-        let idle = if !link.paired {
-            Some("no paired watch")
-        } else if !link.installed {
-            Some("the watch app is not installed")
-        } else if !settings.map.enabled {
-            Some("map background is off")
-        } else {
-            None
-        };
+        // A new install (also a reinstall: the bit drops and returns), an
+        // uninstall or another paired watch: what the phone knew about the
+        // watch's tiles no longer holds.
+        if link.activated {
+            let watch = (link.paired, link.installed);
+            let changed = LAST_WATCH
+                .lock()
+                .ok()
+                .map(|mut last| last.replace(watch).is_some_and(|w| w != watch))
+                .unwrap_or(false);
+            if changed {
+                with_state(|s| s.forget_watch());
+                forget_sent_manifest();
+                line("watch app install state changed; waiting for its tile report");
+            }
+        }
+        let idle = link_idle_reason(link).or((!settings.map.enabled).then_some(MAP_OFF));
         set_idle(idle);
         if idle.is_some() {
             return;
@@ -590,7 +693,12 @@ mod runtime {
         }
 
         // Hand the current set and the missing tiles to the bridge.
+        let sent_at = MANIFEST_SENT_MS.lock().ok().and_then(|g| *g);
         let Some((manifest, send)) = with_state(|s| {
+            if s.report_overdue(sent_at, link.reachable, now) {
+                line("no tile report from the open watch app; sending the whole set");
+                s.on_report(None, Vec::new());
+            }
             let send = s.to_send(now);
             (s.manifest.clone(), send)
         }) else {
@@ -605,6 +713,14 @@ mod runtime {
             {
                 super::super::bridge::send_map(&json);
                 *slot = Some(json);
+                if let Ok(mut at) = MANIFEST_SENT_MS.lock() {
+                    *at = Some(now);
+                }
+                line(&format!(
+                    "sent the manifest of set {} ({} tiles)",
+                    manifest.set,
+                    manifest.tiles.len()
+                ));
                 prune_files(&manifest);
             }
         }
@@ -661,7 +777,13 @@ mod runtime {
     /// Settings line for the map background (also on the Maintenance
     /// watch diagnostics, which show without a signed-in user).
     pub fn status_text() -> String {
-        let activity = if let Some(why) = IDLE.lock().ok().and_then(|g| *g) {
+        // The link part from the bridge's current bits, not from the last
+        // round (up to 15 s old): the line is logged on every bit change, and
+        // must not say "not installed" next to bits that say installed.
+        let stored = IDLE.lock().ok().and_then(|g| *g);
+        let idle = link_idle_reason(super::super::bridge::link_state())
+            .or(stored.filter(|why| *why == MAP_OFF));
+        let activity = if let Some(why) = idle {
             Activity::Idle(why)
         } else if BUILDING.load(Ordering::Acquire) {
             Activity::Building
@@ -678,6 +800,9 @@ mod runtime {
 mod runtime {
     pub fn note_targets(_targets: &[super::super::protocol::Target]) {}
     pub fn on_report(_set: Option<String>, _have: Vec<String>) {}
+    pub fn take_round_request() -> bool {
+        false
+    }
     pub async fn tick(
         _link: super::super::bridge::LinkState,
         _settings: &super::super::settings::WatchSettings,
@@ -688,7 +813,7 @@ mod runtime {
     }
 }
 
-pub use runtime::{note_targets, on_report, status_text, tick};
+pub use runtime::{note_targets, on_report, status_text, take_round_request, tick};
 
 #[cfg(test)]
 mod tests {
@@ -809,20 +934,121 @@ mod tests {
             s.wants_build(&site(), 1 << 20, "other", 1_000),
             "station changed"
         );
+        // Nothing but the manifest before the watch said what it holds.
+        assert!(s.to_send(0).is_empty());
+        let set = s.manifest.as_ref().unwrap().set.clone();
+        assert!(s.on_report(None, Vec::new()), "no set: resend the manifest");
         assert_eq!(s.to_send(0), all);
         s.mark_sent(&all, 0);
         assert!(s.to_send(1_000).is_empty(), "in flight");
         // The watch got all but the last tile; it is resent only after the
         // transfer had time to finish.
-        s.on_report(all[..all.len() - 1].to_vec());
+        assert!(!s.on_report(Some(&set), all[..all.len() - 1].to_vec()));
         assert!(s.to_send(1_000).is_empty());
         assert_eq!(
             s.to_send(RESEND_AFTER_MS),
             vec![all.last().unwrap().clone()]
         );
         // Bad keys in a report are ignored.
-        s.on_report(vec!["nope".into(), all[0].clone()]);
+        s.on_report(Some(&set), vec!["nope".into(), all[0].clone()]);
         assert_eq!(s.have.len(), 1);
+    }
+
+    fn full_set() -> Manifest {
+        build_set(
+            &site(),
+            13,
+            1 << 20,
+            0,
+            "b",
+            |_| Ok(Some(vec![1; 100])),
+            |_, _| {},
+        )
+        .unwrap()
+    }
+
+    /// The set the watch confirmed, then the watch app is reinstalled (its
+    /// cache is empty): what was sent or confirmed before must not hold
+    /// anything back.
+    #[test]
+    fn a_reinstalled_watch_gets_the_whole_set_again() {
+        let mut s = SyncState::default();
+        let m = full_set();
+        s.adopt(m.clone(), 0);
+        s.on_report(Some(&m.set), Vec::new());
+        s.mark_sent(&m.tiles, 0);
+        s.on_report(Some(&m.set), m.tiles.clone());
+        assert!(s.to_send(1_000).is_empty(), "all on the watch");
+        // Reinstalled: the new app has no manifest and no tiles.
+        assert!(s.on_report(None, Vec::new()), "manifest again");
+        assert_eq!(s.to_send(1_000), m.tiles, "at once, not after 10 min");
+        // Same with the install bit seen dropping: nothing until it reports.
+        s.mark_sent(&m.tiles, 1_000);
+        s.forget_watch();
+        assert!(s.to_send(2_000).is_empty());
+        assert!(s.on_report(None, Vec::new()));
+        assert_eq!(s.to_send(2_000), m.tiles);
+    }
+
+    #[test]
+    fn a_report_of_another_set_or_fewer_tiles_resends() {
+        let mut s = SyncState::default();
+        let m = full_set();
+        s.adopt(m.clone(), 0);
+        assert!(s.on_report(Some("0123456789abcdef"), m.tiles[..3].to_vec()));
+        assert_eq!(s.to_send(0).len(), m.tiles.len() - 3);
+        s.mark_sent(&m.tiles, 0);
+        // Another set while tiles are in flight: resend what is missing now.
+        assert!(s.on_report(Some("0123456789abcdef"), m.tiles[..3].to_vec()));
+        assert_eq!(s.to_send(1).len(), m.tiles.len() - 3);
+        // The current set with everything, then the cache cleared: the lost
+        // tiles go out at once.
+        s.mark_sent(&m.tiles, 1);
+        assert!(!s.on_report(Some(&m.set), m.tiles.clone()));
+        assert!(s.to_send(2).is_empty());
+        assert!(!s.on_report(Some(&m.set), m.tiles[..1].to_vec()));
+        assert_eq!(s.to_send(2), m.tiles[1..].to_vec());
+    }
+
+    #[test]
+    fn the_watch_state_is_not_persisted_and_a_lost_report_times_out() {
+        let mut s = SyncState::default();
+        let m = full_set();
+        s.adopt(m.clone(), 0);
+        s.on_report(Some(&m.set), m.tiles.clone());
+        // A later run of the phone app (or the app updated) loads only the
+        // manifest: the watch may have been reinstalled meanwhile.
+        let loaded: SyncState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(loaded.manifest.as_ref().unwrap().set, m.set);
+        assert!(loaded.have.is_empty() && !loaded.reported);
+        assert!(loaded.to_send(0).is_empty());
+        // No report while the watch app is open: stop waiting.
+        assert!(!loaded.report_overdue(None, true, REPORT_WAIT_MS));
+        assert!(!loaded.report_overdue(Some(0), true, REPORT_WAIT_MS - 1));
+        assert!(!loaded.report_overdue(Some(0), false, REPORT_WAIT_MS));
+        assert!(loaded.report_overdue(Some(0), true, REPORT_WAIT_MS));
+        assert!(!s.report_overdue(Some(0), true, REPORT_WAIT_MS), "reported");
+    }
+
+    #[test]
+    fn the_link_reason_follows_the_current_bits() {
+        use super::super::bridge::LinkState;
+        // Before activation iOS reads paired/installed as false: that is
+        // not "not installed".
+        assert_eq!(
+            link_idle_reason(LinkState::from_bits(1)),
+            Some("the watch session is not active yet")
+        );
+        assert_eq!(
+            link_idle_reason(LinkState::from_bits(1 | 16)),
+            Some("no paired watch")
+        );
+        assert_eq!(
+            link_idle_reason(LinkState::from_bits(1 | 2 | 16)),
+            Some("the watch app is not installed")
+        );
+        assert_eq!(link_idle_reason(LinkState::from_bits(0x1f)), None);
+        assert_eq!(link_idle_reason(LinkState::from_bits(0x17)), None);
     }
 
     #[test]
@@ -839,7 +1065,7 @@ mod tests {
         )
         .unwrap();
         s.adopt(m.clone(), 0);
-        s.on_report(m.tiles.clone());
+        s.on_report(Some(&m.set), m.tiles.clone());
         let mut landed = site();
         landed[0].lat += 0.05;
         assert!(
@@ -881,7 +1107,7 @@ mod tests {
         .unwrap();
         let n = m.tiles.len();
         s.adopt(m.clone(), 0);
-        s.on_report(m.tiles[..2].to_vec());
+        s.on_report(Some(&m.set), m.tiles[..2].to_vec());
         assert_eq!(
             status_line(Activity::Running, &s),
             format!(

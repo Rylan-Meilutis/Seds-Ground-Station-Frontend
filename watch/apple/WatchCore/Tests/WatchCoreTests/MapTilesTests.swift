@@ -181,4 +181,31 @@ final class MapTilesTests: XCTestCase {
                            c["hint"] as? String, name)
         }
     }
+
+    /// A tile stored under its cache file name is found again by the map
+    /// loader: the received set around a point covers the view there.
+    func testReceivedTilesAreFoundByTheLoader() throws {
+        XCTAssertEqual(MapTiles.fileName(for: "15/5/9"), "15_5_9.jpg")
+        XCTAssertNil(MapTiles.fileName(for: "nope"))
+        XCTAssertEqual(MapTiles.key(forFileName: "15_5_9.jpg"), "15/5/9")
+        XCTAssertEqual(MapTiles.key(forFileName: "15_05_9.jpg"), "15/5/9")
+        XCTAssertNil(MapTiles.key(forFileName: "15_5_9.jpg.part"))
+        XCTAssertNil(MapTiles.key(forFileName: "notes.txt"))
+        let site = LatLon(lat: 32.9411, lon: -106.9192)
+        let plan = MapTiles.coverage(centres: [site], levels: [(11, 10_000), (13, 2_500)], maxZoom: 15, maxTiles: 200)
+        XCTAssertFalse(plan.isEmpty)
+        // What the store holds after the transfers: the keys of its files.
+        let stored = Set(plan.compactMap { MapTiles.fileName(for: $0.key) }.compactMap { MapTiles.key(forFileName: $0) })
+        XCTAssertEqual(stored, Set(plan.map(\.key)))
+        XCTAssertTrue(MapTiles.covers(keys: stored, lat: site.lat, lon: site.lon, zoom: 13))
+        XCTAssertTrue(MapTiles.covers(keys: stored, lat: site.lat, lon: site.lon, zoom: 16), "cut from an ancestor")
+        let view = MapTiles.visibleTiles(lat: site.lat, lon: site.lon, zoom: 13, width: 200, height: 240)
+        XCTAssertTrue(view.tiles.contains { stored.contains($0.tile.key) })
+        // The report the watch sends names exactly those tiles.
+        let report = try XCTUnwrap(MapTiles.reportJSON(set: "abc", have: stored))
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(report.utf8)) as? [String: Any])
+        XCTAssertEqual(parsed["type"] as? String, "tiles")
+        XCTAssertEqual(parsed["set"] as? String, "abc")
+        XCTAssertEqual(Set(strings(parsed["have"])), stored)
+    }
 }

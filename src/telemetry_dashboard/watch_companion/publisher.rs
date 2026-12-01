@@ -471,6 +471,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
         let mut last_sync = f64::NEG_INFINITY;
         let mut last_direct = f64::NEG_INFINITY;
         let mut last_map = f64::NEG_INFINITY;
+        let mut last_map_bits: Option<i32> = None;
         let mut last_antenna_poll = f64::NEG_INFINITY;
         let mut last_los_poll = f64::NEG_INFINITY;
         let mut los_missing = 0u32;
@@ -612,8 +613,16 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                     super::map_sync::note_targets(&snapshot.targets);
                     publish(&snapshot, active);
                 }
-                if now - last_map >= MAP_TICK_MS {
+                // Also at once when the watch link changes (the app just
+                // installed) or the watch reported its tiles, so tiles go
+                // out as soon as the watch can take them.
+                let link_changed = last_map_bits != Some(link.bits);
+                if link_changed
+                    || super::map_sync::take_round_request()
+                    || now - last_map >= MAP_TICK_MS
+                {
                     last_map = now;
+                    last_map_bits = Some(link.bits);
                     super::map_sync::tick(link, &settings).await;
                 }
             }
