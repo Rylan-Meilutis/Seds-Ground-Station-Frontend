@@ -25,11 +25,11 @@ try{
   if(!await settings.isVisible())await page.locator('.gs26-header-menu-toggle').filter({hasText:'Tools'}).click();
   await settings.click();
   await page.getByRole('button',{name:'Ground Station',exact:true}).click();
-  await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Administration',exact:true}).click();
+  // Users and permissions is a Settings category: opening it reads the accounts.
   await page.evaluate(()=>{window.__neutralTimeoutRequests=[];});
   const started=Date.now();
-  await page.getByRole('button',{name:'Open administration console',exact:true}).click();
-  await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();
+  await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Users and permissions',exact:true}).click();
+  await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor();
   await page.getByText('HTTP GET /api/admin/users timed out',{exact:false}).waitFor({timeout:22000});
   const elapsed=Date.now()-started;
   assert(elapsed>=14500&&elapsed<22000,'actual ordinary GET honors unchanged15s deadline');

@@ -131,8 +131,10 @@ try{
   };
   const openAdmin=async()=>{
     await openStationSettings();
-    await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Administration',exact:true}).click();
-    await page.getByRole('button',{name:'Open administration console',exact:true}).click();
+    // Users and permissions is a Settings category; no separate console screen.
+    const back=page.getByRole('button',{name:'Back to all Ground Station settings',exact:true});
+    if(await back.isVisible())await back.click();
+    await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Users and permissions',exact:true}).click();
   };
   assert.equal(await page.getByRole('navigation',{name:'Mission navigation'}).count(),0,'tab preference excludes sidebar');
   assert.equal(await page.getByRole('button',{name:'Admin',exact:true}).count(),0,'stream manager is not a user administrator');
@@ -347,7 +349,7 @@ try{
   session.roles=['admin'];await page.reload();
   await page.locator('.gs26-header-menu-toggle').filter({hasText:'Tools'}).click();
   await openAdmin();
-  await page.getByRole('heading',{name:'Administration',exact:true}).waitFor();
+  await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Broadcast studio',exact:true}).count(),0,'admin has no stream redirect');
   assert.equal(await page.getByRole('button',{name:'Voice chat',exact:true}).count(),0,'admin has no voice redirect');
   // The console shows each account as a card; edits happen in its "Edit <name>" panel,
@@ -385,9 +387,9 @@ try{
   await page.getByRole('heading',{name:'new-viewer',exact:true}).waitFor();
   assert.equal(await page.getByLabel('Temporary password',{exact:true}).inputValue(),'');
   await page.setViewportSize({width:320,height:780});
-  assert(await page.locator('.gs26-admin').evaluate(n=>n.scrollWidth<=n.clientWidth),'admin fits narrow screens');
-  assert.equal((await page.getByRole('button',{name:'Back to settings',exact:true}).boundingBox()).height,44,'admin uses the shared button height');
-  await page.getByRole('button',{name:'Back to settings',exact:true}).click();
+  assert(await page.locator('.gs26-admin').evaluate(n=>n.scrollWidth<=n.clientWidth),'admin fits narrow screens: '+await page.locator('.gs26-admin').evaluate(n=>{const box=n.getBoundingClientRect();return [...n.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>box.right+1).slice(0,6).map(e=>e.tagName+'.'+e.className+' '+Math.round(e.getBoundingClientRect().right)+'>'+Math.round(box.right)).join(' | ');}));
+  assert((await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).boundingBox()).height>=44,'the category page uses the shared button height');
+  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   adminAccounts.push({...structuredClone(adminAccounts[0]),username:'ui-test'});
   await openAdmin();
@@ -395,7 +397,7 @@ try{
   await ownAccount.getByText('Edit ui-test',{exact:true}).click();
   assert(await ownAccount.getByRole('radio',{name:/^Custom access/}).isDisabled(),'cannot remove own admin role');
   assert(await ownAccount.getByLabel(/^Disable/).isDisabled(),'cannot disable own account');
-  await page.getByRole('button',{name:'Back to settings',exact:true}).click();
+  await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
   await page.getByRole('button',{name:'Close',exact:true}).click();
   session.roles=[]; session.username='other-user'; session.permissions.send_commands=false;
 
@@ -486,7 +488,7 @@ try{
   if(process.env.GS_TYPED_ALERT_RESULT)fs.writeFileSync(process.env.GS_TYPED_ALERT_RESULT,JSON.stringify(conditionChecks,null,2));
   const unconfirmedOutputs=new Set(['Dump','NormallyOpen','NitrogenClose','NitrousClose','Pilot','Igniter','RetractPlumbing']);
   for(const cmd of commands){
-    if(cmd==='ValveSelfTest'){const isolated=commandPage.getByRole('checkbox',{name:/gas supplies are isolated/});await isolated.click();await commandPage.getByText('Tick the box above to confirm isolation and unlock the valve self-test.',{exact:true}).waitFor();await commandPage.getByText(/Fixture isolation 2:false/).waitFor({state:'attached'});assert.equal(await isolated.isChecked(),false,'current locked status has reached this UI before renewed confirmation');await isolated.click();await commandPage.getByText('Self-test confirmation accepted. Backend interlocks still apply.',{exact:true}).waitFor();}
+    if(cmd==='ValveSelfTest'){const isolated=commandPage.getByRole('checkbox',{name:/gas supplies are isolated/});await isolated.click();assert.equal(await commandPage.getByText('Tick the box above to confirm isolation and unlock the valve self-test.',{exact:true}).count(),0,'the checkbox needs no instruction strip');await commandPage.getByText(/Fixture isolation 2:false/).waitFor({state:'attached'});assert.equal(await isolated.isChecked(),false,'current locked status has reached this UI before renewed confirmation');await isolated.click();await commandPage.getByText('Self-test confirmation accepted. Backend interlocks still apply.',{exact:true}).waitFor();}
     if(cmd==='ValveSelfTest')assert.deepEqual(selfTestConfirmations,[{confirmed:true},{confirmed:false},{confirmed:true}],'renewing isolation sends a fresh actual confirmation, not an already-checked no-op');
     const count=requests.length;
     const button=actionButton(cmd);

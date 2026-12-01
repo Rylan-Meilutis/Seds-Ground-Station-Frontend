@@ -41,3 +41,13 @@
 @media(max-width:600px){.admin-user{padding:12px}.admin-actions{display:grid;grid-template-columns:minmax(0,1fr)}.gs26-admin .admin-actions button{justify-self:stretch;width:100%}.admin-filters{display:grid;grid-template-columns:minmax(0,1fr)}}
 .admin-panel-table{width:100%;border-collapse:collapse;margin:8px 0;display:block;overflow-x:auto}
 .admin-panel-table th,.admin-panel-table td{padding:6px 10px;border-bottom:1px solid var(--gs26-border,#314156);text-align:left;vertical-align:top}
+
+/* The same administration panels as categories in Settings > Ground Station:
+   inside a settings card, not a full-screen console. */
+.gs26-admin.gs26-admin-embedded{position:static;inset:auto;z-index:auto;overflow:visible;background:none;padding:0;font:inherit;display:grid;gap:12px}
+.gs26-admin.gs26-admin-embedded :is(header,nav,section,>p){max-width:none;margin:0}
+.gs26-admin.gs26-admin-embedded :is(.station-positions-admin,.admin-power){max-width:none;margin:0;padding:0;border:0;background:none}
+.gs26-admin.gs26-admin-embedded :is(.station-positions-admin,.admin-power)>h2{display:none}
+.gs26-admin.gs26-admin-embedded,.gs26-admin.gs26-admin-embedded *{min-width:0;max-width:100%;box-sizing:border-box}
+.gs26-admin.gs26-admin-embedded .admin-choice span{overflow-wrap:anywhere}
+@media(max-width:600px){.gs26-admin.gs26-admin-embedded fieldset{padding:8px 10px}.gs26-admin.gs26-admin-embedded .admin-user{padding:12px}}

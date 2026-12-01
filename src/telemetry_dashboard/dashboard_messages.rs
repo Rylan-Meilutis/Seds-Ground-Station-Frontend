@@ -103,6 +103,12 @@ pub struct ActionControl {
     pub control_origin: Option<String>,
     #[serde(default)]
     pub disabled_reason: Option<String>,
+    /// The station's short line for an attempt on a control that only a
+    /// show-on-attempt reason disables (the proximity lock):
+    /// "Refused: proximity lock (…)". Shown at the control when it is tried,
+    /// never beforehand; `disabled_reason` is the detail.
+    #[serde(default)]
+    pub attempt_message: Option<String>,
     pub cmd: String,
     pub enabled: bool,
     pub blink: BlinkMode,

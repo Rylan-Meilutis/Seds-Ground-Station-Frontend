@@ -310,8 +310,12 @@ fn recover_station_is_listed_under_recovery_only_while_the_station_latch_is_set(
         recovery.contains("data-dispatch-command=\"RecoverStation\""),
         "{recovery}"
     );
-    assert!(recovery.contains("VB still reports Abort."), "{recovery}");
-    assert!(recovery.contains("No board is reset."), "{recovery}");
+    // One card: the reason is the card's title (and a try shows it), not a
+    // sentence in the card.
+    assert!(
+        recovery.contains("title=\"Unavailable: VB still reports Abort.\""),
+        "{recovery}"
+    );
     assert!(recovery.contains("0 of 1 enabled"), "{recovery}");
     assert!(recovery.contains("disabled"), "{recovery}");
     // Ready: the header counts it enabled.
@@ -319,6 +323,7 @@ fn recover_station_is_listed_under_recovery_only_while_the_station_latch_is_set(
     let shown = sections_in(&html);
     let recovery = &shown.iter().find(|(id, _)| id == "recovery").unwrap().1;
     assert!(recovery.contains("1 of 1 enabled"), "{recovery}");
+    assert!(recovery.contains("No board is reset."), "{recovery}");
     assert!(!recovery.contains("Unavailable:"), "{recovery}");
 }
 
@@ -531,7 +536,7 @@ fn gse_sequence_status_appears_once_when_its_controls_span_sections() {
     for once in [
         "Unlock dry valve self-test",
         "Sequence diagnostics",
-        "Before the valve test",
+        "aria-label=\"About Dry valve self-test\"",
     ] {
         assert_eq!(html.matches(once).count(), 1, "{once}: {html}");
         assert!(

@@ -36,7 +36,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     // Always valid; becomes “real” once outer publishes it.
     let mut antenna_aiming = use_signal(|| false);
     let mut stream_camera_tool = use_signal(|| false);
-    let mut admin_open = use_signal(|| false);
     let alive = dashboard_alive();
     let _restored_cached_rows = use_signal(restore_cached_telemetry_rows_if_needed);
     let frontend_data_clear_epoch = frontend_data_clear_epoch();
@@ -329,10 +328,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     use_effect(move || {
         let request = *settings_navigation::STATION_PAIRING_REQUEST.read();
         if request != 0 && request != *applied_pairing_request.peek() {
+            // The category is already selected; show Settings there.
             applied_pairing_request.set(request);
             let mut overlay = show_settings_overlay;
-            overlay.set(false);
-            admin_open.set(true);
+            overlay.set(true);
         }
     });
     // Match the actual editor branch, including owner/permission retirement.
@@ -2905,7 +2904,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                         layout: layout.actions_tab.clone(), action_policy, fill_targets,
                                         abort_only_mode: *abort_only_mode.read(), theme: theme.clone(),
                                         calibration_context,
-                                        on_manage_users: move |_| { let mut overlay=show_settings_overlay; overlay.set(false); admin_open.set(true); },
                                     }
                                 } else { p { "Waiting for station configuration." } }
                             }),
@@ -3066,12 +3064,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         && *active_main_tab.read() == MainTab::StreamManager;
     let media_visible = (auth::can_publish_camera() || auth::can_manage_stream())
         && !*antenna_aiming.read()
-        && !*admin_open.read()
         && ((surface_manager && *stream_camera_tool.read())
             || (!surface_stream && *active_main_tab.read() == MainTab::Media));
     let voice_visible = auth::can_join_voice()
         && !*antenna_aiming.read()
-        && !*admin_open.read()
         && !surface_stream
         && *active_main_tab.read() == MainTab::VoiceChat;
     let view = (|| -> Element {
@@ -3141,16 +3137,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             };
         }
 
-        if *admin_open.read() {
-            return rsx! {igt_view::IgtBanner {} admin_console::AdminConsole {
-                on_exit:move |_|{admin_open.set(false);let mut overlay=show_settings_overlay;overlay.set(true);},
-                on_navigate:move |page:String| {
-                    let mut layout_editor_target = layout_editor_target;
-                    admin_open.set(false);
-                    if page.as_str() == "views" {let mut overlay=show_settings_overlay;overlay.set(true);layout_editor_target.set(Some(layout_editor::PAGES_TARGET.to_string()));}
-                }
-            }};
-        }
         // MAIN UI
         rsx! {
                 style { {include_str!("controls.css")} }
@@ -3697,7 +3683,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     else {button {onclick:move |_|reconnect_and_reload_ui(),"Reconnect now"}}
                                     {connect_button.clone()}
                                     if let Some(msg)=layout_cached_error_banner.clone() {
-                                        button {onclick:move |_|layout_error_dismissed.set(Some(msg.clone())),"Dismiss"}
+                                        super::dismiss::DismissButton {onclick:move |_|layout_error_dismissed.set(Some(msg.clone()))}
                                     }
                                 }
                             }
@@ -4419,12 +4405,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     }
                     // Bottom-right, never over the status header and its T clock.
                     div { class:"gs26-toast-dock", style:"position:fixed; bottom:16px; right:16px; z-index:2200; width:min(420px, calc(100vw - 32px)); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:none;",
-                        proximity_lock_view::ProximityToasts {border:theme.notification_border.clone(),background:theme.notification_background.clone(),text:theme.notification_text.clone(),font:dashboard_font_stack.to_string()}
                         if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
                             aside {role:"alert",class:"gs26-warning-toast gs26-message-card",style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;border-radius:10px;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
                                 div {class:"gs26-message-body",style:"flex:1;min-width:0;overflow-wrap:anywhere;",strong {"Warning"} if let Some(warning)=warnings.read().iter().max_by_key(|w|w.timestamp_ms) {p {style:"margin:4px 0;","{warning.message}"}}}
                                 button {style:"font-family:inherit;",onclick:move |_|active_main_tab.set(MainTab::Warnings),"View"}
-                                button {style:"font-family:inherit;","aria-label":"Dismiss warning notification",onclick:move |_|warning_toast_dismissed.set(latest_warning_ts),"×"}
+                                super::dismiss::DismissButton {label:"Dismiss warning notification",onclick:move |_|warning_toast_dismissed.set(latest_warning_ts)}
                             }
                         }
                         if !workspace.contains(MainTab::Notifications) && !notifications.read().is_empty() {
@@ -4458,15 +4443,15 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 {translate_text(action_label)}
                                             }
                                         }
-                                        button {
-                                            style: "padding:0.2rem 0.55rem; border-radius:999px; border:1px solid {theme.button_border}; background:{theme.button_background}; color:{theme.button_text}; font-size:0.75rem; font-family:{dashboard_font_stack}; cursor:pointer;",
+                                        super::dismiss::DismissButton {
+                                            label: translate_text("Dismiss"),
                                             onclick: {
                                                 let id = n.id;
                                                 let ts = n.timestamp_ms;
                                                 let mut notifications = notifications;
                                                 let mut dismissed_notifications = dismissed_notifications;
                                                 let mut unread_notification_ids = unread_notification_ids;
-                                                move |_| {
+                                                move |_: MouseEvent| {
                                                     let mut v = notifications.read().clone();
                                                     v.retain(|x| x.id != id);
                                                     notifications.set(v);
@@ -4487,7 +4472,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
                                                 }
                                             },
-                                            {translate_text("Dismiss")}
                                         }
                                     }
                                 }
@@ -4513,7 +4497,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             station_mode_observer::StationModeObserver {}
             sequence_progress_host::SequenceProgressHost {
                 state:sequence_progress,status:sequence_status,open_result:sequence_result_request,
-                on_actions:workspace.contains(MainTab::Actions) && !*antenna_aiming.read() && !*admin_open.read() && !*show_settings_overlay.read() && !*show_version_overlay.read() && !surface_stream,
+                on_actions:workspace.contains(MainTab::Actions) && !*antenna_aiming.read() && !*show_settings_overlay.read() && !*show_version_overlay.read() && !surface_stream,
             }
         }
     }

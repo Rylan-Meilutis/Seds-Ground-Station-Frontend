@@ -93,14 +93,15 @@ pub(in crate::telemetry_dashboard) fn RecoverStationControl(
     let disabled = reason.is_some() || sending();
     let lines = confirm_lines(&view.target_state_label);
     rsx! {
-        div{class:"gs26-recover-station","data-recover-station":"",style:"display:grid;gap:var(--gs-space-2);justify-items:start;min-width:0;",
-            button{r#type:"button",class:"gs-btn","data-dispatch-command":COMMAND,disabled,title:reason.clone().unwrap_or_default(),
+        div{class:"gs26-recover-station gs26-action-cell","data-recover-station":"",
+            button{r#type:"button",class:"gs26-action-control gs26-action-card","data-dispatch-command":COMMAND,disabled,
+                title:reason.clone().map(|reason|format!("Unavailable: {reason}")).unwrap_or_else(||"Clears the station's own Abort latch once every board is recovered. No board is reset.".into()),
                 onclick:move |_|{result.set(String::new());confirming.set(true);},
-                "Recover station…"
+                span{class:"gs26-action-name","Recover station…"}
+                span{class:"gs26-action-badge","data-empty":if !disabled {"true"},"Disabled"}
             }
-            p{style:"margin:0;font-size:var(--gs-text-sm);","Clears the station's own Abort latch once every board is recovered. No board is reset."}
-            if let Some(reason)=reason.clone(){p{role:"status",class:"gs-notice gs-notice--warn","data-disabled-reason":"","Unavailable: {reason}"}}
-            if !result.read().is_empty(){p{role:"status",class:"gs-notice","{result}"}}
+            if let Some(reason)=reason.clone(){span{class:"gs-disabled-reason","data-disabled-reason":"",hidden:true,"Unavailable: {reason}"}}
+            if !result.read().is_empty(){p{role:"status",class:"gs26-action-attempt",style:"color:var(--gs-text);","{result}"}}
         }
         if confirming() {
             div{style:"position:fixed;inset:0;z-index:200000;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;",

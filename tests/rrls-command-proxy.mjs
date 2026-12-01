@@ -180,10 +180,10 @@ try {
  assert(await pilot.getByText('Unconfirmed',{exact:true}).isVisible(),'even acceptance with an unexpected true flag cannot confirm outputs');
  actionPolicy.controls.find(c=>c.cmd==='Pilot').actuated=true;
  socket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy}));
- await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Pilot safety fixture'));return b?.style.opacity==='1'&&!b.textContent.includes('Unconfirmed')});
+ await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Pilot safety fixture'));return b?.classList.contains('is-on')&&!b.textContent.includes('Unconfirmed')});
  actionPolicy.controls.find(c=>c.cmd==='Pilot').actuated=false;
  socket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy}));
- await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Pilot safety fixture'));return b?.style.opacity==='0.62'&&!b.textContent.includes('Unconfirmed')});
+ await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent.includes('Pilot safety fixture'));return b&&!b.classList.contains('is-on')&&!b.textContent.includes('Unconfirmed')});
  proxyStatus.last={...proxyStatus.last,phase:'rejected_by_primary',primary_accepted:false,error:'Primary interlock is open'};
  await page.getByText('Pilot: rejected. Primary interlock is open',{exact:false}).waitFor();
  proxyStatus.last={...proxyStatus.last,phase:'unknown',error:'Primary disconnected'};

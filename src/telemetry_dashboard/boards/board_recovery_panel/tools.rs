@@ -198,7 +198,7 @@ pub(in crate::telemetry_dashboard) fn ResetAllBoards(
     let label = label.unwrap_or_else(|| "Reset all boards to Idle…".into());
     rsx! {
         div{class:"gs26-reset-entry",style:"display:contents;",
-            button{r#type:"button",class:"gs-btn",disabled:active(),onclick:move |_|{outcome.set(String::new());active.set(true);},"{label}"}
+            button{r#type:"button",class:"gs26-action-control gs26-action-card",disabled:active(),onclick:move |_|{outcome.set(String::new());active.set(true);},span{class:"gs26-action-name","{label}"}span{class:"gs26-action-badge","data-empty":"true",""}}
             if active() {ResetFlow{on_done:move |text:String|{outcome.set(text);active.set(false);}}}
             if !outcome.read().is_empty() {p{role:"status",class:"gs-notice",style:"flex-basis:100%;","{outcome}"}}
         }

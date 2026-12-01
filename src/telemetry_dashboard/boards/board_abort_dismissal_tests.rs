@@ -85,7 +85,7 @@ fn hitl_dismissals_cover_every_board_and_survive_a_reload_on_errors_and_connecti
     let (mut dom, clicks) = launch(errors_app, &snapshot);
     let html = dioxus::ssr::render(&dom);
     assert_eq!(
-        html.matches(">Dismiss<").count(),
+        html.matches("aria-label=\"Dismiss\"").count(),
         7,
         "HITL offers Dismiss on every board's Abort: {html}"
     );

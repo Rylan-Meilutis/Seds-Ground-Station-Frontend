@@ -744,7 +744,7 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
 /// without a pad the lock is active with that reason.
 #[test]
 fn proximity_status_decodes_with_the_stations_lists() {
-    use super::proximity_lock::{DeviceState, Participation, ProblemKey, Status, problems};
+    use super::proximity_lock::{DeviceState, Status};
     let active: Status = serde_json::from_value(fixture("proximity/status-active"))
         .expect("the UI decodes the proximity status");
     assert!(active.active && active.pad.is_some());
@@ -773,6 +773,4 @@ fn proximity_status_decodes_with_the_stations_lists() {
             .as_deref()
             .is_some_and(|w| w.contains("distance cannot be checked"))
     );
-    let found = problems(Some(&no_pad), Participation::OptedOut, None, None);
-    assert!(found.iter().any(|(k, _, _)| *k == ProblemKey::PadNotSet));
 }

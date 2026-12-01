@@ -72,10 +72,11 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
     let synchronized = mode["synchronized"].as_bool() == Some(true);
     let rendered_source = (UrlConfig::base_http(), crate::auth::current_token());
     let history_unknown = BOARD_ABORT_SIGNAL.read().history_unknown_boards.join(", ");
-    rsx! {section {"aria-label":"Launch readiness",
+    rsx! {section {"aria-label":"Launch readiness",style:"display:grid;gap:var(--gs-space-2);min-width:0;",
+        h3 {"Launch readiness"}
         if let Some(block)=BOARD_ABORT_SIGNAL.read().launch_message(){p {role:"alert","{block}"}}
         if !BOARD_ABORT_SIGNAL.read().missing_required_state().is_empty(){p {role:"status","Fresh board state checks are required before a new Launch request."}}
-        if !history_unknown.is_empty(){p {role:"status","Stored history is unconfirmed for {history_unknown}. The primary determines which current board checks apply."}}
+        if !history_unknown.is_empty(){p {role:"status",class:"gs26-status-line is-info",span{class:"gs26-status-text","History unconfirmed: {history_unknown}"} super::info_modal::InfoButton{title:"Stored board history".to_string(),body:format!("Stored history is unconfirmed for {history_unknown}. The primary determines which current board checks apply.")}}}
         if let Some((gate,received))=current {
             p {role:"status","{gate.message}"}
             if gate.phase=="countdown" {
@@ -84,7 +85,7 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
                 } else {p {role:"status","Retraction countdown is unknown; check actual readiness."}}
             }
         } else {p {role:"status","Retraction interlock status is unavailable. This does not prove readiness."}}
-        button {disabled:*busy.read(),onclick:move |_|{
+        button {r#type:"button",class:"gs-btn",style:"justify-self:start;",disabled:*busy.read(),onclick:move |_|{
             let base=UrlConfig::base_http();let token=crate::auth::current_token();let epoch=*WS_EPOCH.peek();
             let revision=BOARD_ABORT_SIGNAL.read().local_revision;
             let id=request().wrapping_add(1);request.set(id);busy.set(true);
@@ -115,11 +116,11 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
             retraction_history::RetractionHistoryRepair {}
         }
         if show_hitl_interlocks&&hitl {
-            fieldset {style:"grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));",legend {"HITL enforcement at the primary"}
-                p {style:"grid-column:1/-1;margin:0;font-size:var(--gs-text-sm);color:var(--gs-text-muted);","Applied by the primary. Checklists and their history are unchanged."}
-                if crate::auth::current_status().station_role.as_deref()==Some("rrls") {
-                    p {role:"status",style:"grid-column:1/-1;","{super::station_mode::configuration_description(&mode)}"}
-                }
+            h4 {class:"gs26-action-group-label","HITL enforcement at the primary"}
+            if crate::auth::current_status().station_role.as_deref()==Some("rrls") {
+                p {role:"status","{super::station_mode::configuration_description(&mode)}"}
+            }
+            div {class:"gs26-action-grid","aria-label":"HITL enforcement at the primary",title:"Applied by the primary. Checklists and their history are unchanged.",
                 for (index,(name,label)) in HITL_INTERLOCKS.into_iter().enumerate() {
                     {
                         let label=interlock_label(name,label);
@@ -132,15 +133,16 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
                         let enabled=reason.is_none();
                         let state=known.map_or("unknown",|value|if value{"on"}else{"off"});
                         let source=rendered_source.clone();
-                        rsx! {button {disabled:!enabled,onclick:move |_|{
+                        let badge=state.to_uppercase();
+                        let title=reason.clone().map(|reason|format!("Unavailable: {reason}")).unwrap_or_default();
+                        rsx! {button {r#type:"button",class:"gs26-action-control gs26-action-card",title:"{title}","aria-label":"{label}: {state}",disabled:!enabled,onclick:move |_|{
                             if source!=(UrlConfig::base_http(),crate::auth::current_token()){
                                 message.set("Connection changed; inspect current primary policy before requesting a change.".into());return;
                             }
                             if let Some(sender)=WS_SENDER.read().clone(){
                                 match sender.send_cmd(name){Ok(())=>message.set("Policy change requested; awaiting primary confirmation.".into()),Err(error)=>message.set(error)}
                             }
-                        },"{label}: {state}"}
-                        super::disabled_reason::DisabledReason{reason,control:name.to_string()}}
+                        },span{class:"gs26-action-name","{label}"}span{class:"gs26-action-badge","data-state":"{state}","{badge}"}}}
                     }
                 }
             }

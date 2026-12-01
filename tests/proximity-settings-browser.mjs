@@ -111,53 +111,23 @@ fixture+=`try {
   session.roles=['admin'];session.permissions.send_commands=true;
  }
 
- // A participating device the station has as unknown (no recent fix): one short line in the
- // Actions tab, for accounts that may send commands and for the device's own user; nothing
- // page-wide, nothing for a view-only account; it clears by itself with a fresh fix.
+ // Nothing about the lock is shown without an attempt: a stale/unknown device, someone near
+ // the pad, the lock active — no toast, no banner, no line, on any page, for anyone.
  {
   const stale=JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/proximity/status-active.json','utf8'));
   stale.devices[1]={...stale.devices[1],state:'unknown',name:"rylan's iPhone",user:'rylan',unknown_reason:'cannot tell: no recent location fix on the device'};
-  const fresh=structuredClone(stale);fresh.devices[1].state='out_of_range';delete fresh.devices[1].unknown_reason;
-  const line="Proximity lock: rylan's iPhone location is stale and won't be used.";
-  const accounts=[['admin',{roles:['admin'],permissions:{view_data:true,send_commands:true},username:'ui-test'},true],
-   ['operator',{roles:[],permissions:{view_data:true,send_commands:true},username:'operator'},true],
-   ['the device user',{roles:[],permissions:{view_data:true,send_commands:false},username:'rylan'},true],
-   ['view-only',{roles:[],permissions:{view_data:true,send_commands:false},username:'viewer'},false]];
+  const quiet=/location is stale|position unknown|within 150 m|entered the|Unknown devices only warn|proximity lock/i;
   const saved=structuredClone(session);
-  for(const [who,account,sees] of accounts){
+  for(const account of [{roles:['admin'],permissions:{view_data:true,send_commands:true},username:'ui-test'},{roles:[],permissions:{view_data:true,send_commands:false},username:'rylan'}]){
    Object.assign(session,saved,account);globalThis.proximityStatus=stale;
    const {context,page,errors}=await open();
-   const actionsLink=page.getByRole('link',{name:'Actions',exact:true});
-   await page.waitForTimeout(1500);
-   // Never page-wide: not on the dashboard's other pages.
-   await page.getByRole('link',{name:'Recovery Map',exact:true}).click();await page.waitForTimeout(1500);
-   assert.equal(await page.getByText(line,{exact:true}).count(),0,who+': no banner outside the Actions tab');
-   if(await actionsLink.count()){
-    await actionsLink.click();
-    await page.getByRole('heading',{name:'Actions',exact:true}).first().waitFor();
-    const warning=page.locator('[data-proximity-stale]');
-    if(sees){
-     await warning.waitFor({timeout:20000});
-     assert.equal((await warning.innerText()).trim().split('\\n')[0],line,who);
-     assert.doesNotMatch(await warning.innerText(),/cannot tell|only warn/,'detail stays behind the (i) button');
-     await warning.getByRole('button',{name:'About Stale location',exact:true}).click();
-     await page.getByText(/cannot tell: no recent location fix on the device/).waitFor();
-     await page.keyboard.press('Escape');
-     if(artifacts&&who==='operator')await page.screenshot({path:artifacts+'/proximity-stale-actions.png'});
-     if(who==='admin'){
-      // A fresh fix: the line goes by itself at the next status (no dismissal).
-      globalThis.proximityStatus=fresh;
-      await warning.waitFor({state:'detached',timeout:40000});
-     }
-    }else{
-     await page.waitForTimeout(2500);
-     assert.equal(await warning.count(),0,who+' does not see it');
-    }
-   }else{
-    // Without command permission there is no Actions tab; the device's own user still has
-    // this device's one-shot warning (proximity_lock::problems).
-    assert(!sees||who==='the device user',who+' needs the Actions tab');
-    console.log('NOTE '+who+': no Actions tab for this account');
+   await page.waitForTimeout(3000);
+   for(const tab of ['Recovery Map','Actions']){
+    const link=page.getByRole('link',{name:tab,exact:true});
+    if(!await link.count())continue;
+    await link.click();await page.waitForTimeout(1500);
+    assert.equal(await page.locator('.gs26-toast-dock,[data-actions-status],.gs26-actions-body').getByText(quiet).count(),0,account.username+' '+tab+': silent without an attempt');
+    assert.equal(await page.locator('[data-proximity-toast],[data-proximity-stale]').count(),0);
    }
    assert.deepEqual(errors,[]);await context.close();
   }
@@ -213,6 +183,6 @@ fixture+=`try {
   if(artifacts)await page.screenshot({path:artifacts+'/proximity-pad-map.png'});
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin, command operator, view-only), stale-device line in the Actions tab only (audience, wording, clears with a fresh fix), old proximity tab redirect, pad badge on the 2D map');
+ console.log('PASS proximity lock in Settings > Ground Station > Safety (status, this device, settings; admin, command operator, view-only), silent until a refused command is tried (no toast, banner or line), old proximity tab redirect, pad badge on the 2D map');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

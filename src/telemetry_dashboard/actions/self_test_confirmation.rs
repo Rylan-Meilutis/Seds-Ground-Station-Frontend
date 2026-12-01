@@ -24,6 +24,10 @@ pub(in crate::telemetry_dashboard) enum Notice {
     Failed(String),
 }
 impl Notice {
+    /// Nothing to report beyond the checkbox itself (no line is shown).
+    pub fn is_prompt(&self) -> bool {
+        matches!(self, Self::Empty | Self::Locked)
+    }
     pub fn text(&self) -> &str {
         match self {
             Self::Empty => "",

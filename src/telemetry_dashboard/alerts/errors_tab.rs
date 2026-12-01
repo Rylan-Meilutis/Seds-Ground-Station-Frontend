@@ -69,14 +69,11 @@ pub fn ErrorsTab(
                         strong { "Active: {error.board_label}" }
                         p { "{error.message}" }
                         if error.dismissible {
-                            button {
-                                r#type: "button",
-                                style: "padding:0.25rem 0.65rem; border-radius:999px; border:1px solid {theme.button_border}; background:{theme.button_background}; color:{theme.button_text}; font-size:0.75rem; cursor:pointer;",
+                            crate::telemetry_dashboard::dismiss::DismissButton {
                                 onclick: {
                                     let key = error.dismissal_key();
                                     move |_| super::dismiss_board_abort(key.clone())
                                 },
-                                "Dismiss"
                             }
                             small { style: "display:block; margin-top:6px;", "Hides this Abort until the board aborts again. Launch still follows the station." }
                         } else {

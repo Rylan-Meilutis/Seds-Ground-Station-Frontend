@@ -18,9 +18,11 @@ go back; choosing the Ground Station scope again returns to its list. The
 Ground Station categories are **Fill & launch** (flight profile, fill targets,
 fill system supply), **Loadcells** (automatic zeroing, DAQ input,
 fill cutoff source, MCP3564R reference), **Sequences & limits**, **Flight**,
-**Network & clocks**, **Safety**, **Mode** and **Administration** (users,
-station locations with the pad and the FC launch site, pairing, permissions);
-a setting has one home. Only the settings the signed-in account may change are
+**Network & clocks**, **Safety**, **Mode** and, for administrators, **Users and
+permissions**, **Station pairing**, **Station locations** (the pad and the FC launch
+site), **Sequence access**, **Physical panel** and **Station power**, each with its
+controls on its own page (there is no separate administration console; dashboard
+views are arranged in Client settings → Layout); a setting has one home. Only the settings the signed-in account may change are
 shown: the station serves each setting's required permission and the account's
 answer (`GET /api/station/settings/access`), a setting the account may not change
 is not shown at all (no read-only, disabled or "needs permission" row) and a
@@ -30,7 +32,7 @@ toggle blocks stays visible, disabled, with its reason beneath it ("Apply
 unavailable: Actions Disabled is on (header toggle)."), and so does an option it
 may not pick within a select.
 
-In **Administration → Station locations** every saved position (GroundStation,
+In **Settings → Ground Station → Station locations** every saved position (GroundStation,
 RRLS, Pad, the FC **Launch site** and the manual Rocket position) has **Use this
 device’s location** (one location request, the browser's or system's permission,
 the accuracy shown in the row) and is saved to the station with **Save
@@ -158,6 +160,18 @@ CSV; use the native client for large captures. This does not fetch board SD file
 Fill start/pause/cancel, nitrogen-test, and valve self-test macros remain in
 **Actions**, even for older/custom layouts, with existing safety interlocks and
 permissions. CSV viewing does not grant permission to operate valves.
+
+**Actions** is one system (`actions/actions_tab.css`): a single status area at the
+top with one line per real problem (Actions disabled, software controls off by the
+station, a send error, not recording, the RRLS link, the launch latch, recovery
+relay), detail behind (i); one section header; one grid; one card per action with
+just its name and a badge (Disabled, Locked, Unconfirmed, a sequence state) in the
+same place on every card; panels (launch readiness, radio test, ground test,
+overrides) in the same card style; empty sections hidden. A card never carries a
+reason sentence: trying a disabled card shows one short line under it, and a
+control the proximity lock alone disables shows the station's refusal line only
+when tried. The station's colour for an action selects only the danger variant
+(red); other colours are not used as tints. ABORT in the header is unchanged.
 
 ## Dashboard
 

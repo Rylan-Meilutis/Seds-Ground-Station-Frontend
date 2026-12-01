@@ -1,36 +1,12 @@
 use super::*;
 #[test]
 fn confirmed_off_is_not_illuminated_by_action_availability() {
-    let style = |observed| {
-        btn_style(
-            "red",
-            "black",
-            "white",
-            true,
-            BlinkMode::None,
-            observed,
-            true,
-        )
-    };
-    assert!(style(Some(true)).contains("opacity:1.0; filter:none;"));
-    assert!(style(Some(true)).contains("box-shadow:0 0 14px red;"));
-    let off = style(Some(false));
-    assert!(off.contains("opacity:0.62;"));
-    assert!(!off.contains("box-shadow:0 0 14px"));
-    let unknown_output = btn_style("red", "black", "white", true, BlinkMode::None, None, false);
-    assert!(unknown_output.contains("opacity:0.62;"));
-    assert!(!unknown_output.contains("box-shadow:0 0 14px"));
-    let locked_on = btn_style(
-        "red",
-        "black",
-        "white",
-        false,
-        BlinkMode::None,
-        Some(true),
-        false,
-    );
+    let class = |enabled, observed| action_card_class("#1f2937", enabled, observed, false);
+    assert!(class(true, Some(true)).contains("is-on"));
+    assert!(!class(true, Some(false)).contains("is-on"));
+    assert!(!class(true, None).contains("is-on"));
     assert!(
-        locked_on.contains("box-shadow:0 0 14px red;"),
+        class(false, Some(true)).contains("is-on"),
         "permissions do not change confirmed output state"
     );
 }

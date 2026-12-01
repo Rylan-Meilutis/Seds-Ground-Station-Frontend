@@ -136,17 +136,20 @@ on the phone.
 - **No permanent badge.** Nothing proximity-related takes vertical space on
   the views (`ProximityBanner` now renders only the location explanation
   while its answer is pending).
-- **One-shot warnings** (`ProximityToasts`, in the toast dock, the
-  notification card style): shown once when a distinct problem starts, and
-  again only after it cleared and came back: the station has no pad set; this
-  device's location permission is off; it has no location; it has no GPS fix
-  (after 20 s); its reports are not reaching the station (after 20 s); it is
-  inside the lockout radius; the lock is active (the station's reason);
-  the lock is overridden. Computed in the reporter loop
-  (`proximity_lock::problems`, `OneShot`), not by rendering. A toast hides by
-  itself after 30 s or when its reason clears; × dismisses it. Station-side
-  events (someone entered range, the automatic fill pause, an override or
-  ignore started) arrive as the station's own notifications.
+- **Nothing is shown until a refused command is tried.** No toast, banner or
+  line for a stale or unknown device, someone near the pad, the lock being
+  active or overridden, a missing pad or this device's own location problems.
+  Gated controls carry only a small lock badge ("Locked", from the station's
+  `attempt_message`); trying one shows one short line at that card, the
+  station's words ("Refused: proximity lock (rylan's browser within 150 m)"),
+  with the station's full reason behind (i). An allowed command never shows
+  it. The station broadcasts nothing about the lock either (it refuses only to
+  the client that tried); see the station's `docs/proximity-lock.md`.
+- **Always allowed** (the station's `NEVER_GATED`, served first in
+  `allowed_commands`): Abort, Pause fill, Cancel fill, Dump, NormallyOpen, and
+  every manual valve command, opening or closing (Nitrogen, Nitrous, Pilot,
+  NitrogenClose, NitrousClose). Manual valve controls are never disabled or
+  badged for the lock; the station enforces it.
 - **Settings > Ground Station > Safety** is the lock's single home, in three
   cards: the status (shown with the section), this device (signed-in
   accounts) and the station's settings (administrators only; other accounts
@@ -166,23 +169,9 @@ on the phone.
   - **This device** (`ProximityUserSettings`): see "Taking part".
   - **Proximity lock settings** (`ProximityAdminSettings`): below.
   The former client settings tab "Proximity" is gone; a saved one opens
-  Ground Station > Safety. The Actions tab has no proximity block: a blocked
-  button says why itself, and the one-shot warnings cover the moment.
-- **Stale devices** (`ProximityStaleWarnings`, the Actions tab only, under
-  its heading): one short line per participating device the station has as
-  unknown while the lock is on, "Proximity lock: rylan's iPhone location is
-  stale and won't be used." (the device name as the station serves it). Whose
-  device it is, the station's `unknown_reason` and what the lock does with
-  unknown devices are behind the (i) button. Shown only to accounts with
-  command permission (administrators included) and to the device's own user
-  (the device's `user` equals the session's `username`); a view-only account
-  does not see it. It follows the station's status and goes away by itself
-  when the device reports a fresh fix; there is nothing to dismiss. The
-  station no longer sends a page-wide notification when a device becomes
-  unknown. This device's own one-shot warning reads "Proximity lock: this
-  device's location is stale and won't be used."
-- **Controls**: the station disables gated controls with the reason, shown as
-  each control's disabled reason; the commands it always allows (Abort, Pause
+  Ground Station > Safety. The Actions tab has no proximity block.
+- **Controls**: the station disables gated controls with the reason (shown
+  at the card when someone tries it, with the lock badge before that); the commands it always allows (Abort, Pause
   and Cancel fill and the other safing commands, the exemptions) stay enabled.
 - **Generic**: the app holds no command names for the lock; which commands
   are gated, allowed and exemptible come from the station's status

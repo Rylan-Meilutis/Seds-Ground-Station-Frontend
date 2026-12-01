@@ -1,54 +1,5 @@
-//! Button styles, cosmetic/physical output feedback and action rows.
+//! Card classes, cosmetic/physical output feedback and action rows.
 use super::*;
-
-pub(in crate::telemetry_dashboard) fn btn_style(
-    border: &str,
-    bg: &str,
-    fg: &str,
-    enabled: bool,
-    blink: BlinkMode,
-    actuated: Option<bool>,
-    illuminate_enabled: bool,
-) -> String {
-    let cursor = if enabled { "pointer" } else { "not-allowed" };
-    let pointer_events = if enabled { "auto" } else { "none" };
-    // A confirmed Off state takes precedence over an available-action glow.
-    let actuated_active = actuated.unwrap_or(enabled && illuminate_enabled);
-    let recommended = enabled && blink != BlinkMode::None;
-    let opacity = if recommended || actuated_active {
-        "1.0"
-    } else if !enabled {
-        "0.72"
-    } else {
-        "0.62"
-    };
-    let filter = if actuated_active || recommended {
-        "none"
-    } else if !enabled {
-        "grayscale(0.72) brightness(0.78)"
-    } else {
-        "saturate(0.58) brightness(0.82)"
-    };
-    let box_shadow = if recommended || actuated_active {
-        "0 10px 25px rgba(0,0,0,0.25)"
-    } else if !enabled {
-        "none"
-    } else {
-        "0 4px 12px rgba(0,0,0,0.16)"
-    };
-    let animation = action_animation_style(enabled, blink, actuated);
-    let ready_glow =
-        if actuated == Some(true) || (enabled && illuminate_enabled && actuated.is_none()) {
-            format!("box-shadow:0 0 14px {border};")
-        } else {
-            String::new()
-        };
-    format!(
-        "padding:0.35rem 0.65rem; border-radius:0.75rem; cursor:{cursor}; opacity:{opacity}; filter:{filter}; width:100%; min-width:0; height:auto; min-height:2.75rem; flex-shrink:0; box-sizing:border-box; \
-         display:flex; align-items:center; justify-content:space-between; gap:0.4rem; flex-wrap:wrap; text-align:left; border:1px solid {border}; background:{bg}; color:{fg}; \
-         font-weight:800; box-shadow:{box_shadow}; touch-action:manipulation; pointer-events:{pointer_events}; {animation} {ready_glow}"
-    )
-}
 
 pub(super) fn cosmetic_output_action(cmd: &str) -> bool {
     matches!(cmd, "ToggleAvBayUnderglow" | "ToggleFlightBuzzer")
@@ -196,4 +147,85 @@ pub(super) fn build_action_rows<'a>(actions: &'a [&'a ActionSpec]) -> Vec<Action
 
     flush_action_row(&mut rows, &mut current_row);
     rows
+}
+
+/// The card's classes: one card for every action. The station's colour for
+/// an action selects only the danger variant (a red colour); it never tints
+/// the card otherwise.
+pub(in crate::telemetry_dashboard) fn action_card_class(
+    station_bg: &str,
+    enabled: bool,
+    actuated: Option<bool>,
+    pending: bool,
+) -> String {
+    let mut class = String::from("gs26-action-card");
+    if is_red(station_bg) {
+        class.push_str(" is-danger");
+    }
+    // A confirmed On output shows as on whatever the permissions or gates
+    // say; a confirmed Off or unknown output never looks on.
+    let _ = enabled;
+    if actuated == Some(true) {
+        class.push_str(" is-on");
+    }
+    if pending {
+        class.push_str(" is-pending");
+    }
+    class
+}
+
+/// A clearly red colour (#rgb or #rrggbb): hue within 20° of red, saturated.
+pub(in crate::telemetry_dashboard) fn is_red(colour: &str) -> bool {
+    let hex = colour.trim().trim_start_matches('#');
+    let channel = |s: &str| u8::from_str_radix(s, 16).ok().map(f64::from);
+    let (r, g, b) = match hex.len() {
+        6 => match (
+            channel(&hex[0..2]),
+            channel(&hex[2..4]),
+            channel(&hex[4..6]),
+        ) {
+            (Some(r), Some(g), Some(b)) => (r, g, b),
+            _ => return false,
+        },
+        3 => {
+            let one = |i: usize| channel(&hex[i..i + 1]).map(|v| v * 17.0);
+            match (one(0), one(1), one(2)) {
+                (Some(r), Some(g), Some(b)) => (r, g, b),
+                _ => return false,
+            }
+        }
+        _ => return false,
+    };
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max <= 0.0 || (max - min) / max < 0.45 || max != r {
+        return false;
+    }
+    // Hue in degrees, red at 0.
+    let hue = 60.0 * ((g - b) / (max - min));
+    hue.abs() <= 20.0 || hue >= 340.0
+}
+
+#[cfg(test)]
+mod card_class_tests {
+    use super::*;
+    #[test]
+    fn only_red_station_colours_become_the_danger_variant() {
+        for red in ["#b91c1c", "#ef4444", "#f00", "#7f1d1d"] {
+            assert!(is_red(red), "{red}");
+        }
+        for other in [
+            "#7c4a1e", "#6b21a8", "#1f2937", "#f59e0b", "#2563eb", "", "red", "#zzz",
+        ] {
+            assert!(!is_red(other), "{other}");
+        }
+        assert_eq!(
+            action_card_class("#1f2937", true, None, false),
+            "gs26-action-card"
+        );
+        assert_eq!(
+            action_card_class("#b91c1c", true, Some(true), true),
+            "gs26-action-card is-danger is-on is-pending"
+        );
+    }
 }

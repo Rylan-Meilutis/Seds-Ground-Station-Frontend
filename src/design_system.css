@@ -100,3 +100,9 @@ details.gs-info > summary::before {
 details.gs-info > summary:focus-visible { outline: 3px solid var(--gs-accent); outline-offset: 2px; }
 details.gs-info[open] > summary { color: var(--gs-text); }
 details.gs-info > :not(summary) { margin: 6px 0 0; padding: 8px 12px; border-left: 2px solid var(--gs-line); max-width: 72ch; }
+
+/* The one dismiss control (telemetry_dashboard/dismiss.rs). */
+.gs26-dismiss { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-width: 32px; padding: 0; margin: 0; border: 1px solid var(--gs-line); border-radius: 50%; background: var(--gs-surface-2); color: var(--gs-text-muted); cursor: pointer; touch-action: manipulation; }
+.gs26-dismiss:hover { color: var(--gs-text); }
+.gs26-dismiss:focus-visible { outline: 2px solid var(--gs-accent, #4f8cff); outline-offset: 2px; }
+.gs26-dismiss svg { width: 14px; height: 14px; }

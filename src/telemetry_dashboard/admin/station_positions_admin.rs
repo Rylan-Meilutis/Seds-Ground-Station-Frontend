@@ -630,7 +630,7 @@ fn site_status_text(status: &launch_site::Status) -> String {
 }
 
 #[component]
-pub(super) fn StationPositionsAdmin() -> Element {
+pub(crate) fn StationPositionsAdmin() -> Element {
     let view_key = super::station_mode_observer::view_key();
     rsx! {for key in [view_key] { StationPositionsEditor {key:"{key}"} }}
 }

@@ -154,51 +154,6 @@ fn the_status_shows_the_reason_and_the_stations_lists() {
 }
 
 #[test]
-fn one_shot_toasts_are_added_once_withdrawn_when_cleared_and_expire() {
-    let mut one = OneShot::default();
-    let pad = vec![(ProblemKey::PadNotSet, "no pad".to_string(), 0)];
-    let shown = next_toasts(&[], &mut one, &pad, 1_000).expect("shown");
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].key, ProblemKey::PadNotSet);
-    // The same reason again: no new toast.
-    assert_eq!(next_toasts(&shown, &mut one, &pad, 2_000), None);
-    // It hides by itself, and does not come back while the reason holds.
-    let expired = next_toasts(&shown, &mut one, &pad, 1_000 + TOAST_MS).expect("expired");
-    assert!(expired.is_empty());
-    assert_eq!(
-        next_toasts(&expired, &mut one, &pad, 2_000 + TOAST_MS),
-        None
-    );
-    // Cleared, then back: a new toast.
-    assert_eq!(next_toasts(&expired, &mut one, &[], 3_000 + TOAST_MS), None);
-    let again = next_toasts(&expired, &mut one, &pad, 4_000 + TOAST_MS).expect("again");
-    assert_eq!(again.len(), 1);
-    // A reason that clears withdraws its toast at once.
-    let gone = next_toasts(&again, &mut one, &[], 5_000 + TOAST_MS).expect("withdrawn");
-    assert!(gone.is_empty());
-}
-
-#[test]
-fn toasts_render_in_the_notification_style_and_dismiss() {
-    let mut dom = VirtualDom::new(|| {
-        *TOASTS.write() = vec![Toast {
-            key: ProblemKey::NoFix,
-            text: "Proximity lock: this device has no GPS fix".into(),
-            shown_ms: 0,
-        }];
-        rsx! { ProximityToasts { border: "#123".to_string(), background: "#456".to_string(), text: "#789".to_string(), font: "f".to_string() } }
-    });
-    dom.rebuild_in_place();
-    let html = dioxus::ssr::render(&dom);
-    assert!(html.contains("data-proximity-toast=\"NoFix\""), "{html}");
-    assert!(
-        html.contains("gs26-message-card") && html.contains("border:1px solid #123"),
-        "{html}"
-    );
-    assert!(html.contains("Dismiss proximity warning"), "{html}");
-}
-
-#[test]
 fn exemptions_toggle_one_name_and_keep_the_rest() {
     let mut list = vec!["A1".to_string(), "G1".to_string()];
     set_exempt(&mut list, "G2", true);
@@ -502,24 +457,6 @@ fn the_device_table_shows_the_station_reason() {
         html.contains("no pad location set at the station"),
         "{html}"
     );
-}
-
-#[test]
-fn the_reporter_publishes_toasts_without_a_borrow_conflict() {
-    // The reporter loop updates the shown list while views may read it; the
-    // update must not hold its read across the write (a release-build panic).
-    let dom = VirtualDom::new(|| rsx! {});
-    dom.in_scope(ScopeId::ROOT, || {
-        *TOASTS.write() = Vec::new();
-        let mut one = OneShot::default();
-        let pad = vec![(ProblemKey::PadNotSet, "no pad".to_string(), 0)];
-        publish_toasts(&mut one, &pad, 1_000);
-        assert_eq!(TOASTS.peek().len(), 1);
-        publish_toasts(&mut one, &pad, 2_000);
-        assert_eq!(TOASTS.peek().len(), 1, "shown once");
-        publish_toasts(&mut one, &[], 3_000);
-        assert!(TOASTS.peek().is_empty(), "withdrawn when it clears");
-    });
 }
 
 #[test]

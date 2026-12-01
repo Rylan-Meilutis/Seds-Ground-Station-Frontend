@@ -30,7 +30,8 @@ fixture+=`try {
  await context.addInitScript(({session,origin})=>localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]})),{session,origin});
  await page.reload();await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();
  await turbo.waitFor();assert(await turbo.isDisabled(),'per-command account permission remains required even with enabled backend policy');
- await page.getByText('Not permitted by your account',{exact:true}).first().waitFor();assert.deepEqual(requests,['Turbocharge'],'permission denial never sends command');
+ // The card says why when tried (one line at the card), never as standing text.
+ assert.equal(await turbo.getAttribute('title'),'Not permitted by your account');await page.locator('[data-action-try="Turbocharge"]').click();await page.locator('[data-action-attempt="Turbocharge"]').getByText('Unavailable: Not permitted by your account',{exact:true}).waitFor();assert.deepEqual(requests,['Turbocharge'],'permission denial never sends command');
  assert.deepEqual(dialogs,[],'actions do not use native/browser confirmation popups');assert.deepEqual(errors,[]);await context.close();
  console.log('PASS actual Wasm legacy/custom layout Turbocharge: one control, exact one command, backend/missing policy gates, no mount command, DOM-only, mobile widths');
 }finally{await browser.close();await new Promise(r=>server.close(r));}`;

@@ -344,7 +344,9 @@ pub(in crate::telemetry_dashboard) fn utc_label(ms: i64) -> String {
 }
 
 /// One line for the header/Actions: always on, and what is being captured.
-pub(super) fn indicator_text(status: &super::RecordingStatusMsg) -> (bool, String) {
+pub(in crate::telemetry_dashboard) fn indicator_text(
+    status: &super::RecordingStatusMsg,
+) -> (bool, String) {
     let recording = status.mode == "recording";
     let mut text = if recording && status.always_on {
         "Recording · always on".to_owned()

@@ -158,18 +158,16 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
     } else {
         "visible"
     };
-    let style = super::actions_tab::btn_style(
-        &theme.border,
-        &theme.panel_background_alt,
-        &theme.text_primary,
-        enabled,
-        super::BlinkMode::None,
-        progress.map(|_| true),
-        true,
-    );
+    let _ = &theme;
+    let class = super::actions_tab::action_card_class("", enabled, progress.map(|_| true), working);
+    let title = if enabled {
+        "Pressurizes with nitrogen to its own Cold Flow target, then isolates and waits. No ignition or countdown.".to_string()
+    } else {
+        reason.clone()
+    };
     rsx! {
-        div {class:"gs26-cold-flow-start",style:"display:grid;gap:6px;min-width:0;",
-            button {r#type:"button",disabled:!enabled,style:"{style}","data-sequence-command":"AutoColdFlow","data-sequence-state":progress.unwrap_or(""),aria_busy:working || progress.is_some(),onclick:move|_|{
+        div {class:"gs26-cold-flow-start gs26-action-cell",
+            button {r#type:"button",disabled:!enabled,class:"gs26-action-control {class}",title:"{title}","data-sequence-command":"AutoColdFlow","data-sequence-state":progress.unwrap_or(""),aria_busy:working || progress.is_some(),onclick:move|_|{
                 let current=status();let epoch=*WS_EPOCH.read();
                 if !requests.current()||disabled||!*super::WS_CONNECTED_SIGNAL.peek()||!current.current_binding()||busy()||pending().is_some()||!available(&current.value,current.requested_at_ms,current.source_epoch,epoch,super::monotonic_now_ms(),auth::can_send_command("AutoColdFlow"),auth::current_status().station_role.as_deref()!=Some("rrls")){return;}
                 let backend=UrlConfig::base_http();let token=auth::current_token();let identity=current.identity.clone();
@@ -189,14 +187,10 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
                     busy.set(false);
                 });
             },
-                span {style:"min-width:0;flex:1 1 auto;",
-                    span {style:"display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25;", "Auto Cold Flow"}
-                    span {title:reason.clone(),style:"display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-height:1.3em;overflow:hidden;margin-top:2px;font-size:11px;line-height:1.3;font-weight:400;white-space:normal;overflow-wrap:anywhere;",if !enabled {"{reason}"}}
-                }
-                span {"aria-hidden":badge.is_empty(),style:"visibility:{badge_visibility};flex:0 0 auto;padding:0.14rem 0.42rem;border-radius:999px;border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.18);color:rgba(255,255,255,0.82);font-size:0.68rem;font-weight:800;line-height:1;text-transform:uppercase;letter-spacing:0.04em;", "{badge}"}
+                span {class:"gs26-action-name","Auto Cold Flow"}
+                span {class:"gs26-action-badge","aria-hidden":badge.is_empty(),"data-empty":if badge_visibility=="hidden" {"true"}, "{badge}"}
             }
-            small {style:"color:var(--gs-text-muted);line-height:1.4;","Pressurizes with nitrogen to its own Cold Flow target, then isolates and waits. No ignition or countdown."}
-            if !message().is_empty(){p {role:"status",style:"margin:0;","{message}"}}
+            if !message().is_empty(){p {role:"status",class:"gs26-action-attempt",style:"color:var(--gs-text);","{message}"}}
         }
     }
 }

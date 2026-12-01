@@ -47,7 +47,7 @@ fn root() -> Element {
     if VIEW.with(|v| *v.borrow()) == "replay" {
         rsx! {dashboard::recorded_replay_controls::RecordedReplayControls{broadcast:dashboard::live_stream_tab::BroadcastState::default()}}
     } else {
-        rsx! {dashboard::admin_console::AdminConsole{on_exit:|_|{},on_navigate:|_|{}}}
+        rsx! {dashboard::admin_console::UsersAndPermissions{}}
     }
 }
 fn session(token: &str) {

@@ -38,7 +38,7 @@ fn toggle_block(status: &Status) -> Option<&str> {
 }
 
 #[component]
-pub(super) fn SequenceAccessAdmin() -> Element {
+pub(crate) fn SequenceAccessAdmin() -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut status = use_signal(|| None::<Status>);
     let mut message = use_signal(String::new);

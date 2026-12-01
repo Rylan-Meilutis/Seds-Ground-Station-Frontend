@@ -55,6 +55,30 @@ mod sequence_action_tests;
 #[cfg(test)]
 mod physical_confirmation_tests;
 
+/// The Actions tab's one stylesheet (cards, grid, sections, status area).
+const ACTIONS_CSS: &str = include_str!("actions_tab.css");
+
+/// One line of the status area: the problem in a few words, detail behind (i).
+#[component]
+fn StatusLine(tone: &'static str, text: String, detail: String) -> Element {
+    if text.trim().is_empty() {
+        return rsx! {};
+    }
+    let class = match tone {
+        "danger" => "gs26-status-line is-danger",
+        "info" => "gs26-status-line is-info",
+        _ => "gs26-status-line",
+    };
+    rsx! {
+        p { class, "data-status-line": tone, role: if tone == "danger" { "alert" } else { "status" },
+            span { class: "gs26-status-text", "{text}" }
+            if !detail.trim().is_empty() {
+                super::info_modal::InfoButton { title: text.clone(), body: detail }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn ActionsTab(
     layout: ActionsTabLayout,
@@ -64,6 +88,8 @@ pub fn ActionsTab(
     theme: ThemeConfig,
 ) -> Element {
     let mut supply_gesture = use_signal(|| None::<SupplyGesture>);
+    // The last refused attempt on a disabled control: (command, line, detail).
+    let mut attempt = use_signal(|| None::<(String, String, Option<String>)>);
     // Operator open/closed choices per storage key (operator + mode), read
     // from storage once; `section_revision` re-renders after a toggle.
     let section_choices = use_hook(|| {
@@ -315,31 +341,63 @@ pub fn ActionsTab(
                     .unwrap_or_default();
                 (section, open, summary, rows)
             })
+            // A section with nothing in it is not shown (Safety always has
+            // the readiness and recovery panels).
+            .filter(|(section, _, _, rows)| !rows.is_empty() || *section == ActionSection::Safety)
             .collect();
     let gse_status_section = gse_status_section(&section_views);
+    let rrls = auth::current_status().station_role.as_deref() == Some("rrls");
+    let recording_ok = super::recording_store_view::indicator_text(&recording_status.read()).0;
+    let proxy_status = super::COMMAND_PROXY_STATUS.read().clone();
+    let send_error = super::COMMAND_SEND_ERROR.read().clone();
+    let proxy_message = super::COMMAND_PROXY_MESSAGE.read().clone();
+    let status_unavailable = operational_status.read()["unavailable"].as_bool() == Some(true);
     rsx! {
         div {
             class: "gs26-actions-body",
-            style: "
-                padding:var(--gs-space-4);
-                display:flex;
-                flex-direction:column;
-                gap:var(--gs-space-3);
-                width:100%;
-                max-width:none;
-                box-sizing:border-box;
-                align-self:stretch;
-            ",
             style { "{ACTION_BLINK_CSS}" }
-            h2 { style: "margin:0; color:{theme.text_primary}; font-size:var(--gs-text-lg);", "{translate_text(\"Actions\")}" }
-            super::proximity_lock_view::ProximityStaleWarnings {}
+            style { {ACTIONS_CSS} }
+            style { {super::info_modal::INFO_CSS} }
+            h2 { class: "gs26-actions-title", "{translate_text(\"Actions\")}" }
+            // The one status area: a line per real problem, detail behind (i).
+            div { class: "gs26-actions-status", "data-actions-status": "", "aria-label": "Actions status",
+                if abort_only_mode {
+                    StatusLine { tone: "danger", text: translate_text("Actions disabled (header toggle)"), detail: translate_text("Disable Actions is on in the header. Every action and flight-state button except Abort is disabled until it is turned off.") }
+                }
+                if !software_buttons_enabled {
+                    StatusLine { tone: "warn", text: translate_text("Software controls disabled by the station"), detail: action_buttons_disabled_message(&action_policy.read()) }
+                }
+                if let Some(error) = send_error {
+                    StatusLine { tone: "danger", text: error, detail: String::new() }
+                }
+                if status_unavailable {
+                    StatusLine { tone: "warn", text: "Sequence and panel status unavailable".to_string(), detail: String::new() }
+                }
+                if !recording_ok {
+                    StatusLine { tone: "warn", text: super::recording_store_view::indicator_text(&recording_status.read()).1, detail: String::new() }
+                }
+                if rrls {
+                    StatusLine { tone: "info", text: super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), true), detail: String::new() }
+                    StatusLine { tone: "info", text: primary_proxy_message(proxy_status.as_ref()), detail: String::new() }
+                    if let Some(status) = proxy_status.as_ref().filter(|status| !status.available) {
+                        StatusLine { tone: "warn", text: format!("Primary command control unavailable: {}", status.reason), detail: String::new() }
+                        if super::settings_navigation::proxy_needs_pairing(status.paired, &status.reason) {
+                            super::settings_navigation::StationPairingShortcut {}
+                        }
+                    }
+                    if let Some(message) = proxy_message {
+                        StatusLine { tone: "info", text: message, detail: String::new() }
+                    }
+                }
+                super::igt_view::CurrentLaunchLatch {}
+                super::recovery_status::RecoveryStatus {}
+            }
             for (section, open, summary, rows) in section_views.iter() {
                 section {
                     key: "{section.id()}",
                     class: "gs26-action-section",
                     "data-section": section.id(),
                     "aria-labelledby": "gs26-actions-section-{section.id()}-heading",
-                    style: "display:flex; flex-direction:column; gap:var(--gs-space-3); width:100%; min-width:0; box-sizing:border-box;",
                     if section.collapsible() {
                         h3 { style: "margin:0; min-width:0;",
                             button {
@@ -349,7 +407,6 @@ pub fn ActionsTab(
                                 "aria-expanded": if *open { "true" } else { "false" },
                                 "aria-controls": "gs26-actions-section-{section.id()}",
                                 "data-badge": summary.badge().unwrap_or(""),
-                                style: "{section_header_style(&theme)}",
                                 onclick: {
                                     let section = *section;
                                     let open = *open;
@@ -367,84 +424,49 @@ pub fn ActionsTab(
                                 },
                                 span { "aria-hidden": "true", style: "flex:0 0 auto; width:1em;", if *open { "▾" } else { "▸" } }
                                 span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }
-                                span { class: "gs26-action-section-count", style: "flex:0 0 auto; font-size:var(--gs-text-xs); font-weight:600; color:{theme.text_muted};", "{summary.count_label()}" }
+                                span { class: "gs26-action-section-count", "{summary.count_label()}" }
                                 if let Some(badge) = summary.badge() {
-                                    span {
-                                        class: "gs26-action-section-badge",
-                                        style: "flex:0 0 auto; padding:0.14rem 0.5rem; border-radius:999px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.68rem; font-weight:800; line-height:1.2; text-transform:uppercase; letter-spacing:0.04em;",
-                                        "{translate_text(badge)}"
-                                    }
+                                    span { class: "gs26-action-section-badge gs-badge gs-badge--warn", "{translate_text(badge)}" }
                                 }
                             }
                         }
                     } else {
-                        h3 { id: "gs26-actions-section-{section.id()}-heading", class: "gs-section-label", style: "margin:0;", "{translate_text(section.label())}" }
+                        // Not collapsible: the same header, without the toggle.
+                        h3 { id: "gs26-actions-section-{section.id()}-heading",
+                            div { class: "gs26-action-section-toggle", style: "cursor:default;",
+                                span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }
+                                if !rows.is_empty() {
+                                    span { class: "gs26-action-section-count", "{summary.count_label()}" }
+                                }
+                            }
+                        }
                     }
                     if *open {
                         div {
                             id: "gs26-actions-section-{section.id()}",
-                            style: "display:flex; flex-direction:column; gap:var(--gs-space-3); width:100%; max-width:none; min-width:0; box-sizing:border-box; align-self:stretch;",
+                            class: "gs26-action-section-body",
                             if *section == ActionSection::GroundTest {
                                 super::igt_view::GroundTestPanel {inhibited:abort_only_mode,retry_in_section:sd_retry_in_ground_test}
                             }
                             if *section == ActionSection::Safety {
-                            super::recording_store_view::RecordingIndicator {status: recording_status}
-                            super::igt_view::CurrentLaunchLatch {}
-                            super::board_abort_readiness::BoardAbortReadiness {show_hitl_interlocks:true}
-                            section {"aria-label":"Recovery actions",class:"gs26-actions-stack",
-                                super::recovery_status::RecoveryStatus {}
-                                super::recovery_marker::RecoveryMarker {}
-                            }
-                            if auth::current_status().station_role.as_deref() == Some("rrls") {
-                                p {role:"status",
-                                    {super::station_mode::description(&super::station_mode::OPERATING_MODE.read(), true)}
+                                div { class: "gs26-action-panel", super::board_abort_readiness::BoardAbortReadiness {show_hitl_interlocks:true} }
+                                div { class: "gs26-action-panel", "aria-label": "Recovery actions", super::recovery_marker::RecoveryMarker {} }
+                                div { class: "gs26-action-grid gs26-actions-row",
+                                    super::board_recovery_panel::ResetAllBoards {}
+                                    UnavailableControls {policy:action_policy_snapshot.clone(),actions:visible_actions.iter().map(|action|(action.cmd.clone(),action.label.clone())).collect(),theme:theme.clone()}
                                 }
-                            }
-                            if auth::current_status().station_role.as_deref() == Some("rrls") {
-                                p { role:"status",
-                                    {primary_proxy_message(super::COMMAND_PROXY_STATUS.read().as_ref())}
-                                }
-                                if let Some(status) = super::COMMAND_PROXY_STATUS.read().as_ref().filter(|status| !status.available) {
-                                    p {role:"status", "Primary command control unavailable: {status.reason}"}
-                                    if super::settings_navigation::proxy_needs_pairing(status.paired, &status.reason) {
-                                        super::settings_navigation::StationPairingShortcut {}
-                                    }
-                                }
-                                if let Some(message) = super::COMMAND_PROXY_MESSAGE.read().clone() {
-                                    p {role:"status", "{message}"}
-                                }
-                            }
-                            if let Some(error) = super::COMMAND_SEND_ERROR.read().clone() {
-                                div {role:"alert",style:"padding:10px 12px;border-radius:8px;color:{theme.error_text};background:{theme.error_background};border:1px solid {theme.error_border};font-size:0.95rem;line-height:1.45;min-width:0;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box;","{error}"}
-                            }
-                            if abort_only_mode {
-                                p {class:"gs-notice gs-notice--danger",
-                                    "{translate_text(\"Disable Actions is enabled. All action and flight-state buttons except Abort are disabled.\")}"
-                                }
-                            }
-                            if !software_buttons_enabled {
-                                p {class:"gs-notice gs-notice--warn",
-                                    "{action_buttons_disabled_message(&action_policy.read())}"
-                                }
-                            }
-                            div {class:"gs26-actions-row",style:"display:flex;flex-wrap:wrap;gap:var(--gs-space-2);align-items:center;",
-                                super::board_recovery_panel::ResetAllBoards {}
-                                UnavailableControls {policy:action_policy_snapshot.clone(),actions:visible_actions.iter().map(|action|(action.cmd.clone(),action.label.clone())).collect(),theme:theme.clone()}
-                            }
                                 if visible_actions.is_empty() {
-                                    div {
-                                        style: "padding:12px; border:1px solid {theme.border}; border-radius:12px; background:{theme.panel_background}; color:{theme.text_muted}; font-size:13px;",
-                                        "{translate_text(\"No actions are available for this user.\")}"
-                                    }
+                                    p { class: "gs-notice", "{translate_text(\"No actions are available for this user.\")}" }
                                 }
                             }
                             for row in rows.iter() {
                                 match row {
                                     ActionLayoutRow::Heading(label) => rsx! {
                                         if *label==GSE_SEQUENCE_GROUP {
-                                            h4 {class:"gs-section-label",style:"margin:0;","{label}"}
+                                            h4 {class:"gs26-action-group-label","{label}"}
                                         }
                                         if *label==GSE_SEQUENCE_GROUP && gse_status_section==Some(*section) {
+                                          div {class:"gs26-action-panel","data-gse-sequence-panel":"",
                                             if auth::current_status().station_role.as_deref()==Some("rrls") {
                                                 p {"Pressure limits, dry self-test confirmation and qualification changes must be made at the primary ground station."}
                                             }
@@ -457,8 +479,8 @@ pub fn ActionsTab(
                                             }
                                             super::gse_panel::TankSensorFault { detail: super::gse_panel::tank_sensor_fault(&operational_status.read()["overpressure"]).unwrap_or_default() }
                                             if operational_status.read()["request_gate"]["flight_state"].as_str() == Some("Aborted") || operational_status.read()["automatic_abort_claimed"].as_bool().unwrap_or(false) {super::gse_panel::ClearGseAbort {}}
-                                            super::gse_panel::InfoNote {summary:"Before the valve test",paragraphs:vec!["Set the empty-tank PT acceptance limit in Settings → Ground Station → GSE limits and plumbing before starting the valve test.".into()]}
-                                            label {for confirm_key in [format!("self-test-confirm-{}-{}", self_test_confirmation.read().serial(), self_test_confirmation.read().busy())] {input {key:"{confirm_key}",r#type:"checkbox",checked:self_test_confirmation.read().confirmed(),disabled:auth::current_status().station_role.as_deref()==Some("rrls")||self_test_confirmation.read().busy()||self_test_confirmation.read().exhausted()||abort_only_mode||!auth::can_send_command("ValveSelfTest"),onchange:{let self_test_alive=self_test_alive.clone();move |event| {
+                                            div {class:"gs26-check-row",
+                                            label {style:"display:flex;align-items:center;gap:var(--gs-space-2);min-width:0;",for confirm_key in [format!("self-test-confirm-{}-{}", self_test_confirmation.read().serial(), self_test_confirmation.read().busy())] {input {key:"{confirm_key}",r#type:"checkbox",checked:self_test_confirmation.read().confirmed(),disabled:auth::current_status().station_role.as_deref()==Some("rrls")||self_test_confirmation.read().busy()||self_test_confirmation.read().exhausted()||abort_only_mode||!auth::can_send_command("ValveSelfTest"),onchange:{let self_test_alive=self_test_alive.clone();move |event| {
                                                 if abort_only_mode||auth::current_status().station_role.as_deref()==Some("rrls")||!auth::can_send_command("ValveSelfTest") {return;}
                                                 let mut next=self_test_confirmation.peek().clone();
                                                 let ticket=next.begin(event.checked(),*super::WS_EPOCH.peek(),super::monotonic_now_ms());
@@ -476,38 +498,29 @@ pub fn ActionsTab(
                                                     if next.finish(ticket,result.map(|_|()),super::monotonic_now_ms()){self_test_confirmation.set(next);}
                                                 });
                                             }}}} " Unlock dry valve self-test: I confirm gas supplies are isolated and the area is clear" }
-                                            p {role:"status","{self_test_confirmation.read().notice.text()}"}
+                                            super::info_modal::InfoButton {title:"Dry valve self-test".to_string(),body:"Set the empty-tank PT acceptance limit in Settings → Ground Station → GSE limits and plumbing before starting the valve test.".to_string()}
+                                            }
+                                            if !self_test_confirmation.read().notice.is_prompt() {
+                                                p {role:"status","{self_test_confirmation.read().notice.text()}"}
+                                            }
                                             super::gse_panel::QualificationStatus {status:operational_status,disabled:abort_only_mode}
                                             super::gse_panel::HitlNitrogenOverride {status:operational_status,disabled:abort_only_mode}
-                                            details {summary {"Sequence diagnostics"} p {role:"status",style:"font-size:12px;user-select:text;", "{gse_request_gate}"}}
+                                            details {class:"gs-info",summary {"Sequence diagnostics"} p {role:"status",style:"user-select:text;", "{gse_request_gate}"}}
+                                          }
                                         }
                                     },
                                     ActionLayoutRow::ColdFlow => rsx! {
-                                        super::cold_flow::AutoColdFlow {status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
-                                    },
-                                    ActionLayoutRow::Spacer => rsx! {
-                                        div {
-                                            style: "height:var(--gs-space-1);"
+                                        div {class:"gs26-action-grid",
+                                            super::cold_flow::AutoColdFlow {status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
                                         }
                                     },
+                                    ActionLayoutRow::Spacer => rsx! {},
                                     ActionLayoutRow::Items(items) => rsx! {
                                         div {
-                                            style: "
-                                                display:grid;
-                                                grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-                                                gap:var(--gs-space-3);
-                                                align-items:stretch;
-                                                width:100%;
-                                                max-width:none;
-                                                box-sizing:border-box;
-                                            ",
+                                            class: "gs26-action-grid",
                                             for item in items.iter() {
                                                 match item {
-                                                    ActionRowItem::Spacer => rsx! {
-                                                        div {
-                                                            style: "min-width:32px;"
-                                                        }
-                                                    },
+                                                    ActionRowItem::Spacer => rsx! {},
                                                     ActionRowItem::Action(action) if action.cmd == super::station_recover::COMMAND => rsx! {
                                                         super::station_recover::RecoverStationControl { view: station_recovery.clone().unwrap_or_default() }
                                                     },
@@ -516,7 +529,7 @@ pub fn ActionsTab(
                                                         super::igt_view::IgtTicketControl { cmd: action.cmd.clone(), inhibited: abort_only_mode }
                                                     },
                                                     ActionRowItem::Action(action) if action.cmd == super::radio_reject_test::COMMAND => rsx! {
-                                                        super::radio_reject_test::RadioTestControl {}
+                                                        div { class: "gs26-action-panel", style: "grid-column:1/-1;", super::radio_reject_test::RadioTestControl {} }
                                                     },
                                                     ActionRowItem::Action(action) => {
                                                         let control = action_policy_snapshot
@@ -563,7 +576,16 @@ pub fn ActionsTab(
                                                         } else {
                                                             None
                                                         };
-                                                        let reason_text = disabled_reason.unwrap_or("");
+                                                        // Locked by a show-on-attempt reason alone (the proximity
+                                                        // lock): a lock badge now, the station's line on a try.
+                                                        let station_reason = dispatch_control.and_then(backend_disabled_reason);
+                                                        let attempt_message = dispatch_control
+                                                            .and_then(|c| c.attempt_message.clone())
+                                                            .filter(|_| !enabled && disabled_reason == station_reason);
+                                                        let locked = attempt_message.is_some();
+                                                        let attempt_line = attempt_message.clone().or_else(|| disabled_reason.map(|reason| format!("Unavailable: {}", reason.trim_end_matches('.'))));
+                                                        let attempt_detail = if locked { station_reason.map(str::to_owned) } else { None };
+                                                        let shown_attempt = attempt.read().as_ref().filter(|(cmd, _, _)| !enabled && *cmd == action.cmd).map(|(_, line, detail)| (line.clone(), detail.clone()));
 
                                                         let sequence = SEQUENCE_INDICATOR_COMMANDS.iter().position(|command| *command==action.cmd)
                                                             .and_then(|index| displayed_sequence.read()[index]);
@@ -594,11 +616,18 @@ pub fn ActionsTab(
                                                         let progress_detail = progress.as_ref().map(|p| p.detail.clone()).unwrap_or_default();
                                                         let progress_busy = progress.as_ref().is_some_and(|p| p.busy);
                                                         let command_source = format!("action:{}", action.cmd);
+                                                        let card_class = action_card_class(&action.bg, enabled, actuated, sequence.is_some() || progress_busy);
+                                                        let animation = action_animation_style(enabled, blink, actuated);
                                                         rsx! {
+                                                          div { class: "gs26-action-cell",
+                                                           div { class: "gs26-action-hit",
                                                             button {
-                                                                class: "gs26-action-control",
-                                                                style: "{btn_style(&action.border, &action.bg, &action.fg, enabled, blink, actuated, action.group == \"GSE sequence actions\" && !physical_output_action(&action.cmd))} {progress_animation}",
+                                                                r#type: "button",
+                                                                class: "gs26-action-control {card_class}",
+                                                                style: "{animation} {progress_animation}",
                                                                 disabled: !enabled,
+                                                                title: "{disabled_reason.unwrap_or(\"\")}",
+                                                                "data-locked": if locked { "true" } else { "false" },
                                                                 aria_busy: sequence == Some(super::sequence_indicator::Progress::Running) || progress_busy,
                                                                 "data-progress": progress_state,
                                                                 "data-sequence-state": sequence_label,
@@ -659,7 +688,14 @@ pub fn ActionsTab(
                                                                     let cmd = dispatch_cmd.clone();
                                                                     let base = action.cmd.clone();
                                                                     let source = command_source.clone();
+                                                                    let line = attempt_line.clone();
+                                                                    let detail = attempt_detail.clone();
                                                                     move |event| {
+                                                                        // A try on a disabled card: one short line at this card.
+                                                                        if !enabled {
+                                                                            if let Some(line) = line.clone() { attempt.set(Some((base.clone(), line, detail.clone()))); }
+                                                                            return;
+                                                                        }
                                                                         let chosen = if is_supply {
                                                                             let original = supply_gesture.write().take();
                                                                             let Some(gesture) = original else { super::clear_command_feedback_latches(); return; };
@@ -673,30 +709,42 @@ pub fn ActionsTab(
                                                                         if enabled { super::command_click(&source, &chosen, &event, false); }
                                                                     }
                                                                 },
-                                                                span { class:"gs26-action-copy",style: "min-width:0; flex:1 1 auto;",
-                                                                    span {title:"{action.label}",style:if cosmetic_output_action(&action.cmd) {"display:block;white-space:nowrap;line-height:1.25;"} else {"display:block;overflow-wrap:break-word;white-space:normal;line-height:1.25;"}, "{action.label}"}
-                                                                    if cosmetic_output_action(&action.cmd) {
-                                                                        span {title:"{requested_label}; {network_label}",style:"display:block;font-size:11px;font-weight:400;line-height:1.3;white-space:normal;overflow-wrap:anywhere;", "{requested_label}; {network_label}"}
-                                                                    }
-                                                                    if !progress_detail.is_empty() {
-                                                                        span {role:"status",title:"{progress_detail}",style:"display:block;margin-top:2px;font-size:11px;line-height:1.3;font-weight:700;white-space:normal;overflow-wrap:anywhere;", "{progress_detail}"}
-                                                                    }
-                                                                    if action.cmd == super::igt::SD_RETRY {
-                                                                        super::igt_view::SdState {view:super::igt::sd_view(super::igt::IGT_STATUS.read().as_ref())}
-                                                                    }
-                                                                    if action.group == "GSE sequence actions" && latch_reason.is_none() {
-                                                                        span {title:disabled_reason.unwrap_or(""),style:"display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-height:1.3em;overflow:hidden;margin-top:2px;font-size:11px;line-height:1.3;font-weight:400;white-space:normal;overflow-wrap:anywhere;", "{reason_text}"}
-                                                                    } else if disabled_reason.is_some() {
-                                                                        span {title:disabled_reason.unwrap_or(""),style:"display:block;margin-top:2px;font-size:11px;line-height:1.3;font-weight:400;white-space:normal;overflow-wrap:anywhere;", "{reason_text}"}
-                                                                    }
-                                                                }
-                                                                    span {
-                                                                        class:"gs26-action-badge",
-                                                                        "aria-hidden": enabled && !unconfirmed && sequence_label.is_empty(),
-                                                                        style: "visibility:{badge_visibility};flex:0 0 auto; padding:0.14rem 0.42rem; border-radius:999px; border:1px solid rgba(255,255,255,0.16); background:rgba(0,0,0,0.18); color:rgba(255,255,255,0.82); font-size:0.68rem; font-weight:800; line-height:1; text-transform:uppercase; letter-spacing:0.04em;",
+                                                                span { class: "gs26-action-name", title: "{action.label}", "data-cosmetic": if cosmetic_output_action(&action.cmd) { "true" }, "{action.label}" }
+                                                                span {
+                                                                    class: "gs26-action-badge",
+                                                                    "data-empty": if badge_visibility == "hidden" && !locked { "true" },
+                                                                    "aria-hidden": enabled && !unconfirmed && sequence_label.is_empty(),
+                                                                    title: if cosmetic_output_action(&action.cmd) { "{requested_label}; {network_label}" } else { "{progress_detail}" },
+                                                                    if locked {
+                                                                        svg { view_box: "0 0 16 16", "aria-hidden": "true", path { d: "M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 0 0-4 0v2z", fill: "currentColor" } }
+                                                                        "{translate_text(\"Locked\")}"
+                                                                    } else {
                                                                         "{translate_text(badge_label)}"
                                                                     }
+                                                                }
                                                             }
+                                                            // A disabled button gets no clicks: a try lands on this
+                                                            // cover and says why, at this card.
+                                                            if !enabled && attempt_line.is_some() {
+                                                                span { class: "gs26-action-try", "aria-hidden": "true", "data-action-try": "{action.cmd}",
+                                                                    onclick: {
+                                                                        let cmd = action.cmd.clone();
+                                                                        let line = attempt_line.clone();
+                                                                        let detail = attempt_detail.clone();
+                                                                        move |_| { if let Some(line) = line.clone() { attempt.set(Some((cmd.clone(), line, detail.clone()))); } }
+                                                                    },
+                                                                }
+                                                            }
+                                                           }
+                                                            if let Some((line, detail)) = shown_attempt {
+                                                                p { class: "gs26-action-attempt", role: "alert", "data-action-attempt": "{action.cmd}",
+                                                                    span { "{line}" }
+                                                                    if let Some(detail) = detail {
+                                                                        super::info_modal::InfoButton { title: action.label.clone(), body: detail }
+                                                                    }
+                                                                }
+                                                            }
+                                                          }
                                                         }
                                                     }
                                                 }
@@ -708,9 +756,6 @@ pub fn ActionsTab(
                         }
                     }
                 }
-            }
-            if operational_status.read()["unavailable"].as_bool()==Some(true) {
-                p {role:"alert","Sequence and panel status unavailable"}
             }
             super::gse_panel::PhysicalPanelStatus {status:operational_status}
 

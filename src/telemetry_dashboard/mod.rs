@@ -25,7 +25,10 @@ use actions::{
     action_sections, actions_tab, auto_vent_notice, command_confirmation, command_owner,
     disabled_reason, gse_panel, launch_zero_notice, neutral_request_owner,
 };
-use admin::{admin_console, station_recover};
+use admin::{
+    admin_console, host_power_admin, physical_panel_admin, sequence_access_admin,
+    station_pairing_admin, station_positions_admin, station_recover,
+};
 use alerts::{alert_conditions, messages_tab, notifications_tab};
 pub use alerts::{errors_tab, warnings_tab};
 #[cfg(test)]
@@ -203,6 +206,7 @@ pub use dashboard_settings::*;
 mod dashboard_connection;
 pub use dashboard_connection::*;
 mod dashboard_component;
+pub(crate) mod dismiss;
 pub use dashboard_component::*;
 mod dashboard_transport;
 #[path = "native_session.rs"]

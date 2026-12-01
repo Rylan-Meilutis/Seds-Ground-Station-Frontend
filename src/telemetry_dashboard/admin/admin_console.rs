@@ -279,11 +279,12 @@ enum Pending {
 /// Search and filters appear once the list is long enough to need them.
 const FILTER_THRESHOLD: usize = 6;
 
+/// Settings > Ground Station > Users and permissions: every account, its
+/// role, permissions, command list, calibration access, sign-in and
+/// password, and new accounts. Administrators only (the category is shown
+/// only to them).
 #[component]
-pub(in crate::telemetry_dashboard) fn AdminConsole(
-    on_exit: EventHandler<()>,
-    on_navigate: EventHandler<String>,
-) -> Element {
+pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
     let authority = neutral_request_owner::use_factory();
     // `accounts` holds editable drafts; `saved` is the last server copy.
     let mut accounts = use_signal(Vec::<Account>::new);
@@ -319,10 +320,10 @@ pub(in crate::telemetry_dashboard) fn AdminConsole(
     });
     let status = crate::auth::current_status();
     if !status.authenticated || !status.roles.iter().any(|role| role == ADMIN) {
-        return rsx! {main {p {"Application administrator required"}button {onclick:move |_|on_exit.call(()),"Back to dashboard"}}};
+        return rsx! {p {role:"status","Application administrator required"}};
     }
     if !authority.current() {
-        return rsx! {main {{neutral_request_owner::retired_notice()} button {onclick:move |_|on_exit.call(()),"Back to settings"}}};
+        return rsx! {div {role:"status",{neutral_request_owner::retired_notice()}}};
     }
     let me = status.username.clone();
     let report = move |text: String, error: bool| {
@@ -436,16 +437,7 @@ pub(in crate::telemetry_dashboard) fn AdminConsole(
     rsx! {
         style {{include_str!("../controls.css")}}
         style {{include_str!("admin_console.css")}}
-        main {class:"gs26-admin","aria-label":"Administration",
-            header {h1 {"Administration"}button {onclick:move |_|on_exit.call(()),"Back to settings"}}
-            nav {"aria-label":"Administration tools",
-                button {onclick:move |_|on_navigate.call("views".into()),"Dashboard views"}
-            }
-            super::station_positions_admin::StationPositionsAdmin {}
-            super::station_pairing_admin::StationPairingAdmin {}
-            super::sequence_access_admin::SequenceAccessAdmin {}
-            super::physical_panel_admin::PhysicalPanelAdmin {}
-            super::host_power_admin::StationPowerAdmin {}
+        div {class:"gs26-admin-users","aria-label":"Users and permissions",style:"display:grid;gap:12px;",
             if *failed.read() {
                 p {class:"admin-message admin-error",role:"alert","{message}"}
             } else {
@@ -453,20 +445,26 @@ pub(in crate::telemetry_dashboard) fn AdminConsole(
             }
             section {class:"admin-users","aria-labelledby":"admin-users-title",
                 div {class:"admin-users-head",
-                    h2 {id:"admin-users-title","Users & access"}
+                    h3 {id:"admin-users-title","Accounts"}
                     if *loaded.read() {span {class:"admin-count","{total} accounts · {active} active"}}
                 }
                 p {class:"admin-hint","Administrators always have every permission. Other accounts get exactly the permissions ticked for them."}
                 if show_filters {
                     div {class:"admin-filters",
                         label {"Search accounts" input {r#type:"search",value:"{query}",placeholder:"Name",autocomplete:"off",oninput:move |e|query.set(e.value())}}
-                        label {"Show" select {value:"{filter}",onchange:move |e|filter.set(e.value()),
-                            option {value:"all","All accounts"}
-                            option {value:"admin","Administrators"}
-                            option {value:"custom","Other roles"}
-                            option {value:"active","Active"}
-                            option {value:"disabled","Disabled"}
-                        }}
+                        crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                            label: "Show".to_string(),
+                            test_id: "admin-user-filter".to_string(),
+                            value: filter.read().clone(),
+                            options: vec![
+                                crate::telemetry_dashboard::settings::form_controls::SelectOption::new("all", "All accounts"),
+                                crate::telemetry_dashboard::settings::form_controls::SelectOption::new("admin", "Administrators"),
+                                crate::telemetry_dashboard::settings::form_controls::SelectOption::new("custom", "Other roles"),
+                                crate::telemetry_dashboard::settings::form_controls::SelectOption::new("active", "Active"),
+                                crate::telemetry_dashboard::settings::form_controls::SelectOption::new("disabled", "Disabled"),
+                            ],
+                            onchange: move |value: String| filter.set(value),
+                        }
                     }
                 }
                 if !*loaded.read() && !*failed.read() {p {"Loading accounts…"}}
@@ -569,7 +567,7 @@ pub(in crate::telemetry_dashboard) fn AdminConsole(
             }
             section {class:"admin-add","aria-labelledby":"admin-add-title",
                 details {
-                    summary {h2 {id:"admin-add-title","Add user"}}
+                    summary {h3 {id:"admin-add-title","Add user"}}
                     div {class:"admin-new",
                         label {class:"admin-field","Username" input {value:username.read().clone(),maxlength:"64",autocomplete:"off",oninput:move |e|username.set(e.value())}}
                         label {class:"admin-field","Temporary password" input {r#type:"password",value:password.read().clone(),minlength:"12",maxlength:"128",autocomplete:"new-password",oninput:move |e|password.set(e.value())}}
