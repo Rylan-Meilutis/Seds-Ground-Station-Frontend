@@ -11,6 +11,79 @@ use super::*;
 use serde::Deserialize;
 
 pub(crate) const POLL_MS: u64 = 10_000;
+
+/// FNV-1a 64, the hash the station uses for its versions.
+pub(crate) fn fnv64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// This app build: version, build number and a hash of the topologies built
+/// into it. Every client cache of station definitions (the saved layout, the
+/// vehicle geometry, a live view's mount key) carries it, so a new build
+/// never shows what an older one cached or computed.
+pub(crate) fn app_build_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let (version, build) = super::version_page::app_version_and_build();
+        let mut bundled = Vec::new();
+        for (id, text) in super::live_diagrams::topology::BUNDLED {
+            bundled.extend_from_slice(id.as_bytes());
+            bundled.extend_from_slice(text.as_bytes());
+        }
+        build_id(&version, &build, &bundled)
+    })
+}
+
+fn build_id(version: &str, build: &str, bundled: &[u8]) -> String {
+    let clean = |text: &str| -> String {
+        text.chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect()
+    };
+    format!(
+        "{}_b{}_{:08x}",
+        clean(version),
+        clean(build),
+        fnv64(bundled) as u32
+    )
+}
+
+/// Where the app records the build its definition caches belong to.
+const CACHE_BUILD_KEY: &str = "gs_definition_cache_build_v1";
+/// Saved definitions a build keeps: the layout and the vehicle geometry.
+const CACHE_PREFIXES: &[&str] = &[
+    super::dashboard_storage::LAYOUT_CACHE_KEY_PREFIX,
+    super::vehicle_geometry::CACHE_KEY_PREFIX,
+];
+
+/// Whether caches saved by `stored` may be read by `current`.
+pub(crate) fn cache_belongs_to(stored: Option<&str>, current: &str) -> bool {
+    stored == Some(current)
+}
+
+/// The cache key segment of this build. The first call in a process drops
+/// every definition cache another build saved (and records this build), so
+/// nothing an older build cached is restored, even briefly before the
+/// station answers.
+pub(crate) fn cache_build_segment() -> &'static str {
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    let current = app_build_id();
+    CHECKED.call_once(|| {
+        let stored = persist::get_string(CACHE_BUILD_KEY);
+        if !cache_belongs_to(stored.as_deref(), current) {
+            for prefix in CACHE_PREFIXES {
+                persist::remove_prefix(prefix);
+            }
+            persist::set_string(CACHE_BUILD_KEY, current);
+        }
+    });
+    current
+}
 pub(crate) const PATH: &str = "/api/definitions/version";
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -109,6 +182,33 @@ mod tests {
                 diagrams: diagrams.into(),
             },
         }
+    }
+
+    #[test]
+    fn a_new_app_build_discards_what_an_older_one_cached() {
+        let a = build_id("0.4.0", "43", b"flight");
+        assert_eq!(a, build_id("0.4.0", "43", b"flight"), "the same build");
+        assert_ne!(a, build_id("0.4.0", "44", b"flight"), "a new build number");
+        assert_ne!(a, build_id("0.4.1", "43", b"flight"), "a new version");
+        assert_ne!(
+            a,
+            build_id("0.4.0", "43", b"flight v2"),
+            "new bundled diagrams"
+        );
+        assert!(
+            a.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "{a}"
+        );
+        assert!(cache_belongs_to(Some(&a), &a), "neither changed: reused");
+        assert!(
+            !cache_belongs_to(None, &a),
+            "saved before builds were recorded"
+        );
+        assert!(
+            !cache_belongs_to(Some("0_4_0_b42_00000000"), &a),
+            "an older build"
+        );
+        assert_eq!(cache_build_segment(), app_build_id());
     }
 
     #[test]

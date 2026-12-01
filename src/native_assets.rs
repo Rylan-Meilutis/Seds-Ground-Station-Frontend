@@ -11,6 +11,9 @@ pub(crate) fn use_station_assets() {
             .status(status)
             .header("Content-Type", mime)
             .header("X-Content-Type-Options", "nosniff")
+            // Built into this binary: never served from a webview cache
+            // after an app update.
+            .header("Cache-Control", "no-store")
             .body(bytes.to_vec())
             .expect("static native asset response");
         responder.respond(response);
