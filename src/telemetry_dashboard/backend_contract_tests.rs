@@ -385,6 +385,103 @@ fn alert_history_and_acknowledgement_decode() {
 }
 
 #[test]
+fn radio_link_stats_use_the_ui_field_names() {
+    let status: radio_link_stats::LinkStatsStatus = decode("radio/link-stats");
+    let raw = fixture("radio/link-stats");
+    for key in [
+        "available",
+        "read_allowed",
+        "blocked_reason",
+        "running",
+        "poll_period_s",
+        "last_read",
+        "reads",
+        "host_last_5_min",
+    ] {
+        assert!(raw.get(key).is_some(), "radio/link-stats lacks {key}");
+    }
+    let read = &raw["last_read"];
+    for key in [
+        "unix_ms",
+        "trigger",
+        "outcome",
+        "summary",
+        "identity",
+        "counters",
+        "signal",
+        "damaged_vs_lost",
+        "raw",
+        "radio_hold_ms",
+        "data_mode",
+    ] {
+        assert!(read.get(key).is_some(), "link-stats reads lack {key}");
+    }
+    for key in [
+        "local_rssi",
+        "local_noise",
+        "packets_since_report",
+        "rx_errors",
+        "corrected_packets",
+    ] {
+        assert!(
+            read["counters"].get(key).is_some(),
+            "modem counters lack {key}"
+        );
+    }
+    for key in ["margin", "margin_db_sik_scale", "rssi_dbm_sik_scale"] {
+        assert!(read["signal"].get(key).is_some(), "signal lacks {key}");
+    }
+    for key in [
+        "air_received",
+        "air_damaged_dropped",
+        "air_corrected",
+        "host_frames_good",
+        "host_damaged",
+        "reliable_retries",
+        "damaged_percent",
+    ] {
+        assert!(
+            read["damaged_vs_lost"].get(key).is_some(),
+            "damaged_vs_lost lacks {key}"
+        );
+    }
+    for key in [
+        "span_ms",
+        "good_frames",
+        "crc_failures",
+        "crc_failure_percent",
+        "radio_rx_packets",
+        "radio_tx_packets",
+        "radio_tx_retries",
+        "retry_percent",
+    ] {
+        assert!(
+            raw["host_last_5_min"].get(key).is_some(),
+            "host counters lack {key}"
+        );
+    }
+    assert!(status.available && status.read_allowed);
+    let last = status.last_read.as_ref().unwrap();
+    assert_eq!(
+        radio_link_stats::outcome_label(last),
+        "Modem statistics read"
+    );
+    assert!(
+        radio_link_stats::signal_line(last)
+            .unwrap()
+            .starts_with("RSSI 176")
+    );
+    assert!(
+        radio_link_stats::damaged_line(last.damaged_vs_lost.as_ref().unwrap())
+            .contains("dropped 5 damaged")
+    );
+    assert!(
+        radio_link_stats::host_line(status.host_last_5_min.as_ref().unwrap())
+            .contains("430 good frames")
+    );
+}
+
+#[test]
 fn radio_modem_status_uses_the_ui_field_names() {
     let status: radio_modem_health::ModemStatus = decode("radio/modem");
     // Every field is optional in the UI type, so check the names it reads.

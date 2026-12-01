@@ -7,5 +7,6 @@ pub(super) mod connection_status_tab;
 pub(super) mod connectivity_health;
 pub(super) mod network_health;
 pub(super) mod network_topology_tab;
+pub(super) mod radio_link_stats;
 pub(super) mod radio_modem_health;
 pub(super) mod radio_reject_test;

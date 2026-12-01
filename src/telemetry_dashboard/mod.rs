@@ -67,6 +67,8 @@ use mode::{
     station_policy_context,
 };
 #[cfg(test)]
+use network::radio_link_stats;
+#[cfg(test)]
 use network::radio_modem_health;
 use network::{connection_status_tab, network_health, network_topology_tab, radio_reject_test};
 pub use page_layout::layout;
