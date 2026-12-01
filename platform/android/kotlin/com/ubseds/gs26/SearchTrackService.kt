@@ -76,6 +76,12 @@ class SearchTrackService : Service() {
         return START_NOT_STICKY
     }
 
+    /** The user swiped the app away: closing it ends the background work. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         instance = null
         fused?.removeLocationUpdates(callback)

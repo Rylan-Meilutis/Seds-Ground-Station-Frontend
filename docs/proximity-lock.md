@@ -56,7 +56,7 @@ This page covers what the app does on each device.
 
 The reporter (`proximity_lock_view::ProximityRuntime`, mounted once at the
 dashboard's root, outside every view, so antenna aiming, stream mode or a
-hidden page never stop it) evaluates every second and at once on an OS geofence wake-up,
+hidden page never stop it) evaluates every second,
 sends on every change and every 15 s (opted-out devices every 5 minutes),
 and backs off 5 s after an error.
 
@@ -77,14 +77,54 @@ and backs off 5 s after an error.
 
 | Platform | How | In the background |
 | --- | --- | --- |
-| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: background location updates (`UIBackgroundModes` `location`, blue indicator), significant-change monitoring, and a `CLCircularRegion` (radius + exit margin, at least 100 m) around the pad that wakes the app on entry/exit; the region moves when the pad moves more than 25 m. Battery: ~100 m accuracy and a 50 m distance filter while more than 1 km outside the fence, ~10 m and 5 m near it. Location runs while taking part even without a pad: only the region needs one. | Yes with "Always". With "While Using", until iOS suspends or kills the app. Region monitoring can relaunch a killed app in the background, but the reporter runs only if the app finishes launching. |
-| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, notification "Proximity lock"), `ProximityGeofenceReceiver`: fused location every 10 s into the same Rust fix the map uses, and a Geofencing API fence (needs "Allow all the time"). The service runs while taking part even without a reference; only the fence needs one. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings). | Yes while the service runs ("Allow all the time" for the fence; a service started while the app is open keeps location "while in use"). If Android kills the app, the service stops too. |
+| iOS | `assets/ProximityShim.m`: its own CLLocationManager; "When In Use" then "Always" on request; while taking part: standard location updates that continue in the background (`UIBackgroundModes` `location`, `allowsBackgroundLocationUpdates`, no automatic pausing, blue indicator). No significant-change, region, visit or condition monitoring (they relaunch a closed app). Battery: ~100 m accuracy and a 50 m distance filter while more than 1 km outside the lockout radius plus exit margin, ~10 m and 5 m near it. Location runs while taking part even without a pad. | Yes while the app runs (backgrounded, not closed): "Always" or "While Using" (started in the open app). Closing the app stops it; nothing relaunches it. |
+| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, ongoing notification "Proximity lock", `stopWithTask`, `START_NOT_STICKY`): fused location every 10 s into the same Rust fix the map uses. No geofence. The service runs while taking part even without a pad. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings), so the service can still get location when Rust starts it with the app in the background. | Yes while the app runs (the service keeps the process alive). Swiping the app away stops the service; it is never restarted. |
 | macOS, Windows, Linux | The desktop location (CoreLocation, Windows location, GeoClue) every 15 s while the app is open. | No: best effort while open. |
 | Web | `navigator.geolocation.watchPosition` while the page is open. | No: browsers throttle or stop hidden pages. |
 | Watches | Do not take part. | |
 
 When a device stops reporting, the station's stale policy decides (warn or
 block); see the station doc.
+
+### In the background
+
+Background reporting runs **only while the app runs**: in front, or in the
+background without having been closed. Once the user closes the app (swipes
+it away in the app switcher) it stays closed: nothing relaunches it for
+location or anything else.
+
+- What keeps it running in the background: iOS standard location updates
+  with `allowsBackgroundLocationUpdates` (blue location indicator, no
+  automatic pausing); Android the `ProximityService` foreground service
+  (ongoing "Proximity lock" notification). That is as long as each OS allows
+  an app to keep running; neither uses audio or VoIP modes to stay alive.
+- Only while it serves the lock (`proximity_lock_view::background_want`,
+  tested): this device takes part (signed in, not opted out, permission
+  granted), the station has the lock on, and the station answered within
+  the last 30 minutes (`STATION_SILENT_STOP_MS`; reports cannot reach a
+  silent station). Otherwise it is off and iOS suspends the app as usual.
+  It also stops when the reporter goes away (sign-out, leaving the
+  dashboard) and the first decision of every launch is always applied.
+- Never relaunched: no significant-change, region (geofence), visit or
+  condition monitoring on iOS; no geofence, boot receiver, alarm, job or
+  sticky service on Android; services stop with the task. Builds before
+  2026-12 registered iOS significant-change and region monitoring, which iOS
+  keeps across launches and which relaunched the app in the background
+  whenever the phone moved ("the app keeps opening itself"); every launch
+  now cancels those registrations (`ProximityShim.m` `+load`).
+- A background launch for something else (the Apple Watch asking for data
+  or a settings sync; docs/watch-companion.md, "When the watch wakes the
+  phone app") never starts location: it waits until the user opens the
+  app.
+- Trade-off: a phone whose user closed the app (or that the OS terminated or
+  that crashed) stops reporting. iOS and Android do not let an app prevent
+  the user from swiping it away. The station then sees the device as
+  unknown after its heartbeat timeout, its stale policy applies, and the
+  proximity override (all modes) covers a closed or crashed device. Keep the
+  app open (it may be in the background) at the pad.
+- `tests/test_background_launch_policy.py` checks all of the above
+  statically (no relaunch APIs, background modes, Android manifest and
+  services).
 
 Play Store and App Store: background location needs the store's declaration
 (Google Play's background location form with the rationale; App Store review
@@ -152,10 +192,14 @@ on the phone.
   requests, preferences), `proximity_lock_view` (no badge, the Actions
   notice, toasts, the permission explanation, settings rendering, heartbeats),
   `backend_contract_tests` (the station's proximity fixtures),
-  `proximity_native` (fence movement tolerance).
+  `proximity_native` (fence movement tolerance), `background_want` (background
+  location only while taking part and the station answers).
+- Never relaunched: `tests/test_background_launch_policy.py` (no relaunch
+  APIs, background modes, Android services stop with the task) and WatchCore
+  `PhoneWakeTests` (when the watch may launch the phone app).
 - Kotlin (JVM, offline with the Wear build's cache):
   `watch/wear/gradlew -p platform/android/unit-tests --offline test` runs
-  `ProximityPolicyTest` (permission states, the request order, fence radius,
+  `ProximityPolicyTest` (permission states, the request order,
   user-facing text).
 - Python: `tests/test_proximity_lock_platform.py` (manifest, Play Services
   location dependency, iOS usage strings and background mode added once,
@@ -260,8 +304,8 @@ station's late-upload window).
 
 | Platform | How | Visible to the user |
 | --- | --- | --- |
-| iOS | `assets/SearchTrackShim.m`: its own CLLocationManager, `allowsBackgroundLocationUpdates` while sharing (`UIBackgroundModes` `location`, already declared for the proximity lock), best accuracy, 5 m distance filter, no automatic pausing. Stops (and drops its buffer) on stop or when location is turned off. | The blue location indicator (`showsBackgroundLocationIndicator = YES`) whenever it records in the background; the app's red "● Sharing" indicator. |
-| Android | `SearchTrackBridge`, `SearchTrackService`: a foreground service of type `location` (fused location every 5 s / 5 m) started by Rust from the open app. Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, FINE/COARSE, `POST_NOTIFICATIONS` (asked once on Android 13+ when sharing starts). No `ACCESS_BACKGROUND_LOCATION` is needed or asked for: a location service started while the app is in front keeps "while in use" access. | Ongoing notification "Recovery search: sharing your track" with "Stop sharing". Without the notification permission (Android 13+) the service still runs and shows in the task manager. |
+| iOS | `assets/SearchTrackShim.m`: its own CLLocationManager, `allowsBackgroundLocationUpdates` while sharing (`UIBackgroundModes` `location`, already declared for the proximity lock), best accuracy, 5 m distance filter, no automatic pausing. Starts only in a process the user opened (never in a background launch by the watch). Stops (and drops its buffer) on stop or when location is turned off; closing the app ends it and nothing relaunches it. | The blue location indicator (`showsBackgroundLocationIndicator = YES`) whenever it records in the background; the app's red "● Sharing" indicator. |
+| Android | `SearchTrackBridge`, `SearchTrackService`: a foreground service of type `location` (fused location every 5 s / 5 m) started by Rust from the open app; stops when the user swipes the app away (`stopWithTask`, `onTaskRemoved`) and is never restarted. Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, FINE/COARSE, `POST_NOTIFICATIONS` (asked once on Android 13+ when sharing starts). No `ACCESS_BACKGROUND_LOCATION` is needed or asked for: a location service started while the app is in front keeps "while in use" access. | Ongoing notification "Recovery search: sharing your track" with "Stop sharing". Without the notification permission (Android 13+) the service still runs and shows in the task manager. |
 | Apple Watch | Background location updates (`UIBackgroundModes` `location` in the watch app), only while the watch records its shared track (docs/watch-companion.md, "Recovery search"). | The watch's "● SHARING TRACK" page and the system location indicator. |
 | Wear OS | `SearchTrackService` (watch app): a foreground service of type `location`, started from the open app while the watch records. | Ongoing "Recovery search" notification with "Stop sharing". |
 | macOS, Windows, Linux, web | No background recording: records while the app or page is open (the panel says so). | |

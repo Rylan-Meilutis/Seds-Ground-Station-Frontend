@@ -19,11 +19,20 @@
 //    search outbox (the same thinning and upload as foreground fixes).
 //    Nothing here sends a location anywhere.
 //
-// If iOS terminates the app, recording stops; fixes Rust already took are in
-// the persisted outbox and are uploaded when the app runs again.
+// If iOS terminates the app (or the user closes it), recording stops and
+// nothing relaunches it for this; fixes Rust already took are in the
+// persisted outbox and are uploaded when the user opens the app again.
+// Recording starts only in a process the user opened: a background launch
+// by the Apple Watch (a sync) never starts it; a start requested then waits
+// for the user to open the app (tests/test_background_launch_policy.py).
 
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#include <stdatomic.h>
+
+// The app has been active (opened by the user) in this process.
+static atomic_int g_search_opened = 0;
 
 // About 28 hours at one fix every 5 s; the oldest are dropped first.
 #define GS26_SEARCH_MAX_FIXES 20000
@@ -40,9 +49,24 @@ static NSObject *g_search_lock;
 @interface GS26SearchTrackShim : NSObject <CLLocationManagerDelegate>
 @property(nonatomic, strong) CLLocationManager *mgr;
 @property(nonatomic, assign) BOOL running;
+// A start requested before the user opened the app: applied on open.
+@property(nonatomic, assign) BOOL pendingStart;
 @end
 
 @implementation GS26SearchTrackShim
+
++ (void)load {
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil
+                                                     queue:[NSOperationQueue mainQueue]
+                                                usingBlock:^(NSNotification *note) {
+                                                  atomic_store(&g_search_opened, 1);
+                                                  GS26SearchTrackShim *s = [GS26SearchTrackShim shared];
+                                                  if (s.pendingStart) {
+                                                    [s start];
+                                                  }
+                                                }];
+}
 
 + (instancetype)shared {
   static GS26SearchTrackShim *s;
@@ -75,6 +99,11 @@ static NSObject *g_search_lock;
 }
 
 - (void)start {
+  if (!atomic_load(&g_search_opened)) {
+    self.pendingStart = YES;
+    return;
+  }
+  self.pendingStart = NO;
   CLLocationManager *m = [self manager];
   if (self.running || ![self authorized]) {
     return;
@@ -87,6 +116,7 @@ static NSObject *g_search_lock;
 }
 
 - (void)stop {
+  self.pendingStart = NO;
   if (self.mgr) {
     [self.mgr stopUpdatingLocation];
     self.mgr.allowsBackgroundLocationUpdates = NO;

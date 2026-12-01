@@ -1,7 +1,7 @@
 """Proximity lock platform contracts (docs/proximity-lock.md).
 
-Android: background location permission, the location foreground service and
-the geofence receiver, the Play Services location dependency. iOS: the usage
+Android: background location permission, the location foreground service
+(no geofence receiver), the Play Services location dependency. iOS: the usage
 strings and the "location" background mode, added once. No SDK, device or
 Apple tool is used; the iOS script runs through the test PlistBuddy adapter.
 """
@@ -45,14 +45,15 @@ class AndroidManifestContract(unittest.TestCase):
         ]:
             self.assertIn(permission, names)
 
-    def test_location_service_and_private_geofence_receiver(self):
+    def test_location_service_without_a_geofence_receiver(self):
         app = self.root.find("application")
         services = {s.get(ANDROID + "name"): s for s in app.findall("service")}
         service = services["com.ubseds.gs26.ProximityService"]
         self.assertEqual(service.get(ANDROID + "foregroundServiceType"), "location")
         self.assertEqual(service.get(ANDROID + "exported"), "false")
-        receivers = {r.get(ANDROID + "name"): r for r in app.findall("receiver")}
-        self.assertEqual(receivers["com.ubseds.gs26.ProximityGeofenceReceiver"].get(ANDROID + "exported"), "false")
+        self.assertEqual(service.get(ANDROID + "stopWithTask"), "true")
+        # A geofence broadcast would start the app's process after it was closed.
+        self.assertEqual(app.findall("receiver"), [])
 
     def test_jni_bridge_survives_minification(self):
         rules = (ROOT / "platform/android/proguard-rules.pro").read_text()
@@ -111,13 +112,15 @@ class ApplePlistContract(unittest.TestCase):
         shim = (ROOT / "assets/ProximityShim.m").read_text()
         for symbol in [
             "gs26_proximity_auth_status", "gs26_proximity_request", "gs26_proximity_start",
-            "gs26_proximity_stop", "gs26_proximity_take_wake", "gs26_proximity_last_fix",
+            "gs26_proximity_stop", "gs26_proximity_last_fix",
             "gs26_proximity_open_settings",
         ]:
             self.assertIn(symbol, shim)
             self.assertIn(symbol, (ROOT / "src/telemetry_dashboard/safety/proximity_native.rs").read_text())
         self.assertIn("allowsBackgroundLocationUpdates = YES", shim)
-        self.assertIn("CLCircularRegion", shim)
+        self.assertIn("pausesLocationUpdatesAutomatically = NO", shim)
+        self.assertNotIn("CLCircularRegion", shim)
+        self.assertNotIn("take_wake", shim)
         # The shim never sends anything: no networking API in it.
         for api in ["NSURLSession", "NSURLConnection", "dataTaskWith"]:
             self.assertNotIn(api, shim)
@@ -134,7 +137,7 @@ class ProximityNotificationPermission(unittest.TestCase):
         "Proximity lock" notification was invisible (API 36 emulator)."""
         root = Path(__file__).resolve().parents[1] / "platform/android/kotlin/com/ubseds/gs26"
         bridge = (root / "ProximityBridge.kt").read_text(encoding="utf-8")
-        start = bridge[bridge.index("fun start(context: Context, lat: Double"):]
+        start = bridge[bridge.index("fun start(context: Context)"):]
         start = start[:start.index("startForegroundService")]
         self.assertIn("SearchTrackBridge.askForNotifications(context)", start)
         search = (root / "SearchTrackBridge.kt").read_text(encoding="utf-8")
@@ -161,12 +164,11 @@ class ProximityLocationWithoutReference(unittest.TestCase):
 
     def test_ios_shim_starts_location_for_a_nan_centre(self):
         shim = (ROOT / "assets/ProximityShim.m").read_text(encoding="utf-8")
-        start = shim[shim.index("- (void)startAtLat:"):shim.index("- (void)stopRegion")]
+        start = shim[shim.index("- (void)startAtLat:"):shim.index("// Coarse and sparse")]
         updates = start.index("[m startUpdatingLocation]")
-        no_centre = start.index("if (!hasCentre)")
-        self.assertLess(updates, no_centre, "location starts before the centre is checked")
+        centre = start.index("BOOL hasCentre")
+        self.assertLess(updates, centre, "location starts before the centre is checked")
         self.assertIn("isnan(lat)", start)
-        self.assertIn("[self stopRegion];", start[no_centre:])
         rust = (ROOT / "src/telemetry_dashboard/safety/proximity_native.rs").read_text(encoding="utf-8")
         self.assertIn("Background::Location(fence) =>", rust)
         self.assertIn("lat: f64::NAN", rust)
@@ -174,12 +176,11 @@ class ProximityLocationWithoutReference(unittest.TestCase):
     def test_android_bridge_starts_the_service_without_a_fence(self):
         root = ROOT / "platform/android/kotlin/com/ubseds/gs26"
         bridge = (root / "ProximityBridge.kt").read_text(encoding="utf-8")
-        start = bridge[bridge.index("fun start(context: Context, lat: Double"):]
+        start = bridge[bridge.index("fun start(context: Context)"):]
         start = start[:start.index("startForegroundService")]
-        self.assertNotIn("validCenter", start, "an invalid centre must not skip the service")
+        self.assertNotIn("validCenter", start, "no centre is needed for the service")
         service = (root / "ProximityService.kt").read_text(encoding="utf-8")
-        update = service[service.index("fun update(lat: Double"):]
-        self.assertIn("removeGeofences(pending)", update[:update.index("val client")])
+        self.assertNotIn("Geofenc", service)
 
     def test_reports_carry_the_reason_they_cannot_tell(self):
         model = (ROOT / "src/telemetry_dashboard/safety/proximity_lock.rs").read_text(encoding="utf-8")

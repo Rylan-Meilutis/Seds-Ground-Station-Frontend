@@ -142,9 +142,25 @@ struct Rate {
     active_until: f64,
     last_sent: f64,
     force: bool,
+    /// The watch app was reachable at the last loop.
+    was_reachable: bool,
 }
 
 impl Rate {
+    /// The watch app just became reachable (it is open): publish live at
+    /// once, as for a `hello`. The watch sends `hello` and `activity` only
+    /// after it has heard this phone live, because a message from the watch
+    /// would otherwise launch a closed phone app (docs/watch-companion.md,
+    /// "When the watch wakes the phone app"), so the phone opens
+    /// the live exchange itself.
+    fn note_link(&mut self, now: f64, reachable: bool) {
+        if reachable && !self.was_reachable {
+            self.active_until = now + ACTIVE_HOLD_MS;
+            self.force = true;
+        }
+        self.was_reachable = reachable;
+    }
+
     /// Handles queued watch messages; only settings edits change state, and
     /// only for a user eligible for watch settings (others are echoed the
     /// defaults without anything being stored).
@@ -405,6 +421,7 @@ pub(crate) fn use_status_publisher() {
                     last_phase = Some(phase.clone());
                     rate.force = true;
                 }
+                rate.note_link(now, link.reachable);
                 rate.handle_incoming(now, eligible);
                 if link.supported && link.paired {
                     let settings = super::effective_settings(eligible);
@@ -471,6 +488,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                 SYNC_REQUESTED.store(true, Ordering::Release);
                 PUBLISH_REQUESTED.store(true, Ordering::Release);
             }
+            rate.note_link(now, link.reachable);
             rate.handle_incoming(now, eligible);
             if SYNC_REQUESTED.swap(false, Ordering::AcqRel) || now - last_sync >= ACCOUNT_REFRESH_MS
             {
@@ -605,6 +623,33 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
 mod tests {
     use super::*;
     use crate::telemetry_dashboard::watch_companion::PhonePhase;
+
+    #[test]
+    fn the_phone_goes_live_when_the_watch_app_becomes_reachable() {
+        let link = |reachable| bridge::LinkState {
+            supported: true,
+            paired: true,
+            installed: true,
+            reachable,
+            activated: true,
+            bits: 0,
+        };
+        let mut rate = Rate::default();
+        rate.note_link(0.0, false);
+        assert!(!rate.active(0.0, link(false)));
+        assert!(!rate.force);
+        rate.note_link(1_000.0, true);
+        assert!(rate.force, "first live snapshot at once");
+        assert!(rate.active(1_000.0, link(true)));
+        assert!(rate.active(1_000.0 + ACTIVE_HOLD_MS - 1.0, link(true)));
+        // Staying reachable is not a new rising edge.
+        rate.force = false;
+        rate.note_link(2_000.0, true);
+        assert!(!rate.force);
+        // Not reachable: never live, whatever the hold says.
+        rate.note_link(3_000.0, false);
+        assert!(!rate.active(3_000.0, link(false)));
+    }
 
     fn signed_out() -> Account {
         Account {
