@@ -489,10 +489,11 @@ fn admin_edits_operators_read_only_but_compute() {
     assert!(admin.contains("Fetch forecast"));
     assert!(admin.contains("api.open-meteo.com/v1/forecast?latitude=31.76"));
     let operator = render(false, true, s.clone());
-    assert!(
-        operator.contains("Read only: an administrator"),
-        "{operator}"
-    );
+    // The administrator's settings are not shown to an operator at all: no
+    // read-only copy, no disabled fields.
+    assert!(!operator.contains("Read only"), "{operator}");
+    assert!(!operator.contains("Target and weather") && !operator.contains("data-fit-fires"));
+    assert!(admin.contains("Target and weather"));
     assert!(!operator.contains("Save planner settings") && !operator.contains("Import OpenRocket"));
     assert!(operator.contains("data-compute"));
     assert!(

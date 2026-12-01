@@ -1,5 +1,6 @@
 //! Shared administrator-saved locations: the two stations, the pad (the
-//! proximity lock's geofence centre) and a manual rocket position with the
+//! proximity lock's geofence centre), the FC launch site (primary station
+//! only; see `launch_site`) and a manual rocket position with the
 //! station's rocket mode (when the station serves it instead of GPS). Two
 //! explicit ways to fill a row: the live GPS the station reports for it (the
 //! same `/api/antenna/status` fix the map shows) or the location of the device
@@ -7,6 +8,7 @@
 //! Save.
 use super::gps::LocationFailure;
 use super::http_get_json;
+use super::launch_site::{self, Site};
 use super::station_fix::{STATUS_PATH, StationFix, format_age as fix_age};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,8 @@ const STATIONS: [&str; ROWS] = ["GroundStation", "RRLS", "Pad", "Rocket"];
 const ROWS: usize = 4;
 const PAD: usize = 2;
 const ROCKET: usize = 3;
+/// `locating` while this device's location is requested for the launch site.
+const SITE_ROW: usize = ROWS;
 /// The station's rocket modes (`rocket_mode`), with what each serves.
 const ROCKET_MODES: [(&str, &str); 3] = [
     (
@@ -76,6 +80,12 @@ struct Document {
     updated_at_ms: Option<i64>,
     #[serde(default)]
     updated_by: Option<String>,
+    /// The configured FC launch site (None: the FC's compiled default).
+    #[serde(default)]
+    launch_site: Option<Site>,
+    /// This station takes a launch site (the primary, not the RRLS).
+    #[serde(default)]
+    launch_site_supported: bool,
 }
 impl Document {
     fn rows(&self) -> [Option<Coordinate>; ROWS] {
@@ -88,7 +98,8 @@ impl Document {
     }
 }
 /// The whole document: every row is sent, so an omitted row would clear.
-#[derive(Serialize)]
+/// The launch site is sent only when it changes (`Some(None)`: reset).
+#[derive(Clone, Serialize)]
 struct Update {
     expected_revision: u64,
     ground_station: Option<Coordinate>,
@@ -96,6 +107,8 @@ struct Update {
     pad: Option<Coordinate>,
     rocket: Option<Coordinate>,
     rocket_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launch_site: Option<Option<Site>>,
 }
 impl Update {
     fn from_rows(
@@ -111,6 +124,7 @@ impl Update {
             pad,
             rocket,
             rocket_mode,
+            launch_site: None,
         }
     }
 }
@@ -510,6 +524,111 @@ fn collect_rows(forms: &[Form; ROWS]) -> Result<[Option<Coordinate>; ROWS], Stri
     Ok(rows)
 }
 
+const LAUNCH_SITE: &str = "Launch site";
+
+/// The launch site row's draft from the configured site.
+fn site_form(site: Option<Site>) -> Form {
+    let mut form = Form::from_coordinate(site.map(|s| Coordinate {
+        latitude: s.lat_deg,
+        longitude: s.lon_deg,
+        altitude_m: Some(s.alt_msl_m),
+        accuracy_m: None,
+        source: "configured".into(),
+    }));
+    form.dirty = false;
+    form
+}
+/// The launch site row as a site (None: cleared, the FC's compiled default),
+/// or why it is not one. The FC needs an altitude above sea level.
+fn site_of(form: &Form) -> Result<Option<Site>, String> {
+    let Some(c) = form.coordinate(LAUNCH_SITE)? else {
+        return Ok(None);
+    };
+    let alt_msl_m = c.altitude_m.ok_or_else(|| {
+        format!("{LAUNCH_SITE}: enter the altitude in metres above sea level; the FC needs it.")
+    })?;
+    let site = Site {
+        lat_deg: c.latitude,
+        lon_deg: c.longitude,
+        alt_msl_m,
+    };
+    launch_site::validate(&site).map_err(|e| format!("{LAUNCH_SITE}: {e}"))?;
+    Ok(Some(site))
+}
+/// Whether saving `next` changes the configured site.
+fn site_changes(configured: Option<Site>, next: Option<Site>) -> bool {
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-7;
+    match (configured, next) {
+        (None, None) => false,
+        (Some(a), Some(b)) => {
+            !(same(a.lat_deg, b.lat_deg)
+                && same(a.lon_deg, b.lon_deg)
+                && same(a.alt_msl_m, b.alt_msl_m))
+        }
+        _ => true,
+    }
+}
+/// Fills the launch site draft from this device. A device that reports no
+/// altitude leaves the altitude already in the draft.
+fn apply_site_location(form: &mut Form, result: LocationResult) -> Result<Option<u64>, String> {
+    let altitude = form.altitude.clone();
+    let age = apply_location(form, result)?;
+    if form.altitude.trim().is_empty() {
+        form.altitude = altitude;
+    }
+    Ok(age)
+}
+/// How the launch site row describes itself: saved values are "Configured"
+/// (the station keeps only the numbers), a draft says where it came from.
+fn site_describe(form: &Form) -> String {
+    if !form.dirty && !form.is_empty() {
+        "Configured".into()
+    } else if form.is_empty() && !form.dirty {
+        "Not set: the FC uses its compiled default".into()
+    } else {
+        form.describe()
+    }
+}
+/// The confirmation before a save that changes the launch site: what the
+/// FC is sent, where the values came from (with the accuracy), and what it
+/// means for the FC.
+fn site_confirm_lines(next: Option<Site>, form: &Form) -> Vec<String> {
+    let request = match next {
+        Some(site) => launch_site::Request::Set(site),
+        None => launch_site::reset_request(),
+    };
+    let mut lines = launch_site::confirm_lines(&request);
+    if next.is_some() {
+        lines.insert(
+            1,
+            format!("{}.", form.describe().trim_end_matches(" · not saved yet")),
+        );
+        if form.source == "device_location" {
+            lines.insert(
+                2,
+                "A phone's altitude may be above the ellipsoid rather than sea level: check it before saving.".into(),
+            );
+        }
+    }
+    lines.push("The other station locations are saved with it.".into());
+    lines
+}
+/// The FC's side of the site, from `GET /api/fc/launch-site`.
+fn site_status_text(status: &launch_site::Status) -> String {
+    let default = status
+        .compiled_default
+        .map(|s| s.label())
+        .unwrap_or_else(|| "—".into());
+    let reported = status
+        .fc_reported
+        .map(|s| s.label())
+        .unwrap_or_else(|| "—".into());
+    format!(
+        "{}. Compiled default: {default}. FC reports: {reported}.",
+        launch_site::state_label(status)
+    )
+}
+
 #[component]
 pub(super) fn StationPositionsAdmin() -> Element {
     let view_key = super::station_mode_observer::view_key();
@@ -527,6 +646,24 @@ fn StationPositionsEditor() -> Element {
     let mut busy = use_signal(|| false);
     let mut locating = use_signal(|| None::<usize>);
     let mut message = use_signal(String::new);
+    let mut site = use_signal(Form::default);
+    let mut site_base = use_signal(|| None::<Site>);
+    let mut site_supported = use_signal(|| false);
+    let mut site_status = use_signal(|| None::<launch_site::Status>);
+    // A save that changes the launch site waits for this confirmation.
+    let mut confirming = use_signal(|| None::<(Update, Vec<String>)>);
+    use_future(move || async move {
+        loop {
+            if *site_supported.peek()
+                && super::dashboard_page_visible()
+                && let Ok(next) = http_get_json::<launch_site::Status>(launch_site::PATH).await
+                && site_status.peek().as_ref() != Some(&next)
+            {
+                site_status.set(Some(next));
+            }
+            sleep_ms(5_000).await;
+        }
+    });
     // The same station positions the map polls, so the two always agree.
     let mut stations = use_signal(StationSnapshot::default);
     use_future(move || async move {
@@ -549,6 +686,9 @@ fn StationPositionsEditor() -> Element {
             d.updated_at_ms
                 .map(|at| (at, d.updated_by.clone().unwrap_or_default())),
         );
+        site.set(site_form(d.launch_site));
+        site_base.set(d.launch_site);
+        site_supported.set(d.launch_site_supported);
         loaded.set(true);
     };
     use_future(move || async move {
@@ -557,6 +697,42 @@ fn StationPositionsEditor() -> Element {
             Err(e) => message.set(e),
         }
     });
+    let mut submit = move |request: Update| {
+        busy.set(true);
+        spawn(async move {
+            let result = requests
+                .post::<Update, Document>("/api/station_positions", &request)
+                .await;
+            if !requests.current() {
+                return;
+            }
+            match result {
+                Ok(d) => {
+                    apply_document(d);
+                    message.set("Station positions saved.".into())
+                }
+                Err(e) if e.starts_with("HTTP 409") => {
+                    match http_get_json::<Document>("/api/station_positions").await {
+                                    Ok(latest)=>{
+                                        let contested={let mut f=forms.write();merge_after_conflict(&mut f[..],&base.read()[..],&latest.rows())};
+                                        base.set(latest.rows());revision.set(latest.revision);
+                                        if !site.peek().dirty {site.set(site_form(latest.launch_site));}
+                                        site_base.set(latest.launch_site);
+                                        saved_meta.set(latest.updated_at_ms.map(|at|(at,latest.updated_by.clone().unwrap_or_default())));
+                                        message.set(if contested.is_empty(){
+                                            "Positions were changed elsewhere. Rows you did not edit now show the newly saved values; your edits are kept. Save again to apply them.".into()
+                                        }else{
+                                            format!("{} was also changed elsewhere. Your draft is kept; Save again to replace it, or Reload to discard your draft.",contested.join(" and "))
+                                        });
+                                    }
+                                    Err(_)=>message.set("Positions were changed elsewhere. Reload before saving; your draft is kept until then.".into()),
+                                }
+                }
+                Err(e) => message.set(e),
+            }
+            busy.set(false);
+        });
+    };
     let saved_text = saved_meta.read().as_ref().map(|(at, by)| {
         let age = format_age(wall_now_ms() - at);
         if by.is_empty() {
@@ -569,10 +745,44 @@ fn StationPositionsEditor() -> Element {
         style {{include_str!("station_positions_admin.css")}}
         section {class:"station-positions-admin","aria-label":"Station locations",
             h2 {"Station locations"}
-            p {class:"station-location-hint","Saved fallbacks for maps and antenna alignment. Fresh station GPS takes precedence. The pad is the proximity lock’s geofence centre. The rocket position is used when the rocket mode says so (by default when there is no rocket GPS fix); it is shown on maps and used for aiming, never for flight decisions. “Use live … GPS” copies the fix the station reports (the one on the map); “Use this device’s location” asks the phone or computer showing this page."}
+            p {class:"station-location-hint","Saved fallbacks for maps and antenna alignment. Fresh station GPS takes precedence. The pad is the proximity lock’s geofence centre. The launch site is sent to the FC. The rocket position is used when the rocket mode says so (by default when there is no rocket GPS fix); it is shown on maps and used for aiming, never for flight decisions. “Use live … GPS” copies the fix the station reports (the one on the map); “Use this device’s location” asks the phone or computer showing this page."}
             if let Some(text) = saved_text { p {class:"station-location-hint","{text}"} }
             div {class:"station-location-grid",
                 for index in 0..ROWS {
+                    // The FC launch site, beside the pad (primary station only).
+                    if index == ROCKET && *site_supported.read() {
+                        fieldset {disabled:*busy.read()||!*loaded.read(),"data-position-row":"LaunchSite",
+                            legend {"{LAUNCH_SITE}"}
+                            p {class:"station-location-hint","data-launch-site-hint":"","The FC’s launch site: the centre of its GPS acceptance window (±1°) and altitude window. The station sends it to the FC until the FC reports it. Clear returns the FC to its compiled default."}
+                            label {"Latitude (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: site.read().latitude.clone(), oninput: move |raw: String| {let mut f=site.write();f.latitude=raw;f.edited();} }}
+                            label {"Longitude (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: site.read().longitude.clone(), oninput: move |raw: String| {let mut f=site.write();f.longitude=raw;f.edited();} }}
+                            // Typing the altitude keeps where the latitude and
+                            // longitude came from (and their accuracy).
+                            label {"Altitude (m above sea level)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { quiet: true, optional: true, value: site.read().altitude.clone(), oninput: move |raw: String| {let mut f=site.write();f.altitude=raw;f.dirty=true;} }}
+                            p {class:"station-location-source","data-station":"LaunchSite",{site_describe(&site.read())}}
+                            if let Some(status) = site_status.read().as_ref() {
+                                p {class:"station-location-live","data-launch-site-state":"",{site_status_text(status)}}
+                            }
+                            div {class:"station-location-actions",
+                                button {onclick:move |_|{
+                                    busy.set(true);locating.set(Some(SITE_ROW));
+                                    message.set(format!("Requesting this device’s location for the {}…",LAUNCH_SITE.to_lowercase()));
+                                    spawn(async move {
+                                        let result=device_location_bounded().await;
+                                        let applied={let mut f=site.write();apply_site_location(&mut f,result)};
+                                        message.set(match applied {
+                                            Ok(age)=>device_copied_message(LAUNCH_SITE,age),
+                                            Err(e)=>e,
+                                        });
+                                        locating.set(None);busy.set(false);
+                                    });
+                                },
+                                    if *locating.read()==Some(SITE_ROW) {"Locating this device…"} else {"Use this device’s location"}
+                                }
+                                button {onclick:move |_|{site.set(Form{dirty:true,..Form::default()});message.set(format!("{LAUNCH_SITE} cleared in draft. Save to return the FC to its compiled default."));},"Clear"}
+                            }
+                        }
+                    }
                     fieldset {disabled:*busy.read()||!*loaded.read(),"data-position-row":"{STATIONS[index]}",
                         legend {{STATIONS[index]}}
                         if index == PAD {
@@ -639,6 +849,22 @@ fn StationPositionsEditor() -> Element {
                 }
             }
             p {role:"status","{message}"}
+            if let Some((request, lines)) = confirming() {
+                div {class:"station-location-confirm-backdrop",
+                    div {class:"station-location-confirm",role:"dialog","aria-modal":"true","aria-labelledby":"station-location-confirm-title","data-launch-site-confirm":"",
+                        h3 {id:"station-location-confirm-title",
+                            if request.launch_site==Some(None) {"Reset the FC launch site?"} else {"Change the FC launch site?"}
+                        }
+                        for (n, line) in lines.iter().enumerate() { p {key:"{n}","{line}"} }
+                        div {class:"station-location-actions",
+                            button {onclick:move |_|{confirming.set(None);message.set("Not saved: the launch site change was cancelled.".into());},"Cancel"}
+                            button {onclick:move |_|{confirming.set(None);submit(request.clone());},
+                                if request.launch_site==Some(None) {"Save and reset the launch site"} else {"Save and send to the FC"}
+                            }
+                        }
+                    }
+                }
+            }
             div {class:"station-location-actions",
                 button {disabled:*busy.read(),onclick:move |_|{busy.set(true);spawn(async move{match http_get_json::<Document>("/api/station_positions").await{
                     Ok(d)=>{apply_document(d);message.set("Saved positions loaded.".into())},Err(e)=>message.set(e)}busy.set(false);});},"Reload"}
@@ -646,30 +872,18 @@ fn StationPositionsEditor() -> Element {
                     let current=forms.read().clone();
                     let rows=collect_rows(&current);
                     let rows=match rows{Ok(rows)=>rows,Err(e)=>{message.set(e);return;}};
-                    let request=Update::from_rows(*revision.read(),rows,rocket_mode.read().clone());busy.set(true);spawn(async move{
-                        let result=requests.post::<Update,Document>("/api/station_positions",&request).await;
-                        if !requests.current(){return;}
-                        match result {
-                            Ok(d)=>{apply_document(d);message.set("Station positions saved.".into())}
-                            Err(e) if e.starts_with("HTTP 409")=>{
-                                match http_get_json::<Document>("/api/station_positions").await {
-                                    Ok(latest)=>{
-                                        let contested={let mut f=forms.write();merge_after_conflict(&mut f[..],&base.read()[..],&latest.rows())};
-                                        base.set(latest.rows());revision.set(latest.revision);
-                                        saved_meta.set(latest.updated_at_ms.map(|at|(at,latest.updated_by.clone().unwrap_or_default())));
-                                        message.set(if contested.is_empty(){
-                                            "Positions were changed elsewhere. Rows you did not edit now show the newly saved values; your edits are kept. Save again to apply them.".into()
-                                        }else{
-                                            format!("{} was also changed elsewhere. Your draft is kept; Save again to replace it, or Reload to discard your draft.",contested.join(" and "))
-                                        });
-                                    }
-                                    Err(_)=>message.set("Positions were changed elsewhere. Reload before saving; your draft is kept until then.".into()),
-                                }
-                            }
-                            Err(e)=>message.set(e),
+                    let mut request=Update::from_rows(*revision.read(),rows,rocket_mode.read().clone());
+                    if *site_supported.peek() {
+                        let draft=site.peek().clone();
+                        let next=match site_of(&draft){Ok(next)=>next,Err(e)=>{message.set(e);return;}};
+                        if site_changes(*site_base.peek(),next) {
+                            request.launch_site=Some(next);
+                            confirming.set(Some((request,site_confirm_lines(next,&draft))));
+                            return;
                         }
-                        busy.set(false);
-                    });},"Save positions"}
+                    }
+                    submit(request);
+                },"Save positions"}
             }
         }
     }
@@ -718,6 +932,119 @@ mod tests {
         // The modes offered are the station's three.
         let values: Vec<&str> = ROCKET_MODES.iter().map(|(v, _)| *v).collect();
         assert_eq!(values, ["auto", "manual", "gps"]);
+    }
+    #[test]
+    fn the_pads_device_location_is_saved_with_its_accuracy_and_a_denial_saves_nothing() {
+        let mut forms: [Form; ROWS] = std::array::from_fn(|_| Form::default());
+        // Denied: the draft and the body stay as they were.
+        let before = collect_rows(&forms).unwrap();
+        assert!(
+            apply_location(
+                &mut forms[PAD],
+                LocationResult::failure(LocationFailure::Denied)
+            )
+            .unwrap_err()
+            .contains("permission")
+        );
+        assert_eq!(collect_rows(&forms).unwrap(), before);
+        // Granted: the pad row says where it came from and how accurate it is.
+        let fix: LocationResult = serde_json::from_str(
+            r#"{"coordinate":{"latitude":31.0501,"longitude":-102.0202,"altitude_m":null,"accuracy_m":7.6,"source":"device_location"}}"#,
+        )
+        .unwrap();
+        let age = apply_location(&mut forms[PAD], fix).unwrap();
+        assert_eq!(
+            device_copied_message(STATIONS[PAD], age),
+            "Pad location copied from this device. Save positions to share it."
+        );
+        assert_eq!(
+            forms[PAD].describe(),
+            "From device location, ±8 m · not saved yet"
+        );
+        let body = serde_json::to_value(Update::from_rows(
+            4,
+            collect_rows(&forms).unwrap(),
+            "auto".into(),
+        ))
+        .unwrap();
+        assert_eq!(body["pad"]["latitude"], 31.0501);
+        assert_eq!(body["pad"]["accuracy_m"], 7.6);
+        assert_eq!(body["pad"]["source"], "device_location");
+        // An unchanged launch site is not sent at all.
+        assert!(body.get("launch_site").is_none());
+    }
+    #[test]
+    fn the_launch_site_row_needs_an_altitude_and_is_sent_only_when_it_changes() {
+        let configured = Site {
+            lat_deg: 31.758,
+            lon_deg: -102.046,
+            alt_msl_m: 890.0,
+        };
+        let document: Document = serde_json::from_str(
+            r#"{"revision":2,"ground_station":null,"rrls":null,"launch_site":{"lat_deg":31.758,"lon_deg":-102.046,"alt_msl_m":890.0},"launch_site_supported":true}"#,
+        )
+        .unwrap();
+        assert_eq!(document.launch_site, Some(configured));
+        assert!(document.launch_site_supported);
+        // An older or RRLS document has no launch site row.
+        let old: Document =
+            serde_json::from_str(r#"{"revision":1,"ground_station":null,"rrls":null}"#).unwrap();
+        assert!(!old.launch_site_supported && old.launch_site.is_none());
+        let mut form = site_form(Some(configured));
+        assert_eq!(site_describe(&form), "Configured");
+        assert_eq!(site_of(&form).unwrap(), Some(configured));
+        assert!(!site_changes(Some(configured), site_of(&form).unwrap()));
+        // This device: latitude and longitude from the fix; it reports no
+        // altitude, so the altitude in the draft stays.
+        let fix: LocationResult = serde_json::from_str(
+            r#"{"coordinate":{"latitude":31.7601,"longitude":-102.0455,"altitude_m":null,"accuracy_m":4.2,"source":"device_location"}}"#,
+        )
+        .unwrap();
+        apply_site_location(&mut form, fix).unwrap();
+        assert_eq!(form.altitude, "890");
+        assert_eq!(
+            site_describe(&form),
+            "From device location, ±4 m · not saved yet"
+        );
+        let next = site_of(&form).unwrap();
+        assert!(site_changes(Some(configured), next));
+        // The confirmation says what is sent and where it came from.
+        let lines = site_confirm_lines(next, &form);
+        assert!(
+            lines[0].starts_with("Send the FC launch site 31.760100°"),
+            "{lines:?}"
+        );
+        assert_eq!(lines[1], "From device location, ±4 m.");
+        assert!(lines[2].contains("altitude"));
+        assert!(lines.last().unwrap().contains("other station locations"));
+        let mut update = Update::from_rows(2, std::array::from_fn(|_| None), "auto".into());
+        update.launch_site = Some(next);
+        let body = serde_json::to_value(&update).unwrap();
+        assert_eq!(body["launch_site"]["alt_msl_m"], 890.0);
+        // Without an altitude, or outside the FC's limits, it is refused here.
+        form.altitude = String::new();
+        assert!(site_of(&form).unwrap_err().contains("altitude"));
+        form.altitude = "9500".into();
+        assert!(
+            site_of(&form)
+                .unwrap_err()
+                .starts_with("Launch site: Altitude")
+        );
+        // Cleared: a reset, sent as null.
+        let cleared = Form {
+            dirty: true,
+            ..Form::default()
+        };
+        assert_eq!(site_of(&cleared).unwrap(), None);
+        assert!(site_changes(Some(configured), None));
+        assert!(!site_changes(None, None));
+        update.launch_site = Some(None);
+        assert!(serde_json::to_value(&update).unwrap()["launch_site"].is_null());
+        assert!(site_confirm_lines(None, &cleared)[0].contains("compiled default"));
+        assert_eq!(
+            site_describe(&Form::default()),
+            "Not set: the FC uses its compiled default"
+        );
     }
     #[test]
     fn the_rocket_row_says_where_the_served_position_comes_from() {

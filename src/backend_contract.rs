@@ -132,6 +132,9 @@ pub(crate) const COVERED: &[&str] = &[
     "rrls/status-relaying",
     // Settings > Ground Station station parameters
     // (settings/station_parameters/tests.rs).
+    "settings-access/admin",
+    "settings-access/operator",
+    "settings-access/viewer",
     "station-parameters/audit",
     "station-parameters/list-operator",
     "station-parameters/list-viewer",

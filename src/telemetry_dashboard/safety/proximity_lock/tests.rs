@@ -747,3 +747,80 @@ fn own_state_lines() {
         .contains("no pad location")
     );
 }
+
+/// The station's status with one participating device made unknown (no
+/// recent fix), as the Actions tab receives it.
+fn status_with_stale_phone() -> Status {
+    let mut value: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/backend-contract/proximity/status-active.json"
+    ))
+    .unwrap();
+    let devices = value["devices"].as_array_mut().unwrap();
+    devices[1]["state"] = json!("unknown");
+    devices[1]["name"] = json!("rylan's iPhone");
+    devices[1]["user"] = json!("rylan");
+    devices[1]["unknown_reason"] = json!("cannot tell: no recent location fix on the device");
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn a_stale_device_is_one_short_line_for_those_who_act_on_it() {
+    let status = status_with_stale_phone();
+    let viewer = |admin, send_commands, username: Option<&str>| Viewer {
+        admin,
+        send_commands,
+        username: username.map(str::to_owned),
+    };
+    // A view-only account sees nothing; a command-capable account, an
+    // administrator and the device's own user see the line.
+    assert!(stale_devices(Some(&status), &viewer(false, false, Some("viewer"))).is_empty());
+    for who in [
+        viewer(false, true, Some("operator")),
+        viewer(true, false, Some("admin")),
+        viewer(false, false, Some("rylan")),
+    ] {
+        let lines = stale_devices(Some(&status), &who);
+        assert_eq!(lines.len(), 1, "{who:?}");
+        assert_eq!(
+            lines[0].text,
+            "Proximity lock: rylan's iPhone location is stale and won't be used."
+        );
+        // No reason or policy in the line itself; it is behind the (i).
+        assert!(!lines[0].text.contains("cannot tell") && !lines[0].text.contains("warn"));
+        assert!(
+            lines[0]
+                .detail
+                .contains("cannot tell: no recent location fix on the device")
+        );
+        assert!(lines[0].detail.contains("belongs to rylan"));
+    }
+    // It goes away by itself when the station has a fresh fix again.
+    let mut fresh = status.clone();
+    fresh.devices[1].state = DeviceState::OutOfRange;
+    fresh.devices[1].unknown_reason = None;
+    assert!(stale_devices(Some(&fresh), &viewer(true, true, None)).is_empty());
+    // Ignored by an operator, lock off, or no status: nothing.
+    let mut off = status.clone();
+    off.settings.enabled = false;
+    assert!(stale_devices(Some(&off), &viewer(true, true, None)).is_empty());
+    assert!(stale_devices(None, &viewer(true, true, None)).is_empty());
+}
+
+#[test]
+fn this_devices_own_stale_warning_is_short() {
+    let status = status_with_stale_phone();
+    let problems = problems(
+        Some(&status),
+        Participation::Participating,
+        Some(Err(Unknown::NoFix)),
+        None,
+    );
+    let (_, text, _) = problems
+        .iter()
+        .find(|(key, _, _)| *key == ProblemKey::NoFix)
+        .unwrap();
+    assert_eq!(
+        text,
+        "Proximity lock: this device's location is stale and won't be used."
+    );
+}

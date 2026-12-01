@@ -4,18 +4,19 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 const bundle=path.resolve(process.env.GS_STATION_POSITIONS_BUNDLE||'target/station-positions-web');
-let saved={version:1,revision:0,ground_station:null,rrls:null},posts=0;
+let saved={version:1,revision:0,ground_station:null,rrls:null},posts=0,lastBody=null;
 // The station GPS the map shows (GET /api/antenna/status); tests swap it.
 let antenna={rocket:null,ground_station:null,rrls:null,rssi:null,gpsd_configured:true};
 const server=http.createServer((req,res)=>{
+ if(req.url==='/api/fc/launch-site'){res.setHeader('content-type','application/json');res.end(JSON.stringify({configured:saved.launch_site||null,compiled_default:{lat_deg:31.758,lon_deg:-102.046,alt_msl_m:890.016},fc_reported:null,confirmed:false,pending:!!saved.launch_site}));return;}
  if(req.url==='/api/antenna/status'){res.setHeader('content-type','application/json');res.end(JSON.stringify(antenna));return;}
  if(req.url==='/api/station_positions'){
   res.setHeader('content-type','application/json');
   if(req.method==='GET'){res.end(JSON.stringify(saved));return;}
   let body='';req.on('data',b=>{body+=b});req.on('end',()=>{
-   const draft=JSON.parse(body);posts++;
+   const draft=JSON.parse(body);posts++;lastBody=draft;
    if(draft.expected_revision!==saved.revision){res.statusCode=409;res.end('Positions changed elsewhere; reload before saving');return;}
-   saved={version:1,revision:saved.revision+1,ground_station:draft.ground_station,rrls:draft.rrls,pad:draft.pad,rocket:draft.rocket,rocket_mode:draft.rocket_mode,updated_at_ms:Date.now(),updated_by:'admin'};res.end(JSON.stringify(saved));
+   saved={version:1,revision:saved.revision+1,ground_station:draft.ground_station,rrls:draft.rrls,pad:draft.pad,rocket:draft.rocket,rocket_mode:draft.rocket_mode,updated_at_ms:Date.now(),updated_by:'admin',launch_site:'launch_site' in draft?draft.launch_site:saved.launch_site,launch_site_supported:saved.launch_site_supported};res.end(JSON.stringify(saved));
   });return;
  }
  const name=req.url==='/'?'index.html':req.url.slice(1),file=path.resolve(bundle,name);
@@ -207,5 +208,66 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no page overflow '+width);
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS: bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear, the pad and manual rocket rows with the rocket mode, a manual rocket position emptied and retyped (desktop and phone), and four responsive widths');
+ // The FC launch site: its own row beside the pad, with the same "Use this device’s location"
+ // (permission, accuracy) and a confirmation before a change is saved to the station.
+ {
+  saved={...saved,launch_site:null,launch_site_supported:true};
+  for(const mode of ['denied','success']){
+   const context=await browser.newContext();await context.addInitScript(mockGeolocation,mode);
+   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);
+   const site=page.getByRole('group',{name:'Launch site',exact:true});
+   await site.getByText('Not set: the FC uses its compiled default',{exact:true}).waitFor();
+   await site.getByText(/No setting: the FC uses its compiled default\. Compiled default: 31\.758000°/).waitFor();
+   // The row sits with the other saved positions, after the pad.
+   assert.deepEqual(await page.locator('.station-location-grid > fieldset').evaluateAll(f=>f.map(x=>x.dataset.positionRow)),['GroundStation','RRLS','Pad','LaunchSite','Rocket']);
+   const postsBefore=posts;
+   await site.getByRole('button',button('Use this device’s location')).click();
+   if(mode==='denied'){
+    await page.getByRole('status').filter({hasText:'Location permission for this device was denied.'}).waitFor();
+    assert.equal(await site.getByLabel('Latitude (°)').inputValue(),'');
+    await page.getByRole('button',button('Save positions')).click();await page.getByText('Station positions saved.',{exact:true}).waitFor();
+    assert(!('launch_site' in lastBody),'a denied location saves no launch site');assert.equal(saved.launch_site,null);
+   }else{
+    await page.getByText(/^Launch site location copied from this device( \(fix \d+ s old\))?\. Save positions to share it\.$/).waitFor();
+    assert.equal(await site.getByLabel('Latitude (°)').inputValue(),'42.5');
+    assert.equal(await site.locator('.station-location-source').textContent(),'From device location, ±8 m · not saved yet');
+    // The device reported no altitude: the FC needs one.
+    await page.getByRole('button',button('Save positions')).click();
+    await page.getByRole('status').filter({hasText:'Launch site: enter the altitude in metres above sea level'}).waitFor();
+    assert.equal(posts,postsBefore,'nothing sent without an altitude');
+    await site.getByLabel('Altitude (m above sea level)').fill('190');
+    await page.getByRole('button',button('Save positions')).click();
+    const dialog=page.getByRole('dialog',{name:'Change the FC launch site?'});await dialog.waitFor();
+    await dialog.getByText('From device location, ±8 m.',{exact:true}).waitFor();
+    await dialog.getByText(/^Send the FC launch site 42\.500000°, -79\.250000°/).waitFor();
+    if(process.env.GS_UI_ARTIFACTS)await page.screenshot({path:process.env.GS_UI_ARTIFACTS+'/station-locations-launch-site-confirm.png'});
+    await dialog.getByRole('button',button('Cancel')).click();await dialog.waitFor({state:'detached'});
+    assert.equal(posts,postsBefore,'cancel sends nothing');
+    await page.getByRole('button',button('Save positions')).click();
+    await page.getByRole('dialog').getByRole('button',button('Save and send to the FC')).click();
+    await page.getByText('Station positions saved.',{exact:true}).waitFor();
+    assert.deepEqual(lastBody.launch_site,{lat_deg:42.5,lon_deg:-79.25,alt_msl_m:190});
+    assert.deepEqual(saved.launch_site,{lat_deg:42.5,lon_deg:-79.25,alt_msl_m:190});
+    await site.getByText('Configured',{exact:true}).waitFor();
+    // Saving again without touching it does not resend it.
+    await page.getByRole('button',button('Save positions')).click();await page.getByText('Station positions saved.',{exact:true}).waitFor();
+    assert(!('launch_site' in lastBody),'an unchanged launch site is not sent');
+    // Clear resets to the compiled default, after its own confirmation.
+    await site.getByRole('button',button('Clear')).click();
+    await page.getByRole('button',button('Save positions')).click();
+    const reset=page.getByRole('dialog',{name:'Reset the FC launch site?'});await reset.waitFor();
+    await reset.getByRole('button',button('Save and reset the launch site')).click();
+    await page.getByText('Station positions saved.',{exact:true}).waitFor();
+    assert.equal(lastBody.launch_site,null);assert.equal(saved.launch_site,null);
+   }
+   assert.deepEqual(errors,[]);await context.close();
+  }
+  // A station without a launch site (the RRLS) has no row.
+  saved={...saved,launch_site_supported:false};
+  const context=await browser.newContext();const page=await context.newPage();await page.goto(origin);
+  await page.getByRole('button',button('Save positions')).waitFor();await page.getByRole('group',{name:'Pad',exact:true}).waitFor();
+  assert.equal(await page.getByRole('group',{name:'Launch site',exact:true}).count(),0);
+  await context.close();
+ }
+ console.log('PASS: FC launch site row (beside the pad; device location denied/granted with accuracy; altitude required; confirmation; reset; not resent unchanged; none on the RRLS); bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear, the pad and manual rocket rows with the rocket mode, a manual rocket position emptied and retyped (desktop and phone), and four responsive widths');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -686,7 +686,8 @@ in Settings → Ground Station: the section named by `section` (`mission` = Fill
 & launch, `loadcells`, `sequences`, `flight`, `network`, `safety`,
 `administration`; any other key shows under Fill & launch), one card per
 `group` in list order, each parameter with its unit, range, default and `help`
-behind (i). Read only when `editable` is false.
+behind (i). A parameter whose `editable` is false is not shown at all, and a
+group left empty has no card.
 
 ```json
 {

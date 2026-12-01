@@ -534,9 +534,9 @@ pub(super) fn ApogeePlannerView(
     rsx! {
         section { class: "gs26-apogee-planner", "data-apogee-planner": "", style: "display:grid;gap:10px;min-width:0;",
             super::info_modal::InfoHeading { title: "Apogee planner", info: "Computes the nitrous fill mass and supercharge pressure that reach the target apogee in the given weather.\n\nApplying a plan only sets the fill targets; it is allowed before the fill starts, and not in Test fire or Testing mode." }
-            if !admin {
-                p { role: "status", "data-planner-read-only": "", style: "margin:0;color:{theme.text_muted};", "Read only: an administrator changes the planner settings." }
-            }
+            // The settings are an administrator's; other accounts see only
+            // what they may do (fetch, compute, apply), never a read-only copy.
+            if admin {
             fieldset { disabled: !editable, style: "display:grid;gap:8px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
                 legend { "Target and weather" }
                 // Dioxus honours `key` only on a template root, so each keyed block is
@@ -660,6 +660,7 @@ pub(super) fn ApogeePlannerView(
                     }
                 }
             }
+            }
             div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
                 if show_fetch {
                     button { r#type: "button", class: "gs-btn", disabled: !can_send || busy(), onclick: fetch, "Fetch forecast" }
@@ -738,7 +739,7 @@ pub(super) fn ApogeePlannerView(
                         li { key: "{f.id}", "{f.label}: {f.fill_kg:.2} kg, {f.impulse_ns / 1000.0:.2} kN·s, weight {f.weight:.2}" }
                     }
                 }
-                if !s.available_fires.is_empty() {
+                if admin && !s.available_fires.is_empty() {
                     fieldset { "data-fit-fires": "", disabled: !editable, style: "display:grid;gap:4px;border:1px solid {theme.border_soft};border-radius:10px;padding:8px;min-width:0;",
                         legend { "Fires used for the fit" }
                         for f in s.available_fires.iter().cloned() {

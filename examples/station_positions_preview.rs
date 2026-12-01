@@ -10,6 +10,9 @@ mod telemetry_dashboard {
         pub(crate) mod numeric_draft;
     }
 }
+#[allow(dead_code)]
+#[path = "../src/telemetry_dashboard/flight/launch_site.rs"]
+mod launch_site;
 #[path = "../src/telemetry_dashboard/admin/station_positions_admin.rs"]
 mod station_positions_admin;
 async fn http_get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {

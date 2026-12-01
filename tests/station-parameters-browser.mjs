@@ -37,7 +37,7 @@ fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
  const fresh=()=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-operator.json','utf8'));
  globalThis.parameters=fresh();globalThis.parameterPuts=[];globalThis.parameterRefuse=null;globalThis.nitrousFillTarget=750;
- async function open(width){
+ async function open(width,{section=true}={}){
   const context=await browser.newContext({viewport:{width,height:width<600?844:1000}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
@@ -53,6 +53,7 @@ fixture+=`try {
   }
   await settings.click();
   await page.getByRole('navigation',{name:'Settings scope'}).getByRole('button',{name:'Ground Station',exact:true}).click();
+  if(!section)return {context,page,errors};
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Fill & launch',exact:true}).click();
   const card=page.locator('[data-station-parameters-group="Fill system supply"]');await card.waitFor({timeout:30000});
   return {context,page,errors,card};
@@ -145,20 +146,19 @@ fixture+=`try {
    assert.deepEqual(errors,[]);await context.close();
   }
 
-  // No command permission: the list is read only, with the reason, and nothing to save.
+  // No command permission: the parameters are not shown at all (no read-only card), and
+  // Fill & launch, left with nothing this account may change, is not listed.
   {
    session.roles=[];session.permissions.send_commands=false;
-   const {context,page,errors,card}=await open(width);
-   await card.locator('[data-station-parameters-readonly]').waitFor();
-   assert.equal(await card.locator('[data-station-parameters-readonly]').innerText(),'Read only: changing these requires command permission.');
-   assert.equal(await card.locator('[data-station-parameters-save]').count(),0);
-   for(const input of await card.locator('input').all())assert.equal(await input.isDisabled(),true);
-   await fits(page,card,width);
-   if(artifacts)await card.screenshot({path:artifacts+'/station-parameters-read-only-'+tag+'.png'});
+   const {context,page,errors}=await open(width,{section:false});
+   const sections=page.getByRole('navigation',{name:'Ground Station settings sections'});await sections.waitFor();
+   await sections.getByRole('button',{name:'Safety',exact:true}).waitFor();
+   assert.equal(await sections.getByRole('button',{name:'Fill & launch',exact:true}).count(),0);
+   assert.equal(await page.locator('[data-station-parameters-group],[data-station-parameters-readonly]').count(),0);
    assert.deepEqual(errors,[]);await context.close();
    session.roles=['admin'];session.permissions.send_commands=true;
   }
  }
- console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, supply warning shown, cleared and followed live, station refusal, defaults, permission denied, read only) at 1280 and 390 px');
+ console.log('PASS station parameters in Settings > Ground Station > Fill & launch (render, help, validation, save, supply warning shown, cleared and followed live, station refusal, defaults, permission denied, hidden without permission) at 1280 and 390 px');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -16,12 +16,28 @@ Both scopes open at a list of categories (icon, title, one-line summary), each
 opening its own page with **‹ All station settings** (or **‹ All settings**) to
 go back; choosing the Ground Station scope again returns to its list. The
 Ground Station categories are **Fill & launch** (flight profile, fill targets,
-launch site, fill system supply), **Loadcells** (automatic zeroing, DAQ input,
+fill system supply), **Loadcells** (automatic zeroing, DAQ input,
 fill cutoff source, MCP3564R reference), **Sequences & limits**, **Flight**,
-**Network & clocks**, **Safety**, **Mode** and, for administrators,
-**Administration**; a setting has one home. A control the station or the
-header's Actions Disabled toggle blocks stays visible, disabled, with its reason
-beneath it ("Apply unavailable: Actions Disabled is on (header toggle).").
+**Network & clocks**, **Safety**, **Mode** and **Administration** (users,
+station locations with the pad and the FC launch site, pairing, permissions);
+a setting has one home. Only the settings the signed-in account may change are
+shown: the station serves each setting's required permission and the account's
+answer (`GET /api/station/settings/access`), a setting the account may not change
+is not shown at all (no read-only, disabled or "needs permission" row) and a
+category left empty is not listed; an administrator sees everything. A control
+the account may change but the station's state or the header's Actions Disabled
+toggle blocks stays visible, disabled, with its reason beneath it ("Apply
+unavailable: Actions Disabled is on (header toggle)."), and so does an option it
+may not pick within a select.
+
+In **Administration → Station locations** every saved position (GroundStation,
+RRLS, Pad, the FC **Launch site** and the manual Rocket position) has **Use this
+device’s location** (one location request, the browser's or system's permission,
+the accuracy shown in the row) and is saved to the station with **Save
+positions**. The pad is the proximity lock's centre. A changed launch site is
+confirmed first (what the FC is sent, where it came from and its accuracy); it
+needs an altitude above sea level, and **Clear** returns the FC to its compiled
+default.
 
 Equipment values set ahead of an operation, such as the N2 and N2O regulator set
 pressures and the N2 bottle pressure, come from the station as a generic list
@@ -31,7 +47,8 @@ regulator dials and the bottle gauge, enter them in the **Fill system supply**
 card and press **Save**; the (i) button beside each value says what uses it.
 Values outside the station's range are flagged before anything is sent, **Use
 default** returns a value to the station's default, and accounts without command
-permission see the card read-only. A parameter the station adds appears in the
+permission do not see the card at all (Settings → Ground Station lists only the settings
+the account may change, as the station says in `GET /api/station/settings/access`). A parameter the station adds appears in the
 section it names without a UI change. When a fill target or GSE set point is above its
 regulator's set pressure the station warns, and the section it names shows the
 station's words with both values ("N2 fill target 1100 psi is above the N2

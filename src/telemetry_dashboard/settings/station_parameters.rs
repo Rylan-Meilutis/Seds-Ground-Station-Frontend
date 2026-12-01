@@ -144,9 +144,16 @@ pub(crate) fn section_of(parameter: &Parameter) -> &str {
 }
 
 /// The groups of one section in list order, each with its parameters.
+/// Only the parameters this account may change (`editable`, the station's
+/// decision): a parameter it may not change is not shown at all, and a group
+/// left empty has no card.
 pub(crate) fn groups<'a>(list: &'a List, section: &str) -> Vec<(String, Vec<&'a Parameter>)> {
     let mut out: Vec<(String, Vec<&Parameter>)> = Vec::new();
-    for parameter in list.parameters.iter().filter(|p| section_of(p) == section) {
+    for parameter in list
+        .parameters
+        .iter()
+        .filter(|p| p.editable && section_of(p) == section)
+    {
         let group = if parameter.group.trim().is_empty() {
             "Station parameters".to_owned()
         } else {
@@ -225,19 +232,6 @@ pub(crate) fn changes(
         }
     }
     Ok(out)
-}
-
-/// Why a read-only group cannot be edited.
-pub(crate) fn read_only_reason(parameters: &[&Parameter]) -> Option<String> {
-    if parameters.iter().any(|p| p.editable) {
-        return None;
-    }
-    let admin = parameters.iter().any(|p| p.edit_permission == "admin");
-    Some(if admin {
-        "Read only: an administrator changes these.".into()
-    } else {
-        "Read only: changing these requires command permission.".into()
-    })
 }
 
 fn updated_text(parameter: &Parameter) -> String {
@@ -362,7 +356,6 @@ fn ParameterGroup(
     let mut sending = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
     let refs: Vec<&Parameter> = parameters.iter().collect();
-    let reason = read_only_reason(&refs);
     let pending = changes(&refs, &drafts.read());
     let group_parameters = parameters.clone();
     let save = move |_| {
@@ -407,13 +400,10 @@ fn ParameterGroup(
             }
         });
     };
-    let can_save = reason.is_none() && matches!(&pending, Ok(values) if !values.is_empty());
+    let can_save = matches!(&pending, Ok(values) if !values.is_empty());
     rsx! {
         section { class: "gs-card gs26-station-card", "data-station-parameters-group": "{name}",
             h3 { "{name}" }
-            if let Some(reason) = reason.clone() {
-                p { class: "gs26-station-note", "data-station-parameters-readonly": "", "{reason}" }
-            }
             for parameter in parameters.iter().cloned() {
                 {
                     let id = parameter.id.clone();
@@ -479,17 +469,15 @@ fn ParameterGroup(
                     }
                 }
             }
-            if reason.is_none() {
-                div { class: "gs26-station-actions",
-                    button { r#type: "button", class: "gs-btn gs-btn--primary", "data-station-parameters-save": "",
-                        disabled: !can_save || sending(), onclick: save,
-                        if sending() { "Saving…" } else { "Save" }
-                    }
-                    if drafts.read().len() > 0 {
-                        button { r#type: "button", class: "gs-btn", disabled: sending(),
-                            onclick: move |_| { drafts.set(BTreeMap::new()); result.set(None); },
-                            "Discard changes"
-                        }
+            div { class: "gs26-station-actions",
+                button { r#type: "button", class: "gs-btn gs-btn--primary", "data-station-parameters-save": "",
+                    disabled: !can_save || sending(), onclick: save,
+                    if sending() { "Saving…" } else { "Save" }
+                }
+                if drafts.read().len() > 0 {
+                    button { r#type: "button", class: "gs-btn", disabled: sending(),
+                        onclick: move |_| { drafts.set(BTreeMap::new()); result.set(None); },
+                        "Discard changes"
                     }
                 }
             }

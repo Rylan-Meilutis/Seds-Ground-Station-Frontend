@@ -98,7 +98,10 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
     rsx! {
         section { class: "gs26-station-gse-settings", style: "display:grid;gap:12px;min-width:0;",
             super::super::info_modal::InfoHeading { title: "GSE limits and plumbing", info: "Changes apply to the next operation; permissions and interlocks still apply." }
-            super::super::plumbing_drive::PlumbingDriveSelector { theme: theme.clone() }
+            // Only for accounts whose command list allows the plumbing drive.
+            if super::super::settings_access::can("plumbing_drive") {
+                super::super::plumbing_drive::PlumbingDriveSelector { theme: theme.clone() }
+            }
                     details {
                     summary {style:"cursor:pointer;color:{theme.text_muted};font-size:13px;","Nitrogen test settings"}
                     if let Some(cfg)=settings.read().clone() {
