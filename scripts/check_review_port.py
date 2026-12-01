@@ -27,6 +27,7 @@ COPIES = {
     "plot.rs": ("flight_review/plot.rs", None),
     "thrust.rs": ("burn_report/thrust.rs", None),
     "merge.rs": ("burn_report/merge.rs", None),
+    "phases.rs": ("burn_report/phases.rs", None),
     # The model files are the bundle's (models/hybrid_motor/), not the build's.
     "hybrid.rs": ("apogee_planner/hybrid.rs", "// ------------------------------------------------------------------ committed model files"),
 }

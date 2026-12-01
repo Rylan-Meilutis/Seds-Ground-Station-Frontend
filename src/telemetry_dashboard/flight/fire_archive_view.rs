@@ -2,7 +2,10 @@
 //! every measured burn becomes a pending record; an operator accepts or
 //! rejects it, excludes it from the motor fit, and corrects its metadata
 //! before the apogee planner's motor model is fitted from it.
-use super::burn_report_view::{Flag, ThrustPlot, encode_segment, severity_class};
+use super::burn_report_view::{
+    Environment, Flag, Phases, ThrustPlot, encode_segment, environment_rows, phase_markers,
+    phase_rows, severity_class,
+};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -39,12 +42,33 @@ pub(crate) struct Fire {
     pub burn_time_s: Option<f64>,
     pub peak_thrust_n: Option<f64>,
     pub chamber_valid: bool,
-    pub result: String,
+    pub result: Option<String>,
     pub applied_plan: Option<serde_json::Value>,
     pub quality_flags: Vec<Flag>,
     pub simulated: bool,
     pub review: Review,
     pub in_fit: bool,
+    /// Derived by the station from the stored traces (docs/apogee-planner.md 8.1, 9).
+    pub tank_psi_max: Option<f64>,
+    pub chamber_peak_psi: Option<f64>,
+    pub phases: Option<Phases>,
+    /// Served: the conditions at the fire.
+    pub environment: Environment,
+}
+
+/// The fire's computed motor data rows: pressures, phases and environment.
+pub(crate) fn derived_rows(fire: &Fire) -> Vec<(String, String)> {
+    let mut rows = vec![(
+        "Tank max / chamber peak".to_owned(),
+        format!(
+            "{} / {}",
+            num(fire.tank_psi_max, "psi", 0),
+            num(fire.chamber_peak_psi, "psi", 0)
+        ),
+    )];
+    rows.extend(phase_rows(fire.phases.as_ref()));
+    rows.extend(environment_rows(&fire.environment));
+    rows
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -262,6 +286,9 @@ fn FireRow(
         num(fire.fill_kg, "kg", 2)
     );
     let state = review_label(&fire);
+    let derived = derived_rows(&fire);
+    let markers = phase_markers(fire.phases.as_ref());
+    let result_text = fire.result.clone().unwrap_or_else(|| "—".to_owned());
     let disabled = !can_review || busy;
     let load_curve = {
         let id = id.clone();
@@ -329,14 +356,19 @@ fn FireRow(
                 dt { "Supercharge / ambient" } dd { style: "margin:0;", "{num(fire.supercharge_psi, \"psi\", 0)} / {num(fire.ambient_c, \"°C\", 1)}" }
                 dt { "Impulse" } dd { style: "margin:0;", "{num(fire.impulse_ns, \"N·s\", 0)} ± {num(fire.impulse_sigma_ns, \"N·s\", 0)}, burn {num(fire.burn_time_s, \"s\", 2)}, peak {num(fire.peak_thrust_n, \"N\", 0)}" }
                 dt { "Chamber PT" } dd { style: "margin:0;", if fire.chamber_valid { "valid" } else { "not valid" } }
-                dt { "Result" } dd { style: "margin:0;", "{fire.result}" }
+                dt { "Result" } dd { style: "margin:0;", "{result_text}" }
+                for (k, v) in derived {
+                    div { key: "{k}", style: "display:contents;", "data-fire-derived": "{k}",
+                        dt { "{k}" } dd { style: "margin:0;overflow-wrap:anywhere;", "{v}" }
+                    }
+                }
                 if fire.applied_plan.is_some() { dt { "Applied plan" } dd { style: "margin:0;", "recorded" } }
             }
             for (i, f) in fire.quality_flags.iter().enumerate() {
                 p { key: "{i}", class: severity_class(&f.severity), style: "margin:2px 0;", "{f.message}" }
             }
             match curve() {
-                Some(Ok(c)) if !c.curve.is_empty() => rsx! { ThrustPlot { curve: c.curve, theme: theme.clone() } },
+                Some(Ok(c)) if !c.curve.is_empty() => rsx! { ThrustPlot { curve: c.curve, theme: theme.clone(), markers: markers.clone() } },
                 Some(Err(e)) => rsx! { p { class: "gs-notice gs-notice--warn", "Cannot read the thrust curve: {super::igt::refusal(&e)}" } },
                 _ => rsx! {},
             }
@@ -440,6 +472,59 @@ mod tests {
             json!({"status": "rejected"})
         );
         assert_eq!(thrust_path("a b"), "/api/fire_archive/a%20b/thrust");
+    }
+
+    /// The station's seeded archive with its derived data: both recorded
+    /// fires carry their burn phases, the rows show them and the markers are
+    /// the station's own.
+    #[test]
+    fn decodes_the_archive_with_its_burn_phases() {
+        let a: Archive = crate::backend_contract::decode("fire-archive/list");
+        assert_eq!(a.fires.len(), 2);
+        for f in &a.fires {
+            let p = f.phases.as_ref().expect("phases");
+            assert!(p.transition_s.is_some() && p.detector_version >= 1, "{f:?}");
+            let rows = derived_rows(f);
+            assert!(
+                rows.iter()
+                    .any(|(k, v)| k == "Liquid → vapour" && v.contains("confidence")),
+                "{rows:?}"
+            );
+            assert!(
+                rows.iter()
+                    .any(|(k, _)| k == "Burn time total / liquid / vapour")
+            );
+            assert!(
+                rows.iter()
+                    .any(|(k, v)| k == "N2O at ignition" && v.contains("saturation"))
+            );
+            let markers = phase_markers(f.phases.as_ref());
+            assert_eq!(markers.len(), p.markers.len());
+            assert!(markers.iter().all(|(t, l)| t.is_finite() && !l.is_empty()));
+        }
+        let nov = a
+            .fires
+            .iter()
+            .find(|f| f.id == "2026-11-16_static_fire")
+            .unwrap();
+        let rows = derived_rows(nov);
+        assert!(
+            rows.iter()
+                .any(|(k, v)| k == "Impulse liquid / vapour" && v.contains("% liquid")),
+            "{rows:?}"
+        );
+        let oct = a
+            .fires
+            .iter()
+            .find(|f| f.id == "2026-10-31_static_fire")
+            .unwrap();
+        assert!(oct.chamber_peak_psi.is_some());
+        assert!(
+            !derived_rows(oct)
+                .iter()
+                .any(|(k, _)| k == "Impulse liquid / vapour"),
+            "no thrust: no impulse split"
+        );
     }
 
     fn render(can_review: bool) -> String {

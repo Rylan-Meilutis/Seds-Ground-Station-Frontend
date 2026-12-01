@@ -60,6 +60,8 @@ pub(crate) const COVERED: &[&str] = &[
     "board-recovery/status-operator",
     "board-recovery/status-viewer",
     "fc-estimator/get",
+    // fire_archive_view.rs `decodes_the_archive_with_its_burn_phases`.
+    "fire-archive/list",
     // live_activity/tests.rs: the lock-screen readings the station names.
     "layout/live-summary",
     "flight-state/get-fill",

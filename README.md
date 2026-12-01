@@ -545,6 +545,14 @@ derived from DAQ channels (load-cell weight and fill percent, chamber pressure,
 - Burn reports and the Motor & flight tab show the total impulse as a lower bound
   ("≥ …") when a thrust load cell was over range above full scale, and an
   "ADC over range" row with the unbridged over-range time.
+- Burn reports, the Motor & flight tab and each fire in the fire archive show the
+  station's computed motor data: tank pressure start / end / max, the chamber
+  peak, the burn phases (liquid → vapour transition ± σ with its confidence and
+  the channels that showed it; total, liquid and vapour burn time; liquid and
+  vapour impulse and average thrust when the thrust was measured; tank empty;
+  the station's notes) and the environment at the fire (N2O temperature and its
+  source, ambient temperature and pressure). The station's phase `markers` are
+  drawn on the thrust and pressure charts with its labels.
 - Settings → board health, DAQ input health, lists the channels over range now
   or within the last 10 minutes (now / latched, counts in the last 60 s and since
   DAQ boot, current episode length) and the DAQ's +3V3A (VDDA): warning outside

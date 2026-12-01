@@ -256,15 +256,18 @@ pub(crate) fn motor_rows(m: &MotorView) -> Vec<(String, String)> {
             },
         ),
         (
-            "Tank pressure start / end".to_owned(),
+            "Tank pressure start / end / max".to_owned(),
             format!(
-                "{} / {}",
+                "{} / {} / {}",
                 opt(r.tank_psi_at_ignition, 0, "psi"),
-                opt(r.tank_psi_end, 0, "psi")
+                opt(r.tank_psi_end, 0, "psi"),
+                opt(r.tank_psi_max, 0, "psi")
             ),
         ),
     ];
     rows.extend(super::burn_report_view::over_range_row(r));
+    rows.extend(super::burn_report_view::phase_rows(r.phases.as_ref()));
+    rows.extend(super::burn_report_view::environment_rows(&r.environment));
     if let Some(p) = &m.predicted {
         let delta = p
             .total_impulse_ns
@@ -587,7 +590,9 @@ pub(crate) fn MotorSection(
                     let predicted = m.predicted.clone();
                     let flags: Vec<Flag> = m.report.as_ref().map(|r| r.quality_flags.clone()).unwrap_or_default();
                     let burn_end = m.report.as_ref().map(|r| r.burn_end_s).unwrap_or_default();
-                    let markers = vec![(0.0, "ignition".to_owned()), (burn_end, "burn end".to_owned())];
+                    let mut markers = vec![(0.0, "ignition".to_owned()), (burn_end, "burn end".to_owned())];
+                    // The station's burn phase markers, drawn as given.
+                    markers.extend(super::burn_report_view::phase_markers(m.report.as_ref().and_then(|r| r.phases.as_ref())));
                     let x_label = "s from the ignition reference".to_owned();
                     let mut thrust = vec![ChartLine { label: "measured thrust (KG1000 + KG50 unloading)".into(), points: curve, color: theme.info_accent.clone(), dashed: false }];
                     if let Some(p) = predicted.as_ref().filter(|p| !p.curve.is_empty()) {
