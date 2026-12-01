@@ -34,7 +34,7 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
         let result = request.await;
         #[cfg(target_arch = "wasm32")]
         let result = {
-            let timeout = if path == "/api/recent" || path.starts_with("/api/recordings/report?") {
+            let timeout = if long_running_route(&path) {
                 300_000
             } else {
                 15_000
@@ -56,11 +56,21 @@ pub(crate) fn http_get_json_captured<T: serde::de::DeserializeOwned + 'static>(
     }
 }
 
+/// History and report downloads stream thousands of rows and get the long
+/// timeout. Matched on the route without its query: the dashboard always asks
+/// for `/api/recent?display=true&max_rows=…`, which an exact-path match missed,
+/// leaving the reseed on the 8 s default that a slow WireGuard link exceeds
+/// mid-body ("response body read failed … TimedOut").
+pub(in crate::telemetry_dashboard) fn long_running_route(path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or(path);
+    route == "/api/recent" || route == "/api/recordings/report"
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::telemetry_dashboard) fn native_http_timeouts(
     path: &str,
 ) -> (std::time::Duration, std::time::Duration) {
-    if path == "/api/recent" || path.starts_with("/api/recordings/report?") {
+    if long_running_route(path) {
         let secs = std::env::var("GS_RECENT_HTTP_TIMEOUT_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())

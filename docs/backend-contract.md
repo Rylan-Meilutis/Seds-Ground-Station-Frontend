@@ -63,7 +63,7 @@ Request helpers (all add `Authorization: Bearer <token>` when signed in):
 
 | Helper | File | Notes |
 | --- | --- | --- |
-| `http_get_json`, `http_get_json_captured` | `src/telemetry_dashboard/dashboard_transport.rs` | GET, 15 s timeout (wasm) / 8 s (native); `/api/recent` and `/api/recordings/report` 300 s (`GS_RECENT_HTTP_TIMEOUT_SECS`, 15-600) |
+| `http_get_json`, `http_get_json_captured` | `src/telemetry_dashboard/dashboard_transport.rs` | GET, 15 s timeout (wasm) / 8 s (native); `/api/recent` and `/api/recordings/report` (matched on the route, with or without a query) 300 s (`GS_RECENT_HTTP_TIMEOUT_SECS`, 15-600) |
 | `http_post_json`, `http_post_empty` | same | POST JSON / POST without body (8 s) |
 | `station_settings_request::{get, post, post_captured, put_captured, patch_captured, delete_captured, post_bytes_captured, post_captured_no_redirect}` | `src/telemetry_dashboard/settings/station_settings_request.rs` | Settings and safety writes; PUT/PATCH/DELETE accept an empty 2xx body; `no_redirect` variants reject redirects |
 | `neutral_request_owner::{get, post}` | `src/telemetry_dashboard/actions/neutral_request_owner.rs` | Admin, media and history panels |
