@@ -24,8 +24,20 @@ fixture+=`try {
   if(button.x<0||button.x+button.width>width||button.y<0||button.y+button.height>height)failures.push('Account action outside viewport '+width+'x'+height);
   if(bounds.scrollWidth>bounds.clientWidth+1)failures.push('Tools content overflows '+width+'x'+height);
   assert.equal(await page.getByText(/queue drops/i).count(),0);
-  await page.screenshot({path:'/tmp/tools-menu-expanded-'+width+'x'+height+'-20261027.png'});await context.close();
+  // Split view sits in Tools wherever a split is possible (1024 px and up,
+  // not phone landscape), shows its state, and closes the menu once chosen.
+  const split=tools.getByRole('button',{name:'Split view',exact:true}),splitExpected=width>=1024&&height>500;
+  if(await split.isVisible()!==splitExpected)failures.push('Split view item visibility '+width+'x'+height);
+  await page.screenshot({path:'/tmp/tools-menu-expanded-'+width+'x'+height+'-20261027.png'});
+  if(splitExpected){
+   assert.equal(await split.getAttribute('aria-pressed'),'false');assert.equal((await split.textContent()).trim(),'Split viewOff');
+   const box=await split.boundingBox();if(box.x<0||box.x+box.width>width)failures.push('Split view item outside viewport '+width+'x'+height);
+   await split.click();await page.waitForFunction(()=>!document.querySelector('details.gs26-utility-menu').open);
+   await page.locator('.gs26-workspace[data-split="true"]').waitFor();
+   await tools.locator(':scope>summary').click();await split.waitFor();assert.equal(await split.getAttribute('aria-pressed'),'true');
+  }
+  await context.close();
  }
- assert.deepEqual(failures,[]);console.log('PASS Tools account action remains visible and fits desktop/landscape/mobile with a long account name');
+ assert.deepEqual(failures,[]);console.log('PASS Tools account action remains visible and fits desktop/landscape/mobile with a long account name; Split view item only where a split fits');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

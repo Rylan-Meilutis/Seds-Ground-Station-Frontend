@@ -95,9 +95,9 @@ and broadcast size alike).
 The AV-bay and IGT views draw the station's vehicle true to scale from
 `GET /api/vehicle/geometry` (a frame's `vehicle` box); see [vehicle geometry](vehicle-geometry.md).
 
-The tab is available to every session with view-data permission. Split view can
-place it next to Actions. **Broadcast size** frames the diagram at 16:9 with
-larger text, for a wall display or OBS window capture.
+The tab is available to every session with view-data permission. Split view
+(**Tools → Split view**) can place it next to Actions. **Broadcast size** frames
+the diagram at 16:9 with larger text, for a wall display or OBS window capture.
 
 - Topologies, state rules and sources: GroundStation `docs/live-diagrams.md`.
 - Code:

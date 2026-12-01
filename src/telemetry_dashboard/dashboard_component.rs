@@ -3901,6 +3901,27 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             onclick:move |_| { clear_current_dashboard_data_without_reseed(); },
                                             "Clear all graphs"
                                         }
+                                        if workspace.split_available() && !*streamer_mode.read() && !media_visible && !voice_visible {
+                                            button {
+                                                r#type:"button",
+                                                class:"gs26-split-toggle",
+                                                "aria-pressed":workspace.split_on().to_string(),
+                                                title:if workspace.split_on() { "Show one tab" } else { "Show two tabs side by side" },
+                                                onclick:{
+                                                    let mut header_actions_expanded=header_actions_expanded;
+                                                    move |_| {
+                                                        workspace.toggle_split();
+                                                        header_actions_expanded.set(false);
+                                                        // The desktop menu opens natively, so close it here
+                                                        // and hand keyboard focus back to its Tools summary.
+                                                        js_eval("for(const menu of document.querySelectorAll('.gs26-utility-menu[open]')){menu.open=false;const summary=menu.querySelector(':scope>summary');if(summary&&summary.offsetParent)summary.focus();}");
+                                                    }
+                                                },
+                                                span { class:"gs26-split-icon","aria-hidden":"true" }
+                                                "Split view"
+                                                span { class:"gs26-split-state","aria-hidden":"true", if workspace.split_on() { "On" } else { "Off" } }
+                                            }
+                                        }
                                         {auth_button}{reload_button}{version_button}{connect_button}
                                     }
                                 }
