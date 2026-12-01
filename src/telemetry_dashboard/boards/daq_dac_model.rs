@@ -49,6 +49,9 @@ pub(super) fn result_text(value: &str) -> &str {
         "bad_request" => "bad request",
         "hardware_error" => "hardware error",
         "not_ready" => "not ready",
+        "table_mismatch" => "refused (table mismatch)",
+        "out_of_range" => "refused (outside the output limit)",
+        "refused_network" => "refused (ST-Link bench request while the network is up)",
         other => other,
     }
 }
@@ -61,6 +64,7 @@ pub(super) fn disable_reason_text(value: &str) -> &str {
         "abort" => "abort",
         "lease_expired" => "lease expired (GS link loss)",
         "hardware_error" => "hardware error",
+        "network" => "bench output stopped: network came up",
         other => other,
     }
 }

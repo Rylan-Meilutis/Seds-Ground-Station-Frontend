@@ -553,6 +553,21 @@ The command vocabulary is backend-defined (`layout.actions_tab`,
 | GET | `/api/firmware-sim` | → simulator status | firmware simulator panel, DAC sim patch | view_data | H |
 | POST | `/api/firmware-sim/control` | control body → status (sections replace; `faults` and `patch` merge per key, so the UI sends the keys it edits, off as false/0) | same | send_commands | M |
 
+DAQ DAC output limit: `GET /api/daq/dac` serves `dac_pin_range_v` and
+`connector_range_v` (pin range x `buffer_gain`; currently 0.10-2.00 V and
+0.20-4.00 V); the UI reads them from there. `POST /api/daq/dac/config` and
+`/preview` refuse a voltage request outside that limit (DC: offset;
+otherwise offset +/- amplitude) with `400 {"error": "..."}` naming the
+limits; they no longer clamp it, so `clamped` lists only timing fields
+(frequency, steps, dwell, duty, sweep). A channel's `last_result` may be
+`out_of_range` (DAQ result 7) when the DAQ itself refused a request, or
+`refused_network` (8: an ST-Link bench request while the network is up);
+`disable_reason` may be `network` (6: a bench output stopped when the
+network came up). The status also carries `bench_output` (an ST-Link bench
+output is running; its channel shows a sequence the station did not send)
+and `guard_clamped` (the DAQ's write-level guard clamped a code since boot;
+should never happen).
+
 GroundStation26 detail: `docs/backend/board-resync.md`,
 `docs/backend/sd-network-download.md`, `docs/backend/sd-transfer.md`,
 `docs/backend/daq-sd-health.md`, `docs/backend/rfd-modem-check.md`,

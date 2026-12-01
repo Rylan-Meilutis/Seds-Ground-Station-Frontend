@@ -4,13 +4,13 @@ const STATUS: &str = r#"{
       "allowed": false,
       "refusal": "Flight state is Fill; DAC output is allowed only in Startup or Idle.",
       "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
-      "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.2, 3.1],
-      "connector_range_v": [0.4, 6.2],
+      "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.1, 2.0],
+      "connector_range_v": [0.2, 4.0],
       "channels": [{"channel": 0, "label": "DAC1 OUT1 (PA4) -> P10 pin 2",
         "desired": {"channel": 0, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
                     "frequency_hz": 0.5, "steps": 8, "dwell_ms": 1000},
         "active": true, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
-        "frequency_hz": 0.5, "steps": 0, "dwell_ms": 0, "clamped": ["amplitude"],
+        "frequency_hz": 0.5, "steps": 0, "dwell_ms": 0, "clamped": ["frequency"],
         "output_v": 2.5, "readback_v": null, "last_result": "ok",
         "disable_reason": "none", "sequence": 17}],
       "inputs": [{"id": "mcp_ch2", "label": "MCP CH2 (P6 pin 3)", "unit": "V",
@@ -28,13 +28,13 @@ fn status() -> DacStatus {
 fn contract_status_is_parsed() {
     let s = status();
     assert!(s.any_active && !s.allowed && s.status_fresh);
-    assert_eq!(s.connector_range_v, Some([0.4, 6.2]));
-    assert_eq!(s.channels[0].clamped, vec!["amplitude".to_string()]);
+    assert_eq!(s.connector_range_v, Some([0.2, 4.0]));
+    assert_eq!(s.channels[0].clamped, vec!["frequency".to_string()]);
     assert_eq!(s.channels[0].readback_v, None);
     assert!(s.inputs[1].is_load_cell() && !s.inputs[0].is_load_cell());
     assert_eq!(
         clamped_text(&s.channels[0].clamped).unwrap(),
-        "Clamped: amplitude"
+        "Clamped: frequency"
     );
     assert_eq!(clamped_text(&[]), None);
     // An empty body from an older station still parses to a safe "not allowed".
@@ -99,7 +99,7 @@ fn config_body_carries_every_key_with_neutral_unused_values() {
 }
 
 #[test]
-fn config_body_rejects_unusable_text_but_leaves_range_clamping_to_the_gs() {
+fn config_body_rejects_unusable_text_but_leaves_range_checks_to_the_gs() {
     let bad = |draft: ConfigDraft| config_body(0, &draft).unwrap_err();
     assert!(
         bad(ConfigDraft {
@@ -147,28 +147,28 @@ fn config_body_rejects_unusable_text_but_leaves_range_clamping_to_the_gs() {
         })
         .contains("Offset")
     );
-    // Out of range but numeric: sent, the GS clamps and reports it.
+    // Out of range but numeric: sent, the GS refuses it with its own error.
     let wide = ConfigDraft {
         offset_v: "9".into(),
         ..Default::default()
     };
     assert_eq!(config_body(0, &wide).unwrap()["offset_v"], 9.0);
     assert!(
-        range_hint(&wide, Some([0.4, 6.2]))
+        range_hint(&wide, Some([0.2, 4.0]))
             .unwrap()
-            .contains("clamp")
+            .contains("refuse")
     );
     let sine = ConfigDraft {
         waveform: Waveform::Sine,
         ..Default::default()
     };
-    assert_eq!(range_hint(&sine, Some([0.4, 6.2])), None);
+    assert_eq!(range_hint(&sine, Some([0.2, 4.0])), None);
     let wide_sine = ConfigDraft {
         waveform: Waveform::Sine,
         amplitude_v: "2".into(),
         ..Default::default()
     };
-    assert!(range_hint(&wide_sine, Some([0.4, 6.2])).is_some());
+    assert!(range_hint(&wide_sine, Some([0.2, 4.0])).is_some());
     assert_eq!(range_hint(&wide_sine, None), None);
 }
 
@@ -305,6 +305,14 @@ fn status_age_and_labels() {
     assert_eq!(daq_state_text(Some(1)), "Idle (1)");
     assert_eq!(daq_state_text(None), "no status");
     assert_eq!(result_text("refused_state"), "refused (flight state)");
+    assert_eq!(
+        result_text("out_of_range"),
+        "refused (outside the output limit)"
+    );
+    assert_eq!(
+        disable_reason_text("network"),
+        "bench output stopped: network came up"
+    );
     assert_eq!(
         disable_reason_text("lease_expired"),
         "lease expired (GS link loss)"

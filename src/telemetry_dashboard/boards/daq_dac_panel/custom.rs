@@ -123,7 +123,7 @@ pub(super) fn PreviewBox(
     chirp_stop: Option<f64>,
 ) -> Element {
     let mut audio_message = audio_message;
-    let range = connector_range.unwrap_or([0.4, 6.2]);
+    let range = connector_range.unwrap_or([0.2, 4.0]);
     let Some(preview) = preview else {
         return rsx! { span { style: "font-size:12px; color:{theme.text_muted};", "Preview loading…" } };
     };
