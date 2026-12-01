@@ -2,7 +2,9 @@
 //!
 //! * iOS: `assets/ProximityShim.m`: its own CLLocationManager with "Always"
 //!   (or "When In Use") authorization and standard location updates that
-//!   continue in the background while participating. Nothing that relaunches
+//!   continue in the background while participating. The fix used is the
+//!   newer of the shim's and the dashboard's own (the map's), so the device
+//!   can tell in the foreground even while the shim is off. Nothing that relaunches
 //!   a closed app: no significant-change, region or visit monitoring.
 //! * Android: `ProximityBridge` / `ProximityService` (Kotlin): a foreground
 //!   service of type `location` that keeps this process (and so this
@@ -104,7 +106,15 @@ mod imp {
     pub fn request_permission(background: bool) {
         unsafe { gs26_proximity_request(background as c_int) }
     }
+    /// The newer of the shim's fix and the dashboard's own CoreLocation fix
+    /// (the one the map draws): the shim runs only while the reporter asks for
+    /// background location, so in the foreground the dashboard's fix may be
+    /// the only one. Both are judged by the same freshness rule.
     pub fn own_fix() -> Option<OwnFix> {
+        super::super::proximity_lock::newest_fix(shim_fix(), dashboard_fix())
+    }
+
+    fn shim_fix() -> Option<OwnFix> {
         let (mut lat, mut lon, mut acc, mut at) = (f64::NAN, f64::NAN, f64::NAN, f64::NAN);
         if unsafe { gs26_proximity_last_fix(&mut lat, &mut lon, &mut acc, &mut at) } == 0 {
             return None;
@@ -114,6 +124,16 @@ mod imp {
             lon,
             accuracy_m: acc.is_finite().then_some(acc).filter(|a| *a >= 0.0),
             at_ms: (at * 1000.0) as i64,
+        })
+    }
+
+    fn dashboard_fix() -> Option<OwnFix> {
+        let (lat, lon, accuracy_m, unix_s) = crate::telemetry_dashboard::gps_apple::latest_fix()?;
+        unix_s.is_finite().then(|| OwnFix {
+            lat,
+            lon,
+            accuracy_m,
+            at_ms: (unix_s * 1000.0) as i64,
         })
     }
     pub fn set_background(want: Background) {

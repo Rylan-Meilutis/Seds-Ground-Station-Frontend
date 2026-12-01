@@ -45,6 +45,8 @@ static volatile double g_gs26_last_location_unix_s = NAN;
 - (void)kickLocationAuthFlow;
 - (void)requestAuthorizationIfNeeded;
 - (void)startSensorsIfAuthorized;
+- (void)resumeSensorsOnForeground;
+- (void)deliverCachedLocation;
 @end
 
 @implementation GS26LocationShim
@@ -72,6 +74,33 @@ static volatile double g_gs26_last_location_unix_s = NAN;
       g_gs26_heading_started = 1;
     }
   }
+}
+
+// Back in the foreground: start the updates again even if they were started
+// before. A process launched in the background (the watch asking the phone
+// for data) starts its manager while a "When In Use" app may not get
+// locations, and iOS can stop the updates of a suspended app; the "started"
+// flags alone would then keep the map without a fix ("Native GPS has not
+// provided coordinates yet") until the app is killed. startUpdatingLocation
+// on a running manager is harmless. The manager's cached location is handed
+// over at once so the map and the proximity lock have a fix before the next
+// update arrives (a stationary device may not send one for a while).
+- (void)resumeSensorsOnForeground {
+  g_gs26_location_started = 0;
+  g_gs26_heading_started = 0;
+  [self requestAuthorizationIfNeeded];
+  [self startSensorsIfAuthorized];
+  [self deliverCachedLocation];
+}
+
+- (void)deliverCachedLocation {
+  CLLocation *cached = self.mgr.location;
+  if (!cached || !self.cb || cached.horizontalAccuracy < 0)
+    return;
+  double at = cached.timestamp.timeIntervalSince1970;
+  if (!isnan(g_gs26_last_location_unix_s) && at <= g_gs26_last_location_unix_s)
+    return;
+  [self locationManager:self.mgr didUpdateLocations:@[ cached ]];
 }
 
 - (void)requestAuthorizationIfNeeded {
@@ -134,6 +163,7 @@ static volatile double g_gs26_last_location_unix_s = NAN;
                   object:nil
                    queue:[NSOperationQueue mainQueue]
               usingBlock:^(__unused NSNotification *note) {
+                [self resumeSensorsOnForeground];
                 [self kickLocationAuthFlow];
               }];
 #endif
@@ -170,6 +200,10 @@ static volatile double g_gs26_last_location_unix_s = NAN;
        didFailWithError:(NSError *)error {
   (void)manager;
   g_gs26_last_location_error_code = (int)error.code;
+  // Denied stops the updates for good: start again once the app is active
+  // and authorised (resumeSensorsOnForeground).
+  if (error.code == kCLErrorDenied)
+    g_gs26_location_started = 0;
 }
 
 - (void)locationManager:(CLLocationManager *)manager

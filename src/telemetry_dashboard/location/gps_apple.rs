@@ -85,6 +85,24 @@ pub fn latest_location() -> Option<(f64, f64)> {
     }
 }
 
+/// The dashboard's latest CoreLocation fix (the one the map draws):
+/// (lat, lon, accuracy in metres when known, unix seconds of the fix).
+#[cfg(target_os = "ios")]
+pub fn latest_fix() -> Option<(f64, f64, Option<f64>, f64)> {
+    if FIX_SEQ.load(Ordering::Acquire) == 0 {
+        return None;
+    }
+    let (lat, lon) = latest_location()?;
+    let accuracy = unsafe { gs26_last_horizontal_accuracy() };
+    let at = unsafe { gs26_last_location_unix_s() };
+    Some((
+        lat,
+        lon,
+        (accuracy.is_finite() && accuracy >= 0.0).then_some(accuracy),
+        at,
+    ))
+}
+
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub fn latest_altitude_m() -> Option<f64> {
     let gps = f64::from_bits(GPS_ALT_BITS.load(Ordering::Relaxed));

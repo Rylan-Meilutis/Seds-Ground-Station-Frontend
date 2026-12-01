@@ -156,6 +156,52 @@ fn evaluation_needs_a_fresh_fix_and_a_reference() {
 }
 
 #[test]
+fn the_map_fix_counts_when_the_proximity_source_has_none() {
+    // iOS: the proximity shim's location runs only while the reporter asks
+    // for background location; the dashboard's own fix (the map's viewer dot)
+    // is the same device's position and is judged by the same freshness.
+    let now = 2_000_000_000;
+    let reference = ReferencePoint::Pad(LatLon::new(43.0008, -78.789));
+    let map = OwnFix {
+        lat: 43.0009,
+        lon: -78.789,
+        accuracy_m: Some(5.0),
+        at_ms: now - 3_000,
+    };
+    assert_eq!(newest_fix(None, Some(map)), Some(map));
+    assert_eq!(
+        evaluate(&FENCE, None, newest_fix(None, Some(map)), reference, now),
+        Ok(true)
+    );
+    let shim_old = OwnFix {
+        lat: 43.1,
+        at_ms: now - 60_000,
+        ..map
+    };
+    assert_eq!(
+        newest_fix(Some(shim_old), Some(map)),
+        Some(map),
+        "the newer fix wins"
+    );
+    assert_eq!(newest_fix(Some(map), Some(shim_old)), Some(map));
+    let zero = OwnFix {
+        lat: 0.0,
+        lon: 0.0,
+        ..map
+    };
+    assert_eq!(newest_fix(Some(zero), None), None, "0,0 is no fix");
+    let stale = OwnFix {
+        at_ms: now - OWN_FIX_FRESH_MS - 1,
+        ..map
+    };
+    assert_eq!(
+        evaluate(&FENCE, None, newest_fix(None, Some(stale)), reference, now),
+        Err(Unknown::NoFix),
+        "the map's fix is held to the same freshness"
+    );
+}
+
+#[test]
 fn participation_follows_station_sign_in_opt_out_and_permission() {
     use Participation as P;
     use Permission as Pm;
