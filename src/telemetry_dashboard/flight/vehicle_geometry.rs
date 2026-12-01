@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) const PATH: &str = "/api/vehicle/geometry";
 pub(crate) const SCHEMA: &str = "gs26.vehicle_geometry";
 pub(crate) const VERSION: u32 = 1;
-const CACHE_KEY_PREFIX: &str = "gs_vehicle_geometry_v1_";
+pub(crate) const CACHE_KEY_PREFIX: &str = "gs_vehicle_geometry_v1_";
 const MAX_BYTES: usize = 512 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -197,6 +197,9 @@ static LOADED_FOR: GlobalSignal<Option<String>> = Signal::global(|| None);
 
 fn cache_key(base: &str) -> String {
     let mut key = String::from(CACHE_KEY_PREFIX);
+    // Saved by this app build only (definitions_version::cache_build_segment).
+    key.push_str(super::definitions_version::cache_build_segment());
+    key.push('_');
     let base = base.trim().trim_end_matches('/').to_ascii_lowercase();
     if base.is_empty() {
         key.push_str("default");
@@ -432,6 +435,10 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_are_per_station() {
         assert_ne!(cache_key("https://a.local"), cache_key("https://b.local"));
-        assert_eq!(cache_key(""), "gs_vehicle_geometry_v1_default");
+        let build = super::super::definitions_version::app_build_id();
+        assert_eq!(
+            cache_key(""),
+            format!("gs_vehicle_geometry_v1_{build}_default")
+        );
     }
 }

@@ -81,7 +81,10 @@ pub(super) fn desktop_handler(
     }
 
     match dioxus_asset_resolver::native::serve_asset(request.uri().path()) {
-        Ok(res) => responder.respond(res),
+        Ok(mut res) => {
+            no_store(&mut res);
+            responder.respond(res)
+        }
         Err(_e) => responder.respond(
             Response::builder()
                 .status(StatusCode::INTERNAL_SERVER_ERROR)
@@ -143,8 +146,20 @@ fn index_request(
     Response::builder()
         .header("Content-Type", "text/html")
         .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", NO_STORE)
         .body(index.into())
         .ok()
+}
+
+/// The app document and its bundled assets are never cached by the webview:
+/// after an app update the new binary's files are the only ones served.
+pub(crate) const NO_STORE: &str = "no-store";
+
+pub(crate) fn no_store(response: &mut Response<Vec<u8>>) {
+    response.headers_mut().insert(
+        wry::http::header::CACHE_CONTROL,
+        wry::http::HeaderValue::from_static(NO_STORE),
+    );
 }
 
 /// Construct the inline script that boots up the page and bridges the webview with rust code.

@@ -17,12 +17,17 @@ pub(super) fn normalize_base_url(mut url: String) -> String {
 
 pub(super) fn layout_cache_key_for_base(base: &str) -> String {
     let normalized = normalize_base_url(base.to_string());
+    // Saved by this app build only (definitions_version::cache_build_segment).
+    let build = definitions_version::cache_build_segment();
     if normalized.is_empty() {
-        return format!("{LAYOUT_CACHE_KEY_PREFIX}default");
+        return format!("{LAYOUT_CACHE_KEY_PREFIX}{build}_default");
     }
 
-    let mut key = String::with_capacity(LAYOUT_CACHE_KEY_PREFIX.len() + normalized.len());
+    let mut key =
+        String::with_capacity(LAYOUT_CACHE_KEY_PREFIX.len() + build.len() + 1 + normalized.len());
     key.push_str(LAYOUT_CACHE_KEY_PREFIX);
+    key.push_str(build);
+    key.push('_');
     for ch in normalized.chars() {
         if ch.is_ascii_alphanumeric() {
             key.push(ch);

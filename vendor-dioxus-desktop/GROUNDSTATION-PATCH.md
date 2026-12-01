@@ -51,3 +51,8 @@ window reloads its app document through the same armed reload, recovery gate
 and fresh virtual dom as a recovery, logged as
 `[webview] reloading the app document (...)`. The app's Reload button uses it
 so a native app starts over from the station like a browser page reload.
+
+No webview cache for the app's own files. The app document and the bundled
+assets the `dioxus` protocol serves carry `Cache-Control: no-store`
+(`protocol::no_store`), so after an app update a webview never serves
+JavaScript, WASM or styles from the previous build.

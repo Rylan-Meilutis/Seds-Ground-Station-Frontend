@@ -123,6 +123,16 @@ station without the route is not polled again until the app reloads; a local
 station (demo, replay file) is not polled. The same poll reads the layout
 again when its version changes, as after a mode switch.
 
+**A new app build** never shows what an older one cached or computed. The
+build id (version, build number and a hash of the bundled topologies,
+`definitions_version::app_build_id`) is part of a live view's mount key and of
+the saved layout and vehicle geometry keys; the first read in a new build drops
+every such cache an older build saved. The native apps serve their document and
+bundled assets with `Cache-Control: no-store`, so a webview never keeps the old
+build's JavaScript or WASM; in the browser the station serves the document as
+`no-cache` and the content-hashed `/assets/*-dxh…` files as immutable, so the
+next load after an update takes the new build.
+
 **Tools → Reload** starts the app over and reads everything from the station
 again, the same on every platform: the browser reloads the page, and the
 desktop, iOS and Android apps reload their webview's document and mount a fresh

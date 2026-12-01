@@ -666,18 +666,18 @@ pub(crate) struct StationTopologies {
     pub served: Signal<Option<bool>>,
 }
 
-/// The mount key of a live view: its id and a hash of its content. The view
-/// is built once per key, so an unchanged topology (the same station reply
-/// read again, a bundled copy equal to the station's) keeps its SVG and only
-/// updates values, and any change to what is drawn builds it anew.
+/// The mount key of a live view: its id, this app build and a hash of its
+/// content. The view is built once per key, so an unchanged topology (the
+/// same station reply read again, a bundled copy equal to the station's)
+/// keeps its SVG and only updates values, and any change to what is drawn,
+/// or a new app build, builds it anew.
 pub(crate) fn view_key(topology: &Topology) -> String {
-    let bytes = serde_json::to_vec(topology).unwrap_or_default();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{}-{hash:016x}", topology.id)
+    view_key_for(topology, super::definitions_version::app_build_id())
+}
+
+fn view_key_for(topology: &Topology, build: &str) -> String {
+    let hash = super::definitions_version::fnv64(&serde_json::to_vec(topology).unwrap_or_default());
+    format!("{}-{build}-{hash:016x}", topology.id)
 }
 
 /// How often the view checks the station's reported diagrams version (a
@@ -954,6 +954,9 @@ mod tests {
         );
         let other = bundled.iter().find(|t| t.id != "flight").unwrap();
         assert_ne!(view_key(other), key);
+        // A new app build rebuilds the same topology; the same build reuses it.
+        assert_eq!(view_key_for(&flight, "b43"), view_key_for(&flight, "b43"));
+        assert_ne!(view_key_for(&flight, "b43"), view_key_for(&flight, "b44"));
     }
 
     #[test]
