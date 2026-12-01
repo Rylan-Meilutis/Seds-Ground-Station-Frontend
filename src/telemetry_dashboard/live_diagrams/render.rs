@@ -454,9 +454,65 @@ fn VehicleView(frame: String, vehicle: FrameVehicle, geometry: Geometry) -> Elem
     }
 }
 
+/// Outside full screen and broadcast size the diagram is never drawn below
+/// this scale while it can fit the panel's width: a node label (14 view-box
+/// units) stays at about 12 px and a value (17) at 14 px. Taller than the
+/// panel, it scrolls.
+pub(crate) const READABLE_SCALE: f32 = 0.85;
+
+/// The part of the view box this view draws now: the visible frames and
+/// elements (an IGT-only frame counts only in an integrated ground test),
+/// padded and kept inside the topology's view box. Empty margins and the
+/// columns of another mode take no room on screen.
+pub(crate) fn content_box(topology: &Topology, igt: bool) -> [f32; 4] {
+    let [vx, vy, vw, vh] = topology.view_box;
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    let mut add = |x: f32, y: f32, w: f32, h: f32| {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x + w);
+        y1 = y1.max(y + h);
+    };
+    for f in topology.frames.iter().filter(|f| visible(f.when, igt)) {
+        add(f.x, f.y, f.w, f.h);
+    }
+    for n in topology.nodes.iter().filter(|n| visible(n.when, igt)) {
+        // Labels above (regulators, buses) and the status line below.
+        add(n.x, n.y - 24.0, n.w, n.h + 44.0);
+    }
+    for v in topology.valves.iter().filter(|v| visible(v.when, igt)) {
+        add(v.x - 40.0, v.y - 32.0, 80.0, 78.0);
+    }
+    for e in topology.edges.iter().filter(|e| visible(e.when, igt)) {
+        for [x, y] in &e.points {
+            add(x - 6.0, y - 6.0, 12.0, 12.0);
+        }
+    }
+    for r in topology.readings.iter().filter(|r| visible(r.when, igt)) {
+        let w = (r.label.chars().count() as f32 * 6.5).max(60.0);
+        let x = match r.anchor {
+            Anchor::Start => r.x,
+            Anchor::Middle => r.x - w / 2.0,
+            Anchor::End => r.x - w,
+        };
+        add(x, r.y, w, 36.0);
+    }
+    if x0 > x1 || y0 > y1 {
+        return topology.view_box;
+    }
+    const PAD: f32 = 8.0;
+    let (x0, y0) = ((x0 - PAD).max(vx), (y0 - PAD).max(vy));
+    let (x1, y1) = ((x1 + PAD).min(vx + vw), (y1 + PAD).min(vy + vh));
+    if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+        return topology.view_box;
+    }
+    [x0, y0, x1 - x0, y1 - y0]
+}
+
 /// One diagram, built once per topology: every element reads its own signal
 /// in `store`, so a change re-renders only that element. Only a change of the
-/// IGT flag (which elements exist) re-renders this component.
+/// IGT flag (which elements exist, and so the part of the view box drawn)
+/// re-renders this component.
 /// `vehicle` overrides the station geometry (tests); `None` reads it.
 #[component]
 pub(crate) fn DiagramSvg(
@@ -464,8 +520,9 @@ pub(crate) fn DiagramSvg(
     store: LiveStore,
     #[props(default)] vehicle: Option<Geometry>,
 ) -> Element {
-    let [min_x, min_y, width, height] = topology.view_box;
     let igt = *store.igt().read();
+    let [min_x, min_y, width, height] = content_box(&topology, igt);
+    let readable_h = (height * READABLE_SCALE).round();
     let paused = *store.paused().read();
     let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) {
         Some(vehicle.unwrap_or_else(current))
@@ -475,7 +532,7 @@ pub(crate) fn DiagramSvg(
     rsx! {
         svg { class: "gs26-pid", "data-diagram": topology.id.clone(), view_box: "{min_x} {min_y} {width} {height}",
             preserve_aspect_ratio: "xMidYMid meet", role: "img", "aria-label": "{topology.title}",
-            "data-paused": paused.to_string(),
+            "data-paused": paused.to_string(), style: "--pid-readable-h:{readable_h}px;",
             defs {
                 marker { id: "pid-arrow", view_box: "0 0 10 10", ref_x: "8", ref_y: "5", marker_width: "4", marker_height: "4", orient: "auto-start-reverse",
                     path { d: "M0 0 L10 5 L0 10 z", style: "fill:var(--pid-muted);" }

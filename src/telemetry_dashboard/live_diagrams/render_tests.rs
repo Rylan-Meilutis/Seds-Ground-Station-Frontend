@@ -133,6 +133,47 @@ fn every_bundled_diagram_renders_and_the_rocket_body_appears_only_in_igt() {
     assert!(html.contains("data-node=\"fc\""));
 }
 
+#[test]
+fn each_view_is_cropped_to_what_it_draws_and_keeps_a_readable_floor() {
+    // The IGT-only rocket column takes no room outside a ground test.
+    let stand = view("ground_test");
+    let [_, _, w, h] = render::content_box(&stand, false);
+    let [_, _, w_igt, _] = render::content_box(&stand, true);
+    assert!(w <= 1400.0 && w_igt > 1800.0, "{w} {w_igt}");
+    let html = render(stand.clone(), &Fake::default());
+    assert!(
+        html.contains(&format!("view_box=\"8 0 {w} {h}\""))
+            || html.contains(&format!("viewBox=\"8 0 {w} {h}\"")),
+        "the SVG draws the cropped box"
+    );
+    assert!(html.contains(&format!(
+        "--pid-readable-h:{}px",
+        (h * render::READABLE_SCALE).round()
+    )));
+    for (id, text) in topology::BUNDLED {
+        let t = topology::parse(text).unwrap();
+        for igt in [false, true] {
+            let [x, y, w, h] = render::content_box(&t, igt);
+            let [vx, vy, vw, vh] = t.view_box;
+            assert!(
+                x >= vx && y >= vy && x + w <= vx + vw && y + h <= vy + vh,
+                "{id}: inside its view box"
+            );
+            // Every visible frame stays whole.
+            for f in t.frames.iter().filter(|f| derive::visible(f.when, igt)) {
+                assert!(
+                    f.x >= x && f.y >= y && f.x + f.w <= x + w && f.y + f.h <= y + h,
+                    "{id}: frame {}",
+                    f.id
+                );
+            }
+        }
+    }
+    // The flight view fits a 1,280 px window's panel at a readable scale.
+    let [_, _, w, _] = render::content_box(&view("flight"), false);
+    assert!(w <= 1400.0, "{w}");
+}
+
 #[derive(Props, Clone, PartialEq)]
 struct SvgProps {
     topology: Topology,

@@ -56,6 +56,32 @@ station mode returns to the new mode's view. A bundle from the old per-system
 set still opens: its `fill`, `av_bay` and `stand` views are listed after the
 others.
 
+### Size on screen
+
+- **Cropped to the view.** The SVG draws only the part of the view box the
+  current view uses: its visible frames and elements, with a small margin
+  (`render::content_box`). The integrated ground test's rocket column, shown
+  only during a test, takes no room otherwise.
+- **Fitted to the panel, never below a readable scale.** The diagram fills the
+  panel's width and, where it can, its height. When fitting the height would
+  draw it below 0.85 of its view-box size (`render::READABLE_SCALE`: node
+  labels about 12 px, values about 14 px), it keeps that scale and the panel
+  scrolls instead (the tab scrolls as a page; Mission Live scrolls the
+  diagram inside the programme's video area, with the legend kept below).
+  Full screen and broadcast size still fit the whole diagram.
+- **Phones (640 px wide or less): a summary above the diagram.** It lists the
+  station's link health (every reading bound to `link:<id>`, with its state
+  and summary) and the view's key values: the readings the topology gives a
+  `priority`, lowest first, at most 12 (a topology without priorities lists
+  its readings with a warning limit, then its text states). The client names
+  no readings of its own. The values carry the reading's state (stale,
+  warning, lost) and update with the diagram; the diagram follows below, and
+  pinch zoom and Full screen still work. Full screen shows the diagram alone.
+  The summary is not mounted on a wider page, so it costs a desktop nothing.
+- Tests: `tests/overview-scale-browser.mjs` (node labels and values at 11 px
+  or more at 1280×800 and 1440×900 in the tab and Mission Live; the summary
+  with link health and values at 390×844 and 375×667) and `summary.rs`.
+
 ### Full screen
 
 Every view has a **Full screen** button in its title row (live, demo, replay
@@ -78,7 +104,8 @@ larger text, for a wall display or OBS window capture.
   - `src/telemetry_dashboard/live_diagrams/topology.rs`: schema and validation.
   - `derive.rs`: pure rules, unit-tested (link health: `Value::Health`, `health_text`).
   - `shown.rs`: what each element shows, and its signal.
-  - `render.rs`: SVG.
+  - `render.rs`: SVG, and the part of the view box it draws.
+  - `summary.rs`: the phone summary (link health and key values).
   - `pace.rs`: page visibility and animation frames.
   - `mod.rs`: the tab, its live inputs and the update loop.
 - Bundled fallback topologies: `live_diagrams/topologies/*.json`. Keep them identical to GroundStation `backend/layout/diagrams/`. The station's copies replace them at load.
@@ -113,7 +140,7 @@ larger text, for a wall display or OBS window capture.
   - Colours come from the dashboard theme.
   - Fluid colours are the first three categorical slots of the validated palette, with light and dark steps chosen from the theme's background.
   - Gas and vapour lines are also dashed, and every state has a text label, so colour is never the only cue.
-- **Platforms.** Plain inline SVG and CSS animations (no `:has`, no SMIL, no canvas). They work in WKWebView, WebView2, WebKitGTK and Android WebView. The layout scales with the view box down to phone widths.
+- **Platforms.** Plain inline SVG and CSS animations (no `:has`, no SMIL, no canvas). They work in WKWebView, WebView2, WebKitGTK and Android WebView. The layout scales with the view box down to phone widths, where the summary carries the text ([size on screen](#size-on-screen)).
 
 ### Programme (audience) scenes
 
@@ -142,8 +169,9 @@ replay: each mode's view, full-screen enter and exit, and a phone width.
 While the delayed programme shows no camera, Mission Live covers the
 programme's video area with the station mode's view (no view picker), sized
 to that area, with its full-screen button; the programme bar stays below
-([media-and-dashboard.md](media-and-dashboard.md)). It is the same live
-diagram as the tab (built once, updated in place, idle while hidden) and
+([media-and-dashboard.md](media-and-dashboard.md)). A diagram taller than that
+area at a readable scale scrolls inside it ([size on screen](#size-on-screen)).
+It is the same live diagram as the tab (built once, updated in place, idle while hidden) and
 mounts only while it shows. It needs a station that serves at least one valid
 topology of its own (`GET /api/diagrams`); otherwise the programme keeps its
 artwork and valve panel. Not shown in streamer mode or to stream viewers, who
