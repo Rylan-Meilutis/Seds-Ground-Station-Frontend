@@ -4,7 +4,7 @@
 use ::jni::objects::{JClass, JObject, JString, JValue};
 use ::jni::signature::RuntimeMethodSignature;
 use ::jni::strings::JNIString;
-use ::jni::sys::{jdouble, jfloat, jlong};
+use ::jni::sys::{jdouble, jfloat, jint, jlong};
 use ::jni::{Env, EnvUnowned, JavaVM};
 use ndk_context::android_context;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -193,6 +193,18 @@ pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationUpdate(
     } else {
         GPS_ALT_BITS.store(f64::NAN.to_bits(), Ordering::Relaxed);
     }
+}
+
+/// A location event from LocationShim.kt / ProximityService.kt for the app's
+/// log (codes: location_diag.rs `android_location_event`).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationEvent(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    code: jint,
+    value: jint,
+) {
+    super::location_diag::log_android_event(code, value);
 }
 
 #[unsafe(no_mangle)]

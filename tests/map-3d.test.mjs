@@ -7,7 +7,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
-  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON} from '../station_ui/rendering/three/map-3d.js';
+  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -213,6 +213,14 @@ assert.equal(box2d.apply({lat: 'x'}), false);
 console.log('PASS view handoff: zoom <-> distance, the 2D map reads and takes a view without re-centring');
 
 // ---- the 3D map's log: rate-limited per kind
+resetReports();
+globalThis.window = {};
+assert.equal(info3d('terrain-built', '43.0008,-78.7890', 'ground ready'), true);
+assert.equal(info3d('terrain-built', '43.0008,-78.7890', 'ground ready'), false, 'a success once per area');
+assert.equal(info3d('terrain-built', '42.9625,-77.3640', 'ground ready'), true, 'another area logs again');
+for (let t = 0; t < 5; t++) report3d('webgl-context-lost', 'lost', 1000 + t);
+assert.deepEqual(window.__gs26_map3d_log, ['info terrain-built: ground ready', 'info terrain-built: ground ready', 'warn webgl-context-lost: lost'], 'one queued line per event within the limit');
+delete globalThis.window;
 resetReports();
 assert.equal(report3d('no-dem', 'a', 0), true);assert.equal(report3d('no-dem', 'b', 30000), false, 'once a minute per kind');
 assert.equal(report3d('camera-invalid', 'c', 30000), true, 'other kinds still log');assert.equal(report3d('no-dem', 'd', 61000), true);

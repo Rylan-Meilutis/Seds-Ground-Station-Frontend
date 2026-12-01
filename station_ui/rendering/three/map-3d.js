@@ -112,15 +112,37 @@ export function report3d(kind, detail, now = Date.now()) {
   const last = REPORTED.get(kind);
   if (last != null && now - last < REPORT_EVERY_MS) return false;
   REPORTED.set(kind, now);
-  const line = `${kind}: ${detail}`;
-  try {console.warn('[3D map]', line);} catch {}
-  if (typeof window === 'undefined') return true;
-  const queue = Array.isArray(window.__gs26_map3d_log) ? window.__gs26_map3d_log : (window.__gs26_map3d_log = []);
-  queue.push(line);if (queue.length > REPORT_QUEUE_MAX) queue.splice(0, queue.length - REPORT_QUEUE_MAX);
+  queueLine(`warn ${kind}: ${detail}`);
   return true;
 }
-export function resetReports() {REPORTED.clear();}
-const fmt = (lat, lon) => `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+/** Queues a success once per key per session (a view, an area): "info kind: detail". */
+const INFORMED = new Set();
+export function info3d(kind, key, detail) {
+  const id = `${kind}|${key}`;
+  if (INFORMED.has(id)) return false;
+  INFORMED.add(id);
+  queueLine(`info ${kind}: ${detail}`);
+  return true;
+}
+function queueLine(line) {
+  try {console.info('[3D map]', line);} catch {}
+  if (typeof window === 'undefined') return;
+  const queue = Array.isArray(window.__gs26_map3d_log) ? window.__gs26_map3d_log : (window.__gs26_map3d_log = []);
+  queue.push(line);if (queue.length > REPORT_QUEUE_MAX) queue.splice(0, queue.length - REPORT_QUEUE_MAX);
+}
+export function resetReports() {REPORTED.clear();INFORMED.clear();}
+/**
+ * Where a point is, for the log, relative to the scene origin (the pad): the log holds no
+ * coordinates (README, "Logs ... exclude location coordinates").
+ */
+export function placeText(origin, lat, lon) {
+  const l = Array.isArray(origin) ? gpsToLocal([lat, lon, origin[2] || 0], [origin[0], origin[1], origin[2] || 0]) : null;
+  if (!l) return 'an unplaced area';
+  const d = Math.hypot(l[0], l[2]);
+  if (d < 500) return 'the pad area';
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], b = normalizeDeg(deg(Math.atan2(l[0], -l[2])));
+  return `${d >= 10000 ? Math.round(d / 1000) : (d / 1000).toFixed(1)} km ${dirs[Math.round(b / 45) % 8]} of the pad`;
+}
 
 // ---- sky and haze: a gradient dome around the camera; the fog's colour is its horizon
 export const SKY_ZENITH = '#4f86c6', SKY_HORIZON = '#c9dcec';
@@ -286,7 +308,11 @@ export class Map3dView {
     try {
       this.renderer = new T.WebGLRenderer({antialias: !opts.lowPower, alpha: false, powerPreference: 'low-power'});
     } catch {this.renderer = null;}
-    if (!this.renderer) {host.textContent = '3D needs WebGL, which this device does not provide. The 2D map stays available.';host.dataset.webgl = 'false';return;}
+    if (!this.renderer) {host.textContent = '3D needs WebGL, which this device does not provide. The 2D map stays available.';host.dataset.webgl = 'false';report3d('webgl-unavailable', 'no WebGL context: the 3D map cannot draw; the 2D map stays');return;}
+    {
+      const caps = this.renderer.capabilities;
+      info3d('view-ready', 'session', `3D view ready: ${caps.isWebGL2 ? 'WebGL2' : 'WebGL1'}, max texture ${caps.maxTextureSize}, ${opts.lowPower ? 'phone' : 'full'} quality, ${host.clientWidth}x${host.clientHeight} px`);
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.maxPixelRatio || 1.5));
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
@@ -456,6 +482,7 @@ export class Map3dView {
     const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
     this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
     const doc = this.buildingsDoc;
+    if (doc && this.origin && this.buildingsEnabled && stats.tiles) info3d('buildings-decoded', `${doc.lat_deg},${doc.lon_deg},${stats.buildings}`, `3D buildings: ${stats.buildings} buildings in ${stats.tiles} tiles ready around ${placeText(this.origin, doc.lat_deg, doc.lon_deg)}`);
     if (doc && this.origin && this.buildingsEnabled) {
       if (doc.available !== true) report3d('buildings-unavailable', `the station sent no 3D buildings${doc.reason ? ': ' + doc.reason : ''}`);
       else if (!stats.tiles) report3d('buildings-undecoded', `the station's buildings reply (${doc.buildings ?? '?'} buildings, ${Array.isArray(doc.tiles) ? doc.tiles.length : 0} tiles) had no usable tile`);
@@ -506,8 +533,8 @@ export class Map3dView {
         this.terrain = placeholderTerrain(T, this.origin, centre);if (this.terrain.group) this.world.add(this.terrain.group);
         this.host.dataset.terrainSource = 'pending';
       }
-      if (this.heightmap && !hm) report3d('no-dem', `the station has no terrain (DEM) around ${fmt(centre[0], centre[1])}${this.heightmap.reason ? ': ' + this.heightmap.reason : ''}; the ground is drawn flat`);
-      const started = performance.now(), slow = setTimeout(() => {if (generation === this.generation) report3d('terrain-slow', `the 3D ground around ${fmt(centre[0], centre[1])} is still loading after 5 s`);}, 5000);
+      if (this.heightmap && !hm) report3d('no-dem', `the station has no terrain (DEM) around ${placeText(this.origin, centre[0], centre[1])}${this.heightmap.reason ? ': ' + this.heightmap.reason : ''}; the ground is drawn flat`);
+      const started = performance.now(), slow = setTimeout(() => {if (generation === this.generation) report3d('terrain-slow', `the 3D ground around ${placeText(this.origin, centre[0], centre[1])} is still loading after 5 s`);}, 5000);
       const terrain = await loadTerrain(T, this.origin, {
         centre,
         extent_m: this.opts.extent_m || TERRAIN_DEFAULTS.extent_m,
@@ -527,8 +554,11 @@ export class Map3dView {
       if (this.terrain) {this.world.remove(this.terrain.group);this.terrain.dispose();}
       this.terrain = terrain;if (terrain.group) this.world.add(terrain.group);
       this.host.dataset.terrainSource = terrain.source;this.host.dataset.terrainCentre = centre.map(v => v.toFixed(4)).join(',');
-      if (!terrain.group) report3d('terrain-failed', `no 3D ground could be built around ${fmt(centre[0], centre[1])}`);
-      if (terrain.probeTimedOut) report3d('imagery-slow', `the first imagery tile around ${fmt(centre[0], centre[1])} took over ${TERRAIN_DEFAULTS.probeTimeoutMs} ms; flat ground shown, imagery drawn as it arrives`);
+      if (!terrain.group) report3d('terrain-failed', `no 3D ground could be built around ${placeText(this.origin, centre[0], centre[1])}`);
+      const where = placeText(this.origin, centre[0], centre[1]), info = terrain.group?.userData || {};
+      if (terrain.source === 'dem') info3d('terrain-built', where, `3D ground around ${where}: DEM zoom ${info.zoom ?? '?'}, ${info.gridSize ?? '?'} samples, imagery zoom ${(info.imageryZooms || []).join('/') || 'none'}, ${Math.round(performance.now() - started)} ms`);
+      else report3d('imagery-fallback', terrain.source === 'flat-imagery' ? `no DEM around ${where}: flat ground with imagery` : `no DEM and no imagery around ${where}: plain ground`);
+      if (terrain.probeTimedOut) report3d('imagery-slow', `the first imagery tile around ${placeText(this.origin, centre[0], centre[1])} took over ${TERRAIN_DEFAULTS.probeTimeoutMs} ms; flat ground shown, imagery drawn as it arrives`);
       if (performance.now() - started > 5000) report3d('terrain-loaded-late', `the 3D ground took ${Math.round(performance.now() - started)} ms`);
       // The camera target stands on the new ground.
       if (this.cameraPlaced && this.follow === 'idle' && Number.isFinite(this.target.x) && Number.isFinite(this.target.z)) this.target.y = this.heightAt(this.target.x, this.target.z);
@@ -539,7 +569,8 @@ export class Map3dView {
         this.host.dataset.imageryReady = 'true';
         const tiles = [].concat(drawn).reduce((a, b) => a + (Number(b) || 0), 0);this.host.dataset.imageryTiles = String(tiles);
         const wanted = terrain.group?.userData?.imageryZooms;
-        if (Array.isArray(wanted) && wanted.length && tiles === 0) report3d('imagery-missing', `no imagery tile loaded for the 3D ground around ${fmt(centre[0], centre[1])} (zoom ${wanted.join('/')})`);
+        if (tiles > 0) info3d('imagery-loaded', where, `imagery around ${where}: ${tiles} tiles drawn`);
+        if (Array.isArray(wanted) && wanted.length && tiles === 0) report3d('imagery-missing', `no imagery tile loaded for the 3D ground around ${placeText(this.origin, centre[0], centre[1])} (zoom ${wanted.join('/')})`);
         this.invalidate();
       });
     }
@@ -880,7 +911,7 @@ export class Map3dView {
     }
     const ground = this.heightAt(this.target.x, this.target.z);
     if (this.origin && Number.isFinite(ground) && this.target.y < ground - 200) {
-      report3d('camera-below-ground', `the 3D view centre was ${Math.round(ground - this.target.y)} m under the ground at ${fmt(...this.gpsOf(this.target.x, this.target.z))}; lifted onto it`);
+      report3d('camera-below-ground', `the 3D view centre was ${Math.round(ground - this.target.y)} m under the ground at ${placeText(this.origin, ...this.gpsOf(this.target.x, this.target.z))}; lifted onto it`);
       this.target.y = ground;
     }
   }

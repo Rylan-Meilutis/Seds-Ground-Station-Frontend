@@ -1563,8 +1563,10 @@ ground goes up after at most 2.5 s even when the first imagery tile has not
 arrived. A gradient sky and haze fade the far ground into the horizon. Load
 and camera problems (no DEM or buildings from the station and why, imagery
 tiles that do not load, a camera that is not a number or under the ground, a
-lost WebGL context) are written to the app's log (`3D map:` lines in
-frontend.log), at most once a minute each.
+lost WebGL context) are written to the app's log (`[3d-map]` lines in
+frontend.log, with the view's readiness, each area's terrain request and DEM,
+imagery and buildings as `info` lines once per area), at most once a minute
+each; areas are given relative to the pad, never as coordinates.
 
 Markers stand at their real height in 3D: the viewer (the device's GPS
 altitude), the ground station and RRLS (`altitude_m` with `altitude_reference`

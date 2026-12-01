@@ -76,6 +76,7 @@ class ProximityService : Service() {
 
     override fun onDestroy() {
         instance = null
+        if (fused != null) LocationShim.logEvent(LocationShim.EVENT_FUSED_STOPPED)
         fused?.removeLocationUpdates(callback)
         super.onDestroy()
     }
@@ -94,8 +95,14 @@ class ProximityService : Service() {
             .build()
         try {
             client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "fused location updates failed", e)
+                    LocationShim.logEvent(LocationShim.EVENT_FUSED_FAILED, if (e is SecurityException) 1 else 0)
+                }
+            LocationShim.logEvent(LocationShim.EVENT_FUSED_STARTED)
         } catch (t: Throwable) {
             Log.w(TAG, "fused location updates refused", t)
+            LocationShim.logEvent(LocationShim.EVENT_FUSED_FAILED, if (t is SecurityException) 1 else 0)
         }
     }
 

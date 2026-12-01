@@ -34,7 +34,7 @@ static volatile int g_gs26_location_started = 0;
 static volatile int g_gs26_heading_started = 0;
 static volatile int g_gs26_location_callback_seen = 0;
 static volatile int g_gs26_heading_callback_seen = 0;
-static volatile int g_gs26_last_location_error_code = 0;
+static volatile int g_gs26_last_location_error_code = -1; // -1: none yet
 static volatile double g_gs26_last_horizontal_accuracy = NAN;
 static volatile double g_gs26_last_location_unix_s = NAN;
 
@@ -267,6 +267,17 @@ double gs26_last_horizontal_accuracy(void) {
   return g_gs26_last_horizontal_accuracy;
 }
 double gs26_last_location_unix_s(void) { return g_gs26_last_location_unix_s; }
+// Precise or approximate location (iOS 14+): 0 full, 1 reduced, -1 unknown
+// (no manager yet, or macOS). For the app's log.
+int gs26_location_accuracy_authorization(void) {
+#if TARGET_OS_IOS
+  if (!g_shim || !g_shim.mgr)
+    return -1;
+  return (int)g_shim.mgr.accuracyAuthorization;
+#else
+  return -1;
+#endif
+}
 
 #pragma mark - Keep awake (iOS only)
 
