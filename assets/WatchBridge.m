@@ -137,9 +137,12 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
          session.isWatchAppInstalled;
 }
 
+// Rust hands over a manifest only when the watch needs it (a new set, or
+// the watch's tile report shows it does not hold the current one, e.g.
+// after a reinstall), so an identical manifest is sent again rather than
+// dropped as a duplicate.
 - (void)setMapJSON:(NSString *)json {
   @synchronized(self) {
-    if ([self.mapManifest isEqualToString:json]) return;
     self.mapManifest = json;
     self.mapPending = YES;
   }

@@ -1,4 +1,5 @@
 import Combine
+import os
 import Foundation
 import WatchConnectivity
 import WatchCore
@@ -207,6 +208,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         reportTimer?.invalidate()
         reportTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             guard let self else { return }
+            tileLog.info("tile report: \(self.tiles.keys.count) tiles of set \(self.tiles.manifest?.set ?? "none", privacy: .public)")
             self.send(.tiles(set: self.tiles.manifest?.set, have: self.tiles.keys.sorted()))
         }
     }
@@ -491,7 +493,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     /// One map tile from the phone (`transferFile`). The file is deleted when
     /// this returns, so it is moved into the cache here.
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard let key = file.metadata?[tileKey] as? String else { return }
+        guard let key = file.metadata?[tileKey] as? String else {
+            tileLog.error("file from the phone without a tile key")
+            return
+        }
         let adopted = tiles.adopt(fileAt: file.fileURL, key: key)
         guard adopted else { return }
         DispatchQueue.main.async {
