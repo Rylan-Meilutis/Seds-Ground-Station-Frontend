@@ -51,11 +51,15 @@ BINARYEN = {
     ("Darwin", "x86_64"): ("x86_64-macos", "13a9b90be775c6389ce3d1f879cb8627bea56708ba8c122983941d53a8199b95"),
     ("Windows", "x86_64"): ("x86_64-windows", "17a2cbeac6b5693c5fbafab3838d3c65fd9c1eb38b05f5baec6c657e8c84995b"),
 }
-# Official linuxdeploy continuous release published 2026-11-01; pinned bytes,
-# not trust in a mutable tag. A moved tag fails until explicitly reviewed.
+# Official linuxdeploy release 1-alpha-20251107-1 (GitHub release 260747932),
+# a fixed tag whose assets do not change. The moving "continuous" tag was
+# rebuilt upstream on 2026-12-01 and broke the byte pin, so CI no longer uses
+# it. Hashes equal GitHub's published asset digests; bump only by review.
+LINUXDEPLOY_TAG = "1-alpha-20251107-1"
+LINUXDEPLOY_RELEASE_ID = 260747932
 LINUXDEPLOY = {
-    "x86_64": ("linuxdeploy-x86_64.AppImage", "df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5"),
-    "aarch64": ("linuxdeploy-aarch64.AppImage", "f38e4d7cebf20d8073ec4e00e0a167ac146cd8585fe2f8fe82df27d74f2bd8e1"),
+    "x86_64": ("linuxdeploy-x86_64.AppImage", "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d"),
+    "aarch64": ("linuxdeploy-aarch64.AppImage", "620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff"),
 }
 # Official latest non-prerelease at source review (2026-11-06), release
 # 270526371 / asset 329035725. Pin bytes, never a moving latest download.
