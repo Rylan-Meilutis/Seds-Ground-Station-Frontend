@@ -19,6 +19,12 @@ In every view each valve shows whether it is open, closed, pending or stale,
 each line shows which fluid is flowing, and pressures and masses sit where they
 are measured.
 
+The title row holds the view's title, an **(i)** button, the **station mode
+view** tag (on the mode's view), the provenance badge (**Live**, or what is
+simulated) and **Full screen**. The (i) button opens the topology's
+`description` (what the view shows and when flow is drawn); the legend below
+the diagram explains the symbols. Broadcast size shows no (i) button.
+
 ### Link health
 
 What the diagram shows about the station's links comes from the station, not
@@ -59,9 +65,9 @@ others.
 ### Size on screen
 
 - **Cropped to the view.** The SVG draws only the part of the view box the
-  current view uses: its visible frames and elements, with a small margin
-  (`render::content_box`). The integrated ground test's rocket column, shown
-  only during a test, takes no room otherwise.
+  current view uses: its visible frames, elements and placed text, with a
+  small margin (`place::Layout::content_box`). The integrated ground test's
+  rocket column, shown only during a test, takes no room otherwise.
 - **Fitted to the panel, never below a readable scale.** The diagram fills the
   panel's width and, where it can, its height. When fitting the height would
   draw it below 0.85 of its view-box size (`render::READABLE_SCALE`: node
@@ -81,6 +87,59 @@ others.
 - Tests: `tests/overview-scale-browser.mjs` (node labels and values at 11 px
   or more at 1280×800 and 1440×900 in the tab and Mission Live; the summary
   with link health and values at 390×844 and 375×667) and `summary.rs`.
+
+### Labels and layout
+
+The topology fixes where shapes, pipes, links and readings are; the client
+places every other piece of text so that **no text sits on a line, a shape or
+another text** at any width (`place.rs`). The placement runs once per
+topology, IGT flag and text size (dashboard or broadcast), when the SVG is
+built, never per value update.
+
+- **Text inside a node** (names and sublabels of tanks, bottles, boards…) is
+  fitted inside the outline, clear of the pipes and links that end on it:
+  wrapped onto a second line, then drawn smaller (down to three quarters),
+  then shortened with "…" and the full text in the node's tooltip. A load
+  cell's dashed line runs between its name and its sublabel.
+- **Readings** stay where the topology puts them. The label is shortened (full
+  text in the tooltip) if it would reach a shape or line; the value gets the
+  free width beside it, up to what its longest text needs.
+- **Changing text** (a value, a valve state, a node's "no report" or "not
+  heard for …") has a slot reserved for its longest text, where there is
+  room. A longer text is wrapped (status lines), then drawn smaller, then
+  shortened, with the whole text in the tooltip; it never leaves its slot.
+  The slot is fixed, so a change is still a text edit.
+- **Placed text** goes to the nearest free spot. A node's status line goes
+  below the node, else above it, else beside it. A valve's name and state go
+  below it, else above or beside it, with its actuator letter (S, M, QD, H)
+  above the body or beside its name. A link's label goes beside its longest
+  free stretch.
+- **Links keep clear of status lines**: where a link leaving a node would
+  cross that node's status line, its end slides along the node's side.
+- Text sizes and widths come from a table of the widest common UI face (Noto
+  Sans) with 9 % to spare (glyphs drawn tiny on a phone round up), so
+  narrower faces (San Francisco, Segoe UI, Roboto) only leave more room.
+  Text boxes span the ink: 0.76 em above the baseline,
+  0.24 em below.
+- **Overlap check.** `Layout::model` exports text boxes, shapes (outlines and
+  pipe arrow heads) and lines (pipes, links, frame borders) in view-box units.
+  `tests/lib/diagram-overlap.mjs` fails on any text/text, text/shape or
+  text/line intersection, or text leaving the shape it is drawn in, and names
+  the pair (`text node:gw:status "(status)" overlaps line edge:gs_fill`).
+  - `place/tests.rs`: every bundled view, with and without its IGT elements,
+    at both text sizes; the exported model
+    (`tests/fixtures/live-diagrams/layout-model.json`) must match
+    (`GS26_UPDATE_LAYOUT_MODEL=1 cargo test place::tests` rewrites it).
+  - `tests/live-diagram-layout.test.mjs` (`node --test`): that model at
+    desktop, mid and phone widths, with its own geometry.
+  - `tests/overview-overlap-browser.mjs`: the rendered SVG (real text extents,
+    stroke widths) in every view at 1440, 1024 and 390 px, at broadcast size
+    and in an integrated ground test, while the demo's values move; and every
+    changing text within its slot.
+- A station topology is placed the same way. Where its geometry leaves no
+  free spot (a reading on a line, two readings on each other), the text keeps
+  its position and the overlap check of the bundled copies reports it; fix
+  the topology.
 
 ### Full screen
 
@@ -105,6 +164,7 @@ the diagram at 16:9 with larger text, for a wall display or OBS window capture.
   - `derive.rs`: pure rules, unit-tested (link health: `Value::Health`, `health_text`).
   - `shown.rs`: what each element shows, and its signal.
   - `render.rs`: SVG, and the part of the view box it draws.
+  - `place.rs`: where each text goes, fitting changing text to its slot, and the model the overlap check reads.
   - `summary.rs`: the phone summary (link health and key values).
   - `pace.rs`: page visibility and animation frames.
   - `mod.rs`: the tab, its live inputs and the update loop.
