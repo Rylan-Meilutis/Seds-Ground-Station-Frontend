@@ -5501,6 +5501,141 @@ def sign_watch_app_for_device(frontend_dir: Path, product: Path, profile: Path, 
     return signed
 
 
+# with_ios deploys install only the phone app and wait for its companion
+# install of the embedded watch app (see scripts/watch_deploy.py).
+WATCH_COMPANION_TIMEOUT_SIM_S = 300.0
+WATCH_COMPANION_TIMEOUT_DEVICE_S = 900.0
+WATCH_COMPANION_POLL_S = 5.0
+WATCH_COMPANION_SETTLE_S = 15.0
+_companion_sleep = time.sleep
+_companion_clock = time.monotonic
+
+
+def _companion_timeout(default: float) -> float:
+    raw = os.environ.get("GS26_WATCH_COMPANION_TIMEOUT", "").strip()
+    try:
+        return float(raw) if raw and float(raw) > 0 else default
+    except ValueError:
+        print(f"Ignoring GS26_WATCH_COMPANION_TIMEOUT={raw!r} (not a number of seconds).", file=sys.stderr)
+        return default
+
+
+def _probe_capture(cmd: list[str], cwd: Path) -> Optional[str]:
+    """Output of a status probe, or None when it fails. Quiet: polled."""
+    try:
+        return subprocess.run([str(c) for c in cmd], cwd=cwd, check=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL).stdout.decode("utf-8", errors="replace")
+    except (subprocess.CalledProcessError, OSError):
+        return None
+
+
+def _simctl_app_version(frontend_dir: Path, udid: str, bundle_id: str, *, with_hash: bool = True):
+    """Version of an app installed on a simulator (None when not installed)."""
+    from scripts import watch_deploy as wd
+    path = (_probe_capture(wd.simctl_app_container_command(udid, bundle_id), frontend_dir) or "").strip()
+    return wd.read_bundle_version(Path(path), with_hash=with_hash) if path else None
+
+
+def _devicectl_app_version(frontend_dir: Path, device_identifier: str, bundle_id: str):
+    """Version of an app installed on a physical device (None when not
+    installed or the device cannot be asked)."""
+    from scripts import watch_deploy as wd
+    with tempfile.TemporaryDirectory(prefix="gs26-devicectl-apps-") as tmp:
+        json_path = Path(tmp) / "apps.json"
+        if _probe_capture(wd.devicectl_apps_command(device_identifier, bundle_id, json_path), frontend_dir) is None:
+            return None
+        try:
+            text = json_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+    return wd.parse_devicectl_apps(text, bundle_id)
+
+
+def _appconduitd_errors(frontend_dir: Path, phone_udid: str, last: str = "15m") -> list[str]:
+    from scripts import watch_deploy as wd
+    return wd.appconduitd_errors(_probe_capture(wd.appconduitd_log_command(phone_udid, last), frontend_dir) or "")
+
+
+def _wait_for_companion_install(probe, expected, timeout: float):
+    """Polls probe() (the watch's installed version) until it matches
+    `expected`, then checks it again after a settle delay: a failed
+    companion install shows up as appconduitd marking the app not installed.
+    Returns (ok, last version seen)."""
+    from scripts import watch_deploy as wd
+    seen = [None]
+
+    def check():
+        seen[0] = probe()
+        return expected.matches(seen[0])
+    if not wd.wait_for(check, timeout=timeout, interval=WATCH_COMPANION_POLL_S,
+                       sleep=_companion_sleep, clock=_companion_clock):
+        return False, seen[0]
+    _companion_sleep(WATCH_COMPANION_SETTLE_S)
+    return check(), seen[0]
+
+
+def _wait_for_sim_companion_install(frontend_dir: Path, pair, watch_bundle_id: str, expected) -> None:
+    from scripts import watch_deploy as wd
+    timeout = _companion_timeout(WATCH_COMPANION_TIMEOUT_SIM_S)
+    started = _companion_clock()
+    print(f"Waiting up to {int(timeout)} s for the iPhone simulator's companion install of {watch_bundle_id} "
+          f"{expected.label()} on {pair.watch_name} ...")
+    ok, found = _wait_for_companion_install(
+        lambda: _simctl_app_version(frontend_dir, pair.watch_udid, watch_bundle_id), expected, timeout)
+    if not ok:
+        raise wd.WatchDeployError(wd.sim_companion_timeout_help(
+            pair.phone_udid, pair.watch_udid, watch_bundle_id, expected, found,
+            _appconduitd_errors(frontend_dir, pair.phone_udid), timeout))
+    minutes = int((_companion_clock() - started) // 60) + 2
+    errors = _appconduitd_errors(frontend_dir, pair.phone_udid, f"{minutes}m")
+    print(f"Companion install done: {pair.watch_name} has {watch_bundle_id} {found.label()}, still installed after "
+          f"{int(WATCH_COMPANION_SETTLE_S)} s.")
+    if errors:
+        print(f"Warning: appconduitd logged errors during the deploy (last {minutes} min); its queue may not be"
+              " empty:", file=sys.stderr)
+        for line in errors:
+            print(f"  {line}", file=sys.stderr)
+    else:
+        print(f"appconduitd logged no errors during the deploy (last {minutes} min).")
+
+
+def _wait_for_device_companion_install(frontend_dir: Path, watch, watch_bundle_id: str, expected) -> None:
+    from scripts import watch_deploy as wd
+    timeout = _companion_timeout(WATCH_COMPANION_TIMEOUT_DEVICE_S)
+    print(f"Waiting up to {int(timeout)} s for the iPhone's companion install of {watch_bundle_id} "
+          f"{expected.label()} on {watch.name} (keep the watch unlocked and on its charger) ...")
+    ok, found = _wait_for_companion_install(
+        lambda: _devicectl_app_version(frontend_dir, watch.identifier, watch_bundle_id), expected, timeout)
+    if not ok:
+        raise wd.WatchDeployError(wd.device_companion_timeout_help(watch, watch_bundle_id, expected, found, timeout))
+    print(f"Companion install done: {watch.name} has {watch_bundle_id} {found.label()}, still installed after "
+          f"{int(WATCH_COMPANION_SETTLE_S)} s.")
+
+
+def _check_sim_phone_bundled_watch(frontend_dir: Path, phone_udid: str, phone_bundle_id: str, building) -> None:
+    """Watch-only simulator deploy: a phone app that embeds a different
+    watch version would give appconduitd a competing install to do."""
+    from scripts import build_targets as bt, watch_deploy as wd
+    path = (_probe_capture(wd.simctl_app_container_command(phone_udid, phone_bundle_id), frontend_dir) or "").strip()
+    if not path:
+        return
+    bundled = wd.read_bundle_version(wd.embedded_watch_app(path, bt.WATCH_APP_NAME))
+    if bundled is not None and not bundled.same_release(building):
+        raise wd.sim_bundled_watch_mismatch_error(phone_udid, phone_bundle_id, bundled, building)
+
+
+def _warn_device_phone_version(frontend_dir: Path, devices: list, phone_bundle_id: str, building) -> None:
+    """Watch-only device deploy: warn when a reachable iPhone has the phone
+    app at another version (its embedded watch app differs too)."""
+    from scripts import watch_deploy as wd
+    for phone in devices:
+        if phone.kind != "phone" or phone.tunnel_state == "unavailable":
+            continue
+        version = _devicectl_app_version(frontend_dir, phone.identifier, phone_bundle_id)
+        if version is not None and not version.same_release(building):
+            print(wd.device_phone_version_warning(phone.name, phone_bundle_id, version, building), file=sys.stderr)
+
+
 def watchos_device_deploy(
         frontend_dir: Path,
         *,
@@ -5515,9 +5650,11 @@ def watchos_device_deploy(
     directly on the selected Apple Watch (devicectl). The iOS app is not
     built or installed.
 
-    with_ios: also build the iOS app, embed the watch app in it, install it on
-    the iPhone (ios-deploy), then install the watch app on the watch.
-    Install only, like ios_deploy: nothing is launched.
+    with_ios: also build the iOS app, embed the watch app in it and install
+    only the phone app (ios-deploy). The iPhone's companion install delivers
+    the embedded watch app; the deploy waits until the watch reports it at
+    the same version/build and never installs it directly (that races the
+    companion install). Install only, like ios_deploy: nothing is launched.
     Returns (phone udids, watch name or None, phone bundle id)."""
     _require_macos("Apple Watch deploy")
     from scripts import build_targets as bt, watch_deploy as wd
@@ -5532,8 +5669,10 @@ def watchos_device_deploy(
     phone_bundle_id = _bundle_identifier(frontend_dir)
     watch_bundle_id = phone_bundle_id + wd.WATCH_BUNDLE_SUFFIX
     watch = None
+    devices: list = []
     if not skip_watch:
-        watch = wd.select_apple_watch(_devicectl_devices(frontend_dir), watch_wanted)
+        devices = _devicectl_devices(frontend_dir)
+        watch = wd.select_apple_watch(devices, watch_wanted)
         print(f"Using Apple Watch: {watch.label()}")
         note = wd.watch_unreachable_note(watch)
         if note:
@@ -5560,6 +5699,7 @@ def watchos_device_deploy(
     wd.check_watch_app_bundle(product, phone_bundle_id)
 
     if not with_ios:
+        _warn_device_phone_version(frontend_dir, devices, phone_bundle_id, wd.read_bundle_version(product))
         signed = sign_watch_app_for_device(frontend_dir, product, watch_profile,
                                            watch_bundle_id=watch_bundle_id, widget_profile=widget_profile)
         print(f"Dev-signed watch app: {signed}")
@@ -5578,6 +5718,14 @@ def watchos_device_deploy(
     if not embedded.is_dir():
         raise wd.WatchDeployError(f"Signed iOS app has no embedded watch app: {embedded}")
 
+    expected = wd.read_bundle_version(embedded)
+    if expected is None:
+        raise wd.WatchDeployError(f"Cannot read the embedded watch app's Info.plist: {embedded}")
+    if watch is not None and expected.same_release(
+            _devicectl_app_version(frontend_dir, watch.identifier, watch_bundle_id)):
+        print(f"Note: {watch.name} already has {watch_bundle_id} {expected.label()}; the version check cannot tell\n"
+              "  that copy from the new one. Bump the build number to make the check conclusive.", file=sys.stderr)
+
     udids: list[Optional[str]] = [phone_wanted] if phone_wanted else _select_ios_device_udids(frontend_dir)
     for udid in udids:
         cmd = ["ios-deploy", *(["--id", udid] if udid else []), "--bundle", str(app)]
@@ -5585,31 +5733,29 @@ def watchos_device_deploy(
         run(cmd, cwd=frontend_dir)
 
     if watch is None:
+        print(f"The iPhone now installs {watch_bundle_id} {expected.label()} on its watch (companion install);"
+              " watch=skip does not wait for it.")
         print(wd.watch_manual_install_instructions(phone_bundle_id))
         return udids, None, phone_bundle_id
 
-    print(f"Installing watch app on {watch.name}: {watch_bundle_id}")
-    try:
-        run(wd.devicectl_install_command(watch.identifier, embedded), cwd=frontend_dir)
-    except subprocess.CalledProcessError:
-        print(f"Warning: direct install on {watch.name} failed; the phone app is installed.", file=sys.stderr)
-        note = wd.watch_unreachable_note(watch)
-        if note:
-            print(f"  {note}", file=sys.stderr)
-        print(wd.watch_manual_install_instructions(phone_bundle_id))
-        return udids, None, phone_bundle_id
+    _wait_for_device_companion_install(frontend_dir, watch, watch_bundle_id, expected)
     print(f"Installed; open GS26 from the app list on {watch.name}.")
     return udids, watch.name, phone_bundle_id
 
 
 def _simctl_watch_pair(frontend_dir: Path):
-    """An iPhone + Apple Watch simulator pair: an existing one (booted
-    first), else a new "GS26 iPhone" + "GS26 Apple Watch" pair."""
+    """An iPhone + Apple Watch simulator pair: the "(active, connected)"
+    one, else another existing one (active, then booted first), else a new
+    "GS26 iPhone" + "GS26 Apple Watch" pair. Other pairings of the same
+    devices are reported, not removed."""
     from scripts import watch_deploy as wd
-    pair = wd.choose_sim_pair(wd.parse_simctl_pairs(
-        run_capture(["xcrun", "simctl", "list", "pairs", "-j"], cwd=frontend_dir)))
+    pairs = wd.parse_simctl_pairs(run_capture(["xcrun", "simctl", "list", "pairs", "-j"], cwd=frontend_dir))
+    pair = wd.choose_sim_pair(pairs)
     if pair is not None:
-        print(f"Using simulator pair {pair.pair_id}: {pair.phone_name} + {pair.watch_name}")
+        print(f"Using simulator pair {pair.pair_id}: {pair.phone_name} + {pair.watch_name} ({pair.state})")
+        stale = wd.stale_sim_pairs(pairs, pair)
+        if stale:
+            print(wd.stale_pair_warning(stale, pair), file=sys.stderr)
         return pair
     print("No iPhone + Apple Watch simulator pair exists; creating one.")
     runtimes = run_capture(["xcrun", "simctl", "list", "runtimes", "-j"], cwd=frontend_dir)
@@ -5639,7 +5785,13 @@ def watchos_simulator_deploy(
     is booted for the pairing but gets no app).
 
     with_ios: also build the simulator iOS app with the watch app embedded and
-    install and launch it on the iPhone simulator (ios_sim_deploy launches too).
+    install only it; the iPhone simulator's companion install (appconduitd)
+    delivers the embedded watch app. The deploy waits until the watch has it
+    (same version/build and executable), never installs it directly (that
+    races the companion install), then launches both.
+    Without with_ios the phone app is never installed; if the phone already
+    has one embedding a different watch version/build, the deploy stops
+    instead of leaving appconduitd a competing install.
     Returns (phone udid, watch udid, phone bundle id)."""
     _require_macos("Apple Watch simulator deploy")
     from scripts import build_targets as bt, watch_deploy as wd
@@ -5693,10 +5845,17 @@ def watchos_simulator_deploy(
         pass
 
     if app is not None:
+        expected = wd.read_bundle_version(watch_app, with_hash=True)
+        if expected is None:
+            raise wd.WatchDeployError(f"Cannot read the embedded watch app's Info.plist: {watch_app}")
         run(["xcrun", "simctl", "install", pair.phone_udid, str(app)], cwd=frontend_dir)
-    run(["xcrun", "simctl", "install", pair.watch_udid, str(watch_app)], cwd=frontend_dir)
-    if app is not None:
+        _wait_for_sim_companion_install(frontend_dir, pair, watch_bundle_id, expected)
         run(["xcrun", "simctl", "launch", pair.phone_udid, phone_bundle_id], cwd=frontend_dir)
+    else:
+        building = wd.read_bundle_version(watch_app)
+        if building is not None:
+            _check_sim_phone_bundled_watch(frontend_dir, pair.phone_udid, phone_bundle_id, building)
+        run(["xcrun", "simctl", "install", pair.watch_udid, str(watch_app)], cwd=frontend_dir)
     run(["xcrun", "simctl", "launch", pair.watch_udid, watch_bundle_id], cwd=frontend_dir)
     return pair.phone_udid, pair.watch_udid, phone_bundle_id
 
@@ -6675,9 +6834,9 @@ def print_usage(exit_code: int = 1) -> None:
     print(f"  {build_script} watchos_deploy [debug] [existing] [watch=<name|udid>]"
           "   # dev-sign/install ONLY the Apple Watch app, directly on the watch")
     print(f"  {build_script} watchos_deploy with_ios [debug] [existing] [watch=<name|udid|skip>] [phone=<udid>]"
-          "   # also build/install the iPhone app (watch app falls back to the iPhone's Watch app)")
+          "   # install the iPhone app; wait for its companion install of the embedded watch app")
     print(f"  {build_script} watchos_sim_deploy [debug] [existing] [with_ios]"
-          "   # watch app on the paired watch simulator (with_ios: phone app too)")
+          "   # watch app on the active watch simulator pair (with_ios: via the phone's companion install)")
     print(f"  {build_script} wearos_deploy [debug] [existing] [no_sign] [serial=<adb serial>]   # Wear OS watch (adb)")
     print(f"  {build_script} wearos_sim_deploy [debug] [existing] [serial=<adb serial>]   # running Wear OS emulator")
     print(
@@ -6731,6 +6890,8 @@ def print_usage(exit_code: int = 1) -> None:
     print("  IOS_DEVELOPMENT_MOBILEPROVISION=...   # physical-device deploy provisioning profile")
     print("  IOS_DISTRIBUTION_MOBILEPROVISION=...  # distribution IPA provisioning profile")
     print("  IOS_WATCH_DEVELOPMENT_MOBILEPROVISION=...   # Apple Watch app profile for watchos_deploy")
+    print("  GS26_WATCH_COMPANION_TIMEOUT=<seconds>      # with_ios watch deploys: wait for the companion install"
+          " (default 300 simulator, 900 device)")
     print("  IOS_WATCH_DISTRIBUTION_MOBILEPROVISION=...  # profile for the embedded Apple Watch app (signed watchos)")
     print("  IOS_LIVE_ACTIVITY_DEVELOPMENT_MOBILEPROVISION=...   # optional Live Activity extension profile (dev builds)")
     print("  IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION=...  # optional Live Activity extension profile (store builds)")

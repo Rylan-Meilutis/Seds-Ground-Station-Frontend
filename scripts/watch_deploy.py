@@ -167,8 +167,8 @@ def watch_install_failure_help(watch):
         "  - Check the watch shows up (and is not still \"preparing\") in Xcode > Window > Devices and\n"
         "    Simulators; `xcrun devicectl list devices` should list it as available.\n"
         "  - Keep the Mac, iPhone and watch on the same Wi-Fi, then rerun.\n"
-        "  Fallback: `watchos_deploy with_ios` also builds and installs the phone app and then installs\n"
-        "  the watch app through the iPhone's Watch app if the direct install still fails.")
+        "  Fallback: `watchos_deploy with_ios` installs the phone app instead and lets the iPhone\n"
+        "  deliver the watch app embedded in it (the companion install), then waits for it.")
 
 
 def watch_manual_install_instructions(phone_bundle_id):
@@ -245,6 +245,10 @@ class SimPair:
     def active(self):
         return "active" in self.state and "inactive" not in self.state
 
+    @property
+    def connected(self):
+        return "connected" in self.state and "disconnected" not in self.state
+
 
 def parse_simctl_pairs(text):
     """Pairs from `xcrun simctl list pairs -j`."""
@@ -264,11 +268,33 @@ def parse_simctl_pairs(text):
 
 
 def choose_sim_pair(pairs):
-    """Prefer a pair whose devices are already booted, then the active pair,
-    then the first one."""
+    """The pair to deploy to: the "(active, connected)" pair, else another
+    active one, else the one with the most booted devices, else the first.
+    Explicit, because simctl can list a second, disconnected pairing of the
+    same two devices next to the live one."""
     def score(p):
-        return ((p.phone_state == "Booted") + (p.watch_state == "Booted"), p.active)
+        return (p.active and p.connected, p.active, (p.phone_state == "Booted") + (p.watch_state == "Booted"))
     return max(pairs, key=score) if pairs else None
+
+
+def stale_sim_pairs(pairs, chosen):
+    """Other pairs that reuse the chosen pair's iPhone or watch simulator:
+    leftovers that can confuse which pairing appconduitd syncs. Reported,
+    never removed automatically."""
+    if chosen is None:
+        return []
+    return [p for p in pairs if p.pair_id != chosen.pair_id
+            and (p.phone_udid in (chosen.phone_udid, chosen.watch_udid)
+                 or p.watch_udid in (chosen.phone_udid, chosen.watch_udid))]
+
+
+def stale_pair_warning(stale, chosen):
+    lines = [f"Warning: {len(stale)} other simulator pairing(s) reuse {chosen.phone_name} / {chosen.watch_name}"
+             f" (using {chosen.pair_id}, {chosen.state or 'state unknown'}):"]
+    lines += [f"  {p.pair_id} {p.state}" for p in stale]
+    lines.append("  Not removed automatically. If unused, remove with:")
+    lines += [f"    xcrun simctl unpair {p.pair_id}" for p in stale]
+    return "\n".join(lines)
 
 
 def _version_key(text):
@@ -307,6 +333,165 @@ def choose_device_type(runtime, family):
 def simctl_create_pair_commands(phone_type, phone_runtime, watch_type, watch_runtime):
     return (["xcrun", "simctl", "create", "GS26 iPhone", phone_type, phone_runtime],
             ["xcrun", "simctl", "create", "GS26 Apple Watch", watch_type, watch_runtime])
+
+
+# ---------------------------------------------------------------------------
+# Companion install (with_ios): the iPhone delivers the embedded watch app
+# ---------------------------------------------------------------------------
+# with_ios installs only the phone app. Its appconduitd then installs the
+# Watch/GS26Watch.app it embeds on the paired watch. A direct watch install at
+# the same time races that companion install: appconduitd later fails its own
+# copy (ACXErrorDomain 12), marks the watch app not installed and
+# WatchConnectivity reports appInstalled = NO. So the deploy only waits for and
+# verifies the companion install, and never installs the watch app directly.
+
+@dataclass(frozen=True)
+class BundleVersion:
+    short: str          # CFBundleShortVersionString, e.g. "0.4.0"
+    build: str          # CFBundleVersion, e.g. "44"
+    executable_sha256: str = ""  # when the bundle is readable (simulator)
+
+    def same_release(self, other):
+        return other is not None and (self.short, self.build) == (other.short, other.build)
+
+    def matches(self, other):
+        """Same version and build and, when both sides know it, the same
+        main executable (dev builds keep one version/build across rebuilds)."""
+        if not self.same_release(other):
+            return False
+        if self.executable_sha256 and other.executable_sha256:
+            return self.executable_sha256 == other.executable_sha256
+        return True
+
+    def label(self):
+        return f"{self.short or '?'} ({self.build or '?'})"
+
+
+def read_bundle_version(app, *, with_hash=False):
+    """Version of an .app bundle on disk; None without a readable Info.plist."""
+    import hashlib
+    info_path = Path(app) / "Info.plist"
+    try:
+        with info_path.open("rb") as f:
+            info = plistlib.load(f)
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return None
+    digest = ""
+    executable = info.get("CFBundleExecutable")
+    if with_hash and executable:
+        try:
+            digest = hashlib.sha256((Path(app) / str(executable)).read_bytes()).hexdigest()
+        except OSError:
+            digest = ""
+    return BundleVersion(str(info.get("CFBundleShortVersionString", "")), str(info.get("CFBundleVersion", "")),
+                         digest)
+
+
+def embedded_watch_app(phone_app, watch_app_name):
+    return Path(phone_app) / "Watch" / watch_app_name
+
+
+def simctl_app_container_command(udid, bundle_id):
+    return ["xcrun", "simctl", "get_app_container", udid, bundle_id, "app"]
+
+
+def devicectl_apps_command(device_identifier, bundle_id, json_path):
+    return ["xcrun", "devicectl", "device", "info", "apps", "--device", device_identifier,
+            "--bundle-id", bundle_id, "--json-output", str(json_path)]
+
+
+def parse_devicectl_apps(text, bundle_id):
+    """Version of `bundle_id` from `xcrun devicectl device info apps
+    --json-output`; None when it is not installed."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    for app in (data.get("result") or {}).get("apps") or []:
+        if app.get("bundleIdentifier") != bundle_id:
+            continue
+        short = app.get("version") or app.get("bundleShortVersion") or app.get("CFBundleShortVersionString") or ""
+        build = app.get("bundleVersion") or app.get("CFBundleVersion") or ""
+        return BundleVersion(str(short), str(build))
+    return None
+
+
+def appconduitd_log_command(phone_udid, last="15m"):
+    return ["xcrun", "simctl", "spawn", phone_udid, "log", "show", "--predicate", 'process == "appconduitd"',
+            "--last", last, "--style", "compact"]
+
+
+_LOG_ERROR = re.compile(r"\b(error|fault|fail(ed|ure)?)\b|ACXErrorDomain|^\S+\s+\S+\s+(E|Er|Fa|Ft)\s", re.IGNORECASE)
+
+
+def appconduitd_errors(log_text, limit=20):
+    """The last `limit` error lines of an appconduitd `log show`."""
+    lines = [line.rstrip() for line in log_text.splitlines() if line.strip() and _LOG_ERROR.search(line)]
+    return lines[-limit:]
+
+
+def wait_for(probe, *, timeout, interval, sleep, clock):
+    """Calls probe() until it returns a truthy value or `timeout` seconds
+    pass; returns the last result (None/False on timeout)."""
+    deadline = clock() + timeout
+    while True:
+        result = probe()
+        if result or clock() >= deadline:
+            return result
+        sleep(max(0.0, min(interval, deadline - clock())))
+
+
+def sim_companion_timeout_help(phone_udid, watch_udid, watch_bundle_id, expected, found, errors, timeout):
+    state = f"has {found.label()}" if found else "does not have it"
+    lines = [
+        f"The iPhone simulator's companion install did not deliver {watch_bundle_id} {expected.label()} to the watch\n"
+        f"  simulator {watch_udid} within {int(timeout)} s (the watch {state}).",
+        "  The watch app was NOT installed directly: that would race appconduitd's own install.",
+    ]
+    if errors:
+        lines.append("  appconduitd errors (last 15 min):")
+        lines += [f"    {line}" for line in errors]
+    else:
+        lines.append("  appconduitd logged no errors in the last 15 min.")
+    lines += [
+        "  Inspect:",
+        f"    xcrun simctl spawn {phone_udid} log show --predicate 'process == \"appconduitd\"' --last 15m --style compact",
+        f"    xcrun simctl listapps {watch_udid} | grep -A3 {watch_bundle_id}",
+        "  Then rerun `watchos_sim_deploy with_ios existing` (GS26_WATCH_COMPANION_TIMEOUT=<s> waits longer).",
+    ]
+    return "\n".join(lines)
+
+
+def device_companion_timeout_help(watch, watch_bundle_id, expected, found, timeout):
+    state = f"reports {found.label()}" if found else "does not report it installed"
+    return (
+        f"The iPhone's companion install did not deliver {watch_bundle_id} {expected.label()} to {watch.name}\n"
+        f"  within {int(timeout)} s ({watch.name} {state}). The watch app was NOT installed directly: that would\n"
+        "  race appconduitd's own install.\n"
+        "  - Keep the watch unlocked, on its charger and next to the iPhone; the install can take minutes.\n"
+        "  - iPhone Watch app > My Watch > GS26 shows the install progress (or Available Apps > Install\n"
+        "    when General > Automatic App Install is off).\n"
+        "  - appconduitd errors: Console.app on the Mac > select the iPhone > Start streaming, search\n"
+        "    `process:appconduitd`, filter Errors and Faults (ACXErrorDomain lines say why).\n"
+        f"  - Check: xcrun devicectl device info apps --device {watch.identifier} --bundle-id {watch_bundle_id}\n"
+        "  Then rerun `watchos_deploy with_ios existing` (GS26_WATCH_COMPANION_TIMEOUT=<s> waits longer).")
+
+
+def sim_bundled_watch_mismatch_error(phone_udid, phone_bundle_id, bundled, building):
+    return WatchDeployError(
+        f"The iPhone simulator's {phone_bundle_id} embeds watch app {bundled.label()}, but this build is\n"
+        f"  {building.label()}. Installing it directly would leave appconduitd a different embedded copy to\n"
+        "  install, which competes with the direct install. Either:\n"
+        "  - deploy both through the phone: python3 build.py watchos_sim_deploy with_ios, or\n"
+        f"  - remove the phone app first: xcrun simctl uninstall {phone_udid} {phone_bundle_id}")
+
+
+def device_phone_version_warning(phone_name, phone_bundle_id, phone_version, building):
+    return (
+        f"Warning: {phone_name} has {phone_bundle_id} {phone_version.label()}, this watch build is "
+        f"{building.label()}.\n"
+        "  The phone app's embedded watch app may be pushed back over the direct install by the iPhone's\n"
+        "  companion install. Prefer `watchos_deploy with_ios` so both come from the same build.")
 
 
 # ---------------------------------------------------------------------------

@@ -665,13 +665,20 @@ needs Xcode 15+, a watch development profile for `com.UBSEDS.GS26.watchkitapp`
 (`Groundstation_watch_dev.mobileprovision`, `IOS_WATCH_DEVELOPMENT_MOBILEPROVISION`,
 or an installed Xcode-managed profile) listing the watch's UDID, Developer Mode
 on the watch, and the watch unlocked and on its charger. `watchos_deploy with_ios`
-is the old phone + watch deploy: it also builds the iOS app with the watch app
-embedded, installs it with `ios-deploy` (needs `ios-deploy` and the iOS development
-profile above), then installs the watch app; if the direct watch install fails it
-falls back to installing through the iPhone's Watch app (`with_ios watch=skip` goes
-straight to that). Like `ios_deploy` it only installs; open GS26 on the watch.
-`watchos_sim_deploy` finds or creates a paired iPhone + Apple Watch simulator, boots
-both and installs and launches only the watch app (`with_ios`: the phone app too). The Wear OS actions
+also builds the iOS app with the watch app embedded and installs **only the phone
+app** with `ios-deploy` (needs `ios-deploy` and the iOS development profile above).
+The iPhone's own companion install then delivers the embedded watch app; the deploy
+waits (up to 900 s, `GS26_WATCH_COMPANION_TIMEOUT=<s>`) until
+`xcrun devicectl device info apps` reports it on the watch at the phone's
+version/build, and on timeout says where to read appconduitd's error. It never
+installs the watch app directly as well: that races the companion install, which
+later fails and marks the watch app not installed. `with_ios watch=skip` installs
+the phone app and does not wait. Like `ios_deploy` it only installs; open GS26 on the watch.
+`watchos_sim_deploy` uses the `(active, connected)` simulator pair (other pairings of
+the same devices are reported with the `xcrun simctl unpair` command, never removed),
+or creates one, boots both and installs and launches only the watch app; it stops if the
+phone simulator's app embeds a different watch version/build. `with_ios` installs only the phone app, waits for the companion
+install (up to 300 s) and launches both. The Wear OS actions
 use `adb` (a watch over Wi-Fi debugging, or a running Wear OS emulator) and, like
 `android_install`, install without launching. Every watch action and watch
 `--target` checks for `xcodegen`, Xcode (`xcrun`/`xcodebuild`), `ios-deploy`
