@@ -189,7 +189,10 @@ try{
   await panel.waitFor({state:'detached'});
   gseUnavailable=false;await page.getByText('Operation checks',{exact:true}).waitFor();
   // Loadcell zeroing is a calibration setting: shown to an account that may change it.
+  // Reload so the session is read again, and wait for the dashboard before opening Settings
+  // (openStationSettings decides between the link and the Tools menu by what is visible).
   session.can_edit_calibration=true;await page.reload();
+  await page.getByRole('button',{name:/Choose tab/}).waitFor({timeout:60000});
   await openStationSettings();
   // Loadcell zeroing lives in Loadcells (categories do not overlap).
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();
