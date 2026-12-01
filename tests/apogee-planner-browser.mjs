@@ -1,5 +1,5 @@
 // The apogee planner in a real browser at desktop and phone widths: the
-// "Use as fill targets" button as the station gates it (permitted, no command
+// "Set as fill targets" button as the station gates it (permitted, no command
 // permission, Actions disabled, refused above the N2 regulator and outside the
 // Launch mass window, permitted with a warning), its confirmation (old → new,
 // the warnings, the plan it came from), the band factor by factor, the
@@ -50,7 +50,7 @@ for(const width of [1280,390]){
   try{
    assert.deepEqual(errors,[]);
    const button=page.locator('button[data-apply]');
-   assert.equal(await button.textContent(),'Use as fill targets…');
+   assert.equal(await button.textContent(),'Set as fill targets…');
    assert.ok(await button.isVisible(),'the button is shown');
    assert.equal(await button.isEnabled(),enabled,`${name}: enabled=${enabled}`);
    const why=page.locator('[data-apply-disabled-reason]');
@@ -75,13 +75,13 @@ for(const width of [1280,390]){
  await page.setContent(page_html(fragment('confirm.html')));
  try{
   const text=await page.locator('body').textContent();
-  assert.match(text,/Use this plan as the fill targets\?/);
+  assert.match(text,/Set this plan as the fill targets\?/);
   assert.match(text,/Nitrous fill mass target: 8\.00 kg → 6\.40 kg\./);
   assert.match(text,/Supercharge pressure target: 750 psi → 700 psi\./);
   assert.match(text,/Warning: The N2O regulator set pressure \(600 psi\)/);
   assert.match(text,/From: Plan plan-1/);
   assert.match(text,/The fill is not started/);
-  for(const label of ['Use as fill targets','Cancel'])assert.ok(await page.getByRole('button',{name:label}).isVisible(),label);
+  for(const label of ['Set as fill targets','Cancel'])assert.ok(await page.getByRole('button',{name:label}).isVisible(),label);
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth);
   assert.ok(overflow<=1,`confirmation at ${width}px overflows by ${overflow}px`);
   await shot(page,`apogee-planner-confirm-${width}`);

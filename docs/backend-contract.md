@@ -644,7 +644,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/apogee_planner` | → planner `Status` (below) | Apogee planner | view_data | H |
 | PUT | `/api/apogee_planner/settings` | settings → `Status` (merged into the stored settings; the UI sends back every field it was served, including ones it does not model; another `version` → 409) | same | send_commands | M |
 | POST | `/api/apogee_planner/compute` | `{}` → `Plan` | same | send_commands | M |
-| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Use as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the N2 regulator, outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
+| POST | `/api/apogee_planner/apply` | `{plan_id}` → `Applied`; "Set as fill targets", gated like a manual fill-target edit (send_commands, operator admission, and in the UI Actions enabled when `fill_targets_require_actions_enabled`); 409 with the reason above the N2 regulator, outside the Launch mass window, stale, unreachable or mid-fill; only the two nitrous targets change | same | send_commands | M (reason shown) |
 | POST | `/api/apogee_planner/weather/fetch` | `{}` → `Weather`; 429 while one runs; within 60 s of the last request the cache is returned | same | send_commands | M |
 | POST | `/api/apogee_planner/sim_environment/apply` | `{}` → any | same | send_commands | M |
 | POST | `/api/apogee_planner/calibrate_flight` | `{actual_apogee_m}` → `Status` | same | send_commands | M |
@@ -759,10 +759,18 @@ Planner `Status` (`GET /api/apogee_planner`) adds, next to `settings`,
 `post_flight`, `flight_calibration` and `online_request_preview`:
 
 - `apply_preview` (null without a plan): `{plan_id, computed_ms, from: Targets,
-  to: Targets, warnings[], basis, allowed, refusal}` — the confirmation of
-  "Use as fill targets" is built from it (old → new, each warning, `basis` =
-  the plan it came from); `refusal` is the station's reason when `allowed` is
-  false.
+  to: Targets, warnings[], supply_warnings[], basis, allowed, refusal}` — the
+  confirmation of "Set as fill targets" is built from it (old → new, each
+  warning, `basis` = the plan it came from); `refusal` is the station's reason
+  when `allowed` is false (above the N2 regulator, a regulator set pressure
+  changed since the plan, outside the Launch mass window, stale, mid-fill).
+  `supply_warnings[]` (absent from older stations: none) is the station's own
+  supply-warning `message` (as in `/api/station/parameters` `warnings`) that
+  the plan's nitrous pressure target would raise once applied; shown under the
+  button and in the confirmation, informational only.
+- The regulators (`station_limits.regulators`, each plan's
+  `limits.regulators`) are the station parameters (`source` "station
+  parameters"); the planner adds no regulator values of its own.
 - `available_fires[]`: `{id, label, fill_kg, impulse_ns, impulse_sigma_ns,
   tank_psi_at_ignition, ambient_c, has_thrust_curve, selected}`; the
   selection is the setting `fit_fire_ids` (null: every fire).

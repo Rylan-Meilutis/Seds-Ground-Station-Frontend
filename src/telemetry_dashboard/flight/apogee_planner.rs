@@ -2,7 +2,7 @@
 //! and the day's weather become the nitrous fill mass target and the
 //! supercharge (Turbocharge) pressure target. Administrators edit the planner
 //! settings; anyone who may send commands can compute a plan and, after an
-//! explicit confirmation, use it as the fill targets ("Use as fill targets",
+//! explicit confirmation, set it as the fill targets ("Set as fill targets",
 //! the same gate as editing them by hand: command permission and Actions
 //! enabled). The station refuses in Test fire and Testing modes, once the fill
 //! has started, above the N2 regulator and outside the Launch mass window; the
@@ -37,7 +37,7 @@ pub(crate) const M_PER_FT: f64 = 0.3048;
 pub(in crate::telemetry_dashboard) fn ApogeePlannerSettings(
     theme: super::layout::ThemeConfig,
     /// Whether the fill targets may be edited by hand now (Actions enabled
-    /// when the layout requires it); "Use as fill targets" follows it.
+    /// when the layout requires it); "Set as fill targets" follows it.
     #[props(default = true)]
     fill_targets_editable: bool,
 ) -> Element {
@@ -47,6 +47,15 @@ pub(in crate::telemetry_dashboard) fn ApogeePlannerSettings(
 }
 
 type NumberSetter = fn(&mut Settings, Option<f64>);
+/// One planner number field: key, label, unit, value, setter, optional.
+type NumberFieldSpec = (
+    &'static str,
+    &'static str,
+    &'static str,
+    String,
+    NumberSetter,
+    bool,
+);
 
 #[component]
 pub(super) fn ApogeePlannerView(
@@ -63,6 +72,9 @@ pub(super) fn ApogeePlannerView(
     let mut draft_rev = use_signal(|| 0u64);
     let mut invalid = use_signal(Vec::<String>::new);
     let mut target_text = use_signal(String::new);
+    // What is typed in each number field, so a half-typed or refused value is
+    // kept as typed until the draft is saved or discarded.
+    let mut field_text = use_signal(std::collections::HashMap::<&'static str, String>::new);
     let mut revision = use_signal(|| 0u64);
     let mut busy = use_signal(|| false);
     let mut result = use_signal(|| None::<(bool, String)>);
@@ -97,6 +109,9 @@ pub(super) fn ApogeePlannerView(
     if let Some(s) = loaded.as_ref() {
         if draft.peek().is_none() {
             draft.set(Some(s.settings.clone()));
+            if !field_text.peek().is_empty() {
+                field_text.set(std::collections::HashMap::new());
+            }
             target_text.set(format!(
                 "{:.0}",
                 to_unit(s.settings.target_apogee_m, &s.settings.display_unit)
@@ -362,89 +377,101 @@ pub(super) fn ApogeePlannerView(
                 }),
             }
         };
-    let fields: Vec<(&'static str, &'static str, String, NumberSetter, bool)> = vec![
+    let fields: Vec<NumberFieldSpec> = vec![
         (
             "temp",
-            "Surface temperature (°C)",
+            "Surface temperature",
+            "°C",
             format!("{}", d.manual_weather.surface_temp_c),
             |s, v| s.manual_weather.surface_temp_c = v.unwrap_or_default(),
             false,
         ),
         (
             "pressure",
-            "Surface pressure (hPa, empty = standard)",
+            "Surface pressure (empty = standard)",
+            "hPa",
             opt_text(d.manual_weather.surface_pressure_hpa),
             |s, v| s.manual_weather.surface_pressure_hpa = v,
             true,
         ),
         (
             "wind",
-            "Wind (m/s)",
+            "Wind",
+            "m/s",
             format!("{}", d.manual_weather.wind_mps),
             |s, v| s.manual_weather.wind_mps = v.unwrap_or_default(),
             false,
         ),
         (
             "wind_from",
-            "Wind from (°)",
+            "Wind from",
+            "°",
             format!("{}", d.manual_weather.wind_from_deg),
             |s, v| s.manual_weather.wind_from_deg = v.unwrap_or_default(),
             false,
         ),
         (
             "gust",
-            "Gusts (m/s)",
+            "Gusts",
+            "m/s",
             format!("{}", d.manual_weather.gust_mps),
             |s, v| s.manual_weather.gust_mps = v.unwrap_or_default(),
             false,
         ),
         (
             "w1",
-            "Wind at 1 km (m/s, optional)",
+            "Wind at 1 km (optional)",
+            "m/s",
             opt_text(d.manual_weather.wind_1km_mps),
             |s, v| s.manual_weather.wind_1km_mps = v,
             true,
         ),
         (
             "w1d",
-            "from (°)",
+            "from",
+            "°",
             opt_text(d.manual_weather.wind_1km_from_deg),
             |s, v| s.manual_weather.wind_1km_from_deg = v,
             true,
         ),
         (
             "w3",
-            "Wind at 3 km (m/s, optional)",
+            "Wind at 3 km (optional)",
+            "m/s",
             opt_text(d.manual_weather.wind_3km_mps),
             |s, v| s.manual_weather.wind_3km_mps = v,
             true,
         ),
         (
             "w3d",
-            "from (°)",
+            "from",
+            "°",
             opt_text(d.manual_weather.wind_3km_from_deg),
             |s, v| s.manual_weather.wind_3km_from_deg = v,
             true,
         ),
         (
             "rh",
-            "Relative humidity (%, optional)",
+            "Relative humidity (optional)",
+            "%",
             opt_text(d.manual_weather.relative_humidity_pct),
             |s, v| s.manual_weather.relative_humidity_pct = v,
             true,
         ),
     ];
-    let limit_fields: Vec<(&'static str, &'static str, String, NumberSetter, bool)> = vec![
+    let limit_fields: Vec<NumberFieldSpec> = vec![
         (
             "tank_temp",
-            "Tank temperature override (°C, empty = ambient)",
+            "Tank temperature override (empty = ambient)",
+            "°C",
             opt_text(d.tank_temp_c),
             |s, v| s.tank_temp_c = v,
             true,
         ),
         (
             "tank_volume",
-            "Run tank volume (L)",
+            "Run tank volume",
+            "L",
             opt_text(d.tank_volume_l),
             |s, v| s.tank_volume_l = v,
             false,
@@ -452,33 +479,36 @@ pub(super) fn ApogeePlannerView(
         (
             "ullage",
             "Minimum ullage (fraction)",
+            "",
             opt_text(d.min_ullage_frac),
             |s, v| s.min_ullage_frac = v,
             false,
         ),
         (
             "min_fill",
-            "Minimum fill (kg)",
+            "Minimum fill",
+            "kg",
             opt_text(d.min_fill_kg),
             |s, v| s.min_fill_kg = v,
             false,
         ),
         (
             "meop",
-            "Max supercharge / MEOP (psi)",
+            "Max supercharge / MEOP",
+            "psi",
             opt_text(d.meop_psi),
             |s, v| s.meop_psi = v,
             false,
         ),
         (
             "nominal_sc",
-            "Nominal supercharge (psi, empty = current target)",
+            "Nominal supercharge (empty = current target)",
+            "psi",
             opt_text(d.nominal_supercharge_psi),
             |s, v| s.nominal_supercharge_psi = v,
             true,
         ),
     ];
-    let input_style = "font:inherit;min-height:36px;width:12ch;padding:4px 8px;";
     let label_style =
         "display:grid;gap:2px;font-weight:700;max-width:100%;min-width:0;overflow-wrap:anywhere;";
     let rev = draft_rev();
@@ -511,33 +541,43 @@ pub(super) fn ApogeePlannerView(
                 // Dioxus honours `key` only on a template root, so each keyed block is
                 // its own rsx!: Discard (draft_rev) then remounts its uncontrolled inputs.
                 {rsx! { div { key: "target-{rev}", style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
-                    label { r#for: "gs26-apogee-target", style: label_style, "Target apogee (AGL)"
-                        input { id: "gs26-apogee-target", r#type: "text", inputmode: "decimal", value: "{target_text}", style: input_style,
-                            oninput: move |e| target_text.set(e.value()) }
+                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                        label: "Target apogee (AGL)".to_owned(),
+                        id: "gs26-apogee-target".to_owned(),
+                        unit: ushort.to_owned(),
+                        value: target_text(),
+                        invalid: parsed_target.is_err(),
+                        step: "any".to_owned(),
+                        oninput: move |text: String| target_text.set(text),
                     }
-                    label { style: label_style, "Unit"
-                        select { value: "{unit}", style: "font:inherit;min-height:36px;",
-                            onchange: move |e| {
-                                let next_unit = e.value();
-                                let current_unit = draft.peek().as_ref().map(|d| d.display_unit.clone()).unwrap_or_default();
-                                let typed = target_text.peek().clone();
-                                if let Ok(m) = parse_altitude(&typed, &current_unit) {
-                                    target_text.set(format!("{:.0}", to_unit(m, &next_unit)));
-                                }
-                                edit(&|s: &mut Settings| s.display_unit = next_unit.clone());
-                            },
-                            option { value: "ft", "ft" }
-                            option { value: "m", "m" }
-                        }
+                    crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                        label: "Unit".to_owned(),
+                        test_id: "planner-unit".to_owned(),
+                        value: unit.clone(),
+                        options: vec![
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("ft", "ft"),
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("m", "m"),
+                        ],
+                        onchange: move |next_unit: String| {
+                            let current_unit = draft.peek().as_ref().map(|d| d.display_unit.clone()).unwrap_or_default();
+                            let typed = target_text.peek().clone();
+                            if let Ok(m) = parse_altitude(&typed, &current_unit) {
+                                target_text.set(format!("{:.0}", to_unit(m, &next_unit)));
+                            }
+                            edit(&|s: &mut Settings| s.display_unit = next_unit.clone());
+                        },
                     }
-                    label { style: label_style, "Weather source"
-                        select { value: "{d.weather_source}", title: "Automatic: the forecast when online weather is on, else the cached forecast, else the manual entry.", style: "font:inherit;min-height:36px;max-width:100%;",
-                            onchange: move |e| { let v = e.value(); edit(&|s: &mut Settings| s.weather_source = v.clone()); },
-                            option { value: "auto", "Automatic" }
-                            option { value: "manual", "Manual entry" }
-                            option { value: "open_meteo", "Open-Meteo forecast (online)" }
-                            option { value: "cached", "Last cached forecast" }
-                        }
+                    crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                        label: "Weather source".to_owned(),
+                        test_id: "planner-weather-source".to_owned(),
+                        value: d.weather_source.clone(),
+                        options: vec![
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("auto", "Automatic"),
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("manual", "Manual entry"),
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("open_meteo", "Open-Meteo forecast (online)"),
+                            crate::telemetry_dashboard::settings::form_controls::SelectOption::new("cached", "Last cached forecast"),
+                        ],
+                        onchange: move |v: String| edit(&|s: &mut Settings| s.weather_source = v.clone()),
                     }
                 }}}
                 if let Err(problem) = parsed_target.as_ref() {
@@ -565,21 +605,41 @@ pub(super) fn ApogeePlannerView(
                     code { style: "display:block;overflow-wrap:anywhere;font-size:12px;", "{s.online_request_preview}" }
                 }
                 {rsx! { div { key: "weather-{rev}", style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
-                    for (key, label, value, set, optional) in fields {
-                        label { key: "{key}", style: label_style, "{label}"
-                            input { r#type: "text", inputmode: "decimal", initial_value: "{value}", style: input_style,
-                                oninput: move |e| number_field(key, e.value(), set, optional) }
+                    for (key, label, unit, value, set, optional) in fields {
+                        div { key: "{key}", "data-planner-field": "{key}", style: "min-width:0;",
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                                label: label.to_owned(),
+                                unit: unit.to_owned(),
+                                value: field_text.read().get(key).cloned().unwrap_or(value),
+                                invalid: invalid.read().iter().any(|k| k == key),
+                                step: "any".to_owned(),
+                                oninput: move |text: String| {
+                                    field_text.write().insert(key, text.clone());
+                                    number_field(key, text, set, optional);
+                                },
+                            }
                         }
                     }
                 }}}
                 details {
                     summary { "Tank and limits" }
                     {rsx! { div { key: "limits-{rev}", style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
-                        for (key, label, value, set, optional) in limit_fields {
-                            label { key: "{key}", style: label_style, "{label}"
-                                input { r#type: "text", inputmode: "decimal", initial_value: "{value}", style: input_style,
-                                    placeholder: limit_placeholder(&value, optional),
-                                    oninput: move |e| number_field(key, e.value(), set, optional) }
+                        for (key, label, unit, value, set, optional) in limit_fields {
+                            div { key: "{key}", "data-planner-field": "{key}", style: "min-width:0;",
+                                crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                                    label: label.to_owned(),
+                                    unit: unit.to_owned(),
+                                    hint: Some(limit_placeholder(&value, optional))
+                                        .filter(|h| !h.is_empty() && !field_text.read().contains_key(key))
+                                        .map(|_| "Not set: the station keeps its own value.".to_owned()),
+                                    value: field_text.read().get(key).cloned().unwrap_or(value.clone()),
+                                    invalid: invalid.read().iter().any(|k| k == key),
+                                    step: "any".to_owned(),
+                                    oninput: move |text: String| {
+                                        field_text.write().insert(key, text.clone());
+                                        number_field(key, text, set, optional);
+                                    },
+                                }
                             }
                         }
                     }}}
@@ -592,6 +652,7 @@ pub(super) fn ApogeePlannerView(
                             onclick: move |_| {
                                 draft.set(None);
                                 invalid.set(Vec::new());
+                                field_text.set(std::collections::HashMap::new());
                                 draft_rev += 1;
                             },
                             "Discard changes" }
@@ -632,10 +693,13 @@ pub(super) fn ApogeePlannerView(
                             confirming.set(Some(p));
                         }
                     },
-                    "Use as fill targets…"
+                    "Set as fill targets…"
                 }
                 if let Some(reason) = apply_reason.clone() {
                     p { role: "status", "data-apply-disabled-reason": "", style: "margin:0;color:{theme.text_muted};", "{reason}" }
+                }
+                for w in s.apply_preview.iter().filter(|pr| plan.as_ref().is_some_and(|p| p.id == pr.plan_id)).flat_map(|pr| pr.supply_warnings.iter()) {
+                    p { key: "{w}", role: "status", "data-apply-supply-warning": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "Once applied: {w}" }
                 }
             }
             if let Some(a) = s.applied.as_ref() {
@@ -654,8 +718,12 @@ pub(super) fn ApogeePlannerView(
                         "."
                     }
                     div { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
-                        label { style: label_style, "Actual apogee override ({ushort}, optional)"
-                            input { r#type: "text", inputmode: "decimal", value: "{actual_text}", style: input_style, oninput: move |e| actual_text.set(e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            label: "Actual apogee override (optional)".to_owned(),
+                            unit: ushort.to_owned(),
+                            value: actual_text(),
+                            step: "any".to_owned(),
+                            oninput: move |text: String| actual_text.set(text),
                         }
                         button { r#type: "button", class: "gs-btn", disabled: !can_send || busy(), onclick: calibrate, "Add calibration point" }
                     }
@@ -770,8 +838,8 @@ pub(super) fn ApogeePlannerView(
             }
         }
         if let (Some(p), Some(lines)) = (dialog_plan, dialog_lines) {
-            super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Use this plan as the fill targets?".to_string(), lines,
-                confirm_label: "Use as fill targets".to_string(),
+            super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Set this plan as the fill targets?".to_string(), lines,
+                confirm_label: "Set as fill targets".to_string(),
                 busy: busy(),
                 on_cancel: move |_| confirming.set(None),
                 on_confirm: move |_| apply(p.clone()),

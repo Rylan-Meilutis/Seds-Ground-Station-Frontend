@@ -100,7 +100,7 @@ pub(crate) fn rail_exit_low(plan: &Plan) -> bool {
     plan.rail_exit_mps > 0.0 && plan.rail_exit_mps < MIN_RAIL_EXIT_MPS
 }
 
-/// Why "Use as fill targets" is unavailable, or None: the same gate as
+/// Why "Set as fill targets" is unavailable, or None: the same gate as
 /// editing the fill targets by hand (command permission, Actions enabled when
 /// the layout requires it), then the station's own reason.
 pub(crate) fn apply_disabled_reason(
@@ -148,7 +148,7 @@ pub(crate) fn apply_disabled_reason(
     None
 }
 
-/// The confirmation for "Use as fill targets": the station's preview (old →
+/// The confirmation for "Set as fill targets": the station's preview (old →
 /// new, every warning, the plan it came from) when it has one for this plan.
 pub(crate) fn preview_lines(preview: &ApplyPreview) -> Vec<String> {
     let mut lines = vec![
@@ -162,6 +162,12 @@ pub(crate) fn preview_lines(preview: &ApplyPreview) -> Vec<String> {
         ),
     ];
     lines.extend(preview.warnings.iter().map(|w| format!("Warning: {w}")));
+    lines.extend(
+        preview
+            .supply_warnings
+            .iter()
+            .map(|w| format!("Supply warning once applied: {w}")),
+    );
     if !preview.basis.is_empty() {
         lines.push(format!("From: {}", preview.basis));
     }

@@ -391,7 +391,7 @@ impl Default for FlightCalibration {
     }
 }
 
-/// What "Use as fill targets" would write and why it is refused now, if it is.
+/// What "Set as fill targets" would write and why it is refused now, if it is.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct ApplyPreview {
@@ -400,6 +400,9 @@ pub(crate) struct ApplyPreview {
     pub from: Targets,
     pub to: Targets,
     pub warnings: Vec<String>,
+    /// The station's own supply warning the new nitrous pressure target would
+    /// raise (Settings > Ground Station > Equipment wording); informs only.
+    pub supply_warnings: Vec<String>,
     pub basis: String,
     pub allowed: bool,
     pub refusal: Option<String>,
