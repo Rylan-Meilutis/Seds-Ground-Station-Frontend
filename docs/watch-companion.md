@@ -1256,9 +1256,9 @@ Command Line Tools), `ios-deploy` for `watchos_deploy with_ios` only
 | Command | Installs on |
 | --- | --- |
 | `python3 build.py watchos_deploy` | the Apple Watch only (watch app, direct install) |
-| `python3 build.py watchos_deploy with_ios` | connected iPhone (phone app) + its paired Apple Watch |
+| `python3 build.py watchos_deploy with_ios` | connected iPhone (phone app); its companion install delivers the watch app |
 | `python3 build.py watchos_sim_deploy` | the watch of an iPhone + Apple Watch simulator pair |
-| `python3 build.py watchos_sim_deploy with_ios` | both simulators of the pair |
+| `python3 build.py watchos_sim_deploy with_ios` | the phone simulator; its companion install delivers the watch app |
 | `python3 build.py wearos_deploy` | a Wear OS watch connected over adb |
 | `python3 build.py wearos_sim_deploy` | a running Wear OS emulator |
 
@@ -1290,9 +1290,9 @@ Prerequisites (macOS):
 ```sh
 python3 build.py watchos_deploy                       # watch app only; one watch visible to Xcode
 python3 build.py watchos_deploy watch="Rylan's Apple Watch"
-python3 build.py watchos_deploy with_ios              # phone app + watch app (the old behaviour)
+python3 build.py watchos_deploy with_ios              # phone app; the iPhone installs the embedded watch app
 python3 build.py watchos_deploy with_ios watch="Rylan's Apple Watch" phone=<iPhone UDID>
-python3 build.py watchos_deploy with_ios watch=skip   # phone install only, then Watch app › Install
+python3 build.py watchos_deploy with_ios watch=skip   # phone install only, no wait for the watch
 ```
 
 Default steps (watch app only): list the watch with `xcrun devicectl list
@@ -1307,7 +1307,11 @@ No `dx` build, no iOS signing, no `ios-deploy`: the phone app already on the
 iPhone (from `ios_deploy` or an earlier `with_ios` run) is left as it is. The
 watch app is a companion app (`WKRunsIndependentlyOfCompanionApp` is false), so
 install the phone app once that way if the iPhone does not have it yet.
-`watch=skip` and `phone=` need `with_ios`.
+`watch=skip` and `phone=` need `with_ios`. Before the direct install it asks each
+reachable iPhone (`xcrun devicectl device info apps`) for its GS26 version and
+warns when it differs from the watch build: that phone app embeds another watch
+version, which its companion install may push back over the direct one. Prefer
+`with_ios` then.
 
 If the direct install fails, the script stops and says what to check: watch
 unlocked and on its charger next to the iPhone, Developer Mode on, the watch
@@ -1316,22 +1320,63 @@ Mac, iPhone and watch on the same Wi-Fi. The phone fallback is
 `watchos_deploy with_ios`, which installs through the iPhone.
 
 `with_ios` steps: as above, plus check the iOS profile, build the iOS app with
-`dx`, embed the watch app, sign the watch app and then the iOS app, install the
-phone app with `ios-deploy`, then install the watch app with
-`xcrun devicectl device install app --device <watch> GS26.app/Watch/GS26Watch.app`.
-Nothing is launched. If that direct watch install fails, the script prints the
-fallback: Watch app on the iPhone › My Watch › Available Apps › Install (or
-turn on General › Automatic App Install).
+`dx`, embed the watch app, sign the watch app and then the iOS app and install
+**only the phone app** with `ios-deploy`. The iPhone's appconduitd then installs
+the embedded `GS26.app/Watch/GS26Watch.app` on the watch (the companion
+install). The script polls
+`xcrun devicectl device info apps --device <watch> --bundle-id com.UBSEDS.GS26.watchkitapp`
+every 5 s until the watch reports the embedded app's version and build
+(`CFBundleShortVersionString`, `CFBundleVersion`), checks again 15 s later
+(a failed companion install shows up as the app turning "not installed"), and
+gives up after 900 s (`GS26_WATCH_COMPANION_TIMEOUT=<seconds>`). On timeout it
+stops with where to look: Console.app with the iPhone selected, search
+`process:appconduitd`, Errors and Faults. Nothing is launched.
+
+It deliberately never installs the watch app directly as well. Doing both
+races two installs of the same bundle: appconduitd enqueues its companion
+install and marks the app installed, the direct install lands meanwhile, and
+minutes later the companion install fails (`ACXErrorDomain Code=12 "Got error
+12 in hello response from remote side"`), appconduitd marks the watch app not
+installed and posts `ACXApplicationsUpdated`, WatchConnectivity reports
+`isWatchAppInstalled == NO` and the phone stops sending to the watch.
+Development builds keep one version/build across rebuilds, so on a device the
+check cannot tell an older copy of the same build from the new one; the script
+notes that when the watch already reports that build. If the companion install
+does not start, Watch app on the iPhone › My Watch › Available Apps › Install
+(or General › Automatic App Install) starts it.
 
 `watchos_sim_deploy` builds `watchos_sim` on Apple silicon or
-`watchos_sim_intel` on Intel, picks a pair from `xcrun simctl list pairs`
-(already booted first) or creates "GS26 iPhone" + "GS26 Apple Watch" with the
-newest iOS and watchOS runtimes and pairs them, and boots both (the watch
-simulator needs its paired iPhone running). By default it builds only the watch
-app, ad hoc signs it, installs it on the watch simulator with `simctl install`
-and launches it; the iPhone simulator gets no app. `watchos_sim_deploy with_ios`
-also builds the simulator iOS app with the watch app embedded and installs and
-launches it on the iPhone simulator.
+`watchos_sim_intel` on Intel, picks a pair from `xcrun simctl list pairs` (the
+`(active, connected)` one, else another active one, else the one with booted
+devices, activated with `simctl pair_activate`) or creates "GS26 iPhone" +
+"GS26 Apple Watch" with the newest iOS and watchOS runtimes and pairs them, and
+boots both (the watch simulator needs its paired iPhone running). Other
+pairings of the same iPhone or watch simulator (simctl can keep a second,
+disconnected pairing of the same two devices) are listed with the
+`xcrun simctl unpair <pair id>` command to remove them; the script never
+removes them itself.
+
+By default it builds only the watch app, ad hoc signs it, installs it on the
+watch simulator with `simctl install` and launches it; the iPhone simulator's
+app is never installed or replaced. If the iPhone simulator already has GS26
+with an embedded watch app of a different version/build, it stops first (with
+`watchos_sim_deploy with_ios` and `xcrun simctl uninstall <phone> com.UBSEDS.GS26`
+as the ways out): appconduitd would otherwise have a different embedded copy to
+install over the direct one. A matching version/build gives it nothing to do,
+so quick watch-only iterations between version bumps are unaffected.
+
+`watchos_sim_deploy with_ios` also builds the simulator iOS app with the watch
+app embedded and installs **only the phone app**; the iPhone simulator's
+companion install delivers the watch app. The script polls
+`xcrun simctl get_app_container <watch> com.UBSEDS.GS26.watchkitapp app` every
+5 s until the installed bundle has the embedded app's version, build and main
+executable (SHA-256, so a leftover copy of the same build number does not
+count), checks again 15 s later, then reports any appconduitd errors logged
+during the deploy and launches both apps. It gives up after 300 s
+(`GS26_WATCH_COMPANION_TIMEOUT=<seconds>`) and prints appconduitd's error lines
+from
+`xcrun simctl spawn <phone> log show --predicate 'process == "appconduitd"' --last 15m --style compact`,
+without falling back to a direct install.
 
 Map tiles in the simulator: tiles reach the simulated watch the same way as
 a real one, by WatchConnectivity file transfers from the paired iPhone

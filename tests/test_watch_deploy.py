@@ -69,6 +69,24 @@ SIMCTL_PAIRS = {"pairs": {
                "phone": {"name": "iPhone 16", "udid": "P-B", "state": "Booted"}, "state": "(inactive, disconnected)"},
 }}
 
+SIMCTL_PAIRS_INACTIVE = {"pairs": {
+    "PAIR-A": dict(SIMCTL_PAIRS["pairs"]["PAIR-A"], state="(inactive, disconnected)"),
+    "PAIR-B": SIMCTL_PAIRS["pairs"]["PAIR-B"],
+}}
+
+# The Mac's case: a second, disconnected pairing of the same two devices next to the live one.
+SIMCTL_PAIRS_STALE = {"pairs": {
+    "99946B82-0000-0000-0000-000000000000": {
+        "watch": {"name": "Apple Watch Series 10 (46mm)", "udid": "W-LIVE", "state": "Booted"},
+        "phone": {"name": "iPhone 16 Pro", "udid": "P-LIVE", "state": "Booted"}, "state": "(active, disconnected)"},
+    "0FBEFB9B-0000-0000-0000-000000000000": {
+        "watch": {"name": "Apple Watch Series 10 (46mm)", "udid": "W-LIVE", "state": "Booted"},
+        "phone": {"name": "iPhone 16 Pro", "udid": "P-LIVE", "state": "Booted"}, "state": "(active, connected)"},
+    "OTHER-PAIR": {
+        "watch": {"name": "Apple Watch Ultra 2 (49mm)", "udid": "W-OTHER", "state": "Shutdown"},
+        "phone": {"name": "iPhone 16", "udid": "P-OTHER", "state": "Shutdown"}, "state": "(inactive, disconnected)"},
+}}
+
 SIMCTL_RUNTIMES = {"runtimes": [
     {"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-17-5", "name": "iOS 17.5", "version": "17.5",
      "platform": "iOS", "isAvailable": True,
@@ -109,9 +127,26 @@ def write_plist(path, data):
         plistlib.dump(data, f)
 
 
-def fake_watch_app(path, bundle=WATCH_ID, companion=PHONE_ID):
-    write_plist(path, {"CFBundleIdentifier": bundle, "WKCompanionAppBundleIdentifier": companion})
+def fake_watch_app(path, bundle=WATCH_ID, companion=PHONE_ID, version="0.4.0", build_number="44", binary=b"watch"):
+    write_plist(path, {"CFBundleIdentifier": bundle, "WKCompanionAppBundleIdentifier": companion,
+                       "CFBundleShortVersionString": version, "CFBundleVersion": build_number,
+                       "CFBundleExecutable": "GS26Watch"})
+    (path / "GS26Watch").write_bytes(binary)
     return path
+
+
+class FakeClock:
+    """Stands in for time.monotonic/time.sleep in the companion-install wait."""
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def clock(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
 
 
 def add_widget(watch_app):
@@ -192,7 +227,7 @@ class DevicectlParsing(unittest.TestCase):
         idle = wd.AppleDevice("A", "Rylan's Apple Watch", "watch", tunnel_state="disconnected")
         text = wd.watch_install_failure_help(idle)
         for needle in ["Rylan's Apple Watch", "unlocked", "charger", "Developer Mode", "Devices and",
-                       "watchos_deploy with_ios", "Watch app"]:
+                       "watchos_deploy with_ios", "companion install"]:
             self.assertIn(needle, text)
         self.assertNotIn("unavailable to Xcode", text)
         self.assertIn("unavailable to Xcode", wd.watch_install_failure_help(
@@ -267,12 +302,34 @@ class WatchOSDeviceDeploy(unittest.TestCase):
         self.build_frontend = p(build, "build_frontend")
         self.package = p(build, "package_ios_ipa_with_script", side_effect=self._sign)
         p(build, "_select_ios_device_udids", return_value=["00008110-000A11112222801E"])
-        self.run = p(build, "run")
+        self.run = p(build, "run", side_effect=self._run)
+        # Installed versions per (device identifier, bundle id); ios-deploy of the phone app
+        # makes the fake iPhone deliver its embedded watch app after `companion_polls` probes.
+        self.installed = {}
+        self.companion_polls = 2
+        self.companion_arrives = True
+        self.probes = []
+        p(build, "_devicectl_app_version", side_effect=self._app_version)
+        self.fake_clock = FakeClock()
+        p(build, "_companion_clock", side_effect=self.fake_clock.clock)
+        p(build, "_companion_sleep", side_effect=self.fake_clock.sleep)
         self.out = self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         self.err = self.stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
         self.signed = self.root / "target/watch/watchos-signed" / targets.WATCH_APP_NAME
         (self.root / "scripts").mkdir()
         (self.root / "scripts/ios_package_sign.sh").write_text("")  # never run: `run` is mocked
+
+    def _run(self, cmd, **_kwargs):
+        if cmd and cmd[0] == "ios-deploy":
+            self.phone_installed_at = len(self.probes)
+
+    def _app_version(self, _root, identifier, bundle_id):
+        self.probes.append((identifier, bundle_id))
+        start = getattr(self, "phone_installed_at", None)
+        if (identifier, bundle_id) == (WATCH_CORE_ID, WATCH_ID) and start is not None and self.companion_arrives \
+                and len(self.probes) - start > self.companion_polls:
+            return wd.read_bundle_version(self.app / "Watch" / targets.WATCH_APP_NAME)
+        return self.installed.get((identifier, bundle_id))
 
     def _sign(self, root, *, sign_kind, debug_mode, watch_app):
         self.assertEqual(sign_kind, "development")
@@ -349,9 +406,23 @@ class WatchOSDeviceDeploy(unittest.TestCase):
             build.watchos_device_deploy(self.root, phone_wanted="PHONE-UDID")
         self.run.assert_not_called()
 
-    # with_ios: the old phone + watch behaviour.
+    def test_default_never_installs_the_phone_app_and_warns_about_a_different_phone_version(self):
+        self.installed[("11111111-2222-3333-4444-555555555555", PHONE_ID)] = wd.BundleVersion("0.3.9", "38")
+        build.watchos_device_deploy(self.root, use_existing=True)
+        self.package.assert_not_called()
+        self.assertNotIn("ios-deploy", " ".join(" ".join(c) for c in commands(self.run)))
+        self.assertIn(("11111111-2222-3333-4444-555555555555", PHONE_ID), self.probes)
+        self.assertIn(f"has {PHONE_ID} 0.3.9 (38), this watch build is 0.4.0 (44)", self.err.getvalue())
+        self.assertIn("watchos_deploy with_ios", self.err.getvalue())
 
-    def test_builds_signs_installs_phone_then_watch_without_launching(self):
+    def test_default_same_phone_version_is_quiet(self):
+        self.installed[("11111111-2222-3333-4444-555555555555", PHONE_ID)] = wd.BundleVersion("0.4.0", "44")
+        build.watchos_device_deploy(self.root, use_existing=True)
+        self.assertNotIn("Warning", self.err.getvalue())
+
+    # with_ios: the phone app only; the iPhone's companion install delivers the watch app.
+
+    def test_builds_signs_installs_phone_then_waits_for_the_companion_install(self):
         udids, watch, bundle = build.watchos_device_deploy(self.root, with_ios=True)
         self.assertEqual((udids, watch, bundle), (["00008110-000A11112222801E"], "Rylan's Apple Watch", PHONE_ID))
         self.build_frontend.assert_called_once_with(self.root, platform_name="ios", rust_target="aarch64-apple-ios",
@@ -361,9 +432,14 @@ class WatchOSDeviceDeploy(unittest.TestCase):
         self.assertEqual([c[0] for c in cmds[:2]], ["xcodegen", "xcodebuild"])
         self.assertIn("ARCHS=arm64_32 arm64", cmds[1])
         self.assertEqual(cmds[2], ["ios-deploy", "--id", "00008110-000A11112222801E", "--bundle", str(self.app)])
-        self.assertEqual(cmds[3], wd.devicectl_install_command(WATCH_CORE_ID, self.app / "Watch" / "GS26Watch.app"))
-        # Like ios_deploy (ios-deploy --bundle, no --justlaunch/--debug): install only.
-        self.assertEqual(len(cmds), 4)
+        # No direct watch install: it would race the iPhone's own companion install.
+        self.assertEqual(len(cmds), 3)
+        self.assertFalse(any(c[:4] == ["xcrun", "devicectl", "device", "install"] for c in cmds))
+        # Polled the watch until it reported the embedded 0.4.0 (44), then re-checked after the settle delay.
+        watch_probes = [x for x in self.probes if x == (WATCH_CORE_ID, WATCH_ID)]
+        self.assertEqual(len(watch_probes), 1 + self.companion_polls + 1 + 1)  # pre-check, misses, hit, settle
+        self.assertIn(build.WATCH_COMPANION_SETTLE_S, self.fake_clock.sleeps)
+        self.assertIn(f"Companion install done: Rylan's Apple Watch has {WATCH_ID} 0.4.0 (44)", self.out.getvalue())
         self.assertFalse(any("launch" in c for c in cmds))
         self.preflight.assert_called_once_with(xcodegen=True, ios_deploy=True)
         self.assertIn("open GS26 from the app list on Rylan's Apple Watch", self.out.getvalue())
@@ -388,17 +464,43 @@ class WatchOSDeviceDeploy(unittest.TestCase):
         self.assertEqual(cmds[0], ["ios-deploy", "--id", "PHONE-UDID", "--bundle", str(self.app)])
         build._select_ios_device_udids.assert_not_called()
 
-    def test_watch_install_failure_falls_back_to_instructions(self):
-        self.run.side_effect = lambda cmd, **_: (_ for _ in ()).throw(subprocess.CalledProcessError(1, cmd)) \
-            if cmd[:3] == ["xcrun", "devicectl", "device"] else None
-        _udids, watch, _bundle = build.watchos_device_deploy(self.root, use_existing=True, with_ios=True)
-        self.assertIsNone(watch)
-        self.assertIn("Available Apps", self.out.getvalue())
+    def test_companion_install_timeout_explains_without_a_direct_install(self):
+        self.companion_arrives = False
+        self.installed[(WATCH_CORE_ID, WATCH_ID)] = wd.BundleVersion("0.4.0", "43")
+        with patch.dict(os.environ, {"GS26_WATCH_COMPANION_TIMEOUT": "60"}), \
+                self.assertRaises(wd.WatchDeployError) as ctx:
+            build.watchos_device_deploy(self.root, use_existing=True, with_ios=True)
+        text = str(ctx.exception)
+        for needle in ["within 60 s", "reports 0.4.0 (43)", "NOT installed directly", "appconduitd", "Console.app",
+                       f"devicectl device info apps --device {WATCH_CORE_ID} --bundle-id {WATCH_ID}"]:
+            self.assertIn(needle, text)
+        self.assertGreaterEqual(self.fake_clock.now, 60)
+        self.assertFalse(any(c[:4] == ["xcrun", "devicectl", "device", "install"] for c in commands(self.run)))
+
+    def test_companion_install_that_disappears_after_settling_fails(self):
+        arrived = []
+
+        def flaky(_root, identifier, bundle_id):
+            if (identifier, bundle_id) != (WATCH_CORE_ID, WATCH_ID) or not hasattr(self, "phone_installed_at"):
+                return None
+            arrived.append(1)
+            # Installed on the first poll, then appconduitd marks it not installed (ACXErrorDomain 12).
+            return wd.read_bundle_version(self.app / "Watch" / targets.WATCH_APP_NAME) if len(arrived) == 1 else None
+        build._devicectl_app_version.side_effect = flaky
+        with patch.dict(os.environ, {"GS26_WATCH_COMPANION_TIMEOUT": "30"}), \
+                self.assertRaisesRegex(wd.WatchDeployError, "does not report it installed"):
+            build.watchos_device_deploy(self.root, use_existing=True, with_ios=True)
+
+    def test_same_build_already_on_the_watch_is_noted(self):
+        self.installed[(WATCH_CORE_ID, WATCH_ID)] = wd.BundleVersion("0.4.0", "44")
+        build.watchos_device_deploy(self.root, use_existing=True, with_ios=True)
+        self.assertIn("cannot tell", self.err.getvalue())
 
     def test_watch_skip_installs_through_the_iphone(self):
         _udids, watch, _bundle = build.watchos_device_deploy(self.root, use_existing=True, watch_wanted="skip", with_ios=True)
         self.assertIsNone(watch)
         self.devices.assert_not_called()
+        self.assertEqual(self.probes, [])  # no watch to ask
         self.assertNotIn("devicectl", " ".join(" ".join(c) for c in commands(self.run)))
         self.assertIn("Available Apps", self.out.getvalue())
 
@@ -538,10 +640,11 @@ def quiet():
 
 
 class SimctlParsing(unittest.TestCase):
-    def test_pairs_prefer_booted_then_active(self):
+    def test_pairs_prefer_active_then_booted(self):
         pairs = wd.parse_simctl_pairs(json.dumps(SIMCTL_PAIRS))
         self.assertEqual({p.pair_id for p in pairs}, {"PAIR-A", "PAIR-B"})
-        self.assertEqual(wd.choose_sim_pair(pairs).pair_id, "PAIR-B")
+        self.assertEqual(wd.choose_sim_pair(pairs).pair_id, "PAIR-A")  # active beats booted
+        self.assertEqual(wd.choose_sim_pair(wd.parse_simctl_pairs(json.dumps(SIMCTL_PAIRS_INACTIVE))).pair_id, "PAIR-B")
         shut = [p for p in pairs if p.pair_id == "PAIR-A"]
         self.assertTrue(shut[0].active)
         self.assertFalse([p for p in pairs if p.pair_id == "PAIR-B"][0].active)
@@ -562,21 +665,57 @@ class SimctlParsing(unittest.TestCase):
         self.assertEqual(wd.simulator_target_name("x86_64"), "watchos_sim_intel")
 
 
+APPCONDUITD_LOG = """\
+Timestamp               Ty Process[PID:TID]
+2026-11-30 21:04:10.120 Df appconduitd[812:9a1] [com.apple.appconduit:Install] Enqueued install of com.UBSEDS.GS26.watchkitapp
+2026-11-30 21:14:11.502 E  appconduitd[812:9a1] [com.apple.appconduit:Install] Install failed: Error Domain=ACXErrorDomain Code=12 "Got error 12 in hello response from remote side"
+2026-11-30 21:14:11.503 Df appconduitd[812:9a1] [com.apple.appconduit:Sync] Posting ACXApplicationsUpdated
+"""
+
+
 class WatchOSSimulatorDeploy(unittest.TestCase):
-    def _deploy(self, machine, pairs_json, with_ios=False):
-        with tempfile.TemporaryDirectory() as d, quiet() as out:
+    def _deploy(self, machine, pairs_json, with_ios=False, *, companion="arrives", phone_app=None, log="",
+                env=None, expect_error=None):
+        """Runs watchos_simulator_deploy against fakes. companion: "arrives" (the iPhone simulator's
+        companion install delivers the embedded watch app two polls after the phone install),
+        "never", or "vanishes" (installed, then marked not installed). phone_app: a phone app
+        already installed on the iPhone simulator (its path), for the watch-only checks."""
+        with tempfile.TemporaryDirectory() as d, quiet() as out, contextlib.redirect_stderr(io.StringIO()) as err:
             root = Path(d)
             name = wd.simulator_target_name(machine)
             product = fake_watch_app(targets.watchos_product(root, name, True))
             app = root / "dist" / build.APP_BUNDLE_NAME
             write_plist(app, {"CFBundleIdentifier": PHONE_ID})
+            phone_app = phone_app(root) if callable(phone_app) else phone_app
             outputs = {("list", "pairs"): pairs_json, ("list", "runtimes"): json.dumps(SIMCTL_RUNTIMES)}
             created = iter(["NEW-PHONE\n", "NEW-WATCH\n"])
+            state = {"phone_installed_at": None, "watch_polls": 0}
+            probes = []
+            clock = FakeClock()
 
             def capture(cmd, cwd, env=None):
                 if cmd[2] == "create": return next(created)
                 if cmd[2] == "pair": return "NEW-PAIR\n"
                 return outputs[tuple(cmd[2:4])]
+
+            def run_cmd(cmd, **_kw):
+                if cmd[:3] == ["xcrun", "simctl", "install"] and Path(cmd[4]) == app:
+                    state["phone_installed_at"] = state["watch_polls"]
+
+            def probe(cmd, cwd):
+                probes.append([str(c) for c in cmd])
+                if cmd[2] == "spawn":
+                    return log
+                udid, bundle = cmd[3], cmd[4]
+                if bundle == PHONE_ID:
+                    return f"{phone_app}\n" if phone_app else None
+                state["watch_polls"] += 1
+                if state["phone_installed_at"] is None or companion == "never":
+                    return None
+                polls = state["watch_polls"] - state["phone_installed_at"]
+                if companion == "vanishes" and polls > 3:
+                    return None
+                return f"{app / 'Watch' / targets.WATCH_APP_NAME}\n" if polls > 2 else None
             tools = Mock()
             with patch.object(build.platform, "system", return_value="Darwin"), \
                  patch.object(targets, "apple_watch_tool_problem", return_value=None) as preflight, \
@@ -587,8 +726,17 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
                  patch.object(build, "_ios_bundle_tools", return_value=tools), \
                  patch.object(build, "patch_plist"), \
                  patch.object(build, "run_capture", side_effect=capture) as run_capture, \
-                 patch.object(build, "run") as run:
-                result = build.watchos_simulator_deploy(root, debug_mode=True, with_ios=with_ios)
+                 patch.object(build, "_probe_capture", side_effect=probe), \
+                 patch.object(build, "_companion_clock", side_effect=clock.clock), \
+                 patch.object(build, "_companion_sleep", side_effect=clock.sleep), \
+                 patch.dict(os.environ, env or {}), \
+                 patch.object(build, "run", side_effect=run_cmd) as run:
+                if expect_error:
+                    with self.assertRaises(wd.WatchDeployError) as ctx:
+                        build.watchos_simulator_deploy(root, debug_mode=True, with_ios=with_ios)
+                    result = ctx.exception
+                else:
+                    result = build.watchos_simulator_deploy(root, debug_mode=True, with_ios=with_ios)
             preflight.assert_called_once_with(xcodegen=True)
             if with_ios:
                 build_frontend.assert_called_once_with(root, platform_name="ios", rust_target=targets.TARGETS[name].triple,
@@ -599,6 +747,7 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
                 build_frontend.assert_not_called()
                 stage.assert_not_called()
                 self.assertFalse((app / "Watch").exists())
+            self.last = {"probes": probes, "clock": clock, "out": out.getvalue(), "err": err.getvalue()}
             return result, commands(run), [c.args[0] for c in run_capture.call_args_list], app, product
 
     def test_default_installs_only_the_watch_app_with_the_phone_booted(self):
@@ -614,8 +763,10 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
             ["xcrun", "simctl", "install", "NEW-WATCH", str(product)],
             ["xcrun", "simctl", "launch", "NEW-WATCH", WATCH_ID],
         ])
+        # The phone simulator's app was checked for an embedded watch app, but never reinstalled.
+        self.assertEqual(self.last["probes"], [wd.simctl_app_container_command("NEW-PHONE", PHONE_ID)])
 
-    def test_with_ios_creates_pair_when_none_exists_and_installs_both(self):
+    def test_with_ios_installs_only_the_phone_and_waits_for_the_companion_install(self):
         (phone, watch, bundle), cmds, captured, app, _product = self._deploy("arm64", '{"pairs": {}}', with_ios=True)
         self.assertEqual((phone, watch, bundle), ("NEW-PHONE", "NEW-WATCH", PHONE_ID))
         self.assertIn(["xcrun", "simctl", "create", "GS26 iPhone", "iPhone-16-Pro", "com.apple.CoreSimulator.SimRuntime.iOS-18-1"], captured)
@@ -630,11 +781,94 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
             ["xcrun", "simctl", "boot", "NEW-WATCH"], ["xcrun", "simctl", "bootstatus", "NEW-WATCH", "-b"],
             ["open", "-a", "Simulator"],
             ["xcrun", "simctl", "install", "NEW-PHONE", str(app)],
-            ["xcrun", "simctl", "install", "NEW-WATCH", embedded],
             ["xcrun", "simctl", "launch", "NEW-PHONE", PHONE_ID],
             ["xcrun", "simctl", "launch", "NEW-WATCH", WATCH_ID],
         ])
+        # No direct watch install anywhere: it would race appconduitd's companion install.
+        self.assertFalse(any(c[:4] == ["xcrun", "simctl", "install", "NEW-WATCH"] for c in cmds))
         self.assertNotIn("pair_activate", [c[2] for c in cmds if c[:2] == ["xcrun", "simctl"]])
+        container = wd.simctl_app_container_command("NEW-WATCH", WATCH_ID)
+        self.assertEqual(self.last["probes"].count(container), 4)  # 2 misses, the hit, the settle re-check
+        self.assertIn(build.WATCH_COMPANION_SETTLE_S, self.last["clock"].sleeps)
+        self.assertEqual(self.last["probes"][-1][:5], ["xcrun", "simctl", "spawn", "NEW-PHONE", "log"])
+        self.assertIn(f"Companion install done: GS26 Apple Watch has {WATCH_ID} 0.4.0 (44)", self.last["out"])
+        self.assertIn("appconduitd logged no errors", self.last["out"])
+
+    def test_with_ios_matches_the_executable_not_only_the_version(self):
+        # A leftover watch app with the same version/build but another binary is not the companion copy.
+        stale = wd.BundleVersion("0.4.0", "44", "0" * 64)
+        with patch.object(build, "_simctl_app_version", return_value=stale) as probe:
+            err, _cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
+                                                    env={"GS26_WATCH_COMPANION_TIMEOUT": "20"}, expect_error=True)
+        self.assertIn("(the watch has 0.4.0 (44))", str(err))
+        self.assertGreater(probe.call_count, 1)
+
+    def test_with_ios_timeout_prints_the_appconduitd_errors_and_never_installs_directly(self):
+        err, cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
+                                               log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "45"},
+                                               expect_error=True)
+        text = str(err)
+        for needle in ["within 45 s", "does not have it", "NOT installed directly", "appconduitd errors (last 15 min)",
+                       "ACXErrorDomain Code=12", "xcrun simctl spawn NEW-PHONE log show --predicate "
+                       "'process == \"appconduitd\"' --last 15m --style compact",
+                       f"xcrun simctl listapps NEW-WATCH | grep -A3 {WATCH_ID}"]:
+            self.assertIn(needle, text)
+        self.assertNotIn("Enqueued install", text)  # only error lines
+        self.assertIn(wd.appconduitd_log_command("NEW-PHONE", "15m"), self.last["probes"])
+        self.assertGreaterEqual(self.last["clock"].now, 45)
+        self.assertFalse(any(c[:4] == ["xcrun", "simctl", "install", "NEW-WATCH"] for c in cmds))
+        self.assertFalse(any(c[:3] == ["xcrun", "simctl", "launch"] for c in cmds))
+
+    def test_with_ios_companion_install_that_vanishes_fails(self):
+        err, _cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="vanishes",
+                                                log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "30"},
+                                                expect_error=True)
+        self.assertIn("ACXErrorDomain Code=12", str(err))
+
+    def test_watch_only_refuses_when_the_phone_embeds_another_watch_version(self):
+        def old_phone(root):
+            phone = root / "sim-phone" / build.APP_BUNDLE_NAME
+            fake_watch_app(phone / "Watch" / targets.WATCH_APP_NAME, version="0.3.9", build_number="38")
+            return phone
+        err, cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', phone_app=old_phone, expect_error=True)
+        text = str(err)
+        self.assertIn("embeds watch app 0.3.9 (38), but this build is\n  0.4.0 (44)", text)
+        self.assertIn("watchos_sim_deploy with_ios", text)
+        self.assertIn(f"xcrun simctl uninstall NEW-PHONE {PHONE_ID}", text)
+        self.assertFalse(any(c[:3] == ["xcrun", "simctl", "install"] for c in cmds))  # neither phone nor watch
+        self.assertFalse(any(c[:3] == ["xcrun", "simctl", "uninstall"] for c in cmds))
+
+    def test_watch_only_with_a_matching_or_watchless_phone_app_installs_the_watch_directly(self):
+        def same_phone(root):
+            phone = root / "sim-phone" / build.APP_BUNDLE_NAME
+            fake_watch_app(phone / "Watch" / targets.WATCH_APP_NAME, binary=b"older build, same version")
+            return phone
+
+        def watchless_phone(root):
+            phone = root / "sim-phone" / build.APP_BUNDLE_NAME
+            write_plist(phone, {"CFBundleIdentifier": PHONE_ID})
+            return phone
+        for phone_app in (same_phone, watchless_phone):
+            with self.subTest(phone_app=phone_app.__name__):
+                _r, cmds, _c, _app, product = self._deploy("arm64", '{"pairs": {}}', phone_app=phone_app)
+                installs = [c for c in cmds if c[:3] == ["xcrun", "simctl", "install"]]
+                self.assertEqual(installs, [["xcrun", "simctl", "install", "NEW-WATCH", str(product)]])
+
+    def test_active_connected_pair_is_used_and_stale_pairs_are_reported_not_removed(self):
+        for with_ios in (False, True):
+            with self.subTest(with_ios=with_ios):
+                (phone, watch, _), cmds, captured, _app, _product = self._deploy(
+                    "arm64", json.dumps(SIMCTL_PAIRS_STALE), with_ios=with_ios)
+                self.assertEqual((phone, watch), ("P-LIVE", "W-LIVE"))
+                self.assertIn("Using simulator pair 0FBEFB9B-0000-0000-0000-000000000000", self.last["out"])
+                self.assertIn("(active, connected)", self.last["out"])
+                err = self.last["err"]
+                self.assertIn("xcrun simctl unpair 99946B82-0000-0000-0000-000000000000", err)
+                self.assertNotIn("OTHER-PAIR", err)  # different devices: not stale
+                every = cmds + [list(c) for c in captured]
+                self.assertFalse(any(c[:3] == ["xcrun", "simctl", "unpair"] for c in every))
+                self.assertFalse(any(c[:3] == ["xcrun", "simctl", "pair_activate"] for c in every))
+                self.assertFalse(any(c[:3] == ["xcrun", "simctl", "create"] for c in every))
 
     def test_missing_tools_stop_the_simulator_deploy_before_building(self):
         with patch.object(build.platform, "system", return_value="Darwin"), \
@@ -662,13 +896,63 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
         for with_ios in (False, True):
             with self.subTest(with_ios=with_ios):
                 (phone, watch, _), cmds, _captured, _app, _product = self._deploy(
-                    "x86_64", json.dumps(SIMCTL_PAIRS), with_ios=with_ios)
+                    "x86_64", json.dumps(SIMCTL_PAIRS_INACTIVE), with_ios=with_ios)
                 self.assertEqual((phone, watch), ("P-B", "W-B"))
                 self.assertIn("ARCHS=x86_64", cmds[1])
                 self.assertIn(["xcrun", "simctl", "pair_activate", "PAIR-B"], cmds)
                 self.assertNotIn(["xcrun", "simctl", "boot", "P-B"], cmds)
                 self.assertIn(["xcrun", "simctl", "boot", "W-B"], cmds)
                 self.assertEqual(any(c[:4] == ["xcrun", "simctl", "install", "P-B"] for c in cmds), with_ios)
+                self.assertEqual(any(c[:4] == ["xcrun", "simctl", "install", "W-B"] for c in cmds), not with_ios)
+
+
+class CompanionHelpers(unittest.TestCase):
+    def test_bundle_versions_and_executable_match(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = wd.read_bundle_version(fake_watch_app(Path(d) / "a.app"), with_hash=True)
+            b = wd.read_bundle_version(fake_watch_app(Path(d) / "b.app", binary=b"other"), with_hash=True)
+            self.assertEqual(a.label(), "0.4.0 (44)")
+            self.assertTrue(a.same_release(b))
+            self.assertFalse(a.matches(b))  # same version, different build output
+            self.assertTrue(a.matches(wd.BundleVersion("0.4.0", "44")))  # no hash on one side (devicectl)
+            self.assertFalse(a.matches(wd.BundleVersion("0.4.0", "43")))
+            self.assertFalse(a.matches(None))
+            self.assertIsNone(wd.read_bundle_version(Path(d) / "missing.app"))
+
+    def test_devicectl_apps_parsing_and_command(self):
+        text = json.dumps({"result": {"apps": [
+            {"bundleIdentifier": "com.other", "version": "9", "bundleVersion": "9"},
+            {"bundleIdentifier": WATCH_ID, "name": "GS26", "version": "0.4.0", "bundleVersion": "44"}]}})
+        self.assertEqual(wd.parse_devicectl_apps(text, WATCH_ID), wd.BundleVersion("0.4.0", "44"))
+        self.assertIsNone(wd.parse_devicectl_apps(json.dumps({"result": {"apps": []}}), WATCH_ID))
+        self.assertIsNone(wd.parse_devicectl_apps("not json", WATCH_ID))
+        self.assertEqual(wd.devicectl_apps_command("ID", WATCH_ID, "/t/a.json"),
+                         ["xcrun", "devicectl", "device", "info", "apps", "--device", "ID", "--bundle-id", WATCH_ID,
+                          "--json-output", "/t/a.json"])
+
+    def test_appconduitd_error_lines(self):
+        errors = wd.appconduitd_errors(APPCONDUITD_LOG)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("ACXErrorDomain Code=12", errors[0])
+        self.assertEqual(wd.appconduitd_errors(""), [])
+
+    def test_wait_for_polls_until_true_or_timeout(self):
+        clock = FakeClock()
+        answers = iter([None, None, "yes"])
+        self.assertEqual(wd.wait_for(lambda: next(answers), timeout=60, interval=5, sleep=clock.sleep,
+                                     clock=clock.clock), "yes")
+        self.assertEqual(clock.now, 10)
+        clock = FakeClock()
+        self.assertFalse(wd.wait_for(lambda: False, timeout=12, interval=5, sleep=clock.sleep, clock=clock.clock))
+        self.assertEqual(clock.now, 12)
+
+    def test_companion_timeout_env(self):
+        with patch.dict(os.environ, {"GS26_WATCH_COMPANION_TIMEOUT": "42"}):
+            self.assertEqual(build._companion_timeout(300), 42)
+        for bad in ("", "0", "soon"):
+            with patch.dict(os.environ, {"GS26_WATCH_COMPANION_TIMEOUT": bad}), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(build._companion_timeout(300), 300)
 
 
 class AdbSelection(unittest.TestCase):
