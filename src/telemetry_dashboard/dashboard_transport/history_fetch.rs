@@ -116,7 +116,8 @@ pub(in crate::telemetry_dashboard) async fn fetch_recent_rows_raw(
     }
     let response = context.wait(&owner, request.send()).await?.map_err(|e| {
         format!(
-            "request send failed: {e:?} (base={} skip_tls={skip_tls} path={path})",
+            "{} (base={} skip_tls={skip_tls})",
+            describe_send_failure(&path, timeout, &e),
             UrlConfig::base_http()
         )
     })?;
@@ -130,31 +131,37 @@ pub(in crate::telemetry_dashboard) async fn fetch_recent_rows_raw(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_ascii_lowercase();
+    // Bodies are read chunk by chunk against Content-Length: a connection
+    // that drops mid-body is a truncated transfer (retried by the reseed
+    // watcher), not the "Decode" error reqwest's text() reports.
+    let mut body_read = BodyRead::new(&path, timeout, response.content_length());
 
     if !status.is_success() {
-        let body = context.wait(&owner, response.text()).await?.map_err(|e| {
-            format!(
-                "response body read failed: {e:?} (base={} skip_tls={skip_tls} path={path})",
-                UrlConfig::base_http()
-            )
-        })?;
-        let snippet: String = body.chars().take(200).collect();
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = context.wait(&owner, stream.next()).await? {
+            body.extend_from_slice(&body_read.chunk(chunk)?);
+            if body.len() >= 4096 {
+                break;
+            }
+        }
+        let snippet: String = String::from_utf8_lossy(&body).chars().take(200).collect();
         return Err(format!("HTTP {}: {}", status, snippet.trim()));
     }
 
     context.validate_native_headers(response.headers())?;
     let is_ndjson = content_type.contains("ndjson") || content_type.contains("json-seq");
     if !is_ndjson {
-        let body = context.wait(&owner, response.text()).await?.map_err(|e| {
-            format!(
-                "response body read failed: {e:?} (base={} skip_tls={skip_tls} path={path})",
-                UrlConfig::base_http()
-            )
-        })?;
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = context.wait(&owner, stream.next()).await? {
+            body.extend_from_slice(&body_read.chunk(chunk)?);
+        }
+        body_read.finish()?;
         owner.check()?;
         context.check_current()?;
-        let mut rows = serde_json::from_str::<Vec<TelemetryRow>>(&body).map_err(|e| {
-            let snippet: String = body.chars().take(200).collect();
+        let mut rows = serde_json::from_slice::<Vec<TelemetryRow>>(&body).map_err(|e| {
+            let snippet: String = String::from_utf8_lossy(&body).chars().take(200).collect();
             format!("invalid JSON ({e}): {}", snippet.trim())
         })?;
         normalize_telemetry_rows_for_runtime(&mut rows);
@@ -167,7 +174,7 @@ pub(in crate::telemetry_dashboard) async fn fetch_recent_rows_raw(
     while let Some(chunk) = context.wait(&owner, stream.next()).await? {
         owner.check()?;
         context.check_current()?;
-        let chunk = chunk.map_err(|e| format!("stream read failed: {e}"))?;
+        let chunk = body_read.chunk(chunk)?;
         buffered.extend_from_slice(&chunk);
         while let Some(newline_idx) = buffered.iter().position(|b| *b == b'\n') {
             let line = buffered.drain(..=newline_idx).collect::<Vec<_>>();
@@ -189,6 +196,7 @@ pub(in crate::telemetry_dashboard) async fn fetch_recent_rows_raw(
             rows.push(row);
         }
     }
+    body_read.finish()?;
     owner.check()?;
     context.check_current()?;
     let tail = String::from_utf8_lossy(&buffered);

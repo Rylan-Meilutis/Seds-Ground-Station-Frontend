@@ -493,7 +493,15 @@ pub(super) fn user_friendly_http_error(err: &str) -> String {
         return "The Ground Station backend reported an internal problem. Check the backend logs."
             .to_string();
     }
+    if lower.contains("network unreachable") || lower.contains("network is unreachable") {
+        return "This device has no network route to the Ground Station (its network or VPN is down). Data reloads when the connection returns.".to_string();
+    }
+    if lower.contains("(truncated; will retry)") {
+        return "The connection to the Ground Station dropped while loading. Retrying.".to_string();
+    }
     if lower.contains("request send failed")
+        || lower.contains("could not connect")
+        || lower.contains("no response within")
         || lower.contains("failed to fetch")
         || lower.contains("connection refused")
         || lower.contains("connection reset")

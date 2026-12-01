@@ -3,6 +3,10 @@ use super::*;
 
 mod http;
 pub(crate) use http::*;
+#[cfg(not(target_arch = "wasm32"))]
+mod http_failure;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::telemetry_dashboard) use http_failure::*;
 mod history_fetch;
 pub(in crate::telemetry_dashboard) use history_fetch::*;
 mod notifications;

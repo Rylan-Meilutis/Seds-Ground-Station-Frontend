@@ -115,7 +115,11 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
             }
             let response = read_wait(&owner, context.as_ref(), request.send())
                 .await?
-                .map_err(|e| SavedJsonError::transport(e.to_string()))?;
+                .map_err(|e| {
+                    SavedJsonError::transport(super::super::describe_send_failure(
+                        &path, timeout, &e,
+                    ))
+                })?;
             let status = response.status().as_u16();
             owner.check()?;
             if (200..300).contains(&status)
@@ -123,10 +127,11 @@ pub(super) fn saved_json_captured<T: serde::de::DeserializeOwned>(
             {
                 context.validate_native_headers(response.headers())?;
             }
+            let body = super::super::BodyRead::new(&path, timeout, response.content_length());
             let text = read_wait(&owner, context.as_ref(), response.text())
                 .await?
                 .map_err(|e| SavedJsonError {
-                    message: e.to_string(),
+                    message: body.failure(&e),
                     transient: (200..300).contains(&status) || temporary_http_status(status),
                 })?;
             (status, text)
