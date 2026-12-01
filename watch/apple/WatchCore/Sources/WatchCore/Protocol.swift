@@ -478,7 +478,9 @@ public struct WatchAppInfo: Encodable, Equatable {
 
 /// The only messages the watch sends.
 public enum WatchMessage: Encodable, Equatable {
-    case hello(app: WatchAppInfo?)
+    /// `direct`: this watch holds a direct-link token; false (a reinstalled
+    /// or reset app) makes the phone send its provisioning again.
+    case hello(app: WatchAppInfo?, direct: Bool? = nil)
     case activity(foreground: Bool, page: String?, app: WatchAppInfo?)
     case settings(WatchSettings)
     /// The map tiles the watch holds (`z/x/y`), so the phone sends only
@@ -490,7 +492,7 @@ public enum WatchMessage: Encodable, Equatable {
     case searchTrack(sessionId: String, points: [SearchFix])
 
     enum CodingKeys: String, CodingKey {
-        case v, type, foreground, page, settings, set, have, sharing, points, app
+        case v, type, foreground, page, settings, set, have, sharing, points, app, direct
         case sessionId = "session_id"
     }
 
@@ -498,9 +500,10 @@ public enum WatchMessage: Encodable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(protocolVersion, forKey: .v)
         switch self {
-        case let .hello(app):
+        case let .hello(app, direct):
             try c.encode("hello", forKey: .type)
             try c.encodeIfPresent(app, forKey: .app)
+            try c.encodeIfPresent(direct, forKey: .direct)
         case let .activity(foreground, page, app):
             try c.encode("activity", forKey: .type)
             try c.encode(foreground, forKey: .foreground)

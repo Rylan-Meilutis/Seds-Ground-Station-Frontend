@@ -19,6 +19,10 @@ final class DirectLink: ObservableObject {
     @Published private(set) var receivedAtMs: Int64?
     @Published private(set) var lastError: String?
     @Published private(set) var polling = false
+    /// The watch's own Actions switch (Actions tab header), stored on the
+    /// watch only. Off: `send` refuses every command (WatchCore
+    /// `commandGate`); this is the only way a command leaves the watch.
+    @Published private(set) var actionsEnabled: Bool
 
     private enum Keys {
         static let provision = "gs26.direct.provision"
@@ -36,8 +40,10 @@ final class DirectLink: ObservableObject {
     }()
     private var timer: Timer?
     private var inFlight = false
+    private let actionsSwitch = ActionsSwitch(store: DefaultsStore())
 
     init() {
+        actionsEnabled = actionsSwitch.enabled
         if let data = defaults.data(forKey: Keys.provision),
            var stored = try? JSONDecoder().decode(DirectProvision.self, from: data) {
             stored.token = Keychain.token()
@@ -49,6 +55,12 @@ final class DirectLink: ObservableObject {
     }
 
     var configured: Bool { provision?.configured ?? false }
+
+    /// The Actions tab's switch, after the user confirmed it there.
+    func setActionsEnabled(_ enabled: Bool) {
+        actionsSwitch.set(enabled)
+        actionsEnabled = actionsSwitch.enabled
+    }
 
     // MARK: Provisioning (from PhoneLink, on the main queue)
 
@@ -158,6 +170,11 @@ final class DirectLink: ObservableObject {
     /// already shown the confirmation; this never retries (a retry could
     /// send the command twice).
     func send(_ cmd: String, done: @escaping (ActionResult) -> Void) {
+        // The watch's Actions switch is off: nothing leaves the watch.
+        if let refused = commandGate(actionsEnabled: actionsSwitch.enabled) {
+            done(refused)
+            return
+        }
         guard let provision, provision.configured, let token = provision.token,
               let url = commandURL(base: provision.base)
         else {
@@ -254,5 +271,18 @@ enum Keychain {
 
     static func deleteToken() {
         SecItemDelete(query as CFDictionary)
+    }
+}
+
+/// UserDefaults as the watch's local store (WatchCore `LocalStore`).
+final class DefaultsStore: LocalStore {
+    private let defaults = UserDefaults.standard
+
+    func bool(forKey key: String) -> Bool? {
+        defaults.object(forKey: key) as? Bool
+    }
+
+    func set(_ value: Bool, forKey key: String) {
+        defaults.set(value, forKey: key)
     }
 }

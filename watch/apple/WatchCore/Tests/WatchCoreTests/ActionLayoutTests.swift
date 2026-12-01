@@ -194,3 +194,63 @@ final class ActionsTabVisibilityTests: XCTestCase {
         XCTAssertEqual(resolvedPages(s, catalog: catalog, published: snap.pages)[0].actions.map(\.cmd), ["Dump"])
     }
 }
+
+/// The watch's own Actions switch: local, survives restarts and phone
+/// syncs, and off means nothing can be sent.
+final class ActionsSwitchTests: XCTestCase {
+    final class MemoryStore: LocalStore {
+        var values: [String: Bool] = [:]
+        func bool(forKey key: String) -> Bool? { values[key] }
+        func set(_ value: Bool, forKey key: String) { values[key] = value }
+    }
+
+    func testDefaultsOnAndWorksWithoutThePhone() {
+        let store = MemoryStore()
+        let sw = ActionsSwitch(store: store)
+        XCTAssertTrue(sw.enabled)
+        // No phone, no snapshot, no link: the switch is purely local.
+        sw.set(false)
+        XCTAssertFalse(sw.enabled)
+        // A restart reads the stored value.
+        XCTAssertFalse(ActionsSwitch(store: store).enabled)
+        sw.set(true)
+        XCTAssertTrue(ActionsSwitch(store: store).enabled)
+    }
+
+    func testAPhoneSyncNeverFlipsIt() throws {
+        let store = MemoryStore()
+        let sw = ActionsSwitch(store: store)
+        sw.set(false)
+        // A phone push with settings (even one naming the key) is not the switch.
+        let json = #"{"v":1,"settings":{"version":4,"gs26_actions_enabled":true,"hidden_actions":[]},"pages":[]}"#
+        let snap = try XCTUnwrap(Snapshot.parse(json))
+        var settings = try XCTUnwrap(snap.settings)
+        settings.setActionHidden("Dump", true)
+        _ = try JSONEncoder().encode(settings)
+        XCTAssertFalse(sw.enabled)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(WatchSettings()), as: UTF8.self)
+            .contains(ActionsSwitch.storageKey))
+    }
+
+    func testOffMeansNoCommandOnAnyPath() {
+        // Direct path: the gate refuses before anything is sent.
+        XCTAssertEqual(commandGate(actionsEnabled: false)?.outcome, .refused)
+        XCTAssertNil(commandGate(actionsEnabled: true))
+        // Every button is disabled, Abort included, whatever the link says.
+        for abort in [true, false] {
+            let b = actionButton(abort: abort, state: ActionState(enabled: true), fresh: true, token: true,
+                                 actionsEnabled: false)
+            XCTAssertFalse(b.enabled)
+            XCTAssertEqual(b.note, actionsOffNote)
+        }
+        // Phone path: no watch message can carry a command at all.
+        let messages: [WatchMessage] = [.hello(app: nil, direct: true), .activity(foreground: true, page: "actions", app: nil),
+                                        .settings(WatchSettings()), .tiles(set: nil, have: []), .searchShare(true)]
+        for m in messages {
+            let json = m.json() ?? ""
+            XCTAssertFalse(json.contains("\"cmd\""), json)
+            XCTAssertFalse(json.contains("command"), json)
+        }
+        XCTAssertEqual(actionsSwitchPrompt(turningOn: false).button, "Turn off")
+    }
+}

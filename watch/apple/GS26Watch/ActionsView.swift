@@ -102,7 +102,7 @@ struct ActionsGrid: View {
 
     private func buttonState(_ action: PageAction, fresh: Bool) -> ActionButtonState {
         actionButton(abort: action.abort, state: link.actionState(action.cmd), fresh: fresh, token: link.direct.configured,
-                     unavailable: action.unavailable)
+                     unavailable: action.unavailable, actionsEnabled: link.direct.actionsEnabled)
     }
 
     private func expand(_ action: PageAction) {
@@ -151,8 +151,8 @@ struct ActionsGrid: View {
     }
 }
 
-/// One button: the action's label and, when the station disables it, its
-/// reason.
+/// One button: the action's name and, only while it is disabled, its short
+/// reason. No other text: explanations live in Settings › Actions.
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
@@ -166,7 +166,7 @@ struct ActionTile: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
-                if let note = state.note {
+                if !state.enabled, let note = state.note {
                     Text(note)
                         .font(.system(size: 9))
                         .multilineTextAlignment(.center)
@@ -186,8 +186,8 @@ struct ActionTile: View {
     }
 }
 
-/// The expanded step: what will be sent, then Cancel and Confirm (or the
-/// station's answer and Done).
+/// The expanded step: the action's name and the exact command, then Cancel
+/// and Confirm (or the station's answer and Done). No description text.
 struct ConfirmPanel: View {
     let action: PageAction
     let state: ActionButtonState
@@ -247,12 +247,6 @@ struct ConfirmPanel: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            if let title = text.title {
-                Text(title).font(.caption.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            }
-            if let message = text.message {
-                Text(message).font(.caption2).fixedSize(horizontal: false, vertical: true)
-            }
             if let result {
                 ResultView(result: result)
             } else if sending {

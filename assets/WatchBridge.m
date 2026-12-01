@@ -86,24 +86,34 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
     }
     return;
   }
-  if (!session.isPaired || !session.isWatchAppInstalled) {
-    // Delivered from sessionWatchStateDidChange once the app is installed.
+  if (!session.isPaired) {
+    // Delivered from sessionWatchStateDidChange once a watch is paired.
     @synchronized(self) { self.pendingContext = json; }
     return;
   }
+  // isWatchAppInstalled is not trusted on its own: after a failed or late
+  // companion install iOS reports NO while the watch app is installed and
+  // running. Rust decides when the app is really gone (bridge.rs
+  // InstallHold); until then every snapshot is still offered, and a failed
+  // delivery is kept for the next state change or message from the watch.
   @synchronized(self) { self.pendingContext = nil; }
   [self flushProvision:session];
   NSError *error = nil;
   // Latest state survives the watch app being closed or out of range.
   [session updateApplicationContext:@{@"gs26" : json} error:&error];
+  if (error) {
+    @synchronized(self) { self.pendingContext = json; }
+  }
   if (urgent && session.isReachable) {
     [session sendMessage:@{@"gs26" : json} replyHandler:nil errorHandler:nil];
   }
 }
 
+// Rust decides when the watch needs the provisioning again (also the same
+// JSON, e.g. for a reinstalled watch app without its token), so a repeat is
+// never dropped here.
 - (void)setProvisionJSON:(NSString *)json {
   @synchronized(self) {
-    if ([self.provision isEqualToString:json]) return;
     self.provision = json;
     self.provisionPending = YES;
   }
@@ -117,8 +127,9 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
   NSString *provision;
   @synchronized(self) {
     if (!self.provisionPending || !self.provision) return;
-    if (session.activationState != WCSessionActivationStateActivated || !session.isPaired ||
-        !session.isWatchAppInstalled) {
+    // Queued transfers wait for the watch app; isWatchAppInstalled alone is
+    // not trusted (see publish).
+    if (session.activationState != WCSessionActivationStateActivated || !session.isPaired) {
       return;
     }
     provision = self.provision;
@@ -319,6 +330,7 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
   [self noteReachable];
   [self enqueue:message[@"gs26_watch"]];
   [self enqueueVoice:message[@"gs26_watch_voice"]];
+  dispatch_async(dispatch_get_main_queue(), ^{ [self flushPending]; });
 }
 
 - (void)session:(WCSession *)session
@@ -332,6 +344,9 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
 
 - (void)session:(WCSession *)session didReceiveUserInfo:(NSDictionary<NSString *, id> *)userInfo {
   [self enqueue:userInfo[@"gs26_watch"]];
+  // The watch app is there: deliver what waited (Rust also resumes, see
+  // bridge.rs note_watch_heard).
+  dispatch_async(dispatch_get_main_queue(), ^{ [self flushPending]; });
 }
 
 @end

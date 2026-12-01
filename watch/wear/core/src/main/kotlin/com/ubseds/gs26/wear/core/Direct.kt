@@ -142,15 +142,26 @@ enum class ConfirmStyle {
 data class ActionButtonState(val enabled: Boolean, val note: String?, val confirm: ConfirmStyle)
 
 /**
- * How a page action button looks. An action this account cannot send
+ * How a page action button looks. With the watch's Actions switch off
+ * ([actionsEnabled]) every button is disabled, Abort included. An action
+ * this account cannot send
  * ([unavailable]: not signed in, no permission) is disabled with that reason,
  * Abort included (the station would refuse the press). Otherwise Abort is
  * never disabled by the policy or stale data (the station admits a manual
  * Abort under every policy); everything else follows the station's enable
  * state and needs fresh data.
  */
-fun actionButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boolean, unavailable: String? = null): ActionButtonState {
+fun actionButton(
+    abort: Boolean,
+    state: ActionState?,
+    fresh: Boolean,
+    token: Boolean,
+    unavailable: String? = null,
+    actionsEnabled: Boolean = true,
+): ActionButtonState {
     val confirm = if (abort) ConfirmStyle.TAP else ConfirmStyle.HOLD
+    // The watch's own Actions switch is off: nothing can be pressed.
+    if (!actionsEnabled) return ActionButtonState(false, ActionsSwitch.OFF_NOTE, confirm)
     // Not sendable from this account (shown so the tab lists every action), Abort included.
     if (unavailable != null) return ActionButtonState(false, unavailable, confirm)
     if (!token) return ActionButtonState(false, "Direct link not set up on the phone", confirm)

@@ -55,6 +55,7 @@ import com.ubseds.gs26.wear.core.ActionGridPage
 import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
+import com.ubseds.gs26.wear.core.ActionsSwitch
 import com.ubseds.gs26.wear.core.ConfirmText
 import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.Page
@@ -71,6 +72,8 @@ class PageActions(
     val now: Long,
     val direct: DirectLink.State,
     val link: PhoneLink,
+    /** The watch's own Actions switch (Actions tab header). */
+    val actionsEnabled: Boolean = true,
 ) {
     /** The shown data is recent enough to act on. */
     val fresh: Boolean
@@ -80,7 +83,7 @@ class PageActions(
         }
 
     fun state(action: PageAction): ActionButtonState =
-        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable)
+        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable, actionsEnabled)
 }
 
 private val AbortRed = Color(0xFFD32F2F)
@@ -216,7 +219,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
     }
 }
 
-/** One button: the action's label and, when the station disables it, its reason. */
+/** One button: the action's name and, only while it is disabled, its short reason (no other text). */
 @Composable
 private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, tap: () -> Unit) {
     Button(
@@ -235,14 +238,14 @@ private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: M
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            state.note?.let {
+            state.note?.takeIf { !state.enabled }?.let {
                 Text(it, fontSize = 8.sp, color = Color(0xFFCFD8DC), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
-/** The expanded step: what will be sent, then Cancel and Confirm (or the station's answer and Done). */
+/** The expanded step: the action's name and the exact command, then Cancel and Confirm (or the station's answer and Done). No description text. */
 @Composable
 private fun ConfirmPanel(
     action: PageAction,
@@ -275,8 +278,6 @@ private fun ConfirmPanel(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(text.command, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            text.title?.let { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
-            text.message?.let { Text(it, fontSize = 10.sp, textAlign = TextAlign.Center) }
             when {
                 result != null -> ResultText(result)
                 sending -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -336,10 +337,71 @@ private fun ResultText(result: ActionResult) {
  */
 @Composable
 fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) { if (!visible) asking = false }
+    if (asking) {
+        return ActionsSwitchConfirm(turningOn = !ctx.actionsEnabled, onConfirm = {
+            ctx.link.direct.setActionsEnabled(!ctx.actionsEnabled)
+            asking = false
+        }, onCancel = { asking = false })
+    }
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // The watch's own Actions switch, above the grid: a deliberate tap
+        // and a confirmation, never rotary input (that pages the grid).
+        ActionsSwitchChip(ctx.actionsEnabled, Modifier.padding(top = 22.dp, start = 40.dp, end = 40.dp)) { asking = true }
+        Box(Modifier.fillMaxWidth().weight(1f)) { ActionsTabGrid(page, ctx, visible) }
+    }
+}
+
+/** "Actions on" / "Actions off": the watch's own switch (core `ActionsSwitch`), stored on the watch, never synced. */
+@Composable
+private fun ActionsSwitchChip(on: Boolean, modifier: Modifier, tap: () -> Unit) {
+    Button(
+        onClick = tap,
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.buttonColors(backgroundColor = if (on) Color(0xFF2E7D32) else ConfirmOrange, contentColor = Color.White),
+        modifier = modifier.fillMaxWidth().height(24.dp).semantics {
+            contentDescription = if (on) "Watch actions are on" else "Watch actions are off"
+        },
+    ) {
+        Text(if (on) "Actions on" else ActionsSwitch.OFF_NOTE, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** The switch's confirmation: turning actions off (or on) takes a second, deliberate tap. */
+@Composable
+private fun ActionsSwitchConfirm(turningOn: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    val (title, button) = ActionsSwitch.prompt(turningOn)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(
+                onClick = onCancel,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.secondaryButtonColors(),
+                modifier = Modifier.weight(1f).height(36.dp).semantics { contentDescription = "Cancel" },
+            ) { Text("✕", fontSize = 14.sp) }
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(backgroundColor = ConfirmOrange, contentColor = Color.White),
+                modifier = Modifier.weight(1.6f).height(36.dp),
+            ) { Text(button, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean) {
     val screens = actionGridPages(page.actions)
     if (screens.isEmpty()) {
         // Nothing to list yet; why is in Settings › Actions.
-        return Message("${page.title}\n\nNo actions · see Settings")
+        return Message("No actions · see Settings")
     }
     val pager = rememberPagerState { screens.size }
     val scope = rememberCoroutineScope()
@@ -375,7 +437,7 @@ fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
 @Composable
 private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean) {
     Column(
-        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 34.dp),
+        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

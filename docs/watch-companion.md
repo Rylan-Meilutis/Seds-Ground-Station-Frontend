@@ -182,6 +182,21 @@ the tab is polled every 2 s, so it appears as soon as activation completes.
 Settings → Maintenance shows a "Watch link" line with the raw bits, whether
 the user is signed in and why the Watch tab is shown or hidden.
 
+**The installed bit is not trusted on its own** (`bridge.rs` `InstallHold`).
+After a failed or late companion install (appconduitd `ACXErrorDomain`)
+iOS reports `isWatchAppInstalled = NO` while the watch app is installed and
+running; real devices can see the same. While the watch stays paired and
+was installed, or sent the phone anything, within the last 10 minutes, the
+phone keeps treating the app as installed and sets bit 32 ("Watch link
+lost, retrying" in the log and Settings, `…, install state unconfirmed
+(retrying)` in the bits line): it keeps publishing (the iOS bridge offers
+every snapshot and the provisioning whatever `isWatchAppInstalled` says,
+keeping a failed delivery for the next try), keeps the watch's settings,
+does not revoke the direct-link token, keeps the WCSession activated, and
+resumes at once when the watch messages it (any message, queued user info
+or voice). Only once that time passes without a word from the watch does
+"Watch app not installed" stand. Unpairing is never masked.
+
 Without the watch app (or on the web and desktop) there is no Watch tab.
 The persisted local copy is kept but not sent or applied: snapshots carry the
 default `WatchSettings`, settings messages from the watch are answered with
@@ -253,6 +268,19 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 ## Page actions
 
+**Actions switch.** The Actions tab opens with the watch's own "Actions
+on" / "Actions off" switch (WatchCore / Wear core `ActionsSwitch`). It is
+stored on the watch only (UserDefaults / SharedPreferences
+`gs26_actions_enabled`), never in the synced settings, so it works without
+the phone, survives restarts, and no phone push or settings sync can change
+it. It changes only by a deliberate tap and a confirmation ("Turn watch
+actions off?"), never by the crown or rotary input (they page the grid).
+Off is the safe state: the tab stays with the switch and every action
+button on the watch (Actions tab, dashboard, cards) greyed out with
+"Actions off", Abort included, and `DirectLink.send`, the only way a
+command leaves the watch (the phone relays none), refuses before anything
+is sent (`commandGate`). On by default.
+
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
   station's Actions tab (the served layout's `actions_tab.actions`, minus
@@ -309,10 +337,13 @@ actions, direct link on. Defaults equal the previous fixed layout.
   Abort is never disabled by the policy or stale data: the station admits
   a manual Abort under every policy. Only an Abort the account cannot send
   at all (`unavailable`, above) is disabled.
+* Buttons carry only the action's name, plus a few-word reason while
+  disabled; no description text on the watch (explanations are in
+  Settings → Actions).
 * Every press needs a confirmation on the watch. Tapping a button expands it
-  into Cancel and Confirm and shows what will be sent: the label, "Sends
-  <command>" (the exact GS command name) and the confirmation title and
-  message. Only Confirm sends. Confirm is inert for 0.5 s after the button
+  into Cancel and Confirm and shows what will be sent: the name and "Sends
+  <command>" (the exact GS command name); the Confirm button carries the
+  station's button text. Only Confirm sends. Confirm is inert for 0.5 s after the button
   expands, so the second tap of an accidental double tap cannot send;
   Abort's Confirm is live at once (red, titled "ABORT" unless the layout
   says otherwise). The step closes after 6 s
@@ -349,6 +380,10 @@ actions, direct link on. Defaults equal the previous fixed layout.
   context; Android puts it in the DataItem `/gs26/direct`. The Apple Watch
   keeps the token in its keychain (this device only); the Wear watch keeps it
   encrypted with an Android Keystore key. Neither stores it anywhere else.
+* A watch that holds no token says so in its `hello` (`"direct":false`,
+  e.g. a reinstalled watch app): the phone sends its provisioning again
+  even though it did not change (`provision_needed`; the iOS bridge no
+  longer drops a repeated provisioning).
 * Revocation: signing out on the phone (GS logout revokes the tokens that
   session issued, and the phone tells the watch to forget it); turning off
   "Direct link" or "Revoke watch token" in Settings → Watch; an
@@ -357,7 +392,12 @@ actions, direct link on. Defaults equal the previous fixed layout.
   `link_route` vectors): the phone's data while it is fresh (at most
   max(6 s, 3 × the foreground snapshot interval) old and the phone is
   connected to a station or in demo); otherwise the station's own status
-  while that is fresh; otherwise whichever is newer.
+  while that is fresh; otherwise whichever is newer. Reachability plays no
+  part: a phone that is in range but silent (suspended, closed, or lost its
+  watch link) fails over to the direct link as soon as its data is older
+  than that, and the watch goes back to the phone as soon as it publishes
+  again (`phone_reachable_but_silent_fails_over_to_direct`,
+  `phone_resumes_after_direct` vectors).
 * Polling: only while the watch app is in front (Apple Watch: while its
   link is kept up, see "Rates"; every 5 s at most with the wrist down or in
   the background), provisioned, and the phone's data is not fresh; every
@@ -516,7 +556,7 @@ echo is authoritative.
 Watch → phone:
 
 ```json
-{"v":1,"type":"hello","app":{"platform":"watchos","version":"0.4.0","build":"43"}}
+{"v":1,"type":"hello","app":{"platform":"watchos","version":"0.4.0","build":"43"},"direct":true}
 {"v":1,"type":"activity","foreground":true,"page":"compass","app":{"platform":"wearos","version":"0.4.0","build":"1000000043"}}
 {"v":1,"type":"settings","settings":{ ...WatchSettings with updated_by "watch"... }}
 {"v":1,"type":"tiles","set":"9f2c4e1ab03d7c55","have":["11/449/824","13/1797/3297"]}
@@ -558,7 +598,9 @@ Both watches use the same pages and the same logic, checked against the
   "Watch tabs" below.
 * Path line: "Via phone · updated 3s ago" or "Direct to GS · updated 2s
   ago"; on the phone path with no data for longer
-  than `link_timeout_s`, "Phone reachable · no update for 2m 05s" or "Phone
+  than `link_timeout_s`, "Open GS on the phone · no update for 2m 05s"
+  (the phone is in range but its app is suspended, closed or lost its
+  watch link; it does not wake by itself) or "Phone
   not reachable · last update 2m 05s ago". "Open the GS app on your phone"
   appears only when the phone is not reachable and there is no fresh data
   (Apple: `WCSession.isReachable`; Wear: a reachable node with `gs26_phone`).
@@ -629,10 +671,11 @@ titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`
 `ActionLayoutTests.swift`).
 
 Tapping a button expands it into Cancel and Confirm with the exact command
-("Sends Dump") and the station's confirmation title, message and button
-text. Confirm is inert for 0.5 s so a double tap cannot send, except
+("Sends Dump") and the station's button text on Confirm (no description
+text). Confirm is inert for 0.5 s so a double tap cannot send, except
 Abort's, which is live at once; Abort is never disabled by the station's
-policy, only when the account cannot send it at all (`unavailable`). A
+policy, only with the watch's Actions switch off or when the account
+cannot send it at all (`unavailable`). A
 disabled button shows its short reason under the label. Haptics on send
 and on the station's answer; the step closes by itself after 6 s (a shown
 result after 4 s) and when its screen leaves.

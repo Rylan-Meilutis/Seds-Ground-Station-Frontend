@@ -441,7 +441,17 @@ fn direct_held() -> Option<direct::Held> {
     DIRECT.lock().ok().and_then(|state| state.held.clone())
 }
 
-/// Sends the provisioning message when it changed.
+/// The watch says it holds no direct-link token (a reinstalled watch app):
+/// the next direct tick sends the provisioning again even though it did
+/// not change.
+pub(crate) fn provision_needed() {
+    if let Ok(mut state) = DIRECT.lock() {
+        state.sent = None;
+    }
+}
+
+/// Sends the provisioning message when it changed, or when the watch asked
+/// for it again (`provision_needed`).
 fn send_provision(held: Option<&direct::Held>, state: &mut DirectState) {
     let Ok(json) = serde_json::to_string(&direct::provision(held)) else {
         return;
@@ -686,5 +696,30 @@ mod eligibility_tests {
     #[test]
     fn ineligible_users_get_defaults_not_persisted_settings() {
         assert_eq!(effective_settings(false), WatchSettings::default());
+    }
+}
+
+#[cfg(test)]
+mod provision_tests {
+    use super::*;
+
+    #[test]
+    fn a_watch_without_its_token_gets_the_provisioning_again() {
+        let mut state = DirectState {
+            held: None,
+            last_failure_ms: None,
+            sent: None,
+        };
+        send_provision(None, &mut state);
+        let sent = state.sent.clone().expect("first provisioning goes out");
+        // Unchanged: deduplicated, so `sent` stays as it was.
+        send_provision(None, &mut state);
+        assert_eq!(state.sent.as_deref(), Some(sent.as_str()));
+        // A hello with `direct: false` clears it, so the next tick resends.
+        if let Ok(mut global) = DIRECT.lock() {
+            global.sent = Some(sent.clone());
+        }
+        provision_needed();
+        assert!(DIRECT.lock().unwrap().sent.is_none());
     }
 }

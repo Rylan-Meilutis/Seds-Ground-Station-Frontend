@@ -675,7 +675,7 @@
    "age_ms": 125000,
    "reachable": true,
    "phone": {
-    "text": "Phone reachable · no update for 2m 05s",
+    "text": "Open GS on the phone · no update for 2m 05s",
     "tone": "warn"
    },
    "station": {
@@ -859,7 +859,7 @@
    "direct_polling": false,
    "direct_error": null,
    "phone": {
-    "text": "Phone reachable · no update for 16s",
+    "text": "Open GS on the phone · no update for 16s",
     "tone": "warn"
    },
    "station": {
@@ -1213,6 +1213,32 @@
     "age_ms": 6000
    },
    "direct_age_ms": 1,
+   "fresh_ms": 6000,
+   "foreground": true,
+   "configured": true,
+   "route": "phone",
+   "poll": false
+  },
+  {
+   "name": "phone_reachable_but_silent_fails_over_to_direct",
+   "phone": {
+    "mode": "live",
+    "age_ms": 9000
+   },
+   "direct_age_ms": 1500,
+   "fresh_ms": 6000,
+   "foreground": true,
+   "configured": true,
+   "route": "direct",
+   "poll": true
+  },
+  {
+   "name": "phone_resumes_after_direct",
+   "phone": {
+    "mode": "live",
+    "age_ms": 400
+   },
+   "direct_age_ms": 1500,
    "fresh_ms": 6000,
    "foreground": true,
    "configured": true,

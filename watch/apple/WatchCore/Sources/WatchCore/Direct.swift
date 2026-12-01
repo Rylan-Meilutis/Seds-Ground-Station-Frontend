@@ -214,15 +214,19 @@ public struct ActionButtonState: Equatable {
     }
 }
 
-/// How a page action button looks. An action this account cannot send
+/// How a page action button looks. With the watch's Actions switch off
+/// (`actionsEnabled`) every button is disabled, Abort included. An action
+/// this account cannot send
 /// (`unavailable`: not signed in, no permission) is disabled with that
 /// reason, Abort included (the station would refuse the press). Otherwise
 /// Abort is never disabled by the policy or stale data (the station admits
 /// a manual Abort under every policy); everything else follows the
 /// station's enable state and needs fresh data.
 public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
-                         unavailable: String? = nil) -> ActionButtonState {
+                         unavailable: String? = nil, actionsEnabled: Bool = true) -> ActionButtonState {
     let confirm: ConfirmStyle = abort ? .tap : .hold
+    // The watch's own Actions switch is off: nothing can be pressed.
+    if !actionsEnabled { return ActionButtonState(enabled: false, note: actionsOffNote, confirm: confirm) }
     // Not sendable from this account (shown so the tab lists every action).
     if let unavailable { return ActionButtonState(enabled: false, note: unavailable, confirm: confirm) }
     guard token else { return ActionButtonState(enabled: false, note: "Direct link not set up on the phone", confirm: confirm) }

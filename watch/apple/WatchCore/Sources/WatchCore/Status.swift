@@ -75,7 +75,9 @@ public struct ConnectionStatus: Equatable {
             case (false, _):
                 phone = StatusLine("Via phone · updated \(formatAge(age)) ago", .ok)
             case (true, true):
-                phone = StatusLine("Phone reachable · no update for \(formatAge(age))", .warn)
+                // In range but silent: the phone app is suspended, closed
+                // or lost its watch link; it does not wake by itself.
+                phone = StatusLine("Open GS on the phone · no update for \(formatAge(age))", .warn)
             case (true, false):
                 phone = StatusLine("Phone not reachable · last update \(formatAge(age)) ago", .alert)
             }

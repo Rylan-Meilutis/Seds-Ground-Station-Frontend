@@ -173,3 +173,42 @@ fun actionsSettingsNotes(snapshot: Snapshot?, rows: List<ActionSettingsRow>, dir
     notes += "Every press asks to confirm; the station checks it like a phone press."
     return notes
 }
+
+// Actions on/off switch (the Actions tab's header); same as WatchCore.
+
+/** Where the watch keeps its own values (SharedPreferences; in memory in tests). */
+interface LocalStore {
+    fun getBoolean(key: String): Boolean?
+    fun putBoolean(key: String, value: Boolean)
+}
+
+/**
+ * The watch's own "Actions on/off" switch. Stored on the watch only (never
+ * in the synced settings document), so it works without the phone, survives
+ * restarts and no phone push or settings sync can change it. Off is the safe
+ * state: every action button is disabled ("Actions off") and [commandGate]
+ * refuses every press before anything is sent, on any path. On by default.
+ */
+class ActionsSwitch(private val store: LocalStore) {
+    val enabled: Boolean get() = store.getBoolean(STORAGE_KEY) ?: true
+
+    fun set(enabled: Boolean) = store.putBoolean(STORAGE_KEY, enabled)
+
+    companion object {
+        const val STORAGE_KEY = "gs26_actions_enabled"
+        /** Note on every action button while the switch is off. */
+        const val OFF_NOTE = "Actions off"
+
+        /** The header switch's confirmation: a deliberate tap, then this (title, button). */
+        fun prompt(turningOn: Boolean): Pair<String, String> =
+            if (turningOn) "Turn watch actions on?" to "Turn on" else "Turn watch actions off?" to "Turn off"
+    }
+}
+
+/**
+ * The last check before a command leaves the watch: null lets it go,
+ * otherwise the refusal to show. The watch sends commands only itself
+ * (`POST /api/command` with its token); the phone relays none.
+ */
+fun commandGate(actionsEnabled: Boolean): ActionResult? =
+    if (actionsEnabled) null else ActionResult(ActionOutcome.REFUSED, "Not sent: actions are off on this watch.")

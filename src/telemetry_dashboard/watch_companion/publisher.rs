@@ -167,8 +167,12 @@ impl Rate {
     fn handle_incoming(&mut self, now: f64, eligible: bool) {
         for raw in bridge::take_incoming(16) {
             match WatchMessage::parse(&raw) {
-                Some(WatchMessage::Hello { app }) => {
+                Some(WatchMessage::Hello { app, direct }) => {
                     super::watch_app::note(app);
+                    if direct == Some(false) {
+                        // A reinstalled or reset watch app lost its token.
+                        super::provision_needed();
+                    }
                     self.active_until = now + ACTIVE_HOLD_MS;
                     self.force = true;
                 }
@@ -406,6 +410,10 @@ pub(crate) fn use_status_publisher() {
         loop {
             let now = monotonic_now_ms();
             let link = bridge::link_state();
+            if link.retrying {
+                // Keep the session up while the install state is unconfirmed.
+                bridge::start();
+            }
             let signed_in = super::account_key().is_some();
             let eligible = super::settings_eligible(super::COMPANION_PLATFORM, link);
             if last_bits != Some((link.bits, signed_in)) {
@@ -644,6 +652,7 @@ mod tests {
             installed: true,
             reachable,
             activated: true,
+            retrying: false,
             bits: 0,
         };
         let mut rate = Rate::default();
