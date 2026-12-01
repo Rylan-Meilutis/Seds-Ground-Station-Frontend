@@ -761,7 +761,9 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
 
 - `GET /api/terrain/heightmap?lat=&lon=&extent_m=&size=`: an elevation grid,
   or `{"available": false, "reason": "..."}` (HTTP 200) when you have none.
-  The UI then draws flat ground.
+  The UI then draws flat ground and logs the reason. It asks around the pad
+  and, when the view moves well away (the viewer far from the pad), around
+  the view's centre, so cover the areas people use the map in.
 - `GET /api/terrain/status`: coverage, shown on the About page.
 - `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=`: building
   footprints with heights, or `{"available": false, ...}`. Which areas get

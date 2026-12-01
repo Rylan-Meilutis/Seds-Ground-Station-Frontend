@@ -39,62 +39,21 @@ function ensureMarkerStylesOnce() {
     }
 
     .gs26-map-center-control-icon {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 17px;
-      height: 17px;
-      transform: translate(-50%, -50%);
-      border: 2px solid currentColor;
-      border-radius: 999px;
-      box-sizing: border-box;
-      transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+      display: grid;
+      place-items: center;
+      width: 22px;
+      height: 22px;
+      line-height: 0;
     }
 
-    .gs26-map-center-control-icon::before,
-    .gs26-map-center-control-icon::after {
-      content: "";
-      position: absolute;
-      background: currentColor;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-    }
-
-    .gs26-map-center-control-icon::before {
-      width: 2px;
-      height: 11px;
-    }
-
-    .gs26-map-center-control-icon::after {
-      width: 11px;
-      height: 2px;
-    }
-
+    /* Following: white on solid blue with a light ring, distinct in light and dark themes. */
+    #ground-map .maplibregl-ctrl-group button.gs26-map-center-control[data-mode="follow"],
+    #ground-map .maplibregl-ctrl-group button.gs26-map-center-control[data-mode="user-up"],
     .gs26-map-center-control[data-mode="follow"],
     .gs26-map-center-control[data-mode="user-up"] {
-      color: #60a5fa;
-    }
-
-    .gs26-map-center-control[data-mode="follow"] .gs26-map-center-control-icon {
-      background: rgba(96, 165, 250, 0.2);
-    }
-
-    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon {
-      width: 0;
-      height: 0;
-      border-left: 8px solid transparent;
-      border-right: 8px solid transparent;
-      border-bottom: 16px solid currentColor;
-      border-top: 0;
-      border-radius: 0;
-      background: transparent;
-      transform: translate(-50%, calc(-50% - 1px));
-    }
-
-    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon::before,
-    .gs26-map-center-control[data-mode="user-up"] .gs26-map-center-control-icon::after {
-      display: none;
+      background: ${GS26_LOCATE_ACTIVE_BACKGROUND};
+      color: ${GS26_LOCATE_ACTIVE_TEXT};
+      box-shadow: inset 0 0 0 2px ${GS26_LOCATE_ACTIVE_RING};
     }
 
     .gs26-map-north-control {
@@ -179,6 +138,38 @@ function updateUserMarkerRotationThrottled(force = false) {
     updateUserMarkerRotation();
 }
 
+// The locate button's icons, colours and labels: the 3D map's too (station_ui/rendering/three/map-3d.js
+// LOCATE_ICONS, locateLabel; tests/map-3d.test.mjs checks they stay identical).
+const GS26_LOCATE_ICON_IDLE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+const GS26_LOCATE_ICON_FOLLOW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+const GS26_LOCATE_ICON_USER_UP = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 2.5L19.5 20.5L12 16.6L4.5 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+const GS26_LOCATE_ACTIVE_BACKGROUND = "#1d4ed8", GS26_LOCATE_ACTIVE_TEXT = "#ffffff", GS26_LOCATE_ACTIVE_RING = "#93c5fd";
+
+function locateIconFor(mode) {
+    if (mode === "user-up") return GS26_LOCATE_ICON_USER_UP;
+    return mode === "follow" ? GS26_LOCATE_ICON_FOLLOW : GS26_LOCATE_ICON_IDLE;
+}
+
+function locateLabel(mode, compass) {
+    if (mode === "user-up") return "Following your location, heading up. Tap to stop following";
+    if (mode === "follow") return compass ? "Following your location. Tap for heading up" : "Following your location. Tap to stop following";
+    return "Not following your location. Tap to follow";
+}
+
+/** Shows a mode on a locate button (2D map and raster fallback): icon, label, pressed state. */
+function applyLocateButtonMode(button, mode) {
+    if (!button) return;
+    const label = locateLabel(mode, compassPossible());
+    if (button.getAttribute("data-mode") !== mode || !button.querySelector("svg")) {
+        const icon = button.querySelector(".gs26-map-center-control-icon");
+        if (icon) icon.innerHTML = locateIconFor(mode);
+    }
+    button.setAttribute("data-mode", mode);
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-pressed", mode === "idle" ? "false" : "true");
+}
+
 function centerControlMode() {
     // Heading up is shown as soon as it is chosen; the map turns once the compass answers.
     if (followUserEnabled && orientationMode === "user") return "user-up";
@@ -188,10 +179,7 @@ function centerControlMode() {
 
 function updateCenterControlAppearance() {
     if (!mapCenterControl || !mapCenterControl._button) return;
-    const mode = centerControlMode();
-    mapCenterControl._button.setAttribute("data-mode", mode);
-    mapCenterControl._button.title = mode === "user-up" ? "User Up Enabled" : mode === "follow" ? "Auto Center Enabled" : "Center On Me";
-    mapCenterControl._button.setAttribute("aria-label", mode === "user-up" ? "User Up Enabled" : mode === "follow" ? "Auto Center Enabled" : "Center On Me");
+    applyLocateButtonMode(mapCenterControl._button, centerControlMode());
     updateNorthControlAppearance();
     updateZoomControlAppearance();
 }

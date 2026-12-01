@@ -108,7 +108,7 @@ fixture+=`try {
   const {context,page,errors}=await open();
   await page.getByRole('link',{name:'Recovery Map',exact:true}).click();
   await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.some(s=>s.role==='pad'),null,{timeout:20000});
-  assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations.find(s=>s.role==='pad')),{role:'pad',lat:31,lon:-102,live:false});
+  assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations.find(s=>s.role==='pad')),{role:'pad',lat:31,lon:-102,live:false,alt_m:null,alt_ref:'unknown'});
   await page.waitForFunction(()=>typeof stationMarkers!=='undefined'&&stationMarkers.some(s=>s.role==='pad'),null,{timeout:20000});
   assert.deepEqual(await page.evaluate(()=>stationMarkers.map(s=>[s.role,s.live])),[['gs',true],['pad',false]]);
   assert.equal(await page.evaluate(()=>STATION_LABELS.pad),'Pad');

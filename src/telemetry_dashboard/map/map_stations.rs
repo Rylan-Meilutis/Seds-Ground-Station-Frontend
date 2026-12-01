@@ -16,7 +16,9 @@ fn stations_payload(snapshot: &Snapshot) -> serde_json::Value {
         .into_iter()
         .filter_map(|(role, fix)| {
             let fix = fix.as_ref().filter(|f| f.usable())?;
-            Some(serde_json::json!({"role": role, "lat": fix.latitude, "lon": fix.longitude, "live": fix.live()}))
+            let alt = fix.altitude_m.filter(|a| a.is_finite());
+            Some(serde_json::json!({"role": role, "lat": fix.latitude, "lon": fix.longitude, "live": fix.live(),
+                "alt_m": alt, "alt_ref": fix.altitude_reference.clone().unwrap_or_else(|| "unknown".into())}))
         })
         .collect();
     serde_json::Value::Array(entries)
@@ -109,17 +111,22 @@ mod tests {
         };
         assert_eq!(
             stations_payload(&snapshot),
-            serde_json::json!([{"role": "gs", "lat": 43.02, "lon": -78.82, "live": false}])
+            serde_json::json!([{"role": "gs", "lat": 43.02, "lon": -78.82, "live": false, "alt_m": null, "alt_ref": "unknown"}])
         );
+        // The altitude and its datum go to the 3D map (markers at their real height).
         let live = Snapshot {
             rocket: None,
             ground_station: None,
-            rrls: Some(fix()),
+            rrls: Some(StationFix {
+                altitude_m: Some(212.0),
+                altitude_reference: Some("ellipsoid".into()),
+                ..fix()
+            }),
             pad: None,
         };
         assert_eq!(
             stations_payload(&live),
-            serde_json::json!([{"role": "rrls", "lat": 43.02, "lon": -78.82, "live": true}])
+            serde_json::json!([{"role": "rrls", "lat": 43.02, "lon": -78.82, "live": true, "alt_m": 212.0, "alt_ref": "ellipsoid"}])
         );
         assert!(stations_js(&live).contains("window.setGroundMapStations("));
     }
@@ -131,7 +138,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             stations_payload(&snapshot),
-            serde_json::json!([{"role": "pad", "lat": 31.0, "lon": -102.0, "live": false}])
+            serde_json::json!([{"role": "pad", "lat": 31.0, "lon": -102.0, "live": false, "alt_m": null, "alt_ref": "unknown"}])
         );
         // Older stations have no pad.
         let old: Snapshot = serde_json::from_str(r#"{"ground_station":null,"rrls":null}"#).unwrap();

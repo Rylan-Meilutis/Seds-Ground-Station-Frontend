@@ -15,12 +15,21 @@
 //!   them and skips the fetch. No attribution is drawn on the map: the station's credits
 //!   (`GET /api/credits`) are on the About page.
 //!
+//! - The ground follows the view: the view says where it wants the ground next
+//!   (`wantedTerrainCentre`, once the view is well away from the ground built so far: the
+//!   viewer far from the pad, say) and the heightmap and buildings are fetched around that point.
+//! - The view's load and camera problems (no DEM, imagery tiles failing, a camera that is not a
+//!   number, a lost WebGL context), rate-limited by the view, and the failed station requests
+//!   here are written to the app's log (frontend.log) with a `3D map:` prefix.
+//!
 //! Every value is the station's; nothing here derives phases or terrain.
 use super::{UrlConfig, http_get_json, js_eval};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const TRACK_POLL_MS: u64 = 2_000;
+/** How often the open 3D view's log and wanted ground centre are read. */
+const VIEW_POLL_MS: u64 = 2_000;
 const VIEW_STORAGE_KEY: &str = "gs26_map_view_mode_v1";
 /// The 3D DEM grid: 12 km square, 129 samples (~94 m spacing; 32k triangles).
 const TERRAIN_EXTENT_M: u32 = 12_000;
@@ -257,7 +266,7 @@ pub(crate) fn view_js(three_d: bool, low_power: bool) -> String {
 if('{mode}'==='2d'&&!window.__gs26Map3dModule){{el.style.display='none';el.dataset.mapView='2d';return;}}
 window.__gs26Map3dModule ||= import({url});
 window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map2d,lowPower:{low_power},buildings:window.__gs26_map3d_buildings_enabled!==false}});window.__gs26Map3dView=view;
- if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status);
+ if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre);
  if(view&&window.__gs26_map3d_origin)view.setOrigin(window.__gs26_map3d_origin);
  if(view&&view.setBuildings&&window.__gs26_map3d_buildings)view.setBuildings(window.__gs26_map3d_buildings);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);}});}})();"#
     )
@@ -266,16 +275,90 @@ window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map
 /// Frees 3D views whose map left the page (after the DOM update, so a remounted map keeps its view).
 const DISPOSE_JS: &str = "(function(){setTimeout(function(){if(window.__gs26Map3dModule){window.__gs26Map3dModule.then(function(m){m.disposeDetached();if(window.__gs26Map3dView&&window.__gs26Map3dView.disposed)window.__gs26Map3dView=null;});}},0);})();";
 
-/// The script that hands the terrain (and the fallback origin) to the view.
+/// The script that hands the terrain (fetched around `centre`) and the fallback origin (the
+/// station's launch site; None leaves the view to place itself at the saved pad or the viewer,
+/// never at 0,0) to the view.
 pub(crate) fn terrain_js(
     heightmap: &serde_json::Value,
     status: &serde_json::Value,
-    origin: (f64, f64),
+    origin: Option<(f64, f64)>,
+    centre: Option<(f64, f64)>,
 ) -> String {
+    let pair = |p: Option<(f64, f64)>, tail: &str| {
+        p.filter(|(lat, lon)| usable_point(*lat, *lon))
+            .map(|(lat, lon)| format!("[{lat},{lon}{tail}]"))
+            .unwrap_or_else(|| "null".into())
+    };
+    let origin = pair(origin, ",null");
+    let centre = pair(centre, "");
     format!(
-        "(function(){{window.__gs26_map3d_terrain={{heightmap:{heightmap},status:{status}}};window.__gs26_map3d_origin=[{},{},null];const v=window.__gs26Map3dView;if(v){{v.setOrigin(window.__gs26_map3d_origin);v.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status);}}}})();",
-        origin.0, origin.1
+        "(function(){{window.__gs26_map3d_terrain={{heightmap:{heightmap},status:{status},centre:{centre}}};window.__gs26_map3d_origin={origin};const v=window.__gs26Map3dView;if(v){{v.setOrigin(window.__gs26_map3d_origin);v.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre);}}}})();"
     )
+}
+
+/// A real position: finite, in range and not the 0,0 a missing fix decodes to.
+fn usable_point(lat: f64, lon: f64) -> bool {
+    lat.is_finite()
+        && lon.is_finite()
+        && lat.abs() <= 90.0
+        && lon.abs() <= 180.0
+        && (lat != 0.0 || lon != 0.0)
+}
+
+/// What the open view reports: its queued log lines and where it wants the ground.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub(crate) struct ViewReport {
+    #[serde(default)]
+    pub log: Vec<String>,
+    #[serde(default)]
+    pub centre: Option<(f64, f64)>,
+}
+
+/// Drains the view's log queue and reads its wanted ground centre.
+pub(crate) const VIEW_REPORT_JS: &str = "const v=window.__gs26Map3dView;const q=Array.isArray(window.__gs26_map3d_log)?window.__gs26_map3d_log.splice(0):[];let c=null;try{c=v&&!v.disposed&&v.wantedTerrainCentre?v.wantedTerrainCentre():null;}catch(e){}dioxus.send({log:q.map(String),centre:Array.isArray(c)?c:null});";
+
+/// The ground centre key (about 100 m): a new key fetches the heightmap and buildings again.
+pub(crate) fn centre_key(centre: (f64, f64)) -> (i64, i64) {
+    (
+        (centre.0 * 1000.0).round() as i64,
+        (centre.1 * 1000.0).round() as i64,
+    )
+}
+
+/// The log line for a heightmap reply that has no DEM (None when it has one).
+pub(crate) fn heightmap_log(heightmap: &serde_json::Value, centre: (f64, f64)) -> Option<String> {
+    if heightmap.get("available").and_then(|v| v.as_bool()) == Some(true) {
+        return None;
+    }
+    let reason = heightmap
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("no reason given");
+    Some(format!(
+        "3D map: no terrain (DEM) from the station around {:.4},{:.4}: {reason}",
+        centre.0, centre.1
+    ))
+}
+
+/// The log line for a buildings reply with nothing to draw (None when it has buildings).
+pub(crate) fn buildings_log(doc: &serde_json::Value, centre: (f64, f64)) -> Option<String> {
+    let available = doc.get("available").and_then(|v| v.as_bool()) == Some(true);
+    let count = doc.get("buildings").and_then(|v| v.as_u64()).unwrap_or(0);
+    if available && count > 0 {
+        return None;
+    }
+    let reason = doc
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or(if available {
+            "no buildings in the area"
+        } else {
+            "no reason given"
+        });
+    Some(format!(
+        "3D map: no 3D buildings from the station around {:.4},{:.4}: {reason}",
+        centre.0, centre.1
+    ))
 }
 
 fn low_power_device() -> bool {
@@ -310,47 +393,105 @@ pub(super) fn Map3dPanel() -> Element {
             super::status_push::wait("/api/flight_phases", TRACK_POLL_MS as u32).await;
         }
     });
-    // Terrain for the 3D view: fetched when 3D opens and when the pad moves.
+    // Where the view wants the ground (None: around the pad), and its log lines, while 3D is open.
+    let mut wanted_centre = use_signal(|| None::<(f64, f64)>);
+    // Each fetch's generation: a reply that arrives after a newer request started is dropped,
+    // so an older area's terrain or buildings never replace the current ones.
+    let mut terrain_generation = use_signal(|| 0_u64);
+    let mut buildings_generation = use_signal(|| 0_u64);
+    use_future(move || async move {
+        loop {
+            if *MAP_VIEW_3D.peek()
+                && super::dashboard_page_visible()
+                && let Ok(report) = document::eval(VIEW_REPORT_JS).recv::<ViewReport>().await
+            {
+                for line in &report.log {
+                    crate::debug_log::append(&format!("3D map: {line}"));
+                }
+                let next = report.centre.filter(|c| usable_point(c.0, c.1));
+                if next.map(centre_key) != (*wanted_centre.peek()).map(centre_key) {
+                    wanted_centre.set(next);
+                }
+            }
+            crate::telemetry_dashboard::clock::sleep_ms(VIEW_POLL_MS).await;
+        }
+    });
+    // Terrain for the 3D view: fetched when 3D opens, when the pad moves and when the view
+    // wants the ground somewhere else.
     let origin_key = use_memo(move || {
         let three_d = *MAP_VIEW_3D.read();
         let origin = track
             .read()
             .origin()
             .map(|(lat, lon, _)| ((lat * 100.0).round() as i64, (lon * 100.0).round() as i64));
-        (three_d, origin)
+        let centre = (*wanted_centre.read()).map(centre_key);
+        (three_d, origin, centre)
     });
     use_effect(move || {
-        let (three_d, _) = *origin_key.read();
+        let (three_d, _, _) = *origin_key.read();
         let origin = track.peek().origin();
+        let wanted = *wanted_centre.peek();
+        let generation = *terrain_generation.peek() + 1;
+        terrain_generation.set(generation);
         spawn(async move {
             if !three_d {
                 return;
             }
-            let Ok(raw_status) = http_get_json::<serde_json::Value>("/api/terrain/status").await
-            else {
+            let raw_status = match http_get_json::<serde_json::Value>("/api/terrain/status").await {
+                Ok(raw) => raw,
+                Err(error) => {
+                    crate::debug_log::append(&format!(
+                        "3D map: terrain status request failed: {error}"
+                    ));
+                    serde_json::Value::Null
+                }
+            };
+            let parsed: Option<TerrainStatus> = serde_json::from_value(raw_status.clone()).ok();
+            // The scene origin: the track's first fix, else the station's launch site.
+            let scene = origin
+                .map(|o| (o.0, o.1))
+                .or_else(|| parsed.as_ref().map(|s| (s.check.lat_deg, s.check.lon_deg)))
+                .filter(|p| usable_point(p.0, p.1));
+            status.set(parsed);
+            let Some((lat, lon)) = wanted.or(scene) else {
+                crate::debug_log::append(
+                    "3D map: no track or launch site from the station; placing the view at the saved pad or the viewer",
+                );
                 js_eval(&terrain_js(
-                    &serde_json::json!({"available": false}),
-                    &serde_json::Value::Null,
-                    origin.map(|o| (o.0, o.1)).unwrap_or((0.0, 0.0)),
+                    &serde_json::json!({"available": false, "reason": "no point to fetch terrain around"}),
+                    &raw_status,
+                    None,
+                    None,
                 ));
                 return;
             };
-            let parsed: Option<TerrainStatus> = serde_json::from_value(raw_status.clone()).ok();
-            let (lat, lon) = origin
-                .map(|o| (o.0, o.1))
-                .or_else(|| parsed.as_ref().map(|s| (s.check.lat_deg, s.check.lon_deg)))
-                .unwrap_or((0.0, 0.0));
-            status.set(parsed);
             let path = format!(
                 "/api/terrain/heightmap?lat={lat:.6}&lon={lon:.6}&extent_m={TERRAIN_EXTENT_M}&size={TERRAIN_GRID_SIZE}"
             );
-            let heightmap = http_get_json::<serde_json::Value>(&path)
-                .await
-                .unwrap_or_else(|_| serde_json::json!({"available": false}));
-            js_eval(&terrain_js(&heightmap, &raw_status, (lat, lon)));
+            let heightmap = match http_get_json::<serde_json::Value>(&path).await {
+                Ok(doc) => doc,
+                Err(error) => {
+                    crate::debug_log::append(&format!(
+                        "3D map: heightmap request around {lat:.4},{lon:.4} failed: {error}"
+                    ));
+                    serde_json::json!({"available": false, "reason": format!("request failed: {error}")})
+                }
+            };
+            if *terrain_generation.peek() != generation {
+                return;
+            }
+            if let Some(line) = heightmap_log(&heightmap, (lat, lon)) {
+                crate::debug_log::append(&line);
+            }
+            js_eval(&terrain_js(
+                &heightmap,
+                &raw_status,
+                scene,
+                Some((lat, lon)),
+            ));
         });
     });
-    // Buildings around the same point: fetched when 3D opens, the pad moves or the switch turns on.
+    // Buildings around the same point: fetched when 3D opens, the ground moves or the switch turns on.
     let buildings_key = use_memo(move || {
         (
             *origin_key.read(),
@@ -363,13 +504,19 @@ pub(super) fn Map3dPanel() -> Element {
         )
     });
     use_effect(move || {
-        let ((three_d, _), enabled, _) = *buildings_key.read();
-        let origin = track.peek().origin().map(|o| (o.0, o.1)).or_else(|| {
-            status
-                .peek()
-                .as_ref()
-                .map(|s| (s.check.lat_deg, s.check.lon_deg))
-        });
+        let ((three_d, _, _), enabled, _) = *buildings_key.read();
+        let origin = wanted_centre
+            .peek()
+            .or_else(|| track.peek().origin().map(|o| (o.0, o.1)))
+            .or_else(|| {
+                status
+                    .peek()
+                    .as_ref()
+                    .map(|s| (s.check.lat_deg, s.check.lon_deg))
+            })
+            .filter(|p| usable_point(p.0, p.1));
+        let generation = *buildings_generation.peek() + 1;
+        buildings_generation.set(generation);
         spawn(async move {
             if !three_d {
                 return;
@@ -379,10 +526,27 @@ pub(super) fn Map3dPanel() -> Element {
                 return;
             }
             let Some((lat, lon)) = origin else { return };
-            let doc =
-                http_get_json::<serde_json::Value>(&buildings_path(lat, lon, low_power_device()))
-                    .await
-                    .ok();
+            let doc = match http_get_json::<serde_json::Value>(&buildings_path(
+                lat,
+                lon,
+                low_power_device(),
+            ))
+            .await
+            {
+                Ok(doc) => Some(doc),
+                Err(error) => {
+                    crate::debug_log::append(&format!(
+                        "3D map: buildings request around {lat:.4},{lon:.4} failed: {error}"
+                    ));
+                    None
+                }
+            };
+            if *buildings_generation.peek() != generation {
+                return;
+            }
+            if let Some(line) = doc.as_ref().and_then(|d| buildings_log(d, (lat, lon))) {
+                crate::debug_log::append(&line);
+            }
             js_eval(&buildings_js(doc.as_ref(), true));
         });
     });
@@ -548,8 +712,70 @@ mod tests {
         let js = terrain_js(
             &serde_json::json!({"available": false}),
             &serde_json::Value::Null,
-            (31.758, -102.046),
+            Some((31.758, -102.046)),
+            Some((31.76, -102.05)),
         );
         assert!(js.contains("[31.758,-102.046,null]") && js.contains("setTerrain"));
+        assert!(js.contains("centre:[31.76,-102.05]"));
+        // No point is no origin, never 0,0 (the view then uses the saved pad or the viewer).
+        let js = terrain_js(
+            &serde_json::json!({"available": false}),
+            &serde_json::Value::Null,
+            None,
+            Some((0.0, 0.0)),
+        );
+        assert!(js.contains("__gs26_map3d_origin=null") && js.contains("centre:null"));
+        assert!(!js.contains("[0,0"));
+    }
+
+    #[test]
+    fn view_reports_and_station_gaps_reach_the_log() {
+        let report: ViewReport = serde_json::from_value(serde_json::json!({
+            "log": ["no-dem: the station has no terrain"],
+            "centre": [43.001, -78.789]
+        }))
+        .unwrap();
+        assert_eq!(report.centre, Some((43.001, -78.789)));
+        assert_eq!(report.log.len(), 1);
+        let empty: ViewReport =
+            serde_json::from_value(serde_json::json!({"log": [], "centre": null})).unwrap();
+        assert_eq!(empty, ViewReport::default());
+        assert!(
+            VIEW_REPORT_JS.contains("splice(0)") && VIEW_REPORT_JS.contains("wantedTerrainCentre")
+        );
+        assert_eq!(centre_key((43.00049, -78.7891)), (43_000, -78_789));
+        let none = heightmap_log(
+            &serde_json::json!({"available": false, "reason": "no DEM tiles cached"}),
+            (43.0008, -78.789),
+        )
+        .unwrap();
+        assert!(
+            none.starts_with("3D map: no terrain")
+                && none.contains("43.0008,-78.7890")
+                && none.contains("no DEM tiles cached")
+        );
+        assert_eq!(
+            heightmap_log(&serde_json::json!({"available": true}), (1.0, 1.0)),
+            None
+        );
+        assert!(
+            buildings_log(
+                &serde_json::json!({"available": true, "buildings": 0}),
+                (1.0, 1.0)
+            )
+            .unwrap()
+            .contains("no buildings in the area")
+        );
+        assert!(buildings_log(&serde_json::json!({"available": false, "reason": "outside the high-detail regions"}), (1.0, 1.0)).unwrap().contains("outside the high-detail regions"));
+        assert_eq!(
+            buildings_log(
+                &serde_json::json!({"available": true, "buildings": 12}),
+                (1.0, 1.0)
+            ),
+            None
+        );
+        assert!(
+            !usable_point(0.0, 0.0) && !usable_point(f64::NAN, 1.0) && usable_point(43.0, -78.8)
+        );
     }
 }

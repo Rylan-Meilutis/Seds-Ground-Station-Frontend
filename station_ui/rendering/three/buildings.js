@@ -7,20 +7,35 @@
 // per building varint top and base (decimetres above ground), varint point count and
 // zigzag-varint (dx, dy) deltas in tile units (0..extent across the tile, x east, y south).
 //
-// Phones: one merged mesh per tile (two shared rings per building, flat shading, no normals or
-// colours stored), built lazily nearest the view first, a few per frame; tiles beyond a radius
-// around the view centre are hidden and far ones freed; the layer hides when zoomed far out.
+// Phones: one merged mesh per tile, built lazily nearest the view first, a few per frame; tiles
+// beyond a radius around the view centre are hidden and far ones freed; the layer hides when
+// zoomed far out.
+//
+// Shading is baked into vertex colours (an unlit material): light warm walls, each wall face lit
+// by its direction to a low sun in the south-west and darkened towards its foot (a cheap ambient
+// occlusion), and dark slate roofs, so buildings read against satellite imagery whatever the
+// scene's lights do to the ground. The station's tiles carry footprints and heights only (no roof
+// colour or material), so the colours are the same for every building.
 export const BUILDINGS_DEFAULTS = Object.freeze({
   radius_m: 6000,          // what the app requests around the pad
   maxBuildings: 40000,     // per request (the station caps the reply)
   lowPowerMaxBuildings: 15000,
   showWithin_m: 4500,      // tiles drawn within this distance of the view centre
-  lowPowerShowWithin_m: 2500,
+  lowPowerShowWithin_m: 3500,
   hideAbove_m: 16000,      // camera distance above which the layer hides
-  lowPowerHideAbove_m: 9000,
+  lowPowerHideAbove_m: 12000,
   buildPerUpdate: 6,       // tile meshes built per rendered frame
 });
-export const WALL_COLOR = 0xd9d4cc, ROOF_COLOR = 0xa8a29e;
+export const WALL_COLOR = 0xe2d9c8, ROOF_COLOR = 0x5a6270;
+/** Light for the baked wall shading: from the south-west, low (x east, z south). */
+export const SUN_DIRECTION = Object.freeze([-0.6, 0, 0.8]);
+/** Wall brightness: shade = WALL_AMBIENT + (1 - WALL_AMBIENT) * max(0, n . sun); feet darkened by WALL_FOOT. */
+export const WALL_AMBIENT = 0.55, WALL_FOOT = 0.72;
+/** The baked brightness of a wall whose outward normal is (nx, nz). */
+export function wallShade(nx, nz) {
+  const len = Math.hypot(nx, nz) || 1, d = (nx * SUN_DIRECTION[0] + nz * SUN_DIRECTION[2]) / len;
+  return WALL_AMBIENT + (1 - WALL_AMBIENT) * Math.max(0, d);
+}
 const MAGIC = [0x47, 0x53, 0x42, 0x31]; // GSB1
 
 function base64Bytes(text) {
@@ -102,12 +117,14 @@ export function tileFrame(z, x, y, extent, toLocal) {
 }
 
 /**
- * One tile's merged mesh geometry: per building a ground ring and a top ring (shared by walls and
- * the roof; flat shading gives the faces their normals). Group 0 = walls, group 1 = roofs.
- * heightAt(x, z) = terrain height; the base stands on the lowest ground under the footprint.
+ * One tile's merged mesh geometry: per building one wall quad per edge (its own four vertices, so
+ * each face gets its own shade) and a roof on its own ring. Group 0 = walls, group 1 = roofs.
+ * Colours are baked per vertex (see the header). heightAt(x, z) = terrain height; the base stands
+ * on the lowest ground under the footprint.
  */
 export function buildTileGeometry(T, buildings, frame, heightAt) {
-  const pos = [], walls = [], roofs = [];
+  const pos = [], col = [], walls = [], roofs = [];
+  const wall = new T.Color(WALL_COLOR), roof = new T.Color(ROOF_COLOR);
   let drawn = 0;
   for (const b of buildings) {
     const n = b.ring.length / 2, pts = new Array(n);
@@ -122,21 +139,26 @@ export function buildTileGeometry(T, buildings, frame, heightAt) {
     // Walls face outward: wind the ring counter-clockwise seen from above (x east, z south).
     if (area > 0) pts.reverse();
     const base = ground + (b.min_height_m > 0 ? b.min_height_m : -0.5), top = ground + Math.max(b.height_m, b.min_height_m + 0.5);
-    const start = pos.length / 3;
-    for (const p of pts) pos.push(p[0], base, p[1]);
-    for (const p of pts) pos.push(p[0], top, p[1]);
+    const foot = b.min_height_m > 0 ? 1 : WALL_FOOT;
     for (let k = 0; k < n; k++) {
-      const a = start + k, c = start + (k + 1) % n;
-      walls.push(a, c, a + n, c, c + n, a + n);
+      const p = pts[k], q = pts[(k + 1) % n], at = pos.length / 3;
+      // Outward normal of the edge p -> q (counter-clockwise from above, x east, z south).
+      const shade = wallShade(q[1] - p[1], p[0] - q[0]);
+      pos.push(p[0], base, p[1], q[0], base, q[1], p[0], top, p[1], q[0], top, q[1]);
+      for (const s of [shade * foot, shade * foot, shade, shade]) col.push(wall.r * s, wall.g * s, wall.b * s);
+      walls.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
     }
+    const roofAt = pos.length / 3;
+    for (const p of pts) {pos.push(p[0], top, p[1]);col.push(roof.r, roof.g, roof.b);}
     let faces = [];
     try {faces = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p[0], -p[1])), []);} catch {faces = [];}
-    for (const f of faces) roofs.push(start + n + f[0], start + n + f[1], start + n + f[2]);
+    for (const f of faces) roofs.push(roofAt + f[0], roofAt + f[1], roofAt + f[2]);
     drawn++;
   }
   if (!drawn) return null;
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
   g.setIndex(walls.concat(roofs));
   g.addGroup(0, walls.length, 0);g.addGroup(walls.length, roofs.length, 1);
   g.computeBoundingSphere();
@@ -149,9 +171,9 @@ export class BuildingsLayer {
   constructor(T, opts = {}) {
     this.T = T; this.lowPower = !!opts.lowPower; this.enabled = opts.enabled !== false;
     this.group = new T.Group(); this.group.name = 'buildings';
-    // Flat shading: face normals in the shader, so the shared rings need no normal attribute.
-    const mat = color => new T.MeshLambertMaterial({color, flatShading: true, side: T.DoubleSide});
-    this.materials = [mat(WALL_COLOR), mat(ROOF_COLOR)];
+    // Unlit, with the shading baked into the vertex colours (buildTileGeometry); fogged like the ground.
+    const mat = () => new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide});
+    this.materials = [mat(), mat()];
     this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0};
   }
 

@@ -1,0 +1,320 @@
+// The 2D/3D switch keeps the view, and the 3D map renders wherever the view is, in a real browser
+// with the real 2D map runtime (MapLibre + static/ground_map/) under the real map-3d.js:
+//
+// - Switching 2D -> 3D -> 2D keeps the centre (the viewer while following), the zoom (as the 3D
+//   camera distance at the same ground scale), the bearing and the follow mode; nothing recentres
+//   on the pad.
+// - The locate button shows each mode (icon, data-mode, aria-pressed, label) in 2D and 3D, with
+//   readable colours in a dark and a light theme; screenshots of the icons go to
+//   GS_MAP_ICON_SCREENSHOT_DIR when it is set.
+// - 3D at the viewer ~2 km from the pad (UB North Campus area), at the pad and with no location:
+//   terrain and imagery render (many colours in the canvas, the ground's height varies), the
+//   camera stays on the viewer, buildings stand at campus zoom, and the sky meets the ground in a
+//   gradient (no hard horizon edge).
+// - The build 44 blank 3D (only sky colour): no DEM from the station and an imagery tile request
+//   that never answers. The ground still shows and the problem is logged.
+//
+// Fixtures (CI-deterministic, no station or tile server): imagery tiles are synthetic PNGs drawn
+// per tile (field and road patterns), the DEM is a synthetic gs26.heightmap with hills (100 m of
+// relief), the buildings a synthetic gs26.buildings reply of extruded blocks around the pad. They
+// cover rendering and placement, not real elevation or real OpenStreetMap data: what a station
+// serves for a real area is GroundStation26's own tests (terrain::tests, buildings).
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const ui = process.env.FRONTEND_ROOT || new URL('..', import.meta.url).pathname;
+const three = ui + '/station_ui/rendering/three';
+const shots = process.env.GS_MAP_ICON_SCREENSHOT_DIR || '';
+const runtime = (d => fs.readdirSync(d).sort().map(f => fs.readFileSync(d + '/' + f, 'utf8')).join(''))(ui + '/static/ground_map');
+const PAD = [43.0008, -78.789], USER = [42.9828, -78.789]; // the viewer ~2 km south of the pad
+const ORIGIN = 'http://map3d.localhost';
+
+/** A synthetic heightmap around a point: hills with 100 m of relief, in the station's encoding. */
+function heightmap(lat, lon) {
+  const size = 129, extent = 12000, base = 170, bytes = Buffer.alloc(size * size * 2);
+  for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+    const e = -extent / 2 + c * extent / (size - 1), n = extent / 2 - r * extent / (size - 1);
+    const h = 40 + 35 * Math.sin(e / 900) * Math.cos(n / 1100) + 25 * Math.exp(-(((e - 1500) / 1400) ** 2 + ((n + 800) / 1000) ** 2));
+    bytes.writeUInt16LE(Math.round(h / 0.1), (r * size + c) * 2);
+  }
+  return {available: true, format: 'gs26.heightmap', version: 1, lat_deg: lat, lon_deg: lon, extent_m: extent, size, spacing_m: extent / (size - 1), zoom: 11,
+    min_m: base, max_m: base + 110, encoding: 'u16le-base64', base_m: base, scale_m: 0.1, values: bytes.toString('base64'), exact_fraction: 1, coverage: 1, source: 'synthetic', attribution: 'Terrain: synthetic'};
+}
+/** Synthetic buildings around a point (z15 tiles of blocks, gs26-bldg-v1). */
+function buildings(lat, lon) {
+  const z = 15, n = 2 ** z, r = lat * Math.PI / 180, fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+  const tiles = [];let total = 0;
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+    const out = [0x47, 0x53, 0x42, 0x31], varint = v => {while (v >= 0x80) {out.push((v & 0x7f) | 0x80);v = Math.floor(v / 128);} out.push(v);};
+    const zig = v => (v < 0 ? -2 * v - 1 : 2 * v), list = [];
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {const x = 300 + i * 600, y = 300 + j * 600;list.push({top: 8 + ((i + j) % 4) * 6, ring: [[x, y], [x + 300, y], [x + 300, y + 220], [x, y + 220]]});}
+    varint(list.length);
+    for (const b of list) {varint(b.top * 10);varint(0);varint(b.ring.length);let px = 0, py = 0;for (const [x, y] of b.ring) {varint(zig(x - px));varint(zig(y - py));px = x;py = y;}}
+    tiles.push({x: Math.floor(fx) + dx, y: Math.floor(fy) + dy, count: list.length, data: Buffer.from(out).toString('base64')});total += list.length;
+  }
+  return {available: true, format: 'gs26.buildings', version: 1, encoding: 'gs26-bldg-v1-base64', tile_zoom: z, extent: 4096, lat_deg: lat, lon_deg: lon, radius_m: 6000, buildings: total, truncated: false, tiles, source: 'synthetic'};
+}
+
+const DARK = {'--gs26-panel-background': '#0b1220', '--gs26-button-background': '#111827', '--gs26-button-text': '#e5e7eb', '--gs26-border': '#334155'};
+const LIGHT = {'--gs26-panel-background': '#ffffff', '--gs26-button-background': '#f1f5f9', '--gs26-button-text': '#0f172a', '--gs26-border': '#cbd5e1'};
+
+const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_BINARY || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined),
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-webgl']});
+let tilePngs = null;
+const failures = [];
+const check = (ok, what) => {if (!ok) failures.push(what);console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);};
+
+async function openPage({hangTiles = false} = {}) {
+  const page = await browser.newPage({viewport: {width: 430, height: 900}});
+  page.on('pageerror', e => console.log('pageerror:', e.message));
+  await page.route(ORIGIN + '/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/tiles/')) {
+      if (hangTiles) return; // a request that never answers
+      const [, , z, x, y] = url.pathname.replace('.jpg', '').split('/').map(Number);
+      await route.fulfill({contentType: 'image/png', body: tilePngs[(x * 7 + y * 13 + z) % tilePngs.length]});return;
+    }
+    if (url.pathname.startsWith('/three/')) {
+      const file = three + url.pathname.slice('/three'.length);
+      if (fs.existsSync(file)) {await route.fulfill({contentType: 'text/javascript', body: fs.readFileSync(file)});return;}
+      await route.fulfill({status: 404});return;
+    }
+    await route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#0b1220"><div id="card" style="position:relative;width:430px;height:760px;overflow:hidden"><div id="ground-map" style="position:absolute;inset:0"></div><div id="gs26-map-3d" style="display:none;position:absolute;inset:0"></div></div></body>'});
+  });
+  await page.goto(ORIGIN + '/');
+  if (!tilePngs) {
+    tilePngs = (await page.evaluate(() => ['#7d8a5a', '#8c7c58', '#5f7a4e', '#9a9070'].map((base, k) => {
+      const c = document.createElement('canvas');c.width = c.height = 256;const g = c.getContext('2d');g.fillStyle = base;g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 9; i++) {g.fillStyle = ['#4b5d3a', '#b9ae8c', '#6e8f57', '#3f4f33'][(i + k) % 4];g.fillRect((i * 53 + k * 31) % 220, (i * 97 + k * 17) % 220, 30 + (i * 13) % 50, 20 + (i * 29) % 40);}
+      g.strokeStyle = '#d6d3c8';g.lineWidth = 6;g.beginPath();g.moveTo(0, 40 + k * 50);g.lineTo(256, 90 + k * 30);g.stroke();
+      return c.toDataURL('image/png').split(',')[1];
+    }))).map(b => Buffer.from(b, 'base64'));
+  }
+  await page.addScriptTag({path: ui + '/static/vendor/maplibre-gl/maplibre-gl.js'});
+  await page.addScriptTag({content: runtime});
+  await page.evaluate(({PAD, ORIGIN}) => {
+    window.__gs26_tile_cache_enabled = false;window.__gs26_tile_cache_disabled = true;
+    window.__gs26_tiles_url = ORIGIN + '/tiles/{z}/{x}/{y}.jpg';
+    window.setGroundMapRuntimeActive(true);
+    window.initGroundMap(window.__gs26_tiles_url, PAD[0], PAD[1], 14, 18, 'Rocket');
+  }, {PAD, ORIGIN});
+  await page.waitForFunction(hang => {const m = groundMap;return m && (hang || m.loaded()) && document.querySelector('#ground-map .gs26-map-center-control');}, hangTiles, {timeout: 30000});
+  return page;
+}
+
+const setTheme = (page, vars) => page.evaluate(vars => {for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);document.body.style.background = vars['--gs26-panel-background'];}, vars);
+const setUser = (page, at) => page.evaluate(at => {
+  window.__gs26_user_lat = at ? at[0] : undefined;window.__gs26_user_lon = at ? at[1] : undefined;
+  if (at) window.updateGroundMapMarkers(NaN, NaN, at[0], at[1]);
+  window.dispatchEvent(new CustomEvent('gs26-map-markers'));
+}, at);
+const view2d = page => page.evaluate(() => window.getGroundMapViewState());
+/** Switches like map_3d.rs view_js + terrain_js: the module, then the station's terrain around `centre`. */
+const to3d = (page, {dem = true, centre = PAD} = {}) => page.evaluate(async ({dem, centre, hm, PAD, bld}) => {
+  const m = await import('/three/map-3d.js');window.__m = m;
+  const el = document.getElementById('gs26-map-3d'), map2d = document.getElementById('ground-map');
+  const view = m.setMapViewMode(el, '3d', {map2d, lowPower: true});window.__view = view;
+  view.setOrigin([PAD[0], PAD[1], null]);
+  view.setTerrain(dem ? hm : {available: false, reason: 'no DEM tiles cached for this area'}, {}, centre);
+  view.setBuildings(bld);
+  return true;
+}, {dem, centre, hm: heightmap(centre[0], centre[1]), PAD, bld: buildings(PAD[0], PAD[1])});
+const to2d = page => page.evaluate(() => {window.__m.setMapViewMode(document.getElementById('gs26-map-3d'), '2d', {map2d: document.getElementById('ground-map')});return window.getGroundMapViewState();});
+const near = (a, b, metres) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos(a[0] * Math.PI / 180)) <= metres;
+const bearingClose = (a, b, tol = 0.5) => Math.abs(((a - b + 540) % 360) - 180) <= tol;
+
+/** Canvas facts after a synchronous render: distinct colours, the user's screen position and the horizon. */
+const canvasFacts = page => page.evaluate(() => {
+  const v = window.__view;v.render();
+  const gl = v.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const colours = new Set();for (let i = 0; i < px.length; i += 4 * 37) colours.add((px[i] >> 3) << 10 | (px[i + 1] >> 3) << 5 | (px[i + 2] >> 3));
+  const u = v.userPosition(), rect = v.host.getBoundingClientRect();
+  let userAt = null;if (u) {const p = new v.camera.position.constructor(u[0], u[1], u[2]).project(v.camera);userAt = [(p.x + 1) / 2 * rect.width, (1 - p.y) / 2 * rect.height];}
+  // The horizon: a ground point 40 km out along the view, and the pixels just above and below it.
+  const dir = v.target.clone().sub(v.camera.position);dir.y = 0;dir.setLength(40000);
+  const far = v.target.clone().add(dir);far.y = v.heightAt(far.x, far.z);const fp = far.clone().project(v.camera);
+  const hy = Math.round((1 - fp.y) / 2 * h), hx = Math.round(w / 2), pick = y => {const i = ((h - 1 - y) * w + hx) * 4;return [px[i], px[i + 1], px[i + 2]];};
+  const horizon = hy > 8 && hy < h - 8 ? {above: pick(hy - 6), below: pick(hy + 6), sky: pick(2)} : null;
+  return {colours: colours.size, horizon, userAt, size: [rect.width, rect.height], source: v.host.dataset.terrainSource, follow: v.follow, state: v.viewState(),
+    heights: [[0, 0], [1500, -800], [-2500, 2000], [3000, 3000]].map(([x, z]) => v.heightAt(x, z)), buildingsShown: Number(v.host.dataset.buildingsShown || 0), log: [...(window.__gs26_map3d_log || [])]};
+});
+const locateState = (page, sel) => page.evaluate(sel => {
+  const b = document.querySelector(sel);if (!b) return null;const cs = getComputedStyle(b);
+  return {mode: b.dataset.mode, pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label'), title: b.title, bg: cs.backgroundColor, fg: cs.color, svg: !!b.querySelector('svg'), fill: b.querySelector('svg path')?.getAttribute('fill')};
+}, sel);
+const rgb = s => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+const lum = c => {const v = c.map(x => x / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];};
+const contrast = (a, b) => {const [x, y] = [lum(rgb(a)), lum(rgb(b))].sort((p, q) => q - p);return (x + 0.05) / (y + 0.05);};
+const L2D = '#ground-map .gs26-map-center-control', L3D = '.gs26-map3d-locate';
+
+try {
+  // ---- 1. Tracking the viewer 2 km from the pad: 2D -> 3D -> 2D keeps the view and the mode.
+  {
+    const page = await openPage();
+    await setTheme(page, DARK);
+    await setUser(page, USER);
+    const idle = await locateState(page, L2D);
+    check(idle.mode === 'idle' && idle.pressed === 'false' && /^Not following/.test(idle.label) && idle.fill === 'none', `2D locate off: outline icon, aria-pressed false, "${idle.label}"`);
+    await page.evaluate(() => groundMap.jumpTo({zoom: 15.4}));
+    await page.click(L2D);
+    await page.waitForFunction(USER => {const s = window.getGroundMapViewState();return s.follow === 'follow' && Math.abs(s.lat - USER[0]) < 2e-5;}, USER, {timeout: 10000});
+    const following = await locateState(page, L2D);
+    check(following.mode === 'follow' && following.pressed === 'true' && /^Following your location/.test(following.label) && following.fill === 'currentColor', `2D locate following: filled icon, aria-pressed true, "${following.label}"`);
+    check(following.bg !== idle.bg && contrast(following.fg, following.bg) >= 4.5, `2D following has its own background (${following.bg}) with contrast ${contrast(following.fg, following.bg).toFixed(1)}`);
+    if (shots) {await page.locator(L2D).screenshot({path: `${shots}/locate-2d-follow-dark.png`});}
+    const before = await view2d(page);
+    await to3d(page);
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem' && window.__view.host.dataset.imageryReady === 'true', null, {timeout: 20000});
+    const f = await canvasFacts(page);
+    check(f.follow === 'follow', '3D keeps following the viewer');
+    check(near([f.state.lat, f.state.lon], USER, 5), `3D centre stays on the viewer (${f.state.lat.toFixed(5)},${f.state.lon.toFixed(5)}), not the pad`);
+    check(Math.abs(f.state.zoom - before.zoom) < 0.02, `3D ground scale matches 2D zoom ${before.zoom.toFixed(2)} (3D ${f.state.zoom.toFixed(2)})`);
+    check(bearingClose(f.state.bearing, before.bearing), `3D bearing kept (${before.bearing.toFixed(1)})`);
+    check(f.userAt && Math.abs(f.userAt[0] - f.size[0] / 2) < 4 && Math.abs(f.userAt[1] - f.size[1] / 2) < 4, `the viewer is at the centre of the 3D view (${f.userAt?.map(v => v.toFixed(0))})`);
+    check(f.colours > 40, `terrain and imagery render at the viewer (${f.colours} colours, not one fill)`);
+    check(new Set(f.heights.map(h => Math.round(h))).size >= 3 && Math.max(...f.heights) - Math.min(...f.heights) > 20, `the ground's height varies (${f.heights.map(h => h.toFixed(0)).join(', ')} m)`);
+    const l3 = await locateState(page, L3D);
+    check(l3.mode === 'follow' && l3.pressed === 'true' && l3.label === following.label && l3.bg === following.bg, '3D locate button shows the same mode, label and colours as 2D');
+    if (shots) {await page.locator(L3D).screenshot({path: `${shots}/locate-3d-follow-dark.png`});await page.locator('#card').screenshot({path: `${shots}/map-3d-viewer.png`});}
+    const back = await to2d(page);
+    check(near([back.lat, back.lon], USER, 5) && back.follow === 'follow', `back in 2D: still on the viewer and following (${back.follow})`);
+    check(Math.abs(back.zoom - before.zoom) < 0.02 && bearingClose(back.bearing, before.bearing), `back in 2D: zoom ${back.zoom.toFixed(2)} and bearing ${back.bearing.toFixed(1)} kept`);
+    const l2back = await locateState(page, L2D);
+    check(l2back.mode === 'follow' && l2back.pressed === 'true', '2D locate button still shows following');
+    await page.close();
+  }
+
+  // ---- 2. Not following, panned away and turned: the view is kept both ways; the 3D pan comes back to 2D.
+  {
+    const page = await openPage();
+    await setTheme(page, LIGHT);
+    await setUser(page, USER);
+    const spot = [43.0102, -78.7712];
+    await page.evaluate(spot => {window.setGroundMapBearing(52);groundMap.jumpTo({center: [spot[1], spot[0]], zoom: 14.2, bearing: 52});window.rememberMapView?.();}, spot);
+    const before = await view2d(page);
+    check(before.follow === 'idle' && near([before.lat, before.lon], spot, 2), '2D not following, away from the pad');
+    if (shots) {await page.locator(L2D).screenshot({path: `${shots}/locate-2d-idle-light.png`});}
+    const idle = await locateState(page, L2D);
+    check(contrast(idle.fg, idle.bg) >= 4.5, `light theme: the off icon reads on its button (contrast ${contrast(idle.fg, idle.bg).toFixed(1)})`);
+    await to3d(page, {centre: spot});
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem', null, {timeout: 20000});
+    let f = await canvasFacts(page);
+    check(f.follow === 'idle' && near([f.state.lat, f.state.lon], spot, 5), `3D opens on the same spot, not the pad (${f.state.lat.toFixed(4)},${f.state.lon.toFixed(4)})`);
+    check(Math.abs(f.state.zoom - before.zoom) < 0.02 && bearingClose(f.state.bearing, before.bearing), '3D keeps zoom and bearing');
+    const l3 = await locateState(page, L3D);
+    check(l3.mode === 'idle' && l3.pressed === 'false' && contrast(l3.fg, l3.bg) >= 4.5, '3D off: outline icon, readable in the light theme');
+    if (shots) {await page.locator(L3D).screenshot({path: `${shots}/locate-3d-idle-light.png`});}
+    // Heading up in 3D (a compass answers): the third icon.
+    await page.evaluate(() => {window.__gs26_user_heading_deg = 120;window.dispatchEvent(new CustomEvent('gs26-user-heading'));window.__view.setFollowMode('user-up');});
+    const up = await locateState(page, L3D);
+    check(up.mode === 'user-up' && up.pressed === 'true' && /heading up/.test(up.label) && contrast(up.fg, up.bg) >= 4.5, `3D heading up: its own icon, "${up.label}"`);
+    if (shots) {await page.locator(L3D).screenshot({path: `${shots}/locate-3d-user-up-light.png`});await page.evaluate(() => window.__view.setFollowMode('follow'));await page.locator(L3D).screenshot({path: `${shots}/locate-3d-follow-light.png`});}
+    await page.evaluate(() => window.__view.setFollowMode('idle'));
+    // Pan in 3D, then back to 2D: the 2D map shows where 3D was.
+    const moved = await page.evaluate(() => {const v = window.__view;v.target.x += 900;v.target.z -= 400;v.bearing = 75;v.render();return v.viewState();});
+    const back = await to2d(page);
+    check(near([back.lat, back.lon], [moved.lat, moved.lon], 5) && bearingClose(back.bearing, 75) && back.follow === 'idle', '3D pan and turn carry back to 2D');
+    if (shots) {await setTheme(page, DARK);await page.locator(L2D).screenshot({path: `${shots}/locate-2d-idle-dark.png`});
+      await page.evaluate(() => {window.setGroundMapFollowUser(true);window.setGroundMapOrientationMode('user');});await page.locator(L2D).screenshot({path: `${shots}/locate-2d-user-up-dark.png`});
+      await setTheme(page, LIGHT);await page.locator(L2D).screenshot({path: `${shots}/locate-2d-user-up-light.png`});
+      await page.evaluate(() => window.setGroundMapOrientationMode('north'));await page.locator(L2D).screenshot({path: `${shots}/locate-2d-follow-light.png`});}
+    await page.close();
+  }
+
+  // ---- 3. At the pad: terrain, buildings at campus zoom, a horizon that fades into the sky.
+  {
+    const page = await openPage();
+    await setUser(page, PAD);
+    await page.evaluate(() => groundMap.jumpTo({zoom: 15.6}));
+    await page.click(L2D);
+    await to3d(page);
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem' && window.__view.host.dataset.imageryReady === 'true', null, {timeout: 20000});
+    await page.waitForFunction(() => {window.__view.invalidate();return Number(window.__view.host.dataset.buildingsShown) > 0;}, null, {timeout: 10000});
+    let f = await canvasFacts(page);
+    check(near([f.state.lat, f.state.lon], PAD, 5) && f.colours > 40, `3D at the pad renders terrain and imagery (${f.colours} colours)`);
+    check(f.buildingsShown > 0, `buildings stand at campus zoom (${f.buildingsShown} shown)`);
+    // Markers at their real height: GS 120 m above the ground (sea-level altitude), the viewer 80 m
+    // above it (an ellipsoid altitude, as Android and browsers give), RRLS with no altitude.
+    const heights = await page.evaluate(async ({PAD}) => {
+      const v = window.__view, {geoidUndulation} = await import('/three/terrain.js');
+      const gs = [PAD[0] + 0.004, PAD[1] - 0.003], rrls = [PAD[0] - 0.003, PAD[1] + 0.004];
+      const groundMsl = (lat, lon) => {const l = v.local(lat, lon, v.origin[2]);return v.heightAt(l[0], l[2]) + v.origin[2];};
+      window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false},
+        {role: 'gs', lat: gs[0], lon: gs[1], live: true, alt_m: groundMsl(...gs) + 120, alt_ref: 'mean_sea_level'},
+        {role: 'rrls', lat: rrls[0], lon: rrls[1], live: true, alt_m: null, alt_ref: 'unknown'}];
+      window.dispatchEvent(new CustomEvent('gs26-map-stations'));
+      window.__gs26_user_alt = groundMsl(PAD[0], PAD[1]) + 80 + geoidUndulation(PAD[0], PAD[1]);window.__gs26_user_alt_ref = 'ellipsoid';
+      v.readPositions();v.rebuildGuide();v.render();
+      const mast = name => v.stationGroup.getObjectByName(name), gl = v.local(gs[0], gs[1], v.origin[2]);
+      return {gsAbove: mast('station-gs').position.y - 15 - v.heightAt(gl[0], gl[2]), gsDrop: !!v.stationGroup.getObjectByName('drop-station-gs'), gsLabel: v.stationLabelData.find(x => x.role === 'gs')?.label,
+        rrlsClamped: mast('station-rrls').userData.clamped, rrlsDrop: !!v.stationGroup.getObjectByName('drop-station-rrls'),
+        userAbove: Number(v.host.dataset.userAboveGround), userDrop: !!v.world.getObjectByName('drop-user'), userLabel: v.host.querySelector('.gs26-map3d-user-height')?.textContent};
+    }, {PAD});
+    check(Math.abs(heights.gsAbove - 120) < 2 && heights.gsDrop && /120 m above ground/.test(heights.gsLabel), `GS drawn 120 m above the terrain with a drop line ("${heights.gsLabel}")`);
+    check(heights.rrlsClamped === true && !heights.rrlsDrop, 'RRLS without an altitude sits on the ground, no drop line');
+    check(Math.abs(heights.userAbove - 80) <= 2 && heights.userDrop && /80 m above ground/.test(heights.userLabel || ''), `the viewer's ellipsoid altitude converts: ${heights.userAbove} m above ground ("${heights.userLabel}")`);
+    await page.evaluate(() => {window.__gs26_user_alt = null;const v = window.__view;v.readPositions();v.rebuildGuide();v.render();});
+    const clamped = await page.evaluate(() => ({alt: window.__view.host.dataset.userAltitude, drop: !!window.__view.world.getObjectByName('drop-user')}));
+    check(clamped.alt === 'none' && !clamped.drop, 'no altitude: the viewer sits on the ground (data-user-altitude="none")');
+    if (shots) {await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.phi = 1.0;v.theta = -2.0;v.distance = 1400;v.render();});await page.waitForTimeout(300);await page.locator('#card').screenshot({path: `${shots}/map-3d-buildings.png`});}
+    // Low and far: the horizon in view.
+    await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.phi = 1.45;v.distance = 9000;v.render();});
+    f = await canvasFacts(page);
+    const hz = f.horizon, diff = hz && Math.max(...[0, 1, 2].map(k => Math.abs(hz.above[k] - hz.below[k])));
+    check(hz && diff <= 24, `no hard horizon edge: sky ${hz?.above} meets the far ground ${hz?.below} (step ${diff})`);
+    check(hz && hz.sky.join() !== hz.above.join(), `the sky is a gradient (top ${hz?.sky}, at the horizon ${hz?.above})`);
+    if (shots) await page.locator('#card').screenshot({path: `${shots}/map-3d-pad-horizon.png`});
+    await page.close();
+  }
+
+  // ---- 4. No location: 3D still opens on the pad with ground.
+  {
+    const page = await openPage();
+    await to3d(page);
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem', null, {timeout: 20000});
+    const f = await canvasFacts(page);
+    check(f.follow === 'idle' && f.colours > 20 && f.userAt === null, `no location: ground renders (${f.colours} colours), no viewer marker`);
+    await setTheme(page, DARK);
+    const off = await locateState(page, L3D);
+    check(off.mode === 'idle' && contrast(off.fg, off.bg) >= 4.5, `dark theme: the 3D off icon reads on its button (contrast ${contrast(off.fg, off.bg).toFixed(1)})`);
+    if (shots) await page.locator(L3D).screenshot({path: `${shots}/locate-3d-idle-dark.png`});
+    await page.close();
+  }
+
+  // ---- 5. Build 44's blank 3D: no DEM and an imagery tile that never answers; no track or launch site.
+  {
+    const page = await openPage({hangTiles: true});
+    await setUser(page, USER);
+    await page.click(L2D);
+    await page.evaluate(async ({PAD}) => {
+      const m = await import('/three/map-3d.js');window.__m = m;
+      window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false}];
+      const view = m.setMapViewMode(document.getElementById('gs26-map-3d'), '3d', {map2d: document.getElementById('ground-map'), lowPower: true});window.__view = view;
+      // map_3d.rs with no track and no terrain status: no origin, no DEM.
+      view.setOrigin(null);view.setTerrain({available: false, reason: 'no point to fetch terrain around'}, null, null);
+    }, {PAD});
+    let f = await canvasFacts(page);
+    check(f.source === 'pending' && f.colours > 3, `while the ground loads it is already drawn (${f.colours} colours, ${f.source})`);
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource !== 'pending', null, {timeout: 10000});
+    f = await canvasFacts(page);
+    check(f.source === 'flat-imagery' && f.colours > 3 && f.follow === 'follow' && f.userAt && Math.abs(f.userAt[1] - f.size[1] / 2) < 4, `after the tile probe times out: flat ground, camera on the viewer (${f.source}, ${f.colours} colours)`);
+    check(Math.abs(f.state.lat - USER[0]) < 1e-4, 'the view stays on the viewer');
+    check(f.log.some(l => l.startsWith('no-dem:')) && f.log.some(l => l.startsWith('imagery-slow:')), `the missing DEM and the slow imagery are logged: ${JSON.stringify(f.log)}`);
+    const origin = await page.evaluate(() => window.__view.origin.slice(0, 2));
+    check(near(origin, PAD, 1), 'with no track or launch site the scene is placed at the saved pad, never 0,0');
+    // A camera that is not a number is put right and logged.
+    await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.target.x = NaN;v.render();});
+    f = await canvasFacts(page);
+    check(Number.isFinite(f.state.lat) && f.log.some(l => l.startsWith('camera-invalid:')), 'an invalid camera is reset and logged');
+    // The view asks for ground at the viewer when it is far from the ground built so far.
+    const close = await page.evaluate(() => {const v = window.__view;v.setFollowMode('follow');v.render();return v.wantedTerrainCentre();});
+    check(close && near(close, PAD, 1), `2 km out the ground stays where it is (${close})`);
+    const away = [42.93, -78.75];
+    const wanted = await page.evaluate(away => {window.__gs26_user_lat = away[0];window.__gs26_user_lon = away[1];const v = window.__view;v.readPositions();v.render();return v.wantedTerrainCentre();}, away);
+    check(wanted && near(wanted, away, 120), `the view asks for ground around the viewer when far from it (${wanted})`);
+    await page.close();
+  }
+  if (failures.length) throw Error(`${failures.length} check(s) failed:\n${failures.join('\n')}`);
+  console.log('PASS 2D/3D switch keeps the view and follow mode both ways; locate icons per mode in light and dark; 3D renders terrain, imagery, buildings and a soft horizon at the viewer, at the pad and with no location; the build 44 blank 3D is fixed and logged');
+} finally {await browser.close();}

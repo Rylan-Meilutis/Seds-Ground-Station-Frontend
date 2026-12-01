@@ -1537,6 +1537,50 @@ Both views have the same on-map controls, top right below the view buttons
 (`--gs26-map-ctrl-top`): zoom in/out, **locate** (off → follow me → follow me
 with the map turned to the device heading → off; dragging the map ends
 following) and the **compass** (shown when the map is turned; resets north up).
+The locate button shows its mode the same way in both views: off is an outline
+arrow on the theme's button colours; following is a filled arrow, white on a
+solid blue button (`#1d4ed8`, with a light blue ring) that stands out in light
+and dark themes; heading up is an upright filled arrow on the same blue. Its
+label and tooltip say the mode ("Not following your location. Tap to follow",
+"Following your location. Tap for heading up", "Following your location,
+heading up. Tap to stop following") and `aria-pressed` is true while following.
+
+Switching 2D ↔ 3D keeps the view: the same centre (the viewer while
+following), the same ground scale (the 2D zoom becomes the 3D camera distance
+that shows the ground at that scale, and back), the same bearing and the same
+follow mode (`getGroundMapViewState` / `applyGroundMapViewState` on the 2D
+runtime, `viewState` / `setViewState` on the 3D view); 3D also keeps its own
+tilt for the next switch. Only the locate button (or `R` in 3D) moves the view.
+
+The 3D ground follows the view: when the view centre (the viewer while
+following) is more than about a third of the ground square from the ground
+built so far, the view asks for ground there (`wantedTerrainCentre`) and the
+app fetches the heightmap and buildings around that point. The scene is placed
+at the track's first fix, else the station's launch site (the terrain status
+check point), else the saved pad, else the viewer; never at 0,0. Plain ground
+is drawn at once while the real ground loads, and with no DEM the flat imagery
+ground goes up after at most 2.5 s even when the first imagery tile has not
+arrived. A gradient sky and haze fade the far ground into the horizon. Load
+and camera problems (no DEM or buildings from the station and why, imagery
+tiles that do not load, a camera that is not a number or under the ground, a
+lost WebGL context) are written to the app's log (`3D map:` lines in
+frontend.log), at most once a minute each.
+
+Markers stand at their real height in 3D: the viewer (the device's GPS
+altitude), the ground station and RRLS (`altitude_m` with `altitude_reference`
+from `GET /api/antenna/status`) and the live rocket, each converted to the
+terrain's datum (orthometric, EGM96: the DEM's) by
+`station_ui/rendering/three/terrain.js`. Ellipsoid heights (Android, the
+browser's Geolocation API, a station fix marked `ellipsoid`) lose the EGM96
+geoid height from a bundled 1-degree grid (0.45 m RMS, under 2 m for 99 % of
+the Earth against NGA's 15-minute grid; `scripts/build_geoid_grid.py`); iOS
+and macOS report mean sea level already; an unknown reference is taken as
+mean sea level. A marker more than 10 m above the ground (a phone GPS's
+vertical error) gets a thin line down to the ground and its height above
+ground in its label; nearer, under the ground, without an altitude or over
+flat stand-in ground (no DEM) it sits on the ground. Buildings are drawn with
+light walls shaded by their direction to a low south-west sun, darker at the
+foot, and dark slate roofs (the station's tiles carry no colours).
 The viewer is a blue dot with a heading fan, the rocket a glyph pointing along
 its last movement (upright while it has not moved), drawn the same in 2D and 3D
 (`GS26_ROCKET_PATH` / `ROCKET_PATH`). The heading comes from the native compass
@@ -1570,9 +1614,9 @@ the pad ("Offline map data on the ground station", `GET /api/terrain/status`).
 The terrain is drawn at true scale (no vertical exaggeration). Around a flat
 launch site it looks flat because it is: the reference site's 12 km DEM square
 (31.758, -102.046) spans 806–878 m, about 70 m of relief over 12 km. When the
-station has no DEM for the area the view says nothing on the map; the
-`data-terrain-source` attribute of the view (`dem`, `flat-imagery`, `generic`)
-tells which ground is shown.
+station has no DEM for the area the view says nothing on the map (the app's
+log says why); the `data-terrain-source` attribute of the view (`pending`,
+`dem`, `flat-imagery`, `generic`) tells which ground is shown.
 
 ### `GET /api/terrain/heightmap`
 

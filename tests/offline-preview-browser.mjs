@@ -116,7 +116,7 @@ try {
  await page.getByText('Replay: stations.gsreplay',{exact:true}).waitFor();
  await open('Map');
  await page.waitForFunction(()=>Array.isArray(window.__gs26_pending_stations)&&window.__gs26_pending_stations.length===2,null,{timeout:20000});
- assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations),[{role:'gs',lat:31.7535,lon:-102.0505,live:true},{role:'rrls',lat:31.7552,lon:-102.0418,live:false}]);
+ assert.deepEqual(await page.evaluate(()=>window.__gs26_pending_stations),[{role:'gs',lat:31.7535,lon:-102.0505,live:true,alt_m:884,alt_ref:'unknown'},{role:'rrls',lat:31.7552,lon:-102.0418,live:false,alt_m:null,alt_ref:'unknown'}]);
  // The coordinates are listed on the Data tab (the layout's GPS category), not over the map.
  assert.equal(await page.locator('.gs26-map-stations, .gs26-positions-card').count(),0,'no coordinates on the map tab');
  await open('Data');

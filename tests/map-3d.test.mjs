@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries, overlayStyle, apogeeOf, trackUntil, phaseColor,
   LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
-  USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement} from '../station_ui/rendering/three/map-3d.js';
+  USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
+  LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
+  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -145,3 +147,78 @@ assert.equal(hBox.h({alpha: 90, absolute: true}, 0), 270, 'alpha turns counter-c
 assert.equal(hBox.h({alpha: 0, absolute: true}, 90), 90, 'landscape adds the screen rotation');
 assert.equal(hBox.h({alpha: null}, 0), null);
 console.log('PASS compass heading from device orientation');
+
+// ---- the locate button: the same icons, colours and labels on both maps, one per mode
+for (const [name, value] of Object.entries({GS26_LOCATE_ICON_IDLE: LOCATE_ICON_IDLE, GS26_LOCATE_ICON_FOLLOW: LOCATE_ICON_FOLLOW, GS26_LOCATE_ICON_USER_UP: LOCATE_ICON_USER_UP})) {
+  assert(source.includes(`const ${name} = '${value}';`), `${name} matches the 3D map`);
+}
+assert(source.includes(`GS26_LOCATE_ACTIVE_BACKGROUND = "${LOCATE_ACTIVE_BACKGROUND}", GS26_LOCATE_ACTIVE_TEXT = "${LOCATE_ACTIVE_TEXT}", GS26_LOCATE_ACTIVE_RING = "${LOCATE_ACTIVE_RING}"`));
+assert.equal(new Set(Object.values(LOCATE_ICONS)).size, 3, 'three distinct icons');
+assert(LOCATE_ICON_IDLE.includes('fill="none"') && LOCATE_ICON_FOLLOW.includes('fill="currentColor"'), 'off is an outline, following is filled');
+const lStart = source.indexOf('function locateLabel('), lEnd = source.indexOf('/** Shows a mode on a locate button');
+const lBox = {};vm.runInNewContext(source.slice(lStart, lEnd) + ';this.label=locateLabel;', lBox);
+for (const mode of ['idle', 'follow', 'user-up']) for (const compass of [true, false]) assert.equal(lBox.label(mode, compass), locateLabel(mode, compass), `2D and 3D labels: ${mode}`);
+assert.match(locateLabel('idle'), /^Not following/);assert.match(locateLabel('follow', true), /^Following your location\. Tap for heading up/);
+assert.match(locateLabel('user-up'), /heading up/);
+// WCAG contrast of the icon on its background: following (fixed colours) and off (the theme's
+// button colours, which the theme already keeps at 4.5:1) in a dark and a light theme.
+const lum = hex => {const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];};
+const contrast = (a, b) => {const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);return (x + 0.05) / (y + 0.05);};
+assert(contrast(LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_BACKGROUND) >= 4.5, 'following: white on blue');
+for (const [theme, button, panel] of [['dark', '#111827', '#0b1220'], ['light', '#f1f5f9', '#ffffff']]) {
+  assert(contrast(LOCATE_ACTIVE_BACKGROUND, button) >= 1.8 || contrast(LOCATE_ACTIVE_RING, button) >= 1.8, `${theme}: the following button stands out from the off one`);
+  assert(contrast(LOCATE_ACTIVE_BACKGROUND, panel) >= 3 || contrast(LOCATE_ACTIVE_RING, panel) >= 3, `${theme}: the following button stands out from the map controls' panel`);
+}
+console.log('PASS locate icons, colours and labels shared by both maps, with contrast in light and dark themes');
+
+// ---- the view across the 2D/3D switch: zoom <-> camera distance at the same ground scale
+assert(Math.abs(metresPerPixel(0, 0) - 78271.517) < 0.01, "MapLibre's 512 px tiles");
+for (const [zoom, lat] of [[3, 0], [12.5, 43.0008], [17.2, -33.9], [20, 60]]) {
+  const d = distanceForZoom(zoom, lat, 700);
+  assert(Math.abs(zoomForDistance(d, lat, 700) - zoom) < 1e-9, `round trip at zoom ${zoom}`);
+  assert(Math.abs(zoomForDistance(d * 2, lat, 700) - (zoom - 1)) < 1e-9, 'twice as far is one zoom out');
+}
+// What the browser test checks end to end: the 2D map's state in, the same state out.
+const view2d = {lat: 42.9625, lon: -77.364, zoom: 15.25, bearing: 37, follow: 'follow'};
+assert.deepEqual(normalizeViewState(view2d), view2d);
+assert.equal(normalizeViewState({...view2d, follow: 'nonsense'}).follow, 'idle');
+assert.equal(normalizeViewState({...view2d, bearing: -10}).bearing, 350);
+assert.equal(normalizeViewState({lat: NaN, lon: 1, zoom: 3}), null);assert.equal(normalizeViewState(null), null);
+// The 2D map's side (static/ground_map/07): read its view, take the 3D view as is, no re-centring.
+const vStart = source.indexOf('// ---- the view across the 2D/3D switch'), vEnd = source.indexOf('\n', source.indexOf('function applyGroundMapViewState')) ;
+const fake = {center: {lat: 42.98, lng: -77.36}, zoom: 13, bearing: 0, jumps: [], getCenter() {return this.center;}, getZoom() {return this.zoom;}, getBearing() {return this.bearing;},
+  jumpTo(o) {this.jumps.push(o);this.center = {lat: o.center[1], lng: o.center[0]};this.zoom = o.zoom;this.bearing = o.bearing;}};
+const box2d = {groundMap: fake, mapBearingDeg: 0, followUserEnabled: false, orientationMode: 'north', followEnableGuardUntilMs: 0, followCameraCenterLocked: false, pendingUserUpRealign: false,
+  lastMapView: null, lastMapZoom: null, rasterFallbackCenterLat: null, rasterFallbackCenterLon: null, rasterFallbackZoom: null, followCalls: 0, window: {dispatchEvent() {}}, CustomEvent: class {},
+  usingRasterFallback: () => false, normalizeAngle: courseBox.normalizeAngle, shortestAngleDiff: (a, b) => {let d = courseBox.normalizeAngle(b) - courseBox.normalizeAngle(a);if (d > 180) d -= 360;if (d < -180) d += 360;return d;},
+  markInternalCameraUpdate() {}, rememberMapView() {}, syncWindowMapControlState() {}, persistMapState() {}, updateCenterControlAppearance() {}, rememberRasterFallbackView() {}, renderRasterFallbackMap() {}};
+box2d.centerControlMode = () => box2d.followUserEnabled && box2d.orientationMode === 'user' ? 'user-up' : box2d.followUserEnabled ? 'follow' : 'idle';
+box2d.applyFollowUserIfPossible = () => {box2d.followCalls++;};
+const fnSrc = source.slice(vStart, source.indexOf('\n}\n', source.indexOf('function applyGroundMapViewState')) + 3);
+vm.runInNewContext(`var groundMap=this.groundMap,mapBearingDeg=this.mapBearingDeg,followUserEnabled=false,orientationMode='north',followEnableGuardUntilMs=0,followCameraCenterLocked=false,pendingUserUpRealign=false,lastMapView=null,lastMapZoom=null,rasterFallbackCenterLat=null,rasterFallbackCenterLon=null,rasterFallbackZoom=null;
+var usingRasterFallback=this.usingRasterFallback,normalizeAngle=this.normalizeAngle,shortestAngleDiff=this.shortestAngleDiff,markInternalCameraUpdate=this.markInternalCameraUpdate,rememberMapView=this.rememberMapView,syncWindowMapControlState=this.syncWindowMapControlState,persistMapState=this.persistMapState,updateCenterControlAppearance=this.updateCenterControlAppearance,rememberRasterFallbackView=this.rememberRasterFallbackView,renderRasterFallbackMap=this.renderRasterFallbackMap,applyFollowUserIfPossible=this.applyFollowUserIfPossible;
+function centerControlMode(){return followUserEnabled&&orientationMode==='user'?'user-up':followUserEnabled?'follow':'idle';}
+${fnSrc};this.get=()=>JSON.stringify(getGroundMapViewState());this.apply=applyGroundMapViewState;this.state=()=>JSON.stringify({followUserEnabled,orientationMode,mapBearingDeg});`, box2d);
+const get2d = () => JSON.parse(box2d.get()), state2d = () => JSON.parse(box2d.state());
+assert.deepEqual(get2d(), {lat: 42.98, lon: -77.36, zoom: 13, bearing: 0, follow: 'idle'});
+// 3D -> 2D: the 3D view (centred on the user, following, turned 37 degrees) is taken as it is.
+assert.equal(box2d.apply(view2d), true);
+assert.deepEqual(JSON.parse(JSON.stringify(fake.jumps.at(-1))), {center: [-77.364, 42.9625], zoom: 15.25, bearing: 37}, 'one jump to the same centre, zoom and bearing');
+assert.deepEqual(state2d(), {followUserEnabled: true, orientationMode: 'manual', mapBearingDeg: 37});
+assert.equal(box2d.followCalls, 1, 'following resumes on the user');
+assert.deepEqual(get2d(), view2d, '2D -> 3D reads back what 3D handed over');
+box2d.apply({...view2d, follow: 'user-up'});assert.equal(get2d().follow, 'user-up');
+box2d.apply({...view2d, follow: 'idle', bearing: 0});assert.deepEqual(state2d(), {followUserEnabled: false, orientationMode: 'north', mapBearingDeg: 0});
+assert.equal(box2d.apply({lat: 'x'}), false);
+console.log('PASS view handoff: zoom <-> distance, the 2D map reads and takes a view without re-centring');
+
+// ---- the 3D map's log: rate-limited per kind
+resetReports();
+assert.equal(report3d('no-dem', 'a', 0), true);assert.equal(report3d('no-dem', 'b', 30000), false, 'once a minute per kind');
+assert.equal(report3d('camera-invalid', 'c', 30000), true, 'other kinds still log');assert.equal(report3d('no-dem', 'd', 61000), true);
+resetReports();
+// ---- the horizon: a sky gradient from the haze colour up, and haze that ends the ground in it
+assert.equal('#' + skyColorAt(0).getHexString(), SKY_HORIZON, 'the sky starts at the haze colour');
+assert(skyColorAt(0.6).b < skyColorAt(0).b && skyColorAt(0.6).r < skyColorAt(0).r, 'deeper blue overhead');
+for (const d of [300, 2500, 6000, 40000]) {const h = hazeRange(d, 12000);assert(h.near > d * 0.8 && h.far > h.near && h.far < 160000, `haze at ${d} m`);}
+console.log('PASS 3D log rate limit, sky gradient and haze');

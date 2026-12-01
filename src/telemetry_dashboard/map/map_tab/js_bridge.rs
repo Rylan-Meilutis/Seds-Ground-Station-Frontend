@@ -39,6 +39,46 @@ pub(super) fn apply_map_js_config(script: &str, cfg: &MapJsConfig) -> String {
         .replace("__TRACKED_ASSET_TITLE__", &cfg.tracked_asset_label)
 }
 
+/// The viewer's and the rocket's altitudes for the 3D map (metres; None:
+/// none known), with the viewer's datum (`mean_sea_level`, `ellipsoid` or
+/// `unknown`; station_ui/rendering/three/terrain.js converts). The 2D map
+/// has no use for them, so only the 3D view hears about the change.
+pub(crate) fn marker_altitudes_js(
+    user: Option<f64>,
+    user_reference: &str,
+    rocket: Option<f64>,
+) -> String {
+    let num = |v: Option<f64>| {
+        v.filter(|v| v.is_finite())
+            .map(|v| format!("{v}"))
+            .unwrap_or_else(|| "null".into())
+    };
+    let user_reference = serde_json::to_string(user_reference).unwrap_or_else(|_| "null".into());
+    format!(
+        "(function(){{try{{window.__gs26_user_alt={};window.__gs26_user_alt_ref={user_reference};window.__gs26_rocket_alt={};window.__gs26_rocket_alt_ref='unknown';window.dispatchEvent(new CustomEvent('gs26-map-markers'));}}catch(e){{}}}})();",
+        num(user),
+        num(rocket)
+    )
+}
+
+/// The datum of this device's own altitude: CoreLocation reports mean sea
+/// level; Android and the browser's Geolocation API the WGS84 ellipsoid;
+/// GeoClue (from NMEA GGA) mean sea level; Windows does not say.
+pub(crate) const fn user_altitude_reference() -> &'static str {
+    if cfg!(any(
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "linux"
+    )) && !cfg!(target_arch = "wasm32")
+    {
+        "mean_sea_level"
+    } else if cfg!(any(target_os = "android", target_arch = "wasm32")) {
+        "ellipsoid"
+    } else {
+        "unknown"
+    }
+}
+
 pub(crate) fn js_update_markers(r_lat: f64, r_lon: f64, u_lat: f64, u_lon: f64) {
     // Always cache the most recent values so the JS side can apply them later.
     js_eval(&format!(
@@ -154,4 +194,24 @@ pub(super) async fn read_window_string_native(key: &str) -> Option<String> {
         .await
         .ok()
         .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod marker_altitude_tests {
+    use super::*;
+
+    #[test]
+    fn altitudes_reach_the_3d_view_with_their_datum() {
+        let js = marker_altitudes_js(Some(212.5), "ellipsoid", None);
+        assert!(
+            js.contains("__gs26_user_alt=212.5")
+                && js.contains("__gs26_user_alt_ref=\"ellipsoid\"")
+        );
+        assert!(js.contains("__gs26_rocket_alt=null") && js.contains("gs26-map-markers"));
+        assert!(
+            marker_altitudes_js(Some(f64::NAN), "unknown", Some(300.0))
+                .contains("__gs26_user_alt=null;")
+        );
+        assert!(["mean_sea_level", "ellipsoid", "unknown"].contains(&user_altitude_reference()));
+    }
 }

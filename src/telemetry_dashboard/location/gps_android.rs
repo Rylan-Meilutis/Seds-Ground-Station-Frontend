@@ -155,6 +155,14 @@ pub fn latest_fix_time_ms() -> Option<i64> {
     (fixed_at != 0).then_some(fixed_at as i64)
 }
 
+/// The GPS altitude alone (height above the WGS84 ellipsoid, as Android's
+/// `Location.getAltitude()` gives it), never the barometric estimate: the 3D
+/// map places the viewer by it.
+pub fn latest_gps_altitude_m() -> Option<f64> {
+    let gps = f64::from_bits(GPS_ALT_BITS.load(Ordering::Relaxed));
+    gps.is_finite().then_some(gps)
+}
+
 pub fn latest_altitude_m() -> Option<f64> {
     let baro = f64::from_bits(BARO_ALT_BITS.load(Ordering::Relaxed));
     if baro.is_finite() {
