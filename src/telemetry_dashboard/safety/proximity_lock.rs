@@ -861,7 +861,7 @@ pub(crate) fn problems(
         Participation::Participating => match result {
             Some(Err(Unknown::NoFix)) | None => out.push((
                 ProblemKey::NoFix,
-                "Proximity lock: this device has no GPS fix, so the station sees it as \"cannot tell\".".to_owned(),
+                "Proximity lock: this device's location is stale and won't be used.".to_owned(),
                 DEVICE_PROBLEM_GRACE_MS,
             )),
             Some(Ok(true)) => out.push((
@@ -964,6 +964,89 @@ pub(crate) fn command_lists_text(status: &Status) -> Vec<String> {
 pub(crate) fn remaining_text(expires_ms: i64, now_ms: i64) -> String {
     let s = (expires_ms - now_ms).max(0) / 1000;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+// ---------------------------------------------------------------------------
+// Actions tab: devices whose position the station cannot use
+
+/// Who is looking: what the station's session says about this account.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Viewer {
+    pub admin: bool,
+    pub send_commands: bool,
+    pub username: Option<String>,
+}
+
+impl Viewer {
+    pub(crate) fn current() -> Self {
+        let status = crate::auth::current_status();
+        Self {
+            admin: crate::auth::is_admin(),
+            send_commands: status.permissions.send_commands,
+            username: status.username.filter(|name| !name.trim().is_empty()),
+        }
+    }
+}
+
+/// One device the station has as "position unknown".
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StaleDevice {
+    pub id: String,
+    /// The short line: the device's name from the station, nothing more.
+    pub text: String,
+    /// Behind the (i) button: whose device, the station's reason and what
+    /// the lock does with unknown devices.
+    pub detail: String,
+}
+
+/// The Actions-tab warnings: participating devices the station has as
+/// unknown (no recent fix, not reporting, cannot tell) while the lock is on.
+/// Only accounts that may send commands (administrators included) and the
+/// device's own user see one. The list follows the station's status, so a
+/// warning goes away by itself when a fresh fix arrives.
+pub(crate) fn stale_devices(status: Option<&Status>, viewer: &Viewer) -> Vec<StaleDevice> {
+    let Some(status) = status.filter(|s| s.settings.enabled) else {
+        return Vec::new();
+    };
+    let policy = match status.settings.stale_policy {
+        StalePolicy::Warn => "While a device is unknown the lock only warns about it.",
+        StalePolicy::Block if status.pad.is_some() => {
+            "While a device is unknown the station refuses the gated commands."
+        }
+        StalePolicy::Block => {
+            "No pad location is set, so the lock only warns about unknown devices."
+        }
+    };
+    status
+        .devices
+        .iter()
+        .filter(|d| d.state == DeviceState::Unknown && d.ignored.is_none())
+        .filter(|d| {
+            viewer.admin
+                || viewer.send_commands
+                || viewer.username.as_deref().is_some_and(|me| me == d.user)
+        })
+        .map(|d| {
+            let mut detail = Vec::new();
+            if !d.user.is_empty() {
+                detail.push(format!("{} belongs to {}.", d.name, d.user));
+            }
+            if let Some(reason) = d.unknown_reason.as_deref().filter(|r| !r.trim().is_empty()) {
+                detail.push(format!("Station: {reason}."));
+            }
+            detail.push(policy.to_owned());
+            detail
+                .push("This clears by itself when the device reports a fresh location.".to_owned());
+            StaleDevice {
+                id: d.id.clone(),
+                text: format!(
+                    "Proximity lock: {} location is stale and won't be used.",
+                    d.name
+                ),
+                detail: detail.join("\n\n"),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

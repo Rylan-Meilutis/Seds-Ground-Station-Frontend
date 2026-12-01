@@ -9,6 +9,22 @@ impl LocalStation {
         let at = self.wrap(self.position(wall));
         Some(match path {
             "/api/auth/session" => self.session_status(),
+            // A replay shows the station settings it snapshotted (writes are
+            // refused as read-only replay); demo mode has none to show.
+            "/api/station/settings/access" => {
+                let settings: Vec<Value> = [
+                    ("flight_profile", "mission"),
+                    ("fill_targets", "mission"),
+                    ("auto_zero", "loadcells"),
+                    ("kg50_input", "loadcells"),
+                    ("gse_config", "sequences"),
+                    ("apogee_planner_run", "flight"),
+                ]
+                .iter()
+                .map(|(id, section)| json!({"id": id, "section": section, "label": "", "requires": [], "editable": true}))
+                .collect();
+                json!({"version": 1, "settings": settings})
+            }
             "/flightstate" => self.state_frames(wall).0,
             "/api/recent" => self.recent(wall),
             "/api/boards" => self.board_json(wall),

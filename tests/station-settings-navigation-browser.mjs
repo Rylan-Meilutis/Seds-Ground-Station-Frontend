@@ -18,7 +18,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
- const categories=[['Fill & launch','Fill targets, flight profile, launch site, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Administration','Users, locations, permissions']];
+ const categories=[['Fill & launch','Fill targets, flight profile, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Administration','Users, locations, launch site, permissions']];
  async function open(width,height){
   const context=await browser.newContext({viewport:{width,height}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
@@ -134,25 +134,71 @@ fixture+=`try {
   assert.deepEqual(errors,[]);await context.close();
  }
 
- // No command permission and not an administrator: no Administration row; the
- // permission reasons are shown on the pages.
+ // Only what the account may change (the station's /api/station/settings/access): no
+ // read-only, disabled or "needs permission" rows, and no category left empty.
+ const readOnlyText=/Read only|Administrator required|administrator only|requires command permission|permission is required|access is required|cannot change|An administrator (changes|can pair)|need an administrator/i;
+ async function sectionsOf(list){return list.getByRole('button').evaluateAll(b=>b.map(x=>x.getAttribute('aria-label')));}
+ async function visit(page,list,name,label){
+  await list.getByRole('button',{name,exact:true}).click();
+  const body=station(page);await back(page).waitFor();await page.waitForTimeout(1200);
+  const text=await body.innerText();
+  assert.doesNotMatch(text,readOnlyText,label+' '+name+': no read-only or needs-permission copy');
+  assert.equal(await body.locator('fieldset:disabled [data-station-parameter],[data-station-parameters-readonly],[data-planner-read-only]').count(),0,label+' '+name);
+  return body;
+ }
+ // View only: nothing of the station's to change; only this device's proximity choice.
  {
-  session.roles=[];session.permissions.send_commands=false;
+  session.roles=[];session.permissions.send_commands=false;session.allowed_commands=[];session.can_view_calibration=false;session.can_edit_calibration=false;
   const {context,page,errors}=await open(375,667);
   const list=await settings(page);
-  assert.equal(await list.getByRole('button',{name:'Administration',exact:true}).count(),0);
-  assert.equal(await list.getByRole('button').count(),categories.length-1);
-  await list.getByRole('button',{name:'Fill & launch',exact:true}).click();
-  await station(page).locator('[data-station-parameters-readonly]').waitFor();
-  assert.equal(await station(page).getByRole('button',{name:'Apply to flight computer',exact:true}).isDisabled(),true);
-  await back(page).click();
-  await list.getByRole('button',{name:'Loadcells',exact:true}).click();
-  await page.locator('[data-loadcell-zero] .gs-disabled-reason').waitFor();
-  assert.match(await page.locator('[data-loadcell-zero] .gs-disabled-reason').innerText(),/^Changing unavailable: /);
-  if(artifacts)await page.screenshot({path:artifacts+'/station-settings-view-only-phone-375.png',fullPage:true});
+  assert.deepEqual(await sectionsOf(list),['Safety'],'view only: only the section it can use, no empty categories');
+  const body=await visit(page,list,'Safety','view-only');
+  await body.locator('[data-proximity-user]').waitFor();
+  assert.equal(await body.locator('[data-proximity-enabled]').count(),0,'no station proximity settings');
+  assert.equal(await body.locator('[data-station-parameter]').count(),0);
+  if(artifacts)await page.screenshot({path:artifacts+'/settings-access-view-only.png',fullPage:true});
   assert.deepEqual(errors,[]);await context.close();
-  session.roles=['admin'];session.permissions.send_commands=true;
  }
- console.log('PASS Ground Station settings: category list like Client (icon, title, summary, chevron), each category a page with Back, no overlap, check rows, sentence case, selects for long choices, Actions Disabled and permission reasons, at 1280, 440 and 375 px');
+ // An operator (command permission; command list Abort and StationMode; no calibration or
+ // clock permission): its settings only.
+ {
+  session.roles=[];session.permissions.send_commands=true;session.allowed_commands=['Abort','StationMode'];
+  const {context,page,errors}=await open(1280,1000);
+  const list=await settings(page);
+  assert.deepEqual(await sectionsOf(list),['Fill & launch','Loadcells','Sequences & limits','Flight','Network & clocks','Safety','Mode']);
+  let body=await visit(page,list,'Fill & launch','operator');
+  await body.getByRole('heading',{name:'Fill targets',exact:true}).waitFor();
+  await body.locator('[data-station-parameter="n2o_regulator_set_psi"]').waitFor();
+  assert.equal(await body.locator('[data-launch-site]').count(),0,'the launch site is with the station locations');
+  if(artifacts)await page.screenshot({path:artifacts+'/settings-access-operator.png',fullPage:true});
+  await back(page).click();
+  body=await visit(page,list,'Loadcells','operator');
+  await body.getByLabel('Fill cutoff loadcell',{exact:true}).waitFor();
+  assert.equal(await body.getByLabel('50 kg input',{exact:true}).count(),0,'no calibration-edit settings');
+  assert.equal(await body.locator('[data-loadcell-zero],[data-mcp-vref]').count(),0);
+  assert.equal(await body.getByRole('button',{name:'Open Calibration page',exact:true}).count(),0);
+  await back(page).click();
+  body=await visit(page,list,'Sequences & limits','operator');
+  await back(page).click();
+  body=await visit(page,list,'Network & clocks','operator');
+  assert.equal(await body.getByRole('heading',{name:'Station clocks',exact:true}).count(),0);
+  assert.equal(await body.getByRole('heading',{name:'Station pairing',exact:true}).count(),0);
+  await back(page).click();
+  body=await visit(page,list,'Safety','operator');
+  assert.equal(await body.locator('[data-proximity-enabled]').count(),0);
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ // An administrator: everything.
+ {
+  session.roles=['admin'];session.permissions.send_commands=true;session.allowed_commands=[];
+  const {context,page,errors}=await open(1280,1000);
+  const list=await settings(page);
+  assert.deepEqual(await sectionsOf(list),categories.map(([name])=>name));
+  await list.getByRole('button',{name:'Safety',exact:true}).click();
+  await station(page).locator('[data-proximity-enabled]').waitFor();
+  if(artifacts)await page.screenshot({path:artifacts+'/settings-access-admin.png',fullPage:true});
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ console.log('PASS Ground Station settings: category list like Client (icon, title, summary, chevron), each category a page with Back, no overlap, check rows, sentence case, selects for long choices, Actions Disabled reasons, only the settings each account may change (view-only, operator, administrator), at 1280, 440 and 375 px');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

@@ -25,13 +25,11 @@ fn the_station_list_decodes_and_groups_into_cards() {
     );
     assert!(items.iter().all(|p| p.editable && !p.configured));
     assert!(groups(&list, "loadcells").is_empty());
-    assert_eq!(read_only_reason(&items.to_vec()), None);
+    // An account that may not change them gets no card at all, not a
+    // read-only one.
     let viewer: List = decode("station-parameters/list-viewer");
-    let cards = groups(&viewer, "mission");
-    assert_eq!(
-        read_only_reason(&cards[0].1),
-        Some("Read only: changing these requires command permission.".into())
-    );
+    assert!(viewer.parameters.iter().all(|p| !p.editable));
+    assert!(groups(&viewer, "mission").is_empty());
 }
 
 #[test]
@@ -144,16 +142,21 @@ struct HostProps {
 
 #[allow(non_snake_case)]
 fn Host(props: HostProps) -> Element {
-    let (name, items) = groups(&props.list, "mission").remove(0);
-    let parameters: Vec<Parameter> = items.into_iter().cloned().collect();
+    let cards: Vec<(String, Vec<Parameter>)> = groups(&props.list, "mission")
+        .into_iter()
+        .map(|(name, items)| (name, items.into_iter().cloned().collect()))
+        .collect();
     rsx! {
-        ParameterGroup {
-            name,
-            parameters,
-            revision: props.list.revision,
-            theme: super::super::layout::ThemeConfig::default(),
-            on_saved: move |_| {},
-            on_reload: move |_| {},
+        for (name, parameters) in cards {
+            ParameterGroup {
+                key: "{name}",
+                name: name.clone(),
+                parameters,
+                revision: props.list.revision,
+                theme: super::super::layout::ThemeConfig::default(),
+                on_saved: move |_| {},
+                on_reload: move |_| {},
+            }
         }
     }
 }
@@ -183,10 +186,13 @@ fn a_group_renders_one_card_with_help_behind_info() {
     assert!(html.contains("Default (750 psi)"));
     assert!(html.contains("data-station-parameters-save"));
     assert!(!html.contains("Read only"));
+    // An account that may not change them sees no card at all.
     let viewer = render(decode("station-parameters/list-viewer"));
-    assert!(viewer.contains("Read only: changing these requires command permission."));
-    assert!(!viewer.contains("data-station-parameters-save"));
-    assert!(viewer.contains("disabled"));
+    assert!(
+        !viewer.contains("data-station-parameters-group"),
+        "{viewer}"
+    );
+    assert!(!viewer.contains("Read only") && !viewer.contains("data-station-parameters-save"));
 }
 
 #[test]

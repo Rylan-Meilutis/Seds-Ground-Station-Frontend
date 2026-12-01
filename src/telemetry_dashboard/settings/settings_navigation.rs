@@ -52,14 +52,14 @@ impl StationSection {
     /// The one-line summary under the category row.
     pub(super) fn summary(self) -> &'static str {
         match self {
-            Self::Mission => "Fill targets, flight profile, launch site, supply",
+            Self::Mission => "Fill targets, flight profile, supply",
             Self::Loadcells => "Zeroing, DAQ input, fill cutoff, reference",
             Self::Sequences => "GSE sequences and pressure limits",
             Self::Flight => "Apogee planner, simulations, signal loss",
             Self::Network => "Pairing, shared settings, clocks",
             Self::Safety => "Proximity lock and safety rules",
             Self::Mode => "Operating mode and simulation",
-            Self::Administration => "Users, locations, permissions",
+            Self::Administration => "Users, locations, launch site, permissions",
         }
     }
     /// The category row's icon (an SVG path in a 24 x 24 box).

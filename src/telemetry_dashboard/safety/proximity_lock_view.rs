@@ -565,6 +565,32 @@ pub(in crate::telemetry_dashboard) fn ProximityBanner() -> Element {
     }
 }
 
+/// Actions tab only: one short line per device whose position the station
+/// cannot use, for the accounts that act on it (see
+/// [`model::stale_devices`]); the detail is behind the (i) button. It follows
+/// the station's status and clears by itself when a fresh fix arrives.
+#[component]
+pub(in crate::telemetry_dashboard) fn ProximityStaleWarnings() -> Element {
+    let status = PROXIMITY_STATUS.read().clone();
+    let warnings = model::stale_devices(status.as_ref(), &model::Viewer::current());
+    if warnings.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        style { {crate::telemetry_dashboard::settings::info_modal::INFO_CSS} }
+        div { "data-proximity-stale-list": "", style: "display:grid;gap:6px;min-width:0;",
+            for warning in warnings {
+                div { key: "{warning.id}", role: "status", class: "gs-notice gs-notice--warn",
+                    "data-proximity-stale": "{warning.id}",
+                    style: "display:flex;align-items:center;gap:6px;margin:0;min-width:0;",
+                    span { style: "flex:1 1 auto;min-width:0;overflow-wrap:anywhere;", "{warning.text}" }
+                    crate::telemetry_dashboard::settings::info_modal::InfoButton { title: "Stale location".to_string(), body: warning.detail.clone() }
+                }
+            }
+        }
+    }
+}
+
 /// The one-shot warnings, in the dashboard's toast dock (the notification
 /// card style). Each can be dismissed; it hides by itself after 30 s.
 #[component]

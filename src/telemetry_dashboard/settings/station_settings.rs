@@ -19,6 +19,10 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let mut revision = use_signal(|| 0_u64);
     let admin = current_account_is_admin();
     let section = visible_section(admin);
+    // What this account may change, from the station; read again for a
+    // different account or changed permissions, and on Reload.
+    let access_key = format!("{}#{}", super::settings_access::identity(), revision());
+    let known = super::settings_access::ACCESS.read().clone();
     // A key replaces a scope through Dioxus's keyed-iterator diff. A single
     // component key alone memoizes the same body and retains its old Factory.
     // Ordinary policy retirement refreshes only ordinary drafts. The section
@@ -27,12 +31,24 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     let open = *settings_navigation::SECTION_OPEN.read();
     rsx! {super::station_mode_settings::ModeRequestNotice {theme:theme.clone()}
         style {{STATION_SETTINGS_CSS}}
-        if !open {
+        for key in [access_key] { super::settings_access::AccessLoader {key:"{key}",reload:revision()} }
+        if !admin && known == super::settings_access::Known::Loading {
+            p {role:"status","data-settings-access":"loading","Reading which settings this account may change…"}
+        } else if let (false, super::settings_access::Known::Failed(error)) = (admin, &known) {
+            section {role:"status",class:"gs-card gs26-station-card","data-settings-access":"failed",
+                p {style:"margin:0;","Cannot read which settings this account may change: {super::igt::refusal(error)}"}
+                button {r#type:"button",class:"gs-btn",onclick:move |_|revision.set(revision().saturating_add(1)),"Try again"}
+            }
+        } else if !StationSection::ALL.iter().any(|item|super::settings_access::section(item.key())) {
+            p {role:"status","data-settings-access":"none","This account cannot change any Ground Station settings."}
+        } else if !open {
             // One row per category, as in Client settings; each opens its
             // own page.
             nav {class:"gs26-settings-sections gs26-station-sections",aria_label:"Ground Station settings sections",
                 for item in StationSection::ALL {
-                    if item!=StationSection::Administration||admin {
+                    // Only the sections holding a setting this account may
+                    // change (an administrator: all of them).
+                    if super::settings_access::section(item.key()) {
                         button {key:"{item.key()}",r#type:"button","data-station-section":item.key(),"aria-label":item.label(),
                             onclick:move |_|settings_navigation::select_section(item),
                             svg {view_box:"0 0 24 24","aria-hidden":"true",path {d:item.icon()}}
@@ -51,8 +67,12 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 // A mode change is station configuration with its own server
                 // checks and typed confirmation, not an output action: Actions
                 // Disabled does not lock it.
-                super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
-                super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
+                if super::settings_access::can("station_mode") {
+                    super::station_mode_settings::StationModeSettings {theme:theme.clone(),inhibited:false}
+                }
+                if super::settings_access::can("firmware_sim") {
+                    super::firmware_sim_panel::FirmwareSimPanel {theme:theme.clone()}
+                }
             }
             for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
                 StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),on_manage_users,
@@ -70,15 +90,17 @@ fn current_account_is_admin() -> bool {
         .any(|role| role == "admin")
 }
 
-/// The remembered section, except that Administration falls back to the
-/// first section for accounts that cannot open it.
+/// The remembered section, or the first one this account sees when it holds
+/// nothing the account may change.
 fn visible_section(admin: bool) -> StationSection {
     let requested = *settings_navigation::SECTION.read();
-    if requested == StationSection::Administration && !admin {
-        StationSection::Mission
-    } else {
-        requested
+    if admin || super::settings_access::section(requested.key()) {
+        return requested;
     }
+    StationSection::ALL
+        .into_iter()
+        .find(|item| super::settings_access::section(item.key()))
+        .unwrap_or(StationSection::Mission)
 }
 
 #[component]
@@ -116,64 +138,81 @@ fn StationSettingsBody(
         }};
     }
     let section = visible_section(current_account_is_admin());
+    let can = super::settings_access::can;
     rsx! {
+        // Only the settings this account may change are shown: no read-only,
+        // disabled or "needs permission" copies (settings_access).
         match section {
             StationSection::Mission=>rsx! {
-                super::actions_tab::MissionSettings {layout,action_policy,backend_fill_targets:fill_targets,abort_only_mode,theme:theme.clone()}
-                div {class:"gs-card gs26-station-card",super::launch_site::LaunchSiteSettings {theme:theme.clone()}}
+                if super::settings_access::can_any(&["flight_profile","fill_targets"]) {
+                    super::actions_tab::MissionSettings {layout,action_policy,backend_fill_targets:fill_targets,abort_only_mode,theme:theme.clone()}
+                }
             },
             StationSection::Flight=>rsx! {
-                div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:!abort_only_mode&&crate::auth::can_view_actions()&&(!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
-                div {class:"gs-card gs26-station-card",super::flight_plans_view::FlightSimSettings {theme:theme.clone()}}
-                div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}
-                div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}
+                if super::settings_access::can_any(&["apogee_planner_settings","apogee_planner_run"]) {
+                    div {class:"gs-card gs26-station-card",super::apogee_planner::ApogeePlannerSettings {theme:theme.clone(),fill_targets_editable:!abort_only_mode&&crate::auth::can_view_actions()&&(!layout.fill_targets_require_actions_enabled||action_policy.read().software_buttons_enabled)}}
+                }
+                if can("flight_sim") {div {class:"gs-card gs26-station-card",super::flight_plans_view::FlightSimSettings {theme:theme.clone()}}}
+                if can("los_prediction") {div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}}
+                if can("fire_review") {div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}}
             },
             StationSection::Loadcells=>rsx! {
-                super::actions_tab::LoadcellZeroSettings {abort_only_mode}
-                super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}
-                FillSourceSetting {fill_targets,disabled:abort_only_mode||!crate::auth::can_view_actions()}
-                McpVrefSetting {theme:theme.clone(),disabled:!crate::auth::can_edit_calibration()||(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}
-                section {class:"gs-card gs26-station-card",
-                    super::info_modal::InfoHeading {title:"Sensor calibration",info:"Capture samples, adjust fits and save calibration on the Calibration page. Each DAQ input keeps its own calibration.\n\nTemperature correction follows the sensor's saved drift calibration. This backend has no independent on/off preference; fitted coefficients are preserved."}
-                    if crate::auth::can_view_calibration() {
+                if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {abort_only_mode}}
+                if can("kg50_input") {super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}}
+                if can("fill_source") {FillSourceSetting {fill_targets,disabled:abort_only_mode}}
+                if can("mcp_vref") {McpVrefSetting {theme:theme.clone(),disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()}}
+                if can("sensor_calibration") {
+                    section {class:"gs-card gs26-station-card",
+                        super::info_modal::InfoHeading {title:"Sensor calibration",info:"Capture samples, adjust fits and save calibration on the Calibration page. Each DAQ input keeps its own calibration.\n\nTemperature correction follows the sensor's saved drift calibration. This backend has no independent on/off preference; fitted coefficients are preserved."}
                         button {r#type:"button",class:"gs-btn gs26-station-start",disabled:input_status.pending(),onclick:move |_|settings_navigation::open_calibration(),"Open Calibration page"}
-                    } else {p {class:"gs26-station-note","Calibration access is required to view sensor calibration."}}
+                    }
                 }
             },
-            StationSection::Sequences=>rsx! {div {class:"gs-card gs26-station-card",super::gse_panel::GseConfiguration {abort_only_mode,theme:theme.clone()}}},
+            StationSection::Sequences=>rsx! {
+                if can("gse_config") {div {class:"gs-card gs26-station-card",super::gse_panel::GseConfiguration {abort_only_mode,theme:theme.clone()}}}
+            },
             StationSection::Network=>rsx! {
-                section {class:"gs-card gs26-station-card",
-                    super::info_modal::InfoHeading {title:"Station pairing",info:"Pair the RRLS with the primary for authenticated primary commands and relay control. Pairing is done by an administrator in Administration."}
-                    settings_navigation::StationPairingShortcut {}
+                if can("station_pairing") {
+                    section {class:"gs-card gs26-station-card",
+                        super::info_modal::InfoHeading {title:"Station pairing",info:"Pair the RRLS with the primary for authenticated primary commands and relay control. Pairing is done by an administrator in Administration."}
+                        settings_navigation::StationPairingShortcut {}
+                    }
                 }
-                if crate::auth::can_view_data() {super::paired_settings::PairedSettings {theme:theme.clone()}}
-                section {class:"gs-card gs26-station-card",h3 {"Station clocks"}
-                    super::actions_tab::NetworkUtcControls {}
-                    style {{include_str!("system_clock_settings.css")}}
-                    super::recording_download::SystemClockSettings {}
+                if can("paired_settings")&&crate::auth::can_view_data() {super::paired_settings::PairedSettings {theme:theme.clone()}}
+                if can("station_clocks") {
+                    section {class:"gs-card gs26-station-card",h3 {"Station clocks"}
+                        super::actions_tab::NetworkUtcControls {}
+                        style {{include_str!("system_clock_settings.css")}}
+                        super::recording_download::SystemClockSettings {}
+                    }
                 }
             },
-            // The proximity lock's single home: its live status (everyone who
-            // can open Settings), this device's part in it, then the station's
-            // settings (read-only unless administrator).
+            // The proximity lock's single home: its live status, this
+            // device's part in it, then the station's settings
+            // (administrator).
             StationSection::Safety=>rsx! {
                 div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityStatusPanel {}}
-                div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityUserSettings {}}
-                div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}}
+                if can("proximity_participation") {div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityUserSettings {}}}
+                if can("proximity_settings") {div {class:"gs-card gs26-station-card",super::proximity_lock_view::ProximityAdminSettings {theme:theme.clone()}}}
                 div {class:"gs-card gs26-station-card",super::about_safety::AboutSafety {}}
             },
             // Rendered outside this body (see GroundStationSettings).
             StationSection::Mode=>rsx! {},
-            StationSection::Administration=>rsx! {section {class:"gs-card gs26-station-card",
-                super::info_modal::InfoHeading {title:"Administration console",info:"The administration console holds station locations (GS and RRLS positions for the map and antenna aiming), station pairing (RRLS and primary), users and access, and sequence and panel permissions."}
-                div {class:"gs26-station-actions",
-                    button {r#type:"button",class:"gs-btn",onclick:move |_|on_manage_users.call(()),"Open administration console"}
-                    settings_navigation::StationPairingShortcut {}
+            StationSection::Administration=>rsx! {
+                if can("administration") {
+                    section {class:"gs-card gs26-station-card",
+                        super::info_modal::InfoHeading {title:"Administration console",info:"The administration console holds station locations (GS, RRLS, pad, the FC launch site and the manual rocket position, for the map, antenna aiming, the proximity lock and the FC), station pairing (RRLS and primary), users and access, and sequence and panel permissions."}
+                        div {class:"gs26-station-actions",
+                            button {r#type:"button",class:"gs-btn",onclick:move |_|on_manage_users.call(()),"Open administration console"}
+                            settings_navigation::StationPairingShortcut {}
+                        }
+                    }
                 }
-            }},
+            },
         }
         // The station's generic parameter list (regulator set pressures and
-        // the like): the cards of the parameters that name this section.
+        // the like): the cards of the parameters that name this section and
+        // this account may change.
         super::station_parameters::StationParameterCards {section:section.key().to_string(),theme:theme.clone()}
     }
 }
@@ -210,9 +249,7 @@ const STATION_SETTINGS_CSS: &str = r#"
 "#;
 
 fn input_disabled_reason(abort_only_mode: bool, calibration_locked: bool) -> Option<String> {
-    if !crate::auth::can_edit_calibration() {
-        Some("This account cannot change the DAQ input.".into())
-    } else if abort_only_mode && crate::auth::can_view_actions() {
+    if abort_only_mode && crate::auth::can_view_actions() {
         Some("Actions are disabled, so the DAQ input cannot be changed.".into())
     } else if calibration_locked {
         Some(

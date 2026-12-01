@@ -148,8 +148,10 @@ on the phone.
   events (someone entered range, the automatic fill pause, an override or
   ignore started) arrive as the station's own notifications.
 - **Settings > Ground Station > Safety** is the lock's single home, in three
-  cards, visible to everyone who can open Settings (administrator-only
-  controls stay administrator-only):
+  cards: the status (shown with the section), this device (signed-in
+  accounts) and the station's settings (administrators only; other accounts
+  do not see the card at all, see "Settings access" in
+  [backend-contract.md](backend-contract.md)):
   - **Proximity lock** (`ProximityStatusPanel`, always shown): off / on and
     clear / active with the station's reason / overridden (by whom, why,
     time left) / warning; the pad (its coordinates, or "not set", with "Set in
@@ -166,6 +168,19 @@ on the phone.
   The former client settings tab "Proximity" is gone; a saved one opens
   Ground Station > Safety. The Actions tab has no proximity block: a blocked
   button says why itself, and the one-shot warnings cover the moment.
+- **Stale devices** (`ProximityStaleWarnings`, the Actions tab only, under
+  its heading): one short line per participating device the station has as
+  unknown while the lock is on, "Proximity lock: rylan's iPhone location is
+  stale and won't be used." (the device name as the station serves it). Whose
+  device it is, the station's `unknown_reason` and what the lock does with
+  unknown devices are behind the (i) button. Shown only to accounts with
+  command permission (administrators included) and to the device's own user
+  (the device's `user` equals the session's `username`); a view-only account
+  does not see it. It follows the station's status and goes away by itself
+  when the device reports a fresh fix; there is nothing to dismiss. The
+  station no longer sends a page-wide notification when a device becomes
+  unknown. This device's own one-shot warning reads "Proximity lock: this
+  device's location is stale and won't be used."
 - **Controls**: the station disables gated controls with the reason, shown as
   each control's disabled reason; the commands it always allows (Abort, Pause
   and Cancel fill and the other safing commands, the exemptions) stay enabled.

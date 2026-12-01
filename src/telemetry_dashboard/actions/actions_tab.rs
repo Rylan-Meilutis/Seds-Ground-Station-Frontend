@@ -332,6 +332,7 @@ pub fn ActionsTab(
             ",
             style { "{ACTION_BLINK_CSS}" }
             h2 { style: "margin:0; color:{theme.text_primary}; font-size:var(--gs-text-lg);", "{translate_text(\"Actions\")}" }
+            super::proximity_lock_view::ProximityStaleWarnings {}
             for (section, open, summary, rows) in section_views.iter() {
                 section {
                     key: "{section.id()}",

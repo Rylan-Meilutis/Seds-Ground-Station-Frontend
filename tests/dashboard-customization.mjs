@@ -10,6 +10,14 @@ import {verifyOwnedResetShield,verifyRetiredResetAuth} from './reset-confirmatio
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root=path.resolve(process.env.GS_UI_BUNDLE || 'target/dx/groundstation_frontend/debug/web/public');
 const example=name=>JSON.parse(fs.readFileSync(`docs/api-examples/${name}.json`,'utf8'));
+// The station's settings access list for the current session (as tests/navigation-checklists.mjs).
+const settingsAccess=account=>{
+ const list=JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/settings-access/admin.json','utf8'));
+ const admin=account.authenticated&&!account.anonymous&&(account.roles||[]).includes('admin');
+ const perms=account.permissions||{},commands=account.allowed_commands||[];
+ const holds=need=>need==='signed_in'?account.authenticated&&!account.anonymous:need==='send_commands'?!!perms.send_commands:need.startsWith('command:')?!!perms.send_commands&&(!commands.length||commands.includes(need.slice(8))):need==='calibration_view'?!!account.can_view_calibration:need==='calibration_edit'?!!account.can_edit_calibration:need==='set_system_time'?!!perms.set_system_time:need==='admin'?admin:false;
+ return {...list,settings:list.settings.map(s=>({...s,editable:admin||s.requires.some(all=>all.every(holds))}))};
+};
 const session={...example('auth-session.anonymous'),authenticated:true,anonymous:false,username:'ui-test',roles:['stream_master'],permissions:{view_data:true,send_commands:true,voice_transmit:true,camera_publish:true}};
 let cameraOnline=true;
 let cameraRunning=true;
@@ -95,7 +103,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(pathname.startsWith('/api/')){
     res.setHeader('Content-Type','application/json');
-    const data=pathname==='/api/auth/session'?session:pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,running:cameraRunning,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];
+    const data=pathname==='/api/auth/session'?session:pathname==='/api/station/settings/access'?settingsAccess(session):pathname==='/api/layout'?dashboardLayout:pathname==='/api/fill_targets'?{version:1,fill_source:fillSource,nitrogen:{target_mass_kg:10,target_pressure_psi:100},nitrous:{target_mass_kg:20,target_pressure_psi:200}}:pathname==='/api/live_streams'?{...example('live-streams'),broadcast:broadcastState,can_manage_stream:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),program_url:'',can_preview_live:session.roles.some(role=>['stream_master','stream_admin','admin'].includes(role)),streams:[{id:'pad-wide',label:'Pad wide',url:'/test-camera?ticket=fixture',online:cameraOnline,running:cameraRunning,kind:'webrtc'}]}:pathname==='/api/vehicle'?{}:[];
     res.end(JSON.stringify(data));return;
   }
   const relative=pathname==='/'||pathname==='/dashboard'?'index.html':pathname.slice(1);
@@ -180,6 +188,8 @@ try{
   gseUnavailable=true;await page.getByText('Sequence and panel status unavailable',{exact:true}).waitFor();
   await panel.waitFor({state:'detached'});
   gseUnavailable=false;await page.getByText('Operation checks',{exact:true}).waitFor();
+  // Loadcell zeroing is a calibration setting: shown to an account that may change it.
+  session.can_edit_calibration=true;await page.reload();
   await openStationSettings();
   // Loadcell zeroing lives in Loadcells (categories do not overlap).
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Loadcells',exact:true}).click();
