@@ -136,6 +136,16 @@ built, never per value update.
     stroke widths) in every view at 1440, 1024 and 390 px, at broadcast size
     and in an integrated ground test, while the demo's values move; and every
     changing text within its slot.
+  - The audience programme places its text with a port of `place.rs` and
+    its submodules (`place` in `station_ui/scripts/program-diagram.js`, same width table,
+    same order of decisions, f32 rounding where a text sits on the edge of
+    its room). `tests/station-program-diagram-place.test.mjs` (`node --test`)
+    requires it to reproduce the exported model of every view, at both text
+    sizes, so a change to `place.rs` fails there until the port follows; it
+    also checks that model at 1920 and 1280 px.
+    `tests/program-diagram-overlap-browser.mjs` checks the programme page's
+    rendered SVG at 1920×1080 and 1280×720 in every view (and the ground test
+    with its rocket) with fresh, stale and missing values.
 - A station topology is placed the same way. Where its geometry leaves no
   free spot (a reading on a line, two readings on each other), the text keeps
   its position and the overlap check of the bundled copies reports it; fix
@@ -251,7 +261,14 @@ the pointer moves (a captured programme never shows it); Esc leaves.
 
 The programme page draws them with `station_ui/scripts/program-diagram.js`,
 from the delayed programme snapshot, so the diagram stays in step with the
-delayed video. These controls need stream-manager permission, as before.
+delayed video. It draws what the System overview draws at broadcast size:
+the same placement ([labels and layout](#labels-and-layout)), text sizes,
+stroke widths, actuator letters, pipe arrow heads and the part of the view
+box in use. Its header is the title and the provenance badge (no
+explanation). The SVG and its placement are built once per topology and IGT
+flag; a snapshot changes only classes and text, and a changing text is
+fitted again only when it changes. These controls need stream-manager
+permission, as before.
 `tests/station-program-diagram.test.cjs` checks that the programme applies the
 dashboard's rules (including OVR, the per-binding staleness and full screen).
 `tests/live-diagrams-browser.mjs` drives the tab in demo mode and a test-fire
