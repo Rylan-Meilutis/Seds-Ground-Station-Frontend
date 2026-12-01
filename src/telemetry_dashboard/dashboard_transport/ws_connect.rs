@@ -94,6 +94,12 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
     log!("[WS] supervisor starting connection (epoch={epoch})");
     #[cfg(not(target_arch = "wasm32"))]
     let mut last_station_sweep = std::time::Instant::now() - std::time::Duration::from_secs(5);
+    link_resilience::start_network_monitor();
+    // Failed attempts back off exponentially with jitter (capped) instead of
+    // retrying every 250 ms; a completed handshake or an OS network change
+    // resets it. Identical failures are logged once per minute with a count.
+    let mut backoff = link_resilience::ReconnectBackoff::new(WS_RECONNECT_BASE_MS);
+    let mut error_log = link_resilience::RepeatCollapser::new(WS_ERROR_LOG_WINDOW_MS);
 
     loop {
         if !alive.load(Ordering::Relaxed) {
@@ -102,6 +108,8 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
         if *WS_EPOCH.read() != epoch {
             break;
         }
+        let links_before = link_resilience::links_established();
+        let network_seen = link_resilience::network_generation();
 
         let res = {
             #[cfg(target_arch = "wasm32")]
@@ -192,6 +200,12 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
             break;
         }
 
+        if link_resilience::links_established() != links_before {
+            backoff.reset();
+            if let Some(summary) = error_log.flush() {
+                log!("{summary}");
+            }
+        }
         if let Err(e) = res
             && alive.load(Ordering::Relaxed)
         {
@@ -202,7 +216,11 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
                 &auth_ws_url(&UrlConfig::base_ws()),
                 &e,
             );
-            log!("[WS] connect error: {e}");
+            for line in
+                error_log.record(&format!("[WS] connect error: {e}"), current_wallclock_ms())
+            {
+                log!("{line}");
+            }
         }
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -225,16 +243,89 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_supervisor(
             }
         }
 
-        let reconnect_delay_ms = if dashboard_page_visible() { 250 } else { 1_500 };
-
-        #[cfg(target_arch = "wasm32")]
-        gloo_timers::future::TimeoutFuture::new(reconnect_delay_ms).await;
-
-        #[cfg(not(target_arch = "wasm32"))]
-        tokio::time::sleep(std::time::Duration::from_millis(reconnect_delay_ms as u64)).await;
+        let visible = dashboard_page_visible();
+        let reconnect_delay_ms =
+            ws_reconnect_delay_ms(&mut backoff, visible, link_resilience::jitter_unit());
+        let wait_until_ms = monotonic_now_ms() + reconnect_delay_ms as f64;
+        let mut network_seen = network_seen;
+        loop {
+            let remaining_ms = (wait_until_ms - monotonic_now_ms()).max(0.0) as u64;
+            if !link_resilience::sleep_or_network_change(remaining_ms, network_seen).await {
+                break;
+            }
+            network_seen = link_resilience::network_generation();
+            if !link_resilience::os_reports_network_down() {
+                // The OS reported a usable network path: try now, from the base delay.
+                backoff.reset();
+                log!("[WS] network changed; reconnecting now");
+                break;
+            }
+            // Path went down: no point trying before it returns or the timer ends.
+        }
+    }
+    if let Some(summary) = error_log.flush() {
+        log!("{summary}");
     }
 
     Ok(())
+}
+
+/// First reconnect delay while the dashboard is visible.
+pub(in crate::telemetry_dashboard) const WS_RECONNECT_BASE_MS: u64 = 250;
+/// Longest wait between attempts while visible; an OS network change still
+/// reconnects at once.
+pub(in crate::telemetry_dashboard) const WS_RECONNECT_CAP_VISIBLE_MS: u64 = 10_000;
+/// Longest wait while the page is hidden (background tab or app).
+pub(in crate::telemetry_dashboard) const WS_RECONNECT_CAP_HIDDEN_MS: u64 = 30_000;
+/// Hidden pages never retry faster than this.
+pub(in crate::telemetry_dashboard) const WS_RECONNECT_HIDDEN_FLOOR_MS: u64 = 1_500;
+/// Identical connect errors inside this window are logged once with a count.
+pub(in crate::telemetry_dashboard) const WS_ERROR_LOG_WINDOW_MS: i64 = 60_000;
+
+pub(in crate::telemetry_dashboard) fn ws_reconnect_delay_ms(
+    backoff: &mut link_resilience::ReconnectBackoff,
+    visible: bool,
+    jitter: f64,
+) -> u64 {
+    if visible {
+        backoff.next_delay_ms(WS_RECONNECT_CAP_VISIBLE_MS, jitter)
+    } else {
+        backoff
+            .next_delay_ms(WS_RECONNECT_CAP_HIDDEN_MS, jitter)
+            .max(WS_RECONNECT_HIDDEN_FLOOR_MS)
+    }
+}
+
+#[cfg(test)]
+mod reconnect_delay_tests {
+    use super::*;
+
+    #[test]
+    fn visible_reconnects_start_fast_and_cap_at_ten_seconds() {
+        let mut backoff = link_resilience::ReconnectBackoff::new(WS_RECONNECT_BASE_MS);
+        let delays: Vec<u64> = (0..8)
+            .map(|_| ws_reconnect_delay_ms(&mut backoff, true, 1.0))
+            .collect();
+        assert_eq!(
+            delays,
+            [250, 500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000]
+        );
+    }
+
+    #[test]
+    fn hidden_reconnects_never_beat_the_floor_and_cap_at_thirty_seconds() {
+        let mut backoff = link_resilience::ReconnectBackoff::new(WS_RECONNECT_BASE_MS);
+        let delays: Vec<u64> = (0..12)
+            .map(|_| ws_reconnect_delay_ms(&mut backoff, false, 0.0))
+            .collect();
+        assert!(
+            delays
+                .iter()
+                .all(|d| (WS_RECONNECT_HIDDEN_FLOOR_MS..=WS_RECONNECT_CAP_HIDDEN_MS).contains(d))
+        );
+        assert_eq!(delays[0], WS_RECONNECT_HIDDEN_FLOOR_MS);
+        assert_eq!(*delays.last().unwrap(), WS_RECONNECT_CAP_HIDDEN_MS / 2);
+    }
 }
 
 /// The live connection to a local station (demo, replay file): its frames go

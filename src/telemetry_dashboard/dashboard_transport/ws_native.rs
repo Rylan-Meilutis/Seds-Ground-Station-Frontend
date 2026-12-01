@@ -361,7 +361,7 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
             NativeWsEvent::Incoming(Some(Ok(Message::Close(_)))) => break,
             NativeWsEvent::Incoming(Some(Ok(_))) => {}
             NativeWsEvent::Incoming(Some(Err(e))) => {
-                log!("[WS] read error: {e}");
+                log!("{}", ws_read_end_log_line(&e.to_string()));
                 break;
             }
             NativeWsEvent::Incoming(None) => break,
@@ -380,4 +380,15 @@ pub(in crate::telemetry_dashboard) async fn connect_ws_once_native(
         .write()
         .disconnect(condition_connection);
     Err("websocket closed".to_string())
+}
+
+/// A stream that ends without TLS close_notify is the station or the path
+/// dropping the connection (Pi rebooted, WireGuard peer gone): an ordinary
+/// disconnect that the supervisor reconnects from, logged at debug level.
+pub(in crate::telemetry_dashboard) fn ws_read_end_log_line(error: &str) -> String {
+    if error.to_ascii_lowercase().contains("close_notify") {
+        "[debug] [WS] station closed the stream without TLS close_notify; reconnecting".into()
+    } else {
+        format!("[WS] read error: {error}")
+    }
 }

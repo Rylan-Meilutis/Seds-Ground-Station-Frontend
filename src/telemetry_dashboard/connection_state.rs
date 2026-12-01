@@ -168,6 +168,7 @@ pub(super) fn note_ws_connected_and_restore_data_flow(
     unread_notification_ids: &mut Signal<Vec<u64>>,
 ) {
     load_graph_history_floor();
+    link_resilience::note_link_established();
     let was_connected = frontend_network_metrics_snapshot().ws_connected;
     LAST_WS_ACTIVITY_MONO_MS.store(monotonic_now_ms() as i64, Ordering::Relaxed);
     note_ws_connection_state(true, ws_url, None, epoch);

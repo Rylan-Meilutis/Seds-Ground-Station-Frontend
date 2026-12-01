@@ -91,7 +91,8 @@ use settings::{
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use transport::incoming_epoch_native_tests;
 use transport::{
-    dashboard_history, incoming_epoch, network_metrics, reseed_buffer, telemetry_reseed_continuity,
+    dashboard_history, incoming_epoch, link_resilience, network_metrics, reseed_buffer,
+    telemetry_reseed_continuity,
 };
 pub(crate) use transport::{station_link, status_push};
 mod checklists;

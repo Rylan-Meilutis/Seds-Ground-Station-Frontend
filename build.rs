@@ -98,9 +98,13 @@ fn build_apple_objc(manifest_dir: &Path, target: &str) {
     // Voice chat: audio-session reports and the speaker route (iOS only).
     let voice_audio_src = manifest_dir.join("assets/VoiceAudioShim.m");
     println!("cargo:rerun-if-changed={}", voice_audio_src.display());
+    // Station link: OS network-path changes wake the reconnect wait (iOS and macOS).
+    let network_src = manifest_dir.join("assets/NetworkPathShim.m");
+    println!("cargo:rerun-if-changed={}", network_src.display());
     let mut sources = vec![
         (src, out_dir.join("LocationShim.o")),
         (media_src, out_dir.join("MediaWebViewShim.o")),
+        (network_src, out_dir.join("NetworkPathShim.o")),
     ];
     if ios {
         sources.push((watch_src, out_dir.join("WatchBridge.o")));

@@ -445,8 +445,12 @@ rendering, so a high message rate does not mean a high redraw rate.
 **If the UI hears nothing for 15 seconds it closes the socket, reconnects
 and reloads history.** If your data can pause (nothing is powered yet, say),
 send something every few seconds anyway: a `NetworkTime` or `BoardStatus`
-snapshot works well. The UI reconnects after 250 ms when the page is visible
-(1.5 s when it is hidden).
+snapshot works well. After a failed attempt the UI waits with exponential
+back-off and jitter: about 250 ms first, doubling up to 10 s while the page is
+visible (1.5 s to 30 s while hidden), back to the start after a successful
+connection. When the phone or browser reports a network change (Wi-Fi,
+cellular or VPN back up) it reconnects at once. A run of identical connect
+errors is logged once with a "repeated N times in S s" count.
 
 ### Status snapshots
 
