@@ -27,10 +27,10 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
     ack_warning_ts: &mut Signal<i64>,
     ack_error_ts: &mut Signal<i64>,
     alive: Arc<AtomicBool>,
-) -> Result<(), String> {
+) -> Result<(), SeedError> {
     load_graph_history_floor();
     let continuity = telemetry_reseed_continuity::begin_seed()
-        .ok_or("Telemetry source identity is unavailable")?;
+        .ok_or_else(|| SeedError::Failed("Telemetry source identity is unavailable".into()))?;
     let graph_generation = GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed);
     log!("[seed] seed_from_db entered");
     struct ReseedGuard;
@@ -83,6 +83,15 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
     if let Ok(mut rows) = RESEED_HISTORY_BRIDGE.lock() {
         rows.clear();
     }
+    // A reseed whose owner was retired mid-flight (WebSocket reconnect,
+    // display clear, clock reset, station/account change) is superseded, not
+    // failed: its rows must not be applied, and the watcher reseeds with the
+    // current owner. Treating it as success left the cleared display unfilled.
+    let superseded = || {
+        graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
+            || !continuity.current()
+    };
+    let mut telemetry_failure: Option<String> = None;
     if existing_rows_before_seed == 0 {
         set_reseed_status_running();
     }
@@ -92,11 +101,12 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
     );
     match fetch_recent_rows_for_reseed(&continuity).await {
         Ok(mut list) => {
-            if !alive.load(Ordering::Relaxed)
-                || graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
-                || !continuity.current()
-            {
+            if !alive.load(Ordering::Relaxed) {
                 return Ok(());
+            }
+            if superseded() {
+                log!("[debug] [seed] /api/recent rows belong to a retired owner; not applied");
+                return Err(SeedError::Superseded);
             }
 
             sort_rows(&mut list);
@@ -129,10 +139,9 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
             for chunk in list.chunks(RESEED_INGEST_CHUNK) {
                 data_chart::charts_cache_reseed_ingest_rows(chunk);
                 cooperative_yield().await;
-                if graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
-                    || !continuity.current()
-                {
-                    return Ok(());
+                if superseded() {
+                    log!("[debug] [seed] owner retired while building the reseed cache");
+                    return Err(SeedError::Superseded);
                 }
             }
 
@@ -160,10 +169,9 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
 
             // Atomically swap the prepared reseed cache in. Empty /api/recent
             // means empty history and should clear stale offline data.
-            if graph_generation != GRAPH_HISTORY_GENERATION.load(Ordering::Relaxed)
-                || !continuity.current()
-            {
-                return Ok(());
+            if superseded() {
+                log!("[debug] [seed] owner retired before the reseed swap");
+                return Err(SeedError::Superseded);
             }
             charts_cache_finish_reseed_build();
             charts_cache_request_refit();
@@ -183,14 +191,21 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
             }
             set_reseed_status_ok(list.len());
         }
+        Err(err) if alive.load(Ordering::Relaxed) && superseded() => {
+            log!("[debug] [seed] /api/recent superseded by a newer owner ({err})");
+            return Err(SeedError::Superseded);
+        }
         Err(err) => {
             log!("[seed] /api/recent failed: {err}");
             if existing_rows_before_seed == 0 {
                 set_reseed_status_failed(reseed_error_message(false, &err));
-                return Err(format!("telemetry reseed failed: {err}"));
+                return Err(SeedError::Failed(format!("telemetry reseed failed: {err}")));
             }
             set_reseed_status_failed(reseed_error_message(true, &err));
-            log!("telemetry reseed failed (keeping existing history): {err}");
+            log!("telemetry reseed failed (keeping existing history; will retry): {err}");
+            // Alerts and status below still load; the watcher retries the
+            // history so the gap is filled once the link recovers.
+            telemetry_failure = Some(format!("telemetry reseed failed: {err}"));
         }
     }
 
@@ -311,5 +326,119 @@ pub(in crate::telemetry_dashboard) async fn seed_from_db(
         return Ok(());
     }
 
-    Ok(())
+    match telemetry_failure {
+        Some(error) => Err(SeedError::Failed(error)),
+        None => Ok(()),
+    }
 }
+
+/// Why a reseed did not complete.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) enum SeedError {
+    /// A newer owner retired this reseed while it ran (expected; logged at
+    /// debug). Its rows are discarded and the newest owner reseeds.
+    Superseded,
+    /// The station could not provide the history (network, HTTP, payload).
+    Failed(String),
+}
+
+impl std::fmt::Display for SeedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SeedError::Superseded => f.write_str("superseded by a newer reseed owner"),
+            SeedError::Failed(error) => f.write_str(error),
+        }
+    }
+}
+
+/// How one requested reseed epoch ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) enum EpochOutcome {
+    Completed,
+    /// A newer epoch was requested; the watcher runs that one next.
+    Replaced,
+    /// The dashboard unmounted.
+    Stopped,
+    Failed(String),
+}
+
+/// Real failures retried per epoch before giving up until the next request
+/// (the next WebSocket connect requests one).
+pub(in crate::telemetry_dashboard) const RESEED_ATTEMPTS: u32 = 3;
+/// Back-to-back supersessions retried at once with the new owner before
+/// they count as a failure (owner churn that never settles).
+pub(in crate::telemetry_dashboard) const RESEED_SUPERSEDED_RETRIES: u32 = 4;
+pub(in crate::telemetry_dashboard) const RESEED_RETRY_BASE_MS: u64 = 1_000;
+pub(in crate::telemetry_dashboard) const RESEED_RETRY_CAP_MS: u64 = 8_000;
+
+/// Runs one reseed epoch: retries real failures with jittered backoff,
+/// re-runs a superseded reseed at once with the current owner, and yields to
+/// a newer epoch as soon as one is requested so the newest reseed completes.
+pub(in crate::telemetry_dashboard) async fn run_seed_epoch<S, SF, W, WF>(
+    epoch: u64,
+    mut seed: S,
+    current_epoch: impl Fn() -> u64,
+    alive: impl Fn() -> bool,
+    mut wait: W,
+    mut jitter: impl FnMut() -> f64,
+) -> EpochOutcome
+where
+    S: FnMut() -> SF,
+    SF: std::future::Future<Output = Result<(), SeedError>>,
+    W: FnMut(u64) -> WF,
+    WF: std::future::Future<Output = ()>,
+{
+    let mut backoff = link_resilience::ReconnectBackoff::new(RESEED_RETRY_BASE_MS);
+    let (mut attempt, mut failures, mut superseded) = (0u32, 0u32, 0u32);
+    loop {
+        attempt += 1;
+        log!("[seed] epoch={epoch} attempt={attempt} starting seed_from_db");
+        let error = match seed().await {
+            Ok(()) => {
+                log!("[seed] epoch={epoch} attempt={attempt} completed");
+                return EpochOutcome::Completed;
+            }
+            Err(error) => error,
+        };
+        if !alive() {
+            return EpochOutcome::Stopped;
+        }
+        let newest = current_epoch();
+        if newest != epoch {
+            log!(
+                "[debug] [seed] epoch={epoch} attempt={attempt} replaced by epoch={newest} ({error})"
+            );
+            return EpochOutcome::Replaced;
+        }
+        let error = match error {
+            SeedError::Superseded if superseded < RESEED_SUPERSEDED_RETRIES => {
+                superseded += 1;
+                log!(
+                    "[debug] [seed] epoch={epoch} attempt={attempt} superseded by an owner change; reseeding with the current owner"
+                );
+                continue;
+            }
+            SeedError::Superseded => {
+                format!("reseed superseded {superseded} times in a row by owner changes")
+            }
+            SeedError::Failed(error) => error,
+        };
+        superseded = 0;
+        failures += 1;
+        log!("[seed] epoch={epoch} attempt={attempt} failed: {error}");
+        if failures >= RESEED_ATTEMPTS {
+            return EpochOutcome::Failed(error);
+        }
+        wait(backoff.next_delay_ms(RESEED_RETRY_CAP_MS, jitter())).await;
+        if !alive() {
+            return EpochOutcome::Stopped;
+        }
+        if current_epoch() != epoch {
+            return EpochOutcome::Replaced;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "seed_epoch_tests.rs"]
+mod seed_epoch_tests;
