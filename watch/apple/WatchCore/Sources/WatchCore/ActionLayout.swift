@@ -124,3 +124,65 @@ public func moved(_ ids: [String], _ id: String, by steps: Int) -> [String] {
     out.insert(id, at: to)
     return out
 }
+
+// MARK: Settings › Actions
+
+/// One row of Settings › Actions: an action and whether the Actions tab
+/// shows it.
+public struct ActionSettingsRow: Equatable, Identifiable {
+    public var cmd: String
+    public var label: String
+    /// Why this account cannot send it, as on its disabled button.
+    public var unavailable: String?
+    public var hidden: Bool
+    public var id: String { cmd }
+
+    public init(cmd: String, label: String, unavailable: String? = nil, hidden: Bool) {
+        self.cmd = cmd
+        self.label = label
+        self.unavailable = unavailable
+        self.hidden = hidden
+    }
+}
+
+/// Every action the Actions tab can show, hidden ones included, in the
+/// phone's order: the catalog's Actions page (it keeps hidden ones), else
+/// the published page; then hidden commands the station does not offer
+/// now, so they can be shown again.
+public func actionsSettingsRows(settings: WatchSettings, catalog: [Page], published: [Page]) -> [ActionSettingsRow] {
+    let fromCatalog = catalog.first { $0.pageKind == .actions }?.actions ?? []
+    let source = fromCatalog.isEmpty ? (published.first { $0.pageKind == .actions }?.actions ?? []) : fromCatalog
+    var rows = source.map {
+        ActionSettingsRow(cmd: $0.cmd, label: $0.label, unavailable: $0.unavailable, hidden: settings.actionHidden($0.cmd))
+    }
+    for cmd in settings.hiddenActions where !rows.contains(where: { $0.cmd == cmd }) {
+        rows.append(ActionSettingsRow(cmd: cmd, label: cmd, unavailable: "Not offered now", hidden: true))
+    }
+    return rows
+}
+
+/// The notes Settings › Actions shows (the Actions tab itself shows only
+/// the buttons, each disabled one with its short reason): why actions
+/// cannot be sent now and how presses work.
+public func actionsSettingsNotes(snapshot: Snapshot?, rows: [ActionSettingsRow], directConfigured: Bool) -> [String] {
+    guard let snapshot else { return ["No update from the phone yet: the actions arrive with it."] }
+    var notes: [String] = []
+    if snapshot.mode == .noStation {
+        notes.append("The phone is not connected to a station: actions cannot be sent now.")
+    }
+    let signedIn = snapshot.account?.signedIn == true
+    if !signedIn {
+        notes.append("Not signed in on the phone: actions are shown but cannot be sent. Sign in: \(phoneSignInPlace).")
+    } else if !directConfigured {
+        notes.append("The watch's access to the station is being set up on the phone (Direct link).")
+    }
+    let blocked = rows.filter { $0.unavailable != nil && !$0.hidden }.count
+    if signedIn && blocked > 0 {
+        notes.append("\(blocked) shown disabled: not permitted for your account.")
+    }
+    if rows.isEmpty {
+        notes.append("The station has listed no watch actions yet.")
+    }
+    notes.append("Every press asks to confirm; the station checks it like a phone press.")
+    return notes
+}

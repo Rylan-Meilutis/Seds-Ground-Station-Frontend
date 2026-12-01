@@ -43,6 +43,7 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
     });
     // Refreshed with the link poll: the GS action list and token state.
     let mut catalog = use_signal(super::action_catalog);
+    let mut watch_actions = use_signal(super::catalog_actions);
     let mut direct_text = use_signal(super::direct_status_text);
     let mut map_text = use_signal(super::map_sync::status_text);
     let mut app_text = use_signal(watch_app_text);
@@ -52,6 +53,10 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
             let next = super::action_catalog();
             if *catalog.peek() != next {
                 catalog.set(next);
+            }
+            let next = super::catalog_actions();
+            if *watch_actions.peek() != next {
+                watch_actions.set(next);
             }
             let next = super::direct_status_text();
             if *direct_text.peek() != next {
@@ -82,6 +87,20 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
                 .join(", ")
         })
         .unwrap_or_default();
+    let actions_list: Vec<(String, String, Option<String>, bool)> = watch_actions
+        .read()
+        .actions
+        .iter()
+        .filter(|a| super::actions::allowed_class(a))
+        .map(|a| {
+            (
+                a.cmd.clone(),
+                a.label.clone(),
+                a.unavailable.clone(),
+                settings.action_hidden(&a.cmd),
+            )
+        })
+        .collect();
     let direct_line = direct_text.read().clone();
     let map_line = map_text.read().clone();
 
@@ -162,8 +181,9 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
             div { style: "{card}",
                 h3 { style: "{heading}", "Watch actions" }
                 p { style: "{muted} margin:0;",
-                    "The watch's Actions page shows every action this station lets your account run on the watch, grouped like the Actions tab; "
-                    "the dashboard highlights up to six and each other page may show up to two buttons, chosen above. "
+                    "The watch's Actions tab shows every watch action of this station, grouped like the Actions tab; "
+                    "one your account can't send (not signed in, no permission) is shown disabled with the reason. "
+                    "The dashboard highlights up to six and each data card may show up to two buttons, chosen above. "
                     "Every press needs a confirmation on the watch (the button opens Confirm and Cancel with the command to be sent), "
                     "goes to the station's normal command check with the watch token, and shows accepted, refused (with the reason) "
                     "or outcome unknown. A button the station has disabled shows the station's reason and cannot be pressed."
@@ -171,6 +191,18 @@ pub(in crate::telemetry_dashboard) fn WatchSettingsSection(
                 p { style: "{muted} margin:0;",
                     "Launch and pyro actions (Launch, igniter, parachute deploy) and bench interlocks are never offered on the watch."
                     if !excluded_text.is_empty() { " Not offered here: {excluded_text}." }
+                }
+                if !actions_list.is_empty() {
+                    p { style: "{muted} margin:0;", "data-testid": "watch-actions-shown",
+                        "On the watch's Actions tab (untick to hide one; actions the station adds later are shown):" }
+                    for (cmd, label, unavailable, hidden) in actions_list {
+                        label { key: "{cmd}", style: "display:flex; align-items:center; gap:6px;",
+                            input { r#type: "checkbox", checked: !hidden,
+                                onchange: move |_| edit_settings(|s| s.set_action_hidden(&cmd, !hidden)) }
+                            "{label}"
+                            if let Some(reason) = unavailable { span { style: "{muted}", " · {reason}" } }
+                        }
+                    }
                 }
             }
 

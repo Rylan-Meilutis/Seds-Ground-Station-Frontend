@@ -95,9 +95,11 @@ class ActionLayoutTest {
         var pages = resolvedPages(settings, catalog, snap.pages)
         assertEquals(listOf("altitude", "velocity"), pages[0].items)
         assertEquals(listOf("Abort"), pages[0].actions.map { it.cmd })
-        // The Actions page follows the published one (with confirmation text).
-        assertEquals(listOf("Abort", "Dump"), pages[1].actions.map { it.cmd })
+        // The Actions page lists the catalog's actions but the hidden ones,
+        // with the published confirmation text.
+        assertEquals(listOf("Abort", "Dump", "Vent"), pages[1].actions.map { it.cmd })
         assertEquals("Dump", pages[1].actions[1].confirm?.button)
+        assertEquals(listOf("Abort", "Dump"), resolvedPages(settings.withActionHidden("Vent", true), catalog, snap.pages)[1].actions.map { it.cmd })
         // The user's arrangement replaces the defaults; a highlight added on
         // the watch resolves from the catalog before the phone echoes it.
         settings = settings.setPageItems("dashboard", listOf("velocity", "velocity"))

@@ -33,6 +33,7 @@ final class DirectTests: XCTestCase {
         let reason: String?
         let fresh: Bool
         let token: Bool
+        let unavailable: String?
         let expect: ButtonExpect
     }
     struct LayoutPage: Decodable { let id: String; let kind: String; let items: [String]; let actions: [String] }
@@ -113,7 +114,7 @@ final class DirectTests: XCTestCase {
     func testActionButtonVectors() throws {
         for c in try Self.load().action_button {
             let b = actionButton(abort: c.abort, state: ActionState(enabled: c.enabled, reason: c.reason),
-                                 fresh: c.fresh, token: c.token)
+                                 fresh: c.fresh, token: c.token, unavailable: c.unavailable)
             XCTAssertEqual(b.enabled, c.expect.enabled, c.name)
             XCTAssertEqual(b.note, c.expect.note, c.name)
             XCTAssertEqual(b.confirm.rawValue, c.expect.confirm, c.name)

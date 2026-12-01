@@ -211,8 +211,11 @@ public struct VoiceSetting: Codable, Equatable {
     }
 }
 
-/// Settings schema version (settings.rs `SETTINGS_VERSION`).
-public let settingsVersion = 3
+/// Settings schema version (settings.rs `SETTINGS_VERSION`). Version 4 adds
+/// `hiddenActions`; a version 3 document keeps every other choice.
+public let settingsVersion = 4
+/// Most commands `hiddenActions` keeps (settings.rs `MAX_HIDDEN_ACTIONS`).
+public let maxHiddenActions = 64
 public let cyclePageId = "cycle"
 public let actionsPageId = "actions"
 /// Pages whose default changed in version 3, with the new default.
@@ -239,12 +242,15 @@ public struct WatchSettings: Codable, Equatable {
     public var voice = VoiceSetting()
     /// Settings the user chose rather than took as defaults (`page:<id>`), sorted.
     public var userSet: [String] = []
+    /// Commands the user hid from the Actions tab (opt-out: every other
+    /// action is shown, also ones the station adds later).
+    public var hiddenActions: [String] = []
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
         case version, updatedMs = "updated_ms", updatedBy = "updated_by", pages, cycle, compass, units, power
-        case directLink = "direct_link", map, voice, userSet = "user_set"
+        case directLink = "direct_link", map, voice, userSet = "user_set", hiddenActions = "hidden_actions"
     }
 
     public init(from decoder: Decoder) throws {
@@ -262,7 +268,11 @@ public struct WatchSettings: Codable, Equatable {
         map = c.soft(.map, d.map)
         voice = c.soft(.voice, d.voice)
         userSet = c.soft(.userSet, [])
+        hiddenActions = Array(uniqued((c.soft(.hiddenActions, []) as [String]).filter(commandNameValid))
+            .prefix(maxHiddenActions))
         migrateToV3()
+        // Version 4 only adds `hiddenActions` (empty for an older document).
+        version = max(version, settingsVersion)
     }
 
     public var metric: Bool { units == .metric }
@@ -286,7 +296,7 @@ public struct WatchSettings: Codable, Equatable {
     /// from the new default. Same rules as settings.rs `migrate_to_v3`
     /// (`settings_migration` vectors). Applied when decoding.
     public mutating func migrateToV3() {
-        guard version < settingsVersion else { return }
+        guard version < 3 else { return }
         var flags = userSet
         for i in pages.indices {
             guard let newDefault = v3PageDefaults[pages[i].id] else { continue }
@@ -300,6 +310,21 @@ public struct WatchSettings: Codable, Equatable {
         }
         userSet = Array(Set(flags)).sorted()
         version = settingsVersion
+    }
+
+    /// The action is hidden from the Actions tab.
+    public func actionHidden(_ cmd: String) -> Bool { hiddenActions.contains(cmd) }
+
+    /// Shows or hides one command on the Actions tab (settings.rs
+    /// `set_action_hidden`).
+    public mutating func setActionHidden(_ cmd: String, _ hidden: Bool) {
+        if hidden {
+            if !hiddenActions.contains(cmd), commandNameValid(cmd), hiddenActions.count < maxHiddenActions {
+                hiddenActions.append(cmd)
+            }
+        } else {
+            hiddenActions.removeAll { $0 == cmd }
+        }
     }
 
     /// Records the page switches this edit changed relative to `previous`
@@ -442,7 +467,10 @@ private func moveIn<T>(_ list: inout [T], where pred: (T) -> Bool, up: Bool) {
 /// `pages` are authoritative). Rows come from the settings (the catalog's
 /// rows when none are set); actions are truncated to two and then limited
 /// to those the phone published on some page, i.e. the ones the station
-/// permits. Checked against the `page_layout` vectors.
+/// permits. The Actions page lists every action the phone sent for it
+/// (sendable or `unavailable`) but the hidden ones, and is shown whenever
+/// it is enabled, also empty. Checked against the `page_layout` and
+/// `settings_migration` vectors.
 public func resolvedPages(_ settings: WatchSettings, catalog: [Page], published: [Page] = []) -> [Page] {
     var permitted: [String: PageAction] = [:]
     for page in published {
@@ -453,7 +481,7 @@ public func resolvedPages(_ settings: WatchSettings, catalog: [Page], published:
     for page in catalog where page.pageKind == .actions {
         for action in page.actions where permitted[action.cmd] == nil { permitted[action.cmd] = action }
     }
-    return settings.pages.filter(\.enabled).compactMap { s in
+    return settings.pages.filter(\.enabled).compactMap { s -> Page? in
         guard var page = catalog.first(where: { $0.id == s.id }) else { return nil }
         let wanted: [String]
         switch page.pageKind {
@@ -465,19 +493,28 @@ public func resolvedPages(_ settings: WatchSettings, catalog: [Page], published:
             if !s.items.isEmpty { page.items = Array(s.items.prefix(maxPageItems)) }
             wanted = s.actions.isEmpty ? page.actions.map(\.cmd) : s.actions
         case .actions:
-            wanted = (published.first(where: { $0.id == s.id }) ?? page).actions.map(\.cmd)
+            // The catalog's copy lists hidden ones too (one just shown again
+            // here); a slimmed snapshot leaves it empty, then the published page.
+            let all = page.actions.isEmpty ? (published.first(where: { $0.id == s.id })?.actions ?? []) : page.actions
+            wanted = all.map(\.cmd).filter { !settings.actionHidden($0) }
         default:
             wanted = s.actions
         }
         var actions: [PageAction] = []
         for cmd in wanted.prefix(actionLimit(for: page.pageKind)) {
-            if let action = permitted[cmd], !actions.contains(where: { $0.cmd == cmd }) { actions.append(action) }
+            guard let action = permitted[cmd], !actions.contains(where: { $0.cmd == cmd }) else { continue }
+            // Only the Actions page shows actions the account cannot send.
+            if action.unavailable != nil && page.pageKind != .actions { continue }
+            actions.append(action)
         }
-        // The Actions page only for an account the station lets run actions.
-        if page.pageKind == .actions && actions.isEmpty { return nil }
         page.actions = actions
         return page
     }
+}
+
+/// A GS command name the watch may carry (settings.rs `command_name_valid`).
+public func commandNameValid(_ cmd: String) -> Bool {
+    (1...64).contains(cmd.utf8.count) && cmd.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 }
 }
 
 /// Settings id of the landing dashboard.

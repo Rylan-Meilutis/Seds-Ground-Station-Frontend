@@ -77,6 +77,7 @@ class DirectVectorsTest {
                 state = ActionState(c["enabled"]!!.jsonPrimitive.boolean, c.str("reason")),
                 fresh = c["fresh"]!!.jsonPrimitive.boolean,
                 token = c["token"]!!.jsonPrimitive.boolean,
+                unavailable = c.str("unavailable"),
             )
             val expect = c["expect"]!!.jsonObject
             assertEquals(name, expect["enabled"]!!.jsonPrimitive.boolean, b.enabled)
@@ -176,7 +177,7 @@ class DirectVectorsTest {
         assertEquals(WatchSettings.MAX_PAGE_ITEMS, s.pages.first { it.id == "flight" }.items.size)
         s = s.copy(pages = s.pages.map { if (it.id == "flight") it.copy(actions = listOf("Abort", "Dump")) else it })
         assertEquals(listOf("Dump"), s.removePageAction("flight", "Abort").pages.first { it.id == "flight" }.actions)
-        assertEquals(3, WatchSettings().version)
+        assertEquals(4, WatchSettings().version)
         assertTrue(WatchSettings().directLink)
     }
 }

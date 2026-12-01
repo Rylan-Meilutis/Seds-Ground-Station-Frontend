@@ -20,9 +20,10 @@ struct SettingsView: View {
                     }
                     Section("Layout") {
                         Button("Dashboard") { editingDashboard = true }
-                        Button("Data cards") { editingCards = true }
+                        Button("Edit cards") { editingCards = true }
                         NavigationLink("Tabs") { PagesEditor() }
                     }
+                    ActionsSettingsSection(settings: s)
                     // The auto-cycling screen is opt-in; its options show only while it is on.
                     Section("Auto-cycle") {
                         Toggle("Auto-cycling screen", isOn: binding(\.cycleOn, set: { $0.setPageEnabled(cyclePageId, $1) }))
@@ -115,6 +116,43 @@ struct SettingsView: View {
 
     private func binding<T>(_ path: KeyPath<WatchSettings, T>, set: @escaping (inout WatchSettings, T) -> Void) -> Binding<T> {
         settingsBinding(link, path, set: set)
+    }
+}
+
+/// Settings › Actions: why actions are disabled (the notes the Actions tab
+/// leaves out) and which actions the Actions tab shows. Hiding is opt-out:
+/// everything is shown by default, also actions the station adds later.
+/// Logic: WatchCore `actionsSettingsNotes`, `actionsSettingsRows`.
+struct ActionsSettingsSection: View {
+    let settings: WatchSettings
+    @EnvironmentObject private var link: PhoneLink
+
+    var body: some View {
+        let snap = link.phoneSnapshot
+        let rows = actionsSettingsRows(settings: settings, catalog: snap?.catalog?.pages ?? [], published: snap?.pages ?? [])
+        Section {
+            ForEach(actionsSettingsNotes(snapshot: link.snapshot, rows: rows, directConfigured: link.direct.configured),
+                    id: \.self) { note in
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(rows) { row in
+                Toggle(isOn: Binding(
+                    get: { !row.hidden },
+                    set: { shown in link.edit { $0.setActionHidden(row.cmd, !shown) } }
+                )) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.label).lineLimit(2)
+                        if let reason = row.unavailable {
+                            Text(reason).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Actions")
+        } footer: {
+            Text("Every action is shown unless switched off here; new station actions appear by themselves.")
+        }
     }
 }
 

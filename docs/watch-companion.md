@@ -162,7 +162,8 @@ What needs more than that:
 | | Anonymous phone (connected, not signed in) | Named account |
 | --- | --- | --- |
 | Watch settings (pages, cycle, units, map, voice options) | kept on the phone, sent to the watch, watch edits applied | the same, and synced with the account |
-| Actions page and page actions | hidden (the station offers no actions without an account) | the actions the station offers this account (`send_commands` and the per-account command list) |
+| Actions page | shown, with every watch action of the station's Actions tab disabled: "Sign in on the phone" | every watch action: the ones the station offers this account (`send_commands` and the per-account command list) can be pressed, the rest are disabled: "Not permitted for your account" |
+| Dashboard highlights and card buttons | none | the actions the station offers this account |
 | Direct link (watch reaches the station itself) | never: no token is requested | provisioned when "Direct link" is on and the station issues a watch token for the account |
 
 Signing in is in the phone app's **Settings → Account → Sign in** (also
@@ -230,8 +231,8 @@ preview, and Save with a list of the changes. Its lists:
 * **Tabs**: the other enabled pages (Actions, Cycle, Recovery, Voice), in
   order. Taking a card or tab off turns its page off. The auto-cycle page is
   off by default (opt-in, also from Settings → Watch → Auto-cycle and the
-  watch's Settings → Auto-cycle); the Actions page is on by default and is
-  listed only for an account the station offers actions.
+  watch's Settings → Auto-cycle); the Actions page is on by default and
+  always listed (also before the station offers the account any action).
 
 Cards and tabs move only within the positions their kind already holds in
 `pages` (as on the watch). An action the station no longer offers (another
@@ -243,8 +244,8 @@ shown only while the auto-cycling screen is on. The watch's
 own settings screen can change rows and remove actions; adding actions is
 phone-only, because only the phone knows what the station permits.
 
-The configuration is part of the watch settings document (version 3):
-`pages[].items` and `pages[].actions`, plus `direct_link`. It syncs to the
+The configuration is part of the watch settings document (version 4):
+`pages[].items` and `pages[].actions`, `direct_link` and `hidden_actions`. It syncs to the
 account and is gated exactly like the rest of the document (signed-in user of
 the native app with the watch app installed). A version 1 document migrates
 to the layout it always had: every items page gets its registry rows, no
@@ -252,10 +253,29 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 ## Page actions
 
-* The Actions page is on by default and shown only while the GS lists at
-  least one watch action for the account; an account without command
-  permission (or one that loses it) gets no Actions tab, and none to add.
-  It carries every action the GS lists for the account,
+* The Actions tab is always there (on by default; only the user's own
+  Tabs setting takes it away). It lists every watch action of the
+  station's Actions tab (the served layout's `actions_tab.actions`, minus
+  the commands the station never offers on a watch) that the user has not
+  hidden (`hidden_actions`, "Hide actions" below), whatever the account
+  may do (`actions::with_layout`):
+  * the ones the GS lists for the account in `GET /api/watch/actions` can
+    be pressed (still subject to the station's policy, as below);
+  * the others are shown disabled with a short reason, sent as the page
+    action's `unavailable`: "Sign in on the phone" (no named account),
+    "Checking your permissions" (signed in, list not loaded yet) or "Not
+    permitted for your account". Such a button is disabled even for Abort
+    (the station would refuse the press) and never goes into the watch
+    token. While the phone has no station connection every button says
+    "Station not connected"; a command this station mode does not have says
+    "Not available in this station mode." (the policy's reason).
+  * Before the phone's first snapshot (or from a phone that sent no Actions
+    page) the watch shows an empty Actions tab ("No actions · see
+    Settings") that fills in when the list arrives.
+
+  The tab shows only the buttons; the notes on why actions cannot be sent
+  (not signed in, no station, how many are not permitted, how presses
+  work) are in the watch's Settings → Actions. The list is
   ordered like the phone's Actions tab: sections in
   `action_sections::arrange` order for the station's current mode (Safety
   first), the layout's order within a section (`ActionCatalog::arranged`).
@@ -263,26 +283,39 @@ actions, direct link on. Defaults equal the previous fixed layout.
   `confirm`, else the phone's own copy for the commands it confirms itself
   (`command_confirmation::copy`).
 * The dashboard highlights at most six; an items page carries at most two
-  (enforced in the editor, in `sanitize` and on the watch).
+  (enforced in the editor, in `sanitize` and on the watch). Both carry
+  only actions the account may send.
+* **Hide actions** (opt-out): the watch's Settings → Actions lists every
+  action with a switch, and the phone's Settings → Watch → Watch actions a
+  checkbox per action. Everything is shown by default and nothing needs
+  adding: an action the station adds later appears by itself. Switching
+  one off adds its command to `hidden_actions` (≤ 64 valid command names);
+  a hidden command the station no longer offers stays listed ("Not offered
+  now") so it can be shown again. Hiding only affects the Actions tab;
+  dashboard highlights and card buttons are chosen in the layout editor.
 * The phone publishes only actions the GS lists for the account
   (`actions::permitted`), and refuses Launch/pyro-class names
   (`actions::LAUNCH_AND_PYRO`) unless the GS entry is explicitly
   `watch_safe`. The GS itself never lists Launch, GroundStationLaunch,
   ResetLaunchLatch, TogglePhysicalLaunchMode, ToggleLaunchInterlock, Igniter,
   IgniterSequence, DeployParachute, ExpandParachute, RecoverStation or the
-  HITL bench controls (`watch::WATCH_SAFE_OVERRIDES` is empty).
+  HITL bench controls (`watch::WATCH_SAFE_OVERRIDES` is empty). The phone
+  keeps the same set off the Actions tab when it has no list from the GS
+  (signed out): `actions::never_on_watch` (`LAUNCH_AND_PYRO`,
+  `FULL_APP_ONLY`, the Testing section) and the GS's `excluded` list.
 * Each button shows the station's enable state and reason (from the phone's
   live action policy, or from the station's own status on the direct link)
   and is disabled while the station disables it or the shown data is stale.
-  Abort is never disabled: the station admits a manual Abort under every
-  policy.
+  Abort is never disabled by the policy or stale data: the station admits
+  a manual Abort under every policy. Only an Abort the account cannot send
+  at all (`unavailable`, above) is disabled.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the label, "Sends
   <command>" (the exact GS command name) and the confirmation title and
   message. Only Confirm sends. Confirm is inert for 0.5 s after the button
   expands, so the second tap of an accidental double tap cannot send;
   Abort's Confirm is live at once (red, titled "ABORT" unless the layout
-  says otherwise) and Abort is never disabled. The step closes after 6 s
+  says otherwise). The step closes after 6 s
   without a tap, when its tab or grid screen leaves the display, and 4 s
   after the result is shown. Haptics: a click on send, then success,
   failure or retry for accepted, refused or unknown. (The phone's header
@@ -389,10 +422,13 @@ Snapshot (phone → watch), abridged:
   state (and `reason` when disabled) of every action on them. Both are
   absent/empty when no page has actions. The dashboard page carries its
   resolved highlights (the user's or the station's defaults); the Actions
-  page carries every offered action.
+  page carries every watch action that is not hidden, the ones the account
+  cannot send with `unavailable:"<reason>"` (and a disabled state with the
+  same reason in `actions`). The Actions page is sent also when it is empty.
 * `catalog.pages` lists every page with its defaults: the dashboard with the
-  station's default highlights, the Actions page with every offered action
-  (without `confirm`). The watch's layout editor adds from these.
+  station's default highlights, the Actions page with every watch action,
+  hidden ones included (without `confirm`). The watch's layout editor and
+  its Settings → Actions list choose from these.
 * With very many actions (beyond about 40 with long confirmations) a full
   snapshot can exceed 32 KiB; the phone then sends `Snapshot::slimmed`:
   the catalog's copy of the Actions page is dropped, confirmation messages
@@ -426,7 +462,7 @@ Snapshot (phone → watch), abridged:
 `WatchSettings`:
 
 ```json
-{"version":3,"updated_ms":1730000000000,"updated_by":"phone",
+{"version":4,"updated_ms":1730000000000,"updated_by":"phone",
  "pages":[{"id":"flight","enabled":true,"items":["flight_state","t_clock","altitude","velocity"],"actions":["Abort"]},
           {"id":"propulsion","enabled":true,"items":["tank_pressure","chamber_pressure","loadcell_mass","fill_percent"],"actions":[]},
           {"id":"trajectory","enabled":true,"items":["altitude","velocity","gps_altitude","gps_sats"],"actions":[]},
@@ -436,12 +472,22 @@ Snapshot (phone → watch), abridged:
  "compass":{"north":"true","stale_after_s":30,"targets":["rocket","ground_station","rrls"]},
  "units":"metric","power":"balanced","direct_link":true,
  "map":{"enabled":true,"cap_mb":3},
- "user_set":["page:actions"]}
+ "user_set":["page:actions"],"hidden_actions":["Vent"]}
 ```
 
-Settings schema version 3 (`settings.rs` `migrate_to_v3`, WatchCore
-`Settings.swift`, Wear core `Settings.kt`; `settings_migration` vectors in
-`watch/test-vectors.json`):
+Settings schema version 4 (`settings.rs` `migrate_to_v3` and `sanitize`,
+WatchCore `Settings.swift`, Wear core `Settings.kt`; `settings_migration`
+vectors in `watch/test-vectors.json`):
+
+* Version 4 adds `hidden_actions` (commands taken off the Actions tab;
+  opt-out). A version 3 document migrates with nothing hidden and every
+  other choice kept: page switches, `user_set`, card rows and buttons,
+  dashboard highlights, units and the rest. The version 3 page-default
+  migration below runs only for documents older than version 3.
+* An older watch build (version 3) drops `hidden_actions` when it sends
+  an edit; the phone keeps its current list for an edit without the field
+  (`WatchSettings::from_watch_value`), so the user's hidden actions
+  survive. An older phone build ignores the field.
 
 * New defaults: the auto-cycle page (`cycle`) off, the Actions page on.
 * `user_set` lists the settings the user chose rather than took as defaults,
@@ -537,6 +583,14 @@ Both watches use the same pages and the same logic, checked against the
   outlined (Wear: highlighted) with − / + buttons and "turn the crown"; a
   second tap ("Done"), or scrolling the row out of view, releases it.
   Pickers open their own list.
+* Layout: Dashboard, Edit cards (the Data tab's cards and their rows; the
+  Data tab itself has no edit button, touch and hold still works) and Tabs.
+* Actions: the notes the Actions tab leaves out (not signed in on the
+  phone and where to sign in, no station, the watch's access being set
+  up, how many actions are not permitted for the account, every press asks
+  to confirm), then a switch per action (on: shown on the Actions tab).
+  WatchCore `actionsSettingsNotes` / `actionsSettingsRows` (Wear core
+  `ActionLayout.kt`).
 * Auto-cycle: a switch for the auto-cycling screen; its items, interval and
   autostart show only while it is on.
 * Direct link: "Use direct link" is never shown on without credentials.
@@ -577,7 +631,9 @@ titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`
 Tapping a button expands it into Cancel and Confirm with the exact command
 ("Sends Dump") and the station's confirmation title, message and button
 text. Confirm is inert for 0.5 s so a double tap cannot send, except
-Abort's, which is live at once; Abort is never disabled. Haptics on send
+Abort's, which is live at once; Abort is never disabled by the station's
+policy, only when the account cannot send it at all (`unavailable`). A
+disabled button shows its short reason under the label. Haptics on send
 and on the station's answer; the step closes by itself after 6 s (a shown
 result after 4 s) and when its screen leaves.
 
@@ -588,8 +644,9 @@ OS forms:
 
 * The Actions tab is a `VerticalPager` (rotary input or swipe) of 2 x 3
   grids inset for a round screen; the Actions tab shows no banners.
-* Touch and hold the Dashboard or Data tab (or "Edit dashboard" / "Edit
-  cards" at its end, or Settings → Layout) to open its editor; Settings →
+* Touch and hold the Dashboard or Data tab (or "Edit dashboard" at the
+  Dashboard's end, or Settings → Layout → Dashboard / Edit cards) to open
+  its editor; Settings →
   Layout → Tabs edits the tabs. Rows are reordered by tapping a row and
   using its large ▲ / ▼ buttons (round-screen friendly, with a tick
   haptic); ✕ removes; "Add …" lists what can be added; Done asks "Save …?"
@@ -640,8 +697,9 @@ Settings → Layout → Arrange watch edits the same fields.
 
 ### Editing on the watch
 
-Touch and hold the Dashboard or Data tab (or "Edit dashboard" / "Edit
-cards" at its end, or Settings → Layout) to open its editor; Settings →
+Touch and hold the Dashboard or Data tab (or "Edit dashboard" at the
+Dashboard's end, or Settings → Layout → Dashboard / Edit cards) to open
+its editor; Settings →
 Layout → Tabs edits the tabs. Rows move by touch-and-hold, then drag; the
 red minus removes; "Add …" opens a list to add from (data from
 `catalog.items`, actions from the catalog's Actions page, cards and tabs

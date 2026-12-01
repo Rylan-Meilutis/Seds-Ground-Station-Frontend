@@ -90,9 +90,17 @@ struct RootView: View {
     }
 
     /// Pages with a tab of their own: everything but the dashboard and the
-    /// items pages (those are the Dashboard and Data tabs).
+    /// items pages (those are the Dashboard and Data tabs). The Actions tab
+    /// is always there unless the user switched it off: before the phone's
+    /// first snapshot, or from a phone that sent none, it is a placeholder
+    /// that fills in when the actions arrive.
     private var tabPages: [Page] {
-        link.pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
+        var pages = link.pages.filter { $0.pageKind != .items && $0.pageKind != .dashboard }
+        let wanted = link.settings?.pageEnabled(actionsPageId) ?? true
+        if wanted && !pages.contains(where: { $0.pageKind == .actions }) {
+            pages.insert(.placeholderActions, at: 0)
+        }
+        return pages
     }
 
     /// Keeps the link up on screen (also wrist down, Always On) and while a

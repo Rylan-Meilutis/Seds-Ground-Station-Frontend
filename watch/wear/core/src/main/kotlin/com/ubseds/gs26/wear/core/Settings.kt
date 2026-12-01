@@ -26,6 +26,11 @@ data class WatchSettings(
     val voice: VoiceSetting = VoiceSetting(),
     /** Settings the user chose rather than took as defaults (`page:<id>`), sorted. */
     @SerialName("user_set") val userSet: List<String> = emptyList(),
+    /**
+     * Commands the user hid from the Actions tab (version 4). Opt-out: every
+     * other action is shown, also ones the station adds later.
+     */
+    @SerialName("hidden_actions") val hiddenActions: List<String> = emptyList(),
 ) {
     val metric: Boolean get() = units != UNITS_IMPERIAL
     val magneticNorth: Boolean get() = compass.north == NORTH_MAGNETIC
@@ -48,10 +53,15 @@ data class WatchSettings(
      * was flagged: a page still on takes the new default unless [userSet]
      * lists it; a page switched off stays off, flagged when that differs
      * from the new default. Same rules as settings.rs `migrate_to_v3`
-     * (`settings_migration` vectors).
+     * (`settings_migration` vectors). Version 4 only adds [hiddenActions]
+     * (empty for an older document; kept to valid, distinct names).
      */
     fun migrated(): WatchSettings {
-        if (version >= VERSION) return this
+        val hidden = hiddenActions.filter(::commandNameValid).distinct().take(MAX_HIDDEN_ACTIONS)
+        if (version >= 3) {
+            return if (version >= VERSION && hidden == hiddenActions) this
+            else copy(version = maxOf(version, VERSION), hiddenActions = hidden)
+        }
         val flags = userSet.toMutableList()
         val next = pages.map { p ->
             val newDefault = V3_PAGE_DEFAULTS[p.id] ?: return@map p
@@ -62,7 +72,18 @@ data class WatchSettings(
                 else -> { if (newDefault) flags += key; p }
             }
         }
-        return copy(version = VERSION, pages = next, userSet = flags.distinct().sorted())
+        return copy(version = VERSION, pages = next, userSet = flags.distinct().sorted(), hiddenActions = hidden)
+    }
+
+    /** The action is hidden from the Actions tab. */
+    fun actionHidden(cmd: String): Boolean = cmd in hiddenActions
+
+    /** Shows or hides one command on the Actions tab (settings.rs `set_action_hidden`). */
+    fun withActionHidden(cmd: String, hidden: Boolean): WatchSettings = when {
+        hidden && cmd !in hiddenActions && commandNameValid(cmd) && hiddenActions.size < MAX_HIDDEN_ACTIONS ->
+            copy(hiddenActions = hiddenActions + cmd)
+        !hidden && cmd in hiddenActions -> copy(hiddenActions = hiddenActions - cmd)
+        else -> this
     }
 
     /**
@@ -183,8 +204,10 @@ data class WatchSettings(
     }
 
     companion object {
-        /** Settings schema version (settings.rs `SETTINGS_VERSION`). */
-        const val VERSION = 3
+        /** Settings schema version (settings.rs `SETTINGS_VERSION`); 4 adds [hiddenActions]. */
+        const val VERSION = 4
+        /** Most commands [hiddenActions] keeps (settings.rs `MAX_HIDDEN_ACTIONS`). */
+        const val MAX_HIDDEN_ACTIONS = 64
         const val CYCLE_PAGE_ID = "cycle"
         const val ACTIONS_PAGE_ID = "actions"
         /** Pages whose default changed in version 3, with the new default. */
@@ -242,6 +265,10 @@ data class PageSetting(
     val actions: List<String> = emptyList(),
 )
 
+/** A GS command name the watch may carry (settings.rs `command_name_valid`). */
+fun commandNameValid(cmd: String): Boolean =
+    cmd.length in 1..64 && cmd.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' }
+
 /**
  * How many actions a page of this kind shows: six highlighted on the
  * dashboard, every offered one on the Actions page, two elsewhere.
@@ -260,8 +287,11 @@ fun actionLimit(kind: String): Int = when (kind) {
  * limited to those the phone published on some page or lists on the
  * catalog's Actions page, i.e. the ones the station permits. The dashboard
  * follows the station's defaults (the catalog page) until the user arranges
- * their own; the Actions page follows the published one. Checked against
- * the `page_layout` vectors; mirrors WatchCore `resolvedPages`.
+ * their own. The Actions page lists every action the phone sent for it
+ * (the catalog's copy keeps hidden ones; sendable or `unavailable`) but the
+ * hidden ones, and is shown whenever enabled, also empty. Only the Actions
+ * page carries `unavailable` actions. Checked against the `page_layout` and
+ * `settings_migration` vectors; mirrors WatchCore `resolvedPages`.
  */
 fun resolvedPages(settings: WatchSettings, catalog: List<Page>, published: List<Page> = emptyList()): List<Page> {
     val permitted = LinkedHashMap<String, PageAction>()
@@ -281,12 +311,12 @@ fun resolvedPages(settings: WatchSettings, catalog: List<Page>, published: List<
                 if (s.items.isNotEmpty()) items = s.items.take(WatchSettings.MAX_PAGE_ITEMS)
                 s.actions.ifEmpty { page.actions.map { it.cmd } }
             }
-            PageKind.ACTIONS -> (published.firstOrNull { it.id == s.id } ?: page).actions.map { it.cmd }
+            PageKind.ACTIONS -> page.actions.ifEmpty { published.firstOrNull { it.id == s.id }?.actions.orEmpty() }
+                .map { it.cmd }.filterNot(settings::actionHidden)
             else -> s.actions
         }
         val actions = wanted.take(actionLimit(page.kind)).distinct().mapNotNull { permitted[it] }
-        // The Actions page only for an account the station lets run actions.
-        if (page.kind == PageKind.ACTIONS && actions.isEmpty()) return@mapNotNull null
+            .filter { it.unavailable == null || page.kind == PageKind.ACTIONS }
         page.copy(items = items, actions = actions)
     }
 }

@@ -184,7 +184,10 @@ impl Rate {
                     self.force = true;
                 }
                 Some(WatchMessage::Settings { settings }) => {
-                    if eligible && let Some(mut edit) = WatchSettings::from_value(settings) {
+                    if eligible
+                        && let Some(mut edit) =
+                            WatchSettings::from_watch_value(settings, &super::current_settings())
+                    {
                         edit.updated_by = Editor::Watch;
                         super::apply_edit(edit, Editor::Watch);
                     }

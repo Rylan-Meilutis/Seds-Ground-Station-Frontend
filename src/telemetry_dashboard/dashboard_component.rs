@@ -162,6 +162,10 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                 .map(|layout| layout.actions_tab.actions.as_slice())
                 .unwrap_or(&[]),
         );
+        // The watch's Actions page lists the same buttons.
+        if let Some(layout) = layout.as_ref() {
+            watch_companion::note_layout_actions(&layout.actions_tab.actions);
+        }
     });
     // Data display filters follow the served layout and this device's
     // choices (docs/backend-api.md, "Data display filters").

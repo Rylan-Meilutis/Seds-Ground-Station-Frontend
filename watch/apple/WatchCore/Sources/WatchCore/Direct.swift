@@ -214,11 +214,17 @@ public struct ActionButtonState: Equatable {
     }
 }
 
-/// How a page action button looks. Abort is never disabled by the policy
-/// or stale data (the station admits a manual Abort under every policy);
-/// everything else follows the station's enable state and needs fresh data.
-public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool) -> ActionButtonState {
+/// How a page action button looks. An action this account cannot send
+/// (`unavailable`: not signed in, no permission) is disabled with that
+/// reason, Abort included (the station would refuse the press). Otherwise
+/// Abort is never disabled by the policy or stale data (the station admits
+/// a manual Abort under every policy); everything else follows the
+/// station's enable state and needs fresh data.
+public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
+                         unavailable: String? = nil) -> ActionButtonState {
     let confirm: ConfirmStyle = abort ? .tap : .hold
+    // Not sendable from this account (shown so the tab lists every action).
+    if let unavailable { return ActionButtonState(enabled: false, note: unavailable, confirm: confirm) }
     guard token else { return ActionButtonState(enabled: false, note: "Direct link not set up on the phone", confirm: confirm) }
     if abort { return ActionButtonState(enabled: true, note: state?.reason, confirm: confirm) }
     guard fresh else { return ActionButtonState(enabled: false, note: "No fresh station data", confirm: confirm) }

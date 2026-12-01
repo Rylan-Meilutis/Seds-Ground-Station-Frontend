@@ -1,12 +1,15 @@
 import SwiftUI
 import WatchCore
 
-/// The Actions tab: every watch action the station offers this account,
-/// grouped and ordered like the phone's Actions tab (the phone sends them
-/// that way). Six per screen in a 2 x 3 grid that never scrolls; more
-/// actions, or the next section, are on the next screen (vertical paging,
-/// Digital Crown or swipe). Each button has the confirm step of
-/// `ActionsGrid`. Logic: WatchCore `actionGridPages`.
+/// The Actions tab: always there, with every watch action of the station
+/// the user has not hidden (Settings › Actions), grouped and ordered like
+/// the phone's Actions tab (the phone sends them that way). One this
+/// account cannot send (not signed in, no permission), or that the station
+/// disables now, is shown disabled with a short reason; the longer notes
+/// are in Settings › Actions. Six per screen in a 2 x 3 grid that never
+/// scrolls; more actions, or the next section, are on the next screen
+/// (vertical paging, Digital Crown or swipe). Each button has the confirm
+/// step of `ActionsGrid`. Logic: WatchCore `actionGridPages`.
 struct ActionsPage: View {
     let page: Page
     /// This tab is on screen.
@@ -18,11 +21,11 @@ struct ActionsPage: View {
         let screens = actionGridPages(page.actions)
         Group {
             if screens.isEmpty {
-                VStack(spacing: 6) {
+                // Nothing to list yet; why is in Settings › Actions.
+                VStack(spacing: 4) {
                     Text(page.title).font(.headline)
-                    Text("The station offers no watch actions for your account, or the list has not arrived yet.")
+                    Text("No actions · see Settings")
                         .font(.footnote)
-                        .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxHeight: .infinity)

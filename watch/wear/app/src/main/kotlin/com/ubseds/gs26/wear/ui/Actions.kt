@@ -80,7 +80,7 @@ class PageActions(
         }
 
     fun state(action: PageAction): ActionButtonState =
-        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured)
+        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable)
 }
 
 private val AbortRed = Color(0xFFD32F2F)
@@ -100,7 +100,9 @@ private val Ok = Color(0xFF66BB6A)
  * cannot send) except for Abort, whose Confirm is live at once. The step
  * closes by itself after 6 s without a tap (a shown result after 4 s) and
  * when the grid leaves the screen. A button shows the station's enable
- * state and reason; Abort is never disabled. The press goes to the
+ * state and reason; Abort is never disabled unless this account cannot send
+ * it at all (`unavailable`: not signed in, no permission), which disables
+ * any button with that reason. The press goes to the
  * station's ordinary POST /api/command with the watch token (never
  * retried), with a haptic on send and on the result. Logic: core
  * `actionButton`, `ConfirmText`, `ActionLayout`.
@@ -323,17 +325,21 @@ private fun ResultText(result: ActionResult) {
 }
 
 /**
- * The Actions tab: every watch action the station offers this account,
- * grouped and ordered like the phone's Actions tab (the phone sends them
- * that way). Six per screen in a 2 x 3 grid that never scrolls; more
- * actions, or the next section, are on the next screen (vertical pager:
- * rotary input or swipe). Logic: core `actionGridPages`.
+ * The Actions tab: always there, with every watch action of the station the
+ * user has not hidden (Settings › Actions), grouped and ordered like the
+ * phone's Actions tab (the phone sends them that way). One this account
+ * cannot send (not signed in, no permission), or that the station disables
+ * now, is shown disabled with a short reason; the longer notes are in
+ * Settings › Actions. Six per screen in a 2 x 3 grid that never scrolls;
+ * more actions, or the next section, are on the next screen (vertical
+ * pager: rotary input or swipe). Logic: core `actionGridPages`.
  */
 @Composable
 fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
     val screens = actionGridPages(page.actions)
     if (screens.isEmpty()) {
-        return Message("${page.title}\n\nThe station offers no watch actions for your account, or the list has not arrived yet.")
+        // Nothing to list yet; why is in Settings › Actions.
+        return Message("${page.title}\n\nNo actions · see Settings")
     }
     val pager = rememberPagerState { screens.size }
     val scope = rememberCoroutineScope()

@@ -42,8 +42,8 @@ object Protocol {
         val s = runCatching { json.decodeFromString(Snapshot.serializer(), text) }.getOrNull() ?: return null
         if (s.v != VERSION) return null
         return s.copy(
-            pages = s.pages.map(Page::limited).filter(Page::shown),
-            catalog = s.catalog.copy(pages = s.catalog.pages.map(Page::limited).filter(Page::shown)),
+            pages = s.pages.map(Page::limited),
+            catalog = s.catalog.copy(pages = s.catalog.pages.map(Page::limited)),
             settings = s.settings.migrated(),
         )
     }
@@ -157,6 +157,11 @@ data class PageAction(
     val section: String? = null,
     /** The station's (or phone's) confirmation text, shown in the confirm step. */
     val confirm: ActionConfirm? = null,
+    /**
+     * Shown but not sendable from this account (not signed in, no
+     * permission), with the reason the disabled button shows. Abort too.
+     */
+    val unavailable: String? = null,
 ) {
     val title: String get() = label.ifBlank { cmd }
 }
@@ -251,8 +256,13 @@ data class Page(
     /** As decoded: at most [actionLimit] actions for the page's kind. */
     fun limited(): Page = if (actions.size <= actionLimit(kind)) this else copy(actions = actions.take(actionLimit(kind)))
 
-    /** Not an Actions page without actions (the account may not run any). */
-    fun shown(): Boolean = kind != PageKind.ACTIONS || actions.isNotEmpty()
+    companion object {
+        /**
+         * The Actions tab while the phone has not sent one yet: always there,
+         * its actions arrive with the phone's snapshot.
+         */
+        val PLACEHOLDER_ACTIONS = Page(WatchSettings.ACTIONS_PAGE_ID, PageKind.ACTIONS, "Actions")
+    }
 }
 
 @Serializable

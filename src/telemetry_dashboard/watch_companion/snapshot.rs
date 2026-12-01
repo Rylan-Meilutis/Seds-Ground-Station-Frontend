@@ -389,7 +389,7 @@ pub fn targets(input: &Inputs<'_>) -> Vec<Target> {
 pub fn build(input: &Inputs<'_>) -> Snapshot {
     let targets = targets(input);
     let pages = resolved_pages(input.settings, input.catalog);
-    let actions = super::actions::states(&pages, input.policy);
+    let actions = super::actions::states(&pages, input.policy, input.mode != Mode::NoStation);
     let rocket = targets.iter().find(|t| t.id == "rocket");
     let items: BTreeMap<_, _> = registry::ITEMS
         .iter()

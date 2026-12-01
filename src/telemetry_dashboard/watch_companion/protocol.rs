@@ -112,10 +112,12 @@ pub struct Page {
     pub title: &'static str,
     /// Rows of an `items` page, in the user's order.
     pub items: Vec<String>,
-    /// Action buttons, already filtered to what the GS offers this account
-    /// on the watch: at most two opt-in buttons on an ordinary page, the
-    /// highlighted ones (at most six) on the dashboard, every offered action
-    /// (grouped by section) on the Actions page.
+    /// Action buttons: at most two opt-in buttons on an ordinary page and
+    /// the highlighted ones (at most six) on the dashboard, both filtered to
+    /// what the GS lets this account send on the watch; on the Actions page
+    /// every watch action of the station (grouped by section) that the user
+    /// has not hidden, the ones the account cannot send marked
+    /// `unavailable`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<PageAction>,
 }
@@ -134,6 +136,11 @@ pub struct PageAction {
     /// layout's, else the phone's own copy for the commands it confirms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confirm: Option<crate::telemetry_dashboard::layout::ActionConfirm>,
+    /// Shown but not sendable from this account (not signed in, no
+    /// permission), with the short reason the button shows. The watch
+    /// disables such a button, Abort included; the station would refuse it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
 }
 
 impl PageAction {
@@ -153,6 +160,7 @@ impl PageAction {
             abort: a.cmd == "Abort",
             section: Some(a.action_section().label().to_string()),
             confirm,
+            unavailable: a.unavailable.clone(),
         }
     }
 }
@@ -256,16 +264,12 @@ impl Snapshot {
 }
 
 /// Every page with its default content. The dashboard carries the
-/// station's default highlights and the Actions page every offered action
-/// (without confirmation text, which travels on the published pages): the
-/// watch's layout editor adds from these. Without any offered action there
-/// is no Actions page to add.
+/// station's default highlights and the Actions page every watch action,
+/// hidden ones included (without confirmation text, which travels on the
+/// published pages): the watch's layout editor and its "Actions on the
+/// watch" list choose from these. The Actions page is always there.
 pub fn catalog(actions: &super::actions::ActionCatalog) -> Catalog {
-    let mut pages: Vec<Page> = registry::PAGES
-        .iter()
-        .filter(|p| p.kind != registry::PageKind::Actions || !actions.actions.is_empty())
-        .map(page)
-        .collect();
+    let mut pages: Vec<Page> = registry::PAGES.iter().map(page).collect();
     for p in &mut pages {
         match p.kind {
             "dashboard" => {
@@ -283,6 +287,7 @@ pub fn catalog(actions: &super::actions::ActionCatalog) -> Catalog {
                 p.actions = actions
                     .actions
                     .iter()
+                    .filter(|a| super::actions::allowed_class(a))
                     .map(|a| PageAction {
                         confirm: None,
                         ..PageAction::from_catalog(a)
@@ -336,9 +341,10 @@ fn dashboard_default_items(actions: &super::actions::ActionCatalog) -> Vec<Strin
 /// actions that `catalog` (the GS's watch action list for this account)
 /// offers: the configured ones (at most two) on ordinary pages; on the
 /// dashboard the user's highlights, or the station's defaults while the
-/// user has none; on the Actions page all of them, in the catalog's order
-/// (`ActionCatalog::arranged`). An empty catalog shows no actions at all,
-/// and no Actions page.
+/// user has none; on the Actions page all of them but the ones the user
+/// hid (`hidden_actions`), in the catalog's order (`ActionCatalog::arranged`),
+/// including the ones marked `unavailable`. The Actions page is shown
+/// whenever it is enabled, also with no action to show yet.
 pub fn resolved_pages(
     settings: &WatchSettings,
     catalog: &super::actions::ActionCatalog,
@@ -375,22 +381,11 @@ pub fn resolved_pages(
                 PageKind::Actions => catalog
                     .actions
                     .iter()
-                    .filter(|a| {
-                        !super::actions::permitted(
-                            std::slice::from_ref(&a.cmd),
-                            &catalog.actions,
-                            1,
-                        )
-                        .is_empty()
-                    })
+                    .filter(|a| super::actions::allowed_class(a) && !settings.action_hidden(&a.cmd))
+                    .take(super::actions::MAX_TOKEN_COMMANDS)
                     .collect(),
                 _ => super::actions::permitted(&s.actions, &catalog.actions, max),
             };
-            // The Actions page is shown only to an account the station lets
-            // run actions on the watch; it goes away when that permission does.
-            if def.kind == PageKind::Actions && chosen.is_empty() {
-                return None;
-            }
             out.actions = chosen.into_iter().map(PageAction::from_catalog).collect();
             Some(out)
         })
@@ -524,6 +519,7 @@ mod tests {
                 "flight",
                 "trajectory",
                 "health",
+                "actions",
                 "compass",
                 "voice"
             ]
@@ -532,12 +528,12 @@ mod tests {
             catalog(&Default::default()).items.len(),
             registry::ITEMS.len()
         );
-        // Without an offered action there is no Actions page to add either.
+        // The Actions page is always in the catalog, also with nothing offered.
         assert!(
             catalog(&Default::default())
                 .pages
                 .iter()
-                .all(|p| p.kind != "actions")
+                .any(|p| p.kind == "actions")
         );
     }
 }

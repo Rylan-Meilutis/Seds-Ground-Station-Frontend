@@ -126,3 +126,50 @@ fun moved(ids: List<String>, id: String, steps: Int): List<String> {
         add(to, id)
     }
 }
+
+// Settings › Actions (WatchCore ActionLayout.swift, same rules).
+
+/** One row of Settings › Actions: an action and whether the Actions tab shows it. */
+data class ActionSettingsRow(
+    val cmd: String,
+    val label: String,
+    /** Why this account cannot send it, as on its disabled button. */
+    val unavailable: String? = null,
+    val hidden: Boolean,
+)
+
+/**
+ * Every action the Actions tab can show, hidden ones included, in the
+ * phone's order: the catalog's Actions page (it keeps hidden ones), else
+ * the published page; then hidden commands the station does not offer now,
+ * so they can be shown again.
+ */
+fun actionsSettingsRows(settings: WatchSettings, catalog: List<Page>, published: List<Page>): List<ActionSettingsRow> {
+    val source = catalog.firstOrNull { it.kind == PageKind.ACTIONS }?.actions.orEmpty()
+        .ifEmpty { published.firstOrNull { it.kind == PageKind.ACTIONS }?.actions.orEmpty() }
+    val rows = source.map { ActionSettingsRow(it.cmd, it.title, it.unavailable, settings.actionHidden(it.cmd)) }
+    return rows + settings.hiddenActions.filter { cmd -> rows.none { it.cmd == cmd } }
+        .map { ActionSettingsRow(it, it, "Not offered now", hidden = true) }
+}
+
+/**
+ * The notes Settings › Actions shows (the Actions tab itself shows only the
+ * buttons, each disabled one with its short reason): why actions cannot be
+ * sent now and how presses work.
+ */
+fun actionsSettingsNotes(snapshot: Snapshot?, rows: List<ActionSettingsRow>, directConfigured: Boolean): List<String> {
+    if (snapshot == null) return listOf("No update from the phone yet: the actions arrive with it.")
+    val notes = mutableListOf<String>()
+    if (snapshot.mode == Mode.NO_STATION) notes += "The phone is not connected to a station: actions cannot be sent now."
+    val signedIn = snapshot.account?.signedIn == true
+    if (!signedIn) {
+        notes += "Not signed in on the phone: actions are shown but cannot be sent. Sign in: ${DirectLinkRow.SIGN_IN_PLACE}."
+    } else if (!directConfigured) {
+        notes += "The watch's access to the station is being set up on the phone (Direct link)."
+    }
+    val blocked = rows.count { it.unavailable != null && !it.hidden }
+    if (signedIn && blocked > 0) notes += "$blocked shown disabled: not permitted for your account."
+    if (rows.isEmpty()) notes += "The station has listed no watch actions yet."
+    notes += "Every press asks to confirm; the station checks it like a phone press."
+    return notes
+}

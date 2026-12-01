@@ -133,10 +133,11 @@ private fun ScalingLazyListScope.alertsCard(state: WatchState, status: Connectio
 /**
  * The Data tab: every enabled items page as a card (its rows and any
  * buttons), scrolling vertically, instead of one horizontal page each.
- * Touch and hold (or "Edit cards") to rearrange the cards and their rows.
+ * Touch and hold (or Settings › Layout › Edit cards) to rearrange the
+ * cards and their rows.
  */
 @Composable
-fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: PageActions, visible: Boolean, onEdit: () -> Unit) {
+fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: PageActions, visible: Boolean) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val cards = state.pages().filter { it.kind == PageKind.ITEMS }
     ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = true)) {
@@ -156,7 +157,6 @@ fun DataTab(state: WatchState, status: ConnectionStatus, now: Long, actions: Pag
                 }
             }
         }
-        if (state.snapshot?.catalog?.pages?.isNotEmpty() == true) item { EditChip("Edit cards", onEdit) }
     }
 }
 

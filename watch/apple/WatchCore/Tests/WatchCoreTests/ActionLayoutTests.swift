@@ -83,9 +83,14 @@ final class ActionLayoutTests: XCTestCase {
         var pages = resolvedPages(settings, catalog: catalog, published: snap.pages)
         XCTAssertEqual(pages[0].items, ["altitude", "velocity"])
         XCTAssertEqual(pages[0].actions.map(\.cmd), ["Abort"])
-        // The Actions page follows the published one (with confirmation text).
-        XCTAssertEqual(pages[1].actions.map(\.cmd), ["Abort", "Dump"])
+        // The Actions page lists the catalog's actions but the hidden ones,
+        // with the published confirmation text.
+        XCTAssertEqual(pages[1].actions.map(\.cmd), ["Abort", "Dump", "Vent"])
         XCTAssertEqual(pages[1].actions[1].confirm?.button, "Dump")
+        settings.setActionHidden("Vent", true)
+        pages = resolvedPages(settings, catalog: catalog, published: snap.pages)
+        XCTAssertEqual(pages[1].actions.map(\.cmd), ["Abort", "Dump"])
+        settings.setActionHidden("Vent", false)
         // The user's arrangement replaces the defaults; a highlight added on
         // the watch resolves from the catalog before the phone echoes it.
         settings.setPageItems("dashboard", ["velocity", "velocity"])
@@ -110,5 +115,82 @@ final class ActionLayoutTests: XCTestCase {
         settings.arrangePages(["health", "flight"], among: ["flight", "propulsion", "health"])
         XCTAssertEqual(settings.pages.map(\.id), ["dashboard", "health", "flight", "actions", "propulsion", "compass"])
         XCTAssertEqual(settings.pages.map(\.enabled), [true, true, true, true, false, true])
+    }
+}
+
+/// The Actions tab is always there; actions this account cannot send are
+/// shown disabled with the reason; its notes and the hide list live in
+/// Settings › Actions.
+final class ActionsTabVisibilityTests: XCTestCase {
+    static let signedOut = #"""
+    {"v":1,"mode":"live","account":{"signed_in":false,"sync":"local_only"},
+     "pages":[{"id":"dashboard","kind":"dashboard","title":"Dashboard","items":[]},
+              {"id":"actions","kind":"actions","title":"Actions","items":[],
+               "actions":[{"cmd":"Abort","label":"Abort","abort":true,"unavailable":"Sign in on the phone"},
+                          {"cmd":"Dump","label":"Dump","unavailable":"Sign in on the phone"}]}],
+     "actions":{"Abort":{"enabled":false,"reason":"Sign in on the phone"},"Dump":{"enabled":false,"reason":"Sign in on the phone"}},
+     "catalog":{"pages":[{"id":"actions","kind":"actions","title":"Actions","items":[],
+               "actions":[{"cmd":"Abort","abort":true,"unavailable":"Sign in on the phone"},{"cmd":"Dump","unavailable":"Sign in on the phone"}]}]}}
+    """#
+
+    func testActionsTabPresentByDefaultAndWhenEmpty() throws {
+        XCTAssertTrue(WatchSettings().pageEnabled(actionsPageId))
+        XCTAssertEqual(Page.placeholderActions.pageKind, .actions)
+        XCTAssertTrue(Page.placeholderActions.actions.isEmpty)
+        // A snapshot with an empty Actions page keeps it (no permission yet).
+        let empty = try XCTUnwrap(Snapshot.parse(#"{"v":1,"pages":[{"id":"actions","kind":"actions","title":"Actions","items":[]}]}"#))
+        XCTAssertEqual(empty.pages.map(\.id), ["actions"])
+        // Resolved locally with nothing offered: still there, empty.
+        var settings = WatchSettings()
+        settings.pages = [PageSetting(id: "actions", enabled: true)]
+        let catalog = [Page(id: "actions", kind: "actions", title: "Actions")]
+        XCTAssertEqual(resolvedPages(settings, catalog: catalog).map(\.id), ["actions"])
+    }
+
+    func testSignedOutActionsAreDisabledWithTheReasonAbortToo() throws {
+        let snap = try XCTUnwrap(Snapshot.parse(Self.signedOut))
+        let page = try XCTUnwrap(snap.pages.first { $0.pageKind == .actions })
+        XCTAssertEqual(page.actions.map(\.cmd), ["Abort", "Dump"])
+        for action in page.actions {
+            let b = actionButton(abort: action.abort, state: snap.actions[action.cmd], fresh: true, token: false,
+                                 unavailable: action.unavailable)
+            XCTAssertFalse(b.enabled, action.cmd)
+            XCTAssertEqual(b.note, "Sign in on the phone", action.cmd)
+        }
+        // Permission: a sendable Abort keeps its rule (never disabled by the policy).
+        let ok = actionButton(abort: true, state: ActionState(enabled: false, reason: "Locked"), fresh: false, token: true)
+        XCTAssertTrue(ok.enabled)
+        let denied = actionButton(abort: false, state: nil, fresh: true, token: true, unavailable: "Not permitted for your account")
+        XCTAssertEqual(denied, ActionButtonState(enabled: false, note: "Not permitted for your account", confirm: .hold))
+        // Unavailable actions never become dashboard or card buttons.
+        var settings = WatchSettings()
+        settings.pages = [PageSetting(id: "dashboard", enabled: true, actions: ["Abort"]),
+                          PageSetting(id: "actions", enabled: true)]
+        let catalog = (snap.catalog?.pages ?? []) + [Page(id: "dashboard", kind: "dashboard", title: "Dashboard")]
+        let pages = resolvedPages(settings, catalog: catalog, published: snap.pages)
+        XCTAssertEqual(pages.first { $0.id == "dashboard" }?.actions, [])
+        XCTAssertEqual(pages.first { $0.id == "actions" }?.actions.count, 2)
+    }
+
+    func testSettingsNotesAndHideList() throws {
+        let snap = try XCTUnwrap(Snapshot.parse(Self.signedOut))
+        var settings = WatchSettings()
+        settings.setActionHidden("Dump", true)
+        settings.setActionHidden("Gone", true)
+        let rows = actionsSettingsRows(settings: settings, catalog: snap.catalog?.pages ?? [], published: snap.pages)
+        XCTAssertEqual(rows.map(\.cmd), ["Abort", "Dump", "Gone"])
+        XCTAssertEqual(rows.map(\.hidden), [false, true, true])
+        XCTAssertEqual(rows[0].unavailable, "Sign in on the phone")
+        let notes = actionsSettingsNotes(snapshot: snap, rows: rows, directConfigured: false)
+        XCTAssertTrue(notes.contains { $0.hasPrefix("Not signed in on the phone") })
+        XCTAssertTrue(notes.last!.contains("confirm"))
+        XCTAssertEqual(actionsSettingsNotes(snapshot: nil, rows: [], directConfigured: false).count, 1)
+        // Hiding on the watch takes the action off the tab; showing it again brings it back.
+        var s = WatchSettings()
+        s.pages = [PageSetting(id: "actions", enabled: true)]
+        let catalog = snap.catalog?.pages ?? []
+        XCTAssertEqual(resolvedPages(s, catalog: catalog, published: snap.pages)[0].actions.map(\.cmd), ["Abort", "Dump"])
+        s.setActionHidden("Abort", true)
+        XCTAssertEqual(resolvedPages(s, catalog: catalog, published: snap.pages)[0].actions.map(\.cmd), ["Dump"])
     }
 }

@@ -67,6 +67,22 @@ data class WatchState(
     }
 
     /**
+     * Pages with a tab of their own: everything but the dashboard and the
+     * items pages (the Dashboard and Data tabs). The Actions tab is always
+     * there unless the user switched it off: before the phone's first
+     * snapshot, or from a phone that sent none, it is a placeholder that
+     * fills in when the actions arrive.
+     */
+    fun tabPages(): List<Page> {
+        val tabs = pages().filter { it.kind != PageKind.ITEMS && it.kind != PageKind.DASHBOARD }
+        return if (settings.pageEnabled(WatchSettings.ACTIONS_PAGE_ID) && tabs.none { it.kind == PageKind.ACTIONS }) {
+            listOf(Page.PLACEHOLDER_ACTIONS) + tabs
+        } else {
+            tabs
+        }
+    }
+
+    /**
      * The state to show: this (phone) state, or the station's own status
      * merged with this state's pages when the route is DIRECT.
      */
