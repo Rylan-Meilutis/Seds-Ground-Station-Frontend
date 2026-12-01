@@ -11,6 +11,7 @@
 use crate::telemetry_dashboard::sleep_ms;
 pub(crate) mod derive;
 pub(crate) mod pace;
+pub(crate) mod place;
 pub(crate) mod render;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod render_tests;
@@ -383,12 +384,12 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-toolbar .gs26-pid-note { font-size:12px; color:var(--pid-muted); }
 .gs26-pid-wrap { flex:1 1 auto; min-height:260px; display:flex; flex-direction:column; border:1px solid var(--pid-border); border-radius:14px; background:var(--pid-surface); padding:8px; box-sizing:border-box; }
 .gs26-pid-wrap[data-program=true] { aspect-ratio:16/9; flex:0 0 auto; width:min(100%, calc((100vh - 140px) * 16 / 9)); margin:0 auto; padding:16px 20px; }
-.gs26-pid-title { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; color:var(--pid-text); }
+.gs26-pid-title { display:flex; gap:10px; align-items:center; flex-wrap:wrap; color:var(--pid-text); margin-bottom:4px; }
+.gs26-pid-title > .gs26-info-button { margin:0 !important; }
 .gs26-pid-title strong { font-size:18px; }
 .gs26-pid-wrap[data-program=true] .gs26-pid-title strong { font-size:26px; }
 .gs26-pid-badge { font-size:12px; font-weight:700; letter-spacing:.05em; padding:2px 8px; border-radius:999px; border:1px solid currentColor; }
 .gs26-pid-badge[data-sim=true] { color:#d03b3b; }
-.gs26-pid-desc { font-size:12px; color:var(--pid-muted); margin:2px 0 6px; }
 .gs26-pid-tag { font-size:11px; font-weight:600; color:var(--pid-muted); margin-left:6px; }
 .gs26-pid-full-btn { margin-left:auto; font:inherit; font-size:13px; min-height:36px; padding:4px 12px; border-radius:10px; border:1px solid var(--pid-border); background:var(--pid-surface-alt); color:var(--pid-text); cursor:pointer; }
 .gs26-pid-svg { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; }
@@ -400,7 +401,6 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-wrap[data-full=true] { position:fixed; inset:0; z-index:2147483000; width:auto; height:auto; max-width:none; aspect-ratio:auto; margin:0; border:0; border-radius:0; box-sizing:border-box;
   padding:max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); overflow:hidden; }
 .gs26-pid-wrap[data-full=true] .gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }
-.gs26-pid-wrap[data-full=true] .gs26-pid-desc { display:none; }
 .gs26-pid-wrap:fullscreen { width:100vw; height:100vh; }
 .gs26-pid-legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--pid-text); padding-top:6px; }
 .gs26-pid-legend-item { display:inline-flex; align-items:center; gap:6px; }
@@ -409,9 +409,8 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:1 1 auto; min-height:0; }
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg { overflow:auto; overscroll-behavior:contain; }
 .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] .gs26-pid-svg > .gs26-pid { width:100%; height:auto; max-height:max(100%, var(--pid-readable-h, 0px)); }
-.gs26-pid-page[data-embedded=true] .gs26-pid-desc { display:none; }
 @media (max-width:640px) {
-  .gs26-pid-page { padding:6px; } .gs26-pid-desc { display:none; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; }
+  .gs26-pid-page { padding:6px; } .gs26-pid-wrap[data-full=true] .gs26-pid-legend { display:none; }
   /* A phone: the summary, the diagram and the legend scroll as one page. */
   .gs26-pid-page[data-embedded=true] { overflow:auto; }
   .gs26-pid-page[data-embedded=true] .gs26-pid-wrap[data-full=false] { flex:0 0 auto; }
@@ -525,10 +524,11 @@ fn ProvenanceBadge(provenance: Signal<String>) -> Element {
     rsx! { span { class: "gs26-pid-badge", "data-sim": simulated.to_string(), "{provenance}" } }
 }
 
-/// The diagram with its title, provenance badge, full-screen button and
-/// legend; shared by the dashboard tab and the broadcast-size view. Renders
-/// once per topology, size or full-screen change; the live values reach the
-/// elements through `store` without re-rendering it.
+/// The diagram with its title (the view's explanation behind the (i)
+/// button), provenance badge, full-screen button and legend; shared by the
+/// dashboard tab and the broadcast-size view. Renders once per topology,
+/// size or full-screen change; the live values reach the elements through
+/// `store` without re-rendering it.
 #[component]
 pub(crate) fn DiagramPanel(
     topology: Topology,
@@ -546,8 +546,12 @@ pub(crate) fn DiagramPanel(
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Escape && let Some(f) = fullscreen { f.exit(); }
             },
+            style { {super::settings::info_modal::INFO_CSS} }
             div { class: "gs26-pid-title",
                 strong { "{topology.title}" }
+                if !program && !topology.description.trim().is_empty() {
+                    super::settings::info_modal::InfoButton { title: topology.title.clone(), body: topology.description.clone() }
+                }
                 if mode_view { span { class: "gs26-pid-tag", "station mode view" } }
                 ProvenanceBadge { provenance: store.provenance() }
                 if let Some(f) = fullscreen {
@@ -560,11 +564,10 @@ pub(crate) fn DiagramPanel(
                     }
                 }
             }
-            if !program { p { class: "gs26-pid-desc", "{topology.description}" } }
             if narrow && !program && !full {
                 summary::Summary { topology: topology.clone(), store: store.clone() }
             }
-            div { class: "gs26-pid-svg", render::DiagramSvg { topology: topology.clone(), store: store.clone() } }
+            div { class: "gs26-pid-svg", render::DiagramSvg { topology: topology.clone(), store: store.clone(), program } }
             render::Legend { topology: topology.clone() }
         }
     }

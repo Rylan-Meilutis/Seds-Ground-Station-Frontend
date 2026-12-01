@@ -5,6 +5,7 @@
 //! CSS dash animation, not a JS loop; it pauses while the page is hidden and
 //! stops under `prefers-reduced-motion`.
 use super::derive::{EdgeState, Flow, Link, ValveState, format_age, visible};
+use super::place::{self, EdgePlace, Layout, Line, NodePlace, ReadingPlace, Slot, ValvePlace};
 use super::shown::{EdgeShown, LiveStore, NodeShown, ReadingShown, ValveShown};
 use super::topology::{
     Anchor, Edge, EdgeKind, FrameVehicle, Node, NodeKind, Reading, Topology, Valve, ValveKind,
@@ -12,6 +13,8 @@ use super::topology::{
 use crate::telemetry_dashboard::layout::ThemeConfig;
 use crate::telemetry_dashboard::vehicle_geometry::{Geometry, current, vertical};
 use dioxus::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// Fluid colours: the first three categorical slots of the dashboard's
 /// validated palette (CVD-separated as a set, both modes); gas lines are
@@ -140,24 +143,58 @@ pub(crate) fn theme_vars(theme: &ThemeConfig) -> String {
     )
 }
 
-fn points(edge: &Edge) -> String {
-    edge.points
+fn points(points: &[[f32; 2]]) -> String {
+    points
         .iter()
         .map(|[x, y]| format!("{x},{y}"))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Midpoint of the longest segment, for the edge label.
-fn label_point(edge: &Edge) -> (f32, f32) {
-    edge.points
-        .windows(2)
-        .max_by(|a, b| {
-            let len = |s: &[[f32; 2]]| (s[1][0] - s[0][0]).abs() + (s[1][1] - s[0][1]).abs();
-            len(a).total_cmp(&len(b))
-        })
-        .map(|s| ((s[0][0] + s[1][0]) / 2.0, (s[0][1] + s[1][1]) / 2.0))
-        .unwrap_or((0.0, 0.0))
+fn anchor_attr(anchor: Anchor) -> &'static str {
+    match anchor {
+        Anchor::Start => "start",
+        Anchor::Middle => "middle",
+        Anchor::End => "end",
+    }
+}
+
+/// The inline size of a text drawn at another size than its class's.
+fn size_style(size: f32, base: f32) -> String {
+    if (size - base).abs() > 0.01 {
+        format!("font-size:{size:.1}px;")
+    } else {
+        String::new()
+    }
+}
+
+/// One placed line of fixed text (`place.rs`).
+fn line_text(line: &Line, program: bool, inside: Option<&str>) -> Element {
+    rsx! {
+        text { class: line.style.class(), x: "{line.x}", y: "{line.y}", text_anchor: anchor_attr(line.anchor),
+            style: size_style(line.size, line.style.size(program)), "data-inside": inside.map(str::to_string),
+            "{line.text}"
+        }
+    }
+}
+
+/// Changing text in its reserved slot: always `slot.lines` text elements
+/// (unused ones empty), so a longer text never adds or removes elements.
+fn slot_text(slot: &Slot, text: &str, program: bool, class: &str) -> (Element, bool) {
+    let fitted = place::fit(text, slot);
+    let style = size_style(fitted.size, slot.style.size(program));
+    let step = slot.step() * fitted.size / slot.size;
+    let anchor = anchor_attr(slot.anchor);
+    let lines: Vec<String> = (0..slot.lines.max(1))
+        .map(|i| fitted.lines.get(i).cloned().unwrap_or_default())
+        .collect();
+    let element = rsx! {
+        for (i, line) in lines.into_iter().enumerate() {
+            text { key: "{i}", class: "{class}", x: "{slot.x}", y: "{slot.y + step * i as f32}", text_anchor: anchor,
+                style: style.clone(), "data-slot": "{slot.w:.1}", "{line}" }
+        }
+    };
+    (element, fitted.cut)
 }
 
 fn fluid_label(topology: &Topology, id: &str) -> String {
@@ -209,25 +246,25 @@ pub(crate) fn edge_title(topology: &Topology, edge: &Edge, state: Option<&EdgeSt
     }
 }
 
-/// An edge: its geometry is fixed; only classes, colours and the title follow `shown`.
+/// An edge: its geometry (as placed, `place.rs`) is fixed; only classes,
+/// colours and the title follow `shown`.
 #[component]
-fn EdgeView(edge: Edge, shown: Signal<EdgeShown>) -> Element {
-    let pts = points(&edge);
+fn EdgeView(edge: Edge, place: EdgePlace, program: bool, shown: Signal<EdgeShown>) -> Element {
+    let pts = points(&place.points);
     match &*shown.read() {
         EdgeShown::Link {
             css,
             animate,
             title,
         } => {
-            let (lx, ly) = label_point(&edge);
             let kind = format!("{:?}", edge.kind).to_lowercase();
             rsx! {
                 g { class: "pid-edge-group", "data-edge": edge.id.clone(),
                     title { "{title}" }
                     polyline { class: "pid-link kind-{kind} {css}", points: pts.clone() }
                     polyline { class: if *animate { "pid-link-flow on" } else { "pid-link-flow" }, points: pts }
-                    if let Some(label) = edge.label.clone() {
-                        text { class: "pid-edge-label", x: "{lx + 6.0}", y: "{ly - 6.0}", "{label}" }
+                    if let Some(label) = place.label.as_ref() {
+                        {line_text(label, program, None)}
                     }
                 }
             }
@@ -284,7 +321,6 @@ fn node_shape(node: &Node) -> Element {
         }
         NodeKind::LoadCell => rsx! {
             rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "4" }
-            path { d: "M{x + 8.0} {y + h / 2.0} L{x + w - 8.0} {y + h / 2.0}", style: "fill:none;stroke-dasharray:3 3;" }
         },
         _ => {
             rsx! { rect { class: "pid-shape", x: "{x}", y: "{y}", width: "{w}", height: "{h}", rx: "8" } }
@@ -293,37 +329,38 @@ fn node_shape(node: &Node) -> Element {
 }
 
 #[component]
-fn NodeView(node: Node, shown: Signal<NodeShown>) -> Element {
+fn NodeView(node: Node, place: NodePlace, program: bool, shown: Signal<NodeShown>) -> Element {
     let shown = shown.read();
     let kind = format!("{:?}", node.kind).to_lowercase();
     let level = shown.level_tenths.map(|t| t as f32 / 10.0);
     let (x, y, w, h) = (node.x, node.y, node.w, node.h);
-    let inside = !matches!(node.kind, NodeKind::Bus | NodeKind::Junction);
-    let label_y = match node.kind {
-        NodeKind::Tank | NodeKind::Bottle => y + 22.0,
-        NodeKind::Regulator => y - 22.0,
-        _ if node.sublabel.is_empty() => y + h / 2.0 + 5.0,
-        _ => y + h / 2.0 - 2.0,
+    let title = match &place.full {
+        Some(full) => format!("{} ({full})", shown.title),
+        None => shown.title.clone(),
+    };
+    // Text inside the outline is marked for the overlap check.
+    let own =
+        (!matches!(node.kind, NodeKind::Regulator | NodeKind::Bus)).then_some(node.id.as_str());
+    let status = match (&place.status, &shown.status) {
+        (Some(slot), Some(text)) => Some(slot_text(slot, text, program, "pid-node-age").0),
+        (Some(slot), None) => Some(slot_text(slot, "", program, "pid-node-age").0),
+        _ => None,
     };
     rsx! {
         g { class: "pid-node kind-{kind}{shown.online_css}", "data-node": node.id.clone(),
-            title { "{shown.title}" }
+            title { "{title}" }
             {node_shape(&node)}
             if let Some(level) = level {
                 rect { class: "pid-level", x: "{x + 4.0}", y: "{y + h - 4.0 - (h - 8.0) * level / 100.0}", width: "{w - 8.0}",
                     height: "{(h - 8.0) * level / 100.0}", rx: "6" }
             }
-            if inside {
-                text { class: "pid-node-label", x: "{x + w / 2.0}", y: "{label_y}", text_anchor: "middle", "{node.label}" }
-                if !node.sublabel.is_empty() {
-                    text { class: "pid-node-sub", x: "{x + w / 2.0}", y: "{label_y + 15.0}", text_anchor: "middle", "{node.sublabel}" }
-                }
-                if let Some(status) = shown.status.clone() {
-                    text { class: "pid-node-age", x: "{x + w / 2.0}", y: "{y + h + 14.0}", text_anchor: "middle", "{status}" }
-                }
-            } else if node.kind == NodeKind::Bus {
-                text { class: "pid-node-sub", x: "{x}", y: "{y - 6.0}", "{node.label}" }
+            if let Some([x1, y1, x2, y2]) = place.decor {
+                path { class: "pid-decor", d: "M{x1} {y1} L{x2} {y2}", style: "fill:none;stroke-dasharray:3 3;" }
             }
+            for line in place.lines.iter() {
+                {line_text(line, program, own)}
+            }
+            {status}
         }
     }
 }
@@ -350,7 +387,7 @@ pub(crate) fn valve_state_text(valve: &Valve, state: ValveState) -> String {
 }
 
 #[component]
-fn ValveView(valve: Valve, shown: Signal<ValveShown>) -> Element {
+fn ValveView(valve: Valve, place: ValvePlace, program: bool, shown: Signal<ValveShown>) -> Element {
     let shown = shown.read();
     let (x, y) = (valve.x, valve.y);
     let s = 13.0_f32;
@@ -380,42 +417,48 @@ fn ValveView(valve: Valve, shown: Signal<ValveShown>) -> Element {
             y + s
         )
     };
-    let actuator = match valve.kind {
-        ValveKind::Solenoid => "S",
-        ValveKind::Servo => "M",
-        ValveKind::Qd => "QD",
-        ValveKind::Manual => "H",
-    };
     let text = &shown.text;
+    let (state, _) = slot_text(&place.state, text, program, "pid-valve-state");
     rsx! {
         g { class: "pid-valve state-{shown.css}", "data-valve": valve.id.clone(), role: "img",
             "aria-label": format!("{}: {text}", valve.label),
             title { "{valve.label}: {text}" }
             path { class: "pid-body", d: body }
-            text { class: "pid-node-sub", x: "{x}", y: "{y - s - 5.0}", text_anchor: "middle", "{actuator}" }
-            text { class: "pid-valve-label", x: "{x}", y: "{y + s + 15.0}", text_anchor: "middle", "{valve.label}" }
-            text { class: "pid-valve-state", x: "{x}", y: "{y + s + 29.0}", text_anchor: "middle", "{text}" }
+            {line_text(&place.actuator, program, None)}
+            for line in place.label.iter() {
+                {line_text(line, program, None)}
+            }
+            {state}
         }
     }
 }
 
 #[component]
-fn ReadingView(reading: Reading, shown: Signal<Option<ReadingShown>>) -> Element {
+fn ReadingView(
+    reading: Reading,
+    place: ReadingPlace,
+    program: bool,
+    shown: Signal<Option<ReadingShown>>,
+) -> Element {
     let shown = shown.read();
     let Some(shown) = shown.as_ref() else {
         return rsx! {};
     };
-    let anchor = match reading.anchor {
-        Anchor::Start => "start",
-        Anchor::Middle => "middle",
-        Anchor::End => "end",
-    };
+    let (value, cut) = slot_text(&place.value, &shown.value, program, "pid-reading-value");
+    // Shortened text, an over-range reading: the whole story in the tooltip.
+    let title = [
+        place.full.as_ref().map(|full| full.clone()),
+        cut.then(|| shown.value.clone()),
+        shown.over_title.map(str::to_string),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     rsx! {
         g { class: shown.class.clone(), "data-reading": reading.id.clone(),
-            text { class: "pid-reading-label", x: "{reading.x}", y: "{reading.y + 11.0}", text_anchor: anchor, "{reading.label}" }
-            text { class: "pid-reading-value", x: "{reading.x}", y: "{reading.y + 30.0}", text_anchor: anchor, "{shown.value}"
-                if let Some(over) = shown.over_title { title { "{over}" } }
-            }
+            if !title.is_empty() { title { {title.join(": ")} } }
+            {line_text(&place.label, program, None)}
+            {value}
         }
     }
 }
@@ -509,19 +552,40 @@ pub(crate) fn content_box(topology: &Topology, igt: bool) -> [f32; 4] {
     [x0, y0, x1 - x0, y1 - y0]
 }
 
+/// The layout of the last (topology, IGT, text size) a [`DiagramSvg`] drew.
+type LayoutCache = Rc<RefCell<Option<((Topology, bool, bool), Rc<Layout>)>>>;
+
 /// One diagram, built once per topology: every element reads its own signal
 /// in `store`, so a change re-renders only that element. Only a change of the
 /// IGT flag (which elements exist, and so the part of the view box drawn)
-/// re-renders this component.
+/// re-renders this component, and only that (or another text size) places
+/// the text again (`place.rs`).
 /// `vehicle` overrides the station geometry (tests); `None` reads it.
 #[component]
 pub(crate) fn DiagramSvg(
     topology: Topology,
     store: LiveStore,
     #[props(default)] vehicle: Option<Geometry>,
+    /// Broadcast size: larger names and values.
+    #[props(default)]
+    program: bool,
 ) -> Element {
     let igt = *store.igt().read();
-    let [min_x, min_y, width, height] = content_box(&topology, igt);
+    let cache: LayoutCache = use_hook(|| Rc::new(RefCell::new(None)));
+    let layout = {
+        let mut cache = cache.borrow_mut();
+        match cache.as_ref() {
+            Some(((t, i, p), layout)) if *i == igt && *p == program && *t == topology => {
+                layout.clone()
+            }
+            _ => {
+                let layout = Rc::new(Layout::new(&topology, igt, program));
+                *cache = Some(((topology.clone(), igt, program), layout.clone()));
+                layout
+            }
+        }
+    };
+    let [min_x, min_y, width, height] = layout.content_box(&topology, igt);
     let readable_h = (height * READABLE_SCALE).round();
     let paused = *store.paused().read();
     let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) {
@@ -541,23 +605,24 @@ pub(crate) fn DiagramSvg(
             for frame in topology.frames.iter().filter(|f| visible(f.when, igt)) {
                 g { key: "frame-{frame.id}",
                     rect { class: "pid-frame", x: "{frame.x}", y: "{frame.y}", width: "{frame.w}", height: "{frame.h}", rx: "14" }
-                    text { class: "pid-frame-label", x: "{frame.x + 14.0}", y: "{frame.y + 20.0}", "{frame.label}" }
+                    if let Some(full) = layout.frame_full.get(&frame.id) { title { "{full}" } }
+                    if let Some(line) = layout.frames.get(&frame.id) { {line_text(line, program, None)} }
                     if let (Some(v), Some(g)) = (frame.vehicle.clone(), geometry.clone()) {
                         VehicleView { frame: frame.id.clone(), vehicle: v, geometry: g }
                     }
                 }
             }
-            for (edge, shown) in topology.edges.iter().filter(|e| visible(e.when, igt)).filter_map(|e| Some((e, store.edge(&e.id)?))) {
-                EdgeView { key: "edge-{edge.id}", edge: edge.clone(), shown }
+            for (edge, place, shown) in topology.edges.iter().filter(|e| visible(e.when, igt)).filter_map(|e| Some((e, layout.edges.get(&e.id)?, store.edge(&e.id)?))) {
+                EdgeView { key: "edge-{edge.id}", edge: edge.clone(), place: place.clone(), program, shown }
             }
-            for (node, shown) in topology.nodes.iter().filter(|n| visible(n.when, igt)).filter_map(|n| Some((n, store.node(&n.id)?))) {
-                NodeView { key: "node-{node.id}", node: node.clone(), shown }
+            for (node, place, shown) in topology.nodes.iter().filter(|n| visible(n.when, igt)).filter_map(|n| Some((n, layout.nodes.get(&n.id)?, store.node(&n.id)?))) {
+                NodeView { key: "node-{node.id}", node: node.clone(), place: place.clone(), program, shown }
             }
-            for (valve, shown) in topology.valves.iter().filter(|v| visible(v.when, igt)).filter_map(|v| Some((v, store.valve(&v.id)?))) {
-                ValveView { key: "valve-{valve.id}", valve: valve.clone(), shown }
+            for (valve, place, shown) in topology.valves.iter().filter(|v| visible(v.when, igt)).filter_map(|v| Some((v, layout.valves.get(&v.id)?, store.valve(&v.id)?))) {
+                ValveView { key: "valve-{valve.id}", valve: valve.clone(), place: place.clone(), program, shown }
             }
-            for (reading, shown) in topology.readings.iter().filter(|r| visible(r.when, igt)).filter_map(|r| Some((r, store.reading(&r.id)?))) {
-                ReadingView { key: "reading-{reading.id}", reading: reading.clone(), shown }
+            for (reading, place, shown) in topology.readings.iter().filter(|r| visible(r.when, igt)).filter_map(|r| Some((r, layout.readings.get(&r.id)?, store.reading(&r.id)?))) {
+                ReadingView { key: "reading-{reading.id}", reading: reading.clone(), place: place.clone(), program, shown }
             }
         }
     }
