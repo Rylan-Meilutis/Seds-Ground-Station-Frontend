@@ -46,45 +46,6 @@ pub(crate) static OWN: GlobalSignal<OwnView> = Signal::global(OwnView::default);
 /// The fix and permission from the browser or desktop location (non-mobile).
 static FOREGROUND_FIX: Mutex<Option<OwnFix>> = Mutex::new(None);
 
-/// A one-shot proximity warning on screen.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Toast {
-    pub key: ProblemKey,
-    pub text: String,
-    pub shown_ms: i64,
-}
-
-/// One-shot warnings currently shown (newest last).
-pub(crate) static TOASTS: GlobalSignal<Vec<Toast>> = Signal::global(Vec::new);
-/// A toast hides by itself after this long (the problem may persist; it is
-/// not shown again until it clears and recurs).
-pub(crate) const TOAST_MS: i64 = 30_000;
-
-/// Applies one evaluation of the one-shot warnings to the shown list: new
-/// warnings are added, cleared or expired ones removed. Returns the next list
-/// when it changed.
-pub(crate) fn next_toasts(
-    shown: &[Toast],
-    one_shot: &mut OneShot,
-    current: &[(ProblemKey, String, i64)],
-    now_ms: i64,
-) -> Option<Vec<Toast>> {
-    let (show, cleared) = one_shot.update(current, now_ms);
-    let mut next: Vec<Toast> = shown
-        .iter()
-        .filter(|t| !cleared.contains(&t.key) && now_ms.saturating_sub(t.shown_ms) < TOAST_MS)
-        .cloned()
-        .collect();
-    for (key, text) in show {
-        next.retain(|t| t.key != key);
-        next.push(Toast {
-            key,
-            text,
-            shown_ms: now_ms,
-        });
-    }
-    (next != shown).then_some(next)
-}
 static FOREGROUND_PERMISSION: Mutex<Permission> = Mutex::new(Permission::NotDetermined);
 
 #[cfg(not(target_os = "android"))]
@@ -324,19 +285,6 @@ fn ForegroundLocation() -> Element {
     rsx! {}
 }
 
-/// Applies the one-shot warnings to [`TOASTS`]. The read is released
-/// before the write: holding both is a borrow panic.
-pub(crate) fn publish_toasts(
-    one_shot: &mut OneShot,
-    current: &[(ProblemKey, String, i64)],
-    now_ms: i64,
-) {
-    let shown = TOASTS.peek().clone();
-    if let Some(next) = next_toasts(&shown, one_shot, current, now_ms) {
-        *TOASTS.write() = next;
-    }
-}
-
 struct Reporter {
     previous: Option<bool>,
     last_sent: Option<(Report, i64)>,
@@ -345,7 +293,6 @@ struct Reporter {
     /// which always applies its decision.
     background: Option<Background>,
     retry_after_ms: i64,
-    one_shot: OneShot,
 }
 
 /// The reporting loop: evaluates every second, sends on change and every
@@ -358,7 +305,6 @@ async fn reporter() {
         seq: 0,
         background: None,
         retry_after_ms: 0,
-        one_shot: OneShot::default(),
     };
     loop {
         tick(&mut r).await;
@@ -479,8 +425,6 @@ async fn tick(r: &mut Reporter) {
         r.last_sent = None;
         error = None;
     }
-    let current = problems(status.as_ref(), participation, result, error.as_deref());
-    publish_toasts(&mut r.one_shot, &current, now);
     let view = OwnView {
         participation,
         permission,
@@ -551,9 +495,9 @@ const CSS: &str = r#"
 .gs26-prox-ask{margin:6px 8px;padding:10px 12px;border-radius:10px;border:1px solid var(--gs-info-line,#2563eb);display:grid;gap:8px}
 "#;
 
-/// Formerly the always-visible badge. Now only this device's location
-/// request while its answer is pending (it must explain what is sent before
-/// the prompt); everything else is a one-shot toast ([`ProximityToasts`]).
+/// Only this device's location request while its answer is pending (it must
+/// explain what is sent before the prompt). Nothing else about the lock is
+/// shown proactively: a refused command says why where it was tried.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityBanner() -> Element {
     let own = OWN.read().clone();
@@ -561,66 +505,6 @@ pub(in crate::telemetry_dashboard) fn ProximityBanner() -> Element {
         if show_ask(&own, explained()) {
             style { {CSS} }
             PermissionAsk { own }
-        }
-    }
-}
-
-/// Actions tab only: one short line per device whose position the station
-/// cannot use, for the accounts that act on it (see
-/// [`model::stale_devices`]); the detail is behind the (i) button. It follows
-/// the station's status and clears by itself when a fresh fix arrives.
-#[component]
-pub(in crate::telemetry_dashboard) fn ProximityStaleWarnings() -> Element {
-    let status = PROXIMITY_STATUS.read().clone();
-    let warnings = model::stale_devices(status.as_ref(), &model::Viewer::current());
-    if warnings.is_empty() {
-        return rsx! {};
-    }
-    rsx! {
-        style { {crate::telemetry_dashboard::settings::info_modal::INFO_CSS} }
-        div { "data-proximity-stale-list": "", style: "display:grid;gap:6px;min-width:0;",
-            for warning in warnings {
-                div { key: "{warning.id}", role: "status", class: "gs-notice gs-notice--warn",
-                    "data-proximity-stale": "{warning.id}",
-                    style: "display:flex;align-items:center;gap:6px;margin:0;min-width:0;",
-                    span { style: "flex:1 1 auto;min-width:0;overflow-wrap:anywhere;", "{warning.text}" }
-                    crate::telemetry_dashboard::settings::info_modal::InfoButton { title: "Stale location".to_string(), body: warning.detail.clone() }
-                }
-            }
-        }
-    }
-}
-
-/// The one-shot warnings, in the dashboard's toast dock (the notification
-/// card style). Each can be dismissed; it hides by itself after 30 s.
-#[component]
-pub(in crate::telemetry_dashboard) fn ProximityToasts(
-    border: String,
-    background: String,
-    text: String,
-    font: String,
-) -> Element {
-    let toasts = TOASTS.read().clone();
-    rsx! {
-        for toast in toasts {
-            aside {
-                key: "{toast.key:?}",
-                role: "alert",
-                class: "gs26-message-card",
-                "data-proximity-toast": "{toast.key:?}",
-                style: "display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid {border}; border-radius:10px; background:{background}; color:{text}; min-width:0; box-shadow:0 16px 40px rgba(0,0,0,0.35); pointer-events:auto; font-family:{font};",
-                span { class: "gs26-message-body", style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{toast.text}" }
-                button {
-                    r#type: "button",
-                    "aria-label": "Dismiss proximity warning",
-                    style: "font-family:inherit;",
-                    onclick: {
-                        let key = toast.key;
-                        move |_| TOASTS.write().retain(|t| t.key != key)
-                    },
-                    "×"
-                }
-            }
         }
     }
 }
@@ -1200,7 +1084,6 @@ pub(in crate::telemetry_dashboard) fn ProximityAdminSettings(theme: ThemeConfig)
                     label { input { r#type: "checkbox", checked: next.blocks.arming, onchange: move |e| draft.with_mut(|d| d.blocks.arming = e.checked()) } " Arming" }
                     label { input { r#type: "checkbox", checked: next.blocks.fill, onchange: move |e| draft.with_mut(|d| d.blocks.fill = e.checked()) } " Fill sequences" }
                     label { input { r#type: "checkbox", checked: next.blocks.launch, onchange: move |e| draft.with_mut(|d| d.blocks.launch = e.checked()) } " Launch and ignition" }
-                    label { input { r#type: "checkbox", checked: next.blocks.manual_valves, onchange: move |e| draft.with_mut(|d| d.blocks.manual_valves = e.checked()) } " Single manual valve opens" }
                 }
                 if !gateable.is_empty() {
                     div { role: "group", "aria-label": "Exempt commands", "data-proximity-exempt": "", style: "display:flex;flex-wrap:wrap;gap:12px;",
@@ -1299,11 +1182,10 @@ pub(crate) fn settings_confirm_lines(current: &Settings, next: &Settings) -> Vec
     if current.blocks != next.blocks {
         let on = |b: bool| if b { "blocked" } else { "allowed" };
         lines.push(format!(
-            "Arming {}, fill sequences {}, launch/ignition {}, manual valve opens {}.",
+            "Arming {}, fill sequences {}, launch/ignition {}. Manual valve commands always run.",
             on(next.blocks.arming),
             on(next.blocks.fill),
-            on(next.blocks.launch),
-            on(next.blocks.manual_valves)
+            on(next.blocks.launch)
         ));
     }
     if current.stale_policy != next.stale_policy {

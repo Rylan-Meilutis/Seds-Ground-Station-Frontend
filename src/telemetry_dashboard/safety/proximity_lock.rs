@@ -54,9 +54,6 @@ pub(crate) struct Blocks {
     pub arming: bool,
     pub fill: bool,
     pub launch: bool,
-    /// Single manual valve opens; off by default so the pad team can work valves.
-    #[serde(default)]
-    pub manual_valves: bool,
 }
 
 impl Default for Blocks {
@@ -65,7 +62,6 @@ impl Default for Blocks {
             arming: true,
             fill: true,
             launch: true,
-            manual_valves: false,
         }
     }
 }
@@ -745,8 +741,7 @@ pub(crate) fn validate_settings(s: &Settings) -> Result<(), String> {
     if !(30..=600).contains(&s.heartbeat_timeout_s) {
         return Err("The heartbeat timeout must be 30–600 s.".into());
     }
-    if s.enabled && !(s.blocks.arming || s.blocks.fill || s.blocks.launch || s.blocks.manual_valves)
-    {
+    if s.enabled && !(s.blocks.arming || s.blocks.fill || s.blocks.launch) {
         return Err("Choose at least one action class to block.".into());
     }
     Ok(())
@@ -798,151 +793,6 @@ pub(crate) fn validate_ignore(
     })
 }
 
-// ---------------------------------------------------------------------------
-// One-shot warnings (no permanent badge)
-
-/// A distinct proximity problem. Each is shown once when it starts, and
-/// again only after it cleared and came back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum ProblemKey {
-    /// The station has the lock on and no pad position.
-    PadNotSet,
-    /// This device's location permission is denied (it does not take part).
-    PermissionOff,
-    /// This device has no location at all.
-    NoLocation,
-    /// This device has no recent fix, so the station sees "cannot tell".
-    NoFix,
-    /// This device's reports do not reach the station.
-    NotReporting,
-    /// This device is inside the lockout radius.
-    InsideGeofence,
-    /// The lock refuses the gated commands (someone in range, or unknown
-    /// devices under "block" with a pad set).
-    LockActive,
-    /// The lock is overridden.
-    Overridden,
-}
-
-/// How long a device-side condition must hold before it is worth a warning
-/// (a fix or a report normally arrives within seconds of starting).
-pub(crate) const DEVICE_PROBLEM_GRACE_MS: i64 = 20_000;
-
-/// The problems now, with their text and how long each must hold first.
-pub(crate) fn problems(
-    status: Option<&Status>,
-    participation: Participation,
-    result: Option<Result<bool, Unknown>>,
-    last_error: Option<&str>,
-) -> Vec<(ProblemKey, String, i64)> {
-    let Some(status) = status.filter(|s| s.settings.enabled) else {
-        return Vec::new();
-    };
-    let radius = status.settings.radius_m;
-    let mut out = Vec::new();
-    if status.pad.is_none() {
-        out.push((
-            ProblemKey::PadNotSet,
-            "Proximity lock: the station has no pad location set, so distance can't be checked: devices near the pad are not detected and nothing is refused for proximity (warning only). An administrator sets it in Station locations.".to_owned(),
-            0,
-        ));
-    }
-    match participation {
-        Participation::PermissionDenied => out.push((
-            ProblemKey::PermissionOff,
-            "Proximity lock: location permission is off for this app, so this device does not take part. Allow location in the system settings to take part.".to_owned(),
-            0,
-        )),
-        Participation::Unsupported => out.push((
-            ProblemKey::NoLocation,
-            "Proximity lock: this device has no location, so it does not take part.".to_owned(),
-            0,
-        )),
-        Participation::Participating => match result {
-            Some(Err(Unknown::NoFix)) | None => out.push((
-                ProblemKey::NoFix,
-                "Proximity lock: this device's location is stale and won't be used.".to_owned(),
-                DEVICE_PROBLEM_GRACE_MS,
-            )),
-            Some(Ok(true)) => out.push((
-                ProblemKey::InsideGeofence,
-                format!("Proximity lock: this device is within {radius} m of the pad. While it is, the station refuses the gated commands."),
-                0,
-            )),
-            _ => {}
-        },
-        _ => {}
-    }
-    if participation.reports()
-        && let Some(error) = last_error
-    {
-        out.push((
-            ProblemKey::NotReporting,
-            format!("Proximity lock: this device's reports are not reaching the station ({error}). After {} s it counts as not reporting.", status.settings.heartbeat_timeout_s),
-            DEVICE_PROBLEM_GRACE_MS,
-        ));
-    }
-    // Without a pad the lock is active for that reason alone: the pad
-    // warning already says so.
-    if status.active {
-        if status.pad.is_some() {
-            let reason = status
-                .reason
-                .clone()
-                .unwrap_or_else(|| "Proximity lock active".into());
-            out.push((
-                ProblemKey::LockActive,
-                format!("{reason}. The commands the station always allows still run."),
-                0,
-            ));
-        }
-    } else if let Some(o) = &status.override_view {
-        out.push((
-            ProblemKey::Overridden,
-            format!("Proximity lock overridden by {}: {}.", o.by, o.reason),
-            0,
-        ));
-    }
-    out
-}
-
-/// Shows each problem once: when it has held for its grace time, and again
-/// only after it cleared and recurred.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct OneShot {
-    /// Problems present now: first seen at, and whether already shown.
-    seen: std::collections::BTreeMap<ProblemKey, (i64, bool)>,
-}
-
-impl OneShot {
-    /// The warnings to show now (each at most once per occurrence), and the
-    /// keys that cleared (their warnings can be withdrawn).
-    pub(crate) fn update(
-        &mut self,
-        current: &[(ProblemKey, String, i64)],
-        now_ms: i64,
-    ) -> (Vec<(ProblemKey, String)>, Vec<ProblemKey>) {
-        let cleared: Vec<ProblemKey> = self
-            .seen
-            .keys()
-            .filter(|key| !current.iter().any(|(k, _, _)| k == *key))
-            .copied()
-            .collect();
-        for key in &cleared {
-            self.seen.remove(key);
-        }
-        let mut show = Vec::new();
-        for (key, text, grace) in current {
-            let entry = self.seen.entry(*key).or_insert((now_ms, false));
-            if !entry.1 && now_ms.saturating_sub(entry.0) >= *grace {
-                entry.1 = true;
-                show.push((*key, text.clone()));
-            }
-        }
-        (show, cleared)
-    }
-}
-
 /// "Refused while active: …" and "Always allowed: …", from the station.
 pub(crate) fn command_lists_text(status: &Status) -> Vec<String> {
     let mut out = Vec::new();
@@ -964,89 +814,6 @@ pub(crate) fn command_lists_text(status: &Status) -> Vec<String> {
 pub(crate) fn remaining_text(expires_ms: i64, now_ms: i64) -> String {
     let s = (expires_ms - now_ms).max(0) / 1000;
     format!("{}:{:02}", s / 60, s % 60)
-}
-
-// ---------------------------------------------------------------------------
-// Actions tab: devices whose position the station cannot use
-
-/// Who is looking: what the station's session says about this account.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Viewer {
-    pub admin: bool,
-    pub send_commands: bool,
-    pub username: Option<String>,
-}
-
-impl Viewer {
-    pub(crate) fn current() -> Self {
-        let status = crate::auth::current_status();
-        Self {
-            admin: crate::auth::is_admin(),
-            send_commands: status.permissions.send_commands,
-            username: status.username.filter(|name| !name.trim().is_empty()),
-        }
-    }
-}
-
-/// One device the station has as "position unknown".
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct StaleDevice {
-    pub id: String,
-    /// The short line: the device's name from the station, nothing more.
-    pub text: String,
-    /// Behind the (i) button: whose device, the station's reason and what
-    /// the lock does with unknown devices.
-    pub detail: String,
-}
-
-/// The Actions-tab warnings: participating devices the station has as
-/// unknown (no recent fix, not reporting, cannot tell) while the lock is on.
-/// Only accounts that may send commands (administrators included) and the
-/// device's own user see one. The list follows the station's status, so a
-/// warning goes away by itself when a fresh fix arrives.
-pub(crate) fn stale_devices(status: Option<&Status>, viewer: &Viewer) -> Vec<StaleDevice> {
-    let Some(status) = status.filter(|s| s.settings.enabled) else {
-        return Vec::new();
-    };
-    let policy = match status.settings.stale_policy {
-        StalePolicy::Warn => "While a device is unknown the lock only warns about it.",
-        StalePolicy::Block if status.pad.is_some() => {
-            "While a device is unknown the station refuses the gated commands."
-        }
-        StalePolicy::Block => {
-            "No pad location is set, so the lock only warns about unknown devices."
-        }
-    };
-    status
-        .devices
-        .iter()
-        .filter(|d| d.state == DeviceState::Unknown && d.ignored.is_none())
-        .filter(|d| {
-            viewer.admin
-                || viewer.send_commands
-                || viewer.username.as_deref().is_some_and(|me| me == d.user)
-        })
-        .map(|d| {
-            let mut detail = Vec::new();
-            if !d.user.is_empty() {
-                detail.push(format!("{} belongs to {}.", d.name, d.user));
-            }
-            if let Some(reason) = d.unknown_reason.as_deref().filter(|r| !r.trim().is_empty()) {
-                detail.push(format!("Station: {reason}."));
-            }
-            detail.push(policy.to_owned());
-            detail
-                .push("This clears by itself when the device reports a fresh location.".to_owned());
-            StaleDevice {
-                id: d.id.clone(),
-                text: format!(
-                    "Proximity lock: {} location is stale and won't be used.",
-                    d.name
-                ),
-                detail: detail.join("\n\n"),
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]

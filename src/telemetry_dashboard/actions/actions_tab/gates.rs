@@ -88,7 +88,7 @@ pub(super) fn UnavailableControls(
         return rsx! {};
     }
     rsx! {
-        if !rows.is_empty() {button{r#type:"button",class:"gs-btn",onclick:move |_|open.set(true),"Why are controls unavailable?"}}
+        if !rows.is_empty() {button{r#type:"button",class:"gs26-action-control gs26-action-card","aria-label":"Why are controls unavailable?",onclick:move |_|open.set(true),span{class:"gs26-action-name","Why are controls unavailable?"}span{class:"gs26-action-badge","aria-hidden":"true","{rows.len()}"}}}
         if open(){
             div{style:"position:fixed;inset:0;z-index:199999;background:#000a;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;align-items:center;justify-content:center;box-sizing:border-box;",onkeydown:move|event|{event.stop_propagation();match event.key(){Key::Escape=>{event.prevent_default();open.set(false);},Key::Tab=>{event.prevent_default();super::super::board_recovery_panel::cycle_modal_focus("gs26-unavailable-controls",event.modifiers().contains(Modifiers::SHIFT));},_=>{}}},
                 section{id:"gs26-unavailable-controls",role:"dialog","aria-modal":"true","aria-label":"Unavailable controls",style:"width:min(100%,760px);max-height:88dvh;min-width:0;padding:18px;border-radius:14px;border:1px solid {theme.border};background:{theme.panel_background};color:{theme.text_primary};display:flex;flex-direction:column;gap:12px;box-sizing:border-box;",
@@ -274,13 +274,4 @@ pub(super) fn proxy_request_state(cmd: &str, dispatch_cmd: &str) -> (bool, bool)
                 && matches!(request.phase.as_str(), "rejected_by_primary" | "denied")
         });
     (pending, rejected)
-}
-
-pub(super) fn section_header_style(theme: &ThemeConfig) -> String {
-    format!(
-        "width:100%; min-height:44px; box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; gap:var(--gs-space-2); \
-         padding:0.5rem 0.75rem; border:1px solid {}; border-radius:var(--gs-radius); background:{}; color:{}; \
-         font:inherit; font-weight:800; text-align:left; cursor:pointer; touch-action:manipulation;",
-        theme.border_soft, theme.panel_background, theme.text_primary
-    )
 }

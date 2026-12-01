@@ -202,7 +202,7 @@ pub fn SequenceProgressView(
                 onkeydown:move |event|{if event.key().to_string()=="Escape" {event.prevent_default();event.stop_propagation();if terminal{on_dismiss.call(keyboard_key.clone());}else{on_minimize.call(keyboard_key.clone());}}},
                 header {
                     div {span {class:"gs26-sequence-eyebrow",if panel.historical{"Sequence result"}else{"Shared sequence"}} h2 {"{panel.snapshot.title}"}}
-                    if terminal {button {r#type:"button","aria-label":"Close sequence result",onclick:move |_|on_dismiss.call(dismiss_key.clone()),"×"}}
+                    if terminal {crate::telemetry_dashboard::dismiss::DismissButton {label:"Close sequence result",onclick:move |_|on_dismiss.call(dismiss_key.clone())}}
                     else {button {r#type:"button","aria-label":"Minimize sequence progress",onclick:move |_|on_minimize.call(minimize_key.clone()),"−"}}
                 }
                 div {class:"gs26-sequence-body",

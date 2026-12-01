@@ -342,21 +342,24 @@ pub(in crate::telemetry_dashboard::actions) fn HitlNitrogenOverride(
     let permitted = !disabled && auth::can_send_command("NitrogenTest");
     let available = state["available"].as_bool() == Some(true) && permitted;
     let blocked = state["blocked_reason"].as_str().map(str::to_string);
+    let blocked_title = blocked
+        .clone()
+        .map(|b| format!("Override unavailable: {b}."))
+        .unwrap_or_default();
     rsx! {
-        section {"aria-label":"Nitrogen test override",style:"padding:12px;border:1px solid #526579;border-radius:10px;display:grid;gap:8px;",
+        section {"aria-label":"Nitrogen test override",class:"gs26-action-cell",
             if state["active"].as_bool() == Some(true) {
-                p {style:"margin:0;color:#e6b85c;","⚠ Nitrogen test overridden; fill is available."}
+                p {class:"gs26-status-line","Nitrogen test overridden; fill is available."}
             } else {
-                button {style:"min-height:44px;justify-self:start;",disabled:!available||*busy.read(),onclick:move |_|{
+                button {r#type:"button",class:"gs26-action-control gs26-action-card",disabled:!available||*busy.read(),title:"{blocked_title}",onclick:move |_|{
                     if !open_alive.load(Ordering::Acquire) {return;}
                     match capture_fill_owner(open_alive.clone()) {
                         Ok(captured) => {owner.set(Some(captured));open.set(true);reason.set(String::new());message.set(String::new());},
                         Err(error) => message.set(error),
                     }
-                },"Override nitrogen test…"}
-                if let Some(blocked)=blocked {p {role:"status",style:"margin:0;","Override unavailable: {blocked}."}}
-                else if disabled {p {role:"status",style:"margin:0;","Actions are disabled on this screen. Select Actions Disabled in the header to enable them."}}
-                else if !permitted {p {role:"status",style:"margin:0;","Your account is not allowed to run the nitrogen test."}}
+                },span{class:"gs26-action-name","Override nitrogen test…"}span{class:"gs26-action-badge","data-empty":if available {"true"},"Disabled"}}
+                // The station's own block reason, briefly, at the control.
+                if let Some(blocked)=blocked.filter(|_|!disabled&&permitted) {p {role:"status",class:"gs-disabled-reason","Unavailable: {blocked}."}}
             }
             if !message.read().is_empty() {p {role:"status",style:"margin:0;","{message}"}}
             if *open.read() {

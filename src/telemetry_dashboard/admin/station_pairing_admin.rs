@@ -151,7 +151,7 @@ fn start_body() -> serde_json::Value {
 }
 
 #[component]
-pub(super) fn StationPairingAdmin() -> Element {
+pub(crate) fn StationPairingAdmin() -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut status = use_signal(|| None::<Status>);
     let mut message = use_signal(String::new);

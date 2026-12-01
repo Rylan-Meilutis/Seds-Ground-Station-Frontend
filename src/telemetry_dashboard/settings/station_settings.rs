@@ -14,7 +14,6 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
     calibration_context: settings_navigation::CalibrationContext,
     abort_only_mode: bool,
     theme: ThemeConfig,
-    on_manage_users: EventHandler<()>,
 ) -> Element {
     let mut revision = use_signal(|| 0_u64);
     let admin = current_account_is_admin();
@@ -75,7 +74,7 @@ pub(in crate::telemetry_dashboard) fn GroundStationSettings(
                 }
             }
             for (current_revision, policy_view_key) in [(revision(), super::station_mode_observer::view_key())] {
-                StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),on_manage_users,
+                StationSettingsBody {key:"station-settings-{current_revision}-{policy_view_key}",layout:layout.clone(),action_policy,fill_targets,calibration_context,abort_only_mode,theme:theme.clone(),
                     on_reload:move |_|revision.set(revision().saturating_add(1)),
                 }
             }
@@ -111,7 +110,6 @@ fn StationSettingsBody(
     calibration_context: settings_navigation::CalibrationContext,
     abort_only_mode: bool,
     theme: ThemeConfig,
-    on_manage_users: EventHandler<()>,
     on_reload: EventHandler<()>,
 ) -> Element {
     let context = super::station_settings_request::use_factory();
@@ -172,12 +170,6 @@ fn StationSettingsBody(
                 if can("gse_config") {div {class:"gs-card gs26-station-card",super::gse_panel::GseConfiguration {abort_only_mode,theme:theme.clone()}}}
             },
             StationSection::Network=>rsx! {
-                if can("station_pairing") {
-                    section {class:"gs-card gs26-station-card",
-                        super::info_modal::InfoHeading {title:"Station pairing",info:"Pair the RRLS with the primary for authenticated primary commands and relay control. Pairing is done by an administrator in Administration."}
-                        settings_navigation::StationPairingShortcut {}
-                    }
-                }
                 if can("paired_settings")&&crate::auth::can_view_data() {super::paired_settings::PairedSettings {theme:theme.clone()}}
                 if can("station_clocks") {
                     section {class:"gs-card gs26-station-card",h3 {"Station clocks"}
@@ -198,22 +190,44 @@ fn StationSettingsBody(
             },
             // Rendered outside this body (see GroundStationSettings).
             StationSection::Mode=>rsx! {},
-            StationSection::Administration=>rsx! {
-                if can("administration") {
-                    section {class:"gs-card gs26-station-card",
-                        super::info_modal::InfoHeading {title:"Administration console",info:"The administration console holds station locations (GS, RRLS, pad, the FC launch site and the manual rocket position, for the map, antenna aiming, the proximity lock and the FC), station pairing (RRLS and primary), users and access, and sequence and panel permissions."}
-                        div {class:"gs26-station-actions",
-                            button {r#type:"button",class:"gs-btn",onclick:move |_|on_manage_users.call(()),"Open administration console"}
-                            settings_navigation::StationPairingShortcut {}
-                        }
-                    }
-                }
+            // The administration categories: the controls themselves, in the
+            // same card as every other category (no console, no extra screen).
+            StationSection::Users=>rsx! {
+                if can("users_and_permissions") {AdminCard {super::admin_console::UsersAndPermissions {}}}
+            },
+            StationSection::Pairing=>rsx! {
+                if can("station_pairing") {AdminCard {super::station_pairing_admin::StationPairingAdmin {}}}
+            },
+            StationSection::Locations=>rsx! {
+                if can("station_locations") {AdminCard {super::station_positions_admin::StationPositionsAdmin {}}}
+            },
+            StationSection::SequenceAccess=>rsx! {
+                if can("sequence_access") {AdminCard {super::sequence_access_admin::SequenceAccessAdmin {}}}
+            },
+            StationSection::PhysicalPanel=>rsx! {
+                if can("physical_panel") {AdminCard {super::physical_panel_admin::PhysicalPanelAdmin {}}}
+            },
+            StationSection::Power=>rsx! {
+                if can("station_power") {AdminCard {super::host_power_admin::StationPowerAdmin {}}}
             },
         }
         // The station's generic parameter list (regulator set pressures and
         // the like): the cards of the parameters that name this section and
         // this account may change.
         super::station_parameters::StationParameterCards {section:section.key().to_string(),theme:theme.clone()}
+    }
+}
+
+/// One administration panel in the settings card style.
+#[component]
+fn AdminCard(children: Element) -> Element {
+    rsx! {
+        style {{include_str!("../controls.css")}}
+        style {{include_str!("../admin/admin_console.css")}}
+        style {{include_str!("../admin/station_positions_admin.css")}}
+        section {class:"gs-card gs26-station-card",
+            div {class:"gs26-admin gs26-admin-embedded",{children}}
+        }
     }
 }
 

@@ -128,12 +128,12 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  assert.equal(await page.getByRole('button',{name:'Save fill targets',exact:true}).count(),0,'Actions contains no duplicate station editor');
  assert.equal(await page.getByRole('button',{name:'Save PT limit',exact:true}).count(),0,'Actions has no duplicate PT editor');
  assert.equal(await page.getByLabel('Maximum acceptable empty-tank PT offset (psi)',{exact:true}).count(),0);
- // The guidance lives in the "Before the valve test" disclosure.
- await page.getByText('Before the valve test',{exact:true}).click();
+ // The guidance lives behind the self-test's (i) button.
+ await page.getByRole('button',{name:'About Dry valve self-test',exact:true}).click();
  assert(await page.getByText('Set the empty-tank PT acceptance limit in Settings → Ground Station → GSE limits and plumbing before starting the valve test.',{exact:true}).isVisible());
  assert.equal(await page.getByLabel(/Unlock dry valve self-test/).count(),1,'per-run isolation confirmation remains');
  gseStatus.phase='filling';await page.locator('button[data-sequence-state="In progress"]').filter({hasText:'Start fill'}).waitFor();
- const running=page.locator('button[data-sequence-state="In progress"]').filter({hasText:'Start fill'});assert.match(await running.getAttribute('style'),/box-shadow:0 0 14px/);assert.equal(await running.getAttribute('aria-busy'),'true');assert.equal(commands.length,before,'illumination follows observations without sending a command');
+ const running=page.locator('button[data-sequence-state="In progress"]').filter({hasText:'Start fill'});assert.match(await running.getAttribute('class'),/is-on/);assert.equal(await running.getAttribute('aria-busy'),'true');assert.equal(commands.length,before,'illumination follows observations without sending a command');
  gseUnavailable=true;await page.locator('button[data-sequence-state="Status unavailable"]').filter({hasText:'Start fill'}).waitFor();assert.equal(await running.count(),0,'lost sequence status clears running illumination');const lost=page.locator('button[data-sequence-state=\"Status unavailable\"]').filter({hasText:'Start fill'});assert.doesNotMatch(await lost.getAttribute('style'),/box-shadow:0 0 14px/,'a stale recommended policy cannot keep sequence illumination');assert.match(await lost.getAttribute('style'),/animation:none/,'stale recommended policy cannot keep a sequence progress pulse');
  gseUnavailable=false;gseStatus.phase='fault';gseStatus.request_gate={flight_state:'Aborted'};await page.getByRole('button',{name:'Clear GSE abort',exact:true}).first().waitFor();await page.getByRole('button',{name:'Clear GSE abort',exact:true}).first().click();
  await page.getByText(/This clears the ground station operation abort/).first().waitFor();

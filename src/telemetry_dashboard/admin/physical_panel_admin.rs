@@ -100,7 +100,7 @@ fn pressed_names(test: &PressTest) -> Vec<String> {
 }
 
 #[component]
-pub(super) fn PhysicalPanelAdmin() -> Element {
+pub(crate) fn PhysicalPanelAdmin() -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut status = use_signal(|| None::<Status>);
     let mut message = use_signal(String::new);
@@ -151,10 +151,18 @@ pub(super) fn PhysicalPanelAdmin() -> Element {
     rsx! {
         section {class:"station-positions-admin","aria-label":"Physical panel",id:"gs26-physical-panel",
             h2 {"Physical panel"}
-            label {class:"admin-field",
-                strong {"Panel buttons"}
-                select {value:"{selected}",disabled,onchange:move |e|{
-                    let wanted=parse_choice(&e.value());
+            crate::telemetry_dashboard::settings::form_controls::SettingSelect {
+                label: "Panel buttons".to_string(),
+                test_id: "physical-panel-mode".to_string(),
+                value: selected.to_string(),
+                disabled,
+                options: vec![
+                    crate::telemetry_dashboard::settings::form_controls::SelectOption::new("", default_label.clone()),
+                    crate::telemetry_dashboard::settings::form_controls::SelectOption::new("valves", "Individual valve control"),
+                    crate::telemetry_dashboard::settings::form_controls::SelectOption::new("sequences", "Sequence control"),
+                ],
+                onchange:move |value: String|{
+                    let wanted=parse_choice(&value);
                     if !authority.current(){return;}
                     busy.set(true);
                     authority.spawn(async move{
@@ -169,10 +177,6 @@ pub(super) fn PhysicalPanelAdmin() -> Element {
                         busy.set(false);
                     });
                 },
-                    option {value:"",selected:selected.is_empty(),"{default_label}"}
-                    option {value:"valves",selected:selected=="valves","Individual valve control"}
-                    option {value:"sequences",selected:selected=="sequences","Sequence control"}
-                }
             }
             if let Some(reason)=block.as_ref() {
                 p {class:"admin-note admin-error",role:"note","{reason}"}

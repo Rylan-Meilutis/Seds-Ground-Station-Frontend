@@ -170,7 +170,8 @@ try {
      primarySocket.send(JSON.stringify({ty:'ActionPolicy',data:actionPolicy}));
      await page.waitForFunction(({cmd,observed})=>{
        const element=[...document.querySelectorAll('button')].find(e=>e.textContent.includes(`${cmd} safety fixture`));
-       return element?.style.opacity===(observed?'1':'0.62') && element.style.boxShadow.includes('14px')===observed;
+       // A confirmed On output shows as on (the card's is-on state); Off or unknown never does.
+       return !!element && element.classList.contains('is-on')===observed;
      },{cmd,observed});
      assert(!await button.getByText('Unconfirmed',{exact:true}).isVisible());
    }

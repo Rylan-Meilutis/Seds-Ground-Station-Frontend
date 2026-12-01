@@ -57,7 +57,7 @@ impl Action {
 }
 
 #[component]
-pub(super) fn StationPowerAdmin() -> Element {
+pub(crate) fn StationPowerAdmin() -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut status = use_signal(|| None::<PowerStatus>);
     let mut confirm = use_signal(|| None::<Action>);

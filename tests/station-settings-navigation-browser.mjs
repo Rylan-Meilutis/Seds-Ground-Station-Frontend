@@ -12,13 +12,18 @@ import {pathToFileURL} from 'node:url';
 const source=fs.readFileSync('tests/navigation-checklists.mjs','utf8'),boundary=source.indexOf('try {\n const context=');
 if(boundary<0)throw Error('Navigation fixture boundary changed');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright')));
-fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='/api/station/parameters'){res.setHeader('Content-Type','application/json');res.end(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-'+(session.permissions.send_commands?'operator':'viewer')+'.json','utf8'));return;}
+fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='/api/admin/sequence-access'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({launch_sequence_only:false,enable_blocked_reason:null,disabled_sequences:[],kept_sequences:['Launch'],always_kept:['Abort'],can_change:true,preset_env:''}));return;}
+  if(pathname==='/api/admin/physical-panel'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({panel_mode:null,effective_mode:'valves',station_default:'valves',buttons:[],fixed:[],launch_only_note:null,change_blocked_reason:null,can_change:true}));return;}
+  if(pathname==='/api/admin/physical-panel/press-test'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({gpio_available:false,message:null,inputs:[]}));return;}
+  if(pathname==='/api/system/power'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({station_name:'GroundStation',supported:true,unsupported_reason:null,blocker:null,in_progress:false}));return;}
+  if(pathname==='/api/station/pairing'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({role:'primary',paired:false,source:null,error:null,peers:[],fingerprint:null,restart_required:false,can_manage:true,radio_available:true,unpair_available:false,exchange:null,primary_link:null}));return;}
+  if(pathname==='/api/station/parameters'){res.setHeader('Content-Type','application/json');res.end(fs.readFileSync('tests/fixtures/backend-contract/station-parameters/list-'+(session.permissions.send_commands?'operator':'viewer')+'.json','utf8'));return;}
   if(pathname==='/api/auto_zero'){res.setHeader('Content-Type','application/json');res.end('{"enabled":false,"before_launch":false}');return;}
   if(pathname==='/api/flight_setup'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(example('flight-setup')));return;}
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
- const categories=[['Fill & launch','Fill targets, flight profile, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Administration','Users, locations, launch site, permissions']];
+ const categories=[['Fill & launch','Fill targets, flight profile, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Users and permissions','Accounts, roles, permissions, passwords'],['Station pairing','Pair with the RRLS or primary, unpair'],['Station locations','Stations, pad, FC launch site, rocket'],['Sequence access','Who may run each sequence'],['Physical panel','Panel button assignments, press test'],['Station power','Reboot or power off the station']];
  async function open(width,height){
   const context=await browser.newContext({viewport:{width,height}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
@@ -45,6 +50,19 @@ fixture+=`try {
  async function noUppercase(page,label){
   const shouting=await station(page).evaluate(root=>[...root.querySelectorAll('*')].filter(e=>e.childElementCount===0&&e.textContent.trim()&&getComputedStyle(e).textTransform==='uppercase').map(e=>e.textContent.trim()).slice(0,5));
   assert.deepEqual(shouting,[],label+': sentence case, nothing set in capitals');
+ }
+ // A category page holds its controls: a page whose only content is buttons that open
+ // another screen ("Open …") fails.
+ async function notOnlyOpenButtons(page,label){
+  const report=await station(page).evaluate(root=>{
+   const body=[...root.querySelectorAll('*')].filter(e=>!e.closest('.gs26-station-subhead,.gs26-settings-sections'));
+   const visible=e=>!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);
+   const fields=body.filter(e=>visible(e)&&e.matches('input,select,textarea,details,table,ul,ol,[role=switch],[data-proximity-status]')).length;
+   const buttons=body.filter(e=>visible(e)&&e.matches('button')).map(b=>(b.getAttribute('aria-label')||b.textContent||'').trim());
+   const working=buttons.filter(t=>!/^Open /.test(t)&&!/^About /.test(t)).length;
+   return {fields,buttons,working};
+  });
+  assert(report.fields+report.working>0,label+': a category page with only "Open …" buttons: '+JSON.stringify(report.buttons));
  }
  async function noBigButtonGroups(page,label){
   // A choice of more than three options is a select, not a row of toggle buttons.
@@ -80,6 +98,7 @@ fixture+=`try {
    assert.equal(await list.count(),0,'the list is replaced by the page');
    await page.waitForTimeout(400);
    await fits(page,tag+' '+title);await noUppercase(page,tag+' '+title);await noBigButtonGroups(page,tag+' '+title);
+   await notOnlyOpenButtons(page,tag+' '+title);
    if(artifacts&&tag!=='desktop')await page.screenshot({path:artifacts+'/station-settings-'+tag+'-'+title.replace(/[^a-z]+/gi,'-').toLowerCase()+'.png',fullPage:true});
    await back(page).click();await list.waitFor();
   }
@@ -199,6 +218,54 @@ fixture+=`try {
   if(artifacts)await page.screenshot({path:artifacts+'/settings-access-admin.png',fullPage:true});
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS Ground Station settings: category list like Client (icon, title, summary, chevron), each category a page with Back, no overlap, check rows, sentence case, selects for long choices, Actions Disabled reasons, only the settings each account may change (view-only, operator, administrator), at 1280, 440 and 375 px');
+ // Every former administration console and pairing function, directly in its category.
+ {
+  session.roles=['admin'];session.permissions.send_commands=true;session.allowed_commands=[];
+  const {context,page,errors}=await open(1280,1000);
+  const list=await settings(page);
+  const reach=[
+   ['Users and permissions','[aria-label="Users and permissions"]'],
+   ['Station pairing','[aria-label="Station pairing"]'],
+   ['Station locations','[aria-label="Station locations"]'],
+   ['Sequence access','[aria-label="Sequences"]'],
+   ['Physical panel','[aria-label="Physical panel"]'],
+   ['Station power','.admin-power'],
+  ];
+  for(const [title,selector] of reach){
+   await list.getByRole('button',{name:title,exact:true}).click();
+   await station(page).locator(selector).first().waitFor({state:'attached'});
+   assert.equal(await station(page).getByRole('button',{name:/^Open (administration console|Station pairing)$/}).count(),0,title+': no extra screen');
+   if(title==='Users and permissions'){
+    await station(page).getByText('Add user',{exact:true}).click();
+    await station(page).getByRole('button',{name:'Create account',exact:true}).waitFor();
+   }
+   if(title==='Station locations')await station(page).getByRole('button',{name:'Save positions',exact:true}).waitFor();
+   if(artifacts)await page.screenshot({path:artifacts+'/settings-admin-'+title.replace(/[^a-z]+/gi,'-').toLowerCase()+'.png',fullPage:true});
+   await back(page).click();await list.waitFor();
+  }
+  assert.equal(await page.getByText('Administration console',{exact:true}).count(),0,'no console card');
+  // Dashboard views (the console's other link) are arranged in Client settings > Layout.
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ // A remembered "administration" page (the old console's place) opens its first category.
+ {
+  const {context,page,errors}=await open(1280,1000);
+  await page.evaluate(()=>{localStorage.setItem('settings-scope','station');localStorage.setItem('station-settings-section','administration');localStorage.setItem('station-settings-open','1');});
+  await page.reload();
+  const link=page.locator('a[aria-label="Settings"]').first();await link.waitFor({state:'attached',timeout:60000});await link.click();
+  try{await page.locator('.gs26-station-subhead').getByRole('heading',{name:'Users and permissions',exact:true}).waitFor({timeout:15000});}catch(e){console.error('PAGE',(await station(page).innerText()).slice(0,600));throw e;}
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ // A non-administrator sees none of the administration categories.
+ {
+  session.roles=[];session.permissions.send_commands=true;session.allowed_commands=['Abort','StationMode'];
+  const {context,page,errors}=await open(1280,1000);
+  const list=await settings(page);
+  for(const title of ['Users and permissions','Station pairing','Station locations','Sequence access','Physical panel','Station power'])
+   assert.equal(await list.getByRole('button',{name:title,exact:true}).count(),0,title);
+  assert.deepEqual(errors,[]);await context.close();
+  session.roles=['admin'];session.permissions.send_commands=true;session.allowed_commands=[];
+ }
+ console.log('PASS Ground Station settings (administration categories reachable directly, none for others, old administration page redirects, no "Open …"-only page): category list like Client (icon, title, summary, chevron), each category a page with Back, no overlap, check rows, sentence case, selects for long choices, Actions Disabled reasons, only the settings each account may change (view-only, operator, administrator), at 1280, 440 and 375 px');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

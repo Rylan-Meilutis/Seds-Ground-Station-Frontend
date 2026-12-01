@@ -228,23 +228,20 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
         "gs26-igt-enter-confirm"
     };
     let button_class = if live {
-        "gs-btn gs26-modal-danger"
+        "gs26-action-control gs26-action-card is-danger"
     } else {
-        "gs-btn"
+        "gs26-action-control gs26-action-card"
     };
     rsx! {
-        div { class: "gs26-igt-control", "data-igt-action": cmd, style: "display:grid;gap:var(--gs-space-2);justify-items:start;min-width:0;",
-            button { r#type: "button", class: button_class, "data-dispatch-command": cmd, disabled, title: reason.clone().unwrap_or_default(),
-                style: if live { "font-weight:900;" } else { "" },
+        div { class: "gs26-igt-control gs26-action-cell", "data-igt-action": cmd,
+            button { r#type: "button", class: button_class, "data-dispatch-command": cmd, disabled,
+                title: reason.clone().unwrap_or_else(|| if live { "Arm the real drogue and main charges for this test (Admin, typed confirmation). Default is DRY-RUN.".into() } else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch. Pyros stay DRY-RUN.".into() }),
                 onclick: move |_| { result.set(String::new()); typed.set(String::new()); confirming.set(true); },
-                if live { "LIVE PYRO…" } else { "Enter ground test…" }
+                span { class: "gs26-action-name", if live { "LIVE PYRO…" } else { "Enter ground test…" } }
+                span { class: "gs26-action-badge", "data-empty": if !disabled { "true" }, "Disabled" }
             }
-            p { style: "margin:0;font-size:var(--gs-text-sm);",
-                if live { "Arm the real drogue and main charges for this test (Admin, typed confirmation). Default is DRY-RUN." }
-                else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch. Pyros stay DRY-RUN." }
-            }
-            if let Some(reason) = reason.clone() { p { role: "status", class: "gs-notice gs-notice--warn", "data-disabled-reason": "", "Unavailable: {reason}" } }
-            if !result.read().is_empty() { p { role: "status", class: "gs-notice", "{result}" } }
+            if let Some(reason) = reason.clone() { span { class: "gs-disabled-reason", "data-disabled-reason": "", hidden: true, "Unavailable: {reason}" } }
+            if !result.read().is_empty() { p { role: "status", class: "gs26-action-attempt", style: "color:var(--gs-text);", "{result}" } }
         }
         if confirming() {
             div { style: "position:fixed;inset:0;z-index:200000;background:#000c;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;",

@@ -1,0 +1,62 @@
+/* Actions tab: one status area, one section header, one grid, one card,
+   one badge position. Design tokens only (design_system.css), so both themes
+   follow. */
+.gs26-actions-body{padding:var(--gs-space-4);display:flex;flex-direction:column;gap:var(--gs-space-3);width:100%;box-sizing:border-box;align-self:stretch;min-width:0}
+.gs26-actions-body h2.gs26-actions-title{margin:0;font:700 var(--gs-text-lg)/1.3 var(--gs-font);color:var(--gs-text)}
+
+/* The single status area: one compact line per real problem. */
+.gs26-actions-status{display:grid;gap:var(--gs-space-1);margin:0;padding:var(--gs-space-2) var(--gs-space-3);border:1px solid var(--gs-line);border-radius:var(--gs-radius);background:var(--gs-surface-2);min-width:0}
+.gs26-actions-status:empty{display:none}
+.gs26-status-line{display:flex;align-items:center;gap:var(--gs-space-2);margin:0;min-width:0;font:500 var(--gs-text-sm)/1.4 var(--gs-font);color:var(--gs-text)}
+.gs26-status-line>.gs26-status-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.gs26-status-line::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--gs-warn-line,#d9a441)}
+.gs26-status-line.is-danger::before{background:var(--gs-danger-line)}
+.gs26-status-line.is-info::before{background:var(--gs-text-muted)}
+.gs26-actions-status .gs26-info-button{margin:0!important}
+/* Hosted status blocks render inside the area as compact lines. */
+.gs26-actions-status :is(p,div)[role=status],.gs26-actions-status .gs-notice{margin:0;padding:0;border:0;background:none;font:500 var(--gs-text-sm)/1.4 var(--gs-font);color:var(--gs-text);overflow-wrap:anywhere}
+
+/* Sections: one header style everywhere (collapsible rows). */
+.gs26-action-section{display:flex;flex-direction:column;gap:var(--gs-space-3);width:100%;min-width:0;box-sizing:border-box}
+.gs26-action-section>h3{margin:0;min-width:0;text-transform:none;letter-spacing:normal}
+.gs26-action-section>h3 *{text-transform:none;letter-spacing:normal}
+.gs26-action-panel:empty{display:none}
+.gs26-actions-body .gs26-check-row{display:flex;align-items:center;gap:var(--gs-space-2);min-height:44px;font:500 var(--gs-text-sm)/1.4 var(--gs-font)}
+.gs26-actions-body .gs26-check-row input{width:20px;height:20px;margin:0;flex:none}
+.gs26-action-section-toggle{display:flex;align-items:center;gap:var(--gs-space-2);width:100%;min-height:44px;padding:var(--gs-space-2) var(--gs-space-3);box-sizing:border-box;border:1px solid var(--gs-line);border-radius:var(--gs-radius);background:var(--gs-surface);color:var(--gs-text);font:700 var(--gs-text-md)/1.3 var(--gs-font);text-align:left;cursor:pointer}
+.gs26-action-section-count{flex:none;font:600 var(--gs-text-xs)/1.2 var(--gs-font);color:var(--gs-text-muted)}
+.gs26-action-section-body{display:flex;flex-direction:column;gap:var(--gs-space-3);width:100%;min-width:0;box-sizing:border-box}
+.gs26-action-group-label{margin:var(--gs-space-1) 0 0;font:700 var(--gs-text-xs)/1.3 var(--gs-font);letter-spacing:.06em;text-transform:uppercase;color:var(--gs-text-muted)}
+
+/* One grid for every row of cards and panels. */
+.gs26-action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
+.gs26-action-cell{display:flex;flex-direction:column;gap:var(--gs-space-1);min-width:0}
+.gs26-action-cell>.gs26-action-card{flex:1 1 auto}
+
+/* One card: the action name, the badge always top-right. */
+.gs26-action-card{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;align-items:start;gap:var(--gs-space-1);width:100%;height:100%;min-height:64px;padding:var(--gs-space-2) var(--gs-space-3);box-sizing:border-box;border:1px solid var(--gs-line);border-radius:var(--gs-radius);background:var(--gs-control-bg,var(--gs26-button-background,#162235));color:var(--gs-text);font:700 var(--gs-text-sm)/1.3 var(--gs-font);text-align:left;cursor:pointer;touch-action:manipulation}
+.gs26-action-card.is-danger{background:var(--gs-danger-bg);border-color:var(--gs-danger-line);color:var(--gs-danger-text)}
+.gs26-action-card.is-on{box-shadow:inset 0 0 0 2px var(--gs-accent,#4f8cff)}
+.gs26-action-card:disabled{cursor:not-allowed;opacity:.62}
+.gs26-action-card:disabled.is-on{opacity:1}
+.gs26-action-hit{position:relative;display:flex;flex:1 1 auto;min-width:0}
+.gs26-action-try{position:absolute;inset:0;cursor:not-allowed;border-radius:var(--gs-radius)}
+.gs26-action-name[data-cosmetic]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gs26-action-card.is-pending{opacity:.85}
+.gs26-action-name{min-width:0;overflow-wrap:anywhere}
+.gs26-action-badge{justify-self:end;align-self:end;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--gs-line);border-radius:999px;background:var(--gs-surface-2);color:var(--gs-text-muted);font:700 11px/1.2 var(--gs-font);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.gs26-action-badge[data-empty]{visibility:hidden}
+.gs26-action-badge svg{width:11px;height:11px}
+/* What a refused attempt says, at that action. */
+.gs26-action-attempt{display:flex;align-items:center;gap:var(--gs-space-1);margin:0;font:500 var(--gs-text-xs)/1.35 var(--gs-font);color:var(--gs-danger-text);overflow-wrap:anywhere}
+.gs26-action-attempt>span{flex:1 1 auto;min-width:0}
+
+/* Panels that are not plain buttons (radio test, overrides, recovery,
+   interlocks, ground test) use the same card. */
+.gs26-action-panel{display:grid;gap:var(--gs-space-2);min-width:0;padding:var(--gs-space-3);box-sizing:border-box;border:1px solid var(--gs-line);border-radius:var(--gs-radius);background:var(--gs-surface);color:var(--gs-text);font:500 var(--gs-text-sm)/1.4 var(--gs-font)}
+.gs26-action-panel :is(h3,h4){margin:0;font:700 var(--gs-text-sm)/1.3 var(--gs-font);text-transform:none;letter-spacing:0}
+.gs26-action-panel label{font:500 var(--gs-text-sm)/1.4 var(--gs-font)}
+.gs26-action-panel input[type=number]{width:7rem;max-width:100%;min-height:36px;box-sizing:border-box}
+.gs26-action-panel :is(button,.gs-btn){min-height:40px}
+.gs26-action-panel>section,.gs26-action-panel>div{min-width:0}
+@media (max-width:600px){.gs26-actions-body{padding:var(--gs-space-3)}.gs26-action-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}}

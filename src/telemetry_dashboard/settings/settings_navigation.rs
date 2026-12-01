@@ -10,12 +10,19 @@ pub(in crate::telemetry_dashboard) enum StationSection {
     Network,
     Safety,
     Mode,
-    Administration,
+    /// The administration categories (administrators): each holds its
+    /// controls directly, like every other category.
+    Users,
+    Pairing,
+    Locations,
+    SequenceAccess,
+    PhysicalPanel,
+    Power,
 }
 impl StationSection {
-    /// Every section in display order; Administration is shown to
-    /// administrators only.
-    pub(super) const ALL: [Self; 8] = [
+    /// Every section in display order; each is listed only when it holds a
+    /// setting the account may change (settings_access).
+    pub(super) const ALL: [Self; 13] = [
         Self::Mission,
         Self::Loadcells,
         Self::Sequences,
@@ -23,7 +30,12 @@ impl StationSection {
         Self::Network,
         Self::Safety,
         Self::Mode,
-        Self::Administration,
+        Self::Users,
+        Self::Pairing,
+        Self::Locations,
+        Self::SequenceAccess,
+        Self::PhysicalPanel,
+        Self::Power,
     ];
     pub(super) fn parse(value: &str) -> Self {
         match value {
@@ -33,7 +45,13 @@ impl StationSection {
             "network" => Self::Network,
             "safety" => Self::Safety,
             "mode" => Self::Mode,
-            "administration" => Self::Administration,
+            // The former Administration page: its first category.
+            "users" | "administration" => Self::Users,
+            "pairing" => Self::Pairing,
+            "locations" => Self::Locations,
+            "sequence_access" => Self::SequenceAccess,
+            "physical_panel" => Self::PhysicalPanel,
+            "power" => Self::Power,
             _ => Self::Mission,
         }
     }
@@ -46,7 +64,12 @@ impl StationSection {
             Self::Network => "network",
             Self::Safety => "safety",
             Self::Mode => "mode",
-            Self::Administration => "administration",
+            Self::Users => "users",
+            Self::Pairing => "pairing",
+            Self::Locations => "locations",
+            Self::SequenceAccess => "sequence_access",
+            Self::PhysicalPanel => "physical_panel",
+            Self::Power => "power",
         }
     }
     /// The one-line summary under the category row.
@@ -59,7 +82,12 @@ impl StationSection {
             Self::Network => "Pairing, shared settings, clocks",
             Self::Safety => "Proximity lock and safety rules",
             Self::Mode => "Operating mode and simulation",
-            Self::Administration => "Users, locations, launch site, permissions",
+            Self::Users => "Accounts, roles, permissions, passwords",
+            Self::Pairing => "Pair with the RRLS or primary, unpair",
+            Self::Locations => "Stations, pad, FC launch site, rocket",
+            Self::SequenceAccess => "Who may run each sequence",
+            Self::PhysicalPanel => "Panel button assignments, press test",
+            Self::Power => "Reboot or power off the station",
         }
     }
     /// The category row's icon (an SVG path in a 24 x 24 box).
@@ -74,7 +102,14 @@ impl StationSection {
             Self::Network => "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 8v4l3 2",
             Self::Safety => "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
             Self::Mode => "M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4",
-            Self::Administration => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1-4 4-6 8-6s7 2 8 6",
+            Self::Users => "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1-4 4-6 8-6s7 2 8 6",
+            Self::Pairing => "M9 15l6-6 M7 11l-2 2a3 3 0 0 0 4 4l2-2 M13 7l2-2a3 3 0 0 1 4 4l-2 2",
+            Self::Locations => {
+                "M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"
+            }
+            Self::SequenceAccess => "M6 11V8a6 6 0 0 1 12 0v3 M5 11h14v10H5z",
+            Self::PhysicalPanel => "M4 5h16v14H4z M8 9h2 M14 9h2 M8 14h8",
+            Self::Power => "M12 3v9 M7 6a7 7 0 1 0 10 0",
         }
     }
     pub(super) fn label(self) -> &'static str {
@@ -86,7 +121,12 @@ impl StationSection {
             Self::Network => "Network & clocks",
             Self::Safety => "Safety",
             Self::Mode => "Mode",
-            Self::Administration => "Administration",
+            Self::Users => "Users and permissions",
+            Self::Pairing => "Station pairing",
+            Self::Locations => "Station locations",
+            Self::SequenceAccess => "Sequence access",
+            Self::PhysicalPanel => "Physical panel",
+            Self::Power => "Station power",
         }
     }
 }
@@ -133,19 +173,25 @@ pub(super) fn open_calibration() {
 }
 /// Path shown to accounts that cannot open the admin-only pairing section.
 pub(super) const STATION_PAIRING_PATH: &str =
-    "Settings \u{2192} Station \u{2192} Administration \u{2192} Station pairing";
-/// Bumped to open Administration (with Station pairing scrolled into view
-/// when [`open_station_pairing`] asked for it).
+    "Settings \u{2192} Ground Station \u{2192} Station pairing";
+/// Bumped to open Settings at the Ground Station category just selected (the
+/// former administration console and pairing links land there).
 pub(in crate::telemetry_dashboard) static STATION_PAIRING_REQUEST: GlobalSignal<u64> =
     Signal::global(|| 0);
 /// Path shown to accounts that cannot open Administration for the pad.
 pub(in crate::telemetry_dashboard) const STATION_LOCATIONS_PATH: &str =
-    "Settings \u{2192} Ground Station \u{2192} Administration \u{2192} Station locations";
-/// Opens Administration at its top, Station locations (the pad, the
-/// stations and the manual rocket position).
+    "Settings \u{2192} Ground Station \u{2192} Station locations";
+/// Opens Settings > Ground Station > Station locations (the pad, the
+/// stations, the FC launch site and the manual rocket position).
 pub(in crate::telemetry_dashboard) fn open_station_positions() {
+    open_station_category(StationSection::Locations, false);
+}
+/// Settings > Ground Station at `section`, from anywhere in the app.
+fn open_station_category(section: StationSection, scroll_pairing: bool) {
+    select_scope("station");
+    select_section(section);
     let request = (*STATION_PAIRING_REQUEST.peek()).saturating_add(1);
-    *STATION_PAIRING_SCROLL.write() = false;
+    *STATION_PAIRING_SCROLL.write() = scroll_pairing;
     *STATION_PAIRING_REQUEST.write() = request;
 }
 /// The client settings tab that used to hold this device's proximity
@@ -158,9 +204,7 @@ pub(in crate::telemetry_dashboard) fn open_safety_settings() {
 }
 static STATION_PAIRING_SCROLL: GlobalSignal<bool> = Signal::global(|| false);
 pub(super) fn open_station_pairing() {
-    let request = (*STATION_PAIRING_REQUEST.peek()).saturating_add(1);
-    *STATION_PAIRING_SCROLL.write() = true;
-    *STATION_PAIRING_REQUEST.write() = request;
+    open_station_category(StationSection::Pairing, true);
 }
 /// The pairing section consumes one pending scroll when it mounts.
 pub(in crate::telemetry_dashboard) fn take_station_pairing_scroll() -> bool {
@@ -606,7 +650,7 @@ mod station_pairing_link_tests {
             station_pairing_link(false),
             StationPairingLink::AskAdministrator
         );
-        assert!(STATION_PAIRING_PATH.ends_with("Administration \u{2192} Station pairing"));
+        assert!(STATION_PAIRING_PATH.ends_with("Ground Station \u{2192} Station pairing"));
     }
     #[test]
     fn rrls_pairing_messages_offer_the_shortcut() {
@@ -632,6 +676,23 @@ mod station_pairing_link_tests {
             assert_eq!(*STATION_PAIRING_REQUEST.peek(), before + 1);
             assert!(take_station_pairing_scroll());
             assert!(!take_station_pairing_scroll());
+            // The old console and pairing links land on their categories.
+            assert_eq!(*SECTION.peek(), StationSection::Pairing);
+            assert!(*SECTION_OPEN.peek());
+            assert_eq!(&*SCOPE.peek(), "station");
+            open_station_positions();
+            assert_eq!(*SECTION.peek(), StationSection::Locations);
+            assert_eq!(*STATION_PAIRING_REQUEST.peek(), before + 2);
         });
+    }
+    #[test]
+    fn a_remembered_administration_page_opens_its_first_category() {
+        assert_eq!(
+            StationSection::parse("administration"),
+            StationSection::Users
+        );
+        for section in StationSection::ALL {
+            assert_eq!(StationSection::parse(section.key()), section);
+        }
     }
 }
