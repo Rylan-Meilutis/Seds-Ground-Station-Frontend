@@ -251,9 +251,12 @@ pub(super) fn LaunchSiteView(
                     for (id, label, signal) in [("lat", "Latitude (°)", lat), ("lon", "Longitude (°)", lon), ("alt", "Altitude (m MSL)", alt)] {
                         label { key: "{id}", r#for: "gs26-launch-site-{id}", style: "display:grid;gap:2px;font-weight:700;",
                             "{label}"
-                            input { id: "gs26-launch-site-{id}", r#type: "text", inputmode: "decimal", value: "{signal}", disabled: sending(),
-                                style: "font:inherit;min-height:36px;width:12ch;padding:4px 8px;",
-                                oninput: move |event| { let mut signal = signal; signal.set(event.value()); },
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true,
+                                id: "gs26-launch-site-{id}",
+                                value: "{signal}",
+                                disabled: sending(),
+                                input_style: "font:inherit;min-height:36px;width:12ch;padding:4px 8px;",
+                                oninput: move |raw: String| { let mut signal = signal; signal.set(raw); },
                             }
                         }
                     }

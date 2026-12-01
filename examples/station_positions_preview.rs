@@ -1,6 +1,15 @@
 //! Isolated administrator form fixture; serves only a fake positions API.
 use dioxus::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
+// The shared numeric field, at the path the dashboard code names it by.
+#[allow(dead_code)]
+#[path = "../src/telemetry_dashboard"]
+mod telemetry_dashboard {
+    pub(crate) mod settings {
+        pub(crate) mod number_field;
+        pub(crate) mod numeric_draft;
+    }
+}
 #[path = "../src/telemetry_dashboard/admin/station_positions_admin.rs"]
 mod station_positions_admin;
 async fn http_get_json<T: DeserializeOwned>(path: &str) -> Result<T, String> {

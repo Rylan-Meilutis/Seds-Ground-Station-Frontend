@@ -237,6 +237,9 @@ pub(super) fn ReplayControls(
     let busy = use_signal(|| false);
     let message = use_signal(String::new);
     let saved = use_signal(|| None::<BroadcastState>);
+    // "Last seconds" while its typed text is not usable: Play waits.
+    let errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
     let current = freshest_broadcast(&broadcast, &saved.read());
     let can_apply = current.replay.is_some();
     if !authority.current() {
@@ -246,7 +249,7 @@ pub(super) fn ReplayControls(
         section {class:"gs26-replay-controls",style:"padding:16px;border:1px solid #344454;border-radius:12px;display:grid;gap:12px;",
             h3 {style:"margin:0;","Instant replay"}
             div {style:"display:flex;gap:12px;flex-wrap:wrap;align-items:end;",
-                label {"Last seconds" input {r#type:"number",min:"1",max:"20",value:"{draft.read().duration_seconds}",disabled:*busy.read(),oninput:move|e|if let Ok(v)=e.value().parse(){draft.write().duration_seconds=v;}}}
+                label {"Last seconds" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"1",max:"20",integer:true,value:"{draft.read().duration_seconds}",disabled:*busy.read(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{draft.write().duration_seconds=v as _;}}}
                 label {"Playback" select {"aria-label":"Playback",value:"{draft.read().speed}",disabled:*busy.read(),onchange:move|e|if let Ok(v)=e.value().parse(){draft.write().speed=v;},
                     option {value:"1","Normal · 1×"} option {value:"0.5","Slow · ½×"} option {value:"0.25","Slow · ¼×"}
                 }}
@@ -270,7 +273,7 @@ pub(super) fn ReplayControls(
                 }
             }
             div {style:"display:flex;gap:10px;flex-wrap:wrap;",
-                button {r#type:"button",disabled:*busy.read()||draft.read().cameras.is_empty()||!(1..=20).contains(&draft.read().duration_seconds),onclick:{let current=current.clone();move |_|{let mut p=draft.read().clone();p.id.clear();p.started_at_ms=0;p.source_end_ms=0;authority.spawn(save_replay(authority,current.clone(),Some(p),busy,message,saved,draft));}},"Play replay"}
+                button {r#type:"button",disabled:*busy.read()||draft.read().cameras.is_empty()||!errors.read().is_empty()||!(1..=20).contains(&draft.read().duration_seconds),onclick:{let current=current.clone();move |_|{let mut p=draft.read().clone();p.id.clear();p.started_at_ms=0;p.source_end_ms=0;authority.spawn(save_replay(authority,current.clone(),Some(p),busy,message,saved,draft));}},"Play replay"}
                 button {r#type:"button",disabled:*busy.read()||!can_apply,onclick:{let current=current.clone();move |_|{if let Some(mut p)=current.replay.clone(){p.cameras=draft.read().cameras.clone();authority.spawn(save_replay(authority,current.clone(),Some(p),busy,message,saved,draft));}}},"Apply replay framing"}
                 button {r#type:"button",disabled:*busy.read()||!can_apply,onclick:{let current=current.clone();move |_|{authority.spawn(save_replay(authority,current.clone(),None,busy,message,saved,draft));}},"Return to live"}
             }

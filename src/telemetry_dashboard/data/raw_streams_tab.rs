@@ -305,7 +305,7 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
                 div { class: "row",
                     label { "Types (comma list, prefix*)" input { value: "{types}", placeholder: "all", oninput: move |e| types.set(e.value()) } }
                     label { "Senders" input { value: "{senders}", placeholder: "all", oninput: move |e| senders.set(e.value()) } }
-                    label { "Max Hz per stream" input { value: "{max_hz}", inputmode: "decimal", oninput: move |e| max_hz.set(e.value()) } }
+                    label { "Max Hz per stream" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true, min: "0", value: "{max_hz}", oninput: move |raw: String| max_hz.set(raw) } }
                 }
                 for (label, value) in [("WebSocket", ws_url.clone()), ("NDJSON stream", ndjson_url.clone()), ("curl", curl.clone())] {
                     label { key: "{label}", "{label}"
@@ -376,10 +376,10 @@ fn StreamTokenAdmin(theme: ThemeConfig) -> Element {
             p { class: "note", "Read-only: a stream viewer token reaches only the raw feed and its catalog. It cannot send commands, open the dashboard or read any other page. The token is shown once." }
             div { class: "row",
                 label { "Label" input { value: "{label}", maxlength: "64", oninput: move |e| label.set(e.value()) } }
-                label { "Valid (hours)" input { value: "{ttl}", inputmode: "numeric", oninput: move |e| ttl.set(e.value()) } }
+                label { "Valid (hours)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, integer: true, min: "1", max: "8760", value: "{ttl}", oninput: move |raw: String| ttl.set(raw) } }
                 label { "Only types (optional)" input { value: "{scope_types}", oninput: move |e| scope_types.set(e.value()) } }
                 label { "Only senders (optional)" input { value: "{scope_senders}", oninput: move |e| scope_senders.set(e.value()) } }
-                label { "Max Hz (optional)" input { value: "{scope_hz}", inputmode: "decimal", oninput: move |e| scope_hz.set(e.value()) } }
+                label { "Max Hz (optional)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true, min: "0", value: "{scope_hz}", oninput: move |raw: String| scope_hz.set(raw) } }
                 button { r#type: "button", onclick: move |_| {
                     let Ok(ttl_hours) = ttl.peek().trim().parse::<u32>() else { message.set("Valid hours must be a whole number (1–8760).".into()); return; };
                     let request = IssueRequest {

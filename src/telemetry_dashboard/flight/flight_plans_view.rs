@@ -328,8 +328,12 @@ pub(super) fn FlightSimView(
             div { style: row_style,
                 for (key, label, value, set) in items {
                     label { key: "{key}", style: label_style, "{label}"
-                        input { r#type: "text", inputmode: "decimal", value: "{value}", style: input_style, "data-field": key,
-                            oninput: move |e| set_field(set, e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true,
+                            value: "{value}",
+                            input_style: input_style,
+                            data_field: key,
+                            oninput: move |raw: String| set_field(set, raw),
+                        }
                     }
                 }
             }
@@ -383,22 +387,38 @@ pub(super) fn FlightSimView(
                     }
                     if f.fill_mode == "target" {
                         label { style: label_style, "Target apogee (m above pad)"
-                            input { r#type: "text", inputmode: "decimal", value: "{f.target_apogee_m}", style: input_style, "data-field": "target_apogee_m",
-                                oninput: move |e| set_field(|f, v| f.target_apogee_m = v, e.value()) }
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true,
+                                min: "0", value: "{f.target_apogee_m}",
+                                input_style: input_style,
+                                data_field: "target_apogee_m",
+                                oninput: move |raw: String| set_field(|f, v| f.target_apogee_m = v, raw),
+                            }
                         }
                     } else {
                         label { style: label_style, "Nitrous fill (kg)"
-                            input { r#type: "text", inputmode: "decimal", value: "{f.fill_kg}", style: input_style, "data-field": "fill_kg",
-                                oninput: move |e| set_field(|f, v| f.fill_kg = v, e.value()) }
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true,
+                                min: "0", value: "{f.fill_kg}",
+                                input_style: input_style,
+                                data_field: "fill_kg",
+                                oninput: move |raw: String| set_field(|f, v| f.fill_kg = v, raw),
+                            }
                         }
                     }
                     label { style: label_style, "Supercharge (psi)"
-                        input { r#type: "text", inputmode: "decimal", value: "{f.supercharge_psi}", style: input_style, "data-field": "supercharge_psi",
-                            oninput: move |e| set_field(|f, v| f.supercharge_psi = v, e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true,
+                            min: "0", value: "{f.supercharge_psi}",
+                            input_style: input_style,
+                            data_field: "supercharge_psi",
+                            oninput: move |raw: String| set_field(|f, v| f.supercharge_psi = v, raw),
+                        }
                     }
                     label { style: label_style, "Tank temperature (°C, empty = ambient)"
-                        input { r#type: "text", inputmode: "decimal", value: "{f.tank_temp_c}", style: input_style, "data-field": "tank_temp_c",
-                            oninput: move |e| set_field(|f, v| f.tank_temp_c = v, e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, optional: true,
+                            value: "{f.tank_temp_c}",
+                            input_style: input_style,
+                            data_field: "tank_temp_c",
+                            oninput: move |raw: String| set_field(|f, v| f.tank_temp_c = v, raw),
+                        }
                     }
                 }
                 if flight {

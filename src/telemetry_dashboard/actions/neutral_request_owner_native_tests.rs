@@ -369,6 +369,11 @@ fn element(dom: &VirtualDom, tag: &str, label: &str, event: &str) -> ElementId {
                 continue;
             }
             let labelnode = if tag == "input" || tag == "select" {
+                // A field that is its own template root (the shared numeric
+                // field) has no label in this template: not the one sought.
+                if path.len() < 2 {
+                    continue;
+                }
                 at(node, &path[..path.len() - 1])
             } else {
                 target

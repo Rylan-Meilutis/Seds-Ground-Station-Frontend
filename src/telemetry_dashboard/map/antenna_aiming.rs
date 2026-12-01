@@ -368,13 +368,13 @@ pub fn AntennaAiming(
             details {summary {"Alignment & sensor settings"}
                 p {"Point the back of the device toward the target. Only a north-referenced compass is used. Trim against a known direction or the received signal peak; radio strength is shown only when provided."}
                 div {class:"aim-options",
-                    label {"Heading trim (°)" input {r#type:"number",step:"0.5",value:heading_trim.read().clone(),oninput:move|e|heading_trim.set(e.value())}}
-                    label {"Elevation trim (°)" input {r#type:"number",step:"0.5",value:pitch_trim.read().clone(),oninput:move|e|pitch_trim.set(e.value())}}
-                    label {"Geoid separation (m)" input {r#type:"number",value:geoid.read().clone(),oninput:move|e|geoid.set(e.value())}}
+                    label {"Heading trim (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, step: "0.5", value: heading_trim.read().clone(), oninput: move |raw: String| heading_trim.set(raw) }}
+                    label {"Elevation trim (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, step: "0.5", value: pitch_trim.read().clone(), oninput: move |raw: String| pitch_trim.set(raw) }}
+                    label {"Geoid separation (m)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, value: geoid.read().clone(), oninput: move |raw: String| geoid.set(raw) }}
                 }
                 p {"Vertical guidance needs fresh 3D fixes with the same altitude reference. Device GPS uses ellipsoid height; rocket GPS uses sea-level height. Enter a known local geoid separation to convert device height. Leave it blank if unknown."}
                 label {input {r#type:"checkbox",checked:*manual.read(),onchange:move|e|manual.set(e.checked())} " Manual compass / inclinometer"}
-                if *manual.read(){div {class:"aim-options",label {"True bearing (°)" input {r#type:"number",value:heading.read().clone(),oninput:move|e|heading.set(e.value())}} label {"Elevation (°)" input {r#type:"number",min:"-90",max:"90",value:pitch.read().clone(),oninput:move|e|pitch.set(e.value())}}}}
+                if *manual.read(){div {class:"aim-options",label {"True bearing (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, value: heading.read().clone(), oninput: move |raw: String| heading.set(raw) }} label {"Elevation (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, min:"-90",max:"90",value:pitch.read().clone(),oninput:move|raw: String|pitch.set(raw)}}}}
             }
         }
     }

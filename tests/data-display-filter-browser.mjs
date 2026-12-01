@@ -52,7 +52,7 @@ fixture+=`try {
  assert.match(await group.locator('[data-filter-default]').innerText(),/Low-pass/);
  await select.selectOption('deadband');
  const band=group.getByLabel('Deadband',{exact:true});await band.waitFor();
- await band.fill('50');
+ await band.fill('50');await band.press('Enter');
  assert.equal(await page.evaluate(()=>localStorage.getItem('gs26_data_filter_param::COMBUSTION_CHAMBER_PRESSURE::deadband')),'50');
  await close();
  await cardShows(10);
@@ -60,7 +60,7 @@ fixture+=`try {
  // New rows go through it too: 30 is within 50 of 10.
  send(30);await page.waitForTimeout(400);await readoutShows(10);
  // A changed parameter applies at once: within 5, 30 shows.
- await settings();await group.getByLabel('Deadband',{exact:true}).fill('5');await close();
+ await settings();await group.getByLabel('Deadband',{exact:true}).fill('5');await group.getByLabel('Deadband',{exact:true}).press('Enter');await close();
  await readoutShows(30);
  // Back to the station's filter: the latest sample, as received.
  await settings();await select.selectOption('station');

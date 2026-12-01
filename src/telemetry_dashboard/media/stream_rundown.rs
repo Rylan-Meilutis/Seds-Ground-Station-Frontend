@@ -166,6 +166,10 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut base = use_signal(|| broadcast.clone());
     let mut draft = use_signal(|| broadcast.rundown.clone());
+    // Number fields whose typed text is not usable yet: Save waits and says why.
+    let errors =
+        use_signal(crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors::new);
+    let problem = crate::telemetry_dashboard::settings::numeric_draft::form_problem(&errors.read());
     let mut selected = use_signal(|| "ground".to_string());
     let mut phase = use_signal(|| "Launch".to_string());
     let mut busy = use_signal(|| false);
@@ -188,8 +192,8 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
                 }}
                 if let Some(page)=profile.clone() {
                     label {"Title" input {maxlength:"96",value:page.title.clone(),oninput:move|e|edit(draft,selected,|p|p.title=e.value())}}
-                    label {"Seconds per page" input {r#type:"number",min:"1",max:"30",value:page.cycle_seconds.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.cycle_seconds=v);}}}}
-                    label {"Metrics per page" input {r#type:"number",min:"1",max:"6",value:page.stats_per_page.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.stats_per_page=v);}}}}
+                    label {"Seconds per page" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"1",max:"30",integer:true,aria_label:"Seconds per page",value:page.cycle_seconds.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.cycle_seconds=v as _);}}}
+                    label {"Metrics per page" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"1",max:"6",integer:true,aria_label:"Metrics per page",value:page.stats_per_page.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.stats_per_page=v as _);}}}
                     label {"Scene" select {value:page.scene.clone(),onchange:move|e|edit(draft,selected,|p|p.scene=e.value()),
                         for (id,label) in [("inherit","Operator’s current scene"),("hero","Featured camera"),("grid","Camera grid"),("model","Rocket artwork"),("grid-model","Cameras + artwork"),("interview","Interview + picture-in-picture"),("map","Recovery map"),("recorded-replay","Recorded vehicle replay")].into_iter().chain(super::live_diagrams::PROGRAM_SCENES.iter().copied()) {option {value:id,"{label}"}}
                     }}
@@ -197,7 +201,7 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
             }
             if let Some(page)=profile {
                 div {class:"gs26-program-metrics",aria_label:"Ordered audience metrics",
-                    for (index,stat) in page.stats.iter().enumerate() {MetricEditor {key:"{selected}-{index}",stat:stat.clone(),index,draft,selected}}
+                    for (index,stat) in page.stats.iter().enumerate() {MetricEditor {key:"{selected}-{index}",stat:stat.clone(),index,draft,selected,errors}}
                 }
                 button {disabled:busy()||page.stats.len()>=24,onclick:move|_|edit(draft,selected,|p|p.stats.push(new_stat())),"Add metric"}
             }
@@ -212,7 +216,8 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
             }
         } else {p {"Reload broadcast settings to edit this station’s audience rundown."}}
         div {class:"gs26-studio-actions",
-            button {disabled:busy()||draft.read().is_none(),onclick:move|_|{
+            if let Some(problem)=problem.clone() {p {role:"alert","Save unavailable: {problem}"}}
+            button {disabled:busy()||draft.read().is_none()||problem.is_some(),onclick:move|_|{
                 let mut request=base();request.rundown=draft();if !authority.current(){return;}busy.set(true);
                 authority.spawn(async move{match authority.post::<BroadcastState,BroadcastState>("/api/live_streams/control",&request).await {
                     Ok(saved)=>{base.set(saved.clone());draft.set(saved.rundown);status.set("Audience rundown saved".into());},Err(e)=>status.set(e)
@@ -231,6 +236,7 @@ fn MetricEditor(
     index: usize,
     draft: Signal<Option<Rundown>>,
     selected: Signal<String>,
+    errors: Signal<crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors>,
 ) -> Element {
     rsx! {details {class:"gs26-program-metric",
         summary {"{index+1}. {stat.label}"}
@@ -240,12 +246,12 @@ fn MetricEditor(
             if stat.source=="telemetry" {
                 label {"Data type" input {maxlength:"96",value:stat.binding.data_type.clone(),oninput:move|e|edit(draft,selected,|p|p.stats[index].binding.data_type=e.value())}}
                 label {"Sender (blank = any)" input {maxlength:"96",value:stat.binding.sender_id.clone().unwrap_or_default(),oninput:move|e|edit(draft,selected,|p|p.stats[index].binding.sender_id=if e.value().is_empty(){None}else{Some(e.value())})}}
-                label {"Channel index" input {r#type:"number",min:"0",max:"63",value:stat.binding.index.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.stats[index].binding.index=v);}}}}
-                label {"Scale" input {r#type:"number",step:"any",value:stat.binding.scale.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.stats[index].binding.scale=v);}}}}
-                label {"Offset" input {r#type:"number",step:"any",value:stat.binding.offset.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.stats[index].binding.offset=v);}}}}
+                label {"Channel index" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0",max:"63",integer:true,aria_label:format!("Metric {} channel index",index+1),value:stat.binding.index.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.stats[index].binding.index=v as _);}}}
+                label {"Scale" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {step:"any",aria_label:format!("Metric {} scale",index+1),value:stat.binding.scale.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.stats[index].binding.scale=v as _);}}}
+                label {"Offset" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {step:"any",aria_label:format!("Metric {} offset",index+1),value:stat.binding.offset.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.stats[index].binding.offset=v as _);}}}
             }
             label {"Unit" input {maxlength:"24",value:stat.unit.clone(),oninput:move|e|edit(draft,selected,|p|p.stats[index].unit=e.value())}}
-            label {"Decimal places" input {r#type:"number",min:"0",max:"6",value:stat.precision.to_string(),oninput:move|e|{if let Ok(v)=e.value().parse(){edit(draft,selected,|p|p.stats[index].precision=v);}}}}
+            label {"Decimal places" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {min:"0",max:"6",integer:true,aria_label:format!("Metric {} decimal places",index+1),value:stat.precision.to_string(),form:errors,oncommit:move|v:Option<f64>|if let Some(v)=v{edit(draft,selected,|p|p.stats[index].precision=v as _);}}}
             label {"Display" select {value:stat.format.clone(),onchange:move|e|edit(draft,selected,|p|p.stats[index].format=e.value()),option {value:"number","Number"}option {value:"boolean","Yes / No"}option {value:"valve","Open / Closed"}}}
         }
         div {class:"gs26-studio-actions",

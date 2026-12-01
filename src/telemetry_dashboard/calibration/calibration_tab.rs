@@ -1046,17 +1046,16 @@ pub fn CalibrationTab(
                 label { class: "gs26-cal-field",
                     span { if *sequence_direction.read() == CaptureDirection::Decreasing { "Current mass (start high)" } else { "Next known mass" } }
                     span { class: "gs26-cal-unit",
-                        input {
-                            style: "{input_style}",
-                            r#type: "number",
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            input_style: "{input_style}",
                             step: "0.01",
                             placeholder: if *sequence_direction.read() == CaptureDirection::Decreasing { "Current mass — start high (kg)" } else { "Next known mass (kg)" },
                             value: "{known_kg.read()}",
                             disabled: !can_edit,
                             oninput: {
                                 let mut known_kg = known_kg;
-                                move |e| known_kg.set(e.value())
-                            }
+                                move |raw: String| known_kg.set(raw)
+                            },
                         }
                         span { "{expected_unit}" }
                     }
@@ -1249,18 +1248,17 @@ pub fn CalibrationTab(
                 label { class: "gs26-cal-field",
                     span { "Known value" }
                     span { class: "gs26-cal-unit",
-                        input {
-                            style: "{input_style}",
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            input_style: "{input_style}",
                             aria_label: "Known weight or reference value",
-                            r#type: "number",
                             step: "any",
                             placeholder: "Known mass (kg)",
                             value: "{manual_kg.read()}",
                             disabled: !can_edit,
                             oninput: {
                                 let mut manual_kg = manual_kg;
-                                move |e| manual_kg.set(e.value())
-                            }
+                                move |raw: String| manual_kg.set(raw)
+                            },
                         }
                         span { "{expected_unit}" }
                     }
@@ -1268,9 +1266,8 @@ pub fn CalibrationTab(
                 label { class: "gs26-cal-field",
                     span { "Sensor reading" }
                     span { class: "gs26-cal-unit",
-                        input {
-                            style: "{input_style}",
-                            r#type: "number",
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            input_style: "{input_style}",
                             step: "any",
                             placeholder: "{manual_reading_placeholder(reading_unit)}",
                             aria_label: "Manual sensor reading ({reading_unit.label()})",
@@ -1278,8 +1275,8 @@ pub fn CalibrationTab(
                             disabled: !can_edit,
                             oninput: {
                                 let mut manual_raw = manual_raw;
-                                move |e| { manual_temperature.set(None); manual_raw.set(e.value()); }
-                            }
+                                move |raw: String| { manual_temperature.set(None); manual_raw.set(raw); }
+                            },
                         }
                         span { "{reading_unit.label()}" }
                     }
@@ -1298,9 +1295,16 @@ pub fn CalibrationTab(
                         let mut status = status;
                         let mut dirty = dirty;
                         move |_| {
-                            let Ok(kg) = manual_kg.read().parse::<f32>() else {
-                                status.set("Invalid manual kg".to_string());
-                                return;
+                            let kg = match crate::telemetry_dashboard::settings::numeric_draft::validate(
+                                &manual_kg.read(),
+                                &Default::default(),
+                            ) {
+                                Ok(Some(kg)) => kg as f32,
+                                Ok(None) => return,
+                                Err(problem) => {
+                                    status.set(format!("Known value: {problem}"));
+                                    return;
+                                }
                             };
                             // Entered in display units (V or mV); stored in volts.
                             let Some(raw) = reading_unit.parse_entry(&manual_raw.read()) else {
@@ -1778,17 +1782,16 @@ pub fn CalibrationTab(
                             label { class: "gs26-cal-field",
                                 span { if *sequence_dialog_mode.read() == CaptureMode::SequenceZero { "Zero mass" } else { "Known mass" } }
                                 span { class: "gs26-cal-unit",
-                                    input {
-                                        style: "{input_style}",
-                                        r#type: "number",
+                                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                                        input_style: "{input_style}",
                                         step: "0.01",
                                         placeholder: if *sequence_dialog_mode.read() == CaptureMode::SequenceZero { "Sequence zero mass (kg)" } else { "Sequence point mass (kg)" },
                                         value: "{sequence_dialog_weight.read()}",
                                         disabled: *sequence_dialog_mode.read() == CaptureMode::SequenceZero || *sequence_capture_busy.read(),
                                         oninput: {
                                             let mut sequence_dialog_weight = sequence_dialog_weight;
-                                            move |e| sequence_dialog_weight.set(e.value())
-                                        }
+                                            move |raw: String| sequence_dialog_weight.set(raw)
+                                        },
                                     }
                                     span { "{expected_unit}" }
                                 }

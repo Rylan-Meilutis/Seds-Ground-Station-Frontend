@@ -186,5 +186,26 @@ try{
   }
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS: bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear, the pad and manual rocket rows with the rocket mode, and four responsive widths');
+ // The manual rocket position: select all, delete, retype; an emptied latitude
+ // stays empty (no snap back) and is refused on Save with nothing sent.
+ for(const width of [1280,390]){
+  const context=await browser.newContext({viewport:{width,height:844}});await context.addInitScript(mockGeolocation,'silent');
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin);
+  const rocket=page.getByRole('group',{name:'Rocket',exact:true}),lat=rocket.getByLabel('Latitude (°)'),lon=rocket.getByLabel('Longitude (°)');
+  await page.getByRole('button',button('Save positions')).waitFor();
+  const clear=async field=>{await field.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('Backspace');await page.waitForTimeout(150);assert.equal(await field.inputValue(),'','emptied field stays empty');};
+  await clear(lat);await lat.press('Tab');assert.equal(await lat.inputValue(),'');
+  const postsBefore=posts;
+  await page.getByRole('button',button('Save positions')).click();
+  await page.getByText('Rocket: enter both latitude and longitude, or Clear the position.').waitFor();
+  assert.equal(posts,postsBefore,'nothing sent for an empty latitude');
+  const next=width<600?'31.07':'31.08';
+  await clear(lat);await page.keyboard.type(next);
+  await clear(lon);await page.keyboard.type('-102.03');
+  await page.getByRole('button',button('Save positions')).click();await page.getByText('Station positions saved.',{exact:true}).waitFor();
+  assert.equal(saved.rocket.latitude,Number(next));assert.equal(saved.rocket.longitude,-102.03);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no page overflow '+width);
+  assert.deepEqual(errors,[]);await context.close();
+ }
+ console.log('PASS: bounds and partial pairs, decimal commas, one-shot device location (success, slow answer after GC, denied, timeout, unavailable, unanswered prompt, insecure page), live station GPS (fresh, saved-only, stale), draft-only until Save, source/accuracy/age labels, persistence, per-row conflict merge, explicit clear, the pad and manual rocket rows with the rocket mode, a manual rocket position emptied and retyped (desktop and phone), and four responsive widths');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -1100,26 +1100,34 @@ pub fn SettingsPage(
                     div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;" ,
                         div { style: "display:flex; flex-direction:column; gap:6px;",
                             div { style: "font-size:13px; color:{theme.text_muted};", "{manual_lat_title}" }
-                            input {
-                                style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:min(100%, 18rem);",
+                            // Kept as typed (any partial text); used once it parses.
+                            super::form_controls::NumberWithUnit {
+                                aria_label: format!("{manual_lat_title}"),
+                                input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:min(100%, 18rem);",
                                 value: "{manual_user_lat_value}",
                                 placeholder: "31.000000",
+                                optional: true,
+                                quiet: true,
                                 oninput: {
                                     let mut manual_user_lat = manual_user_lat;
-                                    move |e| manual_user_lat.set(e.value())
-                                }
+                                    move |raw: String| manual_user_lat.set(raw)
+                                },
                             }
                         }
                         div { style: "display:flex; flex-direction:column; gap:6px;",
                             div { style: "font-size:13px; color:{theme.text_muted};", "{manual_lon_title}" }
-                            input {
-                                style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:min(100%, 18rem);",
+                            // Kept as typed (any partial text); used once it parses.
+                            super::form_controls::NumberWithUnit {
+                                aria_label: format!("{manual_lon_title}"),
+                                input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:min(100%, 18rem);",
                                 value: "{manual_user_lon_value}",
                                 placeholder: "-99.000000",
+                                optional: true,
+                                quiet: true,
                                 oninput: {
                                     let mut manual_user_lon = manual_user_lon;
-                                    move |e| manual_user_lon.set(e.value())
-                                }
+                                    move |raw: String| manual_user_lon.set(raw)
+                                },
                             }
                         }
                     }
@@ -1181,30 +1189,27 @@ pub fn SettingsPage(
                     div { style: "display:flex; flex-direction:column; gap:6px;",
                         div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_user_radius_title}" } super::info_modal::InfoButton { title: format!("{prefetch_user_radius_title}"), body: format!("{prefetch_radius_desc} ({radius_unit_label})") } }
                         div { style: "display:flex; align-items:center; gap:8px;",
-                            input {
-                                style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
-                                r#type: "number",
+                            super::form_controls::NumberWithUnit {
+                                aria_label: format!("{prefetch_user_radius_title} ({radius_unit_label})"),
+                                input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
                                 min: "{radius_min_display}",
                                 max: "{radius_max_display}",
                                 step: "{radius_step_display}",
+                                integer: true,
                                 value: "{map_prefetch_user_radius_value}",
-                                oninput: {
+                                oncommit: {
                                     let mut map_prefetch_user_radius_m = map_prefetch_user_radius_m;
                                     let metric_enabled = metric_enabled;
-                                    move |e| {
-                                        if let Ok(value) = e.value().trim().parse::<u32>() {
-                                            let meters = if metric_enabled {
-                                                value.clamp(100, 20_000)
-                                            } else {
-                                                ((value as f64) / 3.280_839_895)
-                                                    .round()
-                                                    .clamp(100.0, 20_000.0)
-                                                    as u32
-                                            };
-                                            map_prefetch_user_radius_m.set(meters);
-                                        }
+                                    move |value: Option<f64>| {
+                                        let Some(value) = value else { return };
+                                        let meters = if metric_enabled {
+                                            value.clamp(100.0, 20_000.0) as u32
+                                        } else {
+                                            (value / 3.280_839_895).round().clamp(100.0, 20_000.0) as u32
+                                        };
+                                        map_prefetch_user_radius_m.set(meters);
                                     }
-                                }
+                                },
                             }
                             div { style: "font-size:13px; color:{theme.text_secondary}; min-width:24px;", "{radius_unit_label}" }
                         }
@@ -1212,30 +1217,27 @@ pub fn SettingsPage(
                     div { style: "display:flex; flex-direction:column; gap:6px;",
                         div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{prefetch_rocket_radius_title}" } super::info_modal::InfoButton { title: format!("{prefetch_rocket_radius_title}"), body: format!("{prefetch_radius_desc} ({radius_unit_label})") } }
                         div { style: "display:flex; align-items:center; gap:8px;",
-                            input {
-                                style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
-                                r#type: "number",
+                            super::form_controls::NumberWithUnit {
+                                aria_label: format!("{prefetch_rocket_radius_title} ({radius_unit_label})"),
+                                input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
                                 min: "{radius_min_display}",
                                 max: "{radius_max_display}",
                                 step: "{radius_step_display}",
+                                integer: true,
                                 value: "{map_prefetch_rocket_radius_value}",
-                                oninput: {
+                                oncommit: {
                                     let mut map_prefetch_rocket_radius_m = map_prefetch_rocket_radius_m;
                                     let metric_enabled = metric_enabled;
-                                    move |e| {
-                                        if let Ok(value) = e.value().trim().parse::<u32>() {
-                                            let meters = if metric_enabled {
-                                                value.clamp(100, 20_000)
-                                            } else {
-                                                ((value as f64) / 3.280_839_895)
-                                                    .round()
-                                                    .clamp(100.0, 20_000.0)
-                                                    as u32
-                                            };
-                                            map_prefetch_rocket_radius_m.set(meters);
-                                        }
+                                    move |value: Option<f64>| {
+                                        let Some(value) = value else { return };
+                                        let meters = if metric_enabled {
+                                            value.clamp(100.0, 20_000.0) as u32
+                                        } else {
+                                            (value / 3.280_839_895).round().clamp(100.0, 20_000.0) as u32
+                                        };
+                                        map_prefetch_rocket_radius_m.set(meters);
                                     }
-                                }
+                                },
                             }
                             div { style: "font-size:13px; color:{theme.text_secondary}; min-width:24px;", "{radius_unit_label}" }
                         }
@@ -1385,21 +1387,22 @@ pub fn SettingsPage(
                 }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{chart_gap_title}" } super::info_modal::InfoButton { title: format!("{chart_gap_title}"), body: format!("{chart_gap_desc}") } }
-                    input {
-                        style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
-                        r#type: "number",
+                    super::form_controls::NumberWithUnit {
+                        aria_label: format!("{chart_gap_title}"),
+                        input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
                         min: "0",
                         max: "60000",
                         step: "100",
+                        integer: true,
                         value: "{chart_interpolated_gap_ms_value}",
-                        oninput: {
+                        oncommit: {
                             let mut chart_interpolated_gap_ms = chart_interpolated_gap_ms;
-                            move |e| {
-                                if let Ok(value) = e.value().trim().parse::<u64>() {
-                                    chart_interpolated_gap_ms.set(value.clamp(0, 60_000));
+                            move |value: Option<f64>| {
+                                if let Some(value) = value {
+                                    chart_interpolated_gap_ms.set(value as u64);
                                 }
                             }
-                        }
+                        },
                     }
                 }
             }
@@ -1407,21 +1410,22 @@ pub fn SettingsPage(
             div { style: "margin-top:12px; {card_style}",
                 div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "{section_calibration}" }
                 div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{calibration_samples_title} — this client" } super::info_modal::InfoButton { title: format!("{calibration_samples_title} — this client"), body: format!("{calibration_samples_desc}") } }
-                input {
-                    style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:140px;",
-                    r#type: "number",
+                super::form_controls::NumberWithUnit {
+                    aria_label: format!("{calibration_samples_title}"),
+                    input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:140px;",
                     min: "1",
                     max: "5000",
                     step: "1",
+                    integer: true,
                     value: "{calibration_capture_sample_count_value}",
-                    oninput: {
+                    oncommit: {
                         let mut calibration_capture_sample_count = calibration_capture_sample_count;
-                        move |e| {
-                            if let Ok(value) = e.value().trim().parse::<usize>() {
-                                calibration_capture_sample_count.set(value.clamp(1, 5_000));
+                        move |value: Option<f64>| {
+                            if let Some(value) = value {
+                                calibration_capture_sample_count.set(value as usize);
                             }
                         }
-                    }
+                    },
                 }
             }
             }
@@ -1526,21 +1530,22 @@ pub fn SettingsPage(
                         style: "display:flex; flex-direction:column; gap:6px;",
                         div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{cache_budget_title}" } super::info_modal::InfoButton { title: format!("{cache_budget_title}"), body: format!("{cache_budget_desc}") } }
                         div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap;",
-                            input {
-                                style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
-                                r#type: "number",
+                            super::form_controls::NumberWithUnit {
+                                aria_label: format!("{cache_budget_title} (MB)"),
+                                input_style: "padding:8px 10px; border-radius:10px; border:1px solid {theme.border}; background:{theme.panel_background_alt}; color:{theme.text_primary}; width:160px;",
                                 min: "1",
                                 max: "100000",
                                 step: "50",
+                                integer: true,
                                 value: "{cache_budget_mb_value}",
-                                oninput: {
+                                oncommit: {
                                     let mut cache_budget_mb = cache_budget_mb;
-                                    move |e| {
-                                        if let Ok(value) = e.value().trim().parse::<u32>() {
-                                            cache_budget_mb.set(value.clamp(1, 100_000));
+                                    move |value: Option<f64>| {
+                                        if let Some(value) = value {
+                                            cache_budget_mb.set(value as u32);
                                         }
                                     }
-                                }
+                                },
                             }
                             div { style: "font-size:13px; color:{theme.text_secondary};", "MB" }
                             div { style: "font-size:13px; color:{theme.text_soft};",

@@ -349,8 +349,12 @@ pub(in crate::telemetry_dashboard) fn RadioTestControl() -> Element {
                     }
                     label { style: "display:flex;gap:6px;align-items:center;",
                         "Timeout (min)"
-                        input { r#type: "number", min: "{min_m}", max: "{max_m}", value: "{chosen_m}", style: "width:5em;",
-                            oninput: move |event| minutes.set(event.value().parse::<u64>().ok()) }
+                        // Applied on blur or Enter; empty returns to the station's default.
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                            min: "{min_m}", max: "{max_m}", integer: true, optional: true,
+                            value: "{chosen_m}", input_style: "width:5em;",
+                            oncommit: move |value: Option<f64>| minutes.set(value.map(|m| m as u64)),
+                        }
                     }
                 }
                 button { r#type: "button", class: "gs-btn", "data-dispatch-command": COMMAND,

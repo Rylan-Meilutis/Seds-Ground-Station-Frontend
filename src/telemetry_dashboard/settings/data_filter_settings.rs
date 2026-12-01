@@ -364,11 +364,14 @@ pub(in crate::telemetry_dashboard) fn DataFilterGroup(
                                     min: (!min.is_empty()).then(|| min.to_string()),
                                     max: (!max.is_empty()).then(|| max.to_string()),
                                     step: step.to_string(),
-                                    oninput: move |raw: String| {
-                                        if raw.trim().is_empty() {
-                                            return;
+                                    // Empty: back to the station's value for this parameter.
+                                    optional: true,
+                                    // Saved and applied on blur or Enter, once valid.
+                                    oncommit: move |value: Option<f64>| {
+                                        match value {
+                                            Some(value) => persist::set_string(&param_storage_key(&row_id, param), &super::numeric_draft::format_number(value)),
+                                            None => persist::_remove(&param_storage_key(&row_id, param)),
                                         }
-                                        persist::set_string(&param_storage_key(&row_id, param), raw.trim());
                                         persist::set_string(&storage_key(&row_id), &kind);
                                         let mut next = data_filter_overrides.read().clone();
                                         next.entry(row_id.clone()).or_insert_with(|| kind.clone());

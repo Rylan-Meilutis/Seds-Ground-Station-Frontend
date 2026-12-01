@@ -609,8 +609,12 @@ pub(in crate::telemetry_dashboard) fn LosSettingsPanel(theme: ThemeConfig) -> El
                         "Predict when the signal is lost"
                     }
                     label { style: "display:grid;gap:2px;font-weight:700;", "Timeout without signal (s, {MIN_TIMEOUT_S:.0}–{MAX_TIMEOUT_S:.0})"
-                        input { r#type: "text", inputmode: "decimal", value: "{timeout}", disabled: busy(), style: "font:inherit;min-height:36px;width:8ch;padding:4px 8px;",
-                            oninput: move |e| timeout.set(e.value()) }
+                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true,
+                            min: "0", value: "{timeout}",
+                            disabled: busy(),
+                            input_style: "font:inherit;min-height:36px;width:8ch;padding:4px 8px;",
+                            oninput: move |raw: String| timeout.set(raw),
+                        }
                     }
                     button { r#type: "button", class: "gs-btn gs-btn--primary", disabled: busy() || parsed.is_none(), onclick: save, "Save" }
                 }
@@ -753,7 +757,7 @@ pub(super) fn ReplayPredictionTools(
                     }
                 }
                 label { style: "display:grid;gap:2px;", "Predict ahead (s)"
-                    input { r#type: "text", inputmode: "decimal", value: "{elapsed}", style: "font:inherit;min-height:44px;width:7ch;padding:4px 8px;", oninput: move |e| elapsed.set(e.value()) }
+                    crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, min: "0", value: "{elapsed}", input_style: "font:inherit;min-height:44px;width:7ch;padding:4px 8px;", oninput: move |raw: String| elapsed.set(raw) }
                 }
                 button { r#type: "button", class: "gs-btn", "data-simulate-los": "", disabled: busy() || reason.is_some(), title: reason.clone().unwrap_or_default(), onclick: simulate,
                     if busy() { "Simulating…" } else { "Simulate signal loss here" } }
