@@ -241,7 +241,21 @@ impl Status {
 /// The station's latest status (websocket frame, poll, or report reply).
 pub(crate) static PROXIMITY_STATUS: GlobalSignal<Option<Status>> = Signal::global(|| None);
 
+/// When the station last answered with its proximity status (wall clock ms;
+/// `i64::MIN` before the first answer in this process).
+static STATUS_HEARD_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+
+/// How long ago the station last sent its status, if it has in this process.
+pub(crate) fn status_heard_age_ms(now_ms: i64) -> Option<i64> {
+    let at = STATUS_HEARD_MS.load(std::sync::atomic::Ordering::Acquire);
+    (at != i64::MIN).then(|| now_ms.saturating_sub(at).max(0))
+}
+
 pub(crate) fn apply_status(status: Status) {
+    STATUS_HEARD_MS.store(
+        super::current_wallclock_ms(),
+        std::sync::atomic::Ordering::Release,
+    );
     if PROXIMITY_STATUS.peek().as_ref() != Some(&status) {
         *PROXIMITY_STATUS.write() = Some(status);
     }

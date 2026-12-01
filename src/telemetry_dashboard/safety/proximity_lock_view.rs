@@ -184,6 +184,9 @@ pub(in crate::telemetry_dashboard) fn ProximityRuntime() -> Element {
         }
     });
     use_future(move || async move { reporter().await });
+    // The reporter stops with this component (signed out, left the
+    // dashboard): so does the background location it asked for.
+    use_drop(|| native::set_background(Background::Off));
     let own = OWN.read().clone();
     // The browser or desktop prompts as soon as location is first read, so
     // that waits until the user has read the explanation and agreed.
@@ -288,38 +291,28 @@ struct Reporter {
     previous: Option<bool>,
     last_sent: Option<(Report, i64)>,
     seq: u64,
-    background: Background,
+    /// What the native layer was last told; `None` until the first tick,
+    /// which always applies its decision.
+    background: Option<Background>,
     retry_after_ms: i64,
     one_shot: OneShot,
 }
 
-/// The reporting loop: evaluates every second (and at once on a geofence
-/// wake), sends on change and every heartbeat.
+/// The reporting loop: evaluates every second, sends on change and every
+/// heartbeat. Runs only while the app does: nothing relaunches a closed app
+/// to run it (docs/proximity-lock.md, "In the background").
 async fn reporter() {
     let mut r = Reporter {
         previous: None,
         last_sent: None,
         seq: 0,
-        background: Background::Off,
+        background: None,
         retry_after_ms: 0,
         one_shot: OneShot::default(),
     };
     loop {
         tick(&mut r).await;
-        // Only iOS and Android have an OS geofence that wakes the reporter
-        // early; elsewhere nothing can, so one timer covers the second
-        // instead of ten 100 ms polls. On the phones (where this runs in the
-        // background too) the wake is checked every 250 ms, not every 100 ms.
-        if !native::NATIVE_MOBILE {
-            sleep_ms(1000).await;
-            continue;
-        }
-        for _ in 0..4 {
-            sleep_ms(250).await;
-            if native::take_wake() {
-                break;
-            }
-        }
+        sleep_ms(1000).await;
     }
 }
 
@@ -360,12 +353,13 @@ async fn tick(r: &mut Reporter) {
         native::NATIVE_MOBILE,
         participation,
         permission,
+        model::status_heard_age_ms(now),
         reference,
         &geofence,
     );
-    if !r.background.same_as(&want, 25.0) {
+    if !r.background.is_some_and(|b| b.same_as(&want, 25.0)) {
         native::set_background(want);
-        r.background = want;
+        r.background = Some(want);
     }
     let background = background_capable(platform(), permission);
     let mut error = OWN.peek().last_error.clone();
@@ -427,17 +421,28 @@ async fn tick(r: &mut Reporter) {
     }
 }
 
+/// Background location stops once the station has not answered for this
+/// long: the reports cannot reach it, so keeping the phone awake for them
+/// only costs battery (docs/proximity-lock.md, "In the background").
+pub(crate) const STATION_SILENT_STOP_MS: i64 = 30 * 60_000;
+
 /// What the native layer should keep running: location while this phone
-/// takes part with a granted permission, with the OS fence around the
-/// reference when there is one.
+/// takes part with a granted permission (the station has the lock on, the
+/// user is signed in and has not opted out) and the station has answered
+/// recently, with the pad for the accuracy choice when there is one.
+/// Otherwise nothing: no location, so iOS suspends the app in the
+/// background and Android stops the foreground service.
 fn background_want(
     native_mobile: bool,
     participation: Participation,
     permission: Permission,
+    station_heard_age_ms: Option<i64>,
     reference: ReferencePoint,
     geofence: &Geofence,
 ) -> Background {
+    let station_answering = station_heard_age_ms.is_some_and(|age| age < STATION_SILENT_STOP_MS);
     let running = native_mobile
+        && station_answering
         && participation == Participation::Participating
         && matches!(permission, Permission::Foreground | Permission::Background);
     if !running {

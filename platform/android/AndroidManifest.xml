@@ -94,20 +94,24 @@
             </intent-filter>
         </activity>
 
+        <!-- Background services (docs/proximity-lock.md, "In the
+             background"): each runs only while the app does, with its
+             ongoing notification. stopWithTask: swiping the app away stops
+             it; START_NOT_STICKY: never restarted. No boot receiver,
+             geofence, alarm or job starts the app again
+             (tests/test_background_launch_policy.py). -->
         <service
                 android:name="com.ubseds.gs26.WatchLinkService"
                 android:exported="false"
+                android:stopWithTask="true"
                 android:foregroundServiceType="connectedDevice"/>
 
-        <!-- Proximity lock: keeps the reporter alive in the background and
-             holds the Geofencing API fence around the rocket. -->
+        <!-- Proximity lock: keeps the reporter alive in the background. -->
         <service
                 android:name="com.ubseds.gs26.ProximityService"
                 android:exported="false"
+                android:stopWithTask="true"
                 android:foregroundServiceType="location"/>
-        <receiver
-                android:name="com.ubseds.gs26.ProximityGeofenceReceiver"
-                android:exported="false"/>
 
         <!-- Recovery search: keeps recording a track the user chose to share
              while the search runs, with the app in the background (ongoing
@@ -116,6 +120,7 @@
         <service
                 android:name="com.ubseds.gs26.SearchTrackService"
                 android:exported="false"
+                android:stopWithTask="true"
                 android:foregroundServiceType="location"/>
     </application>
 </manifest>

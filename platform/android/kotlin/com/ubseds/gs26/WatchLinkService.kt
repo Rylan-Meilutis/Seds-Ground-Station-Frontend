@@ -41,6 +41,17 @@ class WatchLinkService : Service() {
         return START_NOT_STICKY
     }
 
+    /** The user swiped the app away: closing it ends the background work. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        running = false
+        super.onDestroy()
+    }
+
     companion object {
         private const val TAG = "GsWatchLink"
         private const val CHANNEL_ID = "gs26_watch_link"

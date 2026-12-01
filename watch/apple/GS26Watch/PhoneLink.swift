@@ -26,9 +26,15 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var phoneReceivedAtMs: Int64? = nil
     /// Local settings edit not yet echoed back by the phone.
     @Published private(set) var pendingSettings: WatchSettings? = nil
-    /// WCSession.isReachable: the iPhone is in range and its GS app can be
-    /// messaged (iOS wakes it in the background if needed).
+    /// WCSession.isReachable: the iPhone is in range. A message would launch
+    /// its GS app if it is not running, so live messages also need
+    /// `phoneHeardLiveAtMs` (WatchCore `phoneDelivery`).
     @Published private(set) var phoneReachable = false
+    /// When the phone app last sent a live message (only a running phone app
+    /// does). Watch → phone messages go live only within
+    /// `phoneHeardLiveWindowMs` of it, so the watch never launches a closed
+    /// phone app (docs/watch-companion.md).
+    private var phoneHeardLiveAtMs: Int64?
 
     private let directKey = "gs26_direct"
     private let mapKey = "gs26_map"
@@ -247,6 +253,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         if next == .active, WCSession.isSupported(), WCSession.default.activationState == .activated {
             phoneReachable = WCSession.default.isReachable
         }
+        if next == .active, !wasActive { requestSnapshotOnOpen() }
         guard linkAlive != wasAlive || (next == .active) != wasActive else { return }
         sendActivity()
         activityTimer?.invalidate()
@@ -299,7 +306,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     func sendVoiceRelay(_ json: String) -> Bool {
         guard WCSession.isSupported() else { return false }
         let session = WCSession.default
-        guard session.activationState == .activated, session.isReachable else { return false }
+        guard session.activationState == .activated,
+              phoneDelivery(queueable: false, demand: false, reachable: session.isReachable,
+                            heardLiveAgeMs: phoneHeardLiveAgeMs()) == .live
+        else { return false }
         session.sendMessage([voiceWatchToPhoneKey: json], replyHandler: nil, errorHandler: nil)
         return true
     }
@@ -333,7 +343,25 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         send(.activity(foreground: linkAlive, page: currentPage, app: Self.appInfo))
     }
 
-    private func send(_ message: WatchMessage) {
+    /// The user opened the watch app without fresh phone data: ask the
+    /// phone for a snapshot even if that launches its app (at most every
+    /// `phoneDemandHelloMinIntervalMs`). Never from a background wake-up.
+    private func requestSnapshotOnOpen() {
+        guard presence == .active, WCSession.isSupported(),
+              WCSession.default.activationState == .activated else { return }
+        let now = currentTimeMs()
+        if let age = phoneAge(now), age <= phoneFreshMs(power) { return }
+        if let last = lastDemandHelloMs, now - last < phoneDemandHelloMinIntervalMs { return }
+        lastDemandHelloMs = now
+        lastHelloMs = now
+        send(.hello(app: Self.appInfo), demand: true)
+    }
+
+    private var lastDemandHelloMs: Int64?
+
+    /// `demand`: the watch needs the phone now (see WatchCore `phoneDelivery`);
+    /// settings edits and search-share changes are the user's own actions.
+    private func send(_ message: WatchMessage, demand explicitDemand: Bool = false) {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         guard session.activationState == .activated, let json = message.json() else { return }
@@ -345,18 +373,40 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         case .searchShare: queued = "search_share"
         default: queued = nil
         }
-        if let type = queued {
-            if session.isReachable {
-                session.sendMessage(payload, replyHandler: nil, errorHandler: { [weak self] _ in
-                    DispatchQueue.main.async { self?.queue(payload, type: type) }
-                })
-            } else {
-                queue(payload, type: type)
-            }
-        } else if session.isReachable {
-            // hello/activity are only useful live; never queued.
-            session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        let demand: Bool
+        switch message {
+        case .settings, .searchShare: demand = true
+        default: demand = explicitDemand
         }
+        // hello/activity are only useful live; never queued.
+        switch phoneDelivery(queueable: queued != nil, demand: demand, reachable: session.isReachable,
+                             heardLiveAgeMs: phoneHeardLiveAgeMs()) {
+        case .live:
+            session.sendMessage(payload, replyHandler: nil, errorHandler: { [weak self] _ in
+                guard let type = queued else { return }
+                DispatchQueue.main.async { self?.queue(payload, type: type) }
+            })
+        case .queued:
+            if let type = queued { queue(payload, type: type) }
+        case .drop:
+            break
+        }
+    }
+
+    private func phoneHeardLiveAgeMs() -> Int64? {
+        phoneHeardLiveAtMs.map { currentTimeMs() - $0 }
+    }
+
+    /// A live message from the phone: its app runs. The first one after a
+    /// silence opens the live exchange (hello, activity, tile report) that
+    /// was held back so as not to launch the phone app.
+    private func notePhoneHeardLive() {
+        let wasRunning = phoneAppRunning(heardLiveAgeMs: phoneHeardLiveAgeMs())
+        phoneHeardLiveAtMs = currentTimeMs()
+        guard !wasRunning else { return }
+        guard sendHello(minIntervalMs: 5_000) else { return }
+        if linkAlive { sendActivity() }
+        scheduleTileReport(after: 2)
     }
 
     /// Queues a settings document or tile report for delivery after a
@@ -405,6 +455,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             self.sendHello()
             if self.linkAlive { self.sendActivity() }
             self.scheduleTileReport(after: 0)
+            self.requestSnapshotOnOpen()
         }
     }
 
@@ -414,6 +465,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        if message[voicePhoneToWatchKey] != nil || message[phoneToWatchKey] != nil {
+            DispatchQueue.main.async { self.notePhoneHeardLive() }
+        }
         if let voice = message[voicePhoneToWatchKey] as? String {
             Task { @MainActor in self.voiceRelayHandler?(voice) }
         }

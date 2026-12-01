@@ -1,7 +1,6 @@
 package com.ubseds.gs26
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,20 +35,6 @@ class ProximityPolicyTest {
         assertEquals(ProximityPolicy.Request.NONE, next(fg = true, bg = false, want = false))
         assertEquals(ProximityPolicy.Request.NONE, next(fg = true, bg = true, want = true))
         assertEquals(ProximityPolicy.Request.NONE, next(fg = true, bg = false, want = true, sdk = 28))
-    }
-
-    @Test
-    fun fenceRadiusAndCentre() {
-        assertEquals(100f, ProximityPolicy.fenceRadius(25f))
-        assertEquals(180f, ProximityPolicy.fenceRadius(180f))
-        assertEquals(10_000f, ProximityPolicy.fenceRadius(50_000f))
-        assertEquals(100f, ProximityPolicy.fenceRadius(Float.NaN))
-        assertTrue(ProximityPolicy.validCenter(42.0, -78.0))
-        assertFalse(ProximityPolicy.validCenter(0.0, 0.0))
-        assertFalse(ProximityPolicy.validCenter(91.0, 0.0))
-        assertFalse(ProximityPolicy.validCenter(Double.NaN, 0.0))
-        assertTrue(ProximityPolicy.geofencingAllowed(ProximityPolicy.ALL_THE_TIME))
-        assertFalse(ProximityPolicy.geofencingAllowed(ProximityPolicy.WHILE_IN_USE))
     }
 
     @Test

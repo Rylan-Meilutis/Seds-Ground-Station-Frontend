@@ -110,6 +110,41 @@ watchOS also wakes the app for queued WatchConnectivity deliveries
 (`.backgroundTask(.watchConnectivity)`), so a wrist raise starts from the
 phone's latest context.
 
+### When the watch wakes the phone app
+
+On watchOS `WCSession.isReachable` is true whenever the iPhone is in range,
+and `sendMessage` from the watch launches the iPhone app in the background
+if it is not running, also after the user closed it. So the Apple Watch
+(`PhoneLink.send`, policy WatchCore `phoneDelivery`, tests in
+`PhoneWakeTests` and `tests/test_background_launch_policy.py`):
+
+| Message | Phone app heard live in the last 10 s | Otherwise |
+| --- | --- | --- |
+| `hello` when the user opens the watch app without fresh phone data | live | live (may launch the phone app), at most once a minute |
+| `settings` edit, `search_share` change (the user's own action) | live | live (may launch the phone app); `transferUserInfo` when not reachable |
+| `activity` heartbeat (15 s), `hello` from a background wake-up or a reachability change, `search_track` batches, voice relay | live | dropped (never launches the phone app) |
+| `tiles` report | live | `transferUserInfo` (delivered when the phone app next runs; never launches it) |
+
+"Heard live" means a `sendMessage` from the phone, which only a running
+phone app sends. The phone opens the live exchange itself: when the watch
+app becomes reachable it publishes live at once (`publisher.rs`
+`Rate::note_link`), the watch then hears it and sends its `hello`,
+`activity` and tile report. So with the phone app running nothing changes;
+with it closed, only the user's own demand on the watch launches it, and
+the 15 s heartbeat or the tile sync never do (before 2026-12 the watch's
+`hello` on every background wake-up and the tile report after every
+received tile launched the phone app again and again).
+
+A launch by the watch only syncs. The phone starts no background location
+in such a launch (proximity lock, recovery search track): `ProximityShim.m`
+and `SearchTrackShim.m` hold a start until the user opens the app
+(`UIApplicationDidBecomeActiveNotification`). Background location never
+launches the app (docs/proximity-lock.md, "In the background").
+
+Wear OS: the phone app declares no `WearableListenerService`, so the Wear
+data layer cannot start it; the watch's messages reach it only while it
+runs, and the watch falls back to its direct link otherwise.
+
 ### Who gets watch settings
 
 Settings → Watch and applying watch-side edits are for **any user of the
@@ -1048,8 +1083,9 @@ and the phone answers with batches (at most every 60 ms):
 (the phone sends `auth` itself); at most 10 frames per message. The
 messages travel on their own channel so the phone can drain them every
 20 ms: iOS `sendMessage` with key `gs26_watch_voice` (watch → phone) and
-`gs26_voice` (phone → watch), while the phone app is reachable (watchOS
-wakes it in the background for a short time); Android `MessageClient`
+`gs26_voice` (phone → watch), only while the phone app runs (heard live;
+the relay never launches a closed phone app, "When the watch wakes the
+phone app"); Android `MessageClient`
 paths `/gs26/watch_voice` and `/gs26/voice`. The relay stops when the
 phone app is suspended, which is why direct is preferred.
 

@@ -20,10 +20,6 @@ object ProximityPolicy {
     /** Android 11 (R) sends the background request to the Settings page. */
     const val SDK_BACKGROUND_IN_SETTINGS = 30
 
-    /** The Geofencing API works poorly below ~100 m; and stays sane above. */
-    const val MIN_FENCE_M = 100f
-    const val MAX_FENCE_M = 10_000f
-
     enum class Request { FOREGROUND, BACKGROUND_RATIONALE, SETTINGS, NONE }
 
     fun permissionState(
@@ -58,17 +54,6 @@ object ProximityPolicy {
         !wantBackground || backgroundGranted || sdkInt < SDK_BACKGROUND_PERMISSION -> Request.NONE
         else -> Request.BACKGROUND_RATIONALE
     }
-
-    /** The OS fence radius for a requested one (NaN or out of range clamps). */
-    fun fenceRadius(requestedM: Float): Float =
-        if (requestedM.isNaN()) MIN_FENCE_M else requestedM.coerceIn(MIN_FENCE_M, MAX_FENCE_M)
-
-    fun validCenter(lat: Double, lon: Double): Boolean =
-        !lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0 &&
-            !(kotlin.math.abs(lat) < 1e-6 && kotlin.math.abs(lon) < 1e-6)
-
-    /** Geofencing needs background location from Android 10 on. */
-    fun geofencingAllowed(state: Int): Boolean = state == ALL_THE_TIME
 
     const val NOTIFICATION_TITLE = "Proximity lock"
     const val NOTIFICATION_TEXT =

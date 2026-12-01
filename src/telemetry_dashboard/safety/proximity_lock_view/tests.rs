@@ -424,7 +424,14 @@ fn location_keeps_running_without_a_reference() {
         42.0, -78.0,
     ));
     let want = |native, participation, permission, reference| {
-        background_want(native, participation, permission, reference, &fence)
+        background_want(
+            native,
+            participation,
+            permission,
+            Some(1_000),
+            reference,
+            &fence,
+        )
     };
     assert_eq!(
         want(
@@ -513,4 +520,75 @@ fn the_reporter_publishes_toasts_without_a_borrow_conflict() {
         publish_toasts(&mut one, &[], 3_000);
         assert!(TOASTS.peek().is_empty(), "withdrawn when it clears");
     });
+}
+
+#[test]
+fn background_location_only_while_the_station_answers_and_this_device_takes_part() {
+    // docs/proximity-lock.md, "In the background": background location (the
+    // only thing that keeps the app running in the background) needs a
+    // participating, signed-in device with a granted permission and a
+    // station that has the lock on and answered within 30 minutes.
+    let fence = Geofence {
+        radius_m: 150.0,
+        exit_margin_m: 30.0,
+    };
+    let pad = ReferencePoint::Pad(super::super::watch_companion::geodesy::LatLon::new(
+        42.0, -78.0,
+    ));
+    let want = |participation, heard| {
+        background_want(
+            true,
+            participation,
+            Permission::Background,
+            heard,
+            pad,
+            &fence,
+        )
+    };
+    assert!(matches!(
+        want(Participation::Participating, Some(0)),
+        Background::Location(Some(_))
+    ));
+    assert!(matches!(
+        want(
+            Participation::Participating,
+            Some(STATION_SILENT_STOP_MS - 1)
+        ),
+        Background::Location(Some(_))
+    ));
+    // No station answer yet in this process (just launched, no station).
+    assert_eq!(want(Participation::Participating, None), Background::Off);
+    // The station went silent: reports cannot reach it.
+    assert_eq!(
+        want(Participation::Participating, Some(STATION_SILENT_STOP_MS)),
+        Background::Off
+    );
+    // Signed out, opted out, the lock off at the station.
+    for participation in [
+        Participation::SignedOut,
+        Participation::OptedOut,
+        Participation::StationOff,
+        Participation::PermissionDenied,
+        Participation::Unsupported,
+        Participation::AwaitingPermission,
+    ] {
+        assert_eq!(
+            want(participation, Some(0)),
+            Background::Off,
+            "{participation:?}"
+        );
+    }
+}
+
+#[test]
+fn the_reporter_applies_its_first_decision_and_stops_location_with_the_runtime() {
+    // The first tick always tells the native layer (a fresh process must
+    // not assume something is or is not running), and unmounting the
+    // runtime (sign-out, leaving the dashboard) turns background location
+    // off instead of leaving it running without a reporter.
+    let source = include_str!("../proximity_lock_view.rs");
+    assert!(source.contains("background: None,"));
+    assert!(source.contains("!r.background.is_some_and(|b| b.same_as(&want, 25.0))"));
+    assert!(source.contains("use_drop(|| native::set_background(Background::Off));"));
+    assert!(!source.contains("take_wake"), "no OS wake-ups are used");
 }

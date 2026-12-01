@@ -16,7 +16,7 @@ import android.util.Log
  * proximity_native.rs). Rust decides in range / out of range and reports;
  * this object asks for permission, runs [ProximityService] (a foreground
  * service of type location that keeps the app, and so the Rust reporter,
- * alive in the background) and forwards Geofencing API wake-ups.
+ * alive in the background while the app runs; never after it is closed).
  */
 object ProximityBridge {
     private const val TAG = "GsProximity"
@@ -24,10 +24,6 @@ object ProximityBridge {
     private const val ASKED = "asked_location"
     private const val REQUEST_FOREGROUND = 2611
     private const val REQUEST_BACKGROUND = 2612
-
-    /** A geofence transition: Rust evaluates at once. */
-    @JvmStatic
-    external fun nativeOnGeofence(inside: Boolean)
 
     private fun granted(context: Context, permission: String): Boolean =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -102,25 +98,15 @@ object ProximityBridge {
     }
 
     /**
-     * Starts the service, or moves the fence of the one already running. A
-     * NaN centre (no rocket fix, no launch site) still starts the service and
-     * its location updates, without a fence: the process keeps reporting and
-     * has a fix as soon as a reference appears.
+     * Starts the service (no-op while it runs). It runs with or without a
+     * pad: the process keeps reporting and has a fix as soon as one is set.
      */
     @JvmStatic
-    fun start(context: Context, lat: Double, lon: Double, radiusM: Float) {
-        val radius = ProximityPolicy.fenceRadius(radiusM)
-        val running = ProximityService.instance
-        if (running != null) {
-            running.update(lat, lon, radius)
-            return
-        }
+    fun start(context: Context) {
+        if (ProximityService.instance != null) return
         // The "Proximity lock" notification is how the user sees it running.
         SearchTrackBridge.askForNotifications(context)
         val intent = Intent(context, ProximityService::class.java)
-            .putExtra(ProximityService.EXTRA_LAT, lat)
-            .putExtra(ProximityService.EXTRA_LON, lon)
-            .putExtra(ProximityService.EXTRA_RADIUS, radius)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

@@ -5,34 +5,41 @@
 //  * asks for "When In Use" and then "Always" authorization when the user
 //    agrees in the app's explanation;
 //  * while the user takes part: standard location updates that continue in
-//    the background (UIBackgroundModes "location", the blue indicator shown),
-//    significant-change monitoring, and a CLCircularRegion around the
-//    reference point (the station's pad position) whose entry/exit
-//    wakes the app even when it was suspended. Location runs even with no
-//    reference (start with a NaN centre): it keeps the app and the Rust
-//    reporter running in the background, and the fix is ready the moment the
-//    pad is set. Before, nothing ran without a
-//    reference, iOS suspended the app, and the station saw "cannot tell";
+//    the background (UIBackgroundModes "location",
+//    allowsBackgroundLocationUpdates, pausesLocationUpdatesAutomatically NO,
+//    the blue indicator shown). That keeps the app, and the Rust reporter,
+//    running in the background for as long as iOS allows, without relaunch
+//    triggers. Location runs even with no pad (start with a NaN centre) so a
+//    fix is ready the moment the pad is set;
 //  * battery: far from the pad (beyond 1 km past the fence) it asks for
 //    ~100 m accuracy and a 50 m distance filter; near it, ~10 m and 5 m. The
 //    decision near the fence edge is what needs precision;
 //  * keeps the latest fix for Rust, which decides in range / out of range
 //    and sends only that flag. Nothing here sends a location anywhere.
 //
-// If iOS terminates the app, region monitoring may relaunch it in the
-// background; the Rust reporter then runs only if the app finishes
-// launching. Otherwise the heartbeats stop and the station sees this device
-// as unknown.
+// Closing the app (swiping it away in the app switcher) ends it: standard
+// updates never relaunch a terminated app, and this shim uses nothing that
+// does (no significant-change, region/geofence, visit or condition
+// monitoring; tests/test_background_launch_policy.py checks). Builds before
+// 2026-12 registered significant-change and region monitoring, which iOS
+// keeps across launches and which relaunched the app in the background
+// whenever the phone moved; every launch now cancels those registrations
+// (+load below), so an updated app stops being relaunched after its first
+// run.
+//
+// Location starts only in a process the user opened (the app became active
+// at least once). A background launch for something else (the Apple Watch
+// asking for a snapshot or a settings sync, docs/watch-companion.md) never
+// starts it: a start requested before the user opens the app waits for that.
 
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #include <stdatomic.h>
 
-static NSString *const GS26ProximityRegionId = @"gs26.proximity";
-
-static atomic_int g_wake = 0;
 static atomic_int g_auth = 0;
+// The app has been active (opened by the user) in this process.
+static atomic_int g_opened = 0;
 static double g_lat = NAN, g_lon = NAN, g_acc = NAN, g_unix_s = NAN;
 static NSObject *g_fix_lock;
 
@@ -43,6 +50,11 @@ static NSObject *g_fix_lock;
 @property(nonatomic, assign) CLLocationCoordinate2D centre;
 @property(nonatomic, assign) double fenceRadius;
 @property(nonatomic, assign) BOOL hasCentre;
+// A start requested before the user opened the app: applied on open.
+@property(nonatomic, assign) BOOL pendingStart;
+@property(nonatomic, assign) double pendingLat;
+@property(nonatomic, assign) double pendingLon;
+@property(nonatomic, assign) double pendingRadius;
 @end
 
 @implementation GS26ProximityShim
@@ -102,45 +114,34 @@ static NSObject *g_fix_lock;
 }
 
 - (void)startAtLat:(double)lat lon:(double)lon radius:(double)radius {
+  if (!atomic_load(&g_opened)) {
+    // Launched in the background (the watch): wait for the user to open it.
+    self.pendingStart = YES;
+    self.pendingLat = lat;
+    self.pendingLon = lon;
+    self.pendingRadius = radius;
+    return;
+  }
+  self.pendingStart = NO;
   CLLocationManager *m = [self manager];
   [self refreshAuth];
   if (![self authorized]) {
     return;
   }
   m.allowsBackgroundLocationUpdates = YES;
+  m.pausesLocationUpdatesAutomatically = NO;
   m.showsBackgroundLocationIndicator = YES;
   if (!self.running) {
     [m startUpdatingLocation];
-    if ([CLLocationManager significantLocationChangeMonitoringAvailable]) {
-      [m startMonitoringSignificantLocationChanges];
-    }
     self.running = YES;
   }
   BOOL hasCentre = !isnan(lat) && !isnan(lon) && CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat, lon));
   self.hasCentre = hasCentre;
-  if (!hasCentre) {
-    // No reference: location only; drop a region left from an old reference.
-    [self stopRegion];
-    [self adaptAccuracy:nil];
-    return;
+  if (hasCentre) {
+    self.centre = CLLocationCoordinate2DMake(lat, lon);
+    self.fenceRadius = radius;
   }
-  self.centre = CLLocationCoordinate2DMake(lat, lon);
-  self.fenceRadius = radius;
-  [self adaptAccuracy:m.location];
-  // Region monitoring needs "Always"; it is a wake-up, the decision is Rust's.
-  if (atomic_load(&g_auth) == kCLAuthorizationStatusAuthorizedAlways &&
-      [CLLocationManager isMonitoringAvailableForClass:[CLCircularRegion class]] &&
-      CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat, lon))) {
-    CLLocationDistance r = MIN(MAX(radius, 100.0), m.maximumRegionMonitoringDistance);
-    CLCircularRegion *region =
-        [[CLCircularRegion alloc] initWithCenter:CLLocationCoordinate2DMake(lat, lon)
-                                          radius:r
-                                      identifier:GS26ProximityRegionId];
-    region.notifyOnEntry = YES;
-    region.notifyOnExit = YES;
-    [m startMonitoringForRegion:region];  // replaces the one with the same id
-    [m requestStateForRegion:region];
-  }
+  [self adaptAccuracy:hasCentre ? m.location : nil];
 }
 
 // Coarse and sparse while far from the pad, fine near it (see the header).
@@ -163,23 +164,50 @@ static NSObject *g_fix_lock;
   }
 }
 
-- (void)stopRegion {
-  for (CLRegion *region in self.mgr.monitoredRegions) {
-    if ([region.identifier isEqualToString:GS26ProximityRegionId]) {
-      [self.mgr stopMonitoringForRegion:region];
-    }
-  }
-}
-
 - (void)stop {
+  self.pendingStart = NO;
   if (!self.mgr) {
     return;
   }
   [self.mgr stopUpdatingLocation];
-  [self.mgr stopMonitoringSignificantLocationChanges];
-  [self stopRegion];
   self.mgr.allowsBackgroundLocationUpdates = NO;
   self.running = NO;
+}
+
+// Relaunch triggers persist across launches (iOS keeps them for the app, not
+// for a process). Cancel any an older build registered, before anything else
+// runs: only stop calls, so nothing can relaunch this app after it is
+// closed. Stopping is per app, so a fresh manager cancels them.
+- (void)cancelRelaunchTriggers {
+  CLLocationManager *m = [self manager];
+  [m stopMonitoringSignificantLocationChanges];
+  [m stopMonitoringVisits];
+  for (CLRegion *region in [m.monitoredRegions copy]) {
+    [m stopMonitoringForRegion:region];
+  }
+}
+
++ (void)load {
+  // Runs for every launch (foreground or a relaunch by an old trigger)
+  // once UIKit has finished launching, on the main queue.
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                    object:nil
+                                                     queue:[NSOperationQueue mainQueue]
+                                                usingBlock:^(NSNotification *note) {
+                                                  [[GS26ProximityShim shared] cancelRelaunchTriggers];
+                                                }];
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                    object:nil
+                                                     queue:[NSOperationQueue mainQueue]
+                                                usingBlock:^(NSNotification *note) {
+                                                  atomic_store(&g_opened, 1);
+                                                  GS26ProximityShim *s = [GS26ProximityShim shared];
+                                                  if (s.pendingStart) {
+                                                    [s startAtLat:s.pendingLat
+                                                              lon:s.pendingLon
+                                                           radius:s.pendingRadius];
+                                                  }
+                                                }];
 }
 
 - (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager {
@@ -204,33 +232,8 @@ static NSObject *g_fix_lock;
   [self adaptAccuracy:loc];
 }
 
-- (void)wake {
-  atomic_store(&g_wake, 1);
-  // A fresh fix right away; the region event itself is not the decision.
-  [self.mgr requestLocation];
-}
-
-- (void)locationManager:(CLLocationManager *)manager didEnterRegion:(CLRegion *)region {
-  [self wake];
-}
-
-- (void)locationManager:(CLLocationManager *)manager didExitRegion:(CLRegion *)region {
-  [self wake];
-}
-
-- (void)locationManager:(CLLocationManager *)manager
-      didDetermineState:(CLRegionState)state
-              forRegion:(CLRegion *)region {
-  [self wake];
-}
-
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
   // kCLErrorLocationUnknown is transient; denial arrives as an authorization change.
-}
-
-- (void)locationManager:(CLLocationManager *)manager
-    monitoringDidFailForRegion:(CLRegion *)region
-                     withError:(NSError *)error {
 }
 
 @end
@@ -263,8 +266,6 @@ void gs26_proximity_stop(void) {
     [[GS26ProximityShim shared] stop];
   });
 }
-
-int gs26_proximity_take_wake(void) { return atomic_exchange(&g_wake, 0); }
 
 int gs26_proximity_last_fix(double *lat, double *lon, double *accuracy_m, double *unix_s) {
   [GS26ProximityShim shared];

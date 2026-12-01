@@ -1,13 +1,19 @@
 //! Platform glue for the proximity lock (docs/proximity-lock.md).
 //!
 //! * iOS: `assets/ProximityShim.m`: its own CLLocationManager with "Always"
-//!   (or "When In Use") authorization, background location updates while
-//!   participating, significant-change monitoring, and a CLCircularRegion
-//!   around the reference that wakes the app on entry/exit.
+//!   (or "When In Use") authorization and standard location updates that
+//!   continue in the background while participating. Nothing that relaunches
+//!   a closed app: no significant-change, region or visit monitoring.
 //! * Android: `ProximityBridge` / `ProximityService` (Kotlin): a foreground
 //!   service of type `location` that keeps this process (and so this
-//!   reporter) alive in the background, fused location updates into the
-//!   same fix the map uses, and a Geofencing API fence that wakes it.
+//!   reporter) alive in the background and feeds fused location updates into
+//!   the same fix the map uses. It stops with the task (swiped away) and is
+//!   never restarted; no geofence, alarm or boot receiver.
+//!
+//! Background work runs only while the app runs: once the user closes it
+//! (swipes it away), nothing relaunches it and reporting stops; the
+//! station's stale policy and override cover that device
+//! (docs/proximity-lock.md, "In the background").
 //! * macOS, Windows, Linux: the dashboard's own location, foreground only.
 //! * Web: the browser's Geolocation API while the page is open (see
 //!   `proximity_lock_view`), foreground only.
@@ -18,13 +24,14 @@
 
 use super::proximity_lock::{OwnFix, Permission};
 
-/// A background fence around the reference point.
+/// The pad and the lockout radius (plus exit margin), handed to the native
+/// layer only to choose location accuracy (coarse far from the pad, fine
+/// near it). It is never registered with the OS as a region or geofence:
+/// those relaunch a closed app.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Fence {
     pub lat: f64,
     pub lon: f64,
-    /// The OS fence radius: the lockout radius plus the exit margin, so the
-    /// OS wakes the app before and after the in-app decision changes.
     pub radius_m: f64,
 }
 
@@ -44,10 +51,11 @@ impl Fence {
 pub(crate) enum Background {
     Off,
     /// Location updates (which also keep the app, and so the reporter,
-    /// running in the background), plus the OS fence when there is a
-    /// reference. Location runs without a reference too: otherwise the app
-    /// is suspended in the background, has no fix when a reference appears,
-    /// and the station sees it as "cannot tell" or silent.
+    /// running in the background while it is not closed), with the pad for
+    /// the accuracy choice when there is one. Location runs without a
+    /// reference too: otherwise the app is suspended in the background, has
+    /// no fix when a reference appears, and the station sees it as "cannot
+    /// tell" or silent.
     Location(Option<Fence>),
 }
 
@@ -74,7 +82,6 @@ mod imp {
         fn gs26_proximity_request(always: c_int);
         fn gs26_proximity_start(lat: f64, lon: f64, radius_m: f64);
         fn gs26_proximity_stop();
-        fn gs26_proximity_take_wake() -> c_int;
         fn gs26_proximity_last_fix(
             lat: *mut f64,
             lon: *mut f64,
@@ -111,7 +118,7 @@ mod imp {
     }
     pub fn set_background(want: Background) {
         match want {
-            // NaN centre: location updates only, no region (ProximityShim.m).
+            // NaN centre: no pad, accuracy stays fine (ProximityShim.m).
             Background::Location(fence) => {
                 let f = fence.unwrap_or(Fence {
                     lat: f64::NAN,
@@ -122,9 +129,6 @@ mod imp {
             }
             Background::Off => unsafe { gs26_proximity_stop() },
         }
-    }
-    pub fn take_wake() -> bool {
-        unsafe { gs26_proximity_take_wake() != 0 }
     }
     pub fn open_settings() {
         unsafe { gs26_proximity_open_settings() }
@@ -137,13 +141,10 @@ mod imp {
     use ::jni::objects::{JClass, JObject, JString, JValue};
     use ::jni::signature::RuntimeMethodSignature;
     use ::jni::strings::JNIString;
-    use ::jni::sys::jboolean;
-    use ::jni::{Env, EnvUnowned, JavaVM};
+    use ::jni::{Env, JavaVM};
     use ndk_context::android_context;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     const CLASS: &str = "com.ubseds.gs26.ProximityBridge";
-    static WAKE: AtomicBool = AtomicBool::new(false);
 
     /// Calls a static method on `ProximityBridge` (see [`call_class`]).
     fn call<R>(
@@ -254,30 +255,16 @@ mod imp {
     }
     pub fn set_background(want: Background) {
         let _ = match want {
-            // NaN centre: the service and location updates without a fence
-            // (ProximityBridge.start).
-            Background::Location(fence) => {
-                let f = fence.unwrap_or(Fence {
-                    lat: f64::NAN,
-                    lon: f64::NAN,
-                    radius_m: 0.0,
-                });
-                call(
-                    "start",
-                    "(Landroid/content/Context;DDF)V",
-                    &[
-                        JValue::Double(f.lat),
-                        JValue::Double(f.lon),
-                        JValue::Float(f.radius_m as f32),
-                    ],
-                    |_, _| Some(()),
-                )
-            }
+            // The service and its location updates; the pad is not used on
+            // Android (fixed 10 s updates, no geofence).
+            Background::Location(_) => call(
+                "start",
+                "(Landroid/content/Context;)V",
+                &[],
+                |_, _| Some(()),
+            ),
             Background::Off => call("stop", "(Landroid/content/Context;)V", &[], |_, _| Some(())),
         };
-    }
-    pub fn take_wake() -> bool {
-        WAKE.swap(false, Ordering::AcqRel)
     }
     pub fn open_settings() {
         let _ = call(
@@ -286,16 +273,6 @@ mod imp {
             &[],
             |_, _| Some(()),
         );
-    }
-
-    /// A Geofencing API transition (ProximityGeofenceReceiver): evaluate now.
-    #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_ubseds_gs26_ProximityBridge_nativeOnGeofence(
-        _env: EnvUnowned<'_>,
-        _class: JClass<'_>,
-        _inside: jboolean,
-    ) {
-        WAKE.store(true, Ordering::Release);
     }
 }
 
@@ -311,9 +288,6 @@ mod imp {
         None
     }
     pub fn set_background(_want: Background) {}
-    pub fn take_wake() -> bool {
-        false
-    }
     pub fn open_settings() {}
 }
 
@@ -335,9 +309,6 @@ pub(crate) fn own_fix() -> Option<OwnFix> {
 }
 pub(crate) fn set_background(want: Background) {
     imp::set_background(want)
-}
-pub(crate) fn take_wake() -> bool {
-    imp::take_wake()
 }
 pub(crate) fn open_settings() {
     imp::open_settings()
