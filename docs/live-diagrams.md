@@ -164,7 +164,7 @@ the diagram at 16:9 with larger text, for a wall display or OBS window capture.
   - `derive.rs`: pure rules, unit-tested (link health: `Value::Health`, `health_text`).
   - `shown.rs`: what each element shows, and its signal.
   - `render.rs`: SVG, and the part of the view box it draws.
-  - `place.rs`: where each text goes, fitting changing text to its slot, and the model the overlap check reads.
+  - `place.rs`: where each text goes and the model the overlap check reads; `place/text.rs` (text widths, fitting changing text to its slot), `place/geom.rs` (outlines and the intersection tests), `place/candidates.rs` (where status lines, valve labels and link labels may go; link ends).
   - `summary.rs`: the phone summary (link health and key values).
   - `pace.rs`: page visibility and animation frames.
   - `mod.rs`: the tab, its live inputs and the update loop.
