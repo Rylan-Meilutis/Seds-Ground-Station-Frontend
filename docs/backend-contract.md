@@ -824,6 +824,8 @@ on the map), `physics_fit {source, reduced_chi2, fire_ids, quality[], ...}`
 and, in `limits`, `fill_limit_sources[]`, `regulators` and
 `launch_mass_window_kg`. `weather` adds `relative_humidity_pct` and
 `pressure_source`; `surface_pressure_pa` may be null (standard pressure).
+`Plan.learned_model` (absent: the base models) is `{version, components[]}`,
+the accepted learned model version the plan flew (station docs/model-learning.md).
 Flight plan `dispersion.sigmas` adds `temp_k`, `fill_rel`, `main_deploy_m`
 and `drogue_delay_s`.
 
@@ -844,7 +846,21 @@ and `drogue_delay_s`.
   `{resolved_ms, resolved_by: "signal"|"gps_fix", predicted, actual, error_m,
   since_fix_s}`). `history` holds the last 10 comparisons.
 - While predicting: `basis` (what the estimate stands on, in words) and
-  `deployments_seen {drogue, main}`.
+  `deployments_seen {drogue, main}`. Newer stations add `weather` (the weather
+  item below) and `estimate {label: "Estimate, not a measurement", advisory:
+  true, updated_ms, basis[]}`: the items it stands on, each with a `kind` —
+  `gps_fix {source, t_ms, age_s, alt_msl_m}`, `weather {provider, choice,
+  fetched_ms, valid_time_ms, age_s}` (choice in words: the applied plan's, a
+  forecast refreshed since the plan, ...), `measured_wind {layers, fixes,
+  from_agl_m, to_agl_m}` (winds the flight measured under its canopies),
+  `descent_rate {canopy, measured_mps, model_mps, scale}`, `baro {t_ms, age_s,
+  alt_agl_m, vu_mps, dead_reckoned_s, position_sigma_m}` (the FC barometer
+  re-anchored the altitude), `learned_model {version}` and `deployments {drogue,
+  main}`. Unknown kinds are to be ignored.
+- While `armed` (in flight, signal up), newer stations add `tracking` (else
+  null): `{label: "Estimate from the live data", advisory: true, computed_ms,
+  phase, landing, from_station, estimate: {basis[]}}`, the landing estimated
+  from the live data every 2 s.
 - Every field except `state`, `label`, `advisory`, `settings` and `history`
   may be null.
 - The Map tab shows the card and overlay while `predicting` or `resolved`.
@@ -1140,6 +1156,8 @@ knows they are optional for this UI): `/api/alert_conditions`,
 `/api/proximity/audit`, `/api/recordings/{id}/manifest`,
 `DELETE /api/recordings/{id}`, `/api/gse/cold-flow/cancel`,
 `/api/fire_archive/import`, `/api/apogee_planner/sim_environment`,
+`/api/model_learning` and `/api/model_learning/*` (learned model versions and
+flight records: station docs/model-learning.md),
 `/api/media-assets/recorded-vehicle/trajectory`, `/valvestate`, `/version`.
 
 ---
