@@ -1933,26 +1933,26 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
     // Seed from DB (HTTP) on mount
     {
-        let mut warnings_s = warnings;
-        let mut errors_s = errors;
-        let mut board_status_s = board_status;
-        let mut rocket_gps_s = rocket_gps;
-        let mut rocket_gps_altitude_s = rocket_gps_altitude_m;
-        let mut user_gps_s = user_gps;
-        let mut user_gps_altitude_s = user_gps_altitude_m;
-        let mut ack_warning_ts_s = ack_warning_ts;
-        let mut ack_error_ts_s = ack_error_ts;
-        let mut notifications_s = notifications;
-        let mut notification_history_s = notification_history;
-        let mut message_history_s = message_history;
-        let mut dismissed_notifications_s = dismissed_notifications;
-        let mut unread_notification_ids_s = unread_notification_ids;
-        let mut action_policy_s = action_policy;
-        let mut recording_status_s = recording_status;
-        let mut fill_targets_s = fill_targets;
-        let mut network_time_s = network_time;
-        let mut launch_clock_s = launch_clock;
-        let mut network_topology_s = network_topology;
+        let warnings_s = warnings;
+        let errors_s = errors;
+        let board_status_s = board_status;
+        let rocket_gps_s = rocket_gps;
+        let rocket_gps_altitude_s = rocket_gps_altitude_m;
+        let user_gps_s = user_gps;
+        let user_gps_altitude_s = user_gps_altitude_m;
+        let ack_warning_ts_s = ack_warning_ts;
+        let ack_error_ts_s = ack_error_ts;
+        let notifications_s = notifications;
+        let notification_history_s = notification_history;
+        let message_history_s = message_history;
+        let dismissed_notifications_s = dismissed_notifications;
+        let unread_notification_ids_s = unread_notification_ids;
+        let action_policy_s = action_policy;
+        let recording_status_s = recording_status;
+        let fill_targets_s = fill_targets;
+        let network_time_s = network_time;
+        let launch_clock_s = launch_clock;
+        let network_topology_s = network_topology;
 
         let alive = alive.clone();
         let startup_seed_ready = startup_seed_ready;
@@ -1991,67 +1991,74 @@ pub(super) fn TelemetryDashboardInner() -> Element {
 
                     // Keep current in-memory rows visible until reseed data arrives.
                     // This avoids visible graph "blanking" during reconnect/reseed.
-                    let mut last_err: Option<String> = None;
-                    const RESEED_ATTEMPTS: usize = 3;
-                    for attempt in 1..=RESEED_ATTEMPTS {
-                        log!("[seed] epoch={seed_epoch} attempt={attempt} starting seed_from_db");
-                        let res = seed_from_db(
-                            &mut warnings_s,
-                            &mut errors_s,
-                            &mut notifications_s,
-                            &mut notification_history_s,
-                            &mut message_history_s,
-                            &mut dismissed_notifications_s,
-                            &mut unread_notification_ids_s,
-                            &mut action_policy_s,
-                            &mut recording_status_s,
-                            &mut fill_targets_s,
-                            &mut network_time_s,
-                            &mut launch_clock_s,
-                            &mut network_topology_s,
-                            &mut board_status_s,
-                            &mut rocket_gps_s,
-                            &mut rocket_gps_altitude_s,
-                            &mut user_gps_s,
-                            &mut user_gps_altitude_s,
-                            &mut ack_warning_ts_s,
-                            &mut ack_error_ts_s,
-                            alive.clone(),
-                        )
-                        .await;
-
-                        match res {
-                            Ok(()) => {
-                                log!("[seed] epoch={seed_epoch} attempt={attempt} completed");
-                                last_err = None;
-                                break;
-                            }
-                            Err(e) => {
-                                log!("[seed] epoch={seed_epoch} attempt={attempt} failed: {e}");
-                                last_err = Some(e);
-                                if attempt < RESEED_ATTEMPTS
-                                    && alive.load(Ordering::Relaxed)
-                                    && *SEED_EPOCH.read() == seed_epoch
-                                {
-                                    #[cfg(target_arch = "wasm32")]
-                                    gloo_timers::future::TimeoutFuture::new(400 * attempt as u32)
-                                        .await;
-
-                                    #[cfg(not(target_arch = "wasm32"))]
-                                    tokio::time::sleep(std::time::Duration::from_millis(
-                                        400 * attempt as u64,
-                                    ))
-                                    .await;
-                                }
-                            }
+                    let seed_once = || {
+                        let (mut warnings, mut errors) = (warnings_s, errors_s);
+                        let (mut notifications, mut notification_history) =
+                            (notifications_s, notification_history_s);
+                        let (mut message_history, mut dismissed) =
+                            (message_history_s, dismissed_notifications_s);
+                        let (mut unread, mut action_policy) =
+                            (unread_notification_ids_s, action_policy_s);
+                        let (mut recording_status, mut fill_targets) =
+                            (recording_status_s, fill_targets_s);
+                        let (mut network_time, mut launch_clock) = (network_time_s, launch_clock_s);
+                        let (mut network_topology, mut board_status) =
+                            (network_topology_s, board_status_s);
+                        let (mut rocket_gps, mut rocket_gps_altitude) =
+                            (rocket_gps_s, rocket_gps_altitude_s);
+                        let (mut user_gps, mut user_gps_altitude) =
+                            (user_gps_s, user_gps_altitude_s);
+                        let (mut ack_warning_ts, mut ack_error_ts) =
+                            (ack_warning_ts_s, ack_error_ts_s);
+                        let alive = alive.clone();
+                        async move {
+                            seed_from_db(
+                                &mut warnings,
+                                &mut errors,
+                                &mut notifications,
+                                &mut notification_history,
+                                &mut message_history,
+                                &mut dismissed,
+                                &mut unread,
+                                &mut action_policy,
+                                &mut recording_status,
+                                &mut fill_targets,
+                                &mut network_time,
+                                &mut launch_clock,
+                                &mut network_topology,
+                                &mut board_status,
+                                &mut rocket_gps,
+                                &mut rocket_gps_altitude,
+                                &mut user_gps,
+                                &mut user_gps_altitude,
+                                &mut ack_warning_ts,
+                                &mut ack_error_ts,
+                                alive,
+                            )
+                            .await
                         }
-                    }
-
-                    if let Some(e) = last_err
+                    };
+                    let outcome = run_seed_epoch(
+                        seed_epoch,
+                        seed_once,
+                        || *SEED_EPOCH.peek(),
+                        || alive.load(Ordering::Relaxed),
+                        |delay_ms| async move {
+                            #[cfg(target_arch = "wasm32")]
+                            gloo_timers::future::TimeoutFuture::new(delay_ms as u32).await;
+                            #[cfg(not(target_arch = "wasm32"))]
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                        },
+                        link_resilience::jitter_unit,
+                    )
+                    .await;
+                    if let EpochOutcome::Failed(e) = outcome
                         && alive.load(Ordering::Relaxed)
-                        && *SEED_EPOCH.read() == seed_epoch
+                        && *SEED_EPOCH.peek() == seed_epoch
                     {
-                        log!("seed_from_db failed after retries: {e}");
+                        log!(
+                            "[seed] epoch={seed_epoch}: past telemetry not loaded after {RESEED_ATTEMPTS} attempts ({e}); reseeding when the station reconnects"
+                        );
                         set_reseed_status_failed(reseed_error_message(false, &e));
                     }
                 }

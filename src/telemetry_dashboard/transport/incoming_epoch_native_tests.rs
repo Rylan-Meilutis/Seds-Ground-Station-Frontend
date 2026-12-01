@@ -9,6 +9,7 @@ use std::{
 };
 
 mod harness;
+mod reseed_rotation;
 pub(in crate::telemetry_dashboard) use harness::*;
 
 fn child(name: &str) -> bool {
