@@ -45,3 +45,9 @@ requests within 2 s of a reload join it (`recovery::RecoveryGate`). The reload
 always loads the app root and never reads the webview URL: wry 0.53's
 `url()` unwraps WKWebView's URL, which is nil after the content process ends
 (the panic that aborted TestFlight 0.4.0 build 41 in the background).
+
+App-requested reload. `recovery::request_app_reload` sends `ReloadApp`: every
+window reloads its app document through the same armed reload, recovery gate
+and fresh virtual dom as a recovery, logged as
+`[webview] reloading the app document (...)`. The app's Reload button uses it
+so a native app starts over from the station like a browser page reload.

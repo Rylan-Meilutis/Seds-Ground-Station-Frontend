@@ -51,6 +51,33 @@ pub fn request_webview_reload(reason: &str) -> bool {
     })
 }
 
+/// Asks every window to reload its app document because the app requested it
+/// (a Reload button): a fresh document and virtual dom on the same route, as
+/// after a recovery, so nothing the old dom kept in memory survives. Returns
+/// false before the app's event loop exists.
+pub fn request_app_reload(reason: &str) -> bool {
+    PROXY.with(|slot| {
+        slot.borrow().as_ref().is_some_and(|proxy| {
+            proxy.send_event(UserWindowEvent::ReloadApp { reason: reason.to_string() }).is_ok()
+        })
+    })
+}
+
+const APP_RELOAD_PREFIX: &str = "requested by the app: ";
+
+/// The reason a requested reload carries through the recovery gate.
+pub(crate) fn app_reload_reason(reason: &str) -> String {
+    format!("{APP_RELOAD_PREFIX}{reason}")
+}
+
+/// The line logged for a reload: a requested one says so, any other is a recovery.
+pub(crate) fn reload_log_line(reason: &str) -> String {
+    match reason.strip_prefix(APP_RELOAD_PREFIX) {
+        Some(asked) => format!("[webview] reloading the app document ({asked})"),
+        None => recovery_log_line(reason),
+    }
+}
+
 /// The line logged when a recovery waits for the app to become active.
 pub(crate) fn deferred_log_line(reason: &str) -> String {
     format!("[webview] content process terminated while the app is inactive; reloading when it is active ({reason})")
@@ -225,5 +252,10 @@ mod tests {
     #[test]
     fn every_recovery_logs_the_same_prefix() {
         assert!(recovery_log_line("x").starts_with("[webview] content process terminated, reloading"));
+        assert_eq!(reload_log_line("x"), recovery_log_line("x"));
+        assert_eq!(
+            reload_log_line(&app_reload_reason("Reload button")),
+            "[webview] reloading the app document (Reload button)"
+        );
     }
 }

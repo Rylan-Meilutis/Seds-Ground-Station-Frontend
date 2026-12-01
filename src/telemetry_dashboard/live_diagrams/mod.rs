@@ -658,50 +658,90 @@ fn live_view(
 /// The station's topologies (`GET /api/diagrams`) over the bundled copies.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct StationTopologies {
+    /// Replaced only when the station serves different content.
     pub list: Signal<Vec<Topology>>,
-    /// Bumped with every topology list, so a station copy of a view remounts it.
-    pub generation: Signal<u32>,
     pub note: Signal<String>,
     /// `None` until the station answers; then whether it serves at least
     /// one valid topology of its own.
     pub served: Signal<Option<bool>>,
 }
 
-/// Fetches the station's topologies once per mount.
+/// The mount key of a live view: its id and a hash of its content. The view
+/// is built once per key, so an unchanged topology (the same station reply
+/// read again, a bundled copy equal to the station's) keeps its SVG and only
+/// updates values, and any change to what is drawn builds it anew.
+pub(crate) fn view_key(topology: &Topology) -> String {
+    let bytes = serde_json::to_vec(topology).unwrap_or_default();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{}-{hash:016x}", topology.id)
+}
+
+/// How often the view checks the station's reported diagrams version (a
+/// peek at the dashboard's poll result; nothing is fetched).
+const VERSION_CHECK_MS: u64 = 1_000;
+
+/// Fetches the station's topologies on mount, then again whenever the
+/// station reports a diagrams version (`definitions_version`) other than the
+/// one last read. The list is replaced only when its content changed.
 pub(crate) fn use_station_topologies() -> StationTopologies {
     let mut list = use_signal(topology::bundled);
-    let mut generation = use_signal(|| 0u32);
     let mut note = use_signal(|| "Client copy".to_string());
     let mut served = use_signal(|| None::<bool>);
     use_future(move || async move {
-        match super::http_get_json::<DiagramsReply>("/api/diagrams").await {
-            Ok(reply) => {
-                let offered = reply.diagrams.len();
-                let (merged, problems) = merge_station(topology::bundled(), reply);
-                note.set(if problems.is_empty() {
-                    "Station topology".into()
-                } else {
-                    format!(
-                        "Station topology ({} invalid file(s) ignored)",
-                        problems.len()
-                    )
-                });
-                list.set(merged);
-                generation += 1;
-                served.set(Some(offered > problems.len()));
+        use super::definitions_version::{POLL_MS, diagrams_version, needs_refetch};
+        // The station version the shown list answers to.
+        let mut shown: Option<String> = None;
+        loop {
+            // Taken before the request, so an edit made while it runs is
+            // read again on the next report.
+            let reading = diagrams_version(&super::UrlConfig::base_http());
+            match super::http_get_json::<DiagramsReply>("/api/diagrams").await {
+                Ok(reply) => {
+                    shown = reading;
+                    let offered = reply.diagrams.len();
+                    let (merged, problems) = merge_station(topology::bundled(), reply);
+                    let next_note = if problems.is_empty() {
+                        "Station topology".to_string()
+                    } else {
+                        format!(
+                            "Station topology ({} invalid file(s) ignored)",
+                            problems.len()
+                        )
+                    };
+                    if *note.peek() != next_note {
+                        note.set(next_note);
+                    }
+                    if *list.peek() != merged {
+                        list.set(merged);
+                    }
+                    let next_served = Some(offered > problems.len());
+                    if *served.peek() != next_served {
+                        served.set(next_served);
+                    }
+                }
+                Err(_) => {
+                    // A failed re-read keeps the station's list it has.
+                    if *served.peek() != Some(true) {
+                        note.set("Client copy (station serves no topology)".into());
+                        served.set(Some(false));
+                    }
+                    sleep_ms(POLL_MS).await;
+                }
             }
-            Err(_) => {
-                note.set("Client copy (station serves no topology)".into());
-                served.set(Some(false));
+            loop {
+                sleep_ms(VERSION_CHECK_MS).await;
+                let base = super::UrlConfig::base_http();
+                if needs_refetch(shown.as_deref(), diagrams_version(&base).as_deref()) {
+                    break;
+                }
             }
         }
     });
-    StationTopologies {
-        list,
-        generation,
-        note,
-        served,
-    }
+    StationTopologies { list, note, served }
 }
 
 /// The antenna's RSSI text, polled every 2 s while the page shows.
@@ -771,7 +811,7 @@ pub(crate) fn LiveDiagramsTab(
     };
     let vars = render::theme_vars(&theme);
     let is_program = *program.read();
-    let key = format!("{}-{}", current.id, station.generation.read());
+    let key = view_key(&current);
     let source_note = station.note.read().clone();
     rsx! {
         style { {render::CSS} {PAGE_CSS} {summary::CSS} }
@@ -838,7 +878,7 @@ pub(crate) fn EmbeddedOverview(
         rssi,
     };
     let vars = render::theme_vars(&theme);
-    let key = format!("{}-{}", current.id, station.generation.read());
+    let key = view_key(&current);
     rsx! {
         style { {render::CSS} {PAGE_CSS} {summary::CSS} }
         div { class: "gs26-pid-page", "data-embedded": "true", style: "{vars}color:{theme.text_primary};",
@@ -873,6 +913,47 @@ mod tests {
             pyro_text(true, "InFlight", Some("Reefing (SIMULATED)"), Some(true)),
             "Fired (FC phase Reefing) · DRY-RUN"
         );
+    }
+
+    #[test]
+    fn a_view_is_rebuilt_only_when_what_it_draws_changed() {
+        let bundled = topology::bundled();
+        let flight = bundled.iter().find(|t| t.id == "flight").unwrap().clone();
+        let key = view_key(&flight);
+        assert!(key.starts_with("flight-"), "{key}");
+        assert_eq!(
+            key,
+            view_key(&flight.clone()),
+            "the same content: built once"
+        );
+        let (again, _) = merge_station(
+            topology::bundled(),
+            DiagramsReply {
+                diagrams: vec![serde_json::to_value(&flight).unwrap()],
+            },
+        );
+        assert_eq!(
+            view_key(again.iter().find(|t| t.id == "flight").unwrap()),
+            key,
+            "the station serving the bundled copy does not rebuild it"
+        );
+        let mut moved = flight.clone();
+        moved.title = "Flight (station edit)".into();
+        assert_ne!(view_key(&moved), key, "a new title");
+        let mut regulator = flight.clone();
+        let node = regulator
+            .nodes
+            .iter_mut()
+            .find(|n| n.id == "n2o_reg")
+            .unwrap();
+        node.sublabel = "set ≈700 psi".into();
+        assert_ne!(
+            view_key(&regulator),
+            key,
+            "a Settings value the station draws"
+        );
+        let other = bundled.iter().find(|t| t.id != "flight").unwrap();
+        assert_ne!(view_key(other), key);
     }
 
     #[test]

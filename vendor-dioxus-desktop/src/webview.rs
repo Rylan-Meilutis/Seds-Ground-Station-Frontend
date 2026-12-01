@@ -593,8 +593,8 @@ impl WebviewInstance {
     /// unwraps it, a panic that aborted the iOS app inside Tao's run-loop
     /// observer (TestFlight 0.4.0 build 41). The app document is the root;
     /// the remounted dom restores the route itself (`carry_route`).
-    pub(crate) fn reload_document(&self, reason: &str) {
-        self.log_recovery(&crate::recovery::recovery_log_line(reason));
+    pub(crate) fn reload_document(&self, line: &str) {
+        self.log_recovery(line);
         self.app_reload_armed
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let webview = &self.desktop_context.webview;

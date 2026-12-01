@@ -196,7 +196,9 @@ pub(crate) use dashboard_storage::*;
 
 mod station_mode_layout;
 use station_mode_layout::*;
+mod app_reload;
 mod dashboard_settings;
+pub(crate) mod definitions_version;
 pub use dashboard_settings::*;
 mod dashboard_connection;
 pub use dashboard_connection::*;

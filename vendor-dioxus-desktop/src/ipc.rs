@@ -50,6 +50,13 @@ pub enum UserWindowEvent {
         id: Option<WindowId>,
         reason: String,
     },
+
+    /// Reload the app document of every window because the app asked for it
+    /// (its Reload button): the same fresh document and virtual dom as a
+    /// recovery, logged as a requested reload.
+    ReloadApp {
+        reason: String,
+    },
 }
 
 /// A message struct that manages the communication between the webview and the eventloop code
