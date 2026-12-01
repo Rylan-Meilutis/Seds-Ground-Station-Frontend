@@ -330,6 +330,15 @@ pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
             "Regulators".to_owned(),
             format!("N2 {}, N2O {} ({})", v(r.n2_psi), v(r.n2o_psi), r.source),
         ));
+        rows.push((
+            "Tank pressure capped by".to_owned(),
+            match r.supercharge {
+                Some(true) => "N2 regulator (supercharged: Turbocharge on)",
+                Some(false) => "N2O regulator (not supercharged: Turbocharge off)",
+                None => "N2 regulator (supercharge state not known)",
+            }
+            .to_owned(),
+        ));
     }
     if let Some([lo, hi]) = plan.limits.launch_mass_window_kg {
         rows.push((

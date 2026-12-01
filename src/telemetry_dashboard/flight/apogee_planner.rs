@@ -5,8 +5,9 @@
 //! explicit confirmation, set it as the fill targets ("Set as fill targets",
 //! the same gate as editing them by hand: command permission and Actions
 //! enabled). The station refuses in Test fire and Testing modes, once the fill
-//! has started, above the N2 regulator and outside the Launch mass window; the
-//! reason it gives is shown as is. It only sets the two nitrous targets, it
+//! has started, above the regulator that caps the tank pressure (N2 when
+//! supercharged, N2O when not: the station's rule) and outside the Launch
+//! mass window; the reason it gives is shown as is. It only sets the two nitrous targets, it
 //! never starts a fill or actuates anything. Everything shown (weather,
 //! fires, vehicle, recovery, OpenRocket check, band, landing zone) is the
 //! station's.

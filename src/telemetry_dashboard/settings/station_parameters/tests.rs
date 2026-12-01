@@ -202,13 +202,20 @@ fn supply_warnings_decode_and_show_in_the_sections_they_name() {
     assert_eq!(warning.id, "n2o_fill_target");
     assert_eq!((warning.target_psi, warning.regulator_psi), (750.0, 650.0));
     assert_eq!(warning.regulator, "n2o_regulator_set_psi");
+    // Turbocharge off (the GSE default): the station checks the tank target
+    // against the N2O regulator and says why.
+    assert_eq!(warning.basis.as_deref(), Some("no_supercharge"));
     assert_eq!(
         warning.message,
-        "N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached."
+        "N2O fill target 750 psi is above the N2O regulator set pressure 650 psi; it can't be reached (Turbocharge is off, so the tank is not supercharged and reaches at most the N2O regulator set pressure and the N2O vapour pressure)."
     );
+    // Shown where the fill target is set and where Turbocharge is configured.
     assert_eq!(warnings_in(&saved, "mission").len(), 1);
-    assert!(warnings_in(&saved, "sequences").is_empty());
+    assert_eq!(warnings_in(&saved, "sequences").len(), 1);
+    assert!(warnings_in(&saved, "loadcells").is_empty());
     let mut gse = saved.clone();
+    gse.warnings[0].sections = vec!["mission".into()];
+    assert!(warnings_in(&gse, "sequences").is_empty());
     gse.warnings[0].sections = vec!["sequences".into(), "mission".into()];
     assert_eq!(warnings_in(&gse, "sequences").len(), 1);
     gse.warnings[0].sections.clear();

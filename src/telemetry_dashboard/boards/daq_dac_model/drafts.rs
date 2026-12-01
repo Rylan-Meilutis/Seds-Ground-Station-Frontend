@@ -164,8 +164,8 @@ impl Default for ConfigDraft {
     fn default() -> Self {
         Self {
             waveform: Waveform::Dc,
-            amplitude_v: "1.0".into(),
-            offset_v: "2.0".into(),
+            amplitude_v: "0.5".into(),
+            offset_v: "1.0".into(),
             frequency_hz: "0.5".into(),
             steps: "8".into(),
             dwell_ms: "1000".into(),

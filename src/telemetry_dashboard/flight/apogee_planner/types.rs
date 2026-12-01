@@ -169,6 +169,10 @@ pub(crate) struct Regulators {
     pub n2_psi: Option<f64>,
     pub n2o_psi: Option<f64>,
     pub source: String,
+    /// Whether the tank is supercharged (GSE Turbocharge configured), which
+    /// picks the regulator that caps the tank pressure target; None: not
+    /// known (the station assumes the N2 regulator).
+    pub supercharge: Option<bool>,
 }
 
 /// One factor of the plan's uncertainty band.
