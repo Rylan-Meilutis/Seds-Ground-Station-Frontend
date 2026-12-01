@@ -1000,19 +1000,30 @@ settings) but never got a tile.
   of the marker and 10–20 % of the face long; white with a dark outline,
   dashed pink to a prediction, faded when stale. The map also points at a
   target inside the 30 m "look around" radius. Without a heading the map is
-  north-up, there is no wedge and the hint says "No compass · map north
-  up"; the bearing stays in the text. No north tick and no line to the
+  north-up, there is no wedge and a struck-through compass icon on the
+  status line says so (its spoken label: "No compass · map north up"); the
+  bearing stays in the text. No north tick and no line to the
   target.
-* Text: on dark rounded plates (black at 72 %: white text keeps at least
-  7:1 on the brightest imagery) over a lightly dimmed map with darker bands
-  at the top and the bottom: the target name and "saved position" at the
-  top; up to two hints (pan mode, GPS, look around, tiles, compass) on their
-  own plate above the distance; the distance and one bearing · fix-age
-  line at the bottom, the same on both platforms (`bearing_line` vectors):
-  "152° SE true · fix 1s" ("mag" for magnetic north; Apple Watch printed
-  "152° SE T  fix 1s"). The
-  middle is left to the map and the cue. Without the map the page keeps
-  its plain layout with the large arrow.
+* Text: one line per row, each on a dark rounded plate (black at 72 %:
+  white text keeps at least 7:1 on the brightest imagery), never over the
+  map buttons (WatchCore `CompassLayout`, Wear core `CompassLayout.kt`,
+  `compass_layout` vectors at 40, 41, 45 and 46 mm and on 192, 213 and
+  227 dp round faces). Above the buttons: one link banner (the first of
+  DEMO, the station, the phone link, the direct link; the other pages stack
+  them all), the target name (a › when there are more targets) and one
+  short status line: "Stale · saved position", "Predicted", plus small
+  struck-through icons for no map tiles and no compass (their hint is the
+  spoken label). Below the buttons: one hint that needs the user (pan mode,
+  phone GPS, waiting for GPS, look around, calibrate), the distance and one
+  bearing · fix-age line, the same on both platforms (`bearing_line`
+  vectors): "152° SE true · fix 1s" ("mag" for magnetic north). The band of
+  the buttons and the watch dot stays clear of text. Each line is one line
+  high and as wide as the screen allows at its height (it shrinks, then
+  truncates); on a small screen the hint, then the status line go first,
+  and a stale target's name turns orange when its status line had to go.
+  Without the map (no buttons) the Apple Watch draws the large arrow
+  between the same rows; Wear OS keeps its centred text with the arrow round
+  the rim, with the same single banner and status line.
 * When the map shows (`show_map` vectors, `MapCamera.showsMap`): the map
   background is on, there is a centre, and some tiles are cached or the
   watch has no working compass (none, or uncalibrated). Without a compass
@@ -1023,8 +1034,8 @@ settings) but never got a tile.
   compass (with the map off and no compass: "No compass on this watch").
 * No cached tile under the view (`covers` vectors: the view centre's tile
   at the drawn level or an ancestor up to 6 levels up): the dot, the
-  targets and the arrow still draw, on black, and the hint plate says why
-  (`tileHint`): "No map tiles yet", "Map tiles: 40 of 120 received", "No
+  targets and the arrow still draw, on black, and the no-tiles icon on the
+  status line says why in its spoken label (`tileHint`): "No map tiles yet", "Map tiles: 40 of 120 received", "No
   map tiles from the station", or, more than 10 km from every centre, "No
   map tiles here · tiles cover 10 km around ground station". Crown zoom,
   pan mode and the buttons still work, so the map stays usable around the

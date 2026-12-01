@@ -5322,5 +5322,219 @@
     }
    }
   ]
+ },
+ "compass_layout": {
+  "_comment": "Compass page text layout (WatchCore CompassLayout.swift, Wear core CompassLayout.kt). Lines: banner, title, status (stale / saved position / predicted plus the no-tiles and no-compass icons), hint, distance, bearing; one line each. The map buttons (orientation at 9 o'clock, pan above locate at 3 o'clock) sit at the watch dot; no text may enter their band (gap 3) or leave the screen shape (Apple: rounded rectangle, corner radius 22% of the width; Wear: round). Too little room drops lines least important first: hint, status, bearing, banner, title, distance. Checked with every line wanted (the longest strings below, each drawn one line high and truncated to its row) and without the banner.",
+  "longest": {
+   "banner": "Phone reachable · no update for 6m 36s",
+   "title": "Ground station (saved position)",
+   "status": "Predicted · Stale · saved position",
+   "hint": "Allow location for GS26 in Settings › Privacy & Security",
+   "distance": "115.8 km",
+   "bearing": "273° W true · 6m 35s since last fix",
+   "icons": [
+    "noTiles",
+    "noCompass"
+   ]
+  },
+  "lines": [
+   "banner",
+   "title",
+   "status",
+   "hint",
+   "distance",
+   "bearing"
+  ],
+  "screens": [
+   {
+    "name": "apple_41mm",
+    "width": 176,
+    "height": 215,
+    "round": false,
+    "safe_top": 31,
+    "safe_bottom": 16,
+    "dot_at_screen_centre": false,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 6,
+     "right": 6
+    },
+    "heights": {
+     "banner": 15,
+     "title": 19,
+     "status": 14,
+     "hint": 14,
+     "distance": 23,
+     "bearing": 13
+    },
+    "expect_dropped": [],
+    "expect_dropped_without_banner": []
+   },
+   {
+    "name": "apple_45mm",
+    "width": 198,
+    "height": 242,
+    "round": false,
+    "safe_top": 34,
+    "safe_bottom": 18,
+    "dot_at_screen_centre": false,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 6,
+     "right": 6
+    },
+    "heights": {
+     "banner": 15,
+     "title": 19,
+     "status": 14,
+     "hint": 14,
+     "distance": 23,
+     "bearing": 13
+    },
+    "expect_dropped": [],
+    "expect_dropped_without_banner": []
+   },
+   {
+    "name": "apple_46mm",
+    "width": 208,
+    "height": 248,
+    "round": false,
+    "safe_top": 35,
+    "safe_bottom": 18,
+    "dot_at_screen_centre": false,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 6,
+     "right": 6
+    },
+    "heights": {
+     "banner": 15,
+     "title": 19,
+     "status": 14,
+     "hint": 14,
+     "distance": 23,
+     "bearing": 13
+    },
+    "expect_dropped": [],
+    "expect_dropped_without_banner": []
+   },
+   {
+    "name": "apple_40mm",
+    "width": 162,
+    "height": 197,
+    "round": false,
+    "safe_top": 28,
+    "safe_bottom": 15,
+    "dot_at_screen_centre": false,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 6,
+     "right": 6
+    },
+    "heights": {
+     "banner": 15,
+     "title": 19,
+     "status": 14,
+     "hint": 14,
+     "distance": 23,
+     "bearing": 13
+    },
+    "expect_dropped": [
+     "status",
+     "hint"
+    ],
+    "expect_dropped_without_banner": [
+     "hint"
+    ]
+   },
+   {
+    "name": "wear_192dp",
+    "width": 192,
+    "height": 192,
+    "round": true,
+    "safe_top": 26,
+    "safe_bottom": 20,
+    "dot_at_screen_centre": true,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 5,
+     "right": 7
+    },
+    "heights": {
+     "banner": 14,
+     "title": 17,
+     "status": 13,
+     "hint": 13,
+     "distance": 28,
+     "bearing": 13
+    },
+    "expect_dropped": [
+     "status",
+     "hint"
+    ],
+    "expect_dropped_without_banner": [
+     "hint"
+    ]
+   },
+   {
+    "name": "wear_213dp",
+    "width": 213,
+    "height": 213,
+    "round": true,
+    "safe_top": 26,
+    "safe_bottom": 20,
+    "dot_at_screen_centre": true,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 5,
+     "right": 7
+    },
+    "heights": {
+     "banner": 14,
+     "title": 17,
+     "status": 13,
+     "hint": 13,
+     "distance": 28,
+     "bearing": 13
+    },
+    "expect_dropped": [
+     "hint"
+    ],
+    "expect_dropped_without_banner": [
+     "hint"
+    ]
+   },
+   {
+    "name": "wear_227dp",
+    "width": 227,
+    "height": 227,
+    "round": true,
+    "safe_top": 26,
+    "safe_bottom": 20,
+    "dot_at_screen_centre": true,
+    "controls": {
+     "size": 28,
+     "step": 34,
+     "left": 5,
+     "right": 7
+    },
+    "heights": {
+     "banner": 14,
+     "title": 17,
+     "status": 13,
+     "hint": 13,
+     "distance": 28,
+     "bearing": 13
+    },
+    "expect_dropped": [],
+    "expect_dropped_without_banner": []
+   }
+  ]
  }
 }

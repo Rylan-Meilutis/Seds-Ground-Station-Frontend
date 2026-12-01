@@ -1,0 +1,102 @@
+package com.ubseds.gs26.wear.core
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * `compass_layout` vectors (CompassLayoutTests.swift checks the same): at
+ * the common Wear OS face sizes (192, 213, 227 dp round) and the Apple Watch
+ * sizes, with the longest strings, no compass text crosses a map button, the
+ * needle, the band of the watch dot or the edge of the face.
+ */
+class CompassLayoutVectorsTest {
+    private val block: JsonObject by lazy {
+        var dir: File? = File("").absoluteFile
+        var file: File? = System.getProperty("gs26.testVectors")?.let { File(it) }?.takeIf { it.isFile }
+        while (file == null && dir != null) {
+            file = listOf(File(dir, "test-vectors.json"), File(dir, "watch/test-vectors.json")).firstOrNull { it.isFile }
+            dir = dir.parentFile
+        }
+        Json.parseToJsonElement(file!!.readText()).jsonObject["compass_layout"]!!.jsonObject
+    }
+
+    private fun JsonObject.d(key: String) = this[key]!!.jsonPrimitive.double
+    private fun JsonObject.keys(key: String) = this[key]!!.jsonArray.map { it.jsonPrimitive.content }
+
+    @Test
+    fun noTextOverlapsAButtonAtEveryWatchSize() {
+        assertEquals(CompassLine.entries.map { it.key }, block.keys("lines"))
+        val screens = block["screens"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(listOf("wear_192dp", "wear_213dp", "wear_227dp").all { n -> screens.any { it["name"]!!.jsonPrimitive.content == n } })
+        for (v in screens) {
+            val screen = CompassScreen(
+                v.d("width"), v.d("height"), v["round"]!!.jsonPrimitive.boolean, v.d("safe_top"), v.d("safe_bottom"),
+                v["dot_at_screen_centre"]!!.jsonPrimitive.boolean,
+            )
+            val c = v["controls"]!!.jsonObject
+            val controls = CompassControls(c.d("size"), c.d("step"), c.d("left"), c.d("right"))
+            val heights = v["heights"]!!.jsonObject.entries.associate { (k, h) -> CompassLine.of(k) to h.jsonPrimitive.double }
+            val cases = listOf(
+                CompassLine.entries to v.keys("expect_dropped"),
+                CompassLine.entries.filter { it != CompassLine.BANNER } to v.keys("expect_dropped_without_banner"),
+            )
+            for ((wanted, expect) in cases) {
+                val layout = CompassLayout.make(screen, controls, wanted, heights)
+                val name = "${v["name"]} ${wanted.size}"
+                assertEquals(name, expect.sorted(), layout.dropped.map { it.key }.sorted())
+                assertNotNull(name, layout.rect(CompassLine.TITLE))
+                assertNotNull(name, layout.rect(CompassLine.DISTANCE))
+                for (b in layout.buttons) {
+                    assertTrue("$name: button inside the face", screen.contains(b))
+                    assertTrue(name, layout.controlZone.y <= b.y && b.maxY <= layout.controlZone.maxY)
+                }
+                layout.lines.forEachIndexed { i, (line, r) ->
+                    assertTrue("$name: $line leaves the face", screen.contains(r))
+                    assertFalse("$name: $line in the button band", r.intersects(layout.controlZone))
+                    for (b in layout.buttons) assertFalse("$name: $line over a button", r.intersects(b))
+                    assertTrue("$name: $line too narrow", r.width >= 90)
+                    for ((other, o) in layout.lines.drop(i + 1)) assertFalse("$name: $line over $other", r.intersects(o))
+                    assertEquals(name, heights[line]!!, r.height, 1e-9)
+                }
+                val ys = layout.lines.map { it.second.y }
+                assertEquals(name, ys.sorted(), ys)
+            }
+        }
+    }
+
+    @Test
+    fun statusFoldsIntoOneShortLineAndIcons() {
+        assertEquals(null, CompassLayout.statusText(stale = false, savedPosition = false, predicted = false))
+        assertEquals("Stale · saved position", CompassLayout.statusText(stale = true, savedPosition = true, predicted = false))
+        assertEquals("Saved position", CompassLayout.statusText(stale = false, savedPosition = true, predicted = false))
+        assertEquals(listOf(CompassIcon.NO_TILES, CompassIcon.NO_COMPASS), CompassLayout.icons("No map tiles yet", compass = false))
+        assertEquals(emptyList<CompassIcon>(), CompassLayout.icons(null, compass = true))
+        // The smallest face has no room for the status line with a banner: the stale name turns amber.
+        val small = CompassLayout.make(CompassScreen(192.0, 192.0, true, 26.0, 20.0), wanted = CompassLine.entries)
+        assertTrue(small.titleMarksStale(stale = true))
+        assertFalse(small.titleMarksStale(stale = false))
+        val big = CompassLayout.make(CompassScreen(227.0, 227.0, true, 26.0, 20.0), wanted = CompassLine.entries)
+        assertFalse(big.titleMarksStale(stale = true))
+        // One banner: the phone warning when the station is fine.
+        val status = ConnectionStatus(
+            phone = StatusLine("Phone reachable · no update for 6m 36s", StatusTone.WARN),
+            station = StatusLine("Connected to GroundStation", StatusTone.OK),
+            openPhoneApp = false,
+            direct = null,
+        )
+        assertEquals("Phone reachable · no update for 6m 36s", CompassLayout.banner(status, demo = false)?.text)
+        assertEquals("DEMO", CompassLayout.banner(status, demo = true)?.text)
+        assertEquals(null, CompassLayout.banner(status.copy(phone = StatusLine("Via phone", StatusTone.OK)), demo = false))
+    }
+}

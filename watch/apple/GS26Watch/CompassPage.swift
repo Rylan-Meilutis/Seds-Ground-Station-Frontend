@@ -29,9 +29,13 @@ import WatchCore
 /// heading-up. The lower button at 3 o'clock re-centres on the
 /// watch (while following: back to the fitted zoom). The watch dot carries
 /// a wedge for the way the watch faces and an arrow toward the target on
-/// screen; the text sits on dark plates at the top and the bottom, inside
-/// the safe area. Switching target returns to the fitted zoom. Without the
-/// map, a large arrow sits in the middle.
+/// screen. The text never crosses the buttons (WatchCore `CompassLayout`):
+/// above them one banner, the target name and one short status line
+/// (stale, saved position, predicted, and small icons for no map tiles and
+/// no compass); below them one hint, the distance and the bearing line,
+/// each on a dark plate. Lines that do not fit a small screen are left out,
+/// least important first. Switching target returns to the fitted zoom.
+/// Without the map, a large arrow sits in the middle.
 ///
 /// While the station predicts the rocket position after losing its signal,
 /// `rocket_predicted` follows the rocket: pink, a hollow arrow and a dashed
@@ -56,9 +60,13 @@ struct CompassPage: View {
     @FocusState private var crownFocused: Bool
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    private static let controlSize: CGFloat = 28
+    /// The map buttons; `CompassLayout` keeps the text clear of them.
+    private static let controls = CompassControls(size: 28, step: 34, leftMargin: 6, rightMargin: 6)
+    private static let controlSize = CGFloat(controls.size)
+    /// Room for the opt-in page buttons under the map.
+    private static let footerHeight: CGFloat = 50
     /// Centre-to-centre distance of the pan and locate buttons (3 o'clock).
-    private static let controlStep: CGFloat = 34
+    private static let controlStep = CGFloat(controls.step)
     private static let space = "compassMap"
     /// The smallest map frame drawn: the first layout pass can report a
     /// zero or partial size, which would put the watch dot off centre.
@@ -72,44 +80,45 @@ struct CompassPage: View {
             let target = targets.first(where: { $0.id == selectedId }) ?? targets.first
             let onMap = target.map { mapDrawn(selected: $0, user: user) } ?? false
             let frame = target.flatMap { onMap ? mapFrame(selected: $0, user: user) : nil }
-            ZStack {
-                // Edge to edge; the text below stays in the safe area. The
-                // watch dot sits in the middle of the safe area.
-                if let target, let frame {
+            let banner = CompassLayout.banner(link.connectionStatus(nowMs: nowMs), demo: link.snapshot?.mode == .demo)
+            // Opt-in page buttons take a row at the bottom; the map's
+            // watch dot and its buttons sit in the middle of what is left.
+            let footer: CGFloat = actions.isEmpty ? 0 : Self.footerHeight
+            ZStack(alignment: .bottom) {
+                if let target {
                     GeometryReader { geo in
-                        let offsetY = Double(geo.safeAreaInsets.top - geo.safeAreaInsets.bottom) / 2
+                        let top = Double(geo.safeAreaInsets.top)
+                        let bottom = Double(geo.safeAreaInsets.bottom + footer)
                         // Nothing until the layout knows the screen.
                         if geo.size.width >= Self.minMapSide && geo.size.height >= Self.minMapSide {
-                            map(selected: target, frame: frame, user: user, size: geo.size, centerOffsetY: offsetY,
-                                targets: targets)
+                            let screen = CompassScreen(width: Double(geo.size.width), height: Double(geo.size.height),
+                                                       round: false, safeTop: top, safeBottom: bottom)
+                            ZStack {
+                                if let frame {
+                                    map(selected: target, frame: frame, user: user, size: geo.size,
+                                        centerOffsetY: (top - bottom) / 2, targets: targets)
+                                }
+                                text(target, count: targets.count, onMap: onMap, user: user, frame: frame,
+                                     banner: banner, screen: screen)
+                                    // On the map, touches go through the text to
+                                    // the map (pan, tap for the next target).
+                                    .allowsHitTesting(!onMap)
+                            }
                         }
                     }
                     .ignoresSafeArea()
                     .transaction { $0.animation = nil }
+                } else {
+                    VStack(spacing: 2) {
+                        if let banner { CompassBanner(line: banner) }
+                        Text("No target positions yet")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                            .frame(maxHeight: .infinity)
+                    }
                 }
-                VStack(spacing: 2) {
-                    Group {
-                        StatusBanners()
-                        if let target {
-                            content(target, count: targets.count, onMap: onMap, user: user, frame: frame)
-                                .contentShape(Rectangle())
-                                .onTapGesture { selectNext(after: target.id, in: targets) }
-                                .accessibilityAction(named: Text("Next target")) {
-                                    selectNext(after: target.id, in: targets)
-                                }
-                        } else {
-                            Text("No target positions yet")
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(.secondary)
-                                .frame(maxHeight: .infinity)
-                        }
-                    }
-                    // On the map, touches go through the text to the map
-                    // (pan, tap for the next target) and its buttons.
-                    .allowsHitTesting(!onMap)
-                    if !actions.isEmpty {
-                        ActionsRow(actions: actions, active: visible)
-                    }
+                if !actions.isEmpty {
+                    ActionsRow(actions: actions, active: visible)
                 }
             }
         }
@@ -292,13 +301,14 @@ struct CompassPage: View {
                     .accessibilityHidden(true)
             }
             orientationButton(rotation: rotation, pivot: pivot)
-                .position(x: 6 + Self.controlSize / 2, y: pivot.y)
+                .position(x: CGFloat(Self.controls.leftMargin) + Self.controlSize / 2, y: pivot.y)
             if !voiceOver {
                 panButton
-                    .position(x: size.width - 6 - Self.controlSize / 2, y: pivot.y - Self.controlStep / 2)
+                    .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2,
+                              y: pivot.y - Self.controlStep / 2)
             }
             locateButton
-                .position(x: size.width - 6 - Self.controlSize / 2,
+                .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2,
                           y: voiceOver ? pivot.y : pivot.y + Self.controlStep / 2)
         }
         .coordinateSpace(name: Self.space)
@@ -391,66 +401,98 @@ struct CompassPage: View {
         .accessibilityLabel(camera.follow ? "Following the watch, fit the target" : "Re-centre on the watch")
     }
 
+    /// The lines the page wants now; `CompassLayout` keeps those that fit.
+    private func wantedLines(_ t: TargetDisplay, banner: StatusLine?, status: String?, icons: [CompassIcon],
+                             hint: MapHint?) -> [CompassLine] {
+        var lines: [CompassLine] = [.title, .distance, .bearing]
+        if banner != nil { lines.append(.banner) }
+        if status != nil || !icons.isEmpty { lines.append(.status) }
+        if hint != nil { lines.append(.hint) }
+        return lines
+    }
+
+    /// Every line in its own row of `CompassLayout`: above the buttons the
+    /// banner, the name and the status line; below them the hint, the
+    /// distance and the bearing. Without the map (no buttons) the big arrow
+    /// or its hint fills the middle.
     @ViewBuilder
-    private func content(_ t: TargetDisplay, count: Int, onMap: Bool, user: UserPosition?,
-                         frame: MapFrame?) -> some View {
-        if onMap {
-            // On the map: dark plates at the top and the bottom, the middle
-            // left to the watch dot and its direction cue.
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    title(t, count: count)
-                    if let saved = t.savedPositionLabel {
-                        Text(saved).font(.caption2).foregroundStyle(Color.onPlateSecondary)
-                    }
-                }
-                .plate()
-                Spacer(minLength: 0)
-                let hints = mapHints(t, user: user, frame: frame)
-                if !hints.isEmpty {
-                    VStack(spacing: 1) {
-                        ForEach(hints, id: \.self) { hint in
-                            Text(hint.text)
-                                .foregroundStyle(hint.warn ? Color.orange : Color.onPlateSecondary)
-                        }
-                    }
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .plate()
-                    .padding(.bottom, 2)
-                }
-                VStack(spacing: 0) {
-                    Text(t.distanceText).font(.title3.monospacedDigit().weight(.semibold))
-                    bearingLine(t).foregroundStyle(Color.onPlateSecondary)
-                }
-                .plate()
+    private func text(_ t: TargetDisplay, count: Int, onMap: Bool, user: UserPosition?, frame: MapFrame?,
+                      banner: StatusLine?, screen: CompassScreen) -> some View {
+        let status = CompassLayout.statusText(stale: t.stale, savedPosition: t.savedPosition, predicted: t.predicted)
+        let tileHint = frame.flatMap { frame in
+            MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
+                              cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center)
+        }
+        let icons = onMap ? CompassLayout.icons(tileHint: tileHint, compass: location.headingAvailable) : []
+        let hint = onMap ? mapHint(t, user: user) : nil
+        let layout = CompassLayout.make(screen: screen, controls: Self.controls,
+                                        wanted: wantedLines(t, banner: banner, status: status, icons: icons, hint: hint))
+        ZStack {
+            if !onMap, layout.rect(.title) != nil {
+                // Between the title rows and the distance rows.
+                let top = layout.lines.filter { $0.line.top }.map(\.rect.maxY).max() ?? screen.safeTop
+                let bottom = layout.lines.filter { !$0.line.top }.map(\.rect.y).min() ?? screen.height
+                center(t, user: user)
+                    .frame(width: CGFloat(screen.width - 24), height: CGFloat(max(0, bottom - top)))
+                    .position(x: CGFloat(screen.width / 2), y: CGFloat((top + bottom) / 2))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 2) {
-                title(t, count: count)
-                if let saved = t.savedPositionLabel {
-                    Text(saved).font(.caption2).foregroundStyle(.secondary)
-                }
-                center(t, user: user).frame(maxHeight: .infinity)
-                Text(t.distanceText).font(.title3.monospacedDigit().weight(.semibold))
-                bearingLine(t).foregroundStyle(.secondary)
+            ForEach(layout.lines, id: \.line) { item in
+                row(item.line, t, count: count, onMap: onMap, banner: banner, status: status, icons: icons,
+                    tileHint: tileHint, hint: hint, staleTitle: layout.titleMarksStale(stale: t.stale))
+                    .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
+                    .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
             }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { selectNext(after: t.id, in: link.compassDisplays(reading: reading(user), nowMs: currentTimeMs())) }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: Text("Next target")) {
+            selectNext(after: t.id, in: link.compassDisplays(reading: reading(user), nowMs: currentTimeMs()))
         }
     }
 
-    private func title(_ t: TargetDisplay, count: Int) -> some View {
-        HStack(spacing: 4) {
-            Text(t.label).font(.headline).lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(t.predicted ? Color.predicted : Color.primary)
-            if count > 1 { Image(systemName: "chevron.right.circle").font(.caption2) }
-            if t.stale {
-                Text("STALE")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 3)
-                    .background(Color.orange, in: RoundedRectangle(cornerRadius: 3))
+    /// One line, one line high (shrinks, then truncates).
+    @ViewBuilder
+    private func row(_ line: CompassLine, _ t: TargetDisplay, count: Int, onMap: Bool, banner: StatusLine?,
+                     status: String?, icons: [CompassIcon], tileHint: String?, hint: MapHint?,
+                     staleTitle: Bool) -> some View {
+        switch line {
+        case .banner:
+            if let banner { CompassBanner(line: banner) }
+        case .title:
+            HStack(spacing: 3) {
+                Text(t.label).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(t.predicted ? Color.predicted : staleTitle ? Color.orange : Color.primary)
+                if count > 1 { Image(systemName: "chevron.right.circle").font(.caption2) }
             }
+            .onPlate(onMap)
+        case .status:
+            HStack(spacing: 4) {
+                ForEach(icons, id: \.self) { icon in
+                    // A struck-through map (no tiles) or compass (no compass).
+                    Image(systemName: icon == .noTiles ? "map" : "safari")
+                        .overlay(Image(systemName: "line.diagonal").rotationEffect(.degrees(90)))
+                        .font(.caption2)
+                        .foregroundStyle(Color.onPlateSecondary)
+                        .accessibilityLabel(icon == .noTiles ? (tileHint ?? "No map tiles") : "No compass · map north up")
+                }
+                if let status {
+                    Text(status).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(t.stale ? Color.orange : t.predicted ? Color.predicted : Color.onPlateSecondary)
+                }
+            }
+            .onPlate(onMap)
+        case .hint:
+            if let hint {
+                Text(hint.text).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(hint.warn ? Color.orange : Color.onPlateSecondary)
+                    .onPlate(onMap)
+            }
+        case .distance:
+            Text(t.distanceText).font(.title3.monospacedDigit().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                .onPlate(onMap)
+        case .bearing:
+            bearingLine(t).foregroundStyle(onMap ? Color.onPlateSecondary : Color.secondary).onPlate(onMap)
         }
     }
 
@@ -463,32 +505,23 @@ struct CompassPage: View {
             .minimumScaleFactor(0.7)
     }
 
-    /// The hints above the distance on the map (the cue on the map
-    /// replaces the big arrow), at most two: pan mode, the position, the
-    /// "look around" radius, why no tiles show (WatchCore `tileHint`), and
-    /// the heading (WatchCore `headingHint`: no compass, calibration).
-    private func mapHints(_ t: TargetDisplay, user: UserPosition?, frame: MapFrame?) -> [MapHint] {
-        var out: [MapHint] = []
-        if camera.panMode { out.append(MapHint("Drag to move the map", false)) }
+    /// The one hint line on the map (the cue on the map replaces the big
+    /// arrow): pan mode, the position, the "look around" radius, or
+    /// calibration. No map tiles and no compass are icons on the status line.
+    private func mapHint(_ t: TargetDisplay, user: UserPosition?) -> MapHint? {
+        if camera.panMode { return MapHint("Drag to move the map", false) }
         if user?.source == .phone {
-            out.append(MapHint(location.denied ? "Phone GPS · allow watch location in Settings" : "Phone GPS · no watch fix", true))
-        } else if location.denied {
-            out.append(MapHint("Allow location for GS26 in Settings › Privacy & Security", false))
-        } else if user == nil {
-            out.append(MapHint("Waiting for watch GPS", false))
-        } else if let near = t.nearText {
-            out.append(MapHint(near, true))
+            return MapHint(location.denied ? "Phone GPS · allow watch location" : "Phone GPS · no watch fix", true)
         }
-        if let frame, let hint = MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
-                                                   cached: link.tiles.keys, viewCovered: frame.covered,
-                                                   at: frame.center) {
-            out.append(MapHint(hint, false))
+        if location.denied { return MapHint("Allow location in Settings", false) }
+        if user == nil { return MapHint("Waiting for watch GPS", false) }
+        if let near = t.nearText { return MapHint(near, true) }
+        if location.headingAvailable,
+           let hint = Compass.headingHint(onMap: true, compass: true, calibrate: location.needsCalibration,
+                                          orientation: camera.orientation) {
+            return MapHint(hint, true)
         }
-        if let hint = Compass.headingHint(onMap: true, compass: location.headingAvailable,
-                                          calibrate: location.needsCalibration, orientation: camera.orientation) {
-            out.append(MapHint(hint, location.headingAvailable))
-        }
-        return Array(out.prefix(2))
+        return nil
     }
 
     @ViewBuilder
@@ -522,12 +555,31 @@ struct CompassPage: View {
 }
 
 private extension View {
-    /// Dark rounded backing for text on the map: white text keeps at least
-    /// 7:1 contrast on the brightest imagery.
-    func plate() -> some View {
-        padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    /// Dark rounded backing for text on the map (white text keeps at least
+    /// 7:1 contrast on the brightest imagery); nothing off the map.
+    @ViewBuilder
+    func onPlate(_ onMap: Bool) -> some View {
+        if onMap {
+            padding(.horizontal, 6)
+                .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        } else {
+            self
+        }
+    }
+}
+
+/// The one link banner the compass page has room for (WatchCore
+/// `CompassLayout.banner`), one line.
+struct CompassBanner: View {
+    let line: StatusLine
+
+    var body: some View {
+        Text(line.text)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .padding(.horizontal, 6)
+            .background(line.tone.color.opacity(0.85), in: Capsule())
     }
 }
 
