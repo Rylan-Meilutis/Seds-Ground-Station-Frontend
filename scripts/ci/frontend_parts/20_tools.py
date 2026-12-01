@@ -215,7 +215,7 @@ def install_linuxdeploy(host):
         raise RuntimeError("Refusing stale linuxdeploy directory")
     with tempfile.TemporaryDirectory(prefix="linuxdeploy-", dir=tools) as temporary:
         binary = Path(temporary) / "linuxdeploy"
-        url = "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/" + name
+        url = f"https://github.com/linuxdeploy/linuxdeploy/releases/download/{LINUXDEPLOY_TAG}/{name}"
         download(url, binary)
         if file_sha256(binary) != expected:
             raise RuntimeError("linuxdeploy checksum mismatch")
@@ -224,7 +224,7 @@ def install_linuxdeploy(host):
         binary.rename(destination / "bin/linuxdeploy")
     (ROOT / "ci-results/linuxdeploy-release.json").write_text(json.dumps({
         "url": url, "host": host, "binary_sha256": expected,
-        "upstream_release_id": 430855031,
+        "upstream_release_id": LINUXDEPLOY_RELEASE_ID, "tag": LINUXDEPLOY_TAG,
     }, indent=2) + "\n")
 
 

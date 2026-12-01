@@ -141,7 +141,7 @@ precision, queues, signing or deployment authority.
 References: pinned upstream Dioxus timer implementation:
 https://github.com/DioxusLabs/dioxus/blob/v0.7.10/packages/cli/src/workspace.rs ;
 Ubuntu24.04 makepkg package: https://packages.ubuntu.com/noble/makepkg ;
-official linuxdeploy release: https://github.com/linuxdeploy/linuxdeploy/releases/tag/continuous .
+official linuxdeploy release (fixed tag; the moving `continuous` tag is not used): https://github.com/linuxdeploy/linuxdeploy/releases/tag/1-alpha-20251107-1 .
 
 
 Pinned Dioxus0.7.10 copies custom `bundle.resources` entries as literal files,
