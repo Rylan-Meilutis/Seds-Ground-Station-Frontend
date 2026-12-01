@@ -81,7 +81,10 @@ fn rows_format_the_motor_and_flight_values() {
     assert_eq!(get("Total impulse"), "9192 ± 900 N·s");
     assert_eq!(get("O/F"), "5.65 (all loaded N2O taken as expelled)");
     assert_eq!(get("Chamber pressure peak / average"), "412 psi / 300 psi");
-    assert_eq!(get("Tank pressure start / end"), "650 psi / 120 psi");
+    assert_eq!(
+        get("Tank pressure start / end / max"),
+        "650 psi / 120 psi / —"
+    );
     assert_eq!(
         get("Predicted impulse"),
         "9000 N·s ± 700 N·s (measured +2.1 %)"

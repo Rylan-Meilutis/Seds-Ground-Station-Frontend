@@ -11,7 +11,7 @@
 //! | Here | GroundStation26 `backend/src/` | |
 //! | --- | --- | --- |
 //! | `zip.rs`, `plot.rs` | `flight_review/zip.rs`, `flight_review/plot.rs` | copies |
-//! | `thrust.rs`, `merge.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs` | copies |
+//! | `thrust.rs`, `merge.rs`, `phases.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs` | copies |
 //! | `hybrid.rs` | `apogee_planner/hybrid.rs` up to "committed model files" | copy |
 //! | `burn.rs` | `burn_report.rs`: types, inputs, `compute`, `predict` | port (model from the bundle) |
 //! | `data.rs`, `motor.rs`, `flight.rs`, `export.rs` | `flight_review/{data,motor,flight,export}.rs` | ports |
@@ -39,6 +39,8 @@ mod hybrid;
 mod merge;
 #[allow(dead_code)]
 mod motor;
+#[allow(dead_code)]
+mod phases;
 #[allow(dead_code)]
 mod plot;
 #[allow(dead_code)]

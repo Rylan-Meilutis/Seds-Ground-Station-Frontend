@@ -56,6 +56,198 @@ pub(crate) struct Flag {
     pub message: String,
 }
 
+/// A time the station marks on a burn's charts (GroundStation26
+/// `burn_report/phases.rs` `Marker`); drawn as given.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct PhaseMarker {
+    pub t_s: f64,
+    pub label: String,
+    pub kind: String,
+}
+
+/// One channel's change point (GroundStation26 `phases::Evidence`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct PhaseEvidence {
+    pub channel: String,
+    pub knee_s: f64,
+    pub slope_before: f64,
+    pub slope_after: f64,
+    pub fit_gain: f64,
+    pub used: bool,
+    pub note: String,
+}
+
+/// The burn's phases as the station detected them (GroundStation26
+/// `burn_report/phases.rs` `BurnPhases`; docs/apogee-planner.md 8.1).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct Phases {
+    pub detector_version: u32,
+    pub ignition_s: Option<f64>,
+    pub liquid_start_s: Option<f64>,
+    pub transition_s: Option<f64>,
+    pub transition_sigma_s: Option<f64>,
+    pub burnout_s: Option<f64>,
+    pub tank_empty_s: Option<f64>,
+    pub total_burn_s: Option<f64>,
+    pub liquid_burn_s: Option<f64>,
+    pub vapor_burn_s: Option<f64>,
+    pub liquid_impulse_ns: Option<f64>,
+    pub vapor_impulse_ns: Option<f64>,
+    pub liquid_impulse_fraction: Option<f64>,
+    pub liquid_avg_thrust_n: Option<f64>,
+    pub vapor_avg_thrust_n: Option<f64>,
+    pub tank_psi_at_transition: Option<f64>,
+    pub confidence: f64,
+    pub confidence_label: String,
+    pub channels: Vec<String>,
+    pub evidence: Vec<PhaseEvidence>,
+    pub notes: Vec<String>,
+    pub markers: Vec<PhaseMarker>,
+}
+
+/// The conditions at the fire (GroundStation26 `burn_report::Environment`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct Environment {
+    pub fill_kg: Option<f64>,
+    pub tank_psi_at_ignition: Option<f64>,
+    pub n2o_temp_c: Option<f64>,
+    pub n2o_temp_source: Option<String>,
+    pub ambient_c: Option<f64>,
+    pub ambient_pa: Option<f64>,
+    pub ambient_source: Option<String>,
+}
+
+fn opt(v: Option<f64>, digits: usize, unit: &str) -> String {
+    v.map_or_else(
+        || "—".to_owned(),
+        |v| format!("{v:.digits$} {unit}").trim_end().to_owned(),
+    )
+}
+
+fn source(s: &Option<String>) -> String {
+    s.as_deref().map_or_else(String::new, |s| format!(" ({s})"))
+}
+
+/// The phase rows: the station's detected burn phases, as label/value rows.
+pub(crate) fn phase_rows(phases: Option<&Phases>) -> Vec<(String, String)> {
+    let Some(p) = phases else {
+        return Vec::new();
+    };
+    let Some(tr) = p.transition_s else {
+        let why = if p.notes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", p.notes.join("; "))
+        };
+        return vec![("Liquid → vapour".to_owned(), format!("not found{why}"))];
+    };
+    let used: Vec<&str> = p
+        .evidence
+        .iter()
+        .filter(|e| e.used)
+        .map(|e| e.channel.as_str())
+        .collect();
+    let mut rows = vec![
+        (
+            "Liquid → vapour".to_owned(),
+            format!(
+                "T{tr:+.2} s ± {:.2} s, {} confidence{}{}",
+                p.transition_sigma_s.unwrap_or_default(),
+                p.confidence_label,
+                if used.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", used.join(" + "))
+                },
+                p.tank_psi_at_transition
+                    .map_or_else(String::new, |v| format!(", tank {v:.0} psi"))
+            ),
+        ),
+        (
+            "Burn time total / liquid / vapour".to_owned(),
+            format!(
+                "{} / {} / {}",
+                opt(p.total_burn_s, 2, "s"),
+                opt(p.liquid_burn_s, 2, "s"),
+                opt(p.vapor_burn_s, 2, "s")
+            ),
+        ),
+    ];
+    if p.liquid_impulse_ns.is_some() {
+        rows.push((
+            "Impulse liquid / vapour".to_owned(),
+            format!(
+                "{} / {}{}",
+                opt(p.liquid_impulse_ns, 0, "N·s"),
+                opt(p.vapor_impulse_ns, 0, "N·s"),
+                p.liquid_impulse_fraction
+                    .map_or_else(String::new, |f| format!(" ({:.0} % liquid)", f * 100.0))
+            ),
+        ));
+        rows.push((
+            "Average thrust liquid / vapour".to_owned(),
+            format!(
+                "{} / {}",
+                opt(p.liquid_avg_thrust_n, 0, "N"),
+                opt(p.vapor_avg_thrust_n, 0, "N")
+            ),
+        ));
+    }
+    if let Some(t) = p.tank_empty_s {
+        rows.push(("Tank empty".to_owned(), format!("T{t:+.2} s")));
+    }
+    if !p.notes.is_empty() {
+        rows.push(("Phase notes".to_owned(), p.notes.join("; ")));
+    }
+    rows
+}
+
+/// The environment rows: the conditions at the fire.
+pub(crate) fn environment_rows(e: &Environment) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    if e.n2o_temp_c.is_some() {
+        rows.push((
+            "N2O at ignition".to_owned(),
+            format!(
+                "{}{}",
+                opt(e.n2o_temp_c, 1, "°C"),
+                source(&e.n2o_temp_source)
+            ),
+        ));
+    }
+    rows.push((
+        "Ambient".to_owned(),
+        if e.ambient_c.is_none() && e.ambient_pa.is_none() {
+            "not recorded".to_owned()
+        } else {
+            format!(
+                "{}, {}{}",
+                opt(e.ambient_c, 1, "°C"),
+                opt(e.ambient_pa.map(|p| p / 1000.0), 1, "kPa"),
+                source(&e.ambient_source)
+            )
+        },
+    ));
+    rows
+}
+
+/// The station's phase markers as (t, label) chart markers.
+pub(crate) fn phase_markers(phases: Option<&Phases>) -> Vec<(f64, String)> {
+    phases
+        .map(|p| {
+            p.markers
+                .iter()
+                .filter(|m| m.t_s.is_finite())
+                .map(|m| (m.t_s, m.label.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Report {
@@ -87,6 +279,10 @@ pub(crate) struct Report {
     pub impulse_lower_bound: bool,
     /// Unbridged over-range time of the thrust load cells in the window, s.
     pub over_range_gap_s: f64,
+    /// Highest ox tank pressure around the burn, psig.
+    pub tank_psi_max: Option<f64>,
+    pub phases: Option<Phases>,
+    pub environment: Environment,
 }
 
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
@@ -201,6 +397,18 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
             _ => "not valid".to_owned(),
         },
     ));
+    if r.tank_psi_max.is_some() || r.tank_psi_at_ignition.is_some() {
+        rows.push((
+            "Tank pressure start / max".to_owned(),
+            format!(
+                "{} / {}",
+                opt(r.tank_psi_at_ignition, 0, "psi"),
+                opt(r.tank_psi_max, 0, "psi")
+            ),
+        ));
+    }
+    rows.extend(phase_rows(r.phases.as_ref()));
+    rows.extend(environment_rows(&r.environment));
     let c = &r.coverage;
     rows.push((
         "Data".to_owned(),
@@ -303,16 +511,32 @@ fn Badges(status: String, simulated: bool) -> Element {
     }
 }
 
+/// A thrust curve, with the station's markers (t s, label) as dashed lines.
 #[component]
-pub(super) fn ThrustPlot(curve: Vec<[f64; 2]>, theme: super::layout::ThemeConfig) -> Element {
+pub(super) fn ThrustPlot(
+    curve: Vec<[f64; 2]>,
+    theme: super::layout::ThemeConfig,
+    #[props(default)] markers: Vec<(f64, String)>,
+) -> Element {
     let (w, h) = (600.0, 220.0);
     let (points, t_max, f_max) = polyline(&curve, w, h);
+    let marks: Vec<(f64, String)> = markers
+        .into_iter()
+        .filter(|(t, _)| *t >= 0.0 && *t <= t_max)
+        .map(|(t, label)| (t / t_max * w, label))
+        .collect();
     rsx! {
         svg { "data-thrust-plot": "", view_box: "-50 -10 {w + 60.0} {h + 40.0}", width: "100%", role: "img",
             "aria-label": "Thrust curve, peak {f_max:.0} N over {t_max:.1} s",
             style: "max-width:720px;background:{theme.panel_background};",
             line { x1: "0", y1: "{h}", x2: "{w}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
             line { x1: "0", y1: "0", x2: "0", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1" }
+            for (i, (x, label)) in marks.iter().enumerate() {
+                g { key: "m{i}", "data-thrust-marker": "{label}",
+                    line { x1: "{x:.1}", y1: "0", x2: "{x:.1}", y2: "{h}", stroke: "{theme.text_muted}", stroke_width: "1", stroke_dasharray: "3 3" }
+                    text { x: "{x + 3.0:.1}", y: "{10.0 + (i % 4) as f64 * 12.0}", fill: "{theme.text_muted}", font_size: "11", "{label}" }
+                }
+            }
             polyline { points: "{points}", fill: "none", stroke: "{theme.info_accent}", stroke_width: "2" }
             text { x: "0", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", "0 s" }
             text { x: "{w}", y: "{h + 18.0}", fill: "{theme.text_muted}", font_size: "12", text_anchor: "end", "{t_max:.1} s" }
@@ -334,7 +558,7 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             if s.simulated {
                 p { role: "status", class: "gs-notice", style: "margin:0;", "Simulated data: excluded from the motor fit by default." }
             }
-            ThrustPlot { curve: report.curve.clone(), theme: theme.clone() }
+            ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
                 for (label, value) in rows {
                     div { key: "{label}", style: "display:contents;",
@@ -468,5 +692,82 @@ mod tests {
             "{page}"
         );
         assert!(render(List::default(), None).contains("No burns measured yet."));
+    }
+
+    /// The station's burn phases: rows from its fields, its markers drawn on
+    /// the thrust curve as given; a report without phases shows neither.
+    #[test]
+    fn phases_environment_and_markers_come_from_the_station() {
+        let mut v = serde_json::to_value(report("final", false)).unwrap();
+        v["tank_psi_max"] = json!(404.8);
+        v["tank_psi_at_ignition"] = json!(404.1);
+        v["environment"] = json!({"fill_kg": 5.65, "tank_psi_at_ignition": 404.1, "n2o_temp_c": -3.1,
+            "n2o_temp_source": "saturation", "ambient_c": 12.0, "ambient_pa": 98000.0, "ambient_source": "applied plan weather"});
+        v["phases"] = json!({"detector_version": 1, "ignition_s": 0.15, "transition_s": 2.83, "transition_sigma_s": 0.1,
+            "burnout_s": 5.9, "tank_empty_s": 7.15, "total_burn_s": 5.75, "liquid_burn_s": 2.68, "vapor_burn_s": 3.07,
+            "liquid_impulse_ns": 6531.3, "vapor_impulse_ns": 2567.7, "liquid_impulse_fraction": 0.718,
+            "liquid_avg_thrust_n": 2437.0, "vapor_avg_thrust_n": 836.4, "tank_psi_at_transition": 308.8,
+            "confidence": 0.65, "confidence_label": "medium", "channels": ["tank", "thrust"],
+            "evidence": [{"channel": "tank", "knee_s": 2.83, "used": true}, {"channel": "thrust", "knee_s": 1.24, "used": false, "note": "no clear knee"}],
+            "notes": ["no chamber pressure"],
+            "markers": [{"t_s": 2.83, "label": "liquid → vapour", "kind": "transition"}, {"t_s": 5.9, "label": "burnout", "kind": "burnout"}]});
+        let r: Report = serde_json::from_value(v).unwrap();
+        let rows = report_rows(&r);
+        let get = |k: &str| {
+            rows.iter()
+                .find(|(l, _)| l == k)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            get("Liquid → vapour"),
+            "T+2.83 s ± 0.10 s, medium confidence (tank), tank 309 psi"
+        );
+        assert_eq!(
+            get("Burn time total / liquid / vapour"),
+            "5.75 s / 2.68 s / 3.07 s"
+        );
+        assert_eq!(
+            get("Impulse liquid / vapour"),
+            "6531 N·s / 2568 N·s (72 % liquid)"
+        );
+        assert_eq!(get("Average thrust liquid / vapour"), "2437 N / 836 N");
+        assert_eq!(get("Tank pressure start / max"), "404 psi / 405 psi");
+        assert_eq!(get("N2O at ignition"), "-3.1 °C (saturation)");
+        assert_eq!(get("Ambient"), "12.0 °C, 98.0 kPa (applied plan weather)");
+        assert_eq!(get("Phase notes"), "no chamber pressure");
+        let page = render(
+            List {
+                reports: vec![r.summary.clone()],
+            },
+            Some(r.clone()),
+        );
+        assert!(
+            page.contains("data-thrust-marker=\"liquid → vapour\"")
+                && page.contains("data-thrust-marker=\"burnout\""),
+            "{page}"
+        );
+        // An older report (no phases): no phase rows, no markers.
+        let old = report("final", false);
+        assert!(!report_rows(&old).iter().any(|(k, _)| k.contains("vapour")));
+        assert!(
+            !render(
+                List {
+                    reports: vec![old.summary.clone()]
+                },
+                Some(old)
+            )
+            .contains("data-thrust-marker")
+        );
+        // No transition found: one row that says why.
+        let mut none = r.clone();
+        none.phases.as_mut().unwrap().transition_s = None;
+        assert_eq!(
+            phase_rows(none.phases.as_ref()),
+            vec![(
+                "Liquid → vapour".to_owned(),
+                "not found (no chamber pressure)".to_owned()
+            )]
+        );
     }
 }

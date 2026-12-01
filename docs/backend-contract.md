@@ -667,10 +667,23 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview` | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
 | GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms` (optional window), `raster` (default `true`; `false` leaves the PNG charts and PDF report out; the UI does not send it, and an offline replay answers as the station does with `false`); ZIP | Flight review | view_data | M |
 | GET | `/api/burn_reports` | → `List` | Burn reports | view_data | M |
-| GET | `/api/burn_reports/{id}` | → `Report` | Burn reports | view_data | M |
-| GET | `/api/fire_archive` | → `Archive` | Fire archive | view_data | M |
+| GET | `/api/burn_reports/{id}` | → `Report`: the computed motor data, including `tank_psi_max`, `environment` `{fill_kg, tank_psi_at_ignition, n2o_temp_c, n2o_temp_source, ambient_c, ambient_pa, ambient_source}` and `phases` (see "Burn phases" below) | Burn reports; the Motor & flight tab (`/api/flight_review/...` carries the same `report`) | view_data | M |
+| GET | `/api/fire_archive` | → `Archive`: each fire also carries `tank_psi_max`, `chamber_peak_psi`, `phases` and the served `environment` (contract fixture `fire-archive/list`) | Fire archive | view_data | M |
 | PATCH | `/api/fire_archive/{id}` | patch → `Fire` | Fire archive | send_commands | M |
 | GET | `/api/fire_archive/{id}/thrust` | → `Curve` | Fire archive | view_data | M |
+
+**Burn phases** (GroundStation26 `docs/apogee-planner.md` 8.1). `phases` on a burn report
+or an archived fire: `detector_version`; times in s from the ignition reference
+`ignition_s`, `liquid_start_s`, `transition_s` (the liquid running out) ± `transition_sigma_s`,
+`burnout_s`, `tank_empty_s`; durations `total_burn_s`, `liquid_burn_s`, `vapor_burn_s`;
+`liquid_impulse_ns`, `vapor_impulse_ns`, `liquid_impulse_fraction`, `liquid_avg_thrust_n`,
+`vapor_avg_thrust_n` (absent without trusted thrust); `tank_psi_at_transition`;
+`confidence` (0-1) and `confidence_label` (`high`, `medium`, `low`, `none`); `channels`;
+`evidence` [{channel, knee_s, slope_before, slope_after, fit_gain, window, used, note}];
+`notes`; `markers` [{t_s, label, kind}]. Every field may be absent or null (older
+reports have no `phases`). The UI shows the rows it can fill and draws `markers` on the
+burn's charts with the station's `label`, whatever their `kind`. A flight or burn plan's
+`burn.phases` gives the model's and the predicted (learned) liquid and vapour burn times.
 | GET | `/api/apogee_planner` | → planner `Status` (below) | Apogee planner | view_data | H |
 | PUT | `/api/apogee_planner/settings` | settings → `Status` (merged into the stored settings; the UI sends back every field it was served, including ones it does not model; another `version` → 409) | same | send_commands | M |
 | POST | `/api/apogee_planner/compute` | `{}` → `Plan` | same | send_commands | M |
