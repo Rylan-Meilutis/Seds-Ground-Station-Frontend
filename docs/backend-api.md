@@ -1614,9 +1614,12 @@ and its vehicle (the default or an imported `.ork`, with its recovery). The
 panel shows the band factor by factor, the landing zone ("Show trajectory and
 landing zone on the map" fetches `GET /api/flight_plans/{landing_zone.flight_plan_id}`
 and draws it on the Map tab), the OpenRocket check, and the station limits.
-"Use as fill targets…" (`POST /api/apogee_planner/apply {plan_id}`) is enabled
+"Set as fill targets…" (`POST /api/apogee_planner/apply {plan_id}`) is enabled
 only when a manual fill-target edit would be (command permission; Actions
 enabled when the layout requires it) and the station's `apply_preview.allowed`
-is true; its confirmation lists old → new, every warning and the plan it came
-from. Shapes: [backend-contract.md](backend-contract.md) section 5.8.1; the
+is true; its confirmation lists old → new, every warning, the station's supply
+warning the new nitrous pressure target would raise (`apply_preview.supply_warnings`,
+the station's wording) and the plan it came from. The regulator set pressures it
+plans against are the station parameters; changing one makes the plan stale and
+the station refuses to apply it until it is computed again. Shapes: [backend-contract.md](backend-contract.md) section 5.8.1; the
 station's documentation: GroundStation26 `docs/apogee-planner.md`.

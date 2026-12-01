@@ -261,9 +261,9 @@ fn station_status(preview: serde_json::Value) -> Status {
             {"factor": "fill", "label": "fill cutoff ±0.07 kg", "minus_apogee_m": 3020.0, "plus_apogee_m": 3080.0, "sigma_m": 30.0}],
         "apogee_per_kg_m": 430.0,
         "limits": {"max_fill_kg": 8.9, "min_fill_kg": 4.1, "max_supercharge_psi": 750.0, "vapour_pressure_psi": 640.0,
-            "limit_sources": ["planner MEOP 750 psi", "N2 regulator set pressure 1000 psi (station default)"],
+            "limit_sources": ["planner MEOP 750 psi", "N2 regulator set pressure 1000 psi (station parameters)"],
             "fill_limit_sources": ["Launch mass window 4.00..9.00 kg less the ±0.07 kg fill tolerance"],
-            "regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station default"},
+            "regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station parameters"},
             "launch_mass_window_kg": [4.0, 9.0]},
         "landing_zone": {"flight_plan_id": "fp-1767225600000-1a2b3c4d", "landing": {"lat_deg": 31.7612, "lon_deg": -102.0371},
             "landing_ellipse": {"semi_major_m": 640.0, "semi_minor_m": 210.0, "major_bearing_deg": 95.0}, "samples": 50, "compute_ms": 40.0},
@@ -282,7 +282,7 @@ fn station_status(preview: serde_json::Value) -> Status {
         "available_fires": [
             {"id": "2026-11-16_static", "label": "2026-11-16 static fire", "fill_kg": 5.65, "impulse_ns": 9192.0, "impulse_sigma_ns": 900.0, "has_thrust_curve": true, "selected": true},
             {"id": "2026-12-01_static", "label": "2026-12-01 static fire", "fill_kg": 7.0, "impulse_ns": 11000.0, "impulse_sigma_ns": 600.0, "has_thrust_curve": true, "selected": true}],
-        "station_limits": {"regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station default"}, "launch_mass_window_kg": [4.0, 9.0], "fill_tolerance_kg": 0.07},
+        "station_limits": {"regulators": {"n2_psi": 1000.0, "n2o_psi": 750.0, "source": "station parameters"}, "launch_mass_window_kg": [4.0, 9.0], "fill_tolerance_kg": 0.07},
         "station_pressure": {"pressure_pa": 90512.0, "age_s": 3.0, "source": "FC barometer"},
         "weather_fetch": {"last_error": "Forecast request failed: offline"},
         "recovery": {"source": "ork", "devices": [{"name": "Reefed Parachute", "kind": "parachute", "cd": 0.55, "area_m2": 2.48, "deploy_event": "apogee"},
@@ -310,10 +310,10 @@ fn preview(allowed: bool, refusal: Option<&str>, warnings: &[&str]) -> serde_jso
 }
 
 #[test]
-fn use_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
+fn set_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
     let ok = station_status(preview(true, None, &[]));
     let page = render_gated(false, true, true, ok.clone());
-    assert!(page.contains("Use as fill targets"), "{page}");
+    assert!(page.contains("Set as fill targets"), "{page}");
     assert!(!page.contains("data-apply-disabled-reason"), "{page}");
     // Without command permission, and with Actions disabled: the manual-edit gate.
     assert!(
@@ -326,7 +326,7 @@ fn use_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
         "{off}"
     );
     // The station refuses (above the regulator): its reason, never a silent clamp.
-    let reason = "The plan's supercharge (800 psi) is above the N2 regulator set pressure (700 psi): raise the regulator setting and compute again, or set the targets by hand.";
+    let reason = "The plan's supercharge 800 psi is above the N2 regulator set pressure 700 psi; it can't be reached. Raise the regulator setting and compute again, or set the targets by hand.";
     let refused = render_gated(
         false,
         true,
@@ -334,7 +334,7 @@ fn use_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
         station_status(preview(false, Some(reason), &[])),
     );
     assert!(
-        refused.contains("N2 regulator set pressure (700 psi)"),
+        refused.contains("N2 regulator set pressure 700 psi"),
         "{refused}"
     );
     // The confirmation: old → new, each warning, the plan it came from, nothing else changes.
@@ -351,6 +351,25 @@ fn use_as_fill_targets_follows_the_manual_edit_gate_and_the_station() {
     assert!(lines[2].starts_with("Warning: The N2O regulator"));
     assert!(lines[3].starts_with("From: Plan plan-1"));
     assert!(lines.last().unwrap().contains("The fill is not started"));
+}
+
+#[test]
+fn supply_warnings_the_plan_would_raise_are_shown_in_the_stations_words() {
+    let station = "N2O fill target 800 psi is above the N2O regulator set pressure 750 psi; it can't be reached.";
+    let mut value = preview(true, None, &[]);
+    value["supply_warnings"] = json!([station]);
+    let status = station_status(value);
+    let lines = preview_lines(status.apply_preview.as_ref().unwrap());
+    assert!(
+        lines.contains(&format!("Supply warning once applied: {station}")),
+        "{lines:?}"
+    );
+    let page = render_gated(false, true, true, status);
+    assert!(page.contains("data-apply-supply-warning"), "{page}");
+    assert_eq!(page.matches("N2O fill target 800 psi").count(), 1, "{page}");
+    // Older stations send none: nothing is shown.
+    let none = render_gated(false, true, true, station_status(preview(true, None, &[])));
+    assert!(!none.contains("data-apply-supply-warning"));
 }
 
 #[test]
@@ -445,8 +464,8 @@ fn write_browser_preview_fragments() {
             let mut dom = VirtualDom::new_with_props(
                 |lines: Vec<String>| {
                     rsx! {
-                        super::super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Use this plan as the fill targets?".to_string(), lines,
-                            confirm_label: "Use as fill targets".to_string(), busy: false, on_cancel: move |_| {}, on_confirm: move |_| {} }
+                        super::super::igt_view::ConfirmDialog { id: "gs26-apogee-apply-confirm", title: "Set this plan as the fill targets?".to_string(), lines,
+                            confirm_label: "Set as fill targets".to_string(), busy: false, on_cancel: move |_| {}, on_confirm: move |_| {} }
                     }
                 },
                 lines,
