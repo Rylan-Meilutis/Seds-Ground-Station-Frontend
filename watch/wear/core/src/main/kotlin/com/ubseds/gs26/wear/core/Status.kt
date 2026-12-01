@@ -54,7 +54,8 @@ data class ConnectionStatus(
                     StatusLine("Direct to GS · last update ${Format.age(age)} ago", StatusTone.ALERT)
                 route == LinkRoute.DIRECT -> StatusLine("Direct to GS · updated ${Format.age(age)} ago", StatusTone.OK)
                 !lost -> StatusLine("Via phone · updated ${Format.age(age)} ago", StatusTone.OK)
-                phoneReachable -> StatusLine("Phone reachable · no update for ${Format.age(age)}", StatusTone.WARN)
+                // In range but silent: the phone app is suspended, closed or lost its watch link.
+                phoneReachable -> StatusLine("Open GS on the phone · no update for ${Format.age(age)}", StatusTone.WARN)
                 else -> StatusLine("Phone not reachable · last update ${Format.age(age)} ago", StatusTone.ALERT)
             }
             return ConnectionStatus(phone, stationLine(snapshot), lost && !phoneReachable, if (lost) directLine(direct) else null)

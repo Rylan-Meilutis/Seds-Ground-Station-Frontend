@@ -174,6 +174,53 @@ class ActionsTabAlwaysThere(unittest.TestCase):
         self.assertNotIn("EditChip(", data_tab)
 
 
+class ActionsSwitchAndPlainButtons(unittest.TestCase):
+    """The watch's own Actions switch heads the Actions tab, is the last gate
+    before a command leaves the watch, and the buttons carry no description
+    text (names, plus a short reason only while disabled)."""
+
+    WEAR = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear"
+
+    def test_switch_heads_the_actions_tab_with_a_confirmation(self):
+        page = read(APP / "ActionsPage.swift")
+        body = page[page.index("var body: some View"):page.index("private func content(")]
+        self.assertIn("ActionsSwitchButton()", body)
+        switch = page[page.index("struct ActionsSwitchButton"):]
+        self.assertIn(".confirmationDialog(", switch)
+        self.assertIn("setActionsEnabled(!on)", switch)
+        self.assertNotIn("digitalCrown", switch)
+        wear = read(self.WEAR / "ui/Actions.kt")
+        tab = wear[wear.index("fun ActionsTab("):wear.index("private fun ActionsSwitchChip(")]
+        self.assertIn("ActionsSwitchChip(", tab)
+        self.assertIn("ActionsSwitchConfirm(", tab)
+        self.assertNotIn("onRotaryScrollEvent", tab)
+
+    def test_switch_is_the_last_gate_on_the_only_command_path(self):
+        swift = read(APP / "DirectLink.swift")
+        send = swift[swift.index("func send(_ cmd: String"):]
+        self.assertLess(send.index("commandGate(actionsEnabled:"), send.index("URLRequest("))
+        kotlin = read(self.WEAR / "DirectLink.kt")
+        send = kotlin[kotlin.index("suspend fun send(cmd: String)"):]
+        self.assertLess(send.index("commandGate("), send.index("request(\"POST\""))
+        # Stored on the watch only, never in the synced settings document.
+        for settings in [read(CORE / "Settings.swift"),
+                         read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/Settings.kt"),
+                         read(ROOT / "src/telemetry_dashboard/watch_companion/settings.rs")]:
+            self.assertNotIn("actions_enabled", settings)
+        # The buttons follow it everywhere (Actions tab, dashboard, cards).
+        self.assertIn("actionsEnabled: link.direct.actionsEnabled", read(APP / "ActionsView.swift"))
+        self.assertIn("action.unavailable, actionsEnabled)", read(self.WEAR / "ui/Actions.kt"))
+
+    def test_buttons_carry_no_description_text(self):
+        grid = read(APP / "ActionsView.swift")
+        for source in [grid, read(self.WEAR / "ui/Actions.kt")]:
+            self.assertNotIn("text.title", source)
+            self.assertNotIn("text.message", source)
+        tile = grid[grid.index("struct ActionTile"):grid.index("struct ConfirmPanel")]
+        self.assertIn("if !state.enabled, let note = state.note", tile)
+        self.assertIn("state.note?.takeIf { !state.enabled }", read(self.WEAR / "ui/Actions.kt"))
+
+
 class LayoutEditor(unittest.TestCase):
     def test_drag_to_reorder_add_remove_and_confirmed_done(self):
         editor = read(APP / "LayoutEditor.swift")

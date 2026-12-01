@@ -186,3 +186,48 @@ public func actionsSettingsNotes(snapshot: Snapshot?, rows: [ActionSettingsRow],
     notes.append("Every press asks to confirm; the station checks it like a phone press.")
     return notes
 }
+
+// MARK: Actions on/off switch (the Actions tab's header)
+
+/// Where a watch keeps its own values (UserDefaults on the watch; an
+/// in-memory store in tests).
+public protocol LocalStore: AnyObject {
+    func bool(forKey key: String) -> Bool?
+    func set(_ value: Bool, forKey key: String)
+}
+
+/// The watch's own "Actions on/off" switch. Stored on the watch only (never
+/// in the synced settings document), so it works without the phone,
+/// survives restarts and no phone push or settings sync can change it.
+/// Off is the safe state: every action button is disabled ("Actions off")
+/// and `commandGate` refuses every press before anything is sent, on any
+/// path. On by default.
+public final class ActionsSwitch {
+    public static let storageKey = "gs26_actions_enabled"
+    private let store: LocalStore
+
+    public init(store: LocalStore) {
+        self.store = store
+    }
+
+    public var enabled: Bool { store.bool(forKey: Self.storageKey) ?? true }
+
+    public func set(_ enabled: Bool) {
+        store.set(enabled, forKey: Self.storageKey)
+    }
+}
+
+/// Note on every action button while the switch is off.
+public let actionsOffNote = "Actions off"
+
+/// The last check before a command leaves the watch: nil lets it go,
+/// otherwise the refusal to show. The watch sends commands only itself
+/// (`POST /api/command` with its token); the phone relays none.
+public func commandGate(actionsEnabled: Bool) -> ActionResult? {
+    actionsEnabled ? nil : ActionResult(.refused, "Not sent: actions are off on this watch.")
+}
+
+/// The header switch's confirmation: a deliberate tap, then this.
+public func actionsSwitchPrompt(turningOn: Bool) -> (title: String, button: String) {
+    turningOn ? ("Turn watch actions on?", "Turn on") : ("Turn watch actions off?", "Turn off")
+}

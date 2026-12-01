@@ -402,6 +402,11 @@ pub enum WatchMessage {
     Hello {
         #[serde(default)]
         app: Option<super::watch_app::WatchApp>,
+        /// The watch holds a direct-link token. `false` (a reinstalled or
+        /// reset watch app) makes the phone resend its provisioning; absent
+        /// from older builds.
+        #[serde(default)]
+        direct: Option<bool>,
     },
     /// Watch app foreground state; raises or lowers the update rate.
     Activity {
@@ -455,7 +460,17 @@ mod tests {
     fn watch_messages_parse_strictly() {
         assert_eq!(
             WatchMessage::parse(r#"{"v":1,"type":"hello"}"#),
-            Some(WatchMessage::Hello { app: None })
+            Some(WatchMessage::Hello {
+                app: None,
+                direct: None
+            })
+        );
+        assert_eq!(
+            WatchMessage::parse(r#"{"v":1,"type":"hello","direct":false}"#),
+            Some(WatchMessage::Hello {
+                app: None,
+                direct: Some(false)
+            })
         );
         assert_eq!(
             WatchMessage::parse(
@@ -466,7 +481,8 @@ mod tests {
                     platform: "watchos".into(),
                     version: "0.4.0".into(),
                     build: "43".into(),
-                })
+                }),
+                direct: None,
             })
         );
         assert_eq!(

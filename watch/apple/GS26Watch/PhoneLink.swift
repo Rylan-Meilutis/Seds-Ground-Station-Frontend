@@ -335,7 +335,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         let now = currentTimeMs()
         guard now - lastHelloMs >= minIntervalMs else { return false }
         lastHelloMs = now
-        send(.hello(app: Self.appInfo))
+        send(.hello(app: Self.appInfo, direct: direct.configured))
         return true
     }
 
@@ -356,7 +356,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         if let last = lastDemandHelloMs, now - last < phoneDemandHelloMinIntervalMs { return }
         lastDemandHelloMs = now
         lastHelloMs = now
-        send(.hello(app: Self.appInfo), demand: true)
+        send(.hello(app: Self.appInfo, direct: direct.configured), demand: true)
     }
 
     private var lastDemandHelloMs: Int64?

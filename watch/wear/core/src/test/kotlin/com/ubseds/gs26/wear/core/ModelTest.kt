@@ -85,6 +85,8 @@ class ModelTest {
 
     @Test
     fun outgoingMessagesAreOnlyTheThreeAllowedTypes() {
+        // A watch without its direct-link token says so (the phone resends it).
+        assertEquals("false", Json.parseToJsonElement(Protocol.helloMessage(direct = false)).jsonObject["direct"].toString())
         val hello = Json.parseToJsonElement(Protocol.helloMessage()).jsonObject
         assertEquals("hello", hello["type"]!!.jsonPrimitive.content)
         assertEquals(1, hello["v"]!!.jsonPrimitive.content.toInt())

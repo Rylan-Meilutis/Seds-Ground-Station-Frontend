@@ -19,6 +19,19 @@ struct ActionsPage: View {
 
     var body: some View {
         let screens = actionGridPages(page.actions)
+        VStack(spacing: 2) {
+            // The watch's own Actions switch, above the grid: a deliberate
+            // tap and a confirmation, never the crown (the crown pages the grid).
+            ActionsSwitchButton()
+            content(screens)
+        }
+        .onChange(of: screens.count) {
+            if selection >= screens.count { selection = 0 }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ screens: [ActionGridPage]) -> some View {
         Group {
             if screens.isEmpty {
                 // Nothing to list yet; why is in Settings › Actions.
@@ -41,8 +54,36 @@ struct ActionsPage: View {
                 .tabViewStyle(.verticalPage)
             }
         }
-        .onChange(of: screens.count) {
-            if selection >= screens.count { selection = 0 }
+    }
+}
+
+/// "Actions on" / "Actions off": the watch's own switch (WatchCore
+/// `ActionsSwitch`), stored on the watch, never synced. Off greys out every
+/// action button on the watch and `DirectLink.send` refuses every command
+/// until it is turned on here again.
+struct ActionsSwitchButton: View {
+    @EnvironmentObject private var link: PhoneLink
+    @State private var asking = false
+
+    var body: some View {
+        let on = link.direct.actionsEnabled
+        let prompt = actionsSwitchPrompt(turningOn: !on)
+        Button {
+            asking = true
+        } label: {
+            Label(on ? "Actions on" : actionsOffNote, systemImage: on ? "checkmark.shield" : "lock.fill")
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .tint(on ? .green : .orange)
+        .frame(height: 26)
+        .accessibilityLabel(on ? "Watch actions are on" : "Watch actions are off")
+        .accessibilityHint(prompt.title)
+        .confirmationDialog(prompt.title, isPresented: $asking, titleVisibility: .visible) {
+            Button(prompt.button, role: on ? .destructive : nil) { link.direct.setActionsEnabled(!on) }
+            Button("Cancel", role: .cancel) {}
         }
     }
 }

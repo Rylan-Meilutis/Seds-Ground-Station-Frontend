@@ -19,6 +19,11 @@ pub struct LinkState {
     /// it once the Data Layer answered). Until then `paired` and
     /// `installed` are unknown and read as false.
     pub activated: bool,
+    /// The OS just reported the watch app as not installed although the
+    /// watch was installed or talked to this phone moments ago; the phone
+    /// keeps the link and retries (`InstallHold`). Bit 32, set on the Rust
+    /// side only.
+    pub retrying: bool,
     /// The raw bits, for diagnostics.
     pub bits: i32,
 }
@@ -31,11 +36,15 @@ impl LinkState {
             installed: bits & 4 != 0,
             reachable: bits & 8 != 0,
             activated: bits & 16 != 0,
+            retrying: bits & 32 != 0,
             bits,
         }
     }
 
     pub fn summary(self) -> &'static str {
+        if self.retrying {
+            return "Watch link lost, retrying";
+        }
         match (self.supported, self.paired, self.installed, self.reachable) {
             (false, ..) => "Watch apps pair with the iOS and Android apps",
             (true, false, ..) if !self.activated => "Connecting to the watch service…",
@@ -57,7 +66,11 @@ impl LinkState {
             flag(self.paired, "paired", "not paired"),
             flag(self.installed, "app installed", "app not installed"),
             flag(self.reachable, "reachable", "not reachable"),
-        )
+        ) + if self.retrying {
+            ", install state unconfirmed (retrying)"
+        } else {
+            ""
+        }
     }
 }
 
@@ -361,7 +374,11 @@ pub fn tiles_delivered(json: &str) {
 /// queue: iOS key `gs26_watch_voice`, Android path `/gs26/watch_voice`).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn take_voice() -> Option<String> {
-    imp::take_voice()
+    let message = imp::take_voice();
+    if message.is_some() {
+        note_watch_heard();
+    }
+    message
 }
 
 /// Voice chat relay, phone → watch: delivered only while the watch is
@@ -372,9 +389,78 @@ pub fn send_voice(json: &str) {
     imp::send_voice(json);
 }
 
-/// Drains at most `max` queued watch messages.
+/// Drains at most `max` queued watch messages. Anything received proves
+/// the watch app is installed and running (`InstallHold`).
 pub fn take_incoming(max: usize) -> Vec<String> {
-    (0..max).map_while(|_| imp::take_incoming()).collect()
+    let messages: Vec<String> = (0..max).map_while(|_| imp::take_incoming()).collect();
+    if !messages.is_empty() {
+        note_watch_heard();
+    }
+    messages
+}
+
+/// How long the phone keeps treating the watch app as installed after the
+/// OS last said so, or after the watch last sent anything, while the OS
+/// now says it is not (the watch stays paired). iOS reports
+/// `isWatchAppInstalled = NO` after a failed or late companion install
+/// (appconduitd) while the watch app is installed and running; a real
+/// uninstall shows once this has passed without a word from the watch.
+pub const INSTALL_HOLD_MS: f64 = 10.0 * 60_000.0;
+
+/// Never treats one "not installed" as final: while the watch is paired
+/// and was installed, or messaged this phone, within [`INSTALL_HOLD_MS`],
+/// the link reads as installed with `retrying` set ("Watch link lost,
+/// retrying"), so the phone keeps publishing, keeps the watch's settings
+/// and its direct-link token, and resumes at once when the watch messages
+/// it. Unpairing is never masked.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InstallHold {
+    last_installed_ms: Option<f64>,
+    last_heard_ms: Option<f64>,
+}
+
+impl InstallHold {
+    /// The watch app sent the phone something.
+    pub fn heard(&mut self, now_ms: f64) {
+        self.last_heard_ms = Some(now_ms);
+    }
+
+    pub fn apply(&mut self, raw: LinkState, now_ms: f64) -> LinkState {
+        if !(raw.supported && raw.activated && raw.paired) {
+            // Unpaired (or the session is not up yet): nothing to hold.
+            if raw.activated && !raw.paired {
+                *self = Self::default();
+            }
+            return raw;
+        }
+        if raw.installed {
+            self.last_installed_ms = Some(now_ms);
+            return raw;
+        }
+        let last = match (self.last_installed_ms, self.last_heard_ms) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        if last.is_some_and(|at| now_ms - at < INSTALL_HOLD_MS) {
+            LinkState::from_bits(raw.bits | 4 | 32)
+        } else {
+            raw
+        }
+    }
+}
+
+static INSTALL_HOLD: std::sync::Mutex<InstallHold> = std::sync::Mutex::new(InstallHold {
+    last_installed_ms: None,
+    last_heard_ms: None,
+});
+
+/// Something arrived from the watch app (a message, a queued transfer or
+/// voice): it is installed and running.
+pub fn note_watch_heard() {
+    let now = crate::telemetry_dashboard::monotonic_now_ms();
+    if let Ok(mut hold) = INSTALL_HOLD.lock() {
+        hold.heard(now);
+    }
 }
 
 /// How long a watch that was reachable still counts as reachable. iOS
@@ -419,8 +505,12 @@ static REACHABILITY: std::sync::Mutex<ReachabilityFilter> =
     });
 
 pub fn link_state() -> LinkState {
-    let raw = LinkState::from_bits(imp::state_bits());
     let now = crate::telemetry_dashboard::monotonic_now_ms();
+    let native = LinkState::from_bits(imp::state_bits());
+    let raw = INSTALL_HOLD
+        .lock()
+        .map(|mut hold| hold.apply(native, now))
+        .unwrap_or(native);
     REACHABILITY
         .lock()
         .map(|mut filter| filter.apply(raw, now))
@@ -456,6 +546,42 @@ mod tests {
         assert_eq!(filter.apply(open, 20_000.0), open);
         let unpaired = LinkState::from_bits(1 | 16);
         assert_eq!(filter.apply(unpaired, 20_500.0), unpaired);
+    }
+
+    #[test]
+    fn a_not_installed_flip_while_the_watch_was_there_keeps_the_link() {
+        let mut hold = InstallHold::default();
+        let open = LinkState::from_bits(0x1f);
+        // Installed and reachable, then iOS says "not installed" (0x1b,
+        // then 0x13) after a failed companion install: no stop.
+        assert_eq!(hold.apply(open, 0.0), open);
+        for (bits, t) in [(0x1b, 1_000.0), (0x13, 2_000.0), (0x13, 300_000.0)] {
+            let held = hold.apply(LinkState::from_bits(bits), t);
+            assert!(held.installed && held.retrying, "t={t}");
+            assert_eq!(held.summary(), "Watch link lost, retrying");
+            assert!(held.debug_text().ends_with("(retrying)"));
+            assert!(crate::telemetry_dashboard::watch_companion::settings_eligible(true, held));
+        }
+        // Confirmed only once it lasts without a word from the watch.
+        let gone = hold.apply(LinkState::from_bits(0x13), INSTALL_HOLD_MS + 1.0);
+        assert!(!gone.installed && !gone.retrying);
+        assert_eq!(gone.summary(), "Watch app not installed");
+        // The watch messages the phone: back at once, still flagged until
+        // the OS agrees, then a plain link again.
+        hold.heard(INSTALL_HOLD_MS + 5_000.0);
+        let back = hold.apply(LinkState::from_bits(0x13), INSTALL_HOLD_MS + 5_001.0);
+        assert!(back.installed && back.retrying);
+        let ok = hold.apply(open, INSTALL_HOLD_MS + 6_000.0);
+        assert_eq!(ok, open);
+        assert!(!ok.retrying);
+        // Unpairing is never masked, and forgets the watch.
+        let unpaired = LinkState::from_bits(0x11);
+        assert_eq!(hold.apply(unpaired, INSTALL_HOLD_MS + 7_000.0), unpaired);
+        let fresh = LinkState::from_bits(0x13);
+        assert_eq!(hold.apply(fresh, INSTALL_HOLD_MS + 8_000.0), fresh);
+        // A phone that never saw the app installed believes the OS.
+        let mut new = InstallHold::default();
+        assert_eq!(new.apply(fresh, 0.0), fresh);
     }
 
     #[test]

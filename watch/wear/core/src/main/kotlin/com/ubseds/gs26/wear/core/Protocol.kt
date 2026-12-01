@@ -50,9 +50,12 @@ object Protocol {
 
     // The watch only ever sends these messages. `hello` and `activity`
     // carry this app's version (the phone logs and shows it).
-    fun helloMessage(app: WatchAppInfo? = null): String = buildJsonObject {
+    // `direct`: this watch holds a direct-link token; false (a reinstalled or
+    // reset app) makes the phone send its provisioning again.
+    fun helloMessage(app: WatchAppInfo? = null, direct: Boolean? = null): String = buildJsonObject {
         put("v", VERSION); put("type", "hello")
         if (app != null) put("app", app.json())
+        if (direct != null) put("direct", direct)
     }.toString()
 
     fun activityMessage(foreground: Boolean, page: String?, app: WatchAppInfo? = null): String = buildJsonObject {

@@ -115,3 +115,29 @@ class WatchMapTileDelivery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstallStateIsNotTrustedAlone(unittest.TestCase):
+    """A failed or late companion install makes iOS report the watch app as
+    not installed while it runs: the phone keeps the link (bridge.rs
+    InstallHold) and the iOS bridge keeps delivering."""
+
+    def test_ios_bridge_publishes_and_provisions_without_the_installed_flag(self):
+        bridge = (ROOT / "assets/WatchBridge.m").read_text(encoding="utf-8")
+        publish = bridge[bridge.index("- (void)publish:"):bridge.index("- (void)setProvisionJSON:")]
+        self.assertNotIn("!session.isWatchAppInstalled", publish)
+        self.assertIn("if (!session.isPaired)", publish)
+        provision = bridge[bridge.index("- (void)setProvisionJSON:"):bridge.index("#pragma mark Map background")]
+        self.assertNotIn("isEqualToString", provision)
+        self.assertNotIn("isWatchAppInstalled) {", provision)
+        # A message from the watch delivers what waited.
+        received = bridge[bridge.index("didReceiveUserInfo:"):]
+        self.assertIn("flushPending", received[:400])
+
+    def test_rust_holds_the_install_state_and_resends_provisioning(self):
+        rust = (ROOT / "src/telemetry_dashboard/watch_companion/bridge.rs").read_text(encoding="utf-8")
+        self.assertIn("pub struct InstallHold", rust)
+        self.assertIn("Watch link lost, retrying", rust)
+        self.assertIn("note_watch_heard()", rust[rust.index("pub fn take_incoming("):])
+        publisher = (ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs").read_text(encoding="utf-8")
+        self.assertIn("super::provision_needed()", publisher)

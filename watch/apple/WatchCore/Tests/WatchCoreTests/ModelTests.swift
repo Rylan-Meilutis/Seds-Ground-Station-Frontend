@@ -82,6 +82,8 @@ final class ModelTests: XCTestCase {
 
     func testOutgoingMessages() throws {
         XCTAssertEqual(WatchMessage.hello(app: nil).json(), #"{"type":"hello","v":1}"#)
+        // A watch without its direct-link token says so (the phone resends it).
+        XCTAssertEqual(WatchMessage.hello(app: nil, direct: false).json(), #"{"direct":false,"type":"hello","v":1}"#)
         let app = WatchAppInfo(version: "0.4.0", build: "43")
         XCTAssertEqual(WatchMessage.hello(app: app).json(),
                        #"{"app":{"build":"43","platform":"watchos","version":"0.4.0"},"type":"hello","v":1}"#)

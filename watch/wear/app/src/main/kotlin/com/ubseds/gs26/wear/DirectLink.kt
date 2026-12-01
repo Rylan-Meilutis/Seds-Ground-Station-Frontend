@@ -8,6 +8,9 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
 import com.ubseds.gs26.wear.core.ActionResult
+import com.ubseds.gs26.wear.core.ActionsSwitch
+import com.ubseds.gs26.wear.core.LocalStore
+import com.ubseds.gs26.wear.core.commandGate
 import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectProvision
 import com.ubseds.gs26.wear.core.Protocol
@@ -62,6 +65,22 @@ class DirectLink private constructor(context: Context) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /**
+     * The watch's own Actions switch (Actions tab header), stored on the
+     * watch only and never part of the provisioning or the synced settings.
+     * Off: [send] refuses every command (core `commandGate`); this is the
+     * only way a command leaves the watch.
+     */
+    private val actionsSwitch = ActionsSwitch(PrefsStore(app.getSharedPreferences("gs26_watch_local", Context.MODE_PRIVATE)))
+    private val _actionsEnabled = MutableStateFlow(actionsSwitch.enabled)
+    val actionsEnabled: StateFlow<Boolean> = _actionsEnabled.asStateFlow()
+
+    /** The Actions tab's switch, after the user confirmed it there. */
+    fun setActionsEnabled(enabled: Boolean) {
+        actionsSwitch.set(enabled)
+        _actionsEnabled.value = actionsSwitch.enabled
+    }
+
     private fun load(): State {
         val stored = prefs.getString(KEY_PROVISION, null)?.let {
             runCatching { Protocol.json.decodeFromString(DirectProvision.serializer(), it) }.getOrNull()
@@ -113,6 +132,8 @@ class DirectLink private constructor(context: Context) {
 
     /** Sends one page action after the on-watch confirmation; never retried. */
     suspend fun send(cmd: String): ActionResult {
+        // The watch's Actions switch is off: nothing leaves the watch.
+        commandGate(actionsSwitch.enabled)?.let { return it }
         val p = _state.value.provision
         val token = p?.token
         if (p == null || !p.configured || token == null) {
@@ -279,5 +300,14 @@ private class TokenStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val KEY = "token"
+    }
+}
+
+/** SharedPreferences as the watch's local store (core `LocalStore`). */
+class PrefsStore(private val prefs: android.content.SharedPreferences) : LocalStore {
+    override fun getBoolean(key: String): Boolean? = if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+
+    override fun putBoolean(key: String, value: Boolean) {
+        prefs.edit { putBoolean(key, value) }
     }
 }

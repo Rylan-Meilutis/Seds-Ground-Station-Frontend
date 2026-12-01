@@ -198,7 +198,7 @@ class PhoneLink private constructor(context: Context) :
         scope.launch { readDirectProvision() }
         scope.launch { readMapItems() }
         scope.launch { refreshReachable() }
-        send(Protocol.helloMessage(appInfo))
+        send(Protocol.helloMessage(appInfo, direct = direct.state.value.configured))
     }
 
     @Synchronized
