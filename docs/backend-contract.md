@@ -850,7 +850,7 @@ and `drogue_delay_s`.
   item below) and `estimate {label: "Estimate, not a measurement", advisory:
   true, updated_ms, basis[]}`: the items it stands on, each with a `kind` —
   `gps_fix {source, t_ms, age_s, alt_msl_m}`, `weather {provider, choice,
-  fetched_ms, valid_time_ms, age_s}` (choice in words: the applied plan's, a
+  fetched_ms, valid_time_ms, age_s}` (the times null for manual weather) (choice in words: the applied plan's, a
   forecast refreshed since the plan, ...), `measured_wind {layers, fixes,
   from_agl_m, to_agl_m}` (winds the flight measured under its canopies),
   `descent_rate {canopy, measured_mps, model_mps, scale}`, `baro {t_ms, age_s,
