@@ -17,16 +17,16 @@ import WatchCore
 /// compass, as in the simulator, or an uncalibrated one) the map stays
 /// north-up, the orientation button shows north-up and cannot turn
 /// heading-up on, and the dot has no facing wedge; heading-up comes back
-/// when a heading arrives. The Digital Crown zooms
-/// (a detent and a haptic tick per zoom level, within the cached levels).
-/// Swipes always belong to the page `TabView`, so the page is left like any
-/// other: the map takes no drag until the pan button (3 o'clock, upper)
-/// turns pan mode on; then a drag pans and stops following and dragging the
-/// orientation button turns the map (watchOS has no two-finger rotation).
-/// Pan mode ends with the same button (a check mark), the locate button,
-/// leaving the page, or 10 s without a drag; with VoiceOver it is not
-/// offered. The button at 9 o'clock shows north and switches north-up /
-/// heading-up. The lower button at 3 o'clock re-centres on the
+/// when a heading arrives. The Digital Crown zooms (a detent and a haptic
+/// tick per zoom level; its range is exactly the zoom range, WatchCore
+/// `MapCamera.crownRange`, and no crown indicator is shown). Like a maps
+/// app, a drag on the map pans it and stops following (WatchCore `MapDrag`;
+/// the map's drag wins over the page `TabView` inside the map); a swipe
+/// starting at the left or right edge changes page (without the map, every
+/// swipe does, as on other pages). Dragging the orientation button around the face
+/// turns the map (watchOS has no two-finger rotation). The button at
+/// 9 o'clock shows north and switches north-up / heading-up. The button at
+/// 3 o'clock re-centres on the
 /// watch (while following: back to the fitted zoom). The watch dot carries
 /// a wedge for the way the watch faces and an arrow toward the target on
 /// screen. The text never crosses the buttons (WatchCore `CompassLayout`):
@@ -46,6 +46,9 @@ struct CompassPage: View {
     let visible: Bool
     /// The page's opt-in action buttons, pinned below the content.
     var actions: [PageAction] = []
+    /// Changes page by -1 / +1 (an edge swipe on the map, which the pager
+    /// does not see because the map's drag takes the touch).
+    var turnPage: (Int) -> Void = { _ in }
 
     @EnvironmentObject private var link: PhoneLink
     @EnvironmentObject private var location: LocationService
@@ -55,24 +58,24 @@ struct CompassPage: View {
     @State private var crownOffset = 0.0
     /// Pan: the drag's translation already applied.
     @State private var appliedDrag = CGSize.zero
+    /// What the current drag on the map does, fixed where it started.
+    @State private var dragKind: MapDrag?
     /// Rotate control: where the finger was last, nil before it moves.
     @State private var turnFrom: CGPoint?
     @FocusState private var crownFocused: Bool
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     /// The map buttons; `CompassLayout` keeps the text clear of them.
     private static let controls = CompassControls(size: 28, step: 34, leftMargin: 6, rightMargin: 6)
     private static let controlSize = CGFloat(controls.size)
     /// Room for the opt-in page buttons under the map.
     private static let footerHeight: CGFloat = 50
-    /// Centre-to-centre distance of the pan and locate buttons (3 o'clock).
-    private static let controlStep = CGFloat(controls.step)
     private static let space = "compassMap"
     /// The smallest map frame drawn: the first layout pass can report a
     /// zero or partial size, which would put the watch dot off centre.
     private static let minMapSide: CGFloat = 40
 
     var body: some View {
+        let crown = crownRange
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let nowMs = currentTimeMs(context.date)
             let user = userPosition(nowMs: nowMs)
@@ -124,30 +127,42 @@ struct CompassPage: View {
         }
         .focusable(mapAllowed)
         .focused($crownFocused)
-        .digitalCrownRotation($crownOffset, from: zoomRange.lowerBound - MapTiles.maxFitZoom,
-                              through: zoomRange.upperBound - MapTiles.minFitZoom, by: 1,
+        // Whole zoom levels from the fitted zoom, exactly as far as the zoom
+        // changes (no dead travel at either end), with no crown indicator.
+        .digitalCrownRotation($crownOffset, from: crown.lowerBound, through: crown.upperBound, by: 1,
                               sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+        .digitalCrownAccessory(.hidden)
         .onChange(of: crownOffset) {
-            // Only as far as the zoom still changes.
-            camera.zoomOffset = MapCamera.clampedOffset(crownOffset, fit: fittedZoom(nowMs: currentTimeMs()),
-                                                        range: zoomRange)
+            camera.zoomOffset = MapCamera.crownOffset(crownOffset, fit: fittedZoom(nowMs: currentTimeMs()),
+                                                      range: zoomRange)
+        }
+        .onChange(of: crown) { _, range in
+            // The fitted zoom moved (walking, another target): stay inside.
+            let kept = min(max(crownOffset, range.lowerBound), range.upperBound)
+            if kept != crownOffset { crownOffset = kept }
         }
         .onChange(of: camera.zoomOffset) {
             // Back to the fitted zoom (new target, locate): the crown too.
-            if camera.zoomOffset == 0 { crownOffset = 0 }
+            if camera.zoomOffset == 0 {
+                crownOffset = MapCamera.crownOffset(0, fit: fittedZoom(nowMs: currentTimeMs()), range: zoomRange)
+            }
         }
         .onAppear { crownFocused = visible }
         .onChange(of: visible) {
             crownFocused = visible
-            if !visible { camera.endPanMode() }
+            if !visible { endDrag() }
         }
-        .onChange(of: voiceOver) { if voiceOver { camera.endPanMode() } }
-        // Pan mode ends 10 s after the last drag (restarted by every drag).
-        .task(id: camera.panMode ? camera.panTouchedMs : -1) {
-            guard camera.panMode else { return }
-            try? await Task.sleep(for: .milliseconds(MapCamera.panIdleMs))
-            camera.endPanIfIdle(nowMs: currentTimeMs())
-        }
+    }
+
+    /// Crown range for the selected target's fitted zoom now.
+    private var crownRange: ClosedRange<Double> {
+        MapCamera.crownRange(fit: fittedZoom(nowMs: currentTimeMs()), range: zoomRange)
+    }
+
+    private func endDrag() {
+        dragKind = nil
+        appliedDrag = .zero
+        turnFrom = nil
     }
 
     private func selectNext(after id: String, in targets: [TargetDisplay]) {
@@ -272,96 +287,70 @@ struct CompassPage: View {
                 size: size,
                 onVisible: { keys in if visible { link.fetchMissingTiles(keys) } }
             )
-            if camera.panMode {
-                // Pan mode (turned on with the pan button): a drag
-                // moves the map with the finger and stops following.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 4)
-                            .onChanged { value in
-                                let dx = value.translation.width - appliedDrag.width
-                                let dy = value.translation.height - appliedDrag.height
-                                appliedDrag = value.translation
-                                camera.pan(dx: Double(dx), dy: Double(dy),
-                                           from: camera.viewCenter(user: follow) ?? center, zoom: zoom,
-                                           headingTrue: heading)
-                                camera.touchPan(nowMs: currentTimeMs())
-                            }
-                            .onEnded { _ in appliedDrag = .zero }
-                    )
-                    .accessibilityHidden(true)
-            } else {
-                // No drag at all: every swipe goes to the page TabView,
-                // so the page can always be left. A tap selects the
-                // next target.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { selectNext(after: selected.id, in: targets) }
-                    .accessibilityHidden(true)
-            }
+            // One finger on the map, as in a maps app: a drag pans it and
+            // stops following, a drag from the left or right edge changes
+            // page, a tap selects the next target. A high-priority gesture,
+            // so inside the map the drag wins over the page TabView.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { selectNext(after: selected.id, in: targets) }
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: CGFloat(MapDrag.minimumDistance),
+                                coordinateSpace: .named(Self.space))
+                        .onChanged { value in
+                            let kind = dragKind ?? MapDrag.kind(startX: Double(value.startLocation.x),
+                                                                width: Double(size.width))
+                            dragKind = kind
+                            guard kind == .pan else { return }
+                            let dx = value.translation.width - appliedDrag.width
+                            let dy = value.translation.height - appliedDrag.height
+                            appliedDrag = value.translation
+                            camera.pan(dx: Double(dx), dy: Double(dy),
+                                       from: camera.viewCenter(user: follow) ?? center, zoom: zoom,
+                                       headingTrue: heading)
+                        }
+                        .onEnded { value in
+                            let step = dragKind?.pageStep(dx: Double(value.translation.width),
+                                                          dy: Double(value.translation.height))
+                            endDrag()
+                            // Only while still on screen: never a second page
+                            // change if the pager itself took the swipe.
+                            if let step, visible { turnPage(step) }
+                        }
+                )
+                .accessibilityHidden(true)
             orientationButton(rotation: rotation, pivot: pivot)
                 .position(x: CGFloat(Self.controls.leftMargin) + Self.controlSize / 2, y: pivot.y)
-            if !voiceOver {
-                panButton
-                    .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2,
-                              y: pivot.y - Self.controlStep / 2)
-            }
             locateButton
-                .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2,
-                          y: voiceOver ? pivot.y : pivot.y + Self.controlStep / 2)
+                .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2, y: pivot.y)
         }
         .coordinateSpace(name: Self.space)
-    }
-
-    /// Pan mode on (four arrows) or off (a check mark, filled blue while on).
-    private var panButton: some View {
-        Button { camera.togglePanMode(nowMs: currentTimeMs()) } label: {
-            ZStack {
-                Circle().fill(camera.panMode ? Color.userBlue : Color.black.opacity(0.75))
-                Circle().strokeBorder(camera.panMode ? Color.userBlue : Color.white.opacity(0.5), lineWidth: 1)
-                Image(systemName: camera.panMode ? "checkmark" : "arrow.up.and.down.and.arrow.left.and.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(camera.panMode ? Color.black : Color.white)
-            }
-            .frame(width: Self.controlSize, height: Self.controlSize)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(camera.panMode ? "Done moving the map" : "Move the map")
     }
 
     /// North on screen (red tip); tap: north-up ↔ heading-up, free →
     /// north-up; drag around the face: the map turns with the finger.
     /// Without a heading it shows north-up with a faint ring: heading-up is
     /// not available until a heading arrives.
-    @ViewBuilder
     private func orientationButton(rotation: Double, pivot: CGPoint) -> some View {
-        let face = orientationFace(rotation: rotation)
-        if camera.panMode {
-            // Pan mode: dragging the button around the face turns the map.
-            face.gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                    .onChanged { value in
-                        let moved = hypot(value.location.x - value.startLocation.x,
-                                          value.location.y - value.startLocation.y) > 4
-                        guard moved || turnFrom != nil else { return }
-                        let from = turnFrom ?? value.startLocation
-                        let deg = MapTiles.turnDeg(pivot: (Double(pivot.x), Double(pivot.y)),
-                                                   from: (Double(from.x), Double(from.y)),
-                                                   to: (Double(value.location.x), Double(value.location.y)))
-                        camera.rotate(byDeg: deg, headingTrue: heading)
-                        camera.touchPan(nowMs: currentTimeMs())
-                        turnFrom = value.location
-                    }
-                    .onEnded { _ in
-                        if turnFrom == nil { camera.tapOrientation(headingAvailable: heading != nil) }
-                        turnFrom = nil
-                    }
-            )
-        } else {
-            // A plain tap target: a swipe starting here still changes page.
-            face.onTapGesture { camera.tapOrientation(headingAvailable: heading != nil) }
-        }
+        // Tap: switch orientation; drag around the face: turn the map.
+        orientationFace(rotation: rotation).highPriorityGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                .onChanged { value in
+                    let moved = hypot(value.location.x - value.startLocation.x,
+                                      value.location.y - value.startLocation.y) > 4
+                    guard moved || turnFrom != nil else { return }
+                    let from = turnFrom ?? value.startLocation
+                    let deg = MapTiles.turnDeg(pivot: (Double(pivot.x), Double(pivot.y)),
+                                               from: (Double(from.x), Double(from.y)),
+                                               to: (Double(value.location.x), Double(value.location.y)))
+                    camera.rotate(byDeg: deg, headingTrue: heading)
+                    turnFrom = value.location
+                }
+                .onEnded { _ in
+                    if turnFrom == nil { camera.tapOrientation(headingAvailable: heading != nil) }
+                    turnFrom = nil
+                }
+        )
     }
 
     private func orientationFace(rotation: Double) -> some View {
@@ -384,7 +373,7 @@ struct CompassPage: View {
     }
 
     /// Filled while following the watch; tap: re-centre and follow, or
-    /// (already following) back to the fitted zoom; ends pan mode.
+    /// (already following) back to the fitted zoom.
     private var locateButton: some View {
         Button { camera.tapLocate() } label: {
             ZStack {
@@ -506,10 +495,9 @@ struct CompassPage: View {
     }
 
     /// The one hint line on the map (the cue on the map replaces the big
-    /// arrow): pan mode, the position, the "look around" radius, or
-    /// calibration. No map tiles and no compass are icons on the status line.
+    /// arrow): the position, the "look around" radius, or calibration. No
+    /// map tiles and no compass are icons on the status line.
     private func mapHint(_ t: TargetDisplay, user: UserPosition?) -> MapHint? {
-        if camera.panMode { return MapHint("Drag to move the map", false) }
         if user?.source == .phone {
             return MapHint(location.denied ? "Phone GPS · allow watch location" : "Phone GPS · no watch fix", true)
         }

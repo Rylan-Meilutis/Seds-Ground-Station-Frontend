@@ -938,8 +938,8 @@ settings) but never got a tile.
 * Camera (`map_view` vectors, `MapCamera` in both cores), with the station
   map's follow and orientation semantics:
   * Follow location (default): the watch stays in the middle (the selected
-    target before the first fix). In pan mode a drag pans the map with the finger and
-    stops following; heading-up then keeps the rotation it had, like the
+    target before the first fix). A drag pans the map with the finger (Wear
+    OS: in pan mode) and stops following; heading-up then keeps the rotation it had, like the
     station map, until following again.
   * Orientation: heading-up (default; the watch's own compass heading at the
     top), north-up, or free (turned by hand). Without a heading (no compass,
@@ -953,41 +953,58 @@ settings) but never got a tile.
     only while heading-up was chosen, so after a tap on the orientation
     button (which looks the same without a heading) it disappeared. Rotation follows the fingers: Wear OS turns with two fingers
     (and pinches to zoom); watchOS has no two-finger rotation, so on both
-    platforms, in pan mode, dragging the orientation button around the face
-    turns the map with the finger. Turning by hand keeps following.
+    platforms dragging the orientation button around the face turns the map
+    with the finger (Wear OS: in pan mode). Turning by hand keeps following.
   * Buttons (28 pt/dp, dark, where no text sits): at 9 o'clock the
     orientation button shows north on screen (red tip), blue ring while
     heading-up, a faint ring while there is no heading; tap: north-up →
     heading-up (only with a heading; follows again), heading-up or free →
-    north-up. At 3 o'clock, above, the pan button (four arrows; a blue
-    check mark while pan mode is on) and below it the locate button, filled
-    blue while following; tap: re-centre and follow, or while following
-    back to the fitted zoom; it also ends pan mode.
+    north-up. At 3 o'clock the locate button, filled blue while following;
+    tap: re-centre and follow, or while following back to the fitted zoom.
+    Wear OS also has a pan button above it (four arrows; a blue check mark
+    while pan mode is on), and locate ends pan mode.
   * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
     zoom from the fitted zoom, a detent and a haptic tick at every whole
     level, within the cached tile levels (`zoom_range`: half a level below
-    the lowest to two above the highest, 10–17 with nothing cached). The
+    the lowest to two above the highest, 10–17 with nothing cached). On the
+    Apple Watch the crown's range is exactly that zoom range
+    (`MapCamera.crownRange`: whole levels from the fitted zoom, the end
+    detents landing on the bounds), so the crown stops where the zoom
+    stops, with no dead travel; the crown indicator is hidden
+    (`digitalCrownAccessory(.hidden)`). Earlier the range ran from the
+    lowest level minus the largest fitted zoom to the highest minus the
+    smallest, wider than the zoom could move. The
     compass page takes crown focus only while it is on screen, so the other
     pages keep their crown scrolling and the cycle page its crown.
-  * Paging and pan mode (`map_view` camera vectors, `MapCamera.panMode`):
-    one-finger swipes always belong to the page pager, so the map page is
-    left like any other page, anywhere on the screen. The map takes a drag
-    only in pan mode: tap the pan button, then drag to move the map (the
-    hint plate says "Drag to move the map"; Wear OS: two fingers turn and
-    pinch at any time). Pan mode ends with the check mark, the locate
-    button, on leaving the page, or 10 s after the last drag
+  * Paging and panning, Apple Watch (`MapDrag`, `MapCameraTests`): like a
+    maps app, a one-finger drag on the map pans it and stops following;
+    the crown zooms. The map's drag is a high-priority gesture, so inside
+    the map it wins over the page `TabView`. A swipe that starts within
+    20 pt of the left or right edge (`MapDrag.pageEdge`) changes page
+    instead: right from the left edge to the previous page, left from the
+    right edge to the next (at least 24 pt, mostly sideways); the page
+    makes that change itself through the root pager (`MapDrag.page`), since
+    the map's drag holds the touch. There is no pan button or pan mode. A
+    tap on the map selects the next target; dragging the orientation
+    button turns the map. Without the map the page behaves like any other
+    (every swipe changes page). With VoiceOver the map's touch layer is
+    hidden, so the screen reader's own page gestures work; "Next target" is
+    an accessibility action of the target text. An earlier build kept every
+    swipe for the pager and panned only after a pan button turned pan mode
+    on; before that, a drag anywhere but the outer 22 pt panned, and the
+    pager's edge swipe did not get through (the page could not be left),
+    which the page's own edge-swipe handling now covers.
+  * Paging and pan mode, Wear OS (`map_view` camera vectors,
+    `MapCamera.panMode`): one-finger swipes belong to the page pager, so
+    the map page is left like any other page, anywhere on the screen. The
+    map takes a drag only in pan mode: tap the pan button, then drag to
+    move the map (the hint plate says "Drag to move the map"; two fingers
+    turn and pinch at any time). Pan mode ends with the check mark, the
+    locate button, on leaving the page, or 10 s after the last drag
     (`panIdleMs`); while it is on, a swipe pans instead of changing page.
-    With VoiceOver or TalkBack the pan button is not shown and pan mode
-    never starts, so the screen reader's own page gestures work as on the
-    other pages; "Next target" is an accessibility action of the target
-    text. A tap on the map still selects the next target; without the map
-    the page behaves as before (Wear: a vertical swipe also changes
-    target). An earlier version let a drag anywhere but the outer 22 pt
-    (26 dp) pan: on the watchOS `TabView(.page)` the map's `DragGesture`
-    took every swipe, and the page could not be left. On watchOS the map
-    therefore carries no drag gesture at all outside pan mode (a
-    conditional view, not a disabled gesture), and the orientation button
-    is a plain tap target there.
+    With TalkBack the pan button is not shown and pan mode never starts. A
+    tap on the map selects the next target; a vertical swipe also changes
+    target.
   * Position: the watch's own GPS and compass (CoreLocation with heading on
     watchOS; fused location and the rotation-vector sensor on Wear OS), run
     only while the compass page is on screen and the app is in front (also
@@ -1024,8 +1041,8 @@ settings) but never got a tile.
   them all), the target name (a › when there are more targets) and one
   short status line: "Stale · saved position", "Predicted", plus small
   struck-through icons for no map tiles and no compass (their hint is the
-  spoken label). Below the buttons: one hint that needs the user (pan mode,
-  phone GPS, waiting for GPS, look around, calibrate), the distance and one
+  spoken label). Below the buttons: one hint that needs the user (pan mode
+  on Wear OS, phone GPS, waiting for GPS, look around, calibrate), the distance and one
   bearing · fix-age line, the same on both platforms (`bearing_line`
   vectors): "152° SE true · fix 1s" ("mag" for magnetic north). The band of
   the buttons and the watch dot stays clear of text. Each line is one line
@@ -1049,7 +1066,7 @@ settings) but never got a tile.
   status line says why in its spoken label (`tileHint`): "No map tiles yet", "Map tiles: 40 of 120 received", "No
   map tiles from the station", or, more than 10 km from every centre, "No
   map tiles here · tiles cover 10 km around ground station". Crown zoom,
-  pan mode and the buttons still work, so the map stays usable around the
+  panning and the buttons still work, so the map stays usable around the
   target.
 * First frame: the map is drawn only once the page has its size (Apple
   Watch: the canvas draws nothing until its size matches the page's

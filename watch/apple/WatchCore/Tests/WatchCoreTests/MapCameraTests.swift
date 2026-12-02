@@ -177,6 +177,79 @@ final class MapCameraTests: XCTestCase {
         XCTAssertTrue(cam.panIdle(nowMs: MapCamera.panIdleMs))
     }
 
+    /// The crown's range is exactly the zoom range: every detent changes the
+    /// zoom, the end detents land on the bounds, and none is left over.
+    func testCrownRangeHasNoDeadTravel() {
+        let ranges: [ClosedRange<Double>] = [MapTiles.minViewZoom...MapTiles.maxViewZoom, 10.5...18, 11.5...16, 13.5...14,
+                                             MapTiles.viewZoomRange(keys: ["14/8000/6000", "16/32000/24000"])]
+        let fits = [MapTiles.minFitZoom, 11.3, 12.5, 13.9999999, 14, 15.75, MapTiles.maxFitZoom]
+        for range in ranges {
+            for fit in fits {
+                let name = "fit \(fit) in \(range)"
+                let crown = MapCamera.crownRange(fit: fit, range: range)
+                XCTAssertEqual(crown.lowerBound, crown.lowerBound.rounded(), name)
+                XCTAssertEqual(crown.upperBound, crown.upperBound.rounded(), name)
+                let zoom = { (k: Double) in MapCamera(zoomOffset: k).viewZoom(fit: fit, range: range) }
+                // The end detents reach the bounds.
+                XCTAssertEqual(zoom(crown.lowerBound), range.lowerBound, accuracy: 1e-5, name)
+                XCTAssertEqual(zoom(crown.upperBound), range.upperBound, accuracy: 1e-5, name)
+                // Every detent moves the zoom (strictly, one way).
+                var k = crown.lowerBound
+                while k < crown.upperBound {
+                    XCTAssertGreaterThan(zoom(k + 1), zoom(k) + MapCamera.crownSlack / 2, "\(name) detent \(k)")
+                    k += 1
+                }
+                // One detent past either end would move nothing: the range is not wider.
+                XCTAssertEqual(zoom(crown.lowerBound - 1), zoom(crown.lowerBound), accuracy: 1e-5, name)
+                XCTAssertEqual(zoom(crown.upperBound + 1), zoom(crown.upperBound), accuracy: 1e-5, name)
+                // The fitted zoom is a detent when it lies in the range.
+                if range.contains(fit) { XCTAssertTrue(crown.contains(0), name) }
+                // Values from the crown become whole detents inside the range.
+                XCTAssertEqual(MapCamera.crownOffset(crown.upperBound + 5, fit: fit, range: range), crown.upperBound, name)
+                XCTAssertEqual(MapCamera.crownOffset(crown.lowerBound - 5, fit: fit, range: range), crown.lowerBound, name)
+                XCTAssertEqual(MapCamera.crownOffset(0.2, fit: fit, range: range),
+                               min(max(0, crown.lowerBound), crown.upperBound), name)
+            }
+        }
+        // The old range (from the cached levels minus the fit bounds) was wider than the zoom moved.
+        let range = 10.5...18.0
+        let old = (range.lowerBound - MapTiles.maxFitZoom)...(range.upperBound - MapTiles.minFitZoom)
+        let crown = MapCamera.crownRange(fit: 14, range: range)
+        XCTAssertLessThan(old.lowerBound, crown.lowerBound)
+        XCTAssertEqual(crown, -4...4)
+    }
+
+    /// A drag on the map pans it and leaves follow mode; one from the left or
+    /// right edge changes page instead.
+    func testMapDragPansAndEdgesChangePage() {
+        let width = 198.0
+        XCTAssertEqual(MapDrag.kind(startX: 100, width: width), .pan)
+        XCTAssertEqual(MapDrag.kind(startX: MapDrag.pageEdge + 1, width: width), .pan)
+        XCTAssertEqual(MapDrag.kind(startX: 3, width: width), .leftEdge)
+        XCTAssertEqual(MapDrag.kind(startX: width - 3, width: width), .rightEdge)
+        XCTAssertEqual(MapDrag.leftEdge.pageStep(dx: 60, dy: 10), -1)
+        XCTAssertEqual(MapDrag.rightEdge.pageStep(dx: -60, dy: 10), 1)
+        XCTAssertNil(MapDrag.leftEdge.pageStep(dx: -60, dy: 0), "the wrong way")
+        XCTAssertNil(MapDrag.rightEdge.pageStep(dx: -10, dy: 0), "too short")
+        XCTAssertNil(MapDrag.leftEdge.pageStep(dx: 40, dy: 80), "mostly vertical")
+        XCTAssertNil(MapDrag.pan.pageStep(dx: 80, dy: 0), "a pan never pages")
+        let order = ["dashboard", "data", "actions", "compass", "settings"]
+        XCTAssertEqual(MapDrag.page(order, from: "compass", step: 1), "settings")
+        XCTAssertEqual(MapDrag.page(order, from: "compass", step: -1), "actions")
+        XCTAssertNil(MapDrag.page(order, from: "settings", step: 1))
+        XCTAssertNil(MapDrag.page(order, from: "dashboard", step: -1))
+        XCTAssertNil(MapDrag.page(order, from: "gone", step: 1))
+        // A pan leaves follow mode; locate follows again.
+        var cam = MapCamera()
+        XCTAssertTrue(cam.follow)
+        cam.pan(dx: 20, dy: 0, from: LatLon(lat: 10, lon: 20), zoom: 15, headingTrue: nil)
+        XCTAssertFalse(cam.follow)
+        XCTAssertNotNil(cam.center)
+        cam.tapLocate()
+        XCTAssertTrue(cam.follow)
+        XCTAssertNil(cam.center)
+    }
+
     func testHeadingHint() throws {
         for c in try cases("heading_hint") {
             let got = Compass.headingHint(onMap: c["on_map"] as? Bool ?? false, compass: c["compass"] as? Bool ?? false,

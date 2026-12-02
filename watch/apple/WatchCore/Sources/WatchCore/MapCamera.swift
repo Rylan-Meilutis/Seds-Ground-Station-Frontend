@@ -37,12 +37,12 @@ public struct UserPosition: Equatable {
 /// without follow (panned away). `zoomOffset` is zoom levels from the
 /// zoom fitted to the target (the crown changes it).
 ///
-/// `panMode`: one-finger drags move the map only in pan mode, turned on
-/// with the pan button; otherwise every swipe belongs to the page pager, so
-/// the map page can always be left like any other page. Pan mode ends with
-/// the pan button, the locate button, on leaving the page, or after
-/// `panIdleMs` without touching the map (`panTouchedMs`, the last toggle or
-/// drag).
+/// `panMode` (Wear OS): one-finger drags move the map only in pan mode,
+/// turned on with the pan button; otherwise every swipe belongs to the page
+/// pager. Pan mode ends with the pan button, the locate button, on leaving
+/// the page, or after `panIdleMs` without touching the map (`panTouchedMs`,
+/// the last toggle or drag). The Apple Watch map has no pan mode: a drag
+/// pans it directly and an edge swipe changes page (`MapDrag`).
 public struct MapCamera: Equatable {
     public var follow: Bool
     public var orientation: MapOrientation
@@ -187,6 +187,76 @@ public struct MapCamera: Equatable {
     /// Crown/rotary offset kept so the view zoom stays within `range`.
     public static func clampedOffset(_ offset: Double, fit: Double, range: ClosedRange<Double>) -> Double {
         min(max(offset, range.lowerBound - fit), range.upperBound - fit)
+    }
+
+    /// The Apple Watch crown's range: whole zoom levels from the fitted zoom
+    /// (one detent each), exactly as far as the zoom still changes. The last
+    /// detent at each end lands on the range's bound (`viewZoom` clamps a
+    /// part level), so every detent changes the zoom and the crown stops
+    /// where the zoom stops: no dead travel at either end. 0 (the fitted
+    /// zoom) is a detent whenever the fitted zoom lies within `range`.
+    public static func crownRange(fit: Double, range: ClosedRange<Double>) -> ClosedRange<Double> {
+        let lo = (range.lowerBound - fit + crownSlack).rounded(.down)
+        let hi = (range.upperBound - fit - crownSlack).rounded(.up)
+        return lo...max(lo, hi)
+    }
+
+    /// Zoom levels closer to a bound than this count as on it, so float
+    /// noise in the fitted zoom cannot add an end detent that moves nothing.
+    public static let crownSlack = 1e-6
+
+    /// A crown value as the zoom offset it stands for: a whole detent
+    /// within `crownRange`.
+    public static func crownOffset(_ value: Double, fit: Double, range: ClosedRange<Double>) -> Double {
+        let crown = crownRange(fit: fit, range: range)
+        return min(max(value.rounded(), crown.lowerBound), crown.upperBound)
+    }
+}
+
+/// What a one-finger drag on the Apple Watch map does, decided where it
+/// starts: anywhere but the outer `pageEdge` points it pans the map (and
+/// leaves follow mode); from the left or right edge it is a page swipe,
+/// like the system pager's, so the map page is left without a pan button.
+/// The map's own drag takes every touch inside the map, so the page
+/// change is made by the page itself (`pageStep`).
+public enum MapDrag: Equatable {
+    case pan
+    /// Started at the left edge: a swipe right goes to the previous page.
+    case leftEdge
+    /// Started at the right edge: a swipe left goes to the next page.
+    case rightEdge
+
+    /// Width of the edge strips that page instead of panning.
+    public static let pageEdge = 20.0
+    /// A page swipe must travel this far, mostly sideways.
+    public static let pageSwipeMin = 24.0
+    /// A drag shorter than this is a tap (next target).
+    public static let minimumDistance = 4.0
+
+    public static func kind(startX: Double, width: Double) -> MapDrag {
+        if startX <= pageEdge { return .leftEdge }
+        if startX >= width - pageEdge { return .rightEdge }
+        return .pan
+    }
+
+    /// The page change an edge drag asks for when it ends: -1 (previous),
+    /// +1 (next) or nil (too short, too vertical, the wrong way, or a pan).
+    public func pageStep(dx: Double, dy: Double) -> Int? {
+        guard abs(dx) >= Self.pageSwipeMin, abs(dx) > abs(dy) else { return nil }
+        switch self {
+        case .pan: return nil
+        case .leftEdge: return dx > 0 ? -1 : nil
+        case .rightEdge: return dx < 0 ? 1 : nil
+        }
+    }
+
+    /// The page `step` pages away from `current` in `order`, nil past
+    /// either end (the pager does not wrap) or when `current` is not there.
+    public static func page(_ order: [String], from current: String, step: Int) -> String? {
+        guard let i = order.firstIndex(of: current) else { return nil }
+        let j = i + step
+        guard j >= 0, j < order.count, j != i else { return nil }
+        return order[j]
     }
 }
 
