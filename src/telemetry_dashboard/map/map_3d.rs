@@ -325,6 +325,24 @@ pub(crate) fn centre_key(centre: (f64, f64)) -> (i64, i64) {
     )
 }
 
+/// The wanted ground centre after a view report: the view's wish, unless it is the ground
+/// already fetched (or being fetched) and nothing else is pending, which fetches nothing again.
+pub(crate) fn wanted_after_report(
+    reported: Option<(f64, f64)>,
+    wanted: Option<(f64, f64)>,
+    ground: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    match reported {
+        Some(c)
+            if ground.map(centre_key) == Some(centre_key(c))
+                && wanted.is_none_or(|w| centre_key(w) == centre_key(c)) =>
+        {
+            wanted
+        }
+        other => other,
+    }
+}
+
 /// One 3D map log event: (key, rate, text). Successes once per area and
 /// session, failures at most once a minute per area (`debug_log::event`).
 pub(crate) type LogEvent = (String, crate::debug_log::Every, String);
@@ -472,6 +490,9 @@ pub(super) fn Map3dPanel() -> Element {
     });
     // Where the view wants the ground (None: around the pad), and its log lines, while 3D is open.
     let mut wanted_centre = use_signal(|| None::<(f64, f64)>);
+    // The point the current ground was fetched around: a view that wants the ground it already
+    // has asks for nothing (without this the first report fetched the same ground again).
+    let mut ground_centre = use_signal(|| None::<(f64, f64)>);
     // Each fetch's generation: a reply that arrives after a newer request started is dropped,
     // so an older area's terrain or buildings never replace the current ones.
     let mut terrain_generation = use_signal(|| 0_u64);
@@ -493,7 +514,11 @@ pub(super) fn Map3dPanel() -> Element {
                 if !*MAP_VIEW_3D.peek() {
                     VIEW_OPENED.store(false, std::sync::atomic::Ordering::Relaxed);
                 }
-                let next = report.centre.filter(|c| usable_point(c.0, c.1));
+                let next = wanted_after_report(
+                    report.centre.filter(|c| usable_point(c.0, c.1)),
+                    *wanted_centre.peek(),
+                    *ground_centre.peek(),
+                );
                 if next.map(centre_key) != (*wanted_centre.peek()).map(centre_key) {
                     wanted_centre.set(next);
                 }
@@ -554,6 +579,7 @@ pub(super) fn Map3dPanel() -> Element {
                 ));
                 return;
             };
+            ground_centre.set(Some((lat, lon)));
             let path = format!(
                 "/api/terrain/heightmap?lat={lat:.6}&lon={lon:.6}&extent_m={TERRAIN_EXTENT_M}&size={TERRAIN_GRID_SIZE}"
             );
@@ -852,6 +878,22 @@ mod tests {
             VIEW_REPORT_JS.contains("splice(0)") && VIEW_REPORT_JS.contains("wantedTerrainCentre")
         );
         assert_eq!(centre_key((43.00049, -78.7891)), (43_000, -78_789));
+        // The view's first report names the ground it was given: no second fetch of it.
+        let pad = (43.0008, -78.789);
+        assert_eq!(wanted_after_report(Some(pad), None, Some(pad)), None);
+        let away = (43.05, -78.789);
+        assert_eq!(wanted_after_report(Some(away), None, Some(pad)), Some(away));
+        assert_eq!(
+            wanted_after_report(Some(away), Some(away), Some(away)),
+            Some(away)
+        );
+        // Back to the ground it has before the fetch for elsewhere started: that wish is dropped.
+        assert_eq!(
+            wanted_after_report(Some(pad), Some(away), Some(pad)),
+            Some(pad)
+        );
+        // No view (closed): around the pad next time.
+        assert_eq!(wanted_after_report(None, Some(away), Some(away)), None);
         // UB North as the station serves it: a z11 grid, 14 m of relief; 1,822 buildings.
         let pad = Some((43.0008, -78.789));
         let (key, every, text) = heightmap_log(

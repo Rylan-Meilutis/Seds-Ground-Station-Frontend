@@ -674,13 +674,39 @@ function trackedAssetTitle() {
     return window.__gs26_tracked_asset_title || trackedAssetLabel || "Tracked Asset";
 }
 
+// The map container's size as a ResizeObserver last reported it. Tile work asks
+// whether the map shows several times per tile; reading clientWidth there forced
+// a style and layout pass each time the page had changed since the last frame
+// (with the 3D view open, every frame does), so the size is observed instead.
+let groundMapObservedContainer = null;
+let groundMapContainerObserver = null;
+let groundMapContainerSize = [0, 0];
+
+function groundMapContainerHasSize(container) {
+    if (typeof ResizeObserver !== "function") {
+        return (container.clientWidth || 0) > 0 && (container.clientHeight || 0) > 0;
+    }
+    if (groundMapObservedContainer !== container) {
+        if (groundMapContainerObserver) groundMapContainerObserver.disconnect();
+        groundMapContainerObserver = new ResizeObserver((entries) => {
+            const rect = entries[entries.length - 1]?.contentRect;
+            if (rect) groundMapContainerSize = [rect.width, rect.height];
+        });
+        groundMapContainerObserver.observe(container);
+        groundMapObservedContainer = container;
+        // Until the first observation: one read.
+        groundMapContainerSize = [container.clientWidth || 0, container.clientHeight || 0];
+    }
+    return groundMapContainerSize[0] > 0 && groundMapContainerSize[1] > 0;
+}
+
 function isGroundMapVisibleForPrefetch() {
     if (!groundMap || typeof document === "undefined") return false;
     if (document.visibilityState && document.visibilityState !== "visible") return false;
     try {
         const container = groundMap.getContainer ? groundMap.getContainer() : null;
         if (!container) return false;
-        return (container.clientWidth || 0) > 0 && (container.clientHeight || 0) > 0;
+        return groundMapContainerHasSize(container);
     } catch (e) {
         return false;
     }

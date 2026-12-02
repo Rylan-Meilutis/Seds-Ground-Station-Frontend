@@ -15,8 +15,8 @@ function shouldSerializeBrowserTileCacheOps() {
 // asynchronous already, and the pre-cache paces itself, so no timer (a
 // zero-delay timer per cache call cost hundreds of wake-ups a second).
 async function yieldBrowserTileWork() {
-    // The map tab is not showing: no frames to keep smooth, and reading the
-    // map's size would force the page to recalculate its styles.
+    // The map tab is not showing: no frames to keep smooth. (The map's size is
+    // observed, not read: asking here forces no style recalculation.)
     if (!mapRuntimeRequested || !isGroundMapVisibleForPrefetch()) return;
     if (isBrowserHostedMapRuntime()) {
         await new Promise((resolve) => setTimeout(resolve, BROWSER_VISIBLE_PREFETCH_YIELD_MS));
