@@ -575,6 +575,14 @@ output is running; its channel shows a sequence the station did not send)
 and `guard_clamped` (the DAQ's write-level guard clamped a code since boot;
 should never happen).
 
+DAQ DAC channels: `channel` is the DAQ's board output index (0 = OUT1,
+1 = OUT2), as on the DAQ's wire and SD rows. Each `channels[]` entry carries
+`label`, the station's display name with the connector pin (currently
+`OUT1 -> P10 pin 5 (PA5, DAC1 OUT2)` and `OUT2 -> P10 pin 2 (PA4, DAC1 OUT1)`:
+P10 crosses the MCU channels). The UI shows `label` verbatim on the channel
+cards, the active-output banner and the validation channel picker, and never
+derives a pin from the index; without a label it shows `DAC channel N`.
+
 GroundStation26 detail: `docs/backend/board-resync.md`,
 `docs/backend/sd-network-download.md`, `docs/backend/sd-transfer.md`,
 `docs/backend/daq-sd-health.md`, `docs/backend/rfd-modem-check.md`,
