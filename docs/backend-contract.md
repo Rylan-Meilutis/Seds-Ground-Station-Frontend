@@ -1591,8 +1591,9 @@ together (the first at once, then at most every 250 ms), not one GPU upload
 and frame per tile. The view draws only on change (a move, a new fix, a tile
 batch) and writes the page only for what changed: an orbit turns the compass,
 not the locate button, and markers that stay put write nothing. The 2D map
-under the 3D view draws nothing while it is covered: track and overlay changes
-reach it when it shows again. A gradient sky
+under the 3D view (or off screen) draws nothing at all while it is covered: no
+frame for arriving tiles, the style or source changes; track and overlay changes
+reach it, and it is resized and drawn once, when it shows again. A gradient sky
 and haze fade the far ground into the horizon. Load
 and camera problems (no DEM or buildings from the station and why, imagery
 tiles that do not load, a camera that is not a number or under the ground, a
