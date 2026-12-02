@@ -8,7 +8,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON,
-  sameHeightmap, setStyle, setText, setData} from '../station_ui/rendering/three/map-3d.js';
+  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -249,3 +249,19 @@ console.log('PASS 3D log rate limit, sky gradient and haze');
   assert.equal(sameHeightmap(hm, null), false);
 }
 console.log('PASS change-only DOM writes and repeated heightmap replies');
+
+// ---- the ground's light: flat ground as bright as with the old high sun, slopes three times as distinct
+{
+  // three.js r180 Lambert: (hemisphere irradiance + sun * max(0, n . L)) / pi times the imagery colour.
+  const unit = v => {const l = Math.hypot(...v);return v.map(x => x / l);};
+  const ground = 0x4b / 255, hemi = (i, n) => i * (1 - (1 - (0.5 * n[1] + 0.5)) * (1 - ground));
+  const lit = (sky, sun, dir, n) => (hemi(sky, n) + sun * Math.max(0, n.reduce((a, x, i) => a + x * unit(dir)[i], 0))) / Math.PI;
+  const toward = (dir, deg) => {const h = unit([dir[0], 0, dir[2]]), a = deg * Math.PI / 180;return [h[0] * Math.sin(a), Math.cos(a), h[2] * Math.sin(a)];};
+  const L = TERRAIN_LIGHT, OLD = [-3, 5, 2];
+  const flatNew = lit(L.sky, L.sun, L.direction, [0, 1, 0]), flatOld = lit(2.2, 1.4, OLD, [0, 1, 0]);
+  assert.ok(Math.abs(flatNew - flatOld) < 0.01, `flat ground keeps its brightness (${flatNew.toFixed(3)} vs ${flatOld.toFixed(3)})`);
+  const spread = (sky, sun, dir) => lit(sky, sun, dir, toward(dir, 10)) - lit(sky, sun, dir, toward(dir, -10));
+  assert.ok(spread(L.sky, L.sun, L.direction) > 2.5 * spread(2.2, 1.4, OLD), 'a 10 degree slope towards the sun and one away are far more distinct');
+  assert.ok(Math.abs(Math.asin(unit(L.direction)[1]) * 180 / Math.PI - 35) < 1e-9, 'the sun is 35 degrees up');
+}
+console.log('PASS terrain light: same flat brightness, readable slopes');
