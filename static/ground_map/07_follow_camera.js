@@ -349,6 +349,33 @@ function setGroundMapRuntimeActive(active) {
     setPrecacheMapTabShowing(mapRuntimeRequested);
 }
 
+// A map that is off screen or under the 3D view draws nothing at all. MapLibre
+// asks for every frame through triggerRepaint (tiles arriving, fades, the style
+// loading, a source changing), so while paused the map's own triggerRepaint only
+// notes that a frame is due; on resume the map is resized to its container and
+// drawn once with everything that arrived meanwhile.
+function setGroundMapPaintPaused(map, paused) {
+    if (!map || typeof map.triggerRepaint !== "function") return;
+    const isPaused = Object.prototype.hasOwnProperty.call(map, "triggerRepaint");
+    if (paused) {
+        if (isPaused) return;
+        map.__gs26RepaintDue = false;
+        map.triggerRepaint = function () {
+            this.__gs26RepaintDue = true;
+            return this;
+        };
+        return;
+    }
+    if (!isPaused) return;
+    delete map.triggerRepaint;
+    map.__gs26RepaintDue = false;
+    try {
+        map.resize();
+    } catch (e) {
+    }
+    map.triggerRepaint();
+}
+
 function setGroundMapCovered(covered) {
     mapCoveredBy3d = covered === true;
     applyGroundMapRuntimeActive();
@@ -363,6 +390,7 @@ function applyGroundMapRuntimeActive() {
     } catch (e) {
     }
 
+    setGroundMapPaintPaused(groundMap, !next);
     if (!next) {
         cancelUserMarkerAnimation();
         cancelFollowZoomAnimation();

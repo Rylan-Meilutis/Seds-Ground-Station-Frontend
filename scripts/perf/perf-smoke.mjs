@@ -25,6 +25,8 @@
 // 2D draw calls (the 3D view, the 2D map under it, an offscreen texture).
 // --cpu-throttle N slows the page's
 // CPU N times (Chrome's CPU throttling), roughly a CI runner or a phone.
+// --tile-delay MS answers every map tile MS late (a slow station link, or a
+// CI runner where the maps are still loading during the measured windows).
 //
 // --check compares the medians with scripts/perf/baseline.json (see
 // budget.mjs) and exits 1 on a regression; --update-baseline rewrites it.
@@ -52,6 +54,7 @@ const baselinePath = path.resolve(opt('baseline', path.join(here, 'baseline.json
 const trace = flag('trace');
 if (flag('check') && !fs.existsSync(baselinePath)) { console.error(`No baseline at ${baselinePath}`); process.exit(2); }
 const cpuThrottle = Number(opt('cpu-throttle', 1));
+const tileDelay = Number(opt('tile-delay', 0));
 if (!fs.existsSync(path.join(bundle, 'index.html'))) { console.error(`No web bundle at ${bundle}; build it with: dx build --platform web --release`); process.exit(2); }
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const {openLayoutEditor} = await import(pathToFileURL(path.join(ui, 'tests/layout-editor-helpers.mjs')).href);
@@ -385,7 +388,8 @@ try {
   for (let r = 0; r < runs; r++) {
     const result = {scenarios: {}};
     for (const name of names) {
-      const station = await startStation({bundle, ...(SCENARIOS[name].station || {})});
+      const own = SCENARIOS[name].station || {};
+      const station = await startStation({bundle, ...own, ...(tileDelay > 0 ? {tileDelayMs: Math.max(tileDelay, own.tileDelayMs || 0)} : {})});
       let app;
       try {
         const out = await SCENARIOS[name](browser, station);
