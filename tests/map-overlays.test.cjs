@@ -149,3 +149,19 @@ test('the backend fixtures (plan overlay, simulated LOS overlay) normalise witho
  const {labels}=JSON.parse(JSON.stringify(vm.runInContext('mapOverlayFeatureCollection(normalizeMapOverlays([sim.overlay]))',c)));
  assert.ok(labels.every(x=>x.kind==='marker'&&/^Last fix/.test(x.text)||/Predicted: no signal/.test(x.text)),JSON.stringify(labels));
 });
+
+test('a map under the 3D view is not redrawn for the track or overlays until it shows again',()=>{
+ // Every redraw of the covered 2D map is a full MapLibre frame nobody sees (the
+ // perf smoke's map-3d windows counted them as its draws).
+ const c=runtime();
+ const set=[];
+ const source=id=>({setData:data=>set.push(id)});
+ vm.runInContext('mapReady=true;mapRuntimeRequested=true;groundMap={getSource:id=>__source(id),getStyle:()=>({layers:[]}),addSource(){},addLayer(){}}',Object.assign(c,{__source:source}));
+ const track={points:[{latitude:31.75,longitude:-102.04,altitude_m:900,phase:'coast'},{latitude:31.76,longitude:-102.05,altitude_m:1900,phase:'coast'}],phases:[]};
+ c.window.setGroundMapCovered(true);
+ c.window.setGroundMapFlightTrack(track);
+ c.window.setGroundMapOverlays('plan',[plan.overlay||plan]);
+ assert.deepEqual(set,[],'nothing redrawn while covered');
+ c.window.setGroundMapCovered(false);
+ assert(set.length>=1,'the changes are drawn when the map shows: '+JSON.stringify(set));
+});

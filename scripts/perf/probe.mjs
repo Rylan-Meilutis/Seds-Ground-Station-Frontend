@@ -17,6 +17,7 @@ export function installProbe() {
   // Timer callbacks by kind and delay (t250 = setTimeout 250 ms), for --timers.
   const byDelay = {};
   const byTarget = {};
+  const byCanvas = {};
   let hidden = false;
   const heldFrames = [];
   const nativeRaf = window.requestAnimationFrame.bind(window);
@@ -41,7 +42,14 @@ export function installProbe() {
     for (const name of names) {
       const fn = proto[name];
       if (typeof fn !== 'function') continue;
-      proto[name] = function (...args) { c[key]++; return fn.apply(this, args); };
+      proto[name] = function (...args) {
+        c[key]++;
+        // Which canvas drew, for --mutations: its class (or its parent's), else offscreen.
+        const cv = this.canvas, el = cv && cv.nodeType === 1 ? cv : null;
+        const where = el ? ((typeof el.className === 'string' && el.className.trim().split(/\s+/)[0]) || (el.parentElement && typeof el.parentElement.className === 'string' && el.parentElement.className.trim().split(/\s+/)[0]) || 'canvas') : 'offscreen';
+        const k = key + ' ' + where;byCanvas[k] = (byCanvas[k] || 0) + 1;
+        return fn.apply(this, args);
+      };
     }
   };
   const glDraws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear'];
@@ -74,7 +82,7 @@ export function installProbe() {
   Object.defineProperty(document, 'visibilityState', {configurable: true, get() { return hidden ? 'hidden' : visibility.get.call(this); }});
   Object.defineProperty(document, 'hidden', {configurable: true, get() { return hidden || hiddenDesc.get.call(this); }});
   window.__perfProbe = {
-    counters: () => ({...c, byDelay: {...byDelay}, byTarget: {...byTarget}}),
+    counters: () => ({...c, byDelay: {...byDelay}, byTarget: {...byTarget}, byCanvas: {...byCanvas}}),
     setHidden(value) {
       if (hidden === !!value) return;
       hidden = !!value;

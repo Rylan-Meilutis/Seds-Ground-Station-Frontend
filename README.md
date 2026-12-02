@@ -619,7 +619,8 @@ frames, timer callbacks, DOM mutations, WebGL and canvas draws, layouts, style
 recalcs) rather than wall time, so a busy machine does not fail it, and compares
 them with `scripts/perf/baseline.json`; idle and hidden pages also have absolute
 ceilings. `--timers` and `--mutations` show which loops and elements the work
-comes from. The `perf-smoke` CI job runs it on the web release build with
+comes from; `--mutations` also splits the WebGL and 2D canvas draws by canvas
+(the 3D view, the 2D map under it, offscreen imagery textures). The `perf-smoke` CI job runs it on the web release build with
 `--baseline scripts/perf/baseline-ci.json`: the runner draws WebGL in software
 with its own Chrome, so GL-heavy windows (maps, orbit) cost differently there
 than on a developer machine. That file holds the medians of the job's own

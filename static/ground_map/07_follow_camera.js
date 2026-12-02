@@ -386,7 +386,9 @@ function applyGroundMapRuntimeActive() {
     }
 
     if (!groundMap) return;
+    // The track and overlays that changed while the map was not drawn.
     scheduleOverlaySourceSync();
+    syncMapOverlaysNow();
     if (hasUsableUserHeading()) {
         scheduleHeadingAnimation();
     }

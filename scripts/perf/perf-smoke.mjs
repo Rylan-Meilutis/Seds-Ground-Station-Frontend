@@ -21,7 +21,9 @@
 // --trace it also counts paints from a DevTools timeline trace; --timers
 // prints the timer callbacks of each window by delay (t250 = a 250 ms
 // setTimeout), which tells the app's polling loops apart; --mutations prints
-// where each window's DOM mutations land. --cpu-throttle N slows the page's
+// where each window's DOM mutations land and which canvas made its WebGL and
+// 2D draw calls (the 3D view, the 2D map under it, an offscreen texture).
+// --cpu-throttle N slows the page's
 // CPU N times (Chrome's CPU throttling), roughly a CI runner or a phone.
 //
 // --check compares the medians with scripts/perf/baseline.json (see
@@ -143,6 +145,8 @@ async function measure(app, station, {stream = 0, hidden = false, settle = 1500,
   if (flag('mutations')) {
     const where = Object.entries(after.counters.byTarget).map(([k, v]) => [k, (v - (before.counters.byTarget[k] || 0)) / dt]).filter(([, v]) => v > 0.2).sort((a, b) => b[1] - a[1]);
     console.log(`  mutations by element: ${where.slice(0, 10).map(([k, v]) => `${k}=${round(v)}`).join('  ')}`);
+    const draws = Object.entries(after.counters.byCanvas).map(([k, v]) => [k, (v - (before.counters.byCanvas[k] || 0)) / dt]).filter(([, v]) => v > 0.2).sort((a, b) => b[1] - a[1]);
+    if (draws.length) console.log(`  draws by canvas: ${draws.map(([k, v]) => `${k}=${round(v)}`).join('  ')}`);
   }
   if (paint) { out.paints = paint.paints / dt; out.paintMs = paint.paintMs / dt; }
   for (const k of Object.keys(out)) out[k] = round(out[k]);
