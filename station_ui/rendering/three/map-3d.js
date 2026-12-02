@@ -52,6 +52,14 @@ export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
 export const GUIDE_COLOR = '#ef4444';
+/**
+ * The ground's light: a sky (hemisphere) light and a low sun from the south-west (the buildings'
+ * baked SUN_DIRECTION), 35 degrees up. Flat ground gets (sky + sun * sin 35) / pi = 1.06 of its
+ * imagery's colour, as it did with the old high sun (2.2 sky, 1.4 sun at 54 degrees); a slope turned
+ * 10 degrees towards the sun gets about 13% more and one turned away 13% less, three times the old
+ * contrast, so hills read on the map and not only on the horizon.
+ */
+export const TERRAIN_LIGHT = Object.freeze({sky: 1.61, sun: 3.0, direction: Object.freeze([-0.6 * Math.cos(35 * Math.PI / 180), Math.sin(35 * Math.PI / 180), 0.8 * Math.cos(35 * Math.PI / 180)])});
 /** One-finger orbit: radians of turn per pixel dragged. */
 export const ORBIT_RAD_PER_PX = 0.005;
 const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
@@ -390,7 +398,9 @@ export class Map3dView {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('webglcontextlost', e => {e.preventDefault();this.contextLost = true;host.dataset.webglContext = 'lost';report3d('webgl-context-lost', 'the 3D map lost its WebGL context; redrawing when it returns');});
     canvas.addEventListener('webglcontextrestored', () => {this.contextLost = false;host.dataset.webglContext = 'restored';report3d('webgl-context-restored', 'the 3D map got its WebGL context back');this.terrainKey = '';this.rebuild();});
-    this.scene.add(new T.HemisphereLight(0xffffff, 0x4b5563, 2.2));const sun = new T.DirectionalLight(0xffffff, 1.4);sun.position.set(-3, 5, 2);this.scene.add(sun);
+    // The ground's relief reads from a low sun (TERRAIN_LIGHT): flat ground is as bright as before,
+    // slopes facing the sun or away from it three times as far apart.
+    this.scene.add(new T.HemisphereLight(0xffffff, 0x4b5563, TERRAIN_LIGHT.sky));const sun = new T.DirectionalLight(0xffffff, TERRAIN_LIGHT.sun);sun.position.set(...TERRAIN_LIGHT.direction);this.scene.add(sun);
     this.camera = new T.PerspectiveCamera(50, 1, 5, 400000);
     this.world = new T.Group();this.scene.add(this.world);
     this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);

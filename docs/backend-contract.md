@@ -1768,7 +1768,16 @@ lowest point on the ground, at most 300 m), `decodeHeightmap`,
 imagery textures (the inner quarter around the pad at a finer zoom, the whole
 grid at a coarser one), each at most 36 tiles and 2,048 px (1,024 on phones);
 tiles load nearest-first, four at a time, after the mesh is shown. The view
-renders only when something changes, at a pixel ratio of at most 1.5.
+renders only when something changes, at a pixel ratio of at most 1.5. The
+ground is lit by a sky light and a low sun from the south-west, 35° up
+(`TERRAIN_LIGHT` in `map-3d.js`): flat ground shows its imagery at the same
+brightness as before, and a slope turned 10° towards or away from the sun is
+about 13 % brighter or darker, so hills read across the map, not only on the
+horizon. Heights are never exaggerated: ground with little relief (a 6 km
+square at UB North spans 14 m in the station's z11 DEM) looks flat, as it is.
+The app's log line for each heightmap gives its zoom, relief, coverage and
+`exact` (the station's `exact_fraction`: the share of samples from tiles at
+that zoom; the rest came from coarser cached tiles and are smoother).
 
 Tests: `tests/terrain.test.mjs`, `tests/buildings.test.mjs`,
 `tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on

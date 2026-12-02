@@ -391,6 +391,12 @@ pub(crate) fn heightmap_log(
             num("max_m").unwrap_or(f64::NAN),
             num("coverage").unwrap_or(f64::NAN),
         );
+        // The share of samples from tiles at that zoom (the rest came from coarser ancestor
+        // tiles, smoothing the ground): says whether flat ground is the place or the cache.
+        let text = match num("exact_fraction") {
+            Some(exact) => format!("{text}, exact {exact:.2}"),
+            None => text,
+        };
         return (format!("dem-ok:{key}"), crate::debug_log::Every::Once, text);
     }
     let reason = heightmap
@@ -907,6 +913,13 @@ mod tests {
             text,
             "terrain (DEM) around the pad area: zoom 11, 129x129 samples over 12.0 km, heights 173.4-187.2 m, coverage 1.00"
         );
+        // With the station's exact_fraction: how much came from coarser ancestor tiles.
+        let (_, _, text) = heightmap_log(
+            &serde_json::json!({"available": true, "zoom": 11, "size": 129, "extent_m": 12000.0, "min_m": 176.0, "max_m": 216.2, "coverage": 1.0, "exact_fraction": 0.0}),
+            (43.0008, -78.789),
+            pad,
+        );
+        assert!(text.ends_with("coverage 1.00, exact 0.00"), "{text}");
         let (key, every, text) = heightmap_log(
             &serde_json::json!({"available": false, "reason": "no DEM tiles cached"}),
             (42.9625, -77.364),
