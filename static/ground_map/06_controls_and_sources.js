@@ -491,7 +491,9 @@ function setGroundMapFlightTrack(doc) {
     flightTrackDoc = doc && typeof doc === "object" ? doc : null;
     window.__gs26_flight_track = flightTrackDoc;
     flightTrackSyncKey = flightTrackDoc ? flightTrackSyncKey : "";
-    syncGroundMapFlightTrack();
+    // A map that is off screen or under the 3D view is not redrawn for the track: it
+    // takes it when it shows again (applyGroundMapRuntimeActive syncs the sources).
+    if (mapRuntimeActive) syncGroundMapFlightTrack();
     scheduleOverlaySourceSync();
     try {
         window.dispatchEvent(new CustomEvent("gs26-flight-track"));

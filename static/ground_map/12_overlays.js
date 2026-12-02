@@ -516,7 +516,8 @@ function setGroundMapOverlays(providerId, overlays) {
     const merged = publishMapOverlays();
     try {
         if (usingRasterFallback()) renderRasterFallbackMap();
-        syncMapOverlaysNow();
+        // Off screen or under the 3D view: synced when the map shows again.
+        if (mapRuntimeActive) syncMapOverlaysNow();
     } catch (e) {}
     return merged;
 }
