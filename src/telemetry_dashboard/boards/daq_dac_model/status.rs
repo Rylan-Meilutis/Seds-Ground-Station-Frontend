@@ -1,10 +1,21 @@
 //! DAC status, validation and sweep report DTOs.
 use super::*;
 
-pub(in crate::telemetry_dashboard::boards) const CHANNEL_LABELS: [&str; 2] = [
-    "DAC1 OUT1 (PA4) -> P10 pin 2",
-    "DAC1 OUT2 (PA5) -> P10 pin 5",
-];
+/// The station's name for DAC channel `index` (`GET /api/daq/dac` `channels[].label`:
+/// the board output and its connector pin), or a generic one when the station sent none.
+/// The UI never assumes which pin a channel index drives.
+pub(in crate::telemetry_dashboard::boards) fn channel_label(
+    channels: &[DacChannel],
+    index: usize,
+) -> String {
+    channels
+        .iter()
+        .find(|c| c.channel as usize == index)
+        .map(|c| c.label.trim())
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("DAC channel {index}"))
+}
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub(in crate::telemetry_dashboard::boards) struct DacChannel {

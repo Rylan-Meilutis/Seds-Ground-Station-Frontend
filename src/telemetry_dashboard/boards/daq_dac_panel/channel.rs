@@ -46,7 +46,7 @@ pub(super) fn ChannelCard(
     let draft = drafts.read()[index].clone();
     let fields = draft.waveform.fields();
     let channel_id = index as u8;
-    let label = CHANNEL_LABELS[index];
+    let label = channel_label(channel.as_slice(), index);
     let active = channel.as_ref().is_some_and(|c| c.active);
     let hint = range_hint(&draft, connector_range);
     let field = field_style(&theme);

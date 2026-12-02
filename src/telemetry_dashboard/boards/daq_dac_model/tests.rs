@@ -6,7 +6,7 @@ const STATUS: &str = r#"{
       "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
       "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.05, 1.0],
       "connector_range_v": [0.1, 2.0],
-      "channels": [{"channel": 0, "label": "DAC1 OUT1 (PA4) -> P10 pin 2",
+      "channels": [{"channel": 0, "label": "OUT1 -> P10 pin 5 (PA5, DAC1 OUT2)",
         "desired": {"channel": 0, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
                     "frequency_hz": 0.5, "steps": 8, "dwell_ms": 1000},
         "active": true, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,
@@ -22,6 +22,18 @@ const STATUS: &str = r#"{
 
 fn status() -> DacStatus {
     serde_json::from_str(STATUS).unwrap()
+}
+
+#[test]
+fn channel_labels_come_from_the_station() {
+    let s = status();
+    assert_eq!(
+        channel_label(&s.channels, 0),
+        "OUT1 -> P10 pin 5 (PA5, DAC1 OUT2)"
+    );
+    // No station label (or none yet): a generic name, never an assumed pin.
+    assert_eq!(channel_label(&s.channels, 1), "DAC channel 1");
+    assert_eq!(channel_label(&[], 0), "DAC channel 0");
 }
 
 #[test]

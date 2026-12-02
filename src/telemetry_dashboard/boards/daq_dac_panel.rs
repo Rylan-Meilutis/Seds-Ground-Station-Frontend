@@ -3,9 +3,9 @@
 //! a looped-back input and runs the DC sweep. The GS owns gating, clamping
 //! and the keepalive lease; this view only requests and reports.
 use super::daq_dac_model::{
-    CHANNEL_LABELS, ConfigDraft, CustomKind, DacChannel, DacInput, DacStatus, DacUpload, Polarity,
-    SweepPreset, SweepReport, SweepStatus, Validation, ValidationAnalysis, Waveform,
-    accepted_reply, clamped_text, config_body, daq_state_text, disable_block_reason, disable_body,
+    ConfigDraft, CustomKind, DacChannel, DacInput, DacStatus, DacUpload, Polarity, SweepPreset,
+    SweepReport, SweepStatus, Validation, ValidationAnalysis, Waveform, accepted_reply,
+    channel_label, clamped_text, config_body, daq_state_text, disable_block_reason, disable_body,
     disable_reason_text, enable_block_reason, fmt_opt, operator_error, plot_geometry, range_hint,
     result_text, status_age_text, sweep_body, sweep_progress_text, validation_body,
 };
@@ -212,6 +212,7 @@ pub(in crate::telemetry_dashboard) fn DaqDacPanel(theme: ThemeConfig) -> Element
                         validation: validation(),
                         validation_error: validation_error(),
                         sweep: sweep(),
+                        channel_labels: (0..2).map(|i| channel_label(&state.channels, i)).collect::<Vec<_>>(),
                         target, val_channel, attenuation, polarity,
                         enable_block: enable_block.clone(),
                         disable_block: disable_block.clone(),
@@ -236,10 +237,7 @@ fn ActiveBanner(
         .iter()
         .filter(|c| c.active)
         .map(|c| {
-            let label = CHANNEL_LABELS
-                .get(c.channel as usize)
-                .copied()
-                .unwrap_or(c.label.as_str());
+            let label = channel_label(&channels, c.channel as usize);
             format!(
                 "{label}: {}",
                 Waveform::from_wire(&c.waveform)

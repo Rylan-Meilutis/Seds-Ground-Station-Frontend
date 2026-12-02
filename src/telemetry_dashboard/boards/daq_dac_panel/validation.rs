@@ -8,6 +8,7 @@ pub(super) fn ValidationSection(
     validation: Option<Validation>,
     validation_error: Option<String>,
     sweep: Option<SweepStatus>,
+    channel_labels: Vec<String>,
     target: Signal<String>,
     val_channel: Signal<u8>,
     attenuation: Signal<String>,
@@ -65,7 +66,7 @@ pub(super) fn ValidationSection(
                     "DAC channel"
                     select { style: "{field}", disabled: select_disabled, value: "{val_channel()}",
                         onchange: move |event| val_channel.set(event.value().parse().unwrap_or(0)),
-                        for (i, label) in CHANNEL_LABELS.iter().enumerate() {
+                        for (i, label) in channel_labels.iter().enumerate() {
                             option { value: "{i}", selected: val_channel() as usize == i, "{label}" }
                         }
                     }
