@@ -1552,15 +1552,21 @@ The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
 `station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
 uses) and draws the rocket track coloured by flight phase, overlays, stations,
-the pad, the rocket and the viewer. Orbit by dragging (dragging right raises the
-bearing, as MapLibre's rotate: the ground follows the finger), pan with two
-fingers / right-drag / shift-drag, zoom by pinching or scrolling; arrow keys
-orbit, `+`/`-` zoom, `R` refits.
+the pad, the rocket and the viewer. Orbit by dragging one finger (dragging right
+raises the bearing, as MapLibre's rotate: the ground follows the finger). Pan by
+sliding two fingers, or with a right-drag or shift-drag: the pan grabs the ground,
+so the point under the fingers (the ray from the camera through their midpoint,
+cast onto the terrain) stays under them, and sliding up moves the view backwards,
+as in Google Maps. A two-finger gesture is one thing, decided from the fingers'
+first ~10 px of motion: a pan, a pinch (zoom) or a twist (turns the map with the
+fingers), so a pinch never drags the map and a pan never zooms. Scroll zooms;
+arrow keys orbit, `+`/`-` zoom, `R` refits. Panning and turning end following,
+zooming keeps it.
 
 Both views have the same on-map controls, top right below the view buttons
 (`--gs26-map-ctrl-top`): zoom in/out, **locate** (off → follow me → follow me
-with the map turned to the device heading → off; dragging the map ends
-following) and the **compass** (shown when the map is turned; resets north up).
+with the map turned to the device heading → off; dragging, panning or turning
+the map ends following) and the **compass** (shown when the map is turned; resets north up).
 The locate button shows its mode the same way in both views: off is an outline
 arrow on the theme's button colours; following is a filled arrow, white on a
 solid blue button (`#1d4ed8`, with a light blue ring) that stands out in light

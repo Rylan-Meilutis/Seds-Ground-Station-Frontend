@@ -226,12 +226,27 @@ try {
       await call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 90, y: 300, id: 1}, {x: 300, y: 300, id: 2}]});
       await call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
       assert.notEqual(await value('window.__view.distance'), distance, 'a two-finger pinch zooms');
+      // Two fingers slide up while following: the ground under them stays under them (the view
+      // moves backwards), the distance stays and following ends.
+      const before = JSON.parse(await value(`import('/map-3d.js').then(m=>{const v=window.__view;v.setFollowMode('follow');v.render();v.placeCamera();
+        const r=v.host.getBoundingClientRect(),o=v.camera.position,d=new o.constructor((190-r.left)/r.width*2-1,1-(450-r.top)/r.height*2,0.5).unproject(v.camera).sub(o);
+        const g=m.rayGround([o.x,o.y,o.z],[d.x,d.y,d.z],v.heightAt(v.target.x,v.target.z),1e9);window.__grab=new o.constructor(g[0],v.heightAt(g[0],g[1]),g[1]);
+        const look=v.target.clone().sub(o);look.y=0;look.normalize();window.__look=look;window.__t0=v.target.clone();return JSON.stringify({distance:v.distance});})`));
+      await call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 120, y: 450, id: 1}, {x: 260, y: 450, id: 2}]});
+      for (let i = 1; i <= 8; i++) await call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 120, y: 450 - 15 * i, id: 1}, {x: 260, y: 450 - 15 * i, id: 2}]});
+      await call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      const after = JSON.parse(await value(`(()=>{const v=window.__view;v.placeCamera();const r=v.host.getBoundingClientRect(),p=window.__grab.clone().project(v.camera);
+        return JSON.stringify({distance:v.distance,follow:v.follow,along:v.target.clone().sub(window.__t0).dot(window.__look),x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height});})()`));
+      assert.equal(after.distance, before.distance, 'a two-finger pan does not zoom');
+      assert(after.along < -10, `sliding two fingers up moves the view backwards (${after.along.toFixed(1)} m along the look direction)`);
+      assert(Math.hypot(after.x - 190, after.y - 330) < 4, `the ground under the fingers stayed under them (${after.x.toFixed(1)},${after.y.toFixed(1)} vs 190,330)`);
+      assert.equal(after.follow, 'idle', 'a two-finger pan ends following');
     }
     const back = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');m.setMapViewMode(el,'2d',{map2d:document.getElementById('ground-map')});return JSON.stringify({mode:el.dataset.mapView,hidden:el.style.display,visible:getComputedStyle(document.getElementById('ground-map')).visibility,children:el.children.length});})`);
     assert.deepEqual(JSON.parse(back), {mode: '2d', hidden: 'none', visible: 'visible', children: 0}, 'switching back restores the 2D map and disposes the 3D view');
     const detached = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');const v=m.setMapViewMode(el,'3d',{map2d:document.getElementById('ground-map')});el.remove();m.disposeDetached();return v.disposed===true&&!el.__gs26Map3d;})`);
     assert.equal(detached, true, 'a view whose map left the page is disposed');
   }
-  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution or status text), the 2D map\'s controls (zoom, locate: follow me / heading up / off, compass reset), the viewer with heading, the rocket glyph, one-finger orbit direction and touch at desktop and phone widths');
+  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution or status text), the 2D map\'s controls (zoom, locate: follow me / heading up / off, compass reset), the viewer with heading, the rocket glyph, one-finger orbit direction, pinch and two-finger grab-the-ground pan at desktop and phone widths');
 } catch (error) {console.log('Chrome log:', stderr.slice(-2000));throw error;}
 finally {ws?.close();chrome.kill('SIGTERM');await new Promise(r => server.close(r));await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(3000)]);fs.rmSync(profile, {recursive: true, force: true});}
