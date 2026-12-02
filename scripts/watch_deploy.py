@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import plistlib
 import re
+import shlex
 
 WATCH_BUNDLE_SUFFIX = ".watchkitapp"
 
@@ -342,8 +343,11 @@ def simctl_create_pair_commands(phone_type, phone_runtime, watch_type, watch_run
 # Watch/GS26Watch.app it embeds on the paired watch. A direct watch install at
 # the same time races that companion install: appconduitd later fails its own
 # copy (ACXErrorDomain 12), marks the watch app not installed and
-# WatchConnectivity reports appInstalled = NO. So the deploy only waits for and
-# verifies the companion install, and never installs the watch app directly.
+# WatchConnectivity reports appInstalled = NO. So the deploy first only waits
+# for and verifies the companion install. On the simulator, a companion install
+# that has not landed by the timeout (or that simctl listapps does not confirm)
+# falls back to a direct `simctl install`, and the deploy succeeds only once
+# listapps reports the build just made; on a device a timeout stops the deploy.
 
 @dataclass(frozen=True)
 class BundleVersion:
@@ -430,6 +434,146 @@ def appconduitd_errors(log_text, limit=20):
     return lines[-limit:]
 
 
+def acx_error(errors):
+    """The last ACXErrorDomain error among appconduitd error lines, from its
+    "Error Domain=" (or "ACXErrorDomain") on; else the last error line; None
+    when there is none."""
+    for line in reversed(errors):
+        for marker in ("Error Domain=ACXErrorDomain", "ACXErrorDomain"):
+            at = line.find(marker)
+            if at >= 0:
+                return line[at:]
+    return errors[-1] if errors else None
+
+
+def simctl_listapps_command(udid):
+    return ["xcrun", "simctl", "listapps", udid]
+
+
+class _OpenStepParser:
+    """`xcrun simctl listapps` prints an old-style (OpenStep) property list:
+    { key = value; }, ( a, b ), quoted or bare strings."""
+    _BARE = re.compile(r"[A-Za-z0-9_$+/:.\-]+")
+
+    def __init__(self, text):
+        self.text, self.at = text, 0
+
+    def _skip(self):
+        while self.at < len(self.text):
+            if self.text[self.at].isspace():
+                self.at += 1
+            elif self.text.startswith("//", self.at):
+                end = self.text.find("\n", self.at)
+                self.at = len(self.text) if end < 0 else end
+            elif self.text.startswith("/*", self.at):
+                end = self.text.find("*/", self.at + 2)
+                self.at = len(self.text) if end < 0 else end + 2
+            else:
+                return
+
+    def _expect(self, char):
+        self._skip()
+        if self.text[self.at:self.at + 1] != char:
+            raise ValueError(f"expected {char!r} at {self.at}")
+        self.at += 1
+
+    def value(self):
+        self._skip()
+        char = self.text[self.at:self.at + 1]
+        if char == "{":
+            self.at += 1
+            out = {}
+            while True:
+                self._skip()
+                if self.text[self.at:self.at + 1] == "}":
+                    self.at += 1
+                    return out
+                key = self.value()
+                self._expect("=")
+                out[key] = self.value()
+                self._expect(";")
+        if char == "(":
+            self.at += 1
+            out = []
+            while True:
+                self._skip()
+                if self.text[self.at:self.at + 1] == ")":
+                    self.at += 1
+                    return out
+                out.append(self.value())
+                self._skip()
+                if self.text[self.at:self.at + 1] == ",":
+                    self.at += 1
+        if char == '"':
+            self.at += 1
+            out = []
+            while self.at < len(self.text) and self.text[self.at] != '"':
+                if self.text[self.at] == "\\" and self.at + 1 < len(self.text):
+                    self.at += 1
+                    out.append({"n": "\n", "t": "\t"}.get(self.text[self.at], self.text[self.at]))
+                else:
+                    out.append(self.text[self.at])
+                self.at += 1
+            self._expect('"')
+            return "".join(out)
+        if char == "<":
+            end = self.text.find(">", self.at)
+            if end < 0:
+                raise ValueError("unterminated data")
+            out, self.at = self.text[self.at:end + 1], end + 1
+            return out
+        match = self._BARE.match(self.text, self.at)
+        if not match:
+            raise ValueError(f"unexpected {char!r} at {self.at}")
+        self.at = match.end()
+        return match.group(0)
+
+
+def parse_simctl_listapps(text):
+    """{bundle id: entry} from `xcrun simctl listapps <udid>`; None when the
+    output cannot be parsed."""
+    try:
+        data = _OpenStepParser(text).value()
+    except (ValueError, IndexError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def listapps_bundle_version(apps, bundle_id):
+    """Version of `bundle_id` as the simulator has it registered: its
+    `simctl listapps` entry's CFBundleShortVersionString/CFBundleVersion,
+    and the version and executable hash of the bundle at its Path. None when
+    it is not registered. A registered build that differs from the bundle on
+    disk wins: the registered one is what runs."""
+    entry = (apps or {}).get(bundle_id)
+    if not isinstance(entry, dict):
+        return None
+    short = str(entry.get("CFBundleShortVersionString") or "")
+    build = str(entry.get("CFBundleVersion") or "")
+    path = str(entry.get("Path") or "")
+    if not path and str(entry.get("Bundle") or "").startswith("file://"):
+        from urllib.parse import unquote, urlparse
+        path = unquote(urlparse(str(entry["Bundle"])).path)
+    disk = read_bundle_version(Path(path), with_hash=True) if path else None
+    if disk is None:
+        return BundleVersion(short, build)
+    if (build and build != disk.build) or (short and short != disk.short):
+        return BundleVersion(short or disk.short, build or disk.build)
+    return disk
+
+
+def installed_matches(expected, found):
+    """The registered app is the one just built: same build, same version
+    when listapps names one, same executable when both hashes are known."""
+    if found is None or not found.build or found.build != expected.build:
+        return False
+    if found.short and found.short != expected.short:
+        return False
+    if expected.executable_sha256 and found.executable_sha256:
+        return expected.executable_sha256 == found.executable_sha256
+    return True
+
+
 def wait_for(probe, *, timeout, interval, sleep, clock):
     """Calls probe() until it returns a truthy value or `timeout` seconds
     pass; returns the last result (None/False on timeout)."""
@@ -441,25 +585,70 @@ def wait_for(probe, *, timeout, interval, sleep, clock):
         sleep(max(0.0, min(interval, deadline - clock())))
 
 
-def sim_companion_timeout_help(phone_udid, watch_udid, watch_bundle_id, expected, found, errors, timeout):
-    state = f"has {found.label()}" if found else "does not have it"
-    lines = [
-        f"The iPhone simulator's companion install did not deliver {watch_bundle_id} {expected.label()} to the watch\n"
-        f"  simulator {watch_udid} within {int(timeout)} s (the watch {state}).",
-        "  The watch app was NOT installed directly: that would race appconduitd's own install.",
-    ]
-    if errors:
-        lines.append("  appconduitd errors (last 15 min):")
-        lines += [f"    {line}" for line in errors]
-    else:
-        lines.append("  appconduitd logged no errors in the last 15 min.")
-    lines += [
+def _version_text(found):
+    return found.label() if found else "not installed"
+
+
+def _appconduitd_lines(errors):
+    if not errors:
+        return ["  appconduitd logged no errors in the last 15 min."]
+    lines = []
+    acx = acx_error(errors)
+    if acx:
+        lines.append(f"  appconduitd error: {acx}")
+    lines.append("  appconduitd error lines (last 15 min):")
+    lines += [f"    {line}" for line in errors]
+    return lines
+
+
+def _sim_inspect_lines(phone_udid, watch_udid, watch_bundle_id):
+    return [
         "  Inspect:",
         f"    xcrun simctl spawn {phone_udid} log show --predicate 'process == \"appconduitd\"' --last 15m --style compact",
-        f"    xcrun simctl listapps {watch_udid} | grep -A3 {watch_bundle_id}",
-        "  Then rerun `watchos_sim_deploy with_ios existing` (GS26_WATCH_COMPANION_TIMEOUT=<s> waits longer).",
+        f"    xcrun simctl listapps {watch_udid} | grep -A12 {watch_bundle_id}",
     ]
-    return "\n".join(lines)
+
+
+def sim_companion_not_landed(watch_udid, watch_bundle_id, expected, found, timeout, *, container=None):
+    """Why the companion install counts as not landed. `container`: the
+    version the app container showed when the wait itself matched (then
+    listapps disagreed); None after a timeout."""
+    if container is not None:
+        return (f"The iPhone simulator's companion install of {watch_bundle_id} {expected.label()} did not land on\n"
+                f"  the watch simulator {watch_udid}: its app container has {container.label()}, but simctl listapps\n"
+                f"  reports {_version_text(found)}.")
+    state = f"has {found.label()}" if found else "does not have it"
+    return (f"The iPhone simulator's companion install did not deliver {watch_bundle_id} {expected.label()} to the watch\n"
+            f"  simulator {watch_udid} within {int(timeout)} s (the watch {state}).")
+
+
+def sim_direct_fallback_notice(why, watch_udid, watch_app, errors):
+    return "\n".join([f"Warning: {why}", *_appconduitd_lines(errors),
+                      "Falling back to a direct install of the watch app (the companion install did not land):",
+                      f"  xcrun simctl install {watch_udid} {shlex.quote(str(watch_app))}"])
+
+
+def sim_direct_install_failed_help(why, phone_udid, watch_udid, watch_bundle_id, expected, found, errors, returncode):
+    return "\n".join([
+        why,
+        f"  The direct fallback install `xcrun simctl install {watch_udid} ...` failed too (exit {returncode}).",
+        f"  Expected {watch_bundle_id} {expected.label()} on the watch; simctl listapps reports {_version_text(found)}.",
+        *_appconduitd_lines(errors),
+        *_sim_inspect_lines(phone_udid, watch_udid, watch_bundle_id),
+        "  Then rerun `watchos_sim_deploy with_ios existing` (GS26_WATCH_COMPANION_TIMEOUT=<s> waits longer).",
+    ])
+
+
+def sim_install_mismatch_help(phone_udid, watch_udid, watch_bundle_id, expected, found, errors):
+    return "\n".join([
+        f"The watch simulator {watch_udid} does not have the watch app just built after the direct fallback install:",
+        f"  expected {watch_bundle_id} {expected.label()}, simctl listapps reports {_version_text(found)}"
+        + (" (same version and build, different executable)."
+           if found and found.build == expected.build and found.short in ("", expected.short) else "."),
+        *_appconduitd_lines(errors),
+        *_sim_inspect_lines(phone_udid, watch_udid, watch_bundle_id),
+        "  Then rerun `watchos_sim_deploy with_ios existing`.",
+    ])
 
 
 def device_companion_timeout_help(watch, watch_bundle_id, expected, found, timeout):

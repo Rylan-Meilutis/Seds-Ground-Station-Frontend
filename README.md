@@ -731,7 +731,10 @@ the phone app and does not wait. Like `ios_deploy` it only installs; open GS26 o
 the same devices are reported with the `xcrun simctl unpair` command, never removed),
 or creates one, boots both and installs and launches only the watch app; it stops if the
 phone simulator's app embeds a different watch version/build. `with_ios` installs only the phone app, waits for the companion
-install (up to 300 s) and launches both. The Wear OS actions
+install (up to 300 s) and confirms it with `xcrun simctl listapps`; if it has not landed, it says so, prints
+appconduitd's errors (the `ACXErrorDomain` one first) and falls back to `xcrun simctl install <watch> <watch .app>`.
+It launches both only when listapps then reports the build just made; a failed fallback install or another
+version/build exits non-zero with the expected and reported build. The Wear OS actions
 use `adb` (a watch over Wi-Fi debugging, or a running Wear OS emulator) and, like
 `android_install`, install without launching. Every watch action and watch
 `--target` checks for `xcodegen`, Xcode (`xcrun`/`xcodebuild`), `ios-deploy`
