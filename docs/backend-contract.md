@@ -1579,12 +1579,19 @@ tilt for the next switch. Only the locate button (or `R` in 3D) moves the view.
 The 3D ground follows the view: when the view centre (the viewer while
 following) is more than about a third of the ground square from the ground
 built so far, the view asks for ground there (`wantedTerrainCentre`) and the
-app fetches the heightmap and buildings around that point. The scene is placed
+app fetches the heightmap and buildings around that point; a view that asks
+for the ground it already has fetches nothing, and a repeated heightmap reply
+(the same area and heights) keeps the ground built. The scene is placed
 at the track's first fix, else the station's launch site (the terrain status
 check point), else the saved pad, else the viewer; never at 0,0. Plain ground
 is drawn at once while the real ground loads, and with no DEM the flat imagery
 ground goes up after at most 2.5 s even when the first imagery tile has not
-arrived. A gradient sky and haze fade the far ground into the horizon. Load
+arrived. Imagery tiles are drawn into the ground as they arrive and redrawn
+together (the first at once, then at most every 250 ms), not one GPU upload
+and frame per tile. The view draws only on change (a move, a new fix, a tile
+batch) and writes the page only for what changed: an orbit turns the compass,
+not the locate button, and markers that stay put write nothing. A gradient sky
+and haze fade the far ground into the horizon. Load
 and camera problems (no DEM or buildings from the station and why, imagery
 tiles that do not load, a camera that is not a number or under the ground, a
 lost WebGL context) are written to the app's log (`[3d-map]` lines in

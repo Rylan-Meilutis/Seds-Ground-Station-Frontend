@@ -150,4 +150,7 @@ cache.
 measures the timer callbacks and main-thread time of a page with the
 pre-cache on while the page is idle and while it is hidden, and of the 3D map
 opened while the area was being cached (it should cost what `map-3d` does).
-`--cpu-throttle 4` slows the page roughly to a CI runner or a phone.
+`--cpu-throttle 4` slows the page roughly to a CI runner or a phone. Tile
+work asks whether the map shows before each yield; the map's size comes from a
+ResizeObserver, so asking never forces the page to recalculate its styles
+(with the 3D view open that was a style pass per tile while its imagery loaded).

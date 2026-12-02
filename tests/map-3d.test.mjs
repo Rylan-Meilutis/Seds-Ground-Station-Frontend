@@ -7,7 +7,8 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
-  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON} from '../station_ui/rendering/three/map-3d.js';
+  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON,
+  sameHeightmap, setStyle, setText, setData} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -230,3 +231,21 @@ assert.equal('#' + skyColorAt(0).getHexString(), SKY_HORIZON, 'the sky starts at
 assert(skyColorAt(0.6).b < skyColorAt(0).b && skyColorAt(0.6).r < skyColorAt(0).r, 'deeper blue overhead');
 for (const d of [300, 2500, 6000, 40000]) {const h = hazeRange(d, 12000);assert(h.near > d * 0.8 && h.far > h.near && h.far < 160000, `haze at ${d} m`);}
 console.log('PASS 3D log rate limit, sky gradient and haze');
+
+// ---- battery: a frame writes only what changed, and a repeated heightmap reply is not a new ground
+{
+  const writes = [];
+  const style = new Proxy({}, {set(o, k, v) {writes.push(k);o[k] = v;return true;}});
+  let text = '';
+  const el = {style, dataset: {}, get textContent() {return text;}, set textContent(v) {writes.push('text');text = v;}};
+  for (let i = 0; i < 3; i++) {setStyle(el, 'transform', 'translate(10.0px,20.0px)');setText(el, 'GS · 12 m');setData(el, 'angle', '0.0');}
+  assert.deepEqual(writes, ['transform', 'text'], 'the same marker place and label written once');
+  assert.equal(el.dataset.angle, '0.0');
+  assert.equal(setStyle(el, 'transform', 'translate(11.0px,20.0px)'), true, 'a move is written');
+  const hm = {available: true, lat_deg: 31.758, lon_deg: -102.046, extent_m: 12000, size: 129, zoom: 12, base_m: 800, scale_m: 0.1, values: 'AAAA'};
+  assert.equal(sameHeightmap(hm, {...hm}), true, 'the same reply again');
+  assert.equal(sameHeightmap(hm, {...hm, lat_deg: 31.8}), false, 'another area');
+  assert.equal(sameHeightmap(hm, {...hm, values: 'AAAB'}), false, 'new heights');
+  assert.equal(sameHeightmap(hm, null), false);
+}
+console.log('PASS change-only DOM writes and repeated heightmap replies');

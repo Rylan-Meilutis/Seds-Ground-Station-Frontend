@@ -103,7 +103,15 @@ assert(drawn.length >= 1 && drawn.length <= 4, 'imagery tiles drawn within the b
 near(flat.heightAt(0, 0), 0, 1e-9, 'flat at pad altitude');
 assert(flat.group.getObjectByName('terrain-flat').material.map, 'imagery attached');
 flat.dispose();
-console.log('PASS fallback chain: DEM -> flat imagery -> generic, never throwing');
+// Tiles arriving together are uploaded and redrawn together: the first at once, the rest batched.
+let updates = 0;
+const batched = await loadTerrain(T, pad, {fetchJson: async () => ({available: false}), fetchTile: async () => ({width: 256, height: 256}), createCanvas: fakeCanvas, maxTiles: 9, imageryFlushMs: 1000, onUpdate: () => updates++});
+const tiles = await batched.ready;
+assert(tiles >= 4, `tiles drawn: ${tiles}`);
+assert(updates <= 2, `${tiles} tiles, ${updates} redraws (first tile, then one batch)`);
+assert(batched.group.getObjectByName('terrain-flat').material.map, 'imagery attached');
+batched.dispose();
+console.log('PASS fallback chain: DEM -> flat imagery -> generic, never throwing; imagery redraws batched');
 
 // ---- performance bounds
 assert.equal(gridSizeFor(TERRAIN_DEFAULTS.maxTriangles), 129);

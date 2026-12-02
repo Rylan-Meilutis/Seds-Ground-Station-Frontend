@@ -207,6 +207,12 @@ function ensureControlStyles() {
 }
 const PREDICTED_OPACITY = 0.55, MAX_POINTS = 8192, MAX_OVERLAYS = 24, MAX_LABELS = 32, MAX_DROP_LINES = 24;
 
+/** Whether two heightmap replies describe the same ground (GET /api/terrain/heightmap). */
+export function sameHeightmap(a, b) {
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  return ['available', 'lat_deg', 'lon_deg', 'extent_m', 'size', 'zoom', 'base_m', 'scale_m', 'values'].every(k => a[k] === b[k]);
+}
+
 export function phaseColor(phase) {return PHASE_COLORS[phase] || PHASE_COLORS.unknown;}
 
 /** The phase at t: [start_ms, end_ms) segments; the last also holds its end; null before the first. */
@@ -290,6 +296,13 @@ function makeLine(positions, style) {
   const line = new T.Line(g, lineMaterial(style));if (style.dashed) line.computeLineDistances();
   return line;
 }
+// DOM writes only when the value changes: a frame that moves nothing on screen writes nothing,
+// so it adds no mutation and no style recalculation (the markers are placed at every frame).
+const lastWritten = new WeakMap();
+function written(el) {let w = lastWritten.get(el);if (!w) lastWritten.set(el, w = {});return w;}
+export function setStyle(el, prop, value) {const w = written(el), k = 's:' + prop;if (w[k] === value) return false;w[k] = value;el.style[prop] = value;return true;}
+export function setText(el, text) {const w = written(el);if (w.text === text) return false;w.text = text;el.textContent = text;return true;}
+export function setData(el, key, value) {if (el.dataset[key] === value) return false;el.dataset[key] = value;return true;}
 function disposeTree(o) {o?.traverse?.(n => {n.geometry?.dispose?.(); for (const m of [].concat(n.material || [])) {m.map?.dispose?.(); m.dispose?.();}});}
 
 export class Map3dView {
@@ -349,7 +362,8 @@ export class Map3dView {
     window.addEventListener('gs26-map-overlays', this.onOverlays);window.addEventListener('gs26-map-stations', this.onStations);window.addEventListener('gs26-flight-track', this.onTrack);
     window.addEventListener('gs26-map-markers', this.onMarkers);window.addEventListener('gs26-user-heading', this.onHeading);
     this.readPositions();const h = Number(window.__gs26_user_heading_deg);if (window.__gs26_user_heading_deg != null && Number.isFinite(h)) this.heading = normalizeDeg(h);
-    this.resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.invalidate()) : null;this.resizeObserver?.observe(host);
+    // The host's size as last observed: a frame reads no layout (that would force a style pass).
+    this.resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {const r = entries.at(-1)?.contentRect;if (r) this.hostSize = [r.width, r.height];this.invalidate();}) : null;this.resizeObserver?.observe(host);
     if (Array.isArray(window.__gs26_map_overlays)) this.overlays = window.__gs26_map_overlays.slice(0, MAX_OVERLAYS);
     if (Array.isArray(window.__gs26_pending_stations)) this.stations = window.__gs26_pending_stations;
     if (window.__gs26_flight_track) this.doc = window.__gs26_flight_track;
@@ -417,8 +431,12 @@ export class Map3dView {
   setStations(list) {this.stations = Array.isArray(list) ? list : [];if (!this.origin) {this.rebuild();return;}this.rebuildStations();this.invalidate();}
   /** centre: [lat, lon] the heightmap was fetched around (the ground's centre), else the origin. */
   setTerrain(heightmap, status, centre) {
-    this.heightmap = heightmap || null;if (status !== undefined) this.status = status;
-    if (Array.isArray(centre) && Number.isFinite(centre[0]) && Number.isFinite(centre[1])) this.terrainCentre = [centre[0], centre[1]];
+    const nextCentre = Array.isArray(centre) && Number.isFinite(centre[0]) && Number.isFinite(centre[1]) ? [centre[0], centre[1]] : this.terrainCentre;
+    if (status !== undefined) this.status = status;
+    // The same ground again (a repeated reply) keeps the ground built: no second load of it.
+    const same = this.terrain && !this.terrain.placeholder && sameHeightmap(heightmap, this.heightmap) && String(nextCentre) === String(this.terrainCentre);
+    this.heightmap = heightmap || null;this.terrainCentre = nextCentre;
+    if (same) return;
     this.terrainKey = '';this.rebuild();
   }
   setOrigin(origin) {this.fallbackOrigin = origin;this.rebuild();}
@@ -769,6 +787,8 @@ export class Map3dView {
   renderLegend() {
     if (!this.legend) return;
     const rows = legendEntries(this.doc, this.overlays, this.atMs);
+    // Rebuilt only when its rows change (the track grows every poll; its phases rarely do).
+    const key = JSON.stringify(rows);if (key === this.legendKey) return;this.legendKey = key;
     this.legend.replaceChildren(...rows.map(r => {
       const item = document.createElement('span');item.setAttribute('role', 'listitem');item.dataset.key = r.key;item.style.cssText = 'display:inline-flex;align-items:center;gap:5px;white-space:nowrap';
       const sw = document.createElement('span');
@@ -849,23 +869,31 @@ export class Map3dView {
   }
   updateControls() {
     if (!this.locateButton) return;
-    // Written only on change: an idle map makes no DOM changes.
-    const b = this.bearing, rotated = Math.abs(((b + 540) % 360) - 180) >= 1, key = `${this.follow}|${rotated ? Math.round(b) : 0}`;
-    if (key === this.controlsKey) return;
-    this.controlsKey = key;
-    const label = locateLabel(this.follow, compassPossible(this.heading));
-    if (this.locateButton.dataset.mode !== this.follow) this.locateButton.firstChild.innerHTML = LOCATE_ICONS[this.follow] || LOCATE_ICON_IDLE;
-    this.locateButton.dataset.mode = this.follow;this.locateButton.title = label;this.locateButton.setAttribute('aria-label', label);
-    this.locateButton.setAttribute('aria-pressed', this.follow === 'idle' ? 'false' : 'true');
-    this.host.dataset.follow = this.follow;
-    this.northGroup.hidden = !rotated;this.northButton.firstChild.style.transform = `rotate(${-Math.round(b)}deg)`;
+    // Written only on change: an idle map makes no DOM changes, and an orbit turns only the
+    // compass (the locate button changes with the follow mode alone).
+    const b = this.bearing, rotated = Math.abs(((b + 540) % 360) - 180) >= 1;
+    const compass = compassPossible(this.heading), locateKey = `${this.follow}|${compass}`;
+    if (locateKey !== this.locateKey) {
+      this.locateKey = locateKey;
+      const label = locateLabel(this.follow, compass);
+      if (this.locateButton.dataset.mode !== this.follow) this.locateButton.firstChild.innerHTML = LOCATE_ICONS[this.follow] || LOCATE_ICON_IDLE;
+      this.locateButton.dataset.mode = this.follow;this.locateButton.title = label;this.locateButton.setAttribute('aria-label', label);
+      this.locateButton.setAttribute('aria-pressed', this.follow === 'idle' ? 'false' : 'true');
+      this.host.dataset.follow = this.follow;
+    }
+    const northKey = rotated ? Math.round(b) : 0;
+    if (northKey !== this.northKey) {
+      this.northKey = northKey;
+      if (this.northGroup.hidden !== !rotated) this.northGroup.hidden = !rotated;
+      this.northButton.firstChild.style.transform = `rotate(${-northKey}deg)`;
+    }
   }
 
   invalidate() {if (!this.renderer || this.frame) return;this.frame = requestAnimationFrame(() => {this.frame = null;this.render();});}
 
   render() {
     if (!this.renderer || this.disposed) return;
-    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
+    const [cw, ch] = this.hostSize || [this.host.clientWidth, this.host.clientHeight], w = Math.round(cw) || 1, h = Math.round(ch) || 1;
     if (this.size !== `${w}x${h}`) {this.size = `${w}x${h}`;this.renderer.setSize(w, h, false);this.camera.aspect = w / h;this.camera.updateProjectionMatrix();}
     let again = false;
     if (this.northAnim) {
@@ -891,10 +919,11 @@ export class Map3dView {
     this.scene.fog.near = haze.near;this.scene.fog.far = haze.far;
     // Buildings near the view centre (a few tiles built per frame until done).
     const pending = this.buildings?.update(this.target, this.distance);
-    if (this.host.dataset) this.host.dataset.buildingsShown = String(this.buildings?.group.visible ? this.buildings.stats.shown : 0);
+    setData(this.host, 'buildingsShown', String(this.buildings?.group.visible ? this.buildings.stats.shown : 0));
     this.renderer.render(this.scene, this.camera);
     this.renderLabels(w, h);
-    this.host.dataset.rendered = String((Number(this.host.dataset.rendered) || 0) + 1);
+    // Frames drawn (renderCount); the attribute says only that one was, so a frame writes no DOM.
+    this.renderCount = (this.renderCount || 0) + 1;setData(this.host, 'rendered', '1');
     if (pending || again) this.invalidate();
   }
 
@@ -920,42 +949,42 @@ export class Map3dView {
     const all = [...(this.markers || []), ...(this.overlayMarkers || []), ...(this.stationMarkers || [])].slice(0, MAX_LABELS);
     while (this.labels.length < all.length) {const d = document.createElement('div');d.style.cssText = 'position:absolute;transform:translate(-50%,-120%);padding:1px 5px;border-radius:5px;background:#0f172acc;white-space:nowrap;font-size:11px';this.labelLayer.append(d);this.labels.push(d);}
     this.labels.forEach((d, i) => {
-      const m = all[i];if (!m) {d.style.display = 'none';return;}
+      const m = all[i];if (!m) {setStyle(d, 'display', 'none');return;}
       const p = m.position.clone().project(this.camera);
-      if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) {d.style.display = 'none';return;}
-      d.style.display = 'block';d.textContent = m.label;d.style.borderLeft = `3px solid ${m.color}`;
-      d.style.left = `${(p.x + 1) / 2 * w}px`;d.style.top = `${(1 - p.y) / 2 * h}px`;
+      if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) {setStyle(d, 'display', 'none');return;}
+      setStyle(d, 'display', 'block');setText(d, m.label);setStyle(d, 'borderLeft', `3px solid ${m.color}`);
+      setStyle(d, 'left', `${((p.x + 1) / 2 * w).toFixed(1)}px`);setStyle(d, 'top', `${((1 - p.y) / 2 * h).toFixed(1)}px`);
     });
     const screen = v => {const p = (v.isVector3 ? v.clone() : new T.Vector3(v[0], v[1], v[2])).project(this.camera);return p.z > 1 || Math.abs(p.x) > 1.2 || Math.abs(p.y) > 1.2 ? null : [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];};
     const stations = this.stationLabelData || [];
     while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
     this.stationLabels.forEach((d, i) => {
-      const s = stations[i], at = s && screen(s.position);if (!at) {d.style.display = 'none';return;}
-      d.style.display = 'block';d.textContent = s.label;d.dataset.station = s.role || '';d.dataset.live = String(s.live);
-      d.style.background = s.live ? '#0f766e' : 'rgba(15,23,42,0.88)';d.style.border = s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24';
-      d.style.left = `${at[0]}px`;d.style.top = `${at[1]}px`;
+      const s = stations[i], at = s && screen(s.position);if (!at) {setStyle(d, 'display', 'none');return;}
+      setStyle(d, 'display', 'block');setText(d, s.label);setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
+      setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
+      setStyle(d, 'left', `${at[0].toFixed(1)}px`);setStyle(d, 'top', `${at[1].toFixed(1)}px`);
     });
     // The rocket glyph points along its last movement on screen (upright when it has not moved).
     const rocket = this.rocketPosition(), rAt = rocket && screen(rocket.position);
     if (rAt) {
       let angle = 0;
       if (rocket.movement) {const a = screen(rocket.movement[0]), b = screen(rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
-      this.rocketEl.style.display = 'block';this.rocketEl.style.transform = `translate(${rAt[0] - 17}px,${rAt[1] - 17}px) rotate(${angle.toFixed(1)}deg)`;this.rocketEl.dataset.angle = angle.toFixed(1);
-    } else this.rocketEl.style.display = 'none';
+      setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));
+    } else setStyle(this.rocketEl, 'display', 'none');
     // The viewer: the dot, and the heading fan turned to the heading as seen from the camera.
     const user = this.userPosition(), uAt = user && screen(user);
     if (uAt) {
-      this.userEl.style.display = 'block';this.userEl.style.transform = `translate(${uAt[0] - 32}px,${uAt[1] - 32}px)`;
+      setStyle(this.userEl, 'display', 'block');setStyle(this.userEl, 'transform', `translate(${(uAt[0] - 32).toFixed(1)}px,${(uAt[1] - 32).toFixed(1)}px)`);
       let fan = null;
       if (Number.isFinite(this.heading)) {
         const d = 60, ahead = screen([user[0] + d * Math.sin(rad(this.heading)), user[1], user[2] - d * Math.cos(rad(this.heading))]);
         fan = ahead ? deg(Math.atan2(ahead[0] - uAt[0], uAt[1] - ahead[1])) : null;
       }
-      this.userHeadingEl.style.display = fan == null ? 'none' : '';if (fan != null) this.userHeadingEl.style.transform = `rotate(${fan.toFixed(1)}deg)`;
-      this.userEl.dataset.heading = fan == null ? '' : fan.toFixed(1);
+      setStyle(this.userHeadingEl, 'display', fan == null ? 'none' : '');if (fan != null) setStyle(this.userHeadingEl, 'transform', `rotate(${fan.toFixed(1)}deg)`);
+      setData(this.userEl, 'heading', fan == null ? '' : fan.toFixed(1));
       const uh = this.userHeight(), text = uh ? aboveGroundText(uh.aboveGround) : '';
       if (this.userHeightEl.textContent !== text) {this.userHeightEl.textContent = text;this.userHeightEl.style.display = text ? 'block' : 'none';}
-    } else this.userEl.style.display = 'none';
+    } else setStyle(this.userEl, 'display', 'none');
   }
 
   dispose() {

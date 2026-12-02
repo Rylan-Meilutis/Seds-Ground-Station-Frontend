@@ -432,3 +432,19 @@ test('Prefetch Map Tiles still caches the whole configured radius (1152 tiles)',
  assert(r.delays.filter(ms=>ms===0).length<=1,'only the start is immediate; no zero-delay yield per tile with the map off screen');
  assert(r.read('precacheAreaDone(precacheAreaAnchors().key)'),'the automatic pre-cache need not download this area again');
 });
+test('tile work asks whether the map shows without a layout read per tile',()=>{
+ // Each tile yields through isGroundMapVisibleForPrefetch several times; reading the map's
+ // clientWidth there forced a style pass each time the page had changed (with the 3D view
+ // over the map, every frame). The size comes from a ResizeObserver instead.
+ const r=runtime();let reads=0,observed=null;
+ r.context.ResizeObserver=class{constructor(cb){this.cb=cb}observe(el){observed=this}disconnect(){}};
+ r.context.__container={get clientWidth(){reads++;return 800},get clientHeight(){reads++;return 600}};
+ vm.runInContext('groundMap={getContainer:()=>__container}',r.context);
+ for(let i=0;i<50;i++)assert.equal(vm.runInContext('isGroundMapVisibleForPrefetch()',r.context),true);
+ assert.equal(reads,2,'one read when the container is first seen');
+ observed.cb([{contentRect:{width:0,height:0}}]);
+ assert.equal(vm.runInContext('isGroundMapVisibleForPrefetch()',r.context),false,'a hidden map (0 x 0) is not showing');
+ observed.cb([{contentRect:{width:390,height:700}}]);
+ assert.equal(vm.runInContext('isGroundMapVisibleForPrefetch()',r.context),true);
+ assert.equal(reads,2,'no further layout reads');
+});

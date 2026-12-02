@@ -23,6 +23,7 @@ export const TERRAIN_DEFAULTS = Object.freeze({
   maxImageryZoom: 17,
   concurrency: 4,
   probeTimeoutMs: 2500, // no DEM: how long the first imagery tile may take before the flat ground goes up
+  imageryFlushMs: 250,  // tiles arriving within this are uploaded to the GPU and drawn together
 });
 const PROBE_TIMEOUT = Object.freeze({timeout: true});
 export const IMAGERY_ATTRIBUTION = 'Imagery: Esri, Maxar, Earthstar Geographics and the GIS User Community';
@@ -214,7 +215,11 @@ export function planUv(plan, coords) {
   return uv;
 }
 
-/** Draws a plan's tiles into a canvas texture as they arrive. Resolves the count drawn. */
+/**
+ * Draws a plan's tiles into a canvas texture as they arrive. Resolves the count drawn. The first
+ * tile shows at once; later ones are uploaded (the whole texture) and redrawn together at most
+ * every imageryFlushMs, not once per tile.
+ */
 async function paintImagery(T, plan, material, opts, state) {
   const canvas = makeCanvas(opts, plan.width, plan.height);
   const ctx = canvas?.getContext?.('2d');
@@ -223,7 +228,16 @@ async function paintImagery(T, plan, material, opts, state) {
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 4;
   const load = tileLoader(opts);
-  let drawn = 0, next = 0, attached = false;
+  let drawn = 0, next = 0, attached = false, flushed = 0, timer = null;
+  const flushMs = Number.isFinite(opts.imageryFlushMs) ? opts.imageryFlushMs : TERRAIN_DEFAULTS.imageryFlushMs;
+  const flush = () => {
+    if (timer) {clearTimeout(timer); timer = null;}
+    if (state.disposed || flushed === drawn) return;
+    flushed = drawn;
+    if (!attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; attached = true;}
+    texture.needsUpdate = true;
+    opts.onUpdate?.();
+  };
   const worker = async () => {
     while (next < plan.tiles.length && !state.disposed) {
       const [z, x, y] = plan.tiles[next++];
@@ -232,13 +246,12 @@ async function paintImagery(T, plan, material, opts, state) {
       ctx.drawImage(image, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + .5, 256 * plan.scale + .5);
       image.close?.();
       drawn++;
-      if (!attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; attached = true;}
-      texture.needsUpdate = true;
-      opts.onUpdate?.();
+      if (!attached || flushMs <= 0) flush(); else timer ||= setTimeout(flush, flushMs);
       await new Promise(r => setTimeout(r, 0));
     }
   };
   await Promise.all(Array.from({length: Math.max(1, opts.concurrency ?? TERRAIN_DEFAULTS.concurrency)}, worker));
+  flush();
   if (!attached) texture.dispose(); else state.textures.push(texture);
   return drawn;
 }
