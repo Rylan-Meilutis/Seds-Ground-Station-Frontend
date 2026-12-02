@@ -27,9 +27,9 @@ struct RootView: View {
             DashboardTab(visible: selection == Self.statusTag).tag(Self.statusTag)
             DataTab(visible: selection == Self.dataTag).tag(Self.dataTag)
             ForEach(tabPages) { page in
-                PageContainer(page: page, visible: selection == page.id).tag(page.id)
+                PageContainer(page: page, visible: selection == page.id, turnPage: turnPage).tag(page.id)
             }
-            if link.phoneSnapshot?.search?.active == true || !search.recorder.pending.isEmpty {
+            if searchShown {
                 SearchPage().tag(Self.searchTag)
             }
             SettingsView().tag(Self.settingsTag)
@@ -87,6 +87,27 @@ struct RootView: View {
             updateLocation()
             syncPresence()
         }
+    }
+
+    /// The Search tab is there while the recovery search runs or this watch
+    /// still has track points to hand over.
+    private var searchShown: Bool {
+        link.phoneSnapshot?.search?.active == true || !search.recorder.pending.isEmpty
+    }
+
+    /// Every tab's tag in pager order.
+    private var tabOrder: [String] {
+        var order: [String] = [Self.statusTag, Self.dataTag] + tabPages.map(\.id)
+        if searchShown { order.append(Self.searchTag) }
+        order.append(Self.settingsTag)
+        return order
+    }
+
+    /// A page change a page asks for itself (an edge swipe on the compass
+    /// map, whose drag the pager does not see): -1 previous, +1 next.
+    private func turnPage(_ step: Int) {
+        guard let next = MapDrag.page(tabOrder, from: selection, step: step) else { return }
+        withAnimation { selection = next }
     }
 
     /// Pages with a tab of their own: everything but the dashboard and the
@@ -170,13 +191,15 @@ struct StatusLineView: View {
 struct PageContainer: View {
     let page: Page
     let visible: Bool
+    /// Changes page by -1 / +1 (the compass map's edge swipe).
+    var turnPage: (Int) -> Void = { _ in }
 
     var body: some View {
         if page.pageKind == .actions {
             ActionsPage(page: page, visible: visible)
         } else if page.pageKind == .compass {
             // The map runs edge to edge, under the banners and the buttons.
-            CompassPage(visible: visible, actions: page.actions)
+            CompassPage(visible: visible, actions: page.actions, turnPage: turnPage)
         } else {
             VStack(spacing: 2) {
                 StatusBanners()
