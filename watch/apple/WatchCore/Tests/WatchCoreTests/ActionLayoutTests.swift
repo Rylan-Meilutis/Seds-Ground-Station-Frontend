@@ -107,6 +107,64 @@ final class ActionLayoutTests: XCTestCase {
         XCTAssertEqual(settings.pages[2].items, [])  // unchanged (was the catalog default)
     }
 
+    /// Screens (points) the Actions tab must fit: width, height and the
+    /// safe area above and below (watch/test-vectors.json `compass_layout`;
+    /// 49 mm is the Ultra's 205 x 251).
+    static let screens: [(name: String, width: Double, height: Double, safeTop: Double, safeBottom: Double)] = [
+        ("41 mm", 176, 215, 31, 16),
+        ("45 mm", 198, 242, 34, 18),
+        ("46 mm", 208, 248, 35, 18),
+        ("49 mm", 205, 251, 35, 19),
+    ]
+
+    /// The longest action names a station sends, from the repo's fixtures:
+    /// layout labels from tests/cold-flow-sequence-placement-browser.mjs and
+    /// tests/pinned-control-layout-browser.mjs, and commands from
+    /// tests/fixtures/backend-contract/action-policy/get.json, which the
+    /// watch shows as the name when the layout gives no label.
+    static let longNames = ["Legacy custom Cold Flow", "Custom dry valve check", "ToggleAvBayUnderglow",
+                            "ContinueFillSequence", "ToggleFlightBuzzer", "Deploy parachute", "Expand parachute"]
+    /// Everyday names (docs/api-examples/layout.full.json and the demo
+    /// station's layout): these show at full size on every screen.
+    static let shortNames = ["Abort", "Arm", "Ignite", "Dump", "Vent", "Nitrogen", "Nitrous", "Fill lines"]
+
+    func testEveryNameIsOneLineInsideItsButtonOnEveryScreen() {
+        XCTAssertTrue(ActionTileMetrics.lineFitsRow, "one line plus its insets fits the fixed row")
+        for screen in Self.screens {
+            let room = ActionTileMetrics.textWidth(screenWidth: screen.width)
+            XCTAssertGreaterThan(room, 60, screen.name)
+            // Two buttons and the gap fit the width.
+            XCTAssertLessThanOrEqual(2 * ActionTileMetrics.tileWidth(screenWidth: screen.width) + ActionTileMetrics.spacing,
+                                     screen.width - 2 * ActionTileMetrics.screenMargin + 1e-9, screen.name)
+            // Three fixed rows fit under the switch and the title, so rows never overlap.
+            let free = screen.height - screen.safeTop - screen.safeBottom - ActionTileMetrics.tabChromeHeight
+            XCTAssertLessThanOrEqual(ActionTileMetrics.gridHeight(rows: actionsPerGridPage / ActionTileMetrics.columns), free,
+                                     screen.name)
+            for name in Self.longNames + Self.shortNames {
+                let text = ActionTileText.layout(name, screenWidth: screen.width)
+                let where_ = "\(name) on \(screen.name)"
+                XCTAssertLessThanOrEqual(text.width, room + 1e-9, where_)
+                XCTAssertGreaterThanOrEqual(text.scale, ActionTileMetrics.minimumScale, where_)
+                XCTAssertLessThanOrEqual(text.scale, 1, where_)
+                if !text.truncated {
+                    // Not cut: the shrunk name fits whole.
+                    XCTAssertLessThanOrEqual(ActionTileMetrics.estimatedWidth(name) * text.scale, room + 1e-9, where_)
+                }
+            }
+            for name in Self.shortNames {
+                XCTAssertEqual(ActionTileText.layout(name, screenWidth: screen.width).scale, 1, "\(name) on \(screen.name)")
+            }
+        }
+        // The widest names are cut on the smallest screen rather than wrapped or shrunk below 9 pt.
+        let small = ActionTileText.layout("Legacy custom Cold Flow", screenWidth: 176)
+        XCTAssertTrue(small.truncated)
+        XCTAssertEqual(small.scale, ActionTileMetrics.minimumScale)
+        // A medium name shrinks to fit whole on the larger screens.
+        let large = ActionTileText.layout("Deploy parachute", screenWidth: 208)
+        XCTAssertFalse(large.truncated)
+        XCTAssertLessThan(large.scale, 1)
+    }
+
     func testDataCardsKeepTheirSlotsAmongOtherPages() {
         var settings = WatchSettings()
         settings.pages = ["dashboard", "flight", "propulsion", "actions", "health", "compass"].map {
@@ -204,17 +262,33 @@ final class ActionsSwitchTests: XCTestCase {
         func set(_ value: Bool, forKey key: String) { values[key] = value }
     }
 
-    func testDefaultsOnAndWorksWithoutThePhone() {
+    func testDefaultsOffAndWorksWithoutThePhone() {
         let store = MemoryStore()
         let sw = ActionsSwitch(store: store)
-        XCTAssertTrue(sw.enabled)
-        // No phone, no snapshot, no link: the switch is purely local.
-        sw.set(false)
+        // First launch: nothing stored, actions off until the user turns them on.
+        XCTAssertFalse(ActionsSwitch.defaultEnabled)
         XCTAssertFalse(sw.enabled)
-        // A restart reads the stored value.
-        XCTAssertFalse(ActionsSwitch(store: store).enabled)
+        XCTAssertTrue(store.values.isEmpty, "reading the default stores nothing")
+        // No phone, no snapshot, no link: the switch is purely local.
         sw.set(true)
+        XCTAssertTrue(sw.enabled)
+        // A restart reads the stored value.
         XCTAssertTrue(ActionsSwitch(store: store).enabled)
+        sw.set(false)
+        XCTAssertFalse(ActionsSwitch(store: store).enabled)
+    }
+
+    func testAStoredChoiceIsKept() {
+        // A watch that already has a choice stored (an earlier build, where
+        // the default was on) keeps it: on stays on, off stays off.
+        let on = MemoryStore()
+        on.values[ActionsSwitch.storageKey] = true
+        XCTAssertTrue(ActionsSwitch(store: on).enabled)
+        let off = MemoryStore()
+        off.values[ActionsSwitch.storageKey] = false
+        XCTAssertFalse(ActionsSwitch(store: off).enabled)
+        // Off by default also means no command leaves the watch.
+        XCTAssertEqual(commandGate(actionsEnabled: ActionsSwitch(store: MemoryStore()).enabled)?.outcome, .refused)
     }
 
     func testAPhoneSyncNeverFlipsIt() throws {

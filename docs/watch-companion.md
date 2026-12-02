@@ -279,7 +279,10 @@ Off is the safe state: the tab stays with the switch and every action
 button on the watch (Actions tab, dashboard, cards) greyed out with
 "Actions off", Abort included, and `DirectLink.send`, the only way a
 command leaves the watch (the phone relays none), refuses before anything
-is sent (`commandGate`). On by default.
+is sent (`commandGate`). Off on first launch (nothing stored yet,
+`ActionsSwitch.defaultEnabled`), so a new install sends nothing until the
+user turns actions on; a choice already stored on the watch, on or off, is
+kept. Apple Watch only: the Wear OS switch still starts on.
 
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
@@ -337,9 +340,15 @@ is sent (`commandGate`). On by default.
   Abort is never disabled by the policy or stale data: the station admits
   a manual Abort under every policy. Only an Abort the account cannot send
   at all (`unavailable`, above) is disabled.
-* Buttons carry only the action's name, plus a few-word reason while
-  disabled; no description text on the watch (explanations are in
-  Settings → Actions).
+* Buttons carry only the action's name; no description text on the watch
+  (explanations are in Settings → Actions). Apple Watch: the name is on one
+  line, shrunk to at most 0.6 of its 15 pt size and then cut short with
+  "…", in rows of a fixed 34 pt (WatchCore `ActionTileMetrics`,
+  `ActionTileText`; `ActionLayoutTests` checks the longest names in the
+  repo's fixtures at 41, 45, 46 and 49 mm), so text never overlaps the next
+  button. A disabled button is dimmed and carries no reason; tapping it
+  opens the confirm step, which shows the reason with Confirm disabled.
+  Wear OS keeps a few-word reason under a disabled button's name.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the name and "Sends
   <command>" (the exact GS command name); the Confirm button carries the
@@ -675,8 +684,10 @@ Tapping a button expands it into Cancel and Confirm with the exact command
 text). Confirm is inert for 0.5 s so a double tap cannot send, except
 Abort's, which is live at once; Abort is never disabled by the station's
 policy, only with the watch's Actions switch off or when the account
-cannot send it at all (`unavailable`). A
-disabled button shows its short reason under the label. Haptics on send
+cannot send it at all (`unavailable`). Each
+button is the action's name on one line in a fixed-height row; a disabled
+one is dimmed, and tapping it opens the confirm step with its reason and
+Confirm disabled. Haptics on send
 and on the station's answer; the step closes by itself after 6 s (a shown
 result after 4 s) and when its screen leaves.
 

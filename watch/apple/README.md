@@ -3,8 +3,10 @@
 watchOS 10+ companion for the GS26 phone app. A few horizontal tabs that
 scroll or page vertically: a dashboard (state, T-clock, link, alerts,
 highlighted data and actions), the data cards, an Actions tab with every
-watch action the station offers (six per screen, each with a Confirm/Cancel
-step that shows the command), an auto-cycle page, a recovery compass over a
+watch action the station offers (six per screen, each button the name on
+one line, each with a Confirm/Cancel step that shows the command; the
+watch's own Actions switch is off until the user turns it on), an
+auto-cycle page, a recovery compass over a
 cached station map (tiles sent by the phone with `transferFile`, the Digital
 Crown zooms) and voice. The dashboard, cards and tabs can be rearranged on
 the watch (touch and hold, drag), and the watch settings edited. Data comes from the

@@ -5,8 +5,10 @@ import WatchCore
 /// the user has not hidden (Settings › Actions), grouped and ordered like
 /// the phone's Actions tab (the phone sends them that way). One this
 /// account cannot send (not signed in, no permission), or that the station
-/// disables now, is shown disabled with a short reason; the longer notes
-/// are in Settings › Actions. Six per screen in a 2 x 3 grid that never
+/// disables now, is shown dimmed; tapping it shows the reason in the
+/// confirm step (Confirm disabled), and the longer notes are in Settings ›
+/// Actions. Each button is the name on one line in a fixed-height row.
+/// Six per screen in a 2 x 3 grid that never
 /// scrolls; more actions, or the next section, are on the next screen
 /// (vertical paging, Digital Crown or swipe). Each button has the confirm
 /// step of `ActionsGrid`. Logic: WatchCore `actionGridPages`.
@@ -58,9 +60,9 @@ struct ActionsPage: View {
 }
 
 /// "Actions on" / "Actions off": the watch's own switch (WatchCore
-/// `ActionsSwitch`), stored on the watch, never synced. Off greys out every
-/// action button on the watch and `DirectLink.send` refuses every command
-/// until it is turned on here again.
+/// `ActionsSwitch`), stored on the watch, never synced; off on first
+/// launch. Off greys out every action button on the watch and
+/// `DirectLink.send` refuses every command until it is turned on here.
 struct ActionsSwitchButton: View {
     @EnvironmentObject private var link: PhoneLink
     @State private var asking = false

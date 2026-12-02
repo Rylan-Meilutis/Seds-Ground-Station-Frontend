@@ -101,7 +101,11 @@ class ActionsTab(unittest.TestCase):
         for haptic in [".click", ".success", ".failure", ".retry"]:
             self.assertIn(f"WKInterfaceDevice.current().play({haptic})", grid)
         self.assertIn("actionButton(abort: action.abort, state: link.actionState(action.cmd)", grid)
-        self.assertIn(".disabled(!state.enabled)", grid)
+        # A disabled button only opens the step to show why: Confirm is
+        # disabled there and send() refuses it again.
+        self.assertIn(".disabled(!armed || !state.enabled || sending)", grid)
+        send = grid[grid.index("private func send("):grid.index("/// One button:")]
+        self.assertIn("guard buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs())).enabled", send)
 
     def test_abort_is_never_slower(self):
         core = read(CORE / "ActionLayout.swift")
@@ -216,9 +220,43 @@ class ActionsSwitchAndPlainButtons(unittest.TestCase):
         for source in [grid, read(self.WEAR / "ui/Actions.kt")]:
             self.assertNotIn("text.title", source)
             self.assertNotIn("text.message", source)
-        tile = grid[grid.index("struct ActionTile"):grid.index("struct ConfirmPanel")]
-        self.assertIn("if !state.enabled, let note = state.note", tile)
         self.assertIn("state.note?.takeIf { !state.enabled }", read(self.WEAR / "ui/Actions.kt"))
+
+    def test_apple_buttons_are_one_line_in_fixed_rows(self):
+        """Apple Watch: the name only, one line (shrunk, then cut), in rows of
+        fixed height, so text never overlaps; the reason is shown by the
+        confirm step (WatchCore ActionTileMetrics, ActionLayoutTests)."""
+        grid = read(APP / "ActionsView.swift")
+        tile = grid[grid.index("struct ActionTile: View"):grid.index("struct ConfirmPanel")]
+        self.assertEqual(tile.count("Text("), 1)
+        self.assertIn("Text(action.label)", tile)
+        self.assertIn(".lineLimit(1)", tile)
+        self.assertIn("ActionTileMetrics.minimumScale", tile)
+        self.assertNotIn("Text(note)", tile)
+        self.assertNotIn(".disabled(", tile)
+        fixed = grid[grid.index("private func fixedGrid"):grid.index("private func buttonState")]
+        self.assertIn(".frame(height: Self.rowHeight)", fixed)
+        self.assertNotIn("geo.size.height", fixed)
+        self.assertIn("CGFloat(ActionTileMetrics.rowHeight)", grid)
+        self.assertNotIn("minHeight: 44", grid)
+        tests = read(CORE_TESTS / "ActionLayoutTests.swift")
+        for screen in ['("41 mm", 176', '("45 mm", 198', '("46 mm", 208', '("49 mm", 205']:
+            self.assertIn(screen, tests)
+        self.assertIn("testEveryNameIsOneLineInsideItsButtonOnEveryScreen", tests)
+
+    def test_switch_is_off_until_the_user_turns_it_on(self):
+        core = read(CORE / "ActionLayout.swift")
+        self.assertIn("public static let defaultEnabled = false", core)
+        self.assertIn("store.bool(forKey: Self.storageKey) ?? Self.defaultEnabled", core)
+        self.assertIn("func testDefaultsOffAndWorksWithoutThePhone()", read(CORE_TESTS / "ActionLayoutTests.swift"))
+        # Only the confirmed tap on the switch writes it; nothing turns it on by itself.
+        for path in APP.glob("*.swift"):
+            source = read(path)
+            if path.name == "ActionsPage.swift":
+                self.assertEqual(source.count("setActionsEnabled("), 1, path.name)
+            elif path.name != "DirectLink.swift":
+                self.assertNotIn("setActionsEnabled(", source, path.name)
+                self.assertNotIn("ActionsSwitch.storageKey", source, path.name)
 
 
 class LayoutEditor(unittest.TestCase):
