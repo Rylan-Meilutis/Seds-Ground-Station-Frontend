@@ -1517,12 +1517,32 @@ companion install delivers the watch app. The script polls
 `xcrun simctl get_app_container <watch> com.UBSEDS.GS26.watchkitapp app` every
 5 s until the installed bundle has the embedded app's version, build and main
 executable (SHA-256, so a leftover copy of the same build number does not
-count), checks again 15 s later, then reports any appconduitd errors logged
-during the deploy and launches both apps. It gives up after 300 s
-(`GS26_WATCH_COMPANION_TIMEOUT=<seconds>`) and prints appconduitd's error lines
-from
-`xcrun simctl spawn <phone> log show --predicate 'process == "appconduitd"' --last 15m --style compact`,
-without falling back to a direct install.
+count), checks again 15 s later, then confirms with
+`xcrun simctl listapps <watch>` that the registered app has that build (the
+app container's files alone are not proof the install landed), reports any
+appconduitd errors logged during the deploy and launches both apps.
+
+If the companion install has not landed after 300 s
+(`GS26_WATCH_COMPANION_TIMEOUT=<seconds>`), or listapps does not confirm what
+the app container shows, the deploy says so on stderr with appconduitd's error
+lines from
+`xcrun simctl spawn <phone> log show --predicate 'process == "appconduitd"' --last 15m --style compact`
+(the last `ACXErrorDomain` error first, as `appconduitd error: ...`), then falls
+back to a direct install, printed as
+
+```
+Falling back to a direct install of the watch app (the companion install did not land):
+  xcrun simctl install <watch> <GS26.app/Watch/GS26Watch.app>
+```
+
+It waits 15 s (appconduitd may still replace the copy) and checks listapps
+again. Success reads `Direct install done (fallback; the companion install did
+not land): ...`, then both apps are launched. A failed fallback install, or a
+watch that still reports another version, build or executable, stops the deploy
+with exit status 1, the expected and reported build, the appconduitd error and
+the commands to inspect; nothing is launched. A timeout is never reported as
+success. (On a device, `watchos_deploy with_ios` still stops on timeout without
+a direct install: there the race described above breaks the phone-watch link.)
 
 Map tiles in the simulator: tiles reach the simulated watch the same way as
 a real one, by WatchConnectivity file transfers from the paired iPhone

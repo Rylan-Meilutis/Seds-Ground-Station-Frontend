@@ -5574,7 +5574,21 @@ def _wait_for_companion_install(probe, expected, timeout: float):
     return check(), seen[0]
 
 
-def _wait_for_sim_companion_install(frontend_dir: Path, pair, watch_bundle_id: str, expected) -> None:
+def _simctl_registered_version(frontend_dir: Path, udid: str, bundle_id: str):
+    """Version of an app as a simulator has it registered (simctl listapps);
+    None when it is not installed or listapps cannot be read."""
+    from scripts import watch_deploy as wd
+    text = _probe_capture(wd.simctl_listapps_command(udid), frontend_dir)
+    return wd.listapps_bundle_version(wd.parse_simctl_listapps(text), bundle_id) if text else None
+
+
+def _wait_for_sim_companion_install(frontend_dir: Path, pair, watch_bundle_id: str, expected,
+                                    watch_app: Path) -> bool:
+    """Waits for the iPhone simulator's companion install and confirms it
+    with simctl listapps. When it has not landed, installs `watch_app`
+    directly and checks listapps again after the settle delay. Raises
+    WatchDeployError unless the watch ends up with `expected`. Returns True
+    when the direct fallback install was used."""
     from scripts import watch_deploy as wd
     timeout = _companion_timeout(WATCH_COMPANION_TIMEOUT_SIM_S)
     started = _companion_clock()
@@ -5582,21 +5596,47 @@ def _wait_for_sim_companion_install(frontend_dir: Path, pair, watch_bundle_id: s
           f"{expected.label()} on {pair.watch_name} ...")
     ok, found = _wait_for_companion_install(
         lambda: _simctl_app_version(frontend_dir, pair.watch_udid, watch_bundle_id), expected, timeout)
-    if not ok:
-        raise wd.WatchDeployError(wd.sim_companion_timeout_help(
-            pair.phone_udid, pair.watch_udid, watch_bundle_id, expected, found,
-            _appconduitd_errors(frontend_dir, pair.phone_udid), timeout))
-    minutes = int((_companion_clock() - started) // 60) + 2
-    errors = _appconduitd_errors(frontend_dir, pair.phone_udid, f"{minutes}m")
-    print(f"Companion install done: {pair.watch_name} has {watch_bundle_id} {found.label()}, still installed after "
-          f"{int(WATCH_COMPANION_SETTLE_S)} s.")
-    if errors:
-        print(f"Warning: appconduitd logged errors during the deploy (last {minutes} min); its queue may not be"
-              " empty:", file=sys.stderr)
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
+    container = None
+    if ok:
+        container = found
+        found = _simctl_registered_version(frontend_dir, pair.watch_udid, watch_bundle_id)
+        if wd.installed_matches(expected, found):
+            minutes = int((_companion_clock() - started) // 60) + 2
+            errors = _appconduitd_errors(frontend_dir, pair.phone_udid, f"{minutes}m")
+            print(f"Companion install done: {pair.watch_name} has {watch_bundle_id} {found.label()} (simctl listapps),"
+                  f" still installed after {int(WATCH_COMPANION_SETTLE_S)} s.")
+            if errors:
+                print(f"Warning: appconduitd logged errors during the deploy (last {minutes} min); its queue may not"
+                      " be empty:", file=sys.stderr)
+                for line in errors:
+                    print(f"  {line}", file=sys.stderr)
+            else:
+                print(f"appconduitd logged no errors during the deploy (last {minutes} min).")
+            return False
     else:
-        print(f"appconduitd logged no errors during the deploy (last {minutes} min).")
+        found = _simctl_registered_version(frontend_dir, pair.watch_udid, watch_bundle_id) or found
+
+    why = wd.sim_companion_not_landed(pair.watch_udid, watch_bundle_id, expected, found, timeout, container=container)
+    print(wd.sim_direct_fallback_notice(why, pair.watch_udid, watch_app,
+                                        _appconduitd_errors(frontend_dir, pair.phone_udid)), file=sys.stderr)
+    try:
+        run(["xcrun", "simctl", "install", pair.watch_udid, str(watch_app)], cwd=frontend_dir)
+    except subprocess.CalledProcessError as exc:
+        found = _simctl_registered_version(frontend_dir, pair.watch_udid, watch_bundle_id)
+        raise wd.WatchDeployError(wd.sim_direct_install_failed_help(
+            why, pair.phone_udid, pair.watch_udid, watch_bundle_id, expected, found,
+            _appconduitd_errors(frontend_dir, pair.phone_udid), exc.returncode)) from exc
+    # appconduitd may still be working on its own copy: check after it had time to replace this one.
+    _companion_sleep(WATCH_COMPANION_SETTLE_S)
+    found = _simctl_registered_version(frontend_dir, pair.watch_udid, watch_bundle_id)
+    if not wd.installed_matches(expected, found):
+        raise wd.WatchDeployError(wd.sim_install_mismatch_help(
+            pair.phone_udid, pair.watch_udid, watch_bundle_id, expected, found,
+            _appconduitd_errors(frontend_dir, pair.phone_udid)))
+    print(f"Direct install done (fallback; the companion install did not land): {pair.watch_name} has "
+          f"{watch_bundle_id} {found.label()} (simctl listapps), still installed after "
+          f"{int(WATCH_COMPANION_SETTLE_S)} s.")
+    return True
 
 
 def _wait_for_device_companion_install(frontend_dir: Path, watch, watch_bundle_id: str, expected) -> None:
@@ -5787,8 +5827,10 @@ def watchos_simulator_deploy(
     with_ios: also build the simulator iOS app with the watch app embedded and
     install only it; the iPhone simulator's companion install (appconduitd)
     delivers the embedded watch app. The deploy waits until the watch has it
-    (same version/build and executable), never installs it directly (that
-    races the companion install), then launches both.
+    (same version/build and executable, confirmed by simctl listapps). If it
+    has not landed by the timeout, the watch app is installed directly as a
+    fallback and checked again; the deploy fails unless the watch then has
+    the build just made. Then it launches both.
     Without with_ios the phone app is never installed; if the phone already
     has one embedding a different watch version/build, the deploy stops
     instead of leaving appconduitd a competing install.
@@ -5849,7 +5891,7 @@ def watchos_simulator_deploy(
         if expected is None:
             raise wd.WatchDeployError(f"Cannot read the embedded watch app's Info.plist: {watch_app}")
         run(["xcrun", "simctl", "install", pair.phone_udid, str(app)], cwd=frontend_dir)
-        _wait_for_sim_companion_install(frontend_dir, pair, watch_bundle_id, expected)
+        _wait_for_sim_companion_install(frontend_dir, pair, watch_bundle_id, expected, watch_app)
         run(["xcrun", "simctl", "launch", pair.phone_udid, phone_bundle_id], cwd=frontend_dir)
     else:
         building = wd.read_bundle_version(watch_app)

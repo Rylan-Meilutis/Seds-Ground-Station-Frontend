@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -675,11 +676,15 @@ Timestamp               Ty Process[PID:TID]
 
 class WatchOSSimulatorDeploy(unittest.TestCase):
     def _deploy(self, machine, pairs_json, with_ios=False, *, companion="arrives", phone_app=None, log="",
-                env=None, expect_error=None):
+                env=None, expect_error=None, registry="agrees", direct="ok"):
         """Runs watchos_simulator_deploy against fakes. companion: "arrives" (the iPhone simulator's
         companion install delivers the embedded watch app two polls after the phone install),
-        "never", or "vanishes" (installed, then marked not installed). phone_app: a phone app
-        already installed on the iPhone simulator (its path), for the watch-only checks."""
+        "never", or "vanishes" (installed, then marked not installed). registry: what
+        `simctl listapps` reports for the watch app: "agrees" (whatever the app container has) or
+        "old" (an older build 43 whatever the container shows). direct: the fallback
+        `simctl install` on the watch: "ok", "fails" (exit 1) or "stale" (exit 0 but listapps
+        keeps build 43). phone_app: a phone app already installed on the iPhone simulator (its
+        path), for the watch-only checks."""
         with tempfile.TemporaryDirectory() as d, quiet() as out, contextlib.redirect_stderr(io.StringIO()) as err:
             root = Path(d)
             name = wd.simulator_target_name(machine)
@@ -689,9 +694,38 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
             phone_app = phone_app(root) if callable(phone_app) else phone_app
             outputs = {("list", "pairs"): pairs_json, ("list", "runtimes"): json.dumps(SIMCTL_RUNTIMES)}
             created = iter(["NEW-PHONE\n", "NEW-WATCH\n"])
-            state = {"phone_installed_at": None, "watch_polls": 0}
+            state = {"phone_installed_at": None, "watch_polls": 0, "direct": False}
             probes = []
             clock = FakeClock()
+            stale_watch = fake_watch_app(root / "sim-watch" / "old" / targets.WATCH_APP_NAME, build_number="43",
+                                         binary=b"old")
+            embedded = app / "Watch" / targets.WATCH_APP_NAME
+
+            def container_path():
+                if state["direct"]:
+                    return stale_watch if direct == "stale" else embedded
+                if state["phone_installed_at"] is None or companion == "never":
+                    return None
+                polls = state["watch_polls"] - state["phone_installed_at"]
+                if companion == "vanishes" and polls > 3:
+                    return None
+                return embedded if polls > 2 else None
+
+            def listapps():
+                path = container_path()
+                if registry == "old" and not (state["direct"] and direct == "ok"):
+                    path = stale_watch
+                apps = '{\n    "com.apple.Bridge" =     {\n        ApplicationType = System;\n' \
+                       '        GroupContainers =         {\n            "group.com.apple.bridge" = "file:///g/";\n' \
+                       '        };\n        SBAppTags =         (\n        );\n    };\n'
+                if path is not None:
+                    info = wd.read_bundle_version(path)
+                    apps += (f'    "{WATCH_ID}" =     {{\n        ApplicationType = User;\n'
+                             f'        Bundle = "file://{path}/";\n        CFBundleIdentifier = "{WATCH_ID}";\n'
+                             f'        CFBundleShortVersionString = "{info.short}";\n'
+                             f'        CFBundleVersion = {info.build};\n        Path = "{path}";\n'
+                             '        SBAppTags =         (\n            hidden\n        );\n    };\n')
+                return apps + "}\n"
 
             def capture(cmd, cwd, env=None):
                 if cmd[2] == "create": return next(created)
@@ -701,21 +735,23 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
             def run_cmd(cmd, **_kw):
                 if cmd[:3] == ["xcrun", "simctl", "install"] and Path(cmd[4]) == app:
                     state["phone_installed_at"] = state["watch_polls"]
+                if with_ios and cmd[:3] == ["xcrun", "simctl", "install"] and Path(cmd[4]) == embedded:
+                    if direct == "fails":
+                        raise subprocess.CalledProcessError(1, cmd)
+                    state["direct"] = True
 
             def probe(cmd, cwd):
                 probes.append([str(c) for c in cmd])
                 if cmd[2] == "spawn":
                     return log
+                if cmd[2] == "listapps":
+                    return listapps()
                 udid, bundle = cmd[3], cmd[4]
                 if bundle == PHONE_ID:
                     return f"{phone_app}\n" if phone_app else None
                 state["watch_polls"] += 1
-                if state["phone_installed_at"] is None or companion == "never":
-                    return None
-                polls = state["watch_polls"] - state["phone_installed_at"]
-                if companion == "vanishes" and polls > 3:
-                    return None
-                return f"{app / 'Watch' / targets.WATCH_APP_NAME}\n" if polls > 2 else None
+                path = container_path()
+                return f"{path}\n" if path is not None else None
             tools = Mock()
             with patch.object(build.platform, "system", return_value="Darwin"), \
                  patch.object(targets, "apple_watch_tool_problem", return_value=None) as preflight, \
@@ -791,39 +827,91 @@ class WatchOSSimulatorDeploy(unittest.TestCase):
         self.assertEqual(self.last["probes"].count(container), 4)  # 2 misses, the hit, the settle re-check
         self.assertIn(build.WATCH_COMPANION_SETTLE_S, self.last["clock"].sleeps)
         self.assertEqual(self.last["probes"][-1][:5], ["xcrun", "simctl", "spawn", "NEW-PHONE", "log"])
-        self.assertIn(f"Companion install done: GS26 Apple Watch has {WATCH_ID} 0.4.0 (44)", self.last["out"])
+        self.assertEqual(self.last["probes"][-2], wd.simctl_listapps_command("NEW-WATCH"))  # registry confirms
+        self.assertIn(f"Companion install done: GS26 Apple Watch has {WATCH_ID} 0.4.0 (44) (simctl listapps), still"
+                      " installed after 15 s.", self.last["out"])
         self.assertIn("appconduitd logged no errors", self.last["out"])
+        self.assertNotIn("Falling back", self.last["err"])
+        self.assertNotIn("Direct install done", self.last["out"])
+
+    def _assert_fell_back(self, cmds, app):
+        embedded = str(app / "Watch/GS26Watch.app")
+        direct = ["xcrun", "simctl", "install", "NEW-WATCH", embedded]
+        self.assertIn(direct, cmds)
+        self.assertLess(cmds.index(["xcrun", "simctl", "install", "NEW-PHONE", str(app)]), cmds.index(direct))
+        self.assertLess(cmds.index(direct), cmds.index(["xcrun", "simctl", "launch", "NEW-PHONE", PHONE_ID]))
+        self.assertIn("Falling back to a direct install of the watch app (the companion install did not land):\n"
+                      f"  xcrun simctl install NEW-WATCH {shlex.quote(embedded)}", self.last["err"])
+        self.assertIn("Direct install done (fallback; the companion install did not land): GS26 Apple Watch has "
+                      f"{WATCH_ID} 0.4.0 (44) (simctl listapps), still installed after 15 s.", self.last["out"])
+        self.assertEqual(self.last["probes"][-1], wd.simctl_listapps_command("NEW-WATCH"))
 
     def test_with_ios_matches_the_executable_not_only_the_version(self):
         # A leftover watch app with the same version/build but another binary is not the companion copy.
         stale = wd.BundleVersion("0.4.0", "44", "0" * 64)
         with patch.object(build, "_simctl_app_version", return_value=stale) as probe:
-            err, _cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
-                                                    env={"GS26_WATCH_COMPANION_TIMEOUT": "20"}, expect_error=True)
-        self.assertIn("(the watch has 0.4.0 (44))", str(err))
+            _r, cmds, _c, app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
+                                                 env={"GS26_WATCH_COMPANION_TIMEOUT": "20"})
+        self.assertIn("within 20 s (the watch has 0.4.0 (44))", self.last["err"])
         self.assertGreater(probe.call_count, 1)
+        self._assert_fell_back(cmds, app)
 
-    def test_with_ios_timeout_prints_the_appconduitd_errors_and_never_installs_directly(self):
+    def test_with_ios_timeout_falls_back_to_a_direct_install_and_says_so(self):
+        result, cmds, _c, app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
+                                                 log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "45"})
+        self.assertEqual(result, ("NEW-PHONE", "NEW-WATCH", PHONE_ID))
+        err = self.last["err"]
+        for needle in [f"Warning: The iPhone simulator's companion install did not deliver {WATCH_ID} 0.4.0 (44)",
+                       "within 45 s (the watch does not have it)",
+                       'appconduitd error: Error Domain=ACXErrorDomain Code=12 "Got error 12 in hello response'
+                       ' from remote side"',
+                       "appconduitd error lines (last 15 min):"]:
+            self.assertIn(needle, err)
+        self.assertNotIn("Enqueued install", err)  # only error lines
+        self._assert_fell_back(cmds, app)
+        self.assertGreaterEqual(self.last["clock"].now, 45 + build.WATCH_COMPANION_SETTLE_S)
+        self.assertEqual(cmds[-1], ["xcrun", "simctl", "launch", "NEW-WATCH", WATCH_ID])
+
+    def test_with_ios_failed_fallback_install_exits_with_the_appconduitd_error(self):
         err, cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
                                                log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "45"},
-                                               expect_error=True)
+                                               direct="fails", expect_error=True)
         text = str(err)
-        for needle in ["within 45 s", "does not have it", "NOT installed directly", "appconduitd errors (last 15 min)",
-                       "ACXErrorDomain Code=12", "xcrun simctl spawn NEW-PHONE log show --predicate "
-                       "'process == \"appconduitd\"' --last 15m --style compact",
-                       f"xcrun simctl listapps NEW-WATCH | grep -A3 {WATCH_ID}"]:
+        for needle in ["did not deliver", "within 45 s",
+                       "The direct fallback install `xcrun simctl install NEW-WATCH ...` failed too (exit 1).",
+                       f"Expected {WATCH_ID} 0.4.0 (44) on the watch; simctl listapps reports not installed.",
+                       "appconduitd error: Error Domain=ACXErrorDomain Code=12",
+                       "xcrun simctl spawn NEW-PHONE log show --predicate 'process == \"appconduitd\"' --last 15m"
+                       " --style compact",
+                       f"xcrun simctl listapps NEW-WATCH | grep -A12 {WATCH_ID}"]:
             self.assertIn(needle, text)
-        self.assertNotIn("Enqueued install", text)  # only error lines
-        self.assertIn(wd.appconduitd_log_command("NEW-PHONE", "15m"), self.last["probes"])
-        self.assertGreaterEqual(self.last["clock"].now, 45)
-        self.assertFalse(any(c[:4] == ["xcrun", "simctl", "install", "NEW-WATCH"] for c in cmds))
         self.assertFalse(any(c[:3] == ["xcrun", "simctl", "launch"] for c in cmds))
 
-    def test_with_ios_companion_install_that_vanishes_fails(self):
-        err, _cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="vanishes",
-                                                log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "30"},
-                                                expect_error=True)
-        self.assertIn("ACXErrorDomain Code=12", str(err))
+    def test_with_ios_version_mismatch_after_the_fallback_install_fails(self):
+        err, cmds, _c, _app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="never",
+                                               log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "30"},
+                                               direct="stale", expect_error=True)
+        text = str(err)
+        self.assertIn("does not have the watch app just built after the direct fallback install:", text)
+        self.assertIn(f"expected {WATCH_ID} 0.4.0 (44), simctl listapps reports 0.4.0 (43).", text)
+        self.assertIn("appconduitd error: Error Domain=ACXErrorDomain Code=12", text)
+        self.assertIn("Falling back to a direct install", self.last["err"])
+        self.assertNotIn("Direct install done", self.last["out"])
+        self.assertFalse(any(c[:3] == ["xcrun", "simctl", "launch"] for c in cmds))
+
+    def test_with_ios_container_match_that_listapps_does_not_confirm_falls_back(self):
+        # The app container shows the new bundle while the registered app is still the old build.
+        _r, cmds, _c, app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, registry="old")
+        self.assertIn(f"did not land on\n  the watch simulator NEW-WATCH: its app container has 0.4.0 (44), but"
+                      " simctl listapps\n  reports 0.4.0 (43).", self.last["err"])
+        self.assertNotIn("Companion install done", self.last["out"])
+        self._assert_fell_back(cmds, app)
+
+    def test_with_ios_companion_install_that_vanishes_falls_back(self):
+        _r, cmds, _c, app, _p = self._deploy("arm64", '{"pairs": {}}', with_ios=True, companion="vanishes",
+                                             log=APPCONDUITD_LOG, env={"GS26_WATCH_COMPANION_TIMEOUT": "30"})
+        self.assertIn("appconduitd error: Error Domain=ACXErrorDomain Code=12", self.last["err"])
+        self._assert_fell_back(cmds, app)
 
     def test_watch_only_refuses_when_the_phone_embeds_another_watch_version(self):
         def old_phone(root):
@@ -935,6 +1023,49 @@ class CompanionHelpers(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("ACXErrorDomain Code=12", errors[0])
         self.assertEqual(wd.appconduitd_errors(""), [])
+
+    def test_simctl_listapps_parsing(self):
+        with tempfile.TemporaryDirectory() as d:
+            new = fake_watch_app(Path(d) / "new" / "GS26Watch.app", build_number="45", binary=b"new")
+            text = ('{\n    "com.apple.Bridge" =     {\n        ApplicationType = System;\n'
+                    '        GroupContainers =         {\n            "group.com.apple.bridge" = "file:///g/";\n'
+                    '        };\n        SBAppTags =         (\n        );\n    };\n'
+                    f'    "{WATCH_ID}" =     {{\n        Bundle = "file://{new}/";\n'
+                    '        CFBundleDisplayName = "GS26 \\"Watch\\"";\n        CFBundleVersion = 45;\n'
+                    '        SBAppTags =         (\n            a,\n            b\n        );\n    };\n}\n')
+            apps = wd.parse_simctl_listapps(text)
+            self.assertEqual(apps[WATCH_ID]["CFBundleDisplayName"], 'GS26 "Watch"')
+            self.assertEqual(apps[WATCH_ID]["SBAppTags"], ["a", "b"])
+            built = wd.read_bundle_version(new, with_hash=True)
+            # No Path: the bundle is read through the Bundle file URL, executable hash included.
+            self.assertEqual(wd.listapps_bundle_version(apps, WATCH_ID), built)
+            self.assertTrue(wd.installed_matches(built, wd.listapps_bundle_version(apps, WATCH_ID)))
+            # The registered build wins over the bundle on disk.
+            apps[WATCH_ID]["CFBundleVersion"] = "44"
+            self.assertEqual(wd.listapps_bundle_version(apps, WATCH_ID), wd.BundleVersion("0.4.0", "44"))
+            self.assertFalse(wd.installed_matches(built, wd.listapps_bundle_version(apps, WATCH_ID)))
+            # Unreadable bundle: the registry's own keys.
+            apps[WATCH_ID] = {"CFBundleVersion": "45", "Path": str(Path(d) / "gone.app")}
+            self.assertTrue(wd.installed_matches(built, wd.listapps_bundle_version(apps, WATCH_ID)))
+            self.assertFalse(wd.installed_matches(built, wd.BundleVersion("0.4.0", "45", "f" * 64)))
+            self.assertFalse(wd.installed_matches(built, wd.BundleVersion("0.5.0", "45")))
+            self.assertFalse(wd.installed_matches(built, None))
+            self.assertIsNone(wd.listapps_bundle_version(apps, "com.other"))
+            self.assertIsNone(wd.parse_simctl_listapps("{ broken = ;"))
+            self.assertIsNone(wd.parse_simctl_listapps(""))
+            self.assertEqual(wd.simctl_listapps_command("W"), ["xcrun", "simctl", "listapps", "W"])
+
+    def test_acx_error_and_mismatch_messages(self):
+        errors = wd.appconduitd_errors(APPCONDUITD_LOG)
+        self.assertEqual(wd.acx_error(errors),
+                         'Error Domain=ACXErrorDomain Code=12 "Got error 12 in hello response from remote side"')
+        self.assertEqual(wd.acx_error(["2026 E appconduitd install failed"]), "2026 E appconduitd install failed")
+        self.assertIsNone(wd.acx_error([]))
+        expected = wd.BundleVersion("0.4.0", "45", "a" * 64)
+        text = wd.sim_install_mismatch_help("P", "W", WATCH_ID, expected, wd.BundleVersion("0.4.0", "45", "b" * 64), [])
+        self.assertIn("simctl listapps reports 0.4.0 (45) (same version and build, different executable).", text)
+        self.assertIn("appconduitd logged no errors in the last 15 min.", text)
+        self.assertIn("reports not installed.", wd.sim_install_mismatch_help("P", "W", WATCH_ID, expected, None, []))
 
     def test_wait_for_polls_until_true_or_timeout(self):
         clock = FakeClock()
