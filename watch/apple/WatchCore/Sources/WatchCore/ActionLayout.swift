@@ -62,6 +62,106 @@ public func actionGridPages(_ actions: [PageAction], perPage: Int = actionsPerGr
     return pages
 }
 
+// MARK: Action tiles (one line, fixed height)
+
+/// Sizes of an action button (points). A button shows only the action's
+/// name, on one line: shrunk down to `minimumScale`, then cut short with
+/// "…". Rows have a fixed height that one line always fits, so a long name
+/// can never grow a button over its text or its neighbours. A disabled
+/// button carries no reason text: tapping it opens the confirm step, which
+/// shows the reason with Confirm disabled.
+public enum ActionTileMetrics {
+    public static let columns = 2
+    /// Between buttons, both ways.
+    public static let spacing = 4.0
+    /// Every button row, on every screen.
+    public static let rowHeight = 34.0
+    /// The name's font size before shrinking.
+    public static let fontSize = 15.0
+    /// The name shrinks to at most this (9 pt), then is cut short.
+    public static let minimumScale = 0.6
+    /// Text inset from the button's left and right edges.
+    public static let textInset = 5.0
+    /// Text inset from the button's top and bottom.
+    public static let verticalInset = 4.0
+    /// One line's height: the font size plus leading.
+    public static let lineHeight = fontSize * 1.25
+    /// Side margin assumed around the grid: at least what watchOS keeps
+    /// free on 41-49 mm screens, so the estimate errs towards narrow.
+    public static let screenMargin = 9.0
+    /// The Actions tab above the grid: the Actions switch (26 pt), the
+    /// section title line (16 pt) and the gaps under each (2 and 3 pt).
+    public static let tabChromeHeight = 26.0 + 2 + 16 + 3
+
+    /// Width of one button on a screen `screenWidth` points wide.
+    public static func tileWidth(screenWidth: Double) -> Double {
+        let cols = Double(columns)
+        return max(0, (screenWidth - 2 * screenMargin - spacing * (cols - 1)) / cols)
+    }
+
+    /// Width the name may take inside the button.
+    public static func textWidth(screenWidth: Double) -> Double {
+        max(0, tileWidth(screenWidth: screenWidth) - 2 * textInset)
+    }
+
+    /// Height of a grid of `rows` rows.
+    public static func gridHeight(rows: Int) -> Double {
+        guard rows > 0 else { return 0 }
+        return Double(rows) * rowHeight + Double(rows - 1) * spacing
+    }
+
+    /// One line plus its insets fits the fixed row.
+    public static var lineFitsRow: Bool {
+        lineHeight + 2 * verticalInset <= rowHeight
+    }
+
+    /// Estimated width of `text` in the semibold system font at `fontSize`:
+    /// per-character advances (em) for the San Francisco shapes, rounded up.
+    /// Only used to check the layout; the watch measures the real text.
+    public static func estimatedWidth(_ text: String, fontSize: Double = ActionTileMetrics.fontSize) -> Double {
+        var em = 0.0
+        for ch in text {
+            switch ch {
+            case "i", "I", "l", "j", ".", ",", ":", ";", "'", "|", "!", " ": em += 0.28
+            case "f", "t", "r", "J", "(", ")", "-", "/": em += 0.40
+            case "m", "w": em += 0.86
+            case "M", "W": em += 0.94
+            default:
+                if ch.isUppercase {
+                    em += 0.68
+                } else if ch.isNumber {
+                    em += 0.62
+                } else {
+                    em += 0.58
+                }
+            }
+        }
+        return em * fontSize
+    }
+}
+
+/// How one action name is drawn in its button.
+public struct ActionTileText: Equatable {
+    /// Font scale used (1 = full size, never below `minimumScale`).
+    public var scale: Double
+    /// Still too long at `minimumScale`: the end is cut with "…".
+    public var truncated: Bool
+    /// Width the drawn text takes (never more than the button allows).
+    public var width: Double
+
+    /// One line, shrunk then cut, inside a button on a `screenWidth` screen.
+    public static func layout(_ label: String, screenWidth: Double) -> ActionTileText {
+        let room = ActionTileMetrics.textWidth(screenWidth: screenWidth)
+        let full = ActionTileMetrics.estimatedWidth(label)
+        guard full > room else { return ActionTileText(scale: 1, truncated: false, width: full) }
+        let needed = full > 0 ? room / full : 1
+        if needed >= ActionTileMetrics.minimumScale {
+            return ActionTileText(scale: needed, truncated: false, width: room)
+        }
+        return ActionTileText(scale: ActionTileMetrics.minimumScale, truncated: true, width: room)
+    }
+}
+
 /// What the expanded confirm step shows: the exact command that will be
 /// sent, the station's confirmation text and the Confirm button's title.
 public struct ConfirmText: Equatable {
@@ -201,16 +301,19 @@ public protocol LocalStore: AnyObject {
 /// survives restarts and no phone push or settings sync can change it.
 /// Off is the safe state: every action button is disabled ("Actions off")
 /// and `commandGate` refuses every press before anything is sent, on any
-/// path. On by default.
+/// path. Off on first launch (nothing stored yet): the user turns it on.
+/// A stored choice, on or off, is kept as it is.
 public final class ActionsSwitch {
     public static let storageKey = "gs26_actions_enabled"
+    /// What the switch reads before the user has ever set it.
+    public static let defaultEnabled = false
     private let store: LocalStore
 
     public init(store: LocalStore) {
         self.store = store
     }
 
-    public var enabled: Bool { store.bool(forKey: Self.storageKey) ?? true }
+    public var enabled: Bool { store.bool(forKey: Self.storageKey) ?? Self.defaultEnabled }
 
     public func set(_ enabled: Bool) {
         store.set(enabled, forKey: Self.storageKey)

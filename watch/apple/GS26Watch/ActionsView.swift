@@ -11,7 +11,9 @@ import WatchCore
 /// Confirm sends; it is inert for half a second (so an accidental double
 /// tap cannot send) except for Abort. The step closes by itself after a
 /// few seconds without a tap, and when the grid leaves the screen. A button
-/// shows the station's enable state and reason; Abort is never disabled
+/// shows only the action's name, on one line in a fixed-height row (WatchCore
+/// `ActionTileMetrics`); a disabled one is dimmed, and tapping it opens the
+/// same step with the reason and Confirm disabled. Abort is never disabled
 /// (the station admits a manual Abort under every policy) unless this
 /// account cannot send it at all (`unavailable`: not signed in, no
 /// permission), which disables any button with that reason. The press goes
@@ -35,8 +37,9 @@ struct ActionsGrid: View {
     /// Restarts the auto-close timer (expand, result).
     @State private var interaction = UUID()
 
-    private static let columns = 2
-    private static let spacing: CGFloat = 4
+    private static let columns = ActionTileMetrics.columns
+    private static let spacing = CGFloat(ActionTileMetrics.spacing)
+    private static let rowHeight = CGFloat(ActionTileMetrics.rowHeight)
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -57,7 +60,7 @@ struct ActionsGrid: View {
                               spacing: Self.spacing) {
                         ForEach(actions) { action in
                             ActionTile(action: action, state: buttonState(action, fresh: fresh)) { expand(action) }
-                                .frame(minHeight: 44)
+                                .frame(height: Self.rowHeight)
                         }
                     }
                 }
@@ -76,11 +79,11 @@ struct ActionsGrid: View {
         }
     }
 
-    /// Every cell the same size, so six buttons fill a 41-49 mm screen
-    /// without scrolling; empty cells keep the layout steady.
+    /// Every cell the same fixed size (WatchCore `ActionTileMetrics`), so six
+    /// buttons fit a 41-49 mm screen without scrolling and a long name can
+    /// never push a row into the next; empty cells keep the layout steady.
     private func fixedGrid(rows: Int, fresh: Bool) -> some View {
-        GeometryReader { geo in
-            let height = max(28, (geo.size.height - Self.spacing * CGFloat(rows - 1)) / CGFloat(rows))
+        GeometryReader { _ in
             VStack(spacing: Self.spacing) {
                 ForEach(0..<rows, id: \.self) { row in
                     HStack(spacing: Self.spacing) {
@@ -94,9 +97,10 @@ struct ActionsGrid: View {
                             }
                         }
                     }
-                    .frame(height: height)
+                    .frame(height: Self.rowHeight)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .top)
         }
     }
 
@@ -134,6 +138,8 @@ struct ActionsGrid: View {
 
     private func send(_ action: PageAction) {
         guard armed, !sending, result == nil, open?.cmd == action.cmd else { return }
+        // A disabled button opens the step only to show why: never sends.
+        guard buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs())).enabled else { return }
         sending = true
         WKInterfaceDevice.current().play(.click)
         link.direct.send(action.cmd) { outcome in
@@ -151,8 +157,11 @@ struct ActionsGrid: View {
     }
 }
 
-/// One button: the action's name and, only while it is disabled, its short
-/// reason. No other text: explanations live in Settings › Actions.
+/// One button: the action's name only, on one line (shrunk, then cut short
+/// with "…"), in a row of fixed height; no reason or description text, so
+/// nothing can overlap. A disabled button is dimmed and still opens the
+/// confirm step, which shows the reason with Confirm disabled (explanations
+/// live in Settings › Actions). Sizes: WatchCore `ActionTileMetrics`.
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
@@ -160,29 +169,36 @@ struct ActionTile: View {
 
     var body: some View {
         Button(action: tap) {
-            VStack(spacing: 1) {
-                Text(action.label)
-                    .font(.caption.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.6)
-                if !state.enabled, let note = state.note {
-                    Text(note)
-                        .font(.system(size: 9))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(action.label)
+                .font(.system(size: CGFloat(ActionTileMetrics.fontSize), weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(CGFloat(ActionTileMetrics.minimumScale))
+                .truncationMode(.tail)
+                .padding(.horizontal, CGFloat(ActionTileMetrics.textInset))
+                .padding(.vertical, CGFloat(ActionTileMetrics.verticalInset))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))
         }
-        .buttonStyle(.bordered)
-        .tint(action.abort ? Color.red : Color.accentColor)
-        .disabled(!state.enabled)
+        .buttonStyle(ActionTileStyle(tint: action.abort ? Color.red : Color.accentColor, enabled: state.enabled))
         .accessibilityLabel(action.label)
-        .accessibilityHint(state.note ?? "Opens Confirm and Cancel")
+        .accessibilityValue(state.enabled ? "" : (state.note ?? "Not available"))
+        .accessibilityHint(state.enabled ? "Opens Confirm and Cancel" : "Shows why it cannot be sent")
+    }
+}
+
+/// The tile's rounded background: the action's tint, darker while disabled,
+/// brighter while pressed.
+struct ActionTileStyle: ButtonStyle {
+    let tint: Color
+    let enabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return configuration.label
+            .background(shape.fill(tint.opacity(enabled ? (configuration.isPressed ? 0.5 : 0.3) : 0.12)))
+            .overlay(shape.strokeBorder(tint.opacity(enabled ? 0.6 : 0.25), lineWidth: 1))
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
 
