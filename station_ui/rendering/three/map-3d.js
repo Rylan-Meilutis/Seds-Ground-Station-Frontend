@@ -41,12 +41,12 @@
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
-import {gpsToLocal, validGps, attachMapGestures} from './replay-scene.js';
+import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M} from './replay-scene.js';
 // The gestures' constants and pure helpers and the locate button's icons live in replay-scene.js,
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
 export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING};
-import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
+import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
@@ -168,10 +168,29 @@ export function skyColorAt(t) {
   const a = new T.Color(SKY_HORIZON), b = new T.Color(SKY_ZENITH);
   return a.lerp(b, k);
 }
-/** Haze over the ground: from a little past the view's centre to a few ground widths beyond it. */
-export function hazeRange(distance, extent) {
-  const near = Math.max(1500, distance * 0.9 + extent * 0.3), far = Math.max(near + 4000, distance * 1.4 + extent * 1.6);
-  return {near, far};
+/** How far the horizon is from a camera `height` metres above the ground (line of sight, metres). */
+export function horizonDistance(height) {
+  const h = Math.max(2, Number(height) || 0);
+  return Math.sqrt(h * (2 * EARTH_RADIUS_M + h));
+}
+/**
+ * Haze over the ground, matched to the end of what can be seen: it starts a little past the view's
+ * centre and is complete at 80% of the way to the visible horizon (HAZE_AT_HORIZON) or at the end of
+ * the ground (terrain.js far field, `coverage` metres from its centre), whichever is nearer: the
+ * ground runs on to the horizon under the haze and fades into the sky's horizon colour over many
+ * rows of pixels (no hard edge), never ending in empty sky. `height`: the camera's
+ * height above the ground.
+ */
+export const HAZE_AT_HORIZON = 0.8;
+export function hazeRange(distance, extent, height = distance * 0.5, coverage = FAR_FIELD.radius_m) {
+  const h = Math.max(2, Number(height) || 0);
+  const far = Math.max(4000, Math.min(Math.hypot(coverage, h), horizonDistance(h) * HAZE_AT_HORIZON));
+  const near = Math.max(1500, Math.min(far * 0.6, distance * 0.9 + extent * 0.3));
+  return {near, far: Math.max(far, near + 2000)};
+}
+/** The camera's clip planes for a height above the ground and the haze's end. */
+export function clipPlanes(height, hazeFar) {
+  return {near: Math.max(5, Math.min(2000, (Number(height) || 0) * 0.02)), far: Math.min(2e6, Math.max(2e5, hazeFar * 1.5))};
 }
 
 /** Whether this device can give a compass heading (now or after the permission prompt). */
@@ -590,6 +609,8 @@ export class Map3dView {
         maxTextureSize: Math.min(this.opts.maxTextureSize || 2048, this.renderer.capabilities.maxTextureSize || 2048),
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
         maxImageryZoom: this.opts.maxImageryZoom || 17,
+        // The ground shown now: the new one starts from its imagery (never empty while tiles load).
+        previousImagery: this.terrain?.imagerySources?.() || [],
         onUpdate: () => this.invalidate(),
       });
       clearTimeout(slow);
@@ -1010,8 +1031,14 @@ export class Map3dView {
     this.placeCamera();
     // The sky dome stays around the camera; the haze fades the far ground into its horizon.
     this.sky.position.copy(this.camera.position);
-    const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m, haze = hazeRange(this.distance, extent);
+    const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;
+    const height = this.camera.position.y - this.heightAt(this.camera.position.x, this.camera.position.z), haze = hazeRange(this.distance, extent, height);
     this.scene.fog.near = haze.near;this.scene.fog.far = haze.far;
+    // Clip planes follow the height: the ground to the horizon fits, with depth precision kept.
+    const clip = clipPlanes(height, haze.far);
+    if (Math.abs(clip.near - this.camera.near) > this.camera.near * 0.1 || Math.abs(clip.far - this.camera.far) > this.camera.far * 0.1) {this.camera.near = clip.near;this.camera.far = clip.far;this.camera.updateProjectionMatrix();}
+    // The sky dome stays inside the far plane.
+    this.sky.scale.setScalar(this.camera.far * 0.9 / 300000);
     // Buildings near the view centre (a few tiles built per frame until done).
     const pending = this.buildings?.update(this.target, this.distance);
     setData(this.host, 'buildingsShown', String(this.buildings?.group.visible ? this.buildings.stats.shown : 0));

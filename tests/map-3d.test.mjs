@@ -7,7 +7,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
-  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, SKY_HORIZON,
+  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, SKY_HORIZON,
   sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
@@ -229,7 +229,14 @@ resetReports();
 // ---- the horizon: a sky gradient from the haze colour up, and haze that ends the ground in it
 assert.equal('#' + skyColorAt(0).getHexString(), SKY_HORIZON, 'the sky starts at the haze colour');
 assert(skyColorAt(0.6).b < skyColorAt(0).b && skyColorAt(0.6).r < skyColorAt(0).r, 'deeper blue overhead');
-for (const d of [300, 2500, 6000, 40000]) {const h = hazeRange(d, 12000);assert(h.near > d * 0.8 && h.far > h.near && h.far < 160000, `haze at ${d} m`);}
+for (const d of [300, 2500, 6000, 40000]) {const h = hazeRange(d, 12000);assert(h.near > Math.min(d * 0.8, h.far * 0.55) && h.far > h.near && h.far <= 300000 * 1.01, `haze at ${d} m`);}
+// The haze ends at the visible horizon (or the end of the ground), not 20 km out: low over the
+// ground the horizon is tens of kilometres away and the ground is drawn to it.
+assert(Math.abs(horizonDistance(360) - 67750) < 300, `horizon from 360 m: ${horizonDistance(360)}`);
+{const h = hazeRange(3000, 12000, 360);assert(Math.abs(h.far - 0.8 * horizonDistance(360)) < 1 && h.near < h.far / 4, `low tilt: haze ${h.near}-${h.far} reaches the horizon`);}
+{const h = hazeRange(250000, 12000, 250000);assert(h.far <= Math.hypot(300000, 250000) + 1 && h.near < 250000 && h.far > 250000, `far out: the ground (300 km) ends in the haze (${h.near}-${h.far})`);}
+assert.deepEqual(clipPlanes(10, 60000), {near: 5, far: 200000});
+assert(clipPlanes(250000, 390000).far >= 390000 && clipPlanes(250000, 390000).near <= 2000, 'clip planes hold the ground to the haze');
 console.log('PASS 3D log rate limit, sky gradient and haze');
 
 // ---- battery: a frame writes only what changed, and a repeated heightmap reply is not a new ground

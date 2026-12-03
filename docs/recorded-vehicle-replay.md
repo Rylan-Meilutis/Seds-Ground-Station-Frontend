@@ -143,7 +143,10 @@ map's imagery (in the app the 2D map's own tile source, `gs26FetchMapTileBitmap`
 in a standalone file its embedded tiles), the same `buildings.js` with the
 station's buildings around the track (`replay_extras.buildings`, `GET
 /api/buildings` with appearance: facades, imagery roofs, pitched roofs) and the
-map's light (`TERRAIN_LIGHT`) once the terrain is up. The note under the scene
+map's light (`TERRAIN_LIGHT`) once the terrain is up. Its ground also runs to
+the horizon like the map's (the far rings to 300 km with their coarse imagery);
+a standalone file embeds the rings' tiles after the grid's, while they fit in
+its terrain budget, and draws plain ground where they do not. The note under the scene
 gives the terrain, imagery and buildings attribution. The software renderer
 (no WebGL) draws no buildings.
 

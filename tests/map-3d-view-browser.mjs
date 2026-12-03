@@ -132,12 +132,18 @@ const canvasFacts = page => page.evaluate(() => {
   const colours = new Set();for (let i = 0; i < px.length; i += 4 * 37) colours.add((px[i] >> 3) << 10 | (px[i + 1] >> 3) << 5 | (px[i + 2] >> 3));
   const u = v.userPosition(), rect = v.host.getBoundingClientRect();
   let userAt = null;if (u) {const p = new v.camera.position.constructor(u[0], u[1], u[2]).project(v.camera);userAt = [(p.x + 1) / 2 * rect.width, (1 - p.y) / 2 * rect.height];}
-  // The horizon: a ground point 40 km out along the view, and the pixels just above and below it.
-  const dir = v.target.clone().sub(v.camera.position);dir.y = 0;dir.setLength(40000);
+  // The horizon: the ground point at the visible horizon along the view (where the ground ends in
+  // the haze), and the pixels just above and below it.
+  const camHeight = v.camera.position.y - v.heightAt(v.camera.position.x, v.camera.position.z);
+  const dir = v.target.clone().sub(v.camera.position);dir.y = 0;dir.setLength(Math.min(v.scene.fog.far, window.__m.horizonDistance(camHeight)) * 0.97);
   const far = v.target.clone().add(dir);far.y = v.heightAt(far.x, far.z);const fp = far.clone().project(v.camera);
   const hy = Math.round((1 - fp.y) / 2 * h), hx = Math.round(w / 2), pick = y => {const i = ((h - 1 - y) * w + hx) * 4;return [px[i], px[i + 1], px[i + 2]];};
-  const horizon = hy > 8 && hy < h - 8 ? {above: pick(hy - 6), below: pick(hy + 6), sky: pick(2)} : null;
-  return {colours: colours.size, horizon, userAt, size: [rect.width, rect.height], source: v.host.dataset.terrainSource, follow: v.follow, state: v.viewState(),
+  // The largest colour step between neighbouring rows across the horizon (a hard edge is one big step).
+  let step = 0;if (hy > 12 && hy < h - 12) for (let y = hy - 12; y < hy + 12; y++) {const a = pick(y), b = pick(y + 1);step = Math.max(step, ...[0, 1, 2].map(k => Math.abs(a[k] - b[k])));}
+  const horizon = hy > 12 && hy < h - 12 ? {above: pick(hy - 6), below: pick(hy + 6), sky: pick(2), step} : null;
+  const ci = (Math.round(h / 2) * w + Math.round(w / 2)) * 4, sky = [1, 3, 5].map(k => parseInt(window.__m.SKY_HORIZON.slice(k, k + 2), 16));
+  const centreIsGround = Math.max(...[0, 1, 2].map(k => Math.abs(px[ci + k] - sky[k]))) > 20;
+  return {colours: colours.size, horizon, centreIsGround, userAt, size: [rect.width, rect.height], source: v.host.dataset.terrainSource, follow: v.follow, state: v.viewState(),
     heights: [[0, 0], [1500, -800], [-2500, 2000], [3000, 3000]].map(([x, z]) => v.heightAt(x, z)), buildingsShown: Number(v.host.dataset.buildingsShown || 0), log: [...(window.__gs26_map3d_log || [])]};
 });
 const locateState = (page, sel) => page.evaluate(sel => {
@@ -262,10 +268,29 @@ try {
     // Low and far: the horizon in view.
     await page.evaluate(() => {const v = window.__view;v.setFollowMode('idle');v.phi = 1.45;v.distance = 9000;v.render();});
     f = await canvasFacts(page);
-    const hz = f.horizon, diff = hz && Math.max(...[0, 1, 2].map(k => Math.abs(hz.above[k] - hz.below[k])));
-    check(hz && diff <= 24, `no hard horizon edge: sky ${hz?.above} meets the far ground ${hz?.below} (step ${diff})`);
+    const hz = f.horizon;
+    check(hz && hz.step <= 24, `no hard horizon edge: sky ${hz?.above} fades into the far ground ${hz?.below} (largest step between rows ${hz?.step})`);
     check(hz && hz.sky.join() !== hz.above.join(), `the sky is a gradient (top ${hz?.sky}, at the horizon ${hz?.above})`);
     if (shots) await page.locator('#card').screenshot({path: `${shots}/map-3d-pad-horizon.png`});
+    // Low over the ground (camera ~360 m up): the ground and its imagery reach the visible horizon
+    // (~68 km), the haze ends there, and ground 30 km out is still ground, not sky-coloured haze
+    // (the ground used to stop at 6 km and the haze hid everything past ~23 km).
+    const low = await page.evaluate(async () => {
+      const v = window.__view, m = window.__m;v.setFollowMode('idle');v.target.set(0, v.heightAt(0, 0), 0);v.phi = 1.45;v.distance = 3000;v.bearing = 0;v.render();
+      await v.terrain.ready;v.render();
+      const height = v.camera.position.y - v.heightAt(v.camera.position.x, v.camera.position.z), seen = m.horizonDistance(height);
+      let reach = 0;const p = v.terrain.group.getObjectByName('terrain-far-horizon').geometry.getAttribute('position');for (let i = 0; i < p.count; i++) reach = Math.max(reach, Math.hypot(p.getX(i), p.getZ(i)));
+      const gl = v.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const at = d => {const dir = v.target.clone().sub(v.camera.position);dir.y = 0;dir.setLength(d);const q = v.target.clone().add(dir);q.y = v.heightAt(q.x, q.z);const s = q.project(v.camera);
+        const y = Math.round((1 - s.y) / 2 * h), i = ((h - 1 - y) * w + Math.round(w / 2)) * 4;return {y, rgb: [px[i], px[i + 1], px[i + 2]]};};
+      const skyRgb = [1, 3, 5].map(k => parseInt(m.SKY_HORIZON.slice(k, k + 2), 16));
+      return {height, seen, reach, fog: [v.scene.fog.near, v.scene.fog.far], ring: !!v.terrain.group.getObjectByName('terrain-far-horizon').material.map, at30: at(30000), at15: at(15000), skyRgb, farZooms: v.terrain.group.userData.farImageryZooms};
+    });
+    const rgbStep = (a, b) => Math.max(...a.map((x, k) => Math.abs(x - b[k])));
+    check(low.reach >= low.seen && low.fog[1] >= low.seen * 0.75 && low.fog[1] <= low.reach, `low tilt: ground to ${Math.round(low.reach / 1000)} km covers the horizon at ${Math.round(low.seen / 1000)} km; haze ends at ${Math.round(low.fog[1] / 1000)} km`);
+    check(low.ring && low.farZooms.length === 2, `the far rings have their own coarse imagery (zooms ${low.farZooms})`);
+    check(rgbStep(low.at30.rgb, low.skyRgb) > 20 && rgbStep(low.at15.rgb, low.skyRgb) > 20, `ground 15 and 30 km out is drawn, not sky (${low.at15.rgb} / ${low.at30.rgb} vs sky ${low.skyRgb})`);
+    if (shots) await page.locator('#card').screenshot({path: `${shots}/map-3d-low-horizon.png`});
     await page.close();
   }
 
@@ -324,10 +349,10 @@ try {
       view.setOrigin(null);view.setTerrain({available: false, reason: 'no point to fetch terrain around'}, null, null);
     }, {PAD});
     let f = await canvasFacts(page);
-    check(f.source === 'pending' && f.colours > 3, `while the ground loads it is already drawn (${f.colours} colours, ${f.source})`);
+    check(f.source === 'pending' && f.colours >= 2 && f.centreIsGround, `while the ground loads it is already drawn (${f.colours} colours, ground at the centre, ${f.source})`);
     await page.waitForFunction(() => window.__view.host.dataset.terrainSource !== 'pending', null, {timeout: 10000});
     f = await canvasFacts(page);
-    check(f.source === 'flat-imagery' && f.colours > 3 && f.follow === 'follow' && f.userAt && Math.abs(f.userAt[1] - f.size[1] / 2) < 4, `after the tile probe times out: flat ground, camera on the viewer (${f.source}, ${f.colours} colours)`);
+    check(f.source === 'flat-imagery' && f.colours >= 2 && f.centreIsGround && f.follow === 'follow' && f.userAt && Math.abs(f.userAt[1] - f.size[1] / 2) < 4, `after the tile probe times out: flat ground, camera on the viewer (${f.source}, ${f.colours} colours)`);
     check(Math.abs(f.state.lat - USER[0]) < 1e-4, 'the view stays on the viewer');
     check(f.log.some(l => l.startsWith('warn no-dem:')) && f.log.some(l => l.startsWith('warn imagery-slow:')), `the missing DEM and the slow imagery are logged: ${JSON.stringify(f.log)}`);
     const origin = await page.evaluate(() => window.__view.origin.slice(0, 2));

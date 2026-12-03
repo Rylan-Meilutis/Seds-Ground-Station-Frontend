@@ -7,8 +7,9 @@
 //! shows must be inside it. Its terrain is capped at
 //! [`STANDALONE_TERRAIN_MAX_BYTES`]: the heightmap first (without it there is
 //! no terrain), then imagery tiles nearest the pad first, for the two
-//! textures the scene paints (`station_ui/rendering/three/terrain.js`
-//! `imageryPlan`), until the cap. Anything that does not fit is left out and
+//! textures the scene paints on the grid and then the far rings' coarse ones
+//! out to the horizon (`station_ui/rendering/three/terrain.js` `imageryPlan`,
+//! `FAR_FIELD`), until the cap. Anything that does not fit is left out and
 //! the scene draws what it has (DEM without imagery, or flat ground).
 use base64::Engine;
 use serde_json::Value;
@@ -30,6 +31,11 @@ const EARTH_RADIUS_M: f64 = 6_371_008.8;
 // terrain.js TERRAIN_DEFAULTS.
 const MAX_TILES: usize = 36;
 const MAX_IMAGERY_ZOOM: u32 = 17;
+// terrain.js FAR_FIELD: the far rings' squares (the middle ring four times the heightmap's side,
+// at least 20 km, at most 300 km; the horizon ring 600 km) and their tile budgets.
+const FAR_RADIUS_M: f64 = 300_000.0;
+const FAR_MID_SCALE: f64 = 4.0;
+const FAR_TILES: [usize; 2] = [36, 16];
 
 /// `[lat, lon]` of the replay's valid GPS fixes, in sample order.
 fn fixes(document: &Value) -> Vec<(f64, f64)> {
@@ -121,8 +127,8 @@ fn world_pixel(lat: f64, lon: f64, z: u32) -> (f64, f64) {
     )
 }
 
-fn imagery_zoom(lat: f64, extent_m: f64) -> u32 {
-    let across = ((MAX_TILES as f64).sqrt().floor()).max(1.0);
+fn imagery_zoom(lat: f64, extent_m: f64, max_tiles: usize) -> u32 {
+    let across = ((max_tiles as f64).sqrt().floor()).max(1.0);
     for z in (1..=MAX_IMAGERY_ZOOM.min(22)).rev() {
         let mpp = 2.0 * std::f64::consts::PI * EARTH_RADIUS_M * lat.to_radians().cos()
             / (256.0 * 2f64.powi(z as i32));
@@ -142,8 +148,8 @@ fn local_to_gps(lat0: f64, lon0: f64, east: f64, north: f64) -> (f64, f64) {
 }
 
 /// The tiles of one texture, nearest the centre first (terrain.js `imageryPlan`).
-fn plan_tiles(lat: f64, lon: f64, extent_m: f64) -> Vec<(u32, i64, i64)> {
-    let z = imagery_zoom(lat, extent_m);
+fn plan_tiles(lat: f64, lon: f64, extent_m: f64, max_tiles: usize) -> Vec<(u32, i64, i64)> {
+    let z = imagery_zoom(lat, extent_m, max_tiles);
     let (n_lat, w_lon) = local_to_gps(lat, lon, -extent_m / 2.0, extent_m / 2.0);
     let (s_lat, e_lon) = local_to_gps(lat, lon, extent_m / 2.0, -extent_m / 2.0);
     let (x0, y0) = world_pixel(n_lat, w_lon, z);
@@ -159,12 +165,13 @@ fn plan_tiles(lat: f64, lon: f64, extent_m: f64) -> Vec<(u32, i64, i64)> {
         (x as f64 * 256.0 + 128.0 - cx).hypot(y as f64 * 256.0 + 128.0 - cy)
     };
     tiles.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
-    tiles.truncate(MAX_TILES);
+    tiles.truncate(max_tiles);
     tiles
 }
 
 /// The imagery tiles the flight scene requests over `heightmap`: the near
-/// texture (the inner quarter of the grid) first, then the far one.
+/// texture (the inner quarter of the grid) first, then the far one, then the
+/// far rings' (the middle ring, then the horizon ring).
 pub(crate) fn imagery_tiles(heightmap: &Value) -> Vec<(u32, i64, i64)> {
     let (Some(lat), Some(lon), Some(extent), Some(size)) = (
         heightmap["lat_deg"].as_f64(),
@@ -179,8 +186,15 @@ pub(crate) fn imagery_tiles(heightmap: &Value) -> Vec<(u32, i64, i64)> {
     }
     let cells = (size - 1) as f64;
     let near_cells = (cells / 4.0).round().max(2.0);
-    let mut out = plan_tiles(lat, lon, extent * near_cells / cells);
-    for tile in plan_tiles(lat, lon, extent) {
+    let mut out = plan_tiles(lat, lon, extent * near_cells / cells, MAX_TILES);
+    // Then the far rings' coarse imagery, out to the horizon (embedded only while it fits).
+    let mid = (extent * FAR_MID_SCALE).max(20_000.0).min(FAR_RADIUS_M);
+    let rest = [
+        plan_tiles(lat, lon, extent, MAX_TILES),
+        plan_tiles(lat, lon, mid, FAR_TILES[0]),
+        plan_tiles(lat, lon, 2.0 * FAR_RADIUS_M, FAR_TILES[1]),
+    ];
+    for tile in rest.into_iter().flatten() {
         if !out.contains(&tile) {
             out.push(tile);
         }
@@ -407,7 +421,70 @@ mod tests {
         .iter()
         .map(|[x, y]| (16, *x, *y))
         .collect();
-        assert_eq!(imagery_tiles(&heightmap()), [near, far].concat());
+        // The far rings (node: `imageryPlan(31.758, -102.046, 20000, {maxTiles: 36})` and
+        // `imageryPlan(31.758, -102.046, 600000, {maxTiles: 16})`).
+        let mid: Vec<(u32, i64, i64)> = [
+            [1773, 3333],
+            [1774, 3333],
+            [1773, 3332],
+            [1774, 3332],
+            [1773, 3334],
+            [1772, 3333],
+            [1774, 3334],
+            [1772, 3332],
+            [1775, 3333],
+            [1773, 3331],
+            [1775, 3332],
+            [1774, 3331],
+            [1772, 3334],
+            [1775, 3334],
+            [1772, 3331],
+            [1773, 3335],
+            [1775, 3331],
+            [1774, 3335],
+            [1771, 3333],
+            [1771, 3332],
+            [1776, 3333],
+            [1772, 3335],
+            [1776, 3332],
+            [1771, 3334],
+            [1773, 3330],
+            [1774, 3330],
+            [1775, 3335],
+            [1776, 3334],
+            [1771, 3331],
+            [1772, 3330],
+            [1776, 3331],
+            [1775, 3330],
+            [1771, 3335],
+            [1776, 3335],
+            [1771, 3330],
+            [1776, 3330],
+        ]
+        .iter()
+        .map(|[x, y]| (13, *x, *y))
+        .collect();
+        let horizon: Vec<(u32, i64, i64)> = [
+            [27, 52],
+            [27, 51],
+            [28, 52],
+            [28, 51],
+            [26, 52],
+            [26, 51],
+            [27, 53],
+            [27, 50],
+            [28, 53],
+            [28, 50],
+            [26, 53],
+            [26, 50],
+        ]
+        .iter()
+        .map(|[x, y]| (7, *x, *y))
+        .collect();
+        assert_eq!(
+            imagery_tiles(&heightmap()),
+            [near, far, mid, horizon].concat()
+        );
     }
 
     fn block_on<F: std::future::Future>(future: F) -> F::Output {
