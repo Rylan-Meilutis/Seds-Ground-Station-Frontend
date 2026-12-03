@@ -1559,7 +1559,12 @@ The map tab has a **2D / 3D** button floating over the map, top right, like a
 navigation app's (it reads "3D" in 2D and "2D" in 3D; 2D is the default and the
 fallback; the choice is remembered on the device). The same floating group holds
 **Buildings** (3D only) and **Full screen**; nothing about the map sits in a row
-above it. The distance (and, when enabled, altitudes) is a chip at the top left.
+above it. Full screen covers the window (clear of a phone's notch and home
+indicator) in 2D and 3D, and the same button (**Exit Fullscreen**) puts the map
+back in the page; the full-screen look is a class on the map card
+(`gs26-map-card-fullscreen`), not an inline style, because Dioxus keeps inline
+properties a new style string leaves out (`tests/map-fullscreen-browser.mjs`).
+The distance (and, when enabled, altitudes) is a chip at the top left.
 The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
 `station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
