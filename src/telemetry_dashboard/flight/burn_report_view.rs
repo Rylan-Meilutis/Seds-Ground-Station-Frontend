@@ -51,16 +51,19 @@ pub(crate) struct Coverage {
     pub htfp_rows: u64,
 }
 
-/// The fire's one tank PT (`tank_source`): which and why.
+/// The fire's one tank PT (`tank_pressure_source`, the station's
+/// `tank_source.rs` rule, the same live and after the fire): which and why.
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct TankSource {
     /// `valve_board`, `htfp` or `none`.
-    pub used: String,
+    pub source: String,
     pub reason: String,
     pub valve_board: String,
     pub htfp: String,
     pub secondary: Option<String>,
+    /// A Valve Board PT that is not healthy is used: its readings are suspect.
+    pub tank_pt_suspect: bool,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -298,7 +301,7 @@ pub(crate) struct Report {
     pub tank_psi_max: Option<f64>,
     pub phases: Option<Phases>,
     pub environment: Environment,
-    pub tank_source: Option<TankSource>,
+    pub tank_pressure_source: Option<TankSource>,
     /// The other tank PT, shown beside the chosen one (never combined).
     pub tank_secondary_curve: Vec<[f64; 2]>,
 }
@@ -425,7 +428,7 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
             ),
         ));
     }
-    if let Some(t) = &r.tank_source {
+    if let Some(t) = &r.tank_pressure_source {
         let name = |s: &str| match s {
             "valve_board" => "Valve Board PT",
             "htfp" => "HTFP PT",
@@ -436,11 +439,11 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
             match t.secondary.as_deref() {
                 Some(other) => format!(
                     "{} ({}); {} shown as secondary",
-                    name(&t.used),
+                    name(&t.source),
                     t.reason,
                     name(other)
                 ),
-                None => format!("{} ({})", name(&t.used), t.reason),
+                None => format!("{} ({})", name(&t.source), t.reason),
             },
         ));
     }
