@@ -107,7 +107,7 @@ fun CyclePage(state: WatchState, now: Long, visible: Boolean, onLongPress: () ->
         snapshotFlow { pager.settledPage }.collect { auto.observe(it, System.currentTimeMillis()) }
     }
     // Rotary input goes to this pager whenever the page is on screen.
-    LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
+    LaunchedEffect(visible) { if (visible) { val _ = runCatching { focus.requestFocus() } } }
 
     Box(
         Modifier.fillMaxSize()

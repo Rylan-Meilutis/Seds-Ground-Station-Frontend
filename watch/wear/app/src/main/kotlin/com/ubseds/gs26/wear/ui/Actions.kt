@@ -435,7 +435,7 @@ private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean) {
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     var rotary by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
+    LaunchedEffect(visible) { if (visible) { val _ = runCatching { focus.requestFocus() } } }
     Box(
         Modifier.fillMaxSize()
             .onRotaryScrollEvent { event ->

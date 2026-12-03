@@ -81,7 +81,7 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
     // The value control holding rotary input (null: the list scrolls).
     var selected by remember { mutableStateOf<String?>(null) }
     val listFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { listFocus.requestFocus() } }
+    LaunchedEffect(Unit) { val _ = runCatching { listFocus.requestFocus() } }
     // Scrolled out of view (touch scroll): release it.
     LaunchedEffect(listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys: List<Any> ->

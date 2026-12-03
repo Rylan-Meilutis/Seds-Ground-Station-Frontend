@@ -369,7 +369,7 @@ class VoiceEngine private constructor(context: Context) {
 
     private fun sendText(text: String) {
         val t = transport ?: return
-        scope.launch { runCatching { t.sendText(text) } }
+        scope.launch { val _ = runCatching { t.sendText(text) } }
     }
 
     // --- Direct transport -----------------------------------------------------
@@ -458,7 +458,7 @@ class VoiceEngine private constructor(context: Context) {
                 out?.let { VoiceRelay.audio(it).forEach(send) }
             }
             override fun close() {
-                runCatching { send(VoiceRelay.close()) }
+                val _ = runCatching { send(VoiceRelay.close()) }
                 messages.removeListener(relayListener)
             }
         }
@@ -541,7 +541,7 @@ class VoiceEngine private constructor(context: Context) {
                     }
                 }
             } finally {
-                runCatching { track.stop(); track.release() }
+                val _ = runCatching { track.stop(); track.release() }
             }
         }
         recordThread = thread(name = "gs-voice-mic", isDaemon = true) {
@@ -566,12 +566,12 @@ class VoiceEngine private constructor(context: Context) {
                     if (!talking || t == null) continue
                     val pcm = VoiceFrames.encodePcm(buf)
                     val frames = if (codec == Voice.CODEC_OPUS) encoder?.encode(pcm).orEmpty() else listOf(pcm)
-                    for (f in frames) if (VoiceFrames.uplinkValid(codec, f.size)) runCatching { t.sendAudio(f) }
+                    for (f in frames) if (VoiceFrames.uplinkValid(codec, f.size)) { val _ = runCatching { t.sendAudio(f) } }
                 }
             } catch (e: RuntimeException) {
                 Log.w(TAG, "microphone failed", e)
             } finally {
-                runCatching { record.stop(); record.release() }
+                val _ = runCatching { record.stop(); record.release() }
             }
         }
     }
@@ -584,8 +584,8 @@ class VoiceEngine private constructor(context: Context) {
     private fun stopAudio() {
         rebuildJob?.cancel()
         audioGeneration++
-        runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
-        focusRequest?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
+        val _ = runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+        focusRequest?.let { val _ = runCatching { audio.abandonAudioFocusRequest(it) } }
         focusRequest = null
         joinStreams()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
@@ -626,7 +626,7 @@ class VoiceEngine private constructor(context: Context) {
             Haptic.DENIED -> VibrationEffect.EFFECT_DOUBLE_CLICK
             null -> VibrationEffect.EFFECT_HEAVY_CLICK
         }
-        runCatching { vibrator.vibrate(VibrationEffect.createPredefined(effect)) }
+        val _ = runCatching { vibrator.vibrate(VibrationEffect.createPredefined(effect)) }
     }
 
     companion object {

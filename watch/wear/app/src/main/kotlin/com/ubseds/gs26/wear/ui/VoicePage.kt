@@ -90,7 +90,7 @@ fun VoicePage(link: PhoneLink, visible: Boolean, joinRequest: Int) {
     }
 
     LaunchedEffect(joinRequest) { if (joinRequest > 0 && !ui.joined) join() }
-    LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
+    LaunchedEffect(visible) { if (visible) { val _ = runCatching { focus.requestFocus() } } }
     LaunchedEffect(voice.volume) { if (volumeEdited == 0) volume = voice.volume }
     // Save the crown's volume to the settings once it rests for a moment.
     LaunchedEffect(volumeEdited) {

@@ -38,7 +38,8 @@ vectors.
 
 ## Requirements
 
-* JDK 17 or 21 (Gradle 8.14 does not run on newer JDKs)
+* JDK 17 or newer (Gradle 9.9 with the Android Gradle plugin 9.5, whose
+  built-in Kotlin replaces the `org.jetbrains.kotlin.android` plugin)
 * Android SDK with `platforms;android-36` and `build-tools;36.0.0`
   (`ANDROID_HOME` set, or `sdk.dir` in an untracked `local.properties`)
 
