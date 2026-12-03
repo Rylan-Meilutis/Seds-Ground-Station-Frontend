@@ -26,6 +26,7 @@ COPIES = {
     "zip.rs": ("flight_review/zip.rs", None),
     "plot.rs": ("flight_review/plot.rs", None),
     "thrust.rs": ("burn_report/thrust.rs", None),
+    "thrust_load.rs": ("thrust_load.rs", None),
     "merge.rs": ("burn_report/merge.rs", None),
     "phases.rs": ("burn_report/phases.rs", None),
     # The model files are the bundle's (models/hybrid_motor/), not the build's.

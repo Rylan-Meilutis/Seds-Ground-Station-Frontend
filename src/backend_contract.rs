@@ -169,6 +169,14 @@ pub(crate) const COVERED: &[&str] = &[
     "credits/station",
     // definitions_version.rs `the_reply_matches_the_station_contract`.
     "definitions/version",
+    // HTFP live ingest (an external board's contract, not the UI's):
+    // `htfp_live_ingest_fixtures_keep_their_shape` below.
+    "integration/htfp-live-reply-busy",
+    "integration/htfp-live-reply-clock-skew",
+    "integration/htfp-live-reply-invalid",
+    "integration/htfp-live-reply-ok",
+    "integration/htfp-live-request",
+    "integration/htfp-live-status",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
     "vehicle/geometry",
@@ -207,4 +215,29 @@ fn every_backend_contract_fixture_is_decoded_by_a_ui_test() {
         "fixtures in {} and the UI's covered list differ; add a decoding test for each new fixture",
         root.display()
     );
+}
+
+/// The station's HTFP live-ingest contract (GroundStation26
+/// docs/integration/htfp-live-ingest.md). The UI shows HTFP rows through the
+/// layout like any telemetry; these fixtures are checked for shape only.
+#[test]
+fn htfp_live_ingest_fixtures_keep_their_shape() {
+    let request = fixture("integration/htfp-live-request");
+    assert_eq!(request["schema"], "gs26.htfp-live.v1");
+    assert_eq!(request["source"], "HTFP");
+    assert!(request["samples"].as_array().is_some_and(|s| !s.is_empty()));
+    let ok = fixture("integration/htfp-live-reply-ok");
+    assert_eq!(ok["status"], "ok");
+    assert!(ok["launch_clock"]["kind"].is_string());
+    assert!(ok["tank_pressure_source"]["source"].is_string());
+    for (name, code) in [
+        ("integration/htfp-live-reply-busy", "busy"),
+        ("integration/htfp-live-reply-clock-skew", "clock_skew"),
+        ("integration/htfp-live-reply-invalid", "invalid_json"),
+    ] {
+        assert_eq!(fixture(name)["code"], code, "{name}");
+    }
+    let status = fixture("integration/htfp-live-status");
+    assert_eq!(status["source"], "HTFP");
+    assert!(status["totals"]["accepted"].is_u64());
 }

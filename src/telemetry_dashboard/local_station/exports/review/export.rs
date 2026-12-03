@@ -6,7 +6,8 @@
 //! - `README.txt`, `provenance.json`;
 //! - `motor_summary.json` (the burn report, the prediction, the window) and
 //!   `motor_summary.txt` (the same, readable);
-//! - `thrust_curve.csv` (+ `predicted_thrust_curve.csv`);
+//! - `thrust_curve.csv` (+ `predicted_thrust_curve.csv`),
+//!   `load_with_kg50_unloading.csv`;
 //! - `loadcells_calibrated.csv` (KG1000/KG50 kg, DAQ SD merged in, source per
 //!   sample), `loadcells_raw.csv` (pin volts), `chamber_pt.csv`,
 //!   `chamber_pt_raw.csv`, `tank_pt.csv`, `tank_pt_raw.csv`,
@@ -691,6 +692,35 @@ pub(crate) fn motor_bundle(
     }
     zip.add("thrust_curve.csv", thrust.as_bytes());
     listed.push(("thrust_curve.csv", "thrust curve (t from ignition, N)"));
+    // The live 1000 kg + KG50 unloading load, from the merged cells (DAQ SD
+    // preferred), with the same definition as the live derived row.
+    let cell = |c: Channel| -> Vec<(i64, f64)> {
+        inputs
+            .channels
+            .get(&c)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .map(|s| (s.t_ms, s.value))
+            .collect()
+    };
+    let mut load = header(
+        "load_kg = KG1000 + max(0, KG50_ref - KG50); KG50_ref = median KG50 over T0-3.0..T0-0.2 s \
+         from T0-0.2 s to T0+20 s, else 0 (tare); T0 = the ignition reference",
+    );
+    load += "network_ms,t_s,load_kg\n";
+    for (t, v) in super::thrust_load::series(
+        &cell(Channel::Kg1000),
+        &cell(Channel::Kg50),
+        view.ignition_ms,
+    ) {
+        let _ = writeln!(load, "{t},{},{v}", rel(t, zero));
+    }
+    zip.add("load_with_kg50_unloading.csv", load.as_bytes());
+    listed.push((
+        "load_with_kg50_unloading.csv",
+        "1000 kg load including the KG50 unloading (kg), as shown live",
+    ));
     if let Some(p) = view.predicted.as_ref().filter(|p| !p.curve.is_empty()) {
         let with_pressures =
             p.tank_psi.len() == p.curve.len() && p.chamber_psi.len() == p.curve.len();
