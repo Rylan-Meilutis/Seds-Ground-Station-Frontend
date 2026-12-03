@@ -92,3 +92,18 @@ the API 24 launch smoke test, scripts/android_launch_smoke.py). The patch tries
 the API 30 call, clears the Java exception, falls back to
 `Display.getRealSize` (API 17+), and returns 0x0 rather than panicking if JNI
 fails. Re-check on every Tao update; remove once upstream handles old APIs.
+
+## iOS scene connection with nil URL contexts
+
+A plain launch calls `scene:willConnectToSession:options:` with nil
+`URLContexts`, and `userActivities` can be nil too. Messaging nil is a no-op in
+release builds, but objc2's debug checks panic ("messsaging objectEnumerator to
+nil"), and a panic inside an `extern "C"` delegate callback cannot unwind, so a
+debug build aborted at launch. `for_each_object` in `platform_impl/ios/view.rs`
+returns early for a nil collection; `scene_connect` and `scene_continue` also
+return on nil options or activity. `tests/test_vendor_tao_ios_nil.py` keeps the
+scene callbacks from messaging a collection directly.
+
+Device validation: launch a debug build on the iPhone simulator with no URL,
+then open a file the app accepts (e.g. a shared recording) from Files so a
+scene connects with URL contexts.
