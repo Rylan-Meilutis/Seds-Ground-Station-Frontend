@@ -11,13 +11,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,6 +57,7 @@ import com.ubseds.gs26.wear.core.ActionGridPage
 import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
+import com.ubseds.gs26.wear.core.ActionTileMetrics
 import com.ubseds.gs26.wear.core.ActionsSwitch
 import com.ubseds.gs26.wear.core.ConfirmText
 import com.ubseds.gs26.wear.core.Mode
@@ -72,8 +75,8 @@ class PageActions(
     val now: Long,
     val direct: DirectLink.State,
     val link: PhoneLink,
-    /** The watch's own Actions switch (Actions tab header). */
-    val actionsEnabled: Boolean = true,
+    /** The watch's own Actions switch (Actions tab header); off until the user turns it on. */
+    val actionsEnabled: Boolean,
 ) {
     /** The shown data is recent enough to act on. */
     val fresh: Boolean
@@ -102,16 +105,19 @@ private val Ok = Color(0xFF66BB6A)
  * Confirm sends; it is inert for half a second (an accidental double tap
  * cannot send) except for Abort, whose Confirm is live at once. The step
  * closes by itself after 6 s without a tap (a shown result after 4 s) and
- * when the grid leaves the screen. A button shows the station's enable
- * state and reason; Abort is never disabled unless this account cannot send
+ * when the grid leaves the screen. A button shows only the action's name,
+ * on one line in a fixed-height row (core `ActionTileMetrics`); a disabled
+ * one is dimmed, and tapping it opens the same step with the reason and
+ * Confirm disabled. Abort is never disabled unless this account cannot send
  * it at all (`unavailable`: not signed in, no permission), which disables
  * any button with that reason. The press goes to the
  * station's ordinary POST /api/command with the watch token (never
  * retried), with a haptic on send and on the result. Logic: core
  * `actionButton`, `ConfirmText`, `ActionLayout`.
  *
- * [fixedRows]: rows of a grid that fills the given height (Actions tab);
- * null sizes the rows to their content (inside a scrolling list).
+ * [fixedRows]: rows of the Actions tab's grid, each [ROW_HEIGHT] high so
+ * six buttons fit the smallest round screen; null lays the buttons out in
+ * rows of [LIST_ROW_HEIGHT] (dashboard and cards, inside a scrolling list).
  */
 @Composable
 fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fixedRows: Int? = null, modifier: Modifier = Modifier) {
@@ -156,6 +162,8 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
     }
     val send: (PageAction) -> Unit = send@{ action ->
         if (!armed || sending || result != null || open?.cmd != action.cmd) return@send
+        // A disabled button opens the step only to show why: never sends.
+        if (!ctx.state(action).enabled) return@send
         sending = true
         Haptics.play(context, Haptics.Kind.CLICK)
         scope.launch {
@@ -190,9 +198,11 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
                 cancel = collapse,
             )
         } else if (fixedRows != null) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+            // Every row the same fixed height, so a long name can never push
+            // a row into the next; empty cells keep the layout steady.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                 for (row in 0 until fixedRows) {
-                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                    Row(Modifier.fillMaxWidth().height(ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                         for (column in 0 until GRID_COLUMNS) {
                             val action = actions.getOrNull(row * GRID_COLUMNS + column)
                             if (action != null) {
@@ -209,7 +219,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
                 for (pair in actions.chunked(GRID_COLUMNS)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                         for (action in pair) {
-                            ActionTile(action, ctx.state(action), Modifier.weight(1f).heightIn(min = 44.dp)) { expand(action) }
+                            ActionTile(action, ctx.state(action), Modifier.weight(1f).height(LIST_ROW_HEIGHT)) { expand(action) }
                         }
                         if (pair.size < GRID_COLUMNS) Spacer(Modifier.weight(1f))
                     }
@@ -219,29 +229,46 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
     }
 }
 
-/** One button: the action's name and, only while it is disabled, its short reason (no other text). */
+/**
+ * One button: the action's name only, on one line (shrunk to at most
+ * [ActionTileMetrics.MINIMUM_SCALE], then cut short with "…"), in a row of
+ * fixed height; no reason or description text, so nothing can overlap. A
+ * disabled button is dimmed and still opens the confirm step, which shows
+ * the reason with Confirm disabled (explanations live in Settings › Actions).
+ */
 @Composable
 private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, tap: () -> Unit) {
+    val tint = if (action.abort) AbortRed else TileBlue
     Button(
         onClick = tap,
-        enabled = state.enabled,
         shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = if (action.abort) AbortRed else TileBlue, contentColor = Color.White),
-        modifier = modifier.semantics { contentDescription = action.title + (state.note?.let { ", $it" } ?: ", opens Confirm and Cancel") },
+        colors = ButtonDefaults.buttonColors(
+            backgroundColor = if (state.enabled) tint else tint.copy(alpha = 0.4f),
+            contentColor = Color.White,
+        ),
+        modifier = modifier.semantics {
+            contentDescription = action.title +
+                if (state.enabled) ", opens Confirm and Cancel" else ", ${state.note ?: "not available"}, shows why it cannot be sent"
+        },
     ) {
-        Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                action.title,
-                fontSize = 12.sp,
+        BasicText(
+            action.title,
+            Modifier.fillMaxWidth().padding(horizontal = ActionTileMetrics.TEXT_INSET.dp, vertical = ActionTileMetrics.VERTICAL_INSET.dp),
+            style = TextStyle(
+                color = if (state.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                fontSize = ActionTileMetrics.FONT_SIZE.sp,
+                lineHeight = ActionTileMetrics.LINE_HEIGHT.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            state.note?.takeIf { !state.enabled }?.let {
-                Text(it, fontSize = 8.sp, color = Color(0xFFCFD8DC), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = (ActionTileMetrics.FONT_SIZE * ActionTileMetrics.MINIMUM_SCALE).sp,
+                maxFontSize = ActionTileMetrics.FONT_SIZE.sp,
+                stepSize = 0.25.sp,
+            ),
+        )
     }
 }
 
@@ -330,8 +357,9 @@ private fun ResultText(result: ActionResult) {
  * user has not hidden (Settings › Actions), grouped and ordered like the
  * phone's Actions tab (the phone sends them that way). One this account
  * cannot send (not signed in, no permission), or that the station disables
- * now, is shown disabled with a short reason; the longer notes are in
- * Settings › Actions. Six per screen in a 2 x 3 grid that never scrolls;
+ * now, is shown dimmed; tapping it shows the reason in the confirm step
+ * (Confirm disabled), and the longer notes are in Settings › Actions. Each
+ * button is the name on one line in a fixed-height row. Six per screen in a 2 x 3 grid that never scrolls;
  * more actions, or the next section, are on the next screen (vertical
  * pager: rotary input or swipe). Logic: core `actionGridPages`.
  */
@@ -353,7 +381,7 @@ fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
     }
 }
 
-/** "Actions on" / "Actions off": the watch's own switch (core `ActionsSwitch`), stored on the watch, never synced. */
+/** "Actions on" / "Actions off": the watch's own switch (core `ActionsSwitch`), stored on the watch, never synced; off on first launch. */
 @Composable
 private fun ActionsSwitchChip(on: Boolean, modifier: Modifier, tap: () -> Unit) {
     Button(
@@ -443,6 +471,7 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
         Text(
             if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
             fontSize = 11.sp,
+            lineHeight = ActionTileMetrics.TITLE_HEIGHT.sp,
             fontWeight = FontWeight.SemiBold,
             color = Dim,
             maxLines = 1,
@@ -459,8 +488,10 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
     }
 }
 
-private const val GRID_COLUMNS = 2
-private val GRID_SPACING = 4.dp
+private const val GRID_COLUMNS = ActionTileMetrics.COLUMNS
+private val GRID_SPACING = ActionTileMetrics.SPACING.dp
+private val ROW_HEIGHT = ActionTileMetrics.ROW_HEIGHT.dp
+private val LIST_ROW_HEIGHT = ActionTileMetrics.LIST_ROW_HEIGHT.dp
 
 /** Rotary pixels per Actions screen. */
 private const val ROTARY_PAGE_PX = 60f

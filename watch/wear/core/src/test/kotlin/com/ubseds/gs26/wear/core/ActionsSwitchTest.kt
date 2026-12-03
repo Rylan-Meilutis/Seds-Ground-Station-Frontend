@@ -15,17 +15,32 @@ class ActionsSwitchTest {
     }
 
     @Test
-    fun defaultsOnAndWorksWithoutThePhone() {
+    fun defaultsOffAndWorksWithoutThePhone() {
         val store = MemoryStore()
         val sw = ActionsSwitch(store)
-        assertTrue(sw.enabled)
-        // No phone, no snapshot, no link: the switch is purely local.
-        sw.set(false)
+        // First launch: nothing stored, actions off until the user turns them on.
+        assertFalse(ActionsSwitch.DEFAULT_ENABLED)
         assertFalse(sw.enabled)
-        // A restart reads the stored value.
-        assertFalse(ActionsSwitch(store).enabled)
+        assertTrue("reading the default stores nothing", store.values.isEmpty())
+        // No phone, no snapshot, no link: the switch is purely local.
         sw.set(true)
+        assertTrue(sw.enabled)
+        // A restart reads the stored value.
         assertTrue(ActionsSwitch(store).enabled)
+        sw.set(false)
+        assertFalse(ActionsSwitch(store).enabled)
+    }
+
+    @Test
+    fun aStoredChoiceIsKept() {
+        // A watch that already has a choice stored (an earlier build, where
+        // the default was on) keeps it: on stays on, off stays off.
+        val on = MemoryStore().apply { values[ActionsSwitch.STORAGE_KEY] = true }
+        assertTrue(ActionsSwitch(on).enabled)
+        val off = MemoryStore().apply { values[ActionsSwitch.STORAGE_KEY] = false }
+        assertFalse(ActionsSwitch(off).enabled)
+        // Off by default also means no command leaves the watch.
+        assertEquals(ActionOutcome.REFUSED, commandGate(ActionsSwitch(MemoryStore()).enabled)?.outcome)
     }
 
     @Test
