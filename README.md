@@ -436,6 +436,13 @@ same in both and in live view and replays:
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
 
+Without WebGL the 2D map falls back to plain tiles (the "Raster fallback"
+badge) and moves the same way: pan with fling, pinch with smooth zoom about your
+fingers, twist to turn, double tap, two-finger tap, double tap and drag, scroll
+at the cursor and right-drag to turn, with the same zoom, locate and compass
+buttons and the same following rules. It cannot tilt: tilting needs WebGL, so a
+two-finger slide up or down does nothing there.
+
 The 3D replays (the flight replay, its standalone file, and the vehicle replay
 in the 3D replay tab) follow the rocket by default. Pinch, double tap or scroll
 to zoom and keep following. Pan, twist, slide two fingers up or down, or

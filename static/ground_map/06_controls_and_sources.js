@@ -160,6 +160,7 @@ function centerControlMode() {
 }
 
 function updateCenterControlAppearance() {
+    updateRasterFallbackControls();
     if (!mapCenterControl || !mapCenterControl._button) return;
     applyLocateButtonMode(mapCenterControl._button, centerControlMode());
     updateNorthControlAppearance();

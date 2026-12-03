@@ -1579,6 +1579,22 @@ who stays in the middle. A tap alone keeps following. A tilted 2D map hands its
 tilt to the 3D view (`getGroundMapViewState().pitch`); otherwise 3D keeps the
 tilt it last had.
 
+**Raster fallback.** Without WebGL (MapLibre cannot start, or
+`window.__gs26_prefer_raster_map` on native ARM Linux) the 2D map is plain
+`<img>` tiles (`static/ground_map/09_style_and_raster_fallback.js`) with the
+same gestures, thresholds and following rules as the table above: grab-the-ground
+pan with a fling, a pinch about the fingers with fractional zoom (the nearest
+whole tile level is drawn and scaled by 0.71 to 1.41; the last level stays under
+it until the new tiles load), a twist about the fingers (the tile layer is turned
+with a CSS rotation; markers and labels stay upright), double tap, two-finger
+tap, double tap held, scroll and trackpad pinch at the cursor, sideways or Shift
+scrolling and right- or Ctrl-drag to turn, arrows, Shift+arrows and `+`/`-`. It
+has the same zoom, locate and compass buttons, and the locate button shows its
+modes the same way. It does not tilt: a tilted map needs a perspective
+projection of every tile and marker, which images and a CSS transform cannot
+keep exact (the ground under a finger would slide) and which is what WebGL is
+for; two fingers sliding up or down together do nothing there.
+
 **The 3D replays.** The flight replay (`mountFlightScene` in
 `replay-scene.js`, the offline and live flight replay and the standalone file)
 and the vehicle replay (`<gs-vehicle-viewer>`) take the 3D map's gestures from

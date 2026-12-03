@@ -11,7 +11,10 @@ test('native raster mode initializes tiles and markers without MapLibre or WebGL
             appendChild(child) { this.children.push(child); child.parentNode=this; },
             get lastChild() {return this.children.at(-1);},
             remove() { if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this); },
-            setAttribute() {}, addEventListener(name,fn) {this.listeners[name]=fn;}, removeEventListener() {},
+            attributes: {}, dataset: {},
+            setAttribute(k, v) { this.attributes[k] = String(v); }, getAttribute(k) { return this.attributes[k] ?? null; },
+            querySelector() { return null; }, get firstChild() { return this.children[0] || null; },
+            addEventListener(name,fn) {this.listeners[name]=fn;}, removeEventListener() {},
             getBoundingClientRect() { return { width: 800, height: 600 }; },
             classList: { add() {}, remove() {}, toggle() {} },
         };
@@ -50,11 +53,14 @@ test('native raster mode initializes tiles and markers without MapLibre or WebGL
     container.listeners.pointermove({clientX:180,clientY:100,pointerId:1});
     container.listeners.pointerup({pointerId:1});
     assert.notEqual(vm.runInContext('rasterFallbackCenterLon',context),before);
+    // Scroll zooms smoothly (a 450 px wheel turn is a level, as MapLibre); + and - step whole levels.
     container.listeners.wheel({deltaY:-100,preventDefault(){}});
-    assert.equal(vm.runInContext('rasterFallbackZoom',context),11);
+    assert.ok(Math.abs(vm.runInContext('rasterFallbackZoom',context)-(10+100/450))<1e-9);
     container.listeners.keydown({key:'-',preventDefault(){}});
-    assert.equal(vm.runInContext('rasterFallbackZoom',context),10);
-    assert.equal(elements.filter(n=>n.tagName==='button').length,2,'controls are not duplicated');
+    assert.equal(vm.runInContext('rasterFallbackZoom',context),9);
+    vm.runInContext('renderRasterFallbackMap();renderRasterFallbackMap();', context);
+    assert.deepEqual(elements.filter(n=>n.tagName==='button').map(n=>n.className),
+        ['gs26-raster-zoom-in','gs26-raster-zoom-out','gs26-map-center-control','gs26-map-north-control'],'zoom, locate and compass, not duplicated');
 });
 
 test('tab navigation hides overlay scrollbars without disabling scrolling', () => {
@@ -76,7 +82,10 @@ test('GroundStation and RRLS markers show live and saved positions on both rende
             appendChild(child) { this.children.push(child); child.parentNode=this; },
             get lastChild() {return this.children.at(-1);},
             remove() { if(this.parentNode)this.parentNode.children=this.parentNode.children.filter(n=>n!==this); },
-            setAttribute() {}, addEventListener(name,fn) {this.listeners[name]=fn;}, removeEventListener() {},
+            attributes: {}, dataset: {},
+            setAttribute(k, v) { this.attributes[k] = String(v); }, getAttribute(k) { return this.attributes[k] ?? null; },
+            querySelector() { return null; }, get firstChild() { return this.children[0] || null; },
+            addEventListener(name,fn) {this.listeners[name]=fn;}, removeEventListener() {},
             getBoundingClientRect() { return { width: 800, height: 600 }; },
             classList: { add() {}, remove() {}, toggle() {} },
         };
