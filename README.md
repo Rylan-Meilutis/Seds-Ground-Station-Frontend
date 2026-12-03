@@ -436,6 +436,16 @@ same in both and in live view and replays:
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
 
+The 3D replays (the flight replay, its standalone file, and the vehicle replay
+in the 3D replay tab) follow the rocket by default. Pinch, double tap or scroll
+to zoom and keep following. Pan, twist, slide two fingers up or down, or
+right-drag, and the view becomes a **free view**: the camera stays where you
+put it and the rocket flies through the scene, so you can watch from the pad,
+from the side or from below, while scrubbing or playing at any speed. In the
+free view the gestures are the 3D map's. The follow button (the locate arrow:
+filled while following, an outline in the free view) switches between the two,
+and the camera buttons' **Free view** enters it too.
+
 Details and thresholds: [`docs/backend-contract.md` §12](docs/backend-contract.md#12-terrain-and-the-3d-map).
 
 ## Settings, Cache, And Map Prefetch

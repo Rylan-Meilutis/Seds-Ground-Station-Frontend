@@ -341,10 +341,11 @@ export function phaseVisual(phase,{plume=0}={}){
  return {phase,plume:phase==='boost'?plume:0,drogue:['drogue','main','landed'].includes(phase),main:['main','landed'].includes(phase),separated:['drogue','main','landed'].includes(phase),landed:phase==='landed',upright:['pad','drogue','main'].includes(phase)};
 }
 export const CAMERA_MODES=['follow','chase','pad','station','orbit','top'];
-export const CAMERA_LABELS={follow:'Follow',chase:'Chase',pad:'Pad view',station:'Ground station',orbit:'Free orbit',top:'Top-down'};
+// 'orbit' is the free view: the camera stays where it was put and the rocket flies through the scene.
+export const CAMERA_LABELS={follow:'Follow',chase:'Chase',pad:'Pad view',station:'Ground station',orbit:'Free view',top:'Top-down'};
 const add=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s];
 // Camera position and target for a mode. ctx: {rocket, direction (unit, or null),
-// pad, station (or null), theta, phi, distance, target (free orbit)}.
+// pad, station (or null), theta, phi, distance, target (the free view's)}.
 export function cameraPose(mode,ctx){
  const rocket=ctx.rocket||[0,0,0],d=Math.max(.5,ctx.distance||15),theta=ctx.theta??.6,phi=ctx.phi??1.25;
  const orbit=target=>add(target,[d*Math.sin(phi)*Math.sin(theta),d*Math.cos(phi),d*Math.sin(phi)*Math.cos(theta)]);
@@ -479,7 +480,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  try{renderer=new T.WebGLRenderer({alpha:false,antialias:false,logarithmicDepthBuffer:true,powerPreference:'low-power'});}catch{renderer=new SoftwareRenderer();software=true;}
  const quality=renderQuality({software,forced:options.quality});
  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality==='low'?1:1.5));
- const canvas=renderer.domElement;canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none;';canvas.tabIndex=0;canvas.dataset.scene='flight-replay';canvas.dataset.quality=quality;canvas.setAttribute('aria-label','Flight replay scene. Drag to orbit, scroll or pinch to zoom; keys 1 to 6 change the camera.');container.append(canvas);
+ const canvas=renderer.domElement;canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none;';canvas.tabIndex=0;canvas.dataset.scene='flight-replay';canvas.dataset.quality=quality;canvas.setAttribute('aria-label','Flight replay scene. The camera follows the rocket; pinch, scroll or double-tap to zoom. Drag, twist two fingers or slide two fingers up or down for a free view that stays where you put it (right-drag or Ctrl-drag turns and tilts); the follow button returns to following. Keys 1 to 6 change the camera, F follows.');container.append(canvas);
  const scene=new T.Scene();scene.background=new T.Color(0x7aa3c2);const hemi=new T.HemisphereLight(0xffffff,0x3b4a3f,2.6);scene.add(hemi);
  const sun=new T.DirectionalLight(0xffffff,2.6);sun.position.set(400,900,300);scene.add(sun);
  let buildings=null,buildingsDoc=options.buildings||null,buildingsToken=0;
@@ -490,6 +491,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  const camera=new T.PerspectiveCamera(50,1,.05,4e6);
  const view={mode:'follow',theta:.75,phi:1.25,distance:Math.max(12,vehicle.length_m*3.2),target:new T.Vector3(),stationIndex:0};
  let origin=null,times=[],positions=[],sampler=null,track=null,trackColors=null,terrain=null,offset=0,stations=[],overlays=[],overlayGroup=null,pad=null,eventMarkers=null;
+ let lookAt=[0,0,0],controls=null;
  let frame={t:NaN},rocket=[0,0,0],direction=null,dirty=true,disposed=false,raf=0,width=0,height=0,contextLost=false,terrainToken=0;
  const listeners=[],listen=(target,name,fn,opts)=>{target.addEventListener(name,fn,opts);listeners.push(()=>target.removeEventListener(name,fn,opts));};
  const heightAt=(x,z)=>{const h=terrain?.heightAt?.(x,z);return Number.isFinite(h)?h:0;};
@@ -590,12 +592,14 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
   const station=stations.length?stations[view.stationIndex%stations.length]?.local:null;
   // Under canopy, frame the vehicle and its chute together.
   const chute=vehicle.chutes.main?.visible?vehicle.chutes.main.userData.size:vehicle.chutes.drogue?.visible?vehicle.chutes.drogue.userData.size:null;
-  const lift=chute?chute.line_length_m*.55:0,focus=[rocket[0],rocket[1]+lift,rocket[2]],distance=chute?Math.max(view.distance,chute.line_length_m*2.6+chute.diameter_m):view.distance;
-  const pose=cameraPose(view.mode,{rocket:focus,direction,pad:[0,offset,0],station,theta:view.theta,phi:view.phi,distance,target:view.mode==='orbit'?view.target.toArray():null});
+  // The free view (orbit) keeps its own target and distance: the rocket flies through it.
+  const free=view.mode==='orbit',lift=chute&&!free?chute.line_length_m*.55:0,focus=[rocket[0],rocket[1]+lift,rocket[2]],distance=chute&&!free?Math.max(view.distance,chute.line_length_m*2.6+chute.diameter_m):view.distance;
+  const pose=cameraPose(view.mode,{rocket:focus,direction,pad:[0,offset,0],station,theta:view.theta,phi:view.phi,distance,target:free?view.target.toArray():null});
   camera.position.set(...pose.position);camera.up.set(...pose.up);camera.lookAt(...pose.target);
   // A camera cannot sit under the ground.
   const floor=heightAt(camera.position.x,camera.position.z)+1;if(camera.position.y<floor){camera.position.y=floor;camera.lookAt(...pose.target);}
-  canvas.dataset.cameraMode=pose.mode;return pose;
+  camera.updateMatrixWorld();lookAt=pose.target;
+  canvas.dataset.cameraMode=pose.mode;canvas.dataset.follow=free?'idle':'follow';return pose;
  }
  function scaleMarkers(){scene.traverse(n=>{const s=n.userData?.scaleWithDistance;if(!s)return;const d=Math.max(1,camera.position.distanceTo(n.getWorldPosition(tmp)));if(n.isSprite)n.scale.set(d*s*n.userData.aspect,d*s,1);else n.scale.setScalar(Math.max(.3,d*s));});}
  function redraw(){
@@ -608,32 +612,466 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
   renderer.render(scene,camera);canvas.dataset.rendered='true';dirty=false;
   if(pending)request();
  }
- function request(){dirty=true;canvas.dataset.rendered='false';if(!raf)raf=requestAnimationFrame(()=>{raf=0;redraw();});}
+ function request(){dirty=true;canvas.dataset.rendered='false';controls?.update(view.mode!=='orbit',replayBearing(view.theta));if(!raf)raf=requestAnimationFrame(()=>{raf=0;redraw();});}
+ // Follow (the default) and the other tracking cameras keep the rocket in view; the free view
+ // (orbit) stays where it was put. A pan, turn or tilt leaves tracking for the free view from
+ // where the camera is, so the picture does not jump; zooming keeps tracking.
+ let lastTracking='follow';
+ function enterFree(){
+  if(view.mode==='orbit')return;
+  lastTracking=view.mode;placeCamera();const o=orbitFromPose(camera.position.toArray(),lookAt);
+  if(o){view.target.set(...lookAt);view.theta=o.theta;view.phi=clamp(o.phi,.08,Math.PI-.08);view.distance=clamp(o.distance,1,2e5);}else view.target.set(...rocket);
+  view.mode='orbit';request();options.onCamera?.('orbit');
+ }
  function setCameraMode(mode){
   if(!CAMERA_MODES.includes(mode))return view.mode;
-  if(mode==='orbit')view.target.set(...rocket);
+  if(mode==='orbit'){enterFree();return view.mode;}
+  gestures.stop();
   if(mode==='station'&&view.mode==='station'&&stations.length)view.stationIndex=(view.stationIndex+1)%stations.length;
   view.mode=mode;request();options.onCamera?.(mode);return mode;
  }
- let drag=null;const pointers=new Map();
- listen(canvas,'pointerdown',e=>{pointers.set(e.pointerId,[e.clientX,e.clientY]);drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture?.(e.pointerId);canvas.focus({preventScroll:true});});
- listen(canvas,'pointermove',e=>{const prev=pointers.get(e.pointerId);if(!prev)return;const dx=e.clientX-prev[0],dy=e.clientY-prev[1];
-  if(pointers.size===2){const other=[...pointers.entries()].find(([id])=>id!==e.pointerId)[1],before=Math.hypot(prev[0]-other[0],prev[1]-other[1]),after=Math.hypot(e.clientX-other[0],e.clientY-other[1]);if(before>1&&after>1)view.distance=clamp(view.distance*before/after,1,2e5);}
-  else{view.theta-=dx*.007;view.phi=clamp(view.phi+dy*.007,.08,Math.PI-.08);if(view.mode==='pad'||view.mode==='station'||view.mode==='top'){}}
-  pointers.set(e.pointerId,[e.clientX,e.clientY]);request();});
- const up=e=>{pointers.delete(e.pointerId);drag=null;};listen(canvas,'pointerup',up);listen(canvas,'pointercancel',up);
- listen(canvas,'wheel',e=>{e.preventDefault();view.distance=clamp(view.distance*Math.exp(e.deltaY*.001),1,2e5);request();},{passive:false});
- listen(canvas,'keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;const n=Number(e.key);if(n>=1&&n<=6){e.preventDefault();setCameraMode(CAMERA_MODES[n-1]);return;}
+ /** The follow button: a free view back to the camera it left (follow by default), tracking to the free view. */
+ function toggleFollow(){gestures.stop();if(view.mode==='orbit')setCameraMode(lastTracking);else enterFree();}
+ const gestureView=replayGestureView(T,view,{camera,place:placeCamera,following:()=>view.mode!=='orbit',release:enterFree,phi:[.08,Math.PI-.08],distance:[1,2e5],
+  invalidate:request,disposed:()=>disposed,focus:()=>canvas.focus({preventScroll:true})});
+ const gestures=attachMapGestures(canvas,gestureView,{listen});
+ controls=sceneControls(container,{onZoom:f=>{gestures.stop();zoom(f);},onFollow:toggleFollow,onNorth:()=>{gestures.stop();view.theta=0;request();}});
+ if(globalThis.getComputedStyle?.(container)?.position==='static')container.style.position='relative';
+ listen(canvas,'keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;gestures.stop();const n=Number(e.key);if(n>=1&&n<=6){e.preventDefault();setCameraMode(CAMERA_MODES[n-1]);return;}
+  if(e.key==='f'||e.key==='F'){e.preventDefault();toggleFollow();return;}
   const k=e.key;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(k)){e.preventDefault();if(k==='ArrowLeft')view.theta-=.15;if(k==='ArrowRight')view.theta+=.15;if(k==='ArrowUp')view.phi=clamp(view.phi-.12,.08,Math.PI-.08);if(k==='ArrowDown')view.phi=clamp(view.phi+.12,.08,Math.PI-.08);if(k==='+'||k==='=')view.distance=Math.max(1,view.distance/1.3);if(k==='-')view.distance=Math.min(2e5,view.distance*1.3);request();}});
  listen(document,'visibilitychange',request);
  listen(canvas,'webglcontextlost',e=>{e.preventDefault();contextLost=true;canvas.dataset.rendered='false';options.onStatus?.('lost');});
  listen(canvas,'webglcontextrestored',()=>{contextLost=false;options.onStatus?.('ready');request();});
  const resize=typeof ResizeObserver==='function'?new ResizeObserver(request):null;resize?.observe(container);
- function reset(){Object.assign(view,{theta:.75,phi:1.25,distance:Math.max(12,vehicle.length_m*3.2)});request();}
+ function reset(){gestures.stop();Object.assign(view,{mode:'follow',theta:.75,phi:1.25,distance:Math.max(12,vehicle.length_m*3.2)});lastTracking='follow';request();options.onCamera?.('follow');}
  function zoom(f){view.distance=clamp(view.distance*f,1,2e5);request();}
  request();
- return {canvas,software,quality,vehicle,scene,camera,setTrack,setOverlays,setStations,setTimeline,update,setCameraMode,reset,zoom,
+ return {canvas,software,quality,vehicle,scene,camera,setTrack,setOverlays,setStations,setTimeline,update,setCameraMode,reset,zoom,toggleFollow,controls,view,
   setBuildings,get buildings(){return buildings;},get buildingsAttribution(){return buildings?.stats.tiles?buildings.data?.attribution||'':'';},
-  get cameraMode(){return view.mode;},get terrainSource(){return terrain?.source||'none';},get terrainAttribution(){return terrain?.attribution||'';},get overlayGroup(){return overlayGroup;},get origin(){return origin;},heightAt,
-  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();for(const remove of listeners)remove();clearWorld();terrain?.dispose?.();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
+  get cameraMode(){return view.mode;},get following(){return view.mode!=='orbit';},get terrainSource(){return terrain?.source||'none';},get terrainAttribution(){return terrain?.attribution||'';},get overlayGroup(){return overlayGroup;},get origin(){return origin;},heightAt,
+  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();gestures.stop();for(const remove of listeners)remove();controls.element.remove();clearWorld();terrain?.dispose?.();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
+}
+
+// ---------------------------------------------------------------------------
+// Map gestures, shared by the 3D map (map-3d.js, which re-exports these) and the
+// replay views (the flight scene above, <gs-vehicle-viewer>): a navigation app's
+// (Google Maps, Apple Maps) and the 2D map's (MapLibre's own handlers). The pure
+// helpers are tested in tests/map-3d-gestures.test.cjs, the replay cameras in
+// tests/replay-camera.test.mjs. This module imports nothing, so the standalone
+// replay file can carry it as it is.
+
+/** Mouse turn (right- or Ctrl/Shift-drag): radians of bearing per pixel sideways (MapLibre's 0.8 degrees). */
+export const ORBIT_RAD_PER_PX = 0.8 * Math.PI / 180;
+/** Tilt: radians per pixel up or down, for a mouse drag and two fingers alike (MapLibre's 0.5 degrees). */
+export const TILT_RAD_PER_PX = 0.5 * Math.PI / 180;
+/** Per-finger pixels a two-finger gesture moves before it is decided (pinch, twist, tilt or slide). */
+export const GESTURE_DECIDE_PX = 10;
+/** A twist counts this much against a slide or a pinch, so a sloppy slide never turns the map. */
+export const ROTATE_WEIGHT = 0.75;
+/** Once decided, a pinch also turns past this twist (arc pixels) and a twist also zooms past this spread (log2), as MapLibre. */
+export const ROTATE_JOIN_PX = 25, ZOOM_JOIN_LOG2 = 0.1;
+/** Taps (MapLibre's): a tap moves under 10 px and lasts under 500 ms; a second within 500 ms and 30 px is a double tap. */
+export const TAP_SLOP_PX = 10, TAP_MAX_MS = 500, DOUBLE_TAP_MS = 500, DOUBLE_TAP_PX = 30;
+/** A double tap held and dragged: 128 px down zooms in one level (MapLibre's), up zooms out. */
+export const TAP_DRAG_PX_PER_LEVEL = 128;
+/** Double tap, two-finger tap and the zoom buttons ease over this many milliseconds. */
+export const ZOOM_EASE_MS = 300;
+/** Scroll: pixels per zoom level for a wheel and for a trackpad pinch (ctrlKey), as MapLibre. */
+export const WHEEL_PX_PER_LEVEL = 450, PINCH_WHEEL_PX_PER_LEVEL = 100;
+/** Sideways (or Shift) scroll turns the map, as on the 2D map (WHEEL_ROTATE_DEG_PER_PIXEL). */
+export const WHEEL_ROTATE_DEG_PER_PX = 0.18;
+/**
+ * Fling after a pan: the release speed (px/ms, measured over the last FLING_SAMPLE_MS and capped
+ * like MapLibre's 1400 px/s) decays exponentially with FLING_TAU_MS; a release slower than
+ * FLING_MIN_SPEED, or after the finger rested FLING_REST_MS, does not fling.
+ */
+export const FLING = Object.freeze({sampleMs: 100, restMs: 50, minSpeed: 0.08, maxSpeed: 1.4, tauMs: 250, stopSpeed: 0.01});
+/** Midpoint, spacing and angle (screen radians, y down) of two fingers [[x, y], [x, y]]. */
+export function fingerPair(fingers) {
+  const [a, b] = fingers;
+  return {mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d: Math.hypot(b[0] - a[0], b[1] - a[1]), angle: Math.atan2(b[1] - a[1], b[0] - a[0])};
+}
+/**
+ * How far two fingers moved, from `from` to `to`, as each finger's own travel in pixels: pan (the
+ * midpoint), pinch (half the change in spacing) and rotate (the arc of the twist); with the zoom
+ * factor (the camera distance multiplies by it) and the twist (screen radians, clockwise positive).
+ */
+export function twoFingerMotion(from, to) {
+  const p = fingerPair(from), q = fingerPair(to);
+  const turn = Math.atan2(Math.sin(q.angle - p.angle), Math.cos(q.angle - p.angle));
+  return {pan: Math.hypot(q.mid[0] - p.mid[0], q.mid[1] - p.mid[1]), pinch: Math.abs(q.d - p.d) / 2, rotate: Math.abs(turn) * Math.max(p.d, q.d) / 2,
+    zoom: Math.max(1, p.d) / Math.max(1, q.d), turn, from: p, to: q};
+}
+/**
+ * Two fingers sliding to tilt, as MapLibre's touchPitch: side by side (further apart across than
+ * up and down), each moving more up or down than sideways, both the same way.
+ */
+export function isTiltSlide(from, to) {
+  const a = [to[0][0] - from[0][0], to[0][1] - from[0][1]], b = [to[1][0] - from[1][0], to[1][1] - from[1][1]];
+  const sideBySide = Math.abs(from[1][0] - from[0][0]) >= Math.abs(from[1][1] - from[0][1]);
+  const vertical = v => Math.abs(v[1]) > Math.abs(v[0]);
+  return sideBySide && vertical(a) && vertical(b) && (a[1] > 0) === (b[1] > 0);
+}
+/**
+ * What a two-finger gesture is, decided once from the fingers' motion since they went down:
+ * 'zoom' (a pinch), 'rotate' (a twist), 'tilt' (sliding up or down together) or 'pan' (sliding
+ * any other way), whichever moved the fingers most (a tie is a pinch: one finger held while the
+ * other moves away is a zoom); null until one passes threshold.
+ * Touch screens report each finger's move on its own: the view decides once both fingers have
+ * moved, or one alone has gone well past the threshold (gestureSettled).
+ */
+export function classifyTwoFinger(from, to, threshold = GESTURE_DECIDE_PX) {
+  const m = twoFingerMotion(from, to), rotate = m.rotate * ROTATE_WEIGHT, best = Math.max(m.pan, m.pinch, rotate);
+  if (!(best >= threshold)) return null;
+  if (best === m.pinch) return 'zoom';
+  if (best === m.pan) return isTiltSlide(from, to) ? 'tilt' : 'pan';
+  return 'rotate';
+}
+/**
+ * What joins a decided gesture (pinch, twist or slide) since the fingers went down: zoom past a
+ * ZOOM_JOIN_LOG2 spread, a turn past a ROTATE_JOIN_PX twist (measured, as MapLibre, on the
+ * smaller spacing). A tilt is never joined.
+ */
+export function twoFingerJoins(from, to) {
+  const m = twoFingerMotion(from, to);
+  return {zoom: Math.abs(Math.log2(m.zoom)) >= ZOOM_JOIN_LOG2, rotate: Math.abs(m.turn) * Math.min(m.from.d, m.to.d) / 2 >= ROTATE_JOIN_PX};
+}
+/** Whether a two-finger gesture can be decided: both fingers reported a move, or one went 3x the threshold. */
+export function gestureSettled(from, to, threshold = GESTURE_DECIDE_PX) {
+  const moved = from.map((p, i) => Math.hypot(to[i][0] - p[0], to[i][1] - p[1]));
+  return (moved[0] > 0 && moved[1] > 0) || Math.max(...moved) >= 3 * threshold;
+}
+/** Whether a second tap (down at `at`, `ms` timestamp) makes a double tap with the last tap. */
+export function isDoubleTap(lastTap, at, ms, pointerType) {
+  return !!lastTap && lastTap.type === pointerType && ms - lastTap.t <= DOUBLE_TAP_MS && Math.hypot(at[0] - lastTap.x, at[1] - lastTap.y) <= DOUBLE_TAP_PX;
+}
+/** The camera distance factor for a scroll of dy pixels (a trackpad pinch when pinch): scrolling down zooms out. */
+export function wheelZoomFactor(dy, pinch = false) {return 2 ** (dy / (pinch ? PINCH_WHEEL_PX_PER_LEVEL : WHEEL_PX_PER_LEVEL));}
+/** The camera distance factor for a double tap held and dragged dy pixels: down zooms in. */
+export function tapDragZoomFactor(dy) {return 2 ** (-dy / TAP_DRAG_PX_PER_LEVEL);}
+/**
+ * The release velocity of a pan, [vx, vy] px/ms, from samples [[ms, x, y], ...]: over the last
+ * FLING.sampleMs, capped at FLING.maxSpeed; null when too slow or the finger rested before lifting.
+ */
+export function releaseVelocity(samples, nowMs) {
+  if (!samples?.length) return null;
+  const last = samples[samples.length - 1];
+  if (nowMs - last[0] > FLING.restMs) return null;
+  const first = samples.find(s => last[0] - s[0] <= FLING.sampleMs) || last, dt = last[0] - first[0];
+  if (!(dt > 0)) return null;
+  let vx = (last[1] - first[1]) / dt, vy = (last[2] - first[2]) / dt;
+  const speed = Math.hypot(vx, vy);
+  if (!(speed >= FLING.minSpeed)) return null;
+  if (speed > FLING.maxSpeed) {vx *= FLING.maxSpeed / speed;vy *= FLING.maxSpeed / speed;}
+  return [vx, vy];
+}
+/** How far a fling at velocity v has carried the ground after t ms: v * tau * (1 - e^(-t/tau)); it never passes v * tau. */
+export function flingOffset(v, tMs) {
+  const k = FLING.tauMs * (1 - Math.exp(-Math.max(0, tMs) / FLING.tauMs));
+  return [v[0] * k, v[1] * k];
+}
+/** Whether a fling at velocity v is still moving t ms after the release. */
+export function flingMoving(v, tMs) {return Math.hypot(v[0], v[1]) * Math.exp(-tMs / FLING.tauMs) > FLING.stopSpeed;}
+/**
+ * Where a ray from `origin` along `dir` ([x, y, z], scene metres) meets the ground plane y = groundY,
+ * as [x, z]. A ray that never meets it (at or above the horizon) or meets it farther than maxRange
+ * (horizontal metres) stops at maxRange, so a drag near the horizon moves the map a bounded amount.
+ * With `below` a camera under the plane meets it looking up too (the replay's free view from below).
+ */
+export function rayGround(origin, dir, groundY, maxRange, below = false) {
+  const across = Math.hypot(dir[0], dir[2]);
+  let t = dir[1] < -1e-9 || (below && dir[1] > 1e-9) ? (groundY - origin[1]) / dir[1] : Infinity;
+  if (!(t >= 0) || t * across > maxRange) t = across > 1e-9 ? maxRange / across : 0;
+  return [origin[0] + dir[0] * t, origin[2] + dir[2] * t];
+}
+
+// ---- the follow (locate) button: identical in the 2D map (static/ground_map/06_controls_and_sources.js),
+// the 3D map and the replay views (tests/map-3d.test.mjs checks they stay identical)
+/** Not following: an outline arrow. Following: the same arrow filled. Heading up: an upright arrow. */
+export const LOCATE_ICON_IDLE = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICON_FOLLOW = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M20.5 3.5L3.5 10.6L10.7 13.3L13.4 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICON_USER_UP = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 2.5L19.5 20.5L12 16.6L4.5 20.5Z" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+export const LOCATE_ICONS = Object.freeze({idle: LOCATE_ICON_IDLE, follow: LOCATE_ICON_FOLLOW, 'user-up': LOCATE_ICON_USER_UP});
+/** Following: white on a solid blue button with a light ring, in light and dark themes alike. */
+export const LOCATE_ACTIVE_BACKGROUND = '#1d4ed8', LOCATE_ACTIVE_TEXT = '#ffffff', LOCATE_ACTIVE_RING = '#93c5fd';
+
+/**
+ * The gesture handling of the 3D map, on `el`, for any view that provides these steps (screen
+ * points are client pixels, `rect` the element's box read when the gesture started):
+ *   pan(from, to, rect)                  grab-the-ground pan
+ *   orbit(dx, dy)                        mouse turn (sideways) and tilt (up and down)
+ *   tilt(dy)                             two fingers sliding up or down together
+ *   turn(deg)                            raise the bearing (sideways or Shift scroll)
+ *   twoFingerStep(prev, now, rect, {zoom, rotate})   a pinch or twist step about the midpoint
+ *   zoomAround(p, f, rect)               camera distance times f, about p (or the centre while following)
+ *   release()                            a pan, turn or tilt began: stop following
+ *   invalidate(), clock() (ms), disposed() and focus() (all optional but invalidate)
+ * One finger (or a left mouse drag) pans with a fling; a pinch zooms about the fingers and a twist
+ * turns about them; two fingers sliding up or down tilt; double tap zooms in, a two-finger tap
+ * zooms out, a double tap held zooms while dragging; scroll zooms at the cursor; right- or
+ * Ctrl/Shift-drag turns and tilts. Panning, turning and tilting call release(); zooming does not.
+ * Returns {stop()} (stops a fling or an eased zoom).
+ */
+export function attachMapGestures(el, view, {listen = (t, n, f, o) => t.addEventListener(n, f, o)} = {}) {
+  const pointers = new Map();
+  // One pointer: {id, kind: pan | orbit | tapzoom, start, t0, rect, samples, moved, multi, second, twoTap}.
+  // Two: {start, prev, mode, zoom, rotate, rect, t0, moved, tap}.
+  let drag = null, pair = null, lastTap = null, wheelMode = null, wheelAt = -1e9, frame = null;
+  const clock = () => (typeof view.clock === 'function' ? view.clock() : performance.now());
+  // The element's box, read when a gesture starts (never during one).
+  const box = () => el.getBoundingClientRect();
+  const stamp = e => (Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : clock());
+  const stop = () => {if (frame != null) {globalThis.cancelAnimationFrame?.(frame);frame = null;}};
+  /** Runs a gesture animation (a fling, an eased zoom): step(ms) each frame until it returns false. */
+  const run = step => {
+    stop();
+    const raf = globalThis.requestAnimationFrame;if (typeof raf !== 'function') return;
+    const tick = () => {
+      frame = null;if (view.disposed?.()) return;
+      const more = step(clock());view.invalidate();
+      if (more) frame = raf(tick);
+    };
+    frame = raf(tick);
+  };
+  /** An eased zoom by f about the screen point `p` (double tap, two-finger tap, double click). */
+  const zoomEased = (p, f, rect) => {
+    const t0 = clock();let done = 0;
+    run(ms => {
+      const t = Math.min(1, (ms - t0) / ZOOM_EASE_MS), e = 1 - (1 - t) ** 3;
+      view.zoomAround(p, f ** (e - done), rect);done = e;
+      return t < 1;
+    });
+  };
+  /**
+   * The map carries on after a pan released at `at` with velocity v (px/ms), slowing down: as if
+   * the finger went on moving, so the ground it held stays under where the finger would be.
+   */
+  const fling = (at, v, rect) => {
+    const t0 = clock();let off = [0, 0];
+    run(ms => {
+      const t = ms - t0, next = flingOffset(v, t);
+      view.pan([at[0] + off[0], at[1] + off[1]], [at[0] + next[0], at[1] + next[1]], rect);off = next;
+      return flingMoving(v, t);
+    });
+  };
+  const startDrag = (id, at, ms, kind, extra = {}) => ({id, kind, start: at.slice(), t0: ms, rect: box(), samples: [[ms, at[0], at[1]]], moved: false, ...extra});
+  listen(el, 'pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    stop();view.focus?.();
+    el.setPointerCapture?.(e.pointerId);
+    const at = [e.clientX, e.clientY], ms = stamp(e);pointers.set(e.pointerId, at);
+    if (pointers.size === 1) {
+      const type = e.pointerType || 'mouse', second = isDoubleTap(lastTap, at, ms, type);
+      // Right- or Ctrl/Shift-drag turns and tilts; a second tap held on a touch screen zooms.
+      const kind = e.button === 2 || e.ctrlKey || e.shiftKey ? 'orbit' : second && type !== 'mouse' ? 'tapzoom' : 'pan';
+      drag = startDrag(e.pointerId, at, ms, kind, {second, type});
+      if (!second) lastTap = null;
+    } else if (pointers.size === 2) {
+      // Two fingers: a new gesture, decided from how they move (classifyTwoFinger).
+      const f = [...pointers.values()].map(p => p.slice());
+      pair = {start: f, prev: f, mode: null, zoom: false, rotate: false, rect: box(), t0: ms, moved: false, tap: !!drag && !drag.moved && ms - drag.t0 < TAP_MAX_MS};
+      if (drag) drag.multi = true;lastTap = null;
+    }
+  });
+  listen(el, 'pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    const prev = pointers.get(e.pointerId), at = [e.clientX, e.clientY];pointers.set(e.pointerId, at);
+    if (pointers.size >= 2) {
+      if (!pair) return;
+      const now = [...pointers.values()].slice(0, 2).map(p => p.slice());
+      if (now.some((p, i) => Math.hypot(p[0] - pair.start[i][0], p[1] - pair.start[i][1]) > TAP_SLOP_PX)) pair.moved = true;
+      // Undecided, nothing moves; once decided, the motion so far is applied, so none is lost.
+      if (!pair.mode && gestureSettled(pair.start, now)) pair.mode = classifyTwoFinger(pair.start, now);
+      if (!pair.mode) return;
+      if (pair.mode === 'tilt') {
+        // A tilt does only that: the average slide up (negative) tilts towards the horizon.
+        view.release();view.tilt((now[0][1] - pair.prev[0][1] + now[1][1] - pair.prev[1][1]) / 2);
+      } else {
+        const joins = twoFingerJoins(pair.start, now);
+        pair.zoom ||= pair.mode === 'zoom' || joins.zoom;pair.rotate ||= pair.mode === 'rotate' || joins.rotate;
+        if (pair.mode === 'pan' || pair.rotate) view.release();
+        view.twoFingerStep(pair.prev, now, pair.rect, {zoom: pair.zoom, rotate: pair.rotate});
+      }
+      pair.prev = now;
+    } else if (drag && drag.id === e.pointerId) {
+      const dx = at[0] - prev[0], dy = at[1] - prev[1], ms = stamp(e);
+      if (!dx && !dy) return;
+      drag.samples.push([ms, at[0], at[1]]);if (drag.samples.length > 32) drag.samples.splice(0, 16);
+      if (Math.hypot(at[0] - drag.start[0], at[1] - drag.start[1]) > TAP_SLOP_PX) drag.moved = true;
+      if (drag.kind === 'orbit') {view.release();view.orbit(dx, dy);}
+      // A double tap held: dragging down zooms in about where it was tapped (until it moves, it may still be a double tap).
+      else if (drag.kind === 'tapzoom') {if (drag.moved) view.zoomAround(drag.start, tapDragZoomFactor(dy), drag.rect);}
+      else {view.release();view.pan(prev, at, drag.rect);}
+    } else return;
+    view.invalidate();
+  });
+  const up = (e, cancelled) => {
+    if (!pointers.has(e.pointerId)) return;
+    const at = pointers.get(e.pointerId), ms = stamp(e);pointers.delete(e.pointerId);
+    if (pair) {
+      // A two-finger tap zooms out once both fingers are up (nothing decided, nothing moved, quick).
+      const twoTap = !cancelled && pair.tap && !pair.mode && !pair.moved && ms - pair.t0 < TAP_MAX_MS ? {mid: fingerPair(pair.start).mid, rect: pair.rect, t0: pair.t0} : null;
+      if (pointers.size === 1) {
+        // The finger left goes on panning; no tap or fling comes of it.
+        const [id, rest] = [...pointers.entries()][0];
+        drag = {...startDrag(id, rest, ms, 'pan'), rect: pair.rect, multi: true, twoTap};
+      } else if (!pointers.size) drag = null;
+      if (pointers.size < 2) pair = null;
+      return;
+    }
+    if (pointers.size || !drag || drag.id !== e.pointerId) {if (!pointers.size) drag = null;return;}
+    const d = drag;drag = null;
+    if (cancelled) return;
+    const quick = !d.moved && ms - d.t0 < TAP_MAX_MS;
+    if (d.twoTap) {if (quick && ms - d.twoTap.t0 < TAP_MAX_MS) zoomEased(d.twoTap.mid, 2, d.twoTap.rect);return;}
+    if (d.multi) return;
+    if (d.second && quick && d.kind !== 'orbit') {
+      // Double tap (or double click): zoom in one level at the point.
+      lastTap = null;zoomEased(d.start, 0.5, d.rect);return;
+    }
+    if (quick && d.kind === 'pan') {lastTap = {x: at[0], y: at[1], t: ms, type: d.type};return;}
+    lastTap = null;
+    if (d.kind === 'pan' && d.moved) {const v = releaseVelocity(d.samples, ms);if (v) fling(at, v, d.rect);}
+  };
+  listen(el, 'pointerup', e => up(e, false));listen(el, 'pointercancel', e => up(e, true));
+  listen(el, 'contextmenu', e => e.preventDefault());
+  listen(el, 'wheel', e => {
+    e.preventDefault();stop();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1, dx = (e.deltaX || 0) * unit, dy = (e.deltaY || 0) * unit, ms = stamp(e);
+    // A scroll gesture keeps what it started as (zoom or turn) until it pauses, as on the 2D map.
+    if (!wheelMode || ms - wheelAt > 300) wheelMode = !e.ctrlKey && (e.shiftKey ? Math.abs(dy) >= 1 : Math.abs(dx) >= 1 && Math.abs(dx) >= Math.abs(dy)) ? 'rotate' : 'zoom';
+    wheelAt = ms;
+    if (wheelMode === 'rotate') {view.release();view.turn((e.shiftKey ? dy : dx) * WHEEL_ROTATE_DEG_PER_PX);}
+    else view.zoomAround([e.clientX, e.clientY], wheelZoomFactor(dy, e.ctrlKey), box());
+    view.invalidate();
+  }, {passive: false});
+  return {stop, zoomEased};
+}
+
+// ---- the replay views' camera: follow the rocket, or a free view
+const validRect = r => !!r && r.width > 0 && r.height > 0;
+/** The bearing (degrees from north, the way the camera looks) of a replay camera's orbit angle (cameraPose's theta). */
+export const replayBearing = theta => ((-theta * 180 / Math.PI % 360) + 360) % 360;
+/**
+ * A replay camera's spherical pose from where the camera is and what it looks at ([x, y, z]):
+ * {theta, phi, distance} as cameraPose's orbit takes them, so a view can leave a tracking camera
+ * for a free view without the picture moving.
+ */
+export function orbitFromPose(position, target) {
+  const o = [position[0] - target[0], position[1] - target[1], position[2] - target[2]], d = Math.hypot(...o);
+  if (!(d > 1e-9)) return null;
+  return {theta: Math.atan2(o[0], o[2]), phi: Math.acos(Math.max(-1, Math.min(1, o[1] / d))), distance: d};
+}
+/**
+ * The 3D map's gestures for a replay camera that orbits `s.target` (a T.Vector3) at s.theta,
+ * s.phi, s.distance (cameraPose's orbit). In the free view the grabbed plane is the level
+ * through the target: the point under a finger on it stays under it, also from below.
+ *   o.camera              the T camera
+ *   o.place()             places the camera for the current state (its matrices current)
+ *   o.following()         whether the camera tracks the rocket (zoom only, about it)
+ *   o.release()           leave following for the free view (the camera staying where it is)
+ *   o.phi, o.distance     [min, max] limits
+ *   o.invalidate(), o.clock(), o.disposed(), o.focus()
+ * Returns the view attachMapGestures takes (with its own pan, zoomAround and so on).
+ */
+export function replayGestureView(T, s, o) {
+  const clampPhi = phi => Math.max(o.phi[0], Math.min(o.phi[1], phi)), clampD = d => Math.max(o.distance[0], Math.min(o.distance[1], d));
+  const ray = (p, rect) => {
+    const c = o.camera, at = c.position, v = new T.Vector3((p[0] - rect.left) / rect.width * 2 - 1, 1 - (p[1] - rect.top) / rect.height * 2, 0.5).unproject(c).sub(at);
+    return [[at.x, at.y, at.z], [v.x, v.y, v.z]];
+  };
+  const range = () => Math.max(50, s.distance * 8);
+  const hit = (p, rect) => rayGround(...ray(p, rect), s.target.y, range(), true);
+  const screenOf = (point, rect) => {
+    o.place();
+    const v = new T.Vector3(point[0], point[1], point[2]).project(o.camera);
+    if (!(v.z < 1) || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
+    return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+  };
+  const view = {
+    /** Grab-the-plane pan: the point under `from` moves to `to`. */
+    pan(from, to, rect) {
+      if (!validRect(rect)) return;
+      o.place();const grabbed = hit(from, rect);
+      for (let i = 0; i < 3; i++) {
+        if (i) o.place();
+        const seen = hit(to, rect), dx = grabbed[0] - seen[0], dz = grabbed[1] - seen[1];
+        if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
+        s.target.x += dx;s.target.z += dz;
+        if (Math.hypot(dx, dz) < 1e-4) break;
+      }
+    },
+    reanchor(point, p, rect) {const q = screenOf(point, rect);if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-6) view.pan(q, p, rect);},
+    zoomAround(p, f, rect) {
+      const next = clampD(s.distance * f);
+      if (o.following() || !p || !validRect(rect)) {s.distance = next;return;}
+      o.place();const g = hit(p, rect);
+      s.distance = next;view.reanchor([g[0], s.target.y, g[1]], p, rect);
+    },
+    twoFingerStep(prev, now, rect, {zoom = false, rotate = false} = {}) {
+      const m = twoFingerMotion(prev, now);let at = null;
+      if (!o.following() && validRect(rect)) {o.place();const g = hit(m.from.mid, rect);at = [g[0], s.target.y, g[1]];}
+      if (zoom) s.distance = clampD(s.distance * m.zoom);
+      // The scene turns with the fingers (a clockwise twist turns it clockwise).
+      if (rotate) s.theta += m.turn;
+      if (at) view.reanchor(at, m.to.mid, rect);
+    },
+    // Dragging right raises the bearing, as on the map (the ground follows the cursor).
+    orbit(dx, dy) {s.theta -= dx * ORBIT_RAD_PER_PX;s.phi = clampPhi(s.phi - dy * TILT_RAD_PER_PX);},
+    tilt(dy) {s.phi = clampPhi(s.phi - dy * TILT_RAD_PER_PX);},
+    turn(deg) {s.theta -= deg * Math.PI / 180;},
+    release() {if (o.following()) o.release();},
+    invalidate: () => o.invalidate(), clock: () => (o.clock ? o.clock() : performance.now()), disposed: () => !!o.disposed?.(), focus: () => o.focus?.(),
+  };
+  return view;
+}
+const SCENE_CONTROL_CSS = `
+.gs26-scene-controls{position:absolute;right:8px;bottom:28px;display:flex;flex-direction:column;align-items:flex-end;gap:8px;z-index:5;pointer-events:none}
+.gs26-scene-controls-middle{top:50%;bottom:auto;transform:translateY(-50%)}
+.gs26-scene-ctrl-group{pointer-events:auto;background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);border-radius:10px;overflow:hidden;box-shadow:0 3px 12px #0003}
+.gs26-scene-ctrl-group[hidden]{display:none}
+.gs26-scene-ctrl-group button{position:relative;display:grid;place-items:center;box-sizing:border-box;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;margin:0;border:0;border-radius:0;background:var(--gs26-button-background,#1e293b);color:var(--gs26-button-text,#e2e8f0);font:500 25px/1 system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.gs26-scene-ctrl-group button+button{border-top:1px solid var(--gs26-border,#46566e)}
+.gs26-scene-ctrl-group button:hover:not(:disabled){filter:brightness(1.15)}
+.gs26-scene-ctrl-group button:focus-visible{outline:2px solid #60a5fa;outline-offset:-3px}
+.gs26-scene-follow i{display:grid;place-items:center;width:22px;height:22px;font-style:normal;line-height:0}
+.gs26-scene-ctrl-group button.gs26-scene-follow[data-mode="follow"]{background:${LOCATE_ACTIVE_BACKGROUND};color:${LOCATE_ACTIVE_TEXT};box-shadow:inset 0 0 0 2px ${LOCATE_ACTIVE_RING}}
+.gs26-scene-north i{position:relative;display:block;width:18px;height:18px;transform-origin:50% 50%}
+.gs26-scene-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
+.gs26-scene-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
+`;
+/** What the follow button says: following the rocket, or a free view. */
+export function followLabel(following) {
+  return following ? 'Following the rocket. Tap for a free view' : 'Free view: the camera stays where you put it. Tap to follow the rocket';
+}
+/**
+ * The replay views' on-scene buttons, the 3D map's (zoom, the follow button with the locate
+ * button's icons and colours, the compass when turned): {element, update(following, bearing)}.
+ * onZoom(f) multiplies the camera distance; onFollow() toggles following; onNorth() turns north up.
+ */
+export function sceneControls(container, {onZoom, onFollow, onNorth}) {
+  const doc = container.ownerDocument || globalThis.document;
+  if (!doc.getElementById('gs26-scene-ctrl-styles')) {const style = doc.createElement('style');style.id = 'gs26-scene-ctrl-styles';style.textContent = SCENE_CONTROL_CSS;(doc.head || doc.documentElement).append(style);}
+  const bar = doc.createElement('div');bar.className = 'gs26-scene-controls';
+  const group = (...buttons) => {const g = doc.createElement('div');g.className = 'gs26-scene-ctrl-group';g.append(...buttons);bar.append(g);return g;};
+  const button = (cls, label, html, onClick) => {
+    const b = doc.createElement('button');b.type = 'button';b.className = cls;b.title = label;b.setAttribute('aria-label', label);b.innerHTML = html;
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('click', e => {e.preventDefault();e.stopPropagation();onClick();});return b;
+  };
+  group(button('gs26-scene-zoom-in', 'Zoom in', '+', () => onZoom(0.6)), button('gs26-scene-zoom-out', 'Zoom out', '−', () => onZoom(1 / 0.6)));
+  const follow = button('gs26-scene-follow', followLabel(true), `<i aria-hidden="true">${LOCATE_ICON_FOLLOW}</i>`, () => onFollow());group(follow);
+  const north = button('gs26-scene-north', 'Reset North Up', '<i aria-hidden="true"></i>', () => onNorth()), northGroup = group(north);
+  container.append(bar);
+  let key = null, northKey = null;
+  return {element: bar, follow, north, update(following, bearing) {
+    // Written only on change, so a playing replay makes no DOM changes.
+    if (key !== following) {
+      key = following;const mode = following ? 'follow' : 'idle', label = followLabel(following);
+      follow.firstChild.innerHTML = LOCATE_ICONS[mode];follow.dataset.mode = mode;follow.title = label;follow.setAttribute('aria-label', label);follow.setAttribute('aria-pressed', String(following));
+    }
+    const rotated = Math.abs(((bearing + 540) % 360) - 180) >= 1, nk = rotated ? Math.round(bearing) : 0;
+    if (nk !== northKey) {northKey = nk;northGroup.hidden = !rotated;north.firstChild.style.transform = `rotate(${-nk}deg)`;}
+  }};
 }

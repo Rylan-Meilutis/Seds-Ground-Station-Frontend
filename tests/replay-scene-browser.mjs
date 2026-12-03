@@ -104,17 +104,25 @@ try{
   if(status.pass!=='true'){console.log('Runtime errors:',JSON.stringify(events.filter(e=>e.method==='Runtime.exceptionThrown')));throw Error('Scene failed');}
   assert.equal(status.width,width,'actual viewport width');if(process.env.GS_REPLAY_WEBGL==='1')assert.equal(status.renderer,'webgl','Explicit SwiftShader run must exercise WebGL');
   const value=expression=>call('Runtime.evaluate',{expression,returnByValue:true}).then(r=>r.result.value);
-  const before=await value('document.querySelector("gs-vehicle-viewer").theta');
+  // Follow is the default; a drag pans into a free view (the 3D map's gestures), the follow button returns.
+  const viewer='document.querySelector("gs-vehicle-viewer")',camera=`JSON.stringify((v=>({follow:v.follow,mode:v.dataset.cameraMode,button:v.querySelector(".gs26-scene-follow")?.dataset.mode,target:v.target.toArray(),theta:v.theta}))(${viewer}))`;
+  await value(`${viewer}.cameraAction("follow")`);await sleep(100);
+  const before=JSON.parse(await value(camera));assert.equal(before.follow,true);assert.equal(before.button,'follow','the follow button shows following');
   await call('Input.dispatchMouseEvent',{type:'mousePressed',x:100,y:200,button:'left',clickCount:1});
   await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:145,y:220,button:'left',buttons:1});
-  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:145,y:220,button:'left',clickCount:1});
-  assert.notEqual(await value('document.querySelector("gs-vehicle-viewer").theta'),before,'real pointer drag orbits recordedrocket');
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:145,y:220,button:'left',clickCount:1});await sleep(150);
+  const dragged=JSON.parse(await value(camera));
+  assert.equal(dragged.follow,false,'a real pointer drag leaves following');assert.equal(dragged.mode,'free');assert.equal(dragged.button,'idle','the follow button shows the free view');
+  assert.notDeepEqual(dragged.target,before.target,'the drag pans the free view');assert.equal(dragged.theta,before.theta,'a pan does not turn');
+  await value(`${viewer}.querySelector(".gs26-scene-follow").click()`);await sleep(100);
+  assert.equal(JSON.parse(await value(camera)).follow,true,'the follow button returns to following');
   if(width<500){
    const distance=await value('document.querySelector("gs-vehicle-viewer").distance');
    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:100,y:220},{x:220,y:220}]});
    await call('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:80,y:230},{x:240,y:230}]});
    await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
    assert.notEqual(await value('document.querySelector("gs-vehicle-viewer").distance'),distance,'twofingerpinchchangesview');
+   assert.equal(await value('document.querySelector("gs-vehicle-viewer").follow'),true,'a pinch keeps following the rocket');
   }
 
  }

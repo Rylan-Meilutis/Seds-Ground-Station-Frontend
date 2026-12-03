@@ -70,7 +70,7 @@ try{
    fs.writeFileSync(path.join(process.env.GS_REPLAY_SCREENSHOT_DIR,`replay-apogee-proof-${width}.json`),JSON.stringify({syntheticRecordedTestData:true,width,follow:followMeta,trajectory:overviewMeta},null,2)+'\n');
    await value('document.querySelector("#synthetic-proof").remove();document.querySelector("gs-vehicle-viewer").cameraAction("reset")');await sleep(100);
   }
-  const angle=await value('document.querySelector("gs-vehicle-viewer").theta');await call('Input.dispatchMouseEvent',{type:'mousePressed',x:100,y:200,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:145,y:220,button:'left',buttons:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:145,y:220,button:'left',clickCount:1});assert.notEqual(await value('document.querySelector("gs-vehicle-viewer").theta'),angle);
+  const angle=await value('document.querySelector("gs-vehicle-viewer").theta');await call('Input.dispatchMouseEvent',{type:'mousePressed',x:100,y:200,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:145,y:220,button:'left',buttons:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',x:145,y:220,button:'left',clickCount:1});assert.equal(await value('document.querySelector("gs-vehicle-viewer").follow'),false,'a drag pans into the free view');await value('document.querySelector("gs-vehicle-viewer").cameraAction("follow")');
   console.log('PASS programme recordedapogee/follow/trail/drag/pause/fit',width);
  }
  const cameraTransform='JSON.stringify((v=>({follow:v.follow,theta:v.theta,phi:v.phi,distance:v.distance,target:v.target.toArray(),position:v.camera.position.toArray()}))(document.querySelector("gs-vehicle-viewer")))';
