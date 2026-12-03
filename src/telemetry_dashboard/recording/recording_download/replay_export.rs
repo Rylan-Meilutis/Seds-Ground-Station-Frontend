@@ -345,6 +345,10 @@ fn standalone_html_export_carries_terrain_and_imagery() {
         include_str!("../../../../station_ui/rendering/three/buildings.js").len();
     // terrain.js grew by its far field (the horizon rings) and its tile cache: 16 KiB more.
     let far_field_and_tile_cache = 16 * 1024;
+    // ... and by the clipmap (imagery detail under the camera) and the finer DEM block that
+    // follows the camera: 24 KiB of code a standalone file carries but does not run (it draws
+    // only the tiles it embeds).
+    let clipmap = 24 * 1024;
     assert!(
         html.len()
             < data.to_string().len()
@@ -352,6 +356,7 @@ fn standalone_html_export_carries_terrain_and_imagery() {
                 + 400_000
                 + buildings_module
                 + far_field_and_tile_cache
+                + clipmap
                 + 4096,
         "terrain stays within its cap: html {} data {}",
         html.len(),

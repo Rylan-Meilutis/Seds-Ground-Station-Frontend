@@ -23,6 +23,9 @@
 //! - The ground follows the view: the view says where it wants the ground next
 //!   (`wantedTerrainCentre`, once the view is well away from the ground built so far: the
 //!   viewer far from the pad, say) and the heightmap and buildings are fetched around that point.
+//!   The finer DEM follows the camera within that ground: the view names the block under the
+//!   camera's nearest ground (`wantedNearCentre`, a quarter of the side, on the ground's grid) and
+//!   that heightmap is fetched (through the same cache) and handed over (`setNearTerrain`).
 //! - The view's load and camera problems (no DEM, imagery tiles failing, a camera that is not a
 //!   number, a lost WebGL context), rate-limited by the view, and the failed station requests
 //!   here are written to the app's log (frontend.log) with a `3D map:` prefix.
@@ -219,7 +222,8 @@ pub(crate) fn buildings_path(lat: f64, lon: f64, low_power: bool) -> String {
     )
 }
 
-/// The finer heightmap of the ground's inner quarter around the same point.
+/// The finer heightmap of a quarter-side block of the ground around a point (the ground's
+/// centre, or the block the view asks for under the camera).
 pub(crate) fn near_heightmap_path(lat: f64, lon: f64, low_power: bool) -> String {
     let size = if low_power {
         TERRAIN_NEAR_GRID_SIZE_LOW_POWER
@@ -318,6 +322,15 @@ pub(crate) fn terrain_js(
     )
 }
 
+/// The script that hands the view the finer heightmap of the block around `centre` (the one it
+/// asked for: `wantedNearCentre`); kept with the terrain so a remounted view builds it too.
+pub(crate) fn near_js(near: &serde_json::Value, centre: (f64, f64)) -> String {
+    let (lat, lon) = centre;
+    format!(
+        "(function(){{const t=window.__gs26_map3d_terrain;if(t)t.near={near};const v=window.__gs26Map3dView;if(v&&!v.disposed&&v.setNearTerrain)v.setNearTerrain({near},[{lat},{lon}]);}})();"
+    )
+}
+
 /// A real position: finite, in range and not the 0,0 a missing fix decodes to.
 fn usable_point(lat: f64, lon: f64) -> bool {
     lat.is_finite()
@@ -327,17 +340,20 @@ fn usable_point(lat: f64, lon: f64) -> bool {
         && (lat != 0.0 || lon != 0.0)
 }
 
-/// What the open view reports: its queued log lines and where it wants the ground.
+/// What the open view reports: its queued log lines, where it wants the ground and where it
+/// wants the finer DEM's block.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub(crate) struct ViewReport {
     #[serde(default)]
     pub log: Vec<String>,
     #[serde(default)]
     pub centre: Option<(f64, f64)>,
+    #[serde(default)]
+    pub near: Option<(f64, f64)>,
 }
 
 /// Drains the view's log queue and reads its wanted ground centre.
-pub(crate) const VIEW_REPORT_JS: &str = "const v=window.__gs26Map3dView;const q=Array.isArray(window.__gs26_map3d_log)?window.__gs26_map3d_log.splice(0):[];let c=null;try{c=v&&!v.disposed&&v.wantedTerrainCentre?v.wantedTerrainCentre():null;}catch(e){}dioxus.send({log:q.map(String),centre:Array.isArray(c)?c:null});";
+pub(crate) const VIEW_REPORT_JS: &str = "const v=window.__gs26Map3dView;const q=Array.isArray(window.__gs26_map3d_log)?window.__gs26_map3d_log.splice(0):[];let c=null,n=null;try{c=v&&!v.disposed&&v.wantedTerrainCentre?v.wantedTerrainCentre():null;n=v&&!v.disposed&&v.wantedNearCentre?v.wantedNearCentre():null;}catch(e){}dioxus.send({log:q.map(String),centre:Array.isArray(c)?c:null,near:Array.isArray(n)?n:null});";
 
 /// The ground centre key (about 100 m): a new key fetches the heightmap and buildings again.
 pub(crate) fn centre_key(centre: (f64, f64)) -> (i64, i64) {
@@ -527,6 +543,9 @@ pub(super) fn Map3dPanel() -> Element {
     // so an older area's terrain or buildings never replace the current ones.
     let mut terrain_generation = use_signal(|| 0_u64);
     let mut buildings_generation = use_signal(|| 0_u64);
+    // The finer DEM's block the view wants (None: the one fetched with the ground).
+    let mut wanted_near = use_signal(|| None::<(f64, f64)>);
+    let mut near_generation = use_signal(|| 0_u64);
     use_future(move || async move {
         loop {
             if *MAP_VIEW_3D.peek() {
@@ -551,6 +570,10 @@ pub(super) fn Map3dPanel() -> Element {
                 );
                 if next.map(centre_key) != (*wanted_centre.peek()).map(centre_key) {
                     wanted_centre.set(next);
+                }
+                let near = report.near.filter(|c| usable_point(c.0, c.1));
+                if near.is_some() && near.map(centre_key) != (*wanted_near.peek()).map(centre_key) {
+                    wanted_near.set(near);
                 }
             }
             crate::telemetry_dashboard::clock::sleep_ms(VIEW_POLL_MS).await;
@@ -668,6 +691,36 @@ pub(super) fn Map3dPanel() -> Element {
                 scene,
                 Some((lat, lon)),
             ));
+            // The new ground has the centred block: the view's next report names the one it wants.
+            wanted_near.set(None);
+        });
+    });
+    // The finer DEM under the camera: fetched (through the cache) when the view asks for a block.
+    use_effect(move || {
+        let Some((lat, lon)) = *wanted_near.read() else {
+            return;
+        };
+        let generation = *near_generation.peek() + 1;
+        near_generation.set(generation);
+        let version = data_version.peek().clone();
+        spawn(async move {
+            if !*MAP_VIEW_3D.peek() {
+                return;
+            }
+            let doc = match super::terrain_cache::get_json(
+                &near_heightmap_path(lat, lon, low_power_device()),
+                &version,
+                low_power_device(),
+            )
+            .await
+            {
+                Ok(doc) if doc.get("available").and_then(|v| v.as_bool()) == Some(true) => doc,
+                _ => return,
+            };
+            if *near_generation.peek() != generation {
+                return;
+            }
+            js_eval(&near_js(&doc, (lat, lon)));
         });
     });
     // Buildings around the same point: fetched when 3D opens, the ground moves or the switch turns on.
@@ -927,6 +980,11 @@ mod tests {
             "/api/terrain/heightmap?lat=43.000000&lon=-78.790000&extent_m=3000&size=129"
         );
         assert!(near_heightmap_path(43.0, -78.79, true).ends_with("&size=65"));
+        let js = near_js(&serde_json::json!({"available": true}), (42.98, -78.75));
+        assert!(
+            js.contains("t.near={\"available\":true}")
+                && js.contains("v.setNearTerrain({\"available\":true},[42.98,-78.75])")
+        );
         // No point is no origin, never 0,0 (the view then uses the saved pad or the viewer).
         let js = terrain_js(
             &serde_json::json!({"available": false}),
@@ -952,8 +1010,15 @@ mod tests {
             serde_json::from_value(serde_json::json!({"log": [], "centre": null})).unwrap();
         assert_eq!(empty, ViewReport::default());
         assert!(
-            VIEW_REPORT_JS.contains("splice(0)") && VIEW_REPORT_JS.contains("wantedTerrainCentre")
+            VIEW_REPORT_JS.contains("splice(0)")
+                && VIEW_REPORT_JS.contains("wantedTerrainCentre")
+                && VIEW_REPORT_JS.contains("wantedNearCentre")
         );
+        let with_near: ViewReport = serde_json::from_value(
+            serde_json::json!({"log": [], "centre": null, "near": [42.98, -78.75]}),
+        )
+        .unwrap();
+        assert_eq!(with_near.near, Some((42.98, -78.75)));
         assert_eq!(centre_key((43.00049, -78.7891)), (43_000, -78_789));
         // The view's first report names the ground it was given: no second fetch of it.
         let pad = (43.0008, -78.789);

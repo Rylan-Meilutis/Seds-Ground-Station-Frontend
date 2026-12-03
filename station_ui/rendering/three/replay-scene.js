@@ -492,7 +492,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  const view={mode:'follow',theta:.75,phi:1.25,distance:Math.max(12,vehicle.length_m*3.2),target:new T.Vector3(),stationIndex:0};
  let origin=null,times=[],positions=[],sampler=null,track=null,trackColors=null,terrain=null,offset=0,stations=[],overlays=[],overlayGroup=null,pad=null,eventMarkers=null;
  let lookAt=[0,0,0],controls=null;
- let frame={t:NaN},rocket=[0,0,0],direction=null,dirty=true,disposed=false,raf=0,width=0,height=0,contextLost=false,terrainToken=0;
+ let frame={t:NaN},rocket=[0,0,0],direction=null,dirty=true,disposed=false,raf=0,width=0,height=0,contextLost=false,terrainToken=0,clipmap=null,clipDirty=false;
  const listeners=[],listen=(target,name,fn,opts)=>{target.addEventListener(name,fn,opts);listeners.push(()=>target.removeEventListener(name,fn,opts));};
  const heightAt=(x,z)=>{const h=terrain?.heightAt?.(x,z);return Number.isFinite(h)?h:0;};
  function clearWorld(){for(const child of [...world.children]){world.remove(child);child.traverse(n=>{n.geometry?.dispose();for(const m of Array.isArray(n.material)?n.material:n.material?[n.material]:[]){m.map?.dispose();m.dispose();}});}track=null;overlayGroup=null;pad=null;eventMarkers=null;}
@@ -546,11 +546,15 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
   const token=++terrainToken,module=await loadTerrainModule(options.loadTerrain);if(disposed||token!==terrainToken||!module||!origin)return;
   try{
    const extent=Math.min(30000,Math.max(3000,...positions.map(p=>Math.hypot(p[0],p[2])*1.4)));
-   const loaded=await module.loadTerrain(T,origin,{extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,fetchTile:options.fetchTile,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096,onUpdate:request});
+   // Detail under the camera (terrain.js ImageryClipmap, as the 3D map): with a live tile source and
+   // WebGL; a standalone export draws only the tiles it carries.
+   if(!clipmap&&!software&&module.ImageryClipmap&&(options.fetchTile||options.fetchImage)&&!options.terrainBundle?.offline)clipmap=new module.ImageryClipmap(T,{levels:quality==='low'?3:4,onUpdate:()=>{clipDirty=true;request();}});
+   clipmap?.configure(origin,{fetchTile:options.fetchTile,fetchImage:options.fetchImage,bundle:options.terrainBundle?.tiles?{tiles:options.terrainBundle.tiles}:undefined});
+   const loaded=await module.loadTerrain(T,origin,{clipmap,extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,fetchTile:options.fetchTile,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096,onUpdate:request});
    if(disposed||token!==terrainToken||!loaded?.group)return;
    // The 3D map's light with its ground, so the replay looks like the map.
    const L=module.TERRAIN_LIGHT;if(L){hemi.intensity=L.sky;hemi.groundColor.set(L.ground);sun.intensity=L.sun;sun.position.set(...L.direction);}
-   if(terrain?.fallback)terrain.dispose();terrain=loaded;options.onTerrain?.(loaded);buildWorld();
+   if(terrain?.fallback)terrain.dispose();terrain=loaded;clipmap?.setFloor(loaded.group.userData?.imageryZooms?.at(-1));options.onTerrain?.(loaded);buildWorld();
   }catch{}
  }
  function setTrack(points,trackOrigin,opts={}){
@@ -605,7 +609,9 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  function redraw(){
   if(disposed||contextLost||!dirty||!container.isConnected||document.hidden)return;
   const w=Math.max(1,container.clientWidth),h=Math.max(1,container.clientHeight);if(w!==width||h!==height){width=w;height=h;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  const pose=placeCamera();scaleMarkers();locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+  const pose=placeCamera();scaleMarkers();
+  if(clipmap&&terrain&&!terrain.fallback){const e=camera.position,moved=clipmap.update({eye:[e.x,e.y,e.z],target:pose.target,ground:heightAt(e.x,e.z),fovDeg:camera.fov,heightPx:h*renderer.getPixelRatio()});
+   if((moved||clipDirty)&&buildings){const slot=clipmap.slotAt(pose.target[0],pose.target[2]),own=terrain.imagery||[];buildings.setImagery(slot?[slot,own.at(-1)].filter(Boolean):own);}clipDirty=false;const zooms=clipmap.info().map(l=>l.z).join(',');if(canvas.dataset.clipZooms!==zooms)canvas.dataset.clipZooms=zooms;}locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
   // Buildings around what the camera looks at, a few tiles more per frame until done.
   const centre={x:pose.target[0],z:pose.target[2]},pending=buildings?buildings.update(centre,camera.position.distanceTo(tmp.set(...pose.target))):false;
   if(buildings)canvas.dataset.buildingsShown=String(buildings.group.visible?buildings.stats.shown:0);
@@ -650,7 +656,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  return {canvas,software,quality,vehicle,scene,camera,setTrack,setOverlays,setStations,setTimeline,update,setCameraMode,reset,zoom,toggleFollow,controls,view,
   setBuildings,get buildings(){return buildings;},get buildingsAttribution(){return buildings?.stats.tiles?buildings.data?.attribution||'':'';},
   get cameraMode(){return view.mode;},get following(){return view.mode!=='orbit';},get terrainSource(){return terrain?.source||'none';},get terrainAttribution(){return terrain?.attribution||'';},get overlayGroup(){return overlayGroup;},get origin(){return origin;},heightAt,
-  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();gestures.stop();for(const remove of listeners)remove();controls.element.remove();clearWorld();terrain?.dispose?.();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
+  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();gestures.stop();for(const remove of listeners)remove();controls.element.remove();clearWorld();terrain?.dispose?.();clipmap?.dispose();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
 }
 
 // ---------------------------------------------------------------------------

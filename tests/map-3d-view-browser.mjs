@@ -373,7 +373,7 @@ try {
     const start = page.tileRequests.length;
     await to3d(page);
     await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem', null, {timeout: 20000});
-    await page.evaluate(() => window.__view.terrain.ready);
+    await page.evaluate(async () => {const v = window.__view;await v.terrain.ready;for (let i = 0; i < 400 && v.clipmap && (v.clipmap.queue.length || v.clipmap.running); i++) {v.render();await new Promise(r => setTimeout(r, 25));}});
     page.tileRequests.splice(0, start);
     const first = page.tileRequests.length;
     /** Moves the view's centre east by `dx` metres, fetches the ground the view asks for (as map_3d.rs) and waits for its imagery. */
@@ -386,6 +386,8 @@ try {
         // Right after the new ground is built, before any tile: every texture already shows imagery.
         const shown = ['terrain-near', 'terrain-far', 'terrain-far-mid', 'terrain-far-horizon'].map(n => !!v.terrain.group.getObjectByName(n)?.material.map);
         await v.terrain.ready;
+        // And the clipmap's levels around the camera (terrain.js ImageryClipmap) are drawn.
+        for (let i = 0; i < 400 && v.clipmap && (v.clipmap.queue.length || v.clipmap.running); i++) {v.render();await new Promise(r => setTimeout(r, 25));}
         return {centre, shown};
       }, {centre, doc: heightmap(centre[0], centre[1])});
     };

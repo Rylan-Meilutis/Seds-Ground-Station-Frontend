@@ -26,6 +26,10 @@
 // station's heightmap next when the view moves away from the ground built so far: a ground built
 // before near there, else a centre on a 3 km grid, so revisits repeat the same (cached) requests.
 // Imagery tiles are kept in terrain.js's TileCache (bytes, keyed with stationDataVersion).
+// Detail follows the camera (terrain.js ImageryClipmap): nested imagery textures centred under and
+// ahead of the camera, finest nearest it, placed at each frame (only a whole tile at a time), and the
+// station's finer DEM for the block of the ground the camera is over (wantedNearCentre: the app
+// fetches that heightmap and hands it to setNearTerrain).
 // Load and camera problems (no DEM, imagery tiles failing, a camera that is not a number or under the
 // ground, lost WebGL context) are queued, rate-limited, on window.__gs26_map3d_log for the app's log.
 // Gestures are a navigation app's (Google Maps, Apple Maps) and the 2D map's (MapLibre's own
@@ -48,7 +52,7 @@ import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M} from './replay-
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
 export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING};
-import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
+import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, ImageryClipmap, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
@@ -398,6 +402,8 @@ export class Map3dView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.maxPixelRatio || 1.5));
     // The tile cache's budget: smaller on phones (a desktop or the Pi keeps the larger one).
     tileCache.resize(opts.tileCacheBytes || (opts.lowPower ? TILE_CACHE_BYTES.lowPower : TILE_CACHE_BYTES.full));
+    // Imagery detail under the camera (the same texel budget on phones and elsewhere).
+    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     this.scene = new T.Scene();this.scene.background = new T.Color(SKY_HORIZON);this.scene.fog = new T.Fog(SKY_HORIZON, 60000, 160000);
@@ -583,7 +589,7 @@ export class Map3dView {
     if (!this.renderer || !this.buildings) return;
     const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
     // Roofs show the ground's own imagery (terrain.js `imagery`), drawn as it arrives.
-    this.buildings.setImagery(this.terrain?.imagery);
+    this.buildings.setImagery(this.roofImagery());
     this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
     const doc = this.buildingsDoc;
     if (doc && this.origin && this.buildingsEnabled && stats.tiles) info3d('buildings-decoded', `${doc.lat_deg},${doc.lon_deg},${stats.buildings}`, `3D buildings: ${stats.buildings} buildings in ${stats.tiles} tiles ready around ${placeText(this.origin, doc.lat_deg, doc.lon_deg)}`);
@@ -639,22 +645,19 @@ export class Map3dView {
       }
       if (this.heightmap && !hm) report3d('no-dem', `the station has no terrain (DEM) around ${placeText(this.origin, centre[0], centre[1])}${this.heightmap.reason ? ': ' + this.heightmap.reason : ''}; the ground is drawn flat`);
       const started = performance.now(), slow = setTimeout(() => {if (generation === this.generation) report3d('terrain-slow', `the 3D ground around ${placeText(this.origin, centre[0], centre[1])} is still loading after 5 s`);}, 5000);
+      const source = this.tileSource();
+      this.clipmap?.configure(this.origin, source);
       const terrain = await loadTerrain(T, this.origin, {
+        ...source,
+        clipmap: this.clipmap,
         centre,
         extent_m: this.opts.extent_m || TERRAIN_DEFAULTS.extent_m,
         // The heightmap comes from the app (it holds the station credentials); imagery uses the
         // 2D map's own tile source and caches (static/ground_map/06_controls_and_sources.js gs26FetchMapTileBitmap).
         bundle: {heightmap: hm, nearHeightmap: hm ? this.nearHeightmap : null, tiles: this.opts.tiles || null},
-        // Tile bytes go through the shared tile cache (terrain.js TileCache), keyed with the
-        // station's data version: a ground rebuilt over an area already seen asks for nothing.
-        fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
-        fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
-        cacheVersion: stationDataVersion(this.status),
-        fetchImage: this.opts.fetchImage,
         // 2048 on phones too: at 1024 the ground under the camera was blurry (about 5 m a pixel).
         maxTextureSize: Math.min(this.opts.maxTextureSize || 2048, this.renderer.capabilities.maxTextureSize || 2048),
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
-        maxImageryZoom: this.opts.maxImageryZoom || 17,
         // The ground shown now: the new one starts from its imagery (never empty while tiles load).
         previousImagery: this.terrain?.imagerySources?.() || [],
         onUpdate: () => this.invalidate(),
@@ -668,7 +671,10 @@ export class Map3dView {
       const where = placeText(this.origin, centre[0], centre[1]), info = terrain.group?.userData || {};
       if (terrain.source === 'dem') info3d('terrain-built', where, `3D ground around ${where}: DEM zoom ${info.zoom ?? '?'}, ${info.gridSize ?? '?'} samples${info.near ? `, near ${Math.round(info.near.extent_m / 100) / 10} km at ${Math.round(info.near.spacing_m)} m (zoom ${info.near.zoom ?? '?'})` : ''}, imagery zoom ${(info.imageryZooms || []).join('/') || 'none'}, ${Math.round(performance.now() - started)} ms`);
       else report3d('imagery-fallback', terrain.source === 'flat-imagery' ? `no DEM around ${where}: flat ground with imagery` : `no DEM and no imagery around ${where}: plain ground`);
-      this.host.dataset.terrainNear = info.near ? String(info.near.gridSize) : '0';
+      this.host.dataset.terrainNear = info.near ? String(info.near.gridSize) : '0';this.host.dataset.terrainNearBlock = info.near?.block ? info.near.block.join(',') : '';
+      this.clipDirty = true;
+      // No camera level as coarse as the ground's own square texture.
+      this.clipmap?.setFloor(info.imageryZooms?.at(-1));
       if (terrain.probeTimedOut) report3d('imagery-slow', `the first imagery tile around ${placeText(this.origin, centre[0], centre[1])} took over ${TERRAIN_DEFAULTS.probeTimeoutMs} ms; flat ground shown, imagery drawn as it arrives`);
       if (performance.now() - started > 5000) report3d('terrain-loaded-late', `the 3D ground took ${Math.round(performance.now() - started)} ms`);
       // The camera target stands on the new ground.
@@ -693,6 +699,87 @@ export class Map3dView {
     this.invalidate();
   }
 
+  /**
+   * Where the imagery comes from (the 3D ground's textures and the clipmap alike). Tile bytes go
+   * through the shared tile cache (terrain.js TileCache), keyed with the station's data version,
+   * and the 2D map's source and caches behind it (its memory and persistent store): a ground
+   * rebuilt over an area already seen asks the station for nothing.
+   */
+  tileSource() {
+    const stationMax = Number(this.status?.imagery?.max_zoom);
+    return {
+      fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
+      fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
+      cacheVersion: stationDataVersion(this.status),
+      fetchImage: this.opts.fetchImage,
+      bundle: this.opts.tiles ? {tiles: this.opts.tiles} : undefined,
+      // Only zooms the station has: its deepest imagery zoom (the clipmap asks for no finer tile).
+      maxImageryZoom: Math.min(this.opts.maxImageryZoom || 17, Number.isFinite(stationMax) && stationMax > 0 ? stationMax : 17),
+    };
+  }
+  /** The buildings' roof imagery: the clipmap level over the view centre, then the ground's own texture. */
+  roofImagery() {
+    const own = this.terrain?.imagery || [], level = this.clipmap?.slotAt(this.target.x, this.target.z);
+    return level ? [level, own.at(-1)].filter(Boolean) : own;
+  }
+  /** Places the clipmap's levels for the camera (cheap when it has not moved a tile). */
+  updateClipmap(w, h) {
+    if (!this.clipmap || !this.terrain || this.terrain.placeholder || !this.origin) return;
+    const eye = this.camera.position, moved = this.clipmap.update({eye: [eye.x, eye.y, eye.z], target: [this.target.x, this.target.y, this.target.z],
+      ground: this.heightAt(eye.x, eye.z), fovDeg: this.camera.fov, heightPx: h * this.renderer.getPixelRatio()});
+    if (!moved && !this.clipDirty) return;
+    this.clipDirty = false;
+    this.buildings?.setImagery(this.roofImagery());
+    setData(this.host, 'clipZooms', this.clipmap.info().map(l => l.z).join(','));
+  }
+  /**
+   * Where the finer DEM should be next ([lat, lon] of its block's centre on the ground's grid), or
+   * null: the block under the ground the camera looks at nearest (ahead of the camera's foot), kept
+   * while that point is well inside the current block, so small moves fetch nothing.
+   */
+  wantedNearCentre() {
+    const t = this.terrain;if (!this.clipmap || !t?.nearCentreFor || !this.origin || !this.camera) return null;
+    this.placeCamera();
+    const eye = this.camera.position, height = eye.y - this.heightAt(eye.x, eye.z);
+    const current = t.group?.userData?.near;
+    if (!(height < 4000)) return current?.centre || null;
+    const dx = this.target.x - eye.x, dz = this.target.z - eye.z, hd = Math.hypot(dx, dz), ahead = Math.min(hd, 1000);
+    const p = hd > 1 ? [eye.x + dx / hd * ahead, eye.z + dz / hd * ahead] : [eye.x, eye.z];
+    const want = t.nearCentreFor(p[0], p[1]), cells = t.group.userData.nearCells || 32;
+    if (current?.block) {
+      const fc = want.at[1], fr = want.at[0], [r0, c0] = current.block, margin = cells / 4;
+      if (fc >= c0 + margin && fc <= c0 + cells - margin && fr >= r0 + margin && fr <= r0 + cells - margin) return current.centre;
+    }
+    return want.gps;
+  }
+  /** The station's finer heightmap of a block of the ground (GET /api/terrain/heightmap, extent / 4) around `centre`. */
+  setNearTerrain(doc) {
+    if (!doc || doc.available !== true || !this.terrain?.setNear) return false;
+    // The block already shown (the ground was built with it): nothing to rebuild.
+    const shown = this.terrain.group?.userData?.near;
+    if (shown?.centre && Math.abs(shown.centre[0] - doc.lat_deg) < 1e-7 && Math.abs(shown.centre[1] - doc.lon_deg) < 1e-7 && shown.gridSize === doc.size) return true;
+    if (!this.terrain.setNear(doc)) return false;
+    this.nearHeightmap = doc;
+    const info = this.terrain.group.userData.near;
+    if (this.host) {this.host.dataset.terrainNear = info ? String(info.gridSize) : '0';this.host.dataset.terrainNearBlock = info?.block ? info.block.join(',') : '';}
+    // Markers, the track and the buildings stand on the new heights.
+    this.rebuildTrack();this.rebuildStations();this.rebuildGuide();this.rebuildBuildings();this.invalidate();
+    return true;
+  }
+  /**
+   * The imagery zoom drawn at a screen point (host pixels): the clipmap's where it has the tile,
+   * else the ground texture's under that point. {zoom, clip, base, distance} or null off the ground.
+   */
+  imageryZoomAt(sx, sy) {
+    if (!this.terrain?.group || !this.camera) return null;
+    this.placeCamera();
+    const [w, h] = this.hostSize || [this.host.clientWidth, this.host.clientHeight];
+    const ray = new T.Raycaster();ray.setFromCamera(new T.Vector2(sx / w * 2 - 1, 1 - sy / h * 2), this.camera);
+    const meshes = [];this.terrain.group.traverse(o => {if (o.isMesh) meshes.push(o);});
+    const hit = ray.intersectObjects(meshes, false)[0];if (!hit) return null;
+    const clip = this.clipmap?.zoomAt(hit.point.x, hit.point.z) ?? null, base = hit.object.userData.imageryZoom ?? null;
+    return {zoom: clip ?? base, clip, base, mesh: hit.object.name, distance: hit.distance};
+  }
   heightAt(x, z) {return this.terrain ? this.terrain.heightAt(x, z) : 0;}
   local(lat, lon, alt) {return this.origin ? gpsToLocal([lat, lon, alt], this.origin) : null;}
 
@@ -1075,6 +1162,7 @@ export class Map3dView {
     this.updateControls();
     this.checkCamera();
     this.placeCamera();
+    this.updateClipmap(w, h);
     // The sky dome stays around the camera; the haze fades the far ground into its horizon.
     this.sky.position.copy(this.camera.position);
     const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;
@@ -1162,7 +1250,7 @@ export class Map3dView {
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
     this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
-    this.buildings?.dispose();this.terrain?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
+    this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }
 
