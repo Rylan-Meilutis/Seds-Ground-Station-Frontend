@@ -78,7 +78,10 @@ const PERMISSION_TOGGLES: [(&str, &str); 7] = [
     ("voice_transmit", "Join and talk on voice chat"),
     ("camera_publish", "Share camera and microphone"),
     ("set_system_time", "Set station system time"),
-    ("upload_board_data", "Upload and stream board data (SD files, HTFP live)"),
+    (
+        "upload_board_data",
+        "Upload and stream board data (SD files, HTFP live)",
+    ),
 ];
 /// Choices when creating an account; each is a starting point that can be edited.
 const NEW_ACCOUNT_KINDS: [(&str, &str, &str); 3] = [

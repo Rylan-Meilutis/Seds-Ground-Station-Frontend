@@ -52,7 +52,7 @@ pub(super) struct Manifest {
     pub rows: BTreeMap<String, i64>,
     #[serde(default)]
     pub board_sd: Vec<BoardSdEntry>,
-    /// `tank_pressure_source`: the fire's one tank PT (burn report `tank_source`).
+    /// `tank_pressure_source`: the fire's one tank PT (burn report `tank_pressure_source`).
     #[serde(default)]
     pub details: serde_json::Value,
 }
@@ -61,7 +61,7 @@ pub(super) struct Manifest {
 /// chose its tank PT source.
 pub(super) fn tank_source_line(details: &serde_json::Value) -> Option<String> {
     let source = details.get("tank_pressure_source")?;
-    let used = match source.get("used")?.as_str()? {
+    let used = match source.get("source")?.as_str()? {
         "valve_board" => "Valve Board PT",
         "htfp" => "HTFP PT",
         _ => "none",

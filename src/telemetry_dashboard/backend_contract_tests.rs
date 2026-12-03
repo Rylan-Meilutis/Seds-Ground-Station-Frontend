@@ -807,3 +807,28 @@ fn board_sd_upload_replies_decode_with_the_upload_panel_types() {
     assert_eq!(tokens.len(), 1);
     assert_eq!(tokens[0].label, "HTFP UI");
 }
+
+/// Live and the burn report carry one tank-source shape (GroundStation26
+/// `tank_source.rs`): the live ingest's `tank_pressure_source` decodes as the
+/// burn report's, with the same health values.
+#[test]
+fn the_live_and_burn_report_tank_sources_share_one_shape() {
+    use super::flight::burn_report_view::TankSource;
+    let status = fixture("integration/htfp-live-status");
+    let live: TankSource = serde_json::from_value(status["tank_pressure_source"].clone()).unwrap();
+    let health = [
+        "healthy",
+        "absent",
+        "disabled_at_source",
+        "sensor_fault",
+        "railed",
+        "floating",
+        "flat",
+    ];
+    assert!(["valve_board", "htfp", "none"].contains(&live.source.as_str()));
+    assert!(health.contains(&live.valve_board.as_str()) && health.contains(&live.htfp.as_str()));
+    assert!(status["tank_pressure_source"]["tank_pt_suspect"].is_boolean());
+    let summary = fixture("replay-bundle/review/fire-burn-summary");
+    let text = summary.to_string();
+    assert!(text.contains("\"tank_pressure_source\"") && !text.contains("\"tank_source\""));
+}
