@@ -172,10 +172,13 @@ pub(crate) const COVERED: &[&str] = &[
     // HTFP live ingest (an external board's contract, not the UI's):
     // `htfp_live_ingest_fixtures_keep_their_shape` below.
     "integration/htfp-live-reply-busy",
+    "integration/htfp-live-reply-chamber",
     "integration/htfp-live-reply-clock-skew",
     "integration/htfp-live-reply-invalid",
     "integration/htfp-live-reply-ok",
+    "integration/htfp-live-reply-role-contradiction",
     "integration/htfp-live-request",
+    "integration/htfp-live-request-chamber",
     "integration/htfp-live-status",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
@@ -247,4 +250,17 @@ fn htfp_live_ingest_fixtures_keep_their_shape() {
     let status = fixture("integration/htfp-live-status");
     assert_eq!(status["source"], "HTFP");
     assert!(status["totals"]["accepted"].is_u64());
+    assert!(status["pressure_role"].is_string());
+    assert!(status["chamber_pressure_source"]["source"].is_string());
+    // The HTFP PT as the chamber PT.
+    let request = fixture("integration/htfp-live-request-chamber");
+    assert_eq!(request["pressure_role"], "chamber");
+    assert!(request["samples"][0]["chamber_psi"].is_number());
+    let reply = fixture("integration/htfp-live-reply-chamber");
+    assert_eq!(reply["chamber_pressure_source"]["source"], "htfp");
+    assert_eq!(reply["tank_pressure_source"]["htfp"], "disabled_at_source");
+    assert_eq!(
+        fixture("integration/htfp-live-reply-role-contradiction")["code"],
+        "pressure_role"
+    );
 }

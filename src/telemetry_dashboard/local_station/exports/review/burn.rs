@@ -2,6 +2,7 @@
 //! computation only (types, inputs, ignition, `compute`, the hybrid model's
 //! prediction); the store and routes stay on the station. The hybrid model's
 //! files come from the bundle ([`Model`]) instead of the station's build.
+use super::chamber_source;
 use super::merge::{self, Channel, Sample, Source};
 use super::phases;
 use super::tank_source;
@@ -164,6 +165,14 @@ pub struct BurnReport {
     /// The other tank PT (`tank_pressure_source.secondary`), 0.1 s bin medians.
     #[serde(default)]
     pub tank_secondary_curve: Vec<[f64; 2]>,
+    /// Which chamber PT `chamber`, `chamber_curve` and the chamber flags come
+    /// from, and why.
+    #[serde(default)]
+    pub chamber_pressure_source: Option<chamber_source::ChamberSource>,
+    /// The other chamber PT (`chamber_pressure_source.secondary`), 0.1 s bin
+    /// medians.
+    #[serde(default)]
+    pub chamber_secondary_curve: Vec<[f64; 2]>,
 }
 
 /// GroundStation26 `burn_report::Environment`.
@@ -375,8 +384,12 @@ pub(crate) struct Inputs {
     pub valve_open_ms: Vec<i64>,
     /// An external board's (HTFP) tank PT: a second tank source.
     pub htfp_tank: Vec<Sample>,
-    /// The external board's file says `tank_pressure_disabled=1`.
+    /// The external board's file says its PT is not the tank PT.
     pub htfp_tank_disabled: bool,
+    /// An external board's (HTFP) chamber PT: a second chamber source.
+    pub htfp_chamber: Vec<Sample>,
+    /// The external board's file says its PT is not the chamber PT.
+    pub htfp_chamber_disabled: bool,
     /// Valve Board tank PT sensor fault reports (F/S/I warnings) seen, network ms.
     pub vb_sensor_faults: Vec<i64>,
 }
@@ -591,7 +604,62 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             ));
         }
     }
-    let chamber_gaps = gaps(Channel::Chamber);
+    // One chamber PT per fire: the DAQ's when installed and healthy, else
+    // the HTFP's (role chamber); the other is kept as the secondary trace.
+    let with_markers = |series: &[Sample]| -> Vec<(f64, f64)> {
+        let mut v: Vec<(f64, f64)> = series
+            .iter()
+            .filter(|s| s.t_ms >= t0 - PRE_MS && s.t_ms <= t0 + POST_MS && !s.value.is_nan())
+            .map(|s| ((s.t_ms - t0) as f64 / 1000.0, s.value))
+            .collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    };
+    let chamber_choice = chamber_source::select(
+        &with_markers(inputs.series(Channel::Chamber)),
+        &with_markers(&inputs.htfp_chamber),
+        inputs.htfp_chamber_disabled,
+        thrust.burn_end_s,
+    );
+    let (chamber_series, secondary_chamber_series) =
+        if chamber_choice.source == chamber_source::HTFP {
+            (&inputs.htfp_chamber[..], inputs.series(Channel::Chamber))
+        } else {
+            (inputs.series(Channel::Chamber), &inputs.htfp_chamber[..])
+        };
+    let finite = |series: &[Sample]| -> Vec<(f64, f64)> {
+        with_markers(series)
+            .into_iter()
+            .filter(|(_, v)| v.is_finite())
+            .collect()
+    };
+    let chamber_secondary_curve = if chamber_choice.secondary.is_some() {
+        binned(&finite(secondary_chamber_series), 12.0)
+    } else {
+        Vec::new()
+    };
+    if chamber_choice.source == chamber_source::HTFP {
+        flags.push(Flag::new(
+            "chamber_pt_htfp",
+            "info",
+            format!("chamber pressure from the HTFP: {}", chamber_choice.reason),
+        ));
+    } else if chamber_choice.chamber_pt_suspect {
+        flags.push(Flag::new(
+            "chamber_pt_suspect",
+            "info",
+            format!("chamber pressure: {}", chamber_choice.reason),
+        ));
+    }
+    let chamber_gaps = {
+        let mut series: Vec<Sample> = chamber_series
+            .iter()
+            .filter(|s| s.t_ms >= t0 - PRE_MS && s.t_ms <= t0 + POST_MS)
+            .copied()
+            .collect();
+        series.sort_by_key(|s| s.t_ms);
+        over_range_gaps(&series)
+    };
     if !chamber_gaps.is_empty() {
         let ms: i64 = chamber_gaps
             .iter()
@@ -656,7 +724,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             .map(|p| p.1)
             .collect(),
     );
-    let chamber_rel = rel(Channel::Chamber);
+    let chamber_rel = finite(chamber_series);
     let chamber = (!chamber_rel.is_empty()).then(|| {
         let base = median(
             chamber_rel
@@ -738,6 +806,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         + inputs
             .htfp_tank
             .iter()
+            .chain(&inputs.htfp_chamber)
             .filter(|s| (s.t_ms - t0).abs() <= POST_MS)
             .count();
     let coverage = Coverage {
@@ -814,6 +883,8 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         ),
         tank_pressure_source: Some(tank_choice),
         tank_secondary_curve,
+        chamber_pressure_source: Some(chamber_choice),
+        chamber_secondary_curve,
     })
 }
 
