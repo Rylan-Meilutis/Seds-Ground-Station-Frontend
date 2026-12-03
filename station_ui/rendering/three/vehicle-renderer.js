@@ -1,7 +1,7 @@
 import * as T from './three.module.js';
 import {GLTFLoader} from './GLTFLoader.js';
 import {SoftwareRenderer} from './software-renderer.js';
-import {EARTH_RADIUS_M, validGps, gpsToLocal, recordedPath, visibleSegmentCount, createReplayAssembly, buildVehicle, vehicleGeometry, flightPhaseOf, phaseVisual, buildOverlayGroup, cameraPose} from './replay-scene.js';
+import {EARTH_RADIUS_M, validGps, gpsToLocal, recordedPath, visibleSegmentCount, createReplayAssembly, buildVehicle, vehicleGeometry, flightPhaseOf, phaseVisual, buildOverlayGroup, cameraPose, attachMapGestures, replayGestureView, orbitFromPose, sceneControls, replayBearing} from './replay-scene.js';
 // The bundled model stands in for the station's vehicle: with station geometry (data-geometry,
 // GET /api/vehicle/geometry) it is built from that instead, with the same node names.
 const BUNDLED_VEHICLE=/(^|\/)(station-)?assets\/models\/vehicle\.glb([?#]|$)/;
@@ -10,7 +10,7 @@ class VehicleViewer extends HTMLElement {
  static observedAttributes=['src','data-state','data-track','data-geometry','data-overlays'];
  connectedCallback(){
   if(this.renderer)return;
-  this.tabIndex=0;this.setAttribute('role','group');this.setAttribute('aria-description','Drag to orbit; shift-drag or two fingers to pan; pinch or scroll to zoom. Arrow keys orbit, W A S D pan, Q E rise or descend, F follows, R resets.');this.style.display='block';this.style.touchAction='none';this.status=document.createElement('div');this.status.className='gs-vehicle-reference-note';this.status.setAttribute('role','note');this.status.style.cssText='position:absolute;top:64px;left:12px;max-width:calc(100% - 24px);width:max-content;box-sizing:border-box;padding:6px 8px;border-radius:7px;background:#142534e8;pointer-events:none;color:#cfdfec;font:12px/1.4 system-ui;z-index:2';this.append(this.status);
+  this.tabIndex=0;this.setAttribute('role','group');this.setAttribute('aria-description','The camera follows the rocket; pinch, scroll or double-tap to zoom. Drag to pan, twist two fingers to turn, slide two fingers up or down to tilt, or right-drag to turn and tilt: each leaves a free view that stays where you put it; the follow button returns to following. Arrow keys orbit, W A S D pan, Q E rise or descend, F follows, R resets.');this.style.display='block';this.style.touchAction='none';this.status=document.createElement('div');this.status.className='gs-vehicle-reference-note';this.status.setAttribute('role','note');this.status.style.cssText='position:absolute;top:64px;left:12px;max-width:calc(100% - 24px);width:max-content;box-sizing:border-box;padding:6px 8px;border-radius:7px;background:#142534e8;pointer-events:none;color:#cfdfec;font:12px/1.4 system-ui;z-index:2';this.append(this.status);
   this.positionMarker=document.createElement('div');this.positionMarker.className='gs-recorded-position-marker';this.positionMarker.setAttribute('role','note');this.positionMarker.setAttribute('aria-label','Recorded rocket position marker; physical model scale unchanged');this.positionMarker.style.cssText='display:none;position:absolute;width:0;height:0;z-index:3;pointer-events:none';
   const dot=document.createElement('span');dot.style.cssText='position:absolute;left:-5px;top:-5px;width:10px;height:10px;box-sizing:border-box;border:2px solid #d7f6ff;border-radius:50%;box-shadow:0 0 0 2px #142534cc';this.positionMarker.append(dot);
   this.positionMarkerLabel=document.createElement('span');this.positionMarkerLabel.textContent='Recorded rocket';this.positionMarkerLabel.style.cssText='position:absolute;top:-12px;width:max-content;max-width:150px;padding:4px 6px;border-radius:6px;background:#142534ed;color:#d7f6ff;font:600 12px/1.4 system-ui;white-space:nowrap';this.positionMarker.append(this.positionMarkerLabel);this.append(this.positionMarker);this.markerPoint=new T.Vector3();this.overview=false;
@@ -22,7 +22,7 @@ class VehicleViewer extends HTMLElement {
   this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));this.renderer.toneMapping=T.ACESFilmicToneMapping;
   this.renderer.domElement.addEventListener('webglcontextrestored',()=>{this.dirty=true;});this.append(this.renderer.domElement);this.scene=new T.Scene();this.skyColor=new T.Color(0x779bb6);this.referenceColor=new T.Color(0x111d2b);this.scene.background=this.referenceColor;this.root=new T.Group();this.scene.add(this.root);
   this.scene.add(new T.HemisphereLight(0xffffff,0x34404b,2.8));const light=new T.DirectionalLight(0xffffff,3);light.position.set(6,10,8);this.scene.add(light);
-  this.camera=new T.PerspectiveCamera(48,1,.05,20000000);this.theta=.6;this.phi=1.2;this.distance=14;this.center=new T.Vector3();this.target=new T.Vector3();this.follow=true;this.pointers=new Map();
+  this.camera=new T.PerspectiveCamera(48,1,.05,20000000);this.theta=.6;this.phi=1.2;this.distance=14;this.center=new T.Vector3();this.target=new T.Vector3();this.follow=true;
   this.resize=new ResizeObserver(()=>{const w=this.clientWidth,h=this.clientHeight;if(!w||!h)return;this.renderer.setSize(w,h);this.status.style.top=w<=440?'100px':'64px';this.dirty=true;this.camera.aspect=w/h;this.camera.updateProjectionMatrix();});this.resize.observe(this);
   // Keep accepting state and advancing animations while out of view; only
   // avoid submitting an unseen scene to the renderer. Older browsers stay live.
@@ -39,18 +39,13 @@ class VehicleViewer extends HTMLElement {
    });
    this.visibilityObserver=observer;observer.observe(this);
   }
-  this.oncontextmenu=e=>e.preventDefault();
-  this.onpointerdown=e=>{if(e.target!==this.renderer.domElement)return;this.focus({preventScroll:true});this.setPointerCapture(e.pointerId);this.pointers.set(e.pointerId,[e.clientX,e.clientY]);this.dragPan=e.button===2||e.shiftKey;};
-  this.onpointerup=this.onpointercancel=e=>{this.pointers.delete(e.pointerId);};
-  this.onpointermove=e=>{
-   const previous=this.pointers.get(e.pointerId);if(!previous)return;
-   const dx=e.clientX-previous[0],dy=e.clientY-previous[1];
-   if(this.pointers.size===2){const other=[...this.pointers.entries()].find(([id])=>id!==e.pointerId)[1];const before=Math.hypot(previous[0]-other[0],previous[1]-other[1]),after=Math.hypot(e.clientX-other[0],e.clientY-other[1]);if(before>1&&after>1)this.distance=T.MathUtils.clamp(this.distance*before/after,.3,10000000);this.pan(dx/2,dy/2);}
-   else if(this.dragPan||e.shiftKey)this.pan(dx,dy);
-   else{this.theta-=dx*.006;this.phi=T.MathUtils.clamp(this.phi+dy*.006,.03,Math.PI-.03);}
-   this.pointers.set(e.pointerId,[e.clientX,e.clientY]);this.dirty=true;
-  };
-  this.onwheel=e=>{e.preventDefault();this.distance=T.MathUtils.clamp(this.distance*Math.exp(e.deltaY*.001),.3,10000000);this.dirty=true;};
+  // The 3D map's gestures (replay-scene.js attachMapGestures): zooming keeps following the
+  // rocket; a pan, turn or tilt leaves a free view from where the camera is.
+  const canvas=this.renderer.domElement;canvas.style.touchAction='none';
+  this.gestures=attachMapGestures(canvas,replayGestureView(T,this,{camera:this.camera,place:()=>this.placeCamera(),following:()=>this.follow,release:()=>this.enterFree(),phi:[.03,Math.PI-.03],distance:[.3,10000000],
+   invalidate:()=>{this.dirty=true;},disposed:()=>!this.renderer,focus:()=>this.focus({preventScroll:true})}));
+  this.controls=sceneControls(this,{onZoom:f=>{this.distance=T.MathUtils.clamp(this.distance*f,.3,10000000);this.dirty=true;},onFollow:()=>this.cameraAction(this.follow?'orbit':'follow'),onNorth:()=>{this.theta=0;this.dirty=true;}});
+  this.controls.element.classList.add('gs26-scene-controls-middle');
   this.onkeydown=e=>{
    const actions={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down','+':'zoom-in','=':'zoom-in','-':'zoom-out',f:'follow',r:'reset',w:'pan-up',s:'pan-down',a:'pan-left',d:'pan-right',q:'rise',e:'descend'};
    const action=actions[e.key];if(action&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();this.cameraAction(action);}
@@ -66,9 +61,11 @@ class VehicleViewer extends HTMLElement {
   this.target.addScaledVector(right,-dx*scale).addScaledVector(up,dy*scale);this.follow=false;this.viewMode=null;this.dirty=true;
  }
  cameraAction(action){
+  // A button or key takes over from a fling or an eased zoom still running.
+  this.gestures?.stop();
   // Camera modes shared with the flight replay: chase, pad view and top-down; follow and free orbit as before.
   if(['chase','pad','top'].includes(action)){this.viewMode=action;this.overview=false;this.follow=true;this.dataset.cameraMode=action;this.dirty=true;return;}
-  if(action==='orbit'){this.viewMode=null;this.follow=false;this.target.copy(this.root.position);this.dataset.cameraMode='free';this.dirty=true;return;}
+  if(action==='orbit'){this.enterFree();return;}
   if(['follow','reset','overview','rise','descend'].includes(action)||action.startsWith('pan-'))this.viewMode=null;
   if(action==='follow'||action==='reset'){this.overview=false;this.follow=true;this.target.copy(this.root.position);if(action==='reset'){this.theta=.6;this.phi=1.28;this.distance=this.modelDistance||14;}}
   if(action==='overview'&&this.positionAvailable&&this.trackPositions?.length){this.overview=true;const box=new T.Box3();for(let i=0;i<this.trackPositions.length;i+=3)box.expandByPoint(new T.Vector3(...this.trackPositions.slice(i,i+3)));box.getCenter(this.target);this.distance=Math.max(box.getSize(new T.Vector3()).length()*1.6,this.modelDistance||14);this.phi=1.28;this.follow=false;}
@@ -79,6 +76,19 @@ class VehicleViewer extends HTMLElement {
   if(action.startsWith('pan-'))this.pan(action==='pan-left'?40:action==='pan-right'?-40:0,action==='pan-up'?40:action==='pan-down'?-40:0);
   if(action==='rise'||action==='descend'){this.target.y+=(action==='rise'?1:-1)*this.distance*.12;this.follow=false;}
   this.dataset.cameraMode=this.viewMode||(this.follow?'follow':'free');this.dirty=true;
+ }
+ /** Leaves following for a free view from where the camera is (the picture does not move). */
+ enterFree(){
+  if(!this.follow)return;
+  if(this.viewMode){this.placeCamera();const o=orbitFromPose(this.camera.position.toArray(),this.lookTarget);if(o){this.target.set(...this.lookTarget);this.theta=o.theta;this.phi=T.MathUtils.clamp(o.phi,.03,Math.PI-.03);this.distance=o.distance*Math.min(1,Math.max(.1,this.camera.aspect));}}
+  this.viewMode=null;this.follow=false;this.overview=false;this.dataset.cameraMode='free';this.dirty=true;
+ }
+ /** The camera at its place for the camera mode, follow or the free view (matrices current). */
+ placeCamera(){
+  const distance=this.viewDistance(),at=this.root.position.toArray();
+  if(this.viewMode&&this.origin){const pose=cameraPose(this.viewMode,{rocket:at,direction:this.direction?this.direction.map(v=>v/Math.hypot(...this.direction)):null,pad:[0,0,0],theta:this.theta,phi:this.phi,distance});this.camera.position.set(...pose.position);this.camera.up.set(...pose.up);this.camera.lookAt(...pose.target);this.lookTarget=pose.target;}
+  else{this.camera.up.set(0,1,0);this.camera.position.set(this.target.x+distance*Math.sin(this.phi)*Math.sin(this.theta),this.target.y+distance*Math.cos(this.phi),this.target.z+distance*Math.sin(this.phi)*Math.cos(this.theta));this.camera.lookAt(this.target);this.lookTarget=this.target.toArray();}
+  this.camera.updateMatrixWorld();
  }
  updatePositionMarker(){
   let visible=false;
@@ -174,9 +184,8 @@ class VehicleViewer extends HTMLElement {
   const note=stand?'Illustrative fixed motor stand · saved component values':!this.origin?'Reference attitude mode · no saved GPS track':!validGps(state.gps)?'Reference attitude mode · no fresh saved GPS':'Reference Earth surface · terrain unavailable'+(this.track?.sampled||this.track?.truncated?' · sampled path':'');this.status.textContent=[this.status.textContent,note].filter(Boolean).join(' · ');
   this.updateOverlays();const distance=this.viewDistance(),far=Math.max(20000000,distance*2);if(this.camera.far!==far){this.camera.far=far;this.camera.updateProjectionMatrix();}
   const at=this.root.position.toArray(),prev=this.lastRootPosition;if(prev&&Math.hypot(at[0]-prev[0],at[1]-prev[1],at[2]-prev[2])>.5)this.direction=[0,1,2].map(i=>at[i]-prev[i]);this.lastRootPosition=at;
-  if(this.viewMode&&this.origin){const pose=cameraPose(this.viewMode,{rocket:at,direction:this.direction?this.direction.map(v=>v/Math.hypot(...this.direction)):null,pad:[0,0,0],theta:this.theta,phi:this.phi,distance});this.camera.position.set(...pose.position);this.camera.up.set(...pose.up);this.camera.lookAt(...pose.target);}
-  else{this.camera.up.set(0,1,0);this.camera.position.set(this.target.x+distance*Math.sin(this.phi)*Math.sin(this.theta),this.target.y+distance*Math.cos(this.phi),this.target.z+distance*Math.sin(this.phi)*Math.cos(this.theta));this.camera.lookAt(this.target);}if(this.inViewport!==false)this.renderer.render(this.scene,this.camera);this.updatePositionMarker();this.dirty=false;
+  this.placeCamera();this.controls?.update(this.follow,replayBearing(this.theta));if(this.inViewport!==false)this.renderer.render(this.scene,this.camera);this.updatePositionMarker();this.dirty=false;
  }
- disconnectedCallback(){this.generation++;this.visibilityObserver?.unobserve(this);this.visibilityObserver?.disconnect();this.visibilityObserver=null;this.resize?.disconnect();this.renderer?.setAnimationLoop(null);this.disposeModel();this.clearFlightScene();this.pointers?.clear();this.renderer?.dispose();this.renderer?.domElement.remove();this.status?.remove();this.positionMarker?.remove();this.renderer=null;}
+ disconnectedCallback(){this.generation++;this.visibilityObserver?.unobserve(this);this.visibilityObserver?.disconnect();this.visibilityObserver=null;this.resize?.disconnect();this.renderer?.setAnimationLoop(null);this.gestures?.stop();this.disposeModel();this.clearFlightScene();this.controls?.element.remove();this.controls=null;this.renderer?.dispose();this.renderer?.domElement.remove();this.status?.remove();this.positionMarker?.remove();this.renderer=null;}
 }
 if(!customElements.get('gs-vehicle-viewer'))customElements.define('gs-vehicle-viewer',VehicleViewer);

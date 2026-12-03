@@ -733,7 +733,7 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                             button {style:"{button}",onclick:move |_|js_eval(&format!("document.getElementById('gs26-vehicle-model-{viewer_id}')?.cameraAction?.('{action}');")),"{label}"}
                         }
                     }
-                    p {style:"max-width:40rem;font-size:13px;","Drag to orbit. Shift-drag or two fingers pan; pinch or scroll zooms. Focus the scene: arrow keys orbit, W/A/S/D pan, Q/E move vertically, F follows and R resets. Ground is a curved Earth reference, not recorded terrain."}
+                    p {style:"max-width:40rem;font-size:13px;","Follow tracks the rocket; pinch, double-tap or scroll zooms and keeps following. Drag, twist, slide two fingers up or down, or right-drag for a free view that stays where you put it; the follow button on the scene returns. Focus the scene: arrow keys orbit, W/A/S/D pan, Q/E move vertically, F follows and R resets. Ground is a curved Earth reference, not recorded terrain."}
                 }
             }
             div {style:"position:relative;min-height:360px;height:55vh;border:1px solid {theme.border_soft};border-radius:14px;background:{theme.panel_background};overflow:hidden;",

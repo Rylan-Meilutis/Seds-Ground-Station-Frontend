@@ -1579,6 +1579,28 @@ who stays in the middle. A tap alone keeps following. A tilted 2D map hands its
 tilt to the 3D view (`getGroundMapViewState().pitch`); otherwise 3D keeps the
 tilt it last had.
 
+**The 3D replays.** The flight replay (`mountFlightScene` in
+`replay-scene.js`, the offline and live flight replay and the standalone file)
+and the vehicle replay (`<gs-vehicle-viewer>`) take the 3D map's gestures from
+the same code (`attachMapGestures`, with the gesture helpers above, which
+`map-3d.js` re-exports), on a camera that follows the rocket or is free:
+
+| | Follow (default; also chase, pad, ground station, top-down) | Free view |
+| --- | --- | --- |
+| Pinch, double tap, two-finger tap, double tap held, scroll | Zooms about the rocket and keeps following | Zooms about the fingers or cursor |
+| One-finger drag, two-finger slide | Leaves following for the free view, then pans | Pans by grabbing the level through the view's centre (from below too) |
+| Twist, two fingers sliding up or down, right-/Ctrl-drag, sideways scroll | Leaves following for the free view, then turns or tilts | Turns or tilts about the fingers (tilt from straight down to straight up) |
+| Seek, scrub, play at any speed | The camera tracks the rocket | The camera stays where it was put; the rocket flies through the scene |
+| Follow button (bottom right of the scene) | Filled arrow on blue; tap for the free view | Outline arrow; tap to follow again (the tracking camera left, follow by default) |
+
+Leaving a tracking camera keeps the picture where it was: the free view starts
+from the camera's place and what it looked at. The camera buttons' **Free view**
+(key 5) also enters it; `F` toggles following; Reset view returns to follow.
+The zoom buttons and the compass (shown when turned) sit with the follow
+button. The vehicle replay keeps its keyboard (arrows orbit, W A S D pan, Q E
+rise and descend, F follows, R resets). The 3D map itself follows the viewer,
+not the rocket, so it has no follow mode for the rocket.
+
 Both views have the same on-map controls, top right below the view buttons
 (`--gs26-map-ctrl-top`): zoom in/out, **locate** (off → follow me → follow me
 with the map turned to the device heading → off; panning, turning or tilting

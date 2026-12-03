@@ -54,10 +54,14 @@ Trajectory segments respect saved `break_before` boundaries; without that metada
 they do not bridge GPS gaps longer than five seconds. A sampled
 trajectory is labelled; it does not replace raw recording data.
 
-Follow tracks the recorded rocket position. Flight path frames the saved trajectory;
-Reset restores the follow camera. Drag to orbit, shift/right-drag to pan, scroll to
-zoom, or use two-finger pan/pinch on touch screens. Camera controls also provide
-44px buttons. Focus the scene for arrow-key orbit, W/A/S/D pan, Q/E vertical
+Follow (the default) tracks the recorded rocket position; pinching, double-tapping
+or scrolling zooms and keeps following. Dragging, twisting, sliding two fingers up or
+down, or right-dragging leaves a free view that stays where it was put while the
+rocket flies, with the 3D map's gestures (docs/backend-contract.md §12). The follow
+button on the scene (the map's locate arrow: filled while following, an outline in
+the free view) switches between them, next to zoom buttons and the compass. Flight
+path frames the saved trajectory; Reset restores the follow camera. Camera controls
+also provide 44px buttons. Focus the scene for arrow-key orbit, W/A/S/D pan, Q/E vertical
 movement, F follow and R reset. Camera actions remain available while paused.
 No scene feature subscribes to live telemetry or dispatches a hardware command.
 
@@ -167,7 +171,13 @@ motion (0.25×) within 1.5 s of an event, and an A/B loop.
 
 **Cameras.** Follow, chase (behind along the path), pad view, ground station (the
 station positions from `/api/antenna/status` or a bundle's `derived/stations.json`;
-press again for the next), free orbit and top-down (north up); keys 1–6. Under a
+press again for the next), free view and top-down (north up); keys 1–6, `F` toggles
+following. All but the free view track the rocket; a pinch, double tap or scroll
+zooms and keeps them. A pan, twist, two-finger tilt or right-drag leaves them for the
+free view from where the camera is, which stays put through seeks and playback at
+any speed so the flight can be watched from the pad, the side or below; the follow
+button (bottom right) returns to the camera left. The gestures are the 3D map's
+(docs/backend-contract.md §12). Under a
 canopy the camera frames the chute too. Far views mark the vehicle with a locator
 dot; the model keeps its true size.
 
