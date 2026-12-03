@@ -37,12 +37,11 @@ public struct UserPosition: Equatable {
 /// without follow (panned away). `zoomOffset` is zoom levels from the
 /// zoom fitted to the target (the crown changes it).
 ///
-/// `panMode` (Wear OS): one-finger drags move the map only in pan mode,
-/// turned on with the pan button; otherwise every swipe belongs to the page
-/// pager. Pan mode ends with the pan button, the locate button, on leaving
-/// the page, or after `panIdleMs` without touching the map (`panTouchedMs`,
-/// the last toggle or drag). The Apple Watch map has no pan mode: a drag
-/// pans it directly and an edge swipe changes page (`MapDrag`).
+/// Gestures as on the phone's maps (docs/backend-contract.md §12): panning
+/// and turning by hand stop following; zooming keeps it (about the watch,
+/// which stays in the middle); switching orientation with the button keeps
+/// it. A one-finger drag pans directly and an edge swipe changes page
+/// (`MapDrag`); a double tap zooms in at the finger (`moveAbout`).
 public struct MapCamera: Equatable {
     public var follow: Bool
     public var orientation: MapOrientation
@@ -50,47 +49,17 @@ public struct MapCamera: Equatable {
     public var center: LatLon?
     public var heldRotationDeg: Double
     public var zoomOffset: Double
-    public var panMode: Bool
-    public var panTouchedMs: Int64
 
-    /// Pan mode ends this long after the last drag (or the toggle).
-    public static let panIdleMs: Int64 = 10_000
+    /// A double tap zooms in this many levels at the tapped point.
+    public static let doubleTapLevels = 1.0
 
     public init(follow: Bool = true, orientation: MapOrientation = .heading, center: LatLon? = nil,
-                heldRotationDeg: Double = 0, zoomOffset: Double = 0, panMode: Bool = false, panTouchedMs: Int64 = 0) {
+                heldRotationDeg: Double = 0, zoomOffset: Double = 0) {
         self.follow = follow
         self.orientation = orientation
         self.center = center
         self.heldRotationDeg = heldRotationDeg
         self.zoomOffset = zoomOffset
-        self.panMode = panMode
-        self.panTouchedMs = panTouchedMs
-    }
-
-    /// The pan button: pan mode on or off.
-    public mutating func togglePanMode(nowMs: Int64) {
-        panMode.toggle()
-        panTouchedMs = nowMs
-    }
-
-    /// A drag in pan mode keeps it on.
-    public mutating func touchPan(nowMs: Int64) {
-        if panMode { panTouchedMs = nowMs }
-    }
-
-    /// Pan mode has been idle for `panIdleMs`.
-    public func panIdle(nowMs: Int64) -> Bool {
-        panMode && nowMs - panTouchedMs >= Self.panIdleMs
-    }
-
-    /// Ends an idle pan mode (checked about once a second).
-    public mutating func endPanIfIdle(nowMs: Int64) {
-        if panIdle(nowMs: nowMs) { panMode = false }
-    }
-
-    /// Leaving the page (or VoiceOver on) ends pan mode.
-    public mutating func endPanMode() {
-        panMode = false
     }
 
     /// Rotation drawn, degrees clockwise: 0 north-up, the held angle while
@@ -147,14 +116,52 @@ public struct MapCamera: Equatable {
                                  dx: dx, dy: dy)
     }
 
-    /// Turns the map by `deg` (clockwise, as the fingers turned): free.
-    public mutating func rotate(byDeg deg: Double, headingTrue: Double?) {
+    /// Stops following where the view is now: the centre stays at `from`
+    /// (the view centre) and heading-up keeps the rotation it had, as a pan
+    /// does.
+    public mutating func stopFollowing(from: LatLon, headingTrue: Double?) {
+        guard follow else { return }
+        heldRotationDeg = rotationDeg(headingTrue: headingTrue)
+        follow = false
+        center = from
+    }
+
+    /// Turns the map by `deg` (clockwise, as the finger turned) about the
+    /// view centre `from`: free, and it stops following, as on the phone's
+    /// map.
+    public mutating func rotate(byDeg deg: Double, headingTrue: Double?, from: LatLon) {
+        stopFollowing(from: from, headingTrue: headingTrue)
         heldRotationDeg = normalizeDeg(rotationDeg(headingTrue: headingTrue) + deg)
         orientation = .free
     }
 
+    /// A zoom by `levels` and a turn by `deg` about a point, as a double tap
+    /// (or, on Wear OS, a pinch or a twist): the ground under `from` (px
+    /// from the view centre) ends up under `to`. `center` is the view centre
+    /// now, `fit` and `range` the zoom's. A turn, or `release` (two fingers
+    /// sliding), stops following; while still following only the zoom
+    /// applies, about the watch in the middle, as the phone's map does. The
+    /// zoom stays within `range` (`clampedOffset`); the anchor uses the zoom
+    /// actually drawn.
+    public mutating func moveAbout(levels: Double, deg: Double, from: (x: Double, y: Double),
+                                   to: (x: Double, y: Double), center: LatLon, fit: Double,
+                                   range: ClosedRange<Double>, headingTrue: Double?, release: Bool = false) {
+        let zoomBefore = viewZoom(fit: fit, range: range)
+        let rotationBefore = rotationDeg(headingTrue: headingTrue)
+        if release { stopFollowing(from: center, headingTrue: headingTrue) }
+        if deg != 0 { rotate(byDeg: deg, headingTrue: headingTrue, from: center) }
+        if levels != 0 { zoomOffset = Self.clampedOffset(zoomOffset + levels, fit: fit, range: range) }
+        guard !follow else { return }
+        let ground = MapTiles.unproject(x: from.x, y: from.y, centerLat: center.lat, centerLon: center.lon,
+                                        zoom: zoomBefore, rotationDeg: rotationBefore)
+        self.center = MapTiles.unproject(x: -to.x, y: -to.y, centerLat: ground.lat, centerLon: ground.lon,
+                                         zoom: viewZoom(fit: fit, range: range),
+                                         rotationDeg: rotationDeg(headingTrue: headingTrue))
+    }
+
     /// The orientation button: north-up to heading-up (with a compass; it
-    /// follows the watch again), heading-up or free to north-up.
+    /// follows the watch again), heading-up or free to north-up. Switching
+    /// orientation is not a turn by hand: a tap keeps following.
     public mutating func tapOrientation(headingAvailable: Bool) {
         switch orientation {
         case .north:
@@ -168,9 +175,8 @@ public struct MapCamera: Equatable {
     }
 
     /// The locate button: back to the watch and following; while already
-    /// following, back to the fitted zoom. Either way pan mode ends.
+    /// following, back to the fitted zoom.
     public mutating func tapLocate() {
-        panMode = false
         if follow {
             zoomOffset = 0
         } else {

@@ -950,9 +950,12 @@ settings) but never got a tile.
 * Camera (`map_view` vectors, `MapCamera` in both cores), with the station
   map's follow and orientation semantics:
   * Follow location (default): the watch stays in the middle (the selected
-    target before the first fix). A drag pans the map with the finger (Wear
-    OS: in pan mode) and stops following; heading-up then keeps the rotation it had, like the
-    station map, until following again.
+    target before the first fix). As on the phone's maps (`docs/backend-contract.md`
+    §12), panning and turning by hand stop following; heading-up then keeps
+    the rotation it had, like the station map, until following again.
+    Zooming (crown, rotary, pinch, double tap) keeps following and zooms
+    about the watch, which stays in the middle; a tap on the orientation
+    button keeps it too.
   * Orientation: heading-up (default; the watch's own compass heading at the
     top), north-up, or free (turned by hand). Without a heading (no compass,
     as in the watchOS simulator and on some watches; an uncalibrated one:
@@ -966,15 +969,20 @@ settings) but never got a tile.
     button (which looks the same without a heading) it disappeared. Rotation follows the fingers: Wear OS turns with two fingers
     (and pinches to zoom); watchOS has no two-finger rotation, so on both
     platforms dragging the orientation button around the face turns the map
-    with the finger (Wear OS: in pan mode). Turning by hand keeps following.
+    with the finger. Turning by hand stops following (`rotate`: the centre
+    stays where the view was), as on the phone, where turning ends follow;
+    earlier the watches kept following while turned by hand. The button's
+    tap, which switches north-up / heading-up rather than turning freely,
+    keeps following.
   * Buttons (28 pt/dp, dark, where no text sits): at 9 o'clock the
     orientation button shows north on screen (red tip), blue ring while
     heading-up, a faint ring while there is no heading; tap: north-up →
     heading-up (only with a heading; follows again), heading-up or free →
-    north-up. At 3 o'clock the locate button, filled blue while following;
-    tap: re-centre and follow, or while following back to the fitted zoom.
-    Wear OS also has a pan button above it (four arrows; a blue check mark
-    while pan mode is on), and locate ends pan mode.
+    north-up; drag it around the face to turn the map. At 3 o'clock the
+    locate button, filled blue while following; tap: re-centre and follow,
+    or while following back to the fitted zoom. There is no pan button on
+    either watch (Wear OS had one, with a pan mode, until the map panned
+    directly).
   * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
     zoom from the fitted zoom, a detent and a haptic tick at every whole
     level, within the cached tile levels (`zoom_range`: half a level below
@@ -988,35 +996,64 @@ settings) but never got a tile.
     smallest, wider than the zoom could move. The
     compass page takes crown focus only while it is on screen, so the other
     pages keep their crown scrolling and the cycle page its crown.
-  * Paging and panning, Apple Watch (`MapDrag`, `MapCameraTests`): like a
-    maps app, a one-finger drag on the map pans it and stops following;
-    the crown zooms. The map's drag is a high-priority gesture, so inside
-    the map it wins over the page `TabView`. A swipe that starts within
-    20 pt of the left or right edge (`MapDrag.pageEdge`) changes page
-    instead: right from the left edge to the previous page, left from the
-    right edge to the next (at least 24 pt, mostly sideways); the page
-    makes that change itself through the root pager (`MapDrag.page`), since
-    the map's drag holds the touch. There is no pan button or pan mode. A
-    tap on the map selects the next target; dragging the orientation
-    button turns the map. Without the map the page behaves like any other
-    (every swipe changes page). With VoiceOver the map's touch layer is
-    hidden, so the screen reader's own page gestures work; "Next target" is
-    an accessibility action of the target text. An earlier build kept every
+  * Gestures, both watches, as in a maps app (Google Maps, Apple Maps) and
+    the phone's maps:
+
+    | Gesture | Apple Watch | Wear OS |
+    | --- | --- | --- |
+    | One-finger drag on the map | Pans (the map moves with the finger) and stops following | Same |
+    | Swipe starting within 20 pt/dp of the left or right edge | Changes page once (`MapDrag`; the page asks the root pager) | Changes page once (`MapDrag`; the map leaves the touch to the pager, which follows the finger) |
+    | Digital Crown / rotary input (bezel) | Zooms, a detent per level; keeps following | Zooms, a tick per level; keeps following |
+    | Double tap | Zooms in one level at the finger | Same |
+    | Tap | Next target (after the double-tap time) | Same |
+    | Pinch | — (watchOS has none) | Zooms about the fingers' midpoint; turns too only past 25 dp of arc |
+    | Twist | — | Turns about the midpoint and stops following; zooms too only past a 7% spread |
+    | Two fingers sliding together | — | Pans with the midpoint and stops following |
+    | Drag the orientation button around the face | Turns the map, stops following | Same |
+    | Tap the orientation button | North-up ↔ heading-up, free → north-up; keeps following | Same |
+    | Tap locate | Re-centre and follow (following: back to the fitted zoom) | Same |
+    | Touch and hold | — | Opens the watch settings |
+
+    The zoom and turn about a point are `MapCamera.moveAbout` in both cores
+    (`map_view` camera vectors, op `about`): the ground under the fingers'
+    midpoint (or the tapped point) before the step is put back under the
+    midpoint after it, at the zoom and rotation actually drawn, so it
+    stays put and slides with the fingers; while still following only the
+    zoom applies, about the watch. A twist or a two-finger slide stops
+    following first. The double tap is `MapCamera.doubleTapLevels` /
+    `DOUBLE_TAP_LEVELS` (one level, within the zoom range; on the Apple
+    Watch one crown detent, so the crown stays in step).
+  * Two fingers, Wear OS (core `TwoFingers`, `MapGestureTest`), with the
+    phone's thresholds (map-3d.js, MapLibre's): nothing moves until the
+    gesture is decided from each finger's first 10 dp: a pinch, a twist
+    (counted at 0.75) or a slide, whichever moved the fingers most; the
+    motion so far is then applied. A pinch also turns once the twist reaches
+    25 dp of arc on the smaller spacing, a twist also zooms once the spread
+    reaches 0.1 of a level (about 7%). Earlier pinch and twist acted about
+    the view centre and every bit of twist turned the map at once.
+  * Paging: inside the map a one-finger drag pans (Apple Watch: the map's
+    drag is a high-priority gesture, so it wins over the page `TabView`;
+    Wear OS: the map consumes the move once past the touch slop, before the
+    `HorizontalPager` sees it). A swipe that starts within 20 pt/dp of the
+    left or right edge (`MapDrag.pageEdge` / `PAGE_EDGE`, `map_drag`
+    vectors) changes page instead. On the Apple Watch the map's drag holds
+    the touch, so the page makes the change itself through the root pager
+    (`MapDrag.page`): right from the left edge to the previous page, left
+    from the right edge to the next (at least 24 pt, mostly sideways), and
+    only while still on screen, so it is never counted twice. On Wear OS the
+    map leaves an edge drag alone and the pager takes it as on any page.
+    Neither watch has a pan button or pan mode any more (Wear OS kept every
     swipe for the pager and panned only after a pan button turned pan mode
-    on; before that, a drag anywhere but the outer 22 pt panned, and the
-    pager's edge swipe did not get through (the page could not be left),
-    which the page's own edge-swipe handling now covers.
-  * Paging and pan mode, Wear OS (`map_view` camera vectors,
-    `MapCamera.panMode`): one-finger swipes belong to the page pager, so
-    the map page is left like any other page, anywhere on the screen. The
-    map takes a drag only in pan mode: tap the pan button, then drag to
-    move the map (the hint plate says "Drag to move the map"; two fingers
-    turn and pinch at any time). Pan mode ends with the check mark, the
-    locate button, on leaving the page, or 10 s after the last drag
-    (`panIdleMs`); while it is on, a swipe pans instead of changing page.
-    With TalkBack the pan button is not shown and pan mode never starts. A
-    tap on the map selects the next target; a vertical swipe also changes
-    target.
+    on, as the Apple Watch did before it panned directly). Without the map the page
+    behaves like any other (every swipe changes page; Wear OS: a vertical
+    swipe also changes target). With VoiceOver the map's touch layer is
+    hidden, and with TalkBack one finger never moves the map, so the screen
+    readers' own page gestures work; "Next target" is an accessibility
+    action of the target text (Apple Watch). The double tap delays the
+    single tap (next target) by the platform's double-tap time
+    (SwiftUI's `onTapGesture(count: 2)` before the single tap; Compose's
+    `detectTapGestures` with `onDoubleTap`), as maps apps do; on Wear OS
+    only while the map shows.
   * Position: the watch's own GPS and compass (CoreLocation with heading on
     watchOS; fused location and the rotation-vector sensor on Wear OS), run
     only while the compass page is on screen and the app is in front (also
@@ -1053,8 +1090,8 @@ settings) but never got a tile.
   them all), the target name (a › when there are more targets) and one
   short status line: "Stale · saved position", "Predicted", plus small
   struck-through icons for no map tiles and no compass (their hint is the
-  spoken label). Below the buttons: one hint that needs the user (pan mode
-  on Wear OS, phone GPS, waiting for GPS, look around, calibrate), the distance and one
+  spoken label). Below the buttons: one hint that needs the user (phone
+  GPS, waiting for GPS, look around, calibrate), the distance and one
   bearing · fix-age line, the same on both platforms (`bearing_line`
   vectors): "152° SE true · fix 1s" ("mag" for magnetic north). The band of
   the buttons and the watch dot stays clear of text. Each line is one line

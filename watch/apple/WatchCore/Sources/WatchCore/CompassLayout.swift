@@ -45,8 +45,8 @@ public enum CompassLine: String, CaseIterable {
     /// One short line: stale, saved position, predicted, and the small
     /// no-tiles / no-compass icons.
     case status
-    /// One hint that needs the user (pan mode, phone GPS, waiting for GPS,
-    /// look around, calibrate).
+    /// One hint that needs the user (phone GPS, waiting for GPS, look
+    /// around, calibrate).
     case hint
     case distance
     /// Bearing and fix age.

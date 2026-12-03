@@ -118,4 +118,14 @@ sends to nodes advertising `gs26_phone`.
 * Map background: manifest DataItem `/gs26/map`, one DataItem per tile
   `/gs26/tile/{z}/{x}/{y}` (Asset `tile`). Tiles are copied to
   `filesDir/map_tiles` (capped at the size cap) and reported back with a
-  `tiles` message; rotary input zooms the map on the compass page.
+  `tiles` message. The compass map takes a maps app's gestures (as the
+  phone's maps and the Apple Watch): a one-finger drag pans and stops
+  following, a swipe from the left or right edge (20 dp) changes page,
+  rotary input zooms, a double tap zooms in at the finger (the tap for the
+  next target waits out the double-tap time), a pinch zooms and a twist
+  turns about the fingers' midpoint (a pinch turns only past 25 dp of arc,
+  a twist zooms only past a 7% spread), and turning by hand (twist, or
+  dragging the orientation button) stops following. The logic is in core
+  `MapDrag`, `TwoFingers` and `MapCamera.moveAbout` (tests:
+  `MapGestureTest`, the `map_view` vectors); the table is in
+  `docs/watch-companion.md` ("Gestures").

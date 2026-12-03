@@ -109,7 +109,6 @@ class MapViewVectorsTest {
         center = o["center"]?.takeIf { it !is JsonNull }?.latLon(),
         heldRotationDeg = o["held"]!!.d(),
         zoomOffset = o["zoom_offset"]!!.d(),
-        panMode = o["pan_mode"]?.jsonPrimitive?.boolean ?: false,
     )
 
     @Test
@@ -121,15 +120,16 @@ class MapViewVectorsTest {
             for (op in c["ops"]!!.jsonArray.map { it.jsonObject }) {
                 cam = when (val kind = op["op"]!!.jsonPrimitive.content) {
                     "pan" -> cam.pan(op["dx"]!!.d(), op["dy"]!!.d(), op["from"]!!.latLon(), op["zoom"]!!.d(), heading)
-                    "rotate" -> cam.rotate(op["deg"]!!.d(), heading)
+                    "rotate" -> cam.rotate(op["deg"]!!.d(), heading, op["from"]!!.latLon())
                     "orientation" -> cam.tapOrientation(available)
                     "locate" -> cam.tapLocate()
                     "zoom" -> cam.copy(zoomOffset = cam.zoomOffset + op["by"]!!.d())
                     "target" -> cam.targetChanged()
-                    "pan_mode" -> cam.togglePanMode(op["now_ms"]!!.jsonPrimitive.long)
-                    "touch" -> cam.touchPan(op["now_ms"]!!.jsonPrimitive.long)
-                    "idle" -> cam.endPanIfIdle(op["now_ms"]!!.jsonPrimitive.long)
-                    "leave" -> cam.endPanMode()
+                    "about" -> cam.moveAbout(
+                        op["by"]!!.d(), op["deg"]!!.d(), op["from_px"]!!.point(), op["to_px"]!!.point(),
+                        op["center"]!!.latLon(), op["fit"]!!.d(), op["min"]!!.d()..op["max"]!!.d(), heading,
+                        release = op["release"]?.jsonPrimitive?.boolean ?: false,
+                    )
                     else -> error("unknown op $kind")
                 }
             }
@@ -141,7 +141,6 @@ class MapViewVectorsTest {
             assertEquals(name, want["zoom_offset"]!!.d(), cam.zoomOffset, 1e-9)
             assertEquals(name, want["rotation"]!!.d(), cam.rotationDeg(heading), 1e-9)
             assertEquals(name, want["heading_up"]!!.jsonPrimitive.boolean, cam.headingUp(heading))
-            want["pan_mode"]?.let { assertEquals(name, it.jsonPrimitive.boolean, cam.panMode) }
             val center = want["center"]
             if (center == null || center is JsonNull) {
                 assertNull(name, cam.center)
@@ -223,13 +222,43 @@ class MapViewVectorsTest {
         assertNull(MapGeometry.userPosition(null, broken.phoneFix, 0, 0))
     }
 
-    /** Pan mode is off by default: on the map page a swipe always changes page. */
+    /** A one-finger drag pans the map; one from the left or right edge is the pager's (Apple Watch MapDrag). */
     @Test
-    fun panModeIsOffByDefault() {
-        assertFalse(MapCamera().panMode)
-        val on = MapCamera().togglePanMode(0)
-        assertFalse(on.panIdle(MapCamera.PAN_IDLE_MS - 1))
-        assertTrue(on.panIdle(MapCamera.PAN_IDLE_MS))
+    fun mapDragPansAndEdgesPage() {
+        for (c in cases("map_drag")) {
+            assertEquals(
+                c.name(),
+                c["kind"]!!.jsonPrimitive.content,
+                MapDrag.kind(c["start_x"]!!.d(), c["width"]!!.d()).name.lowercase(),
+            )
+        }
+        // A pan stops following; locate follows again.
+        val from = LatLon(10.0, 20.0)
+        var cam = MapCamera().pan(20.0, 0.0, from, 15.0, null)
+        assertFalse(cam.follow)
+        assertNotNull(cam.center)
+        cam = cam.tapLocate()
+        assertTrue(cam.follow)
+        assertNull(cam.center)
+    }
+
+    /**
+     * Turning by hand stops following where the view is; a tap on the
+     * orientation button (switching north-up / heading-up) keeps it.
+     */
+    @Test
+    fun manualTurnEndsFollowButOrientationTapKeepsIt() {
+        val here = LatLon(32.99, -106.97)
+        val turned = MapCamera().rotate(10.0, 80.0, here)
+        assertFalse(turned.follow)
+        assertEquals(here, turned.center)
+        assertEquals(MapOrientation.FREE, turned.orientation)
+        // The map does not jump: the rotation goes on from the one drawn.
+        assertEquals(Geodesy.normalizeDeg(-80.0 + 10.0), turned.rotationDeg(80.0), 1e-9)
+        val tapped = MapCamera().tapOrientation(headingAvailable = true)
+        assertTrue(tapped.follow)
+        assertEquals(MapOrientation.NORTH, tapped.orientation)
+        assertTrue(tapped.tapOrientation(headingAvailable = true).follow)
     }
 
     @Test
