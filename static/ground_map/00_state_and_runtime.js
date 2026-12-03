@@ -331,7 +331,20 @@ const NA_BOUNDS = {
     lonMin: -170.0, latMin: 5.0, lonMax: -50.0, latMax: 83.0,
 };
 
-const TWO_TOUCH_ROTATE_THRESHOLD_DEG = 12;
+// Gestures (10_map_hooks.js), the same as the 3D view's (station_ui/rendering/three/map-3d.js):
+// MapLibre's own handlers pan, pinch, turn, tilt and tap-zoom; these tune the rest.
+/** The steepest tilt (MapLibre's default; the 3D view goes further). */
+const MAP_MAX_PITCH_DEG = 60;
+/** Shift-drag turns and tilts at MapLibre's right-drag rates. */
+const MOUSE_ROTATE_DEG_PER_PIXEL = 0.8;
+const MOUSE_PITCH_DEG_PER_PIXEL = 0.5;
+/** A two-finger gesture while following is decided from the fingers' first ~10 px (map-3d.js GESTURE_DECIDE_PX, ROTATE_WEIGHT). */
+const TWO_TOUCH_DECIDE_PX = 10;
+const TWO_TOUCH_ROTATE_WEIGHT = 0.75;
+/** A finger or mouse button is down on the map: the follow camera and heading-up wait, so they never cut a gesture short. */
+let mapGestureActive = false;
+/** The map is moving from the viewer's gesture (from movestart with a DOM event to moveend), including a double tap's zoom and a fling. */
+let viewerMoveActive = false;
 
 function getMapLibre() {
     if (!window.maplibregl || typeof window.maplibregl.Map !== "function") {
@@ -464,6 +477,11 @@ function markInternalCameraUpdate(durationMs) {
 
 function isInternalCameraUpdate() {
     return Date.now() < internalCameraUpdateUntilMs;
+}
+
+/** The viewer is moving the map: a finger or button is down, or a gesture's move (a double tap's zoom, a fling) goes on. */
+function viewerGestureInProgress() {
+    return mapGestureActive || viewerMoveActive;
 }
 
 function orientationModeAnimationRemainingMs() {

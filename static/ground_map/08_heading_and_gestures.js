@@ -140,7 +140,8 @@ function scheduleHeadingAnimation() {
         }
 
         if (mapChanged) {
-            if (!isOrientationModeAnimationActive()) {
+            // Not while the viewer pinches or double-taps (a jumpTo would end it); endMapGesture catches up.
+            if (!isOrientationModeAnimationActive() && !viewerGestureInProgress()) {
                 applyMapOrientation();
             }
         } else if (visualChanged) {

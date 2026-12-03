@@ -109,24 +109,6 @@ function ensureMarkerStylesOnce() {
     document.head.appendChild(style);
 }
 
-function touchAngle(touches) {
-    const dx = touches[1].clientX - touches[0].clientX;
-    const dy = touches[1].clientY - touches[0].clientY;
-    return normalizeAngle(Math.atan2(dy, dx) * 180.0 / Math.PI);
-}
-
-function touchDistance(touches) {
-    const dx = touches[1].clientX - touches[0].clientX;
-    const dy = touches[1].clientY - touches[0].clientY;
-    return Math.hypot(dx, dy);
-}
-
-function touchMidpoint(touches) {
-    return {
-        x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2,
-    };
-}
-
 function updateUserMarkerRotation() {
     scheduleOverlaySourceSync();
 }

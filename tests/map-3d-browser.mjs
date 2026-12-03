@@ -1,7 +1,8 @@
 // The map tab's 2D/3D switch in a real browser: 2D by default, 3D mounts the actual map-3d.js
 // over the 2D map with terrain, the nominal 10k flight coloured by phase, a mock MapOverlay set,
-// the stations and the legend; orbit/pinch work; switching back restores 2D. Synthetic data and
-// the backend contract fixtures only (no station, no network). CHROME_BINARY selects Chrome.
+// the stations and the legend; the map's gestures work (mouse, and real touches at phone width);
+// switching back restores 2D. Synthetic data and the backend contract fixtures only (no station,
+// no network). CHROME_BINARY selects Chrome.
 //   GS_MAP3D_HEIGHTMAP=path  use another heightmap document (for example real DEM, for screenshots)
 //   GS_MAP3D_SCREENSHOT_DIR=dir  save a screenshot per viewport width
 import fs from 'node:fs';
@@ -206,47 +207,127 @@ try {
       const shot = await call('Page.captureScreenshot', {format: 'png'});
       fs.writeFileSync(path.join(process.env.GS_MAP3D_SCREENSHOT_DIR, `map-3d-${process.env.GS_MAP3D_HEIGHTMAP ? 'dem' : 'synthetic'}-${width}.png`), Buffer.from(shot.data, 'base64'));
     }
-    // One-finger (mouse) drag to the right turns the map with the finger: the bearing rises (as
-    // MapLibre's rotate) and the ground between the camera and the centre moves right.
+    // A right-drag to the right turns the map with the cursor: the bearing rises (as MapLibre's
+    // rotate) and the ground between the camera and the centre moves right.
     // A ground point between the camera and the centre, a little to the left of the middle.
     const near = '(()=>{const v=window.__view;v.camera.updateMatrixWorld();return window.__near.clone().project(v.camera).x;})()';
     await value('(()=>{const v=window.__view;v.setFollowMode("follow");v.bearing=0;v.phi=1.0;v.render();const T=v.camera.position.clone().sub(v.target);T.y=0;T.setLength(v.distance*0.25);const p=v.target.clone().add(T);p.x-=v.distance*0.05;p.y=v.heightAt(p.x,p.z);window.__near=p;return true;})()');
     const before = JSON.parse(await value(`JSON.stringify({x:${near},bearing:window.__view.bearing})`));
-    await call('Input.dispatchMouseEvent', {type: 'mousePressed', x: 300, y: 300, button: 'left', clickCount: 1});
-    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 360, y: 300, button: 'left', buttons: 1});
-    await call('Input.dispatchMouseEvent', {type: 'mouseReleased', x: 360, y: 300, button: 'left', clickCount: 1});
+    await call('Input.dispatchMouseEvent', {type: 'mousePressed', x: 300, y: 300, button: 'right', buttons: 2, clickCount: 1});
+    await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 360, y: 300, button: 'right', buttons: 2});
+    await call('Input.dispatchMouseEvent', {type: 'mouseReleased', x: 360, y: 300, button: 'right', clickCount: 1});
     await value('(()=>{window.__view.render();return true;})()');
     const after = JSON.parse(await value(`JSON.stringify({x:${near},bearing:window.__view.bearing,follow:window.__view.follow})`));
-    assert(after.bearing > before.bearing && after.bearing < 90, `dragging right raises the bearing (${before.bearing} -> ${after.bearing})`);
-    assert(after.x > before.x, `the ground under the finger moves right (${before.x} -> ${after.x})`);
-    assert.equal(after.follow, 'idle', 'dragging the map ends following');
+    assert(after.bearing > before.bearing && after.bearing < 90, `right-dragging right raises the bearing (${before.bearing} -> ${after.bearing})`);
+    assert(after.x > before.x, `the ground under the cursor moves right (${before.x} -> ${after.x})`);
+    assert.equal(after.follow, 'idle', 'turning the map ends following');
+    // Helpers: the ground point under a screen point (window.__grab) and where it is on screen now.
+    const grab = (x, y) => value(`import('/map-3d.js').then(m=>{const v=window.__view;v.render();v.placeCamera();
+      const r=v.host.getBoundingClientRect(),o=v.camera.position,d=new o.constructor((${x}-r.left)/r.width*2-1,1-(${y}-r.top)/r.height*2,0.5).unproject(v.camera).sub(o);
+      let y=v.heightAt(v.target.x,v.target.z);for(let i=0;i<4;i++){const g=m.rayGround([o.x,o.y,o.z],[d.x,d.y,d.z],y,1e9);y=v.heightAt(g[0],g[1]);}
+      const g=m.rayGround([o.x,o.y,o.z],[d.x,d.y,d.z],y,1e9);window.__grab=new o.constructor(g[0],y,g[1]);
+      return JSON.stringify({distance:v.distance,phi:v.phi,bearing:v.bearing,follow:v.follow,target:[v.target.x,v.target.z]});})`).then(JSON.parse);
+    const where = () => value(`(()=>{const v=window.__view;v.placeCamera();const r=v.host.getBoundingClientRect(),p=window.__grab.clone().project(v.camera);
+      return JSON.stringify({distance:v.distance,phi:v.phi,bearing:v.bearing,follow:v.follow,target:[v.target.x,v.target.z],x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height});})()`).then(JSON.parse);
+    const setView = js => value(`(()=>{const v=window.__view;${js};v.render();return true;})()`);
+    const touch = (type, points) => call('Input.dispatchTouchEvent', {type, touchPoints: points.map(([x, y], i) => ({x, y, id: i + 1}))});
+    // A left drag pans by grabbing the ground: the point under the cursor stays under it.
+    {
+      await setView('v.setFollowMode("follow");v.bearing=20;v.phi=0.9');
+      const start = await grab(300, 420);
+      await call('Input.dispatchMouseEvent', {type: 'mousePressed', x: 300, y: 420, button: 'left', buttons: 1, clickCount: 1});
+      for (let i = 1; i <= 6; i++) await call('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 300 + 15 * i, y: 420 - 10 * i, button: 'left', buttons: 1});
+      await sleep(120);const moved = await where();
+      await call('Input.dispatchMouseEvent', {type: 'mouseReleased', x: 390, y: 360, button: 'left', clickCount: 1});
+      assert(Math.hypot(moved.x - 390, moved.y - 360) < 4, `a left drag keeps the ground under the cursor (${moved.x.toFixed(1)},${moved.y.toFixed(1)} vs 390,360)`);
+      assert(moved.distance === start.distance && moved.bearing === start.bearing && moved.phi === start.phi, 'a pan does not zoom, turn or tilt');
+      assert.equal(moved.follow, 'idle', 'dragging the map ends following');
+    }
     if (width < 500) {
-      const distance = await value('window.__view.distance');
-      await call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 120, y: 300, id: 1}, {x: 260, y: 300, id: 2}]});
-      await call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 90, y: 300, id: 1}, {x: 300, y: 300, id: 2}]});
-      await call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-      assert.notEqual(await value('window.__view.distance'), distance, 'a two-finger pinch zooms');
-      // Two fingers slide up while following: the ground under them stays under them (the view
-      // moves backwards), the distance stays and following ends.
-      const before = JSON.parse(await value(`import('/map-3d.js').then(m=>{const v=window.__view;v.setFollowMode('follow');v.render();v.placeCamera();
-        const r=v.host.getBoundingClientRect(),o=v.camera.position,d=new o.constructor((190-r.left)/r.width*2-1,1-(450-r.top)/r.height*2,0.5).unproject(v.camera).sub(o);
-        const g=m.rayGround([o.x,o.y,o.z],[d.x,d.y,d.z],v.heightAt(v.target.x,v.target.z),1e9);window.__grab=new o.constructor(g[0],v.heightAt(g[0],g[1]),g[1]);
-        const look=v.target.clone().sub(o);look.y=0;look.normalize();window.__look=look;window.__t0=v.target.clone();return JSON.stringify({distance:v.distance});})`));
-      await call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 120, y: 450, id: 1}, {x: 260, y: 450, id: 2}]});
-      for (let i = 1; i <= 8; i++) await call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 120, y: 450 - 15 * i, id: 1}, {x: 260, y: 450 - 15 * i, id: 2}]});
-      await call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-      const after = JSON.parse(await value(`(()=>{const v=window.__view;v.placeCamera();const r=v.host.getBoundingClientRect(),p=window.__grab.clone().project(v.camera);
-        return JSON.stringify({distance:v.distance,follow:v.follow,along:v.target.clone().sub(window.__t0).dot(window.__look),x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height});})()`));
-      assert.equal(after.distance, before.distance, 'a two-finger pan does not zoom');
-      assert(after.along < -10, `sliding two fingers up moves the view backwards (${after.along.toFixed(1)} m along the look direction)`);
-      assert(Math.hypot(after.x - 190, after.y - 330) < 4, `the ground under the fingers stayed under them (${after.x.toFixed(1)},${after.y.toFixed(1)} vs 190,330)`);
-      assert.equal(after.follow, 'idle', 'a two-finger pan ends following');
+      // Real touch gestures at phone width (CDP touch events, turned into pointer events by Chrome).
+      await sleep(600);
+      // Pinch while following: zooms, following goes on.
+      {
+        await setView('v.setFollowMode("follow");v.phi=1.0');
+        const start = await grab(190, 300);
+        await touch('touchStart', [[120, 300], [260, 300]]);
+        await touch('touchMove', [[90, 300], [300, 300]]);
+        await sleep(60);await touch('touchEnd', []);
+        const after = await where();
+        assert(after.distance < start.distance * 0.8, `a two-finger pinch zooms in (${start.distance.toFixed(0)} -> ${after.distance.toFixed(0)})`);
+        assert.equal(after.follow, 'follow', 'a pinch keeps following');
+      }
+      // One finger grabs the ground: the point under it stays under it; following ends.
+      {
+        await setView('v.setFollowMode("follow");v.phi=1.0');
+        const start = await grab(190, 450);
+        await touch('touchStart', [[190, 450]]);
+        for (let i = 1; i <= 8; i++) await touch('touchMove', [[190 + 3 * i, 450 - 15 * i]]);
+        // Moves reach the page with the next frame; the finger then rests, so there is no fling.
+        await sleep(120);const moved = await where();await touch('touchEnd', []);
+        assert(Math.hypot(moved.x - 214, moved.y - 330) < 4, `the ground under the finger stayed under it (${moved.x.toFixed(1)},${moved.y.toFixed(1)} vs 214,330)`);
+        assert(moved.distance === start.distance && moved.phi === start.phi && moved.bearing === start.bearing, 'a one-finger pan does not zoom, tilt or turn');
+        assert.equal(moved.follow, 'idle', 'a one-finger pan ends following');
+      }
+      // A quick flick flings the map on after the finger lifts.
+      {
+        await sleep(600);
+        await touch('touchStart', [[190, 600]]);
+        for (let i = 1; i <= 6; i++) {await touch('touchMove', [[190, 600 - 20 * i]]);await sleep(8);}
+        await touch('touchEnd', []);
+        const lifted = await where();await sleep(700);const later = await where();
+        assert(Math.hypot(later.target[0] - lifted.target[0], later.target[1] - lifted.target[1]) > 1, 'a flick carries the map on after the release');
+      }
+      // Two fingers sliding up together tilt towards the horizon and do nothing else.
+      {
+        await sleep(600);
+        await setView('v.setFollowMode("follow");v.phi=0.6');
+        const start = await grab(195, 400);
+        await touch('touchStart', [[120, 450], [270, 450]]);
+        for (let i = 1; i <= 6; i++) await touch('touchMove', [[120, 450 - 10 * i], [270, 450 - 10 * i]]);
+        await sleep(60);await touch('touchEnd', []);
+        const after = await where();
+        assert(Math.abs(after.phi - (0.6 + 60 * 0.5 * Math.PI / 180)) < 0.02, `a 60 px two-finger slide up tilts by 30 degrees (${start.phi} -> ${after.phi.toFixed(3)})`);
+        assert(after.distance === start.distance && after.bearing === start.bearing && Math.hypot(after.target[0] - start.target[0], after.target[1] - start.target[1]) < 1e-6, 'a tilt does not zoom, turn or pan');
+        assert.equal(after.follow, 'idle', 'tilting ends following');
+      }
+      // A two-finger twist turns the map about the fingers' midpoint.
+      {
+        await sleep(600);
+        await setView('v.setFollowMode("idle");v.phi=0.5');
+        const c = [195, 420], at = a => [[c[0] - 100 * Math.cos(a), c[1] - 100 * Math.sin(a)], [c[0] + 100 * Math.cos(a), c[1] + 100 * Math.sin(a)]];
+        const start = await grab(...c);
+        await touch('touchStart', at(0));
+        for (let i = 1; i <= 8; i++) await touch('touchMove', at(0.05 * i));
+        await sleep(60);await touch('touchEnd', []);
+        const after = await where();
+        const turned = ((after.bearing - start.bearing + 540) % 360) - 180;
+        assert(Math.abs(turned + 22.92) < 1, `a 22.9 degree clockwise twist turns the bearing back by as much (${turned.toFixed(2)})`);
+        assert(Math.hypot(after.x - c[0], after.y - c[1]) < 4, `the ground under the midpoint stayed put (${after.x.toFixed(1)},${after.y.toFixed(1)})`);
+      }
+      // Double tap zooms in one level at the finger; a two-finger tap zooms out one level.
+      {
+        await sleep(600);
+        await setView('v.setFollowMode("idle");v.phi=0.7');
+        const start = await grab(160, 380);
+        await touch('touchStart', [[160, 380]]);await touch('touchEnd', []);await sleep(60);
+        await touch('touchStart', [[160, 380]]);await touch('touchEnd', []);
+        await sleep(600);
+        const zoomed = await where();
+        assert(Math.abs(zoomed.distance / start.distance - 0.5) < 0.01, `double tap zooms in one level (${start.distance.toFixed(0)} -> ${zoomed.distance.toFixed(0)})`);
+        assert(Math.hypot(zoomed.x - 160, zoomed.y - 380) < 4, `at the tapped point (${zoomed.x.toFixed(1)},${zoomed.y.toFixed(1)})`);
+        await sleep(600);
+        await touch('touchStart', [[140, 420], [250, 420]]);await touch('touchEnd', []);
+        await sleep(600);
+        const out = await where();
+        assert(Math.abs(out.distance / zoomed.distance - 2) < 0.02, `a two-finger tap zooms out one level (${zoomed.distance.toFixed(0)} -> ${out.distance.toFixed(0)})`);
+      }
     }
     const back = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');m.setMapViewMode(el,'2d',{map2d:document.getElementById('ground-map')});return JSON.stringify({mode:el.dataset.mapView,hidden:el.style.display,visible:getComputedStyle(document.getElementById('ground-map')).visibility,children:el.children.length});})`);
     assert.deepEqual(JSON.parse(back), {mode: '2d', hidden: 'none', visible: 'visible', children: 0}, 'switching back restores the 2D map and disposes the 3D view');
     const detached = await value(`import('/map-3d.js').then(m=>{const el=document.getElementById('gs26-map-3d');const v=m.setMapViewMode(el,'3d',{map2d:document.getElementById('ground-map')});el.remove();m.disposeDetached();return v.disposed===true&&!el.__gs26Map3d;})`);
     assert.equal(detached, true, 'a view whose map left the page is disposed');
   }
-  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution or status text), the 2D map\'s controls (zoom, locate: follow me / heading up / off, compass reset), the viewer with heading, the rocket glyph, one-finger orbit direction, pinch and two-finger grab-the-ground pan at desktop and phone widths');
+  console.log('PASS map tab 2D/3D switch, phase-coloured 3D flight, overlays, stations, legend, 3D buildings on the terrain (switch, far-out hiding, no on-map attribution or status text), the 2D map\'s controls (zoom, locate: follow me / heading up / off, compass reset), the viewer with heading, the rocket glyph, right-drag turn direction and left-drag grab-the-ground pan at desktop and phone widths; at phone width real touch gestures: pinch (keeps following), one-finger grab-the-ground pan, fling, two-finger tilt, twist about the midpoint, double tap and two-finger tap zoom');
 } catch (error) {console.log('Chrome log:', stderr.slice(-2000));throw error;}
 finally {ws?.close();chrome.kill('SIGTERM');await new Promise(r => server.close(r));await Promise.race([new Promise(r => chrome.once('exit', r)), sleep(3000)]);fs.rmSync(profile, {recursive: true, force: true});}

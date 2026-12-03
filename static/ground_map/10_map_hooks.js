@@ -1,3 +1,67 @@
+/**
+ * What a two-finger touch gesture is, from the fingers' first ~10 px, decided as the 3D view does
+ * (map-3d.js classifyTwoFinger): "zoom" (a pinch), "rotate" (a twist), "tilt" (sliding up or down
+ * together, side by side) or "pan" (sliding any other way); null until one passes the threshold.
+ * start and now are [[x, y], [x, y]].
+ */
+function twoTouchIntent(start, now) {
+    const pair = (f) => ({
+        mid: [(f[0][0] + f[1][0]) / 2, (f[0][1] + f[1][1]) / 2],
+        d: Math.hypot(f[1][0] - f[0][0], f[1][1] - f[0][1]),
+        angle: Math.atan2(f[1][1] - f[0][1], f[1][0] - f[0][0]),
+    });
+    const p = pair(start);
+    const q = pair(now);
+    const turn = Math.atan2(Math.sin(q.angle - p.angle), Math.cos(q.angle - p.angle));
+    const pan = Math.hypot(q.mid[0] - p.mid[0], q.mid[1] - p.mid[1]);
+    const pinch = Math.abs(q.d - p.d) / 2;
+    const rotate = Math.abs(turn) * Math.max(p.d, q.d) / 2 * TWO_TOUCH_ROTATE_WEIGHT;
+    const best = Math.max(pan, pinch, rotate);
+    if (!(best >= TWO_TOUCH_DECIDE_PX)) return null;
+    if (best === pinch) return "zoom";
+    if (best === pan) {
+        const a = [now[0][0] - start[0][0], now[0][1] - start[0][1]];
+        const b = [now[1][0] - start[1][0], now[1][1] - start[1][1]];
+        const sideBySide = Math.abs(start[1][0] - start[0][0]) >= Math.abs(start[1][1] - start[0][1]);
+        const vertical = (v) => Math.abs(v[1]) > Math.abs(v[0]);
+        return sideBySide && vertical(a) && vertical(b) && (a[1] > 0) === (b[1] > 0) ? "tilt" : "pan";
+    }
+    return "rotate";
+}
+
+function touchPoints(touches) {
+    return Array.from(touches).slice(0, 2).map((t) => [t.clientX, t.clientY]);
+}
+
+/**
+ * While following, a gesture that only zooms (pinch, double tap, double tap held) keeps the
+ * viewer in the middle: the centre is put back on the viewer as the gesture moves the map, without
+ * stopping MapLibre's gesture (a jumpTo would end it).
+ */
+function holdFollowDuringGesture() {
+    if (!groundMap || !followUserEnabled || !viewerGestureInProgress()) return false;
+    const center = currentFollowUserZoomCenter();
+    if (!center) return false;
+    try {
+        const transform = groundMap.transform;
+        const next = getMapLibre().LngLat.convert(center);
+        if (!transform || (Math.abs(transform.center.lng - next.lng) < 1e-9 && Math.abs(transform.center.lat - next.lat) < 1e-9)) return true;
+        transform.center = next;
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/** A finger or button left the map: following and heading-up catch up (after any zoom easing ends). */
+function endMapGesture() {
+    mapGestureActive = false;
+    // A double tap's zoom or a fling goes on: following catches up at its end (zoomend, moveend).
+    if (!groundMap || !followUserEnabled || viewerMoveActive) return;
+    if (orientationMode === "user") applyMapOrientation();
+    applyFollowUserIfPossible();
+}
+
 function installCustomGestureHooks() {
     if (!groundMap) return;
     const canvas = groundMap.getCanvasContainer ? groundMap.getCanvasContainer() : groundMap.getCanvas();
@@ -8,11 +72,12 @@ function installCustomGestureHooks() {
     const state = {
         shiftRotateActive: false,
         shiftRotateStartX: 0,
+        shiftRotateStartY: 0,
         shiftRotateStartBearing: 0,
+        shiftRotateStartPitch: 0,
         dragPanWasEnabled: false,
-        touchGesture: null,
-        touchRotateLatched: false,
-        touchCarryId: null,
+        mouseDown: false,
+        twoTouch: null,
     };
 
     const stopShiftRotate = () => {
@@ -84,19 +149,22 @@ function installCustomGestureHooks() {
     } catch (e) {
     }
 
+    // A press alone keeps following (a double click zooms about the viewer); dragging ends it
+    // (dragstart). Shift-drag turns and tilts, as MapLibre's right- and Ctrl-drag do.
     canvas.addEventListener("mousedown", safeMapCallback("map mousedown", (event) => {
         if (!groundMap || event.button !== 0) return;
         cancelSmoothWheelRotation();
-        if (!event.shiftKey) {
-            unlockMapInteraction({force: true, dropFollow: true, dropOrientation: false});
-            return;
-        }
+        state.mouseDown = true;
+        mapGestureActive = true;
+        if (!event.shiftKey) return;
         event.preventDefault();
         unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
         enterManualOrientationMode();
         state.shiftRotateActive = true;
         state.shiftRotateStartX = event.clientX;
+        state.shiftRotateStartY = event.clientY;
         state.shiftRotateStartBearing = mapBearingDeg;
+        state.shiftRotateStartPitch = Number(groundMap.getPitch && groundMap.getPitch()) || 0;
         state.dragPanWasEnabled = !!(groundMap.dragPan && groundMap.dragPan.isEnabled());
         if (state.dragPanWasEnabled) {
             groundMap.dragPan.disable();
@@ -106,108 +174,48 @@ function installCustomGestureHooks() {
     window.addEventListener("mousemove", safeMapCallback("map mousemove", (event) => {
         if (!state.shiftRotateActive || !groundMap) return;
         const dx = event.clientX - state.shiftRotateStartX;
-        mapBearingDeg = normalizeAngle(state.shiftRotateStartBearing + dx * 0.45);
-        applyMapOrientation();
+        const dy = event.clientY - state.shiftRotateStartY;
+        mapBearingDeg = normalizeAngle(state.shiftRotateStartBearing + dx * MOUSE_ROTATE_DEG_PER_PIXEL);
+        const pitch = Math.max(0, Math.min(MAP_MAX_PITCH_DEG, state.shiftRotateStartPitch - dy * MOUSE_PITCH_DEG_PER_PIXEL));
+        markInternalCameraUpdate(32);
+        groundMap.jumpTo({bearing: mapBearingDeg, pitch});
+        updateUserMarkerRotation();
     }), {signal});
 
     window.addEventListener("mouseup", safeMapCallback("map mouseup", () => {
         stopShiftRotate();
+        if (!state.mouseDown) return;
+        state.mouseDown = false;
+        endMapGesture();
     }), {signal});
 
+    // Touch: MapLibre pans, pinches, turns, tilts and tap-zooms. A press alone keeps following;
+    // while following, two fingers that slide (not up and down) end it, as dragging does, and a
+    // pinch keeps the viewer in the middle (holdFollowDuringGesture); turning and tilting end it
+    // (rotatestart, pitchstart).
     canvas.addEventListener("touchstart", safeMapCallback("map touchstart", (event) => {
         if (!groundMap) return;
-        if (event.touches.length === 1) {
-            unlockMapInteraction({force: true, dropFollow: true, dropOrientation: false});
-            state.touchGesture = null;
-            state.touchCarryId = event.touches[0] ? event.touches[0].identifier : null;
-            return;
-        }
-        if (event.touches.length !== 2) {
-            state.touchGesture = null;
-            if (event.touches.length === 0) {
-                state.touchRotateLatched = false;
-                state.touchCarryId = null;
-            }
-            return;
-        }
-        event.preventDefault();
-        const carryId = state.touchCarryId;
-        const continueLatchedRotation = state.touchRotateLatched && carryId != null && Array.from(event.touches).some((touch) => touch.identifier === carryId);
-        state.touchGesture = {
-            startAngle: touchAngle(event.touches),
-            startDistance: Math.max(1, touchDistance(event.touches)),
-            startMidpoint: touchMidpoint(event.touches),
-            startCenter: groundMap.getCenter(),
-            startZoom: groundMap.getZoom(),
-            startBearing: mapBearingDeg,
-            rotationUnlocked: continueLatchedRotation,
-        };
-    }), {passive: false, signal});
+        mapGestureActive = true;
+        cancelSmoothWheelRotation();
+        state.twoTouch = event.touches.length === 2 ? {start: touchPoints(event.touches), intent: null} : null;
+    }), {passive: true, signal});
 
     canvas.addEventListener("touchmove", safeMapCallback("map touchmove", (event) => {
-        if (!groundMap || !state.touchGesture || event.touches.length !== 2) return;
-        event.preventDefault();
-
-        const currentMidpoint = touchMidpoint(event.touches);
-        const midpointDx = currentMidpoint.x - state.touchGesture.startMidpoint.x;
-        const midpointDy = currentMidpoint.y - state.touchGesture.startMidpoint.y;
-        const startCenterPoint = groundMap.project(state.touchGesture.startCenter);
-        let nextCenter = groundMap.unproject([startCenterPoint.x - midpointDx, startCenterPoint.y - midpointDy,]);
-
-        const currentDistance = Math.max(1, touchDistance(event.touches));
-        const distanceScale = Math.max(0.25, Math.min(4.0, currentDistance / state.touchGesture.startDistance));
-        const nextZoom = Math.min(currentMaxZoom, Math.max(effectiveMinZoom(), state.touchGesture.startZoom + Math.log2(distanceScale)));
-
-        const currentAngle = touchAngle(event.touches);
-        const angleDelta = shortestAngleDiff(state.touchGesture.startAngle, currentAngle);
-        let nextBearing = normalizeAngle(groundMap.getBearing());
-        let bearingChanged = false;
-        if (!state.touchGesture.rotationUnlocked && Math.abs(angleDelta) >= TWO_TOUCH_ROTATE_THRESHOLD_DEG) {
-            state.touchGesture.rotationUnlocked = true;
-            state.touchRotateLatched = true;
-        }
-        if (state.touchGesture.rotationUnlocked) {
+        const gesture = state.twoTouch;
+        if (!groundMap || !gesture || gesture.intent || event.touches.length !== 2) return;
+        gesture.intent = twoTouchIntent(gesture.start, touchPoints(event.touches));
+        if (gesture.intent === "pan" && followUserEnabled) {
             unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
-            enterManualOrientationMode();
-            nextBearing = normalizeAngle(state.touchGesture.startBearing - angleDelta);
-            bearingChanged = true;
-        } else if (followUserEnabled) {
-            const followCenter = currentFollowUserZoomCenter();
-            if (followCenter) {
-                nextCenter = {lng: followCenter[0], lat: followCenter[1]};
-                cancelFollowCameraAnimation();
-            }
         }
+    }), {passive: true, signal});
 
-        if (bearingChanged) {
-            mapBearingDeg = nextBearing;
-        }
-        markInternalCameraUpdate(16);
-        groundMap.jumpTo({
-            center: [nextCenter.lng, nextCenter.lat], zoom: nextZoom, bearing: nextBearing,
-        });
-        updateUserMarkerRotation();
-        rememberMapView();
-        updateCenterControlAppearance();
-    }), {passive: false, signal});
-
-    const clearTouchGesture = (event) => {
-        state.touchGesture = null;
-        const touches = event && event.touches ? event.touches : [];
-        if (touches.length === 0) {
-            state.touchRotateLatched = false;
-            state.touchCarryId = null;
-            return;
-        }
-        if (touches.length === 1) {
-            state.touchCarryId = touches[0].identifier;
-            return;
-        }
-        state.touchCarryId = null;
+    const touchDone = (event) => {
+        const touches = event && event.touches ? event.touches.length : 0;
+        if (touches < 2) state.twoTouch = null;
+        if (touches === 0) endMapGesture();
     };
-    canvas.addEventListener("touchend", safeMapCallback("map touchend", clearTouchGesture), {signal});
-    canvas.addEventListener("touchcancel", safeMapCallback("map touchcancel", clearTouchGesture), {signal});
-
+    canvas.addEventListener("touchend", safeMapCallback("map touchend", touchDone), {passive: true, signal});
+    canvas.addEventListener("touchcancel", safeMapCallback("map touchcancel", touchDone), {passive: true, signal});
 }
 
 function installMapHooks() {
@@ -243,9 +251,13 @@ function installMapHooks() {
     onMap("movestart", "map movestart", (event) => {
         // Only a gesture carries the original DOM event; camera moves the
         // map makes itself do not.
-        if (event && event.originalEvent) mapMovedByViewer = true;
+        if (event && event.originalEvent) {
+            mapMovedByViewer = true;
+            viewerMoveActive = true;
+        }
     });
     onMap("moveend", "map moveend", () => {
+        viewerMoveActive = false;
         updateGraticule();
         rememberMapView();
         persistMapStateSoon();
@@ -253,6 +265,7 @@ function installMapHooks() {
         updateZoomControlAppearance();
     });
     onMap("move", "map move", () => {
+        holdFollowDuringGesture();
         scheduleTrackingTilePrefetch();
     });
     onMap("zoomend", "map zoomend", () => {
@@ -282,7 +295,8 @@ function installMapHooks() {
         updateZoomControlAppearance();
     });
     onMap("zoom", "map zoom", () => {
-        if (isFollowZoomHolding()) {
+        // A viewer's gesture (pinch, double tap) is held on the viewer without stopping it.
+        if (!holdFollowDuringGesture() && isFollowZoomHolding() && !viewerGestureInProgress()) {
             recenterFollowUserDuringZoom();
         }
         updateZoomControlAppearance();
@@ -326,9 +340,13 @@ function installMapHooks() {
         updateUserMarkerRotation();
     });
 
-    onMap("dragstart", "map dragstart", () => {
+    onMap("dragstart", "map dragstart", (event) => {
         cancelSmoothWheelRotation();
         suppressHighResPrefetch(300);
+        // Two fingers drift as they pinch: that keeps following (a two-finger slide ends it in
+        // the touchmove hook). One finger or the mouse dragging ends it.
+        const original = event && event.originalEvent;
+        if (followUserEnabled && original && original.touches && original.touches.length >= 2) return;
         unlockMapInteraction({force: true, dropFollow: true, dropOrientation: true});
     });
     onMap("zoomstart", "map zoomstart", () => {
