@@ -98,13 +98,14 @@ try{
  checks.legend=JSON.stringify(legend)===JSON.stringify(['pad','boost','coast','apogee','drogue','landed','flight_plan','los_prediction','search_coverage']);
  checks.overlays=host.dataset.overlayCount==='3'&&view.overlayGroup.children.some(c=>c.userData.dashed&&c.material.opacity===.55)&&view.overlayGroup.children.some(c=>c.name==='overlay-area-position_uncertainty'&&c.material.color.getHexString()==='f472b6');
  checks.stations=!!view.stationGroup.getObjectByName('station-gs')&&!!view.stationGroup.getObjectByName('pad-marker');
- const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(pad.position.y-1.5-view.heightAt(0,0))<1e-6&&pad.geometry.type==='RingGeometry';
+ const wpos=o=>{const p=new o.position.constructor();o.getWorldPosition(p);return p;},standY=(x,z)=>{const a=view.standAt(x,z);return Math.max(a.ground,view.buildings.roofShown(a.roof)?a.roof.height:-Infinity);};
+ const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(wpos(pad).y-1.5-standY(0,0))<1e-6&&pad.geometry.type==='RingGeometry';
  // A served pad moves the ring there and labels it with the station badge (saved style).
  window.__gs26_pending_stations=[...${JSON.stringify(stations)},{role:'pad',lat:${lat + .002},lon:${lon - .003},live:false}];window.dispatchEvent(new CustomEvent('gs26-map-stations'));
  const served=view.stationGroup.getObjectByName('pad-marker'),at=view.local(${lat + .002},${lon - .003},view.origin[2]);
- checks.servedPad=served.userData.served===true&&Math.abs(served.position.x-at[0])<1e-6&&Math.abs(served.position.z-at[2])<1e-6&&Math.abs(served.position.y-1.5-view.heightAt(at[0],at[2]))<1e-6&&view.stationLabelData.some(s=>s.role==='pad'&&s.label==='Pad'&&s.live===false)&&!view.stationGroup.getObjectByName('station-pad');
+ const sp=wpos(served);checks.servedPad=served.userData.served===true&&Math.abs(sp.x-at[0])<1e-6&&Math.abs(sp.z-at[2])<1e-6&&Math.abs(sp.y-1.5-standY(at[0],at[2]))<1e-6&&view.stationLabelData.some(s=>s.role==='pad'&&s.label==='Pad'&&s.live===false)&&!view.stationGroup.getObjectByName('station-pad');
  window.__gs26_pending_stations=${JSON.stringify(stations)};window.dispatchEvent(new CustomEvent('gs26-map-stations'));
- checks.unsetPadAtOrigin=view.stationGroup.getObjectByName('pad-marker').userData.served===false&&view.stationGroup.getObjectByName('pad-marker').position.x===0;
+ checks.unsetPadAtOrigin=view.stationGroup.getObjectByName('pad-marker').userData.served===false&&wpos(view.stationGroup.getObjectByName('pad-marker')).x===0;
  checks.noAttributionOnMap=!host.querySelector('.gs26-map3d-attribution')&&!host.textContent.includes('Terrain: synthetic')&&!host.textContent.includes('Buildings: synthetic');
  checks.buildingsLoaded=host.dataset.buildings==='${buildings.buildings}'&&host.dataset.buildingTiles==='${buildings.tiles.length}';
  view.distance=1800;view.invalidate();

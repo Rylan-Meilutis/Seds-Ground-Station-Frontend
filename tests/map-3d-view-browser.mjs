@@ -244,25 +244,37 @@ try {
     let f = await canvasFacts(page);
     check(near([f.state.lat, f.state.lon], PAD, 5) && f.colours > 40, `3D at the pad renders terrain and imagery (${f.colours} colours)`);
     check(f.buildingsShown > 0, `buildings stand at campus zoom (${f.buildingsShown} shown)`);
-    // Markers at their real height: GS 120 m above the ground (sea-level altitude), the viewer 80 m
-    // above it (an ellipsoid altitude, as Android and browsers give), RRLS with no altitude.
+    // Station markers never float: the GS (a GPS altitude 120 m above the ground) inside a building
+    // stands on its roof, the RRLS (no altitude) and the pad on the ground; the viewer stays at its
+    // real height (80 m above the ground, an ellipsoid altitude as Android and browsers give).
     const heights = await page.evaluate(async ({PAD}) => {
       const v = window.__view, {geoidUndulation} = await import('/three/terrain.js');
-      const gs = [PAD[0] + 0.004, PAD[1] - 0.003], rrls = [PAD[0] - 0.003, PAD[1] + 0.004];
+      // The first building near the pad: the GS stands at its footprint's centre.
+      const e = v.buildings.entries.slice().sort((a, b) => Math.hypot(...a.frame.centre) - Math.hypot(...b.frame.centre))[0], ring = e.tile.buildings[0].ring;
+      let cx = 0, cz = 0;for (let k = 0; k < ring.length; k += 2) {const p = e.frame.map(ring[k], ring[k + 1]);cx += p[0] / (ring.length / 2);cz += p[1] / (ring.length / 2);}
+      const gs = v.gpsOf(cx, cz), rrls = [PAD[0] - 0.0031, PAD[1] + 0.0042];
       const groundMsl = (lat, lon) => {const l = v.local(lat, lon, v.origin[2]);return v.heightAt(l[0], l[2]) + v.origin[2];};
       window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false},
         {role: 'gs', lat: gs[0], lon: gs[1], live: true, alt_m: groundMsl(...gs) + 120, alt_ref: 'mean_sea_level'},
         {role: 'rrls', lat: rrls[0], lon: rrls[1], live: true, alt_m: null, alt_ref: 'unknown'}];
       window.dispatchEvent(new CustomEvent('gs26-map-stations'));
       window.__gs26_user_alt = groundMsl(PAD[0], PAD[1]) + 80 + geoidUndulation(PAD[0], PAD[1]);window.__gs26_user_alt_ref = 'ellipsoid';
-      v.readPositions();v.rebuildGuide();v.render();
-      const mast = name => v.stationGroup.getObjectByName(name), gl = v.local(gs[0], gs[1], v.origin[2]);
-      return {gsAbove: mast('station-gs').position.y - 15 - v.heightAt(gl[0], gl[2]), gsDrop: !!v.stationGroup.getObjectByName('drop-station-gs'), gsLabel: v.stationLabelData.find(x => x.role === 'gs')?.label,
-        rrlsClamped: mast('station-rrls').userData.clamped, rrlsDrop: !!v.stationGroup.getObjectByName('drop-station-rrls'),
+      v.readPositions();v.rebuildGuide();v.target.set(cx, v.heightAt(cx, cz), cz);v.distance = 1200;
+      for (let i = 0; i < 20; i++) v.render();
+      const world = name => {const o = v.stationGroup.getObjectByName(name);if (!o) return null;const p = new o.position.constructor();o.parent.getWorldPosition(p);return p;};
+      const at = name => {const p = world(name);return p && {y: p.y, ground: v.heightAt(p.x, p.z), roof: v.buildings.roofAt(p.x, p.z)?.height ?? null};};
+      const res = {gs: at('station-gs'), rrls: at('station-rrls'), pad: at('pad-marker'), gsLabel: v.stationLabelData.find(x => x.role === 'gs')?.label,
+        drops: v.stationGroup.children.flatMap(c => c.children).filter(o => /^drop-/.test(o.name)).length,
         userAbove: Number(v.host.dataset.userAboveGround), userDrop: !!v.world.getObjectByName('drop-user'), userLabel: v.host.querySelector('.gs26-map3d-user-height')?.textContent};
+      // Buildings off: the GS is on the ground under the building.
+      v.setBuildingsEnabled(false);v.render();res.gsOff = at('station-gs');v.setBuildingsEnabled(true);v.render();
+      return res;
     }, {PAD});
-    check(Math.abs(heights.gsAbove - 120) < 2 && heights.gsDrop && /120 m above ground/.test(heights.gsLabel), `GS drawn 120 m above the terrain with a drop line ("${heights.gsLabel}")`);
-    check(heights.rrlsClamped === true && !heights.rrlsDrop, 'RRLS without an altitude sits on the ground, no drop line');
+    check(heights.gs && heights.gs.roof > heights.gs.ground + 5 && Math.abs(heights.gs.y - heights.gs.roof) < 0.01, `GS inside a building stands on its roof (y ${heights.gs?.y.toFixed(1)}, roof ${heights.gs?.roof?.toFixed(1)}, ground ${heights.gs?.ground.toFixed(1)}), not at its GPS altitude 120 m up`);
+    check(heights.gsLabel === 'GS' && heights.drops === 0, `no height readout or drop line for a station ("${heights.gsLabel}")`);
+    check(heights.gsOff && Math.abs(heights.gsOff.y - heights.gsOff.ground) < 0.01, `buildings off: the GS stands on the ground (${heights.gsOff?.y.toFixed(1)} vs ${heights.gsOff?.ground.toFixed(1)})`);
+    check(heights.rrls && Math.abs(heights.rrls.y - Math.max(heights.rrls.ground, heights.rrls.roof ?? -Infinity)) < 0.01, 'RRLS stands on the ground (or a roof there)');
+    check(heights.pad && Math.abs(heights.pad.y - Math.max(heights.pad.ground, heights.pad.roof ?? -Infinity)) < 0.01, 'the pad stands on the ground (or a roof there)');
     check(Math.abs(heights.userAbove - 80) <= 2 && heights.userDrop && /80 m above ground/.test(heights.userLabel || ''), `the viewer's ellipsoid altitude converts: ${heights.userAbove} m above ground ("${heights.userLabel}")`);
     await page.evaluate(() => {window.__gs26_user_alt = null;const v = window.__view;v.readPositions();v.rebuildGuide();v.render();});
     const clamped = await page.evaluate(() => ({alt: window.__view.host.dataset.userAltitude, drop: !!window.__view.world.getObjectByName('drop-user')}));

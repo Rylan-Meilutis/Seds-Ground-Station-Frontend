@@ -1739,12 +1739,19 @@ exactly on the coarse grid's edges, so it never cracks. The 3D flight replay
 uses the same clipmap with a live tile source; a standalone replay file draws
 only the tiles it carries, as before.
 
-Markers stand at their real height in 3D: the viewer (the device's GPS
-altitude), the ground station and RRLS (`altitude_m` with `altitude_reference`
-from `GET /api/antenna/status`) and the live rocket, each converted to the
-terrain's datum (orthometric, EGM96: the DEM's) by
-`station_ui/rendering/three/terrain.js`. Ellipsoid heights (Android, the
-browser's Geolocation API, a station fix marked `ellipsoid`) lose the EGM96
+The station markers (the ground station, RRLS and the pad) never float in 3D:
+each stands on the ground at its position or, where a building is drawn there,
+on its roof (a flat roof's height, a pitched roof's eave: under the slope the
+marker is inside the building), the higher of the two (`markerStandHeight`,
+`BuildingsLayer.roofAt`). When the building is not drawn (buildings off, its
+tile out of range) the marker is on the ground. A station's GPS altitude
+(`altitude_m` from `GET /api/antenna/status`) places nothing and is not shown:
+an antenna on a roof with a receiver's 5-15 m vertical error read as "42 m above
+ground", which is the GPS, not the station, being in the air.
+The viewer (the device's GPS altitude) and the live rocket stand at their real
+height in 3D, each converted to the terrain's datum (orthometric, EGM96: the
+DEM's) by `station_ui/rendering/three/terrain.js`. Ellipsoid heights (Android, the
+browser's Geolocation API) lose the EGM96
 geoid height from a bundled 1-degree grid (0.45 m RMS, under 2 m for 99 % of
 the Earth against NGA's 15-minute grid; `scripts/build_geoid_grid.py`); iOS
 and macOS report mean sea level already; an unknown reference is taken as
