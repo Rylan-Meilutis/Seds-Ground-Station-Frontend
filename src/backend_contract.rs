@@ -175,10 +175,12 @@ pub(crate) const COVERED: &[&str] = &[
     "integration/htfp-live-reply-chamber",
     "integration/htfp-live-reply-clock-skew",
     "integration/htfp-live-reply-invalid",
+    "integration/htfp-live-reply-off",
     "integration/htfp-live-reply-ok",
     "integration/htfp-live-reply-role-contradiction",
     "integration/htfp-live-request",
     "integration/htfp-live-request-chamber",
+    "integration/htfp-live-request-off",
     "integration/htfp-live-status",
     "terrain/heightmap-unavailable",
     "terrain/status-empty",
@@ -258,6 +260,22 @@ fn htfp_live_ingest_fixtures_keep_their_shape() {
     let request = fixture("integration/htfp-live-request-chamber");
     assert_eq!(request["pressure_role"], "chamber");
     assert!(request["samples"][0]["chamber_psi"].is_number());
+    // As the HTFP sends it: the tank flag agrees with the chamber role.
+    assert_eq!(request["tank_pressure_disabled"], true);
+    // The PT off: no role, the tank flag set, no pressure field.
+    let off = fixture("integration/htfp-live-request-off");
+    assert!(off.get("pressure_role").is_none_or(|r| r.is_null()));
+    assert_eq!(off["tank_pressure_disabled"], true);
+    let first = &off["samples"][0];
+    assert!(first.get("tank_psi").is_none_or(|v| v.is_null()));
+    assert!(first.get("chamber_psi").is_none_or(|v| v.is_null()));
+    let reply = fixture("integration/htfp-live-reply-off");
+    assert_eq!(reply["status"], "ok");
+    assert_eq!(reply["tank_pressure_source"]["htfp"], "disabled_at_source");
+    assert_eq!(
+        reply["chamber_pressure_source"]["htfp"],
+        "disabled_at_source"
+    );
     let reply = fixture("integration/htfp-live-reply-chamber");
     assert_eq!(reply["chamber_pressure_source"]["source"], "htfp");
     assert_eq!(reply["tank_pressure_source"]["htfp"], "disabled_at_source");
