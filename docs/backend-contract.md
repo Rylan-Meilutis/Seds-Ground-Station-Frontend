@@ -1852,7 +1852,7 @@ log says why); the `data-terrain-source` attribute of the view (`pending`,
 
 ```json
 {"available": true, "format": "gs26.heightmap", "version": 1, "lat_deg": 31.758, "lon_deg": -102.046,
- "extent_m": 12000.0, "size": 129, "spacing_m": 93.75, "zoom": 11, "min_m": 861.3, "max_m": 905.8,
+ "extent_m": 12000.0, "size": 129, "spacing_m": 93.75, "zoom": 12, "min_m": 861.3, "max_m": 905.8,
  "encoding": "u16le-base64", "base_m": 861.0, "scale_m": 0.1, "values": "…",
  "exact_fraction": 1.0, "coverage": 1.0, "source": "AWS Terrain Tiles (Terrarium)", "attribution": "Terrain: …"}
 ```
@@ -1865,8 +1865,11 @@ Sample `i` (row-major, row 0 north, column 0 west, evenly spaced over
 The app asks twice around the same point: `extent_m=12000&size=129` (the whole
 ground, ~94 m between samples) and, when that one is available,
 `extent_m=3000&size=129` (`size=65` on phones) for the inner quarter at ~23 m
-(47 m). The station answers each from the DEM zoom that matches its spacing
-(zoom 13 for the finer one where it has it, else the nearest coarser zoom).
+(47 m). The station answers each from the DEM zoom that matches its spacing,
+at least zoom 12 where it has it (zoom 12 for the 12 km square, zoom 13 for the
+finer one where it has it, else the nearest coarser zoom): the source's zoom 11
+tiles are offset half a pixel against its finer zooms (GroundStation26
+`docs/backend/terrain.md`, "Zoom 11 is offset").
 The view (`view.setTerrain(heightmap, status, centre, near)`,
 `window.__gs26_map3d_terrain.near`) draws that block from it, stitched to the
 outer grid. As the camera moves the view asks for the 3 km block under it
@@ -2063,11 +2066,34 @@ near mesh, each sampled DEM value within 0.1 m of the drawn ground
 (`tests/map-3d-view-browser.mjs`, section 3c). At true scale 13 m over 3 km is a
 slope of about a quarter of a degree, which neither the eye nor the sun's
 shading picks out; the relief is there, not lost.
+Checked in the mountains as well (December 2026, Yosemite Valley and Mount
+Washington, the station's own heightmaps from the public DEM, rendered by this
+view in headless Chromium at phone and desktop size): the scene is metres on
+every axis (1,000 m up is 1,000.000 units; 1,000 m east or north of the pad is
+1,000.06–1,000.19 units, the grid frame's sea-level radius against the pad's
+altitude), there is no vertical exaggeration and no datum offset (the drawn
+ground's mean difference from the source is under 0.1 m), and named points
+match their documented heights to within the grid's resolution: Half Dome
+2,686.0 m drawn (documented 2,694.1 m) and Mount Washington 1,915.3 m
+(1,916.6 m) from the 23 m inner grid, valley floors within 1–4 m; the 94 m
+outer grid rounds summits off by 10–50 m until the inner grid is over them.
+`heightAt` (markers, the camera's floor, the track's ground offset) follows the
+drawn mesh to within a millimetre: the grid's vertices are where their lat/lon
+are on the sphere, not a regular grid in local metres (up to 5 m apart near the
+square's corners, 12.6 m of height on Yosemite's cliffs when it assumed a
+regular grid). Two known limits: the finer block's edge is put on the coarse
+surface, so on a cliff the ground changes from the 94 m to the 23 m surface
+within one fine cell (up to about 100 m of height on Half Dome, 14 m on Mount
+Washington; no gap, no offset), and past the 12 km square the far field is the
+square's mean edge height following the Earth's curvature, not terrain: in the
+mountains the square stands above or sits below it at its edge.
 The app's log line for each heightmap gives its zoom, relief, coverage and
 `exact` (the station's `exact_fraction`: the share of samples from tiles at
 that zoom; the rest came from coarser cached tiles and are smoother).
 
-Tests: `tests/terrain.test.mjs` (the near grid and its seam, the imagery
+Tests: `tests/terrain.test.mjs` (true scale: a 2,000 m synthetic cone at
+60° N is drawn 2,000 m tall with a vertex exactly at its summit and slopes,
+where the station's grid frame puts it; the near grid and its seam, the imagery
 slots, the clipmap's layout, whole-tile moves and fetches, the finer DEM block
 moved and stitched), `tests/map-3d-lod-browser.mjs` (an iPhone-sized low tilt:
 the zoom at the bottom of the screen is at least the centre's, which is at least

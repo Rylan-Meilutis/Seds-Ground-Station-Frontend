@@ -152,13 +152,24 @@ export function terrainGrid(origin, hm) {
     edge.push(positions[i * 3 + 1] - curvatureDrop(Math.hypot(x, z)));
   }
   const farBase = edge.reduce((a, b) => a + b, 0) / edge.length;
-  const gridY = (col, row) => positions[(row * n + col) * 3 + 1];
-  const sampleGrid = (x, z) => {
-    const fc = (x - centre[0] + E / 2) / step, fr = (z - centre[2] + E / 2) / step;
+  const at = (col, row, k) => positions[(row * n + col) * 3 + k];
+  // The cell under (x, z) and the place in it. The vertices are not a regular grid in local metres:
+  // they sit where their lat/lon are on the sphere (meridians converge away from the centre row,
+  // and a vertex 2 km up is 0.03 % further out), metres off near the square's corners, which on a
+  // cliff is metres of height. Two corrections against the cell's own corners find the place in it.
+  const cellAt = (fc, fr) => {
     const c0 = Math.max(0, Math.min(n - 2, Math.floor(fc))), r0 = Math.max(0, Math.min(n - 2, Math.floor(fr)));
     const tc = Math.max(0, Math.min(1, fc - c0)), tr = Math.max(0, Math.min(1, fr - r0));
-    const top = gridY(c0, r0) * (1 - tc) + gridY(c0 + 1, r0) * tc, bottom = gridY(c0, r0 + 1) * (1 - tc) + gridY(c0 + 1, r0 + 1) * tc;
-    return {y: top * (1 - tr) + bottom * tr, inside: fc >= 0 && fc <= n - 1 && fr >= 0 && fr <= n - 1};
+    const lerp = k => (at(c0, r0, k) * (1 - tc) + at(c0 + 1, r0, k) * tc) * (1 - tr) + (at(c0, r0 + 1, k) * (1 - tc) + at(c0 + 1, r0 + 1, k) * tc) * tr;
+    return {lerp};
+  };
+  const sampleGrid = (x, z) => {
+    let fc = (x - centre[0] + E / 2) / step, fr = (z - centre[2] + E / 2) / step;
+    if (fc > -1 && fc < n && fr > -1 && fr < n) for (let k = 0; k < 2; k++) {
+      const {lerp} = cellAt(fc, fr);
+      fc += (x - lerp(0)) / step;fr += (z - lerp(2)) / step;
+    }
+    return {y: cellAt(fc, fr).lerp(1), inside: fc >= 0 && fc <= n - 1 && fr >= 0 && fr <= n - 1};
   };
   const heightAt = (x, z) => {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;

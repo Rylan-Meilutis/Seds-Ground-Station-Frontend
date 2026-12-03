@@ -72,6 +72,41 @@ near(grid.positions[(64) * 3], ne[0], 1e-3);near(grid.positions[64 * 3 + 2], ne[
 terrain.dispose();
 console.log('PASS mesh placement: DEM heights, slope, curvature and the track resting on the ground');
 
+// ---- true scale at a high latitude: a 2,000 m cone at 60 deg N is drawn 2,000 m tall, where the
+// station's grid puts it (east/north metres at cos 60 = 0.5 degrees of longitude per metre twice
+// those at the equator), with its slope unchanged: no vertical exaggeration, no latitude error.
+{
+  const lat = 60, lon = 10, base = 500, peak = [1500, -937.5], radius = 1500;
+  const cone = (e, n) => base + 2000 * Math.max(0, 1 - Math.hypot(e - peak[0], n - peak[1]) / radius);
+  const coneDoc = syntheticDoc(lat, lon, 6000, 129, cone), origin = [lat, lon, base];
+  const t = await loadTerrain(T, origin, {bundle: {heightmap: JSON.stringify(coneDoc), offline: true}});
+  assert.equal(t.source, 'dem');
+  // The drawn height at a point, as heightAt gives it, minus where [lat, lon, h] is: 0 when it is h.
+  const off = (e, n, h) => {const [la, lo] = localToGps(lat, lon, e, n), l = gpsToLocal([la, lo, h], origin);return t.heightAt(l[0], l[2]) - l[1];};
+  const p = t.group.getObjectByName('terrain-near').geometry.getAttribute('position');
+  // A mesh vertex stands exactly where the DEM point is, at its height (local metres of [lat, lon, h]).
+  const vertexAt = (e, n, h) => {const [la, lo] = localToGps(lat, lon, e, n), want = gpsToLocal([la, lo, h], origin);let best = Infinity;
+    for (let i = 0; i < p.count; i++) best = Math.min(best, Math.hypot(p.getX(i) - want[0], p.getY(i) - want[1], p.getZ(i) - want[2]));return {want, best};};
+  const top = vertexAt(...peak, 2500);
+  near(top.best, 0, 0.01, 'a vertex at the summit, 2,500 m');
+  // 1,500 m east and 937.5 m south (+Z) to within 0.1 % (the sphere: 2.5 km up is 0.04 % further
+  // out, and the meridians converge 0.03 % over the 937.5 m).
+  near(top.want[0], 1500, 1.5, 'the summit is 1,500 m east');near(top.want[2], 937.5, 1, 'and 937.5 m south (+Z)');
+  near(top.want[1] - gpsToLocal([...localToGps(lat, lon, ...peak), base], origin)[1], 2000, 0.01, '2,000 m above the base: metres up are metres');
+  near(Math.abs(localToGps(lat, lon, 1500, 0)[1] - lon), 1500 / (6371008.8 * Math.PI / 180 * 0.5), 1e-9, 'east metres use cos(latitude)');
+  near(vertexAt(peak[0] + 750, peak[1], 1500).best, 0, 0.01, 'half way down the east slope');
+  near(vertexAt(peak[0], peak[1] + 750, 1500).best, 0, 0.01, 'half way down the north slope');
+  // heightAt (markers, the camera, the track) reads the mesh itself: the vertices are not a regular
+  // grid in local metres (here the summit vertex is ~1 m east of 1,500), which it once assumed.
+  near(off(...peak, 2500), 0, 0.05, 'heightAt at the summit');near(off(peak[0] - 1500, peak[1], base), 0, 0.05, 'heightAt at the foot');
+  near(off(peak[0] + 750, peak[1], 1500), 0, 0.05, 'heightAt half way down');
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < p.count; i++) {const y = p.getY(i) - curvatureDrop(Math.hypot(p.getX(i), p.getZ(i)));lo = Math.min(lo, y);hi = Math.max(hi, y);}
+  near(hi - lo, 2000, 0.2, 'the mesh relief is the DEM relief');
+  t.dispose();
+}
+console.log('PASS true scale at 60 deg N: the summit height, position and slopes as the DEM gives them');
+
 // ---- bundle round trip: the GS bundle entry body decodes identically from bytes and from an object
 const entryBytes = Buffer.from(JSON.stringify(doc));
 const fromBytes = decodeHeightmap(entryBytes.toString('utf8')), fromObject = decodeHeightmap(doc);
