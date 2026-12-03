@@ -3,7 +3,7 @@ use super::*;
 
 /// Runs `fut` without tying it to the owner of any component signal. On the
 /// web it outlives the dashboard, so it must never touch a component signal;
-/// use [`spawn_with_signal_owner`] for work that does.
+/// work that does belongs to a component (`use_future`).
 #[cfg(target_arch = "wasm32")]
 pub(in crate::telemetry_dashboard) fn spawn_detached<F>(fut: F)
 where
@@ -18,18 +18,6 @@ where
     F: Future<Output = ()> + 'static,
 {
     spawn(fut);
-}
-
-/// Runs `fut` for as long as the component that created `signal` is mounted,
-/// whichever scope called this. A delayed task that reads or writes the signal
-/// is cancelled with its owner instead of finding the value dropped.
-pub(in crate::telemetry_dashboard) fn spawn_with_signal_owner<T: 'static>(
-    signal: Signal<T>,
-    fut: impl Future<Output = ()> + 'static,
-) {
-    dioxus::core::Runtime::current().in_scope(signal.origin_scope(), || {
-        spawn(fut);
-    });
 }
 
 pub(in crate::telemetry_dashboard) fn auth_ws_url(base_ws: &str) -> String {
@@ -262,47 +250,8 @@ pub(in crate::telemetry_dashboard) fn apply_notifications_snapshot(
         unread_notification_ids.set(unread_vec);
     }
 
-    // Auto-dismiss new visible notifications after timeout.
-    for n in active {
-        if prev_ids.contains(&n.id) {
-            continue;
-        }
-        let id = n.id;
-        let ts = n.timestamp_ms;
-        let mut notifications = notifications;
-        let mut dismissed_notifications = dismissed_notifications;
-        spawn_with_signal_owner(notifications, async move {
-            #[cfg(target_arch = "wasm32")]
-            gloo_timers::future::TimeoutFuture::new(NOTIFICATION_AUTO_DISMISS_MS).await;
-
-            #[cfg(not(target_arch = "wasm32"))]
-            tokio::time::sleep(std::time::Duration::from_millis(
-                NOTIFICATION_AUTO_DISMISS_MS as u64,
-            ))
-            .await;
-
-            let still_visible = { notifications.read().iter().any(|x| x.id == id) };
-            if !still_visible {
-                return;
-            }
-
-            let mut v = { notifications.read().clone() };
-            v.retain(|x| x.id != id);
-            notifications.set(v);
-
-            let mut ids = { dismissed_notifications.read().clone() };
-            let item = DismissedNotification {
-                id,
-                timestamp_ms: ts,
-            };
-            if !ids.contains(&item) {
-                ids.push(item);
-                ids.sort_by_key(|x| (x.id, x.timestamp_ms));
-                dismissed_notifications.set(ids.clone());
-                persist_dismissed_notifications(&ids);
-            }
-        });
-    }
+    // Each popup's auto-dismiss (paused while the operator uses it) is owned
+    // by its frame: toast.rs.
 }
 
 pub(in crate::telemetry_dashboard) fn apply_messages_snapshot(

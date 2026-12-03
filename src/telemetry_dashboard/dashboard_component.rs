@@ -4427,10 +4427,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                     // Bottom-right, never over the status header and its T clock.
                     div { class:"gs26-toast-dock", style:"position:fixed; bottom:16px; right:16px; z-index:2200; width:min(420px, calc(100vw - 32px)); display:flex; flex-direction:column-reverse; gap:8px; pointer-events:none;",
                         if active_warning_alert && latest_warning_ts > *warning_toast_dismissed.read() && !workspace.contains(MainTab::Warnings) {
-                            aside {role:"alert",class:"gs26-warning-toast gs26-message-card",style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;border-radius:10px;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
+                            super::toast::ToastFrame {key:"warning-{latest_warning_ts}",severity:"warning",ttl_ms:None,role:"alert".to_string(),class:"gs26-warning-toast gs26-message-card",
+                                style:"font-family:{dashboard_font_stack};width:100%;padding:12px;box-sizing:border-box;border:1px solid #a68a42;background:#302711;color:#fff3c4;display:flex;gap:10px;align-items:center;",
+                                dismiss_label:"Dismiss warning notification",on_close:move |_|warning_toast_dismissed.set(latest_warning_ts),
                                 div {class:"gs26-message-body",style:"flex:1;min-width:0;overflow-wrap:anywhere;",strong {"Warning"} if let Some(warning)=warnings.read().iter().max_by_key(|w|w.timestamp_ms) {p {style:"margin:4px 0;","{warning.message}"}}}
                                 button {style:"font-family:inherit;",onclick:move |_|active_main_tab.set(MainTab::Warnings),"View"}
-                                super::dismiss::DismissButton {label:"Dismiss warning notification",onclick:move |_|warning_toast_dismissed.set(latest_warning_ts)}
                             }
                         }
                         if !workspace.contains(MainTab::Notifications) && !notifications.read().is_empty() {
@@ -4438,9 +4439,42 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 class:"gs26-notification-stack",
                                 style: "width:100%; max-height:min(40vh, 280px); display:flex; flex-direction:column; gap:8px; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:auto; pointer-events:none; font-family:{dashboard_font_stack};",
                                 for n in notifications.read().iter() {
-                                    div {
+                                    super::toast::ToastFrame {
+                                        key: "{n.id}-{n.timestamp_ms}",
+                                        severity: "info",
+                                        // Every live popup auto-dismisses; the disconnect
+                                        // notice stays until the link is back.
+                                        ttl_ms: (!super::transport::network_metrics::is_ws_disconnect_notification(n)).then_some(NOTIFICATION_AUTO_DISMISS_MS),
                                         class:"gs26-message-card",
-                                        style: "display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid {theme.notification_border}; border-radius:10px; background:{theme.notification_background}; color:{theme.notification_text}; min-width:0; box-shadow:0 16px 40px rgba(0,0,0,0.35); pointer-events:auto; font-family:{dashboard_font_stack};",
+                                        style: "display:flex; align-items:center; gap:10px; padding:10px 12px; border:1px solid {theme.notification_border}; background:{theme.notification_background}; color:{theme.notification_text}; min-width:0; box-shadow:0 16px 40px rgba(0,0,0,0.35); pointer-events:auto; font-family:{dashboard_font_stack};",
+                                        dismiss_label: translate_text("Dismiss"),
+                                        on_close: {
+                                                let id = n.id;
+                                                let ts = n.timestamp_ms;
+                                                let mut notifications = notifications;
+                                                let mut dismissed_notifications = dismissed_notifications;
+                                                let mut unread_notification_ids = unread_notification_ids;
+                                                move |_manual: bool| {
+                                                    let mut v = notifications.read().clone();
+                                                    v.retain(|x| x.id != id);
+                                                    notifications.set(v);
+                                                    let mut unread = unread_notification_ids.read().clone();
+                                                    unread.retain(|x| *x != id);
+                                                    unread_notification_ids.set(unread);
+                                                    let mut ids = dismissed_notifications.read().clone();
+                                                    let item = DismissedNotification {
+                                                        id,
+                                                        timestamp_ms: ts,
+                                                    };
+                                                    if !ids.contains(&item) {
+                                                        ids.push(item);
+                                                        ids.sort_by_key(|x| (x.id, x.timestamp_ms));
+                                                        dismissed_notifications.set(ids.clone());
+                                                        persist_dismissed_notifications(&ids);
+                                                    }
+
+                                                }
+                                            },
                                         span { class:"gs26-message-body", style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-word;",
                                             if igt::is_simulated_message(&n.message) { span { class: "gs26-simulated-badge", "data-simulated": "true", style: "display:inline-block; margin-right:6px; padding:0 6px; border-radius:6px; background:#b91c1c; color:#fff; font-size:0.75em; font-weight:800; letter-spacing:0.04em;", "SIMULATED" } }
                                             {translate_text(&n.message)}
@@ -4463,36 +4497,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                                 onclick: {let cmd=action_cmd.to_string();let source=format!("notification:{}",n.id);move |event|{command_click(&source,&cmd,&event,false);}},
                                                 {translate_text(action_label)}
                                             }
-                                        }
-                                        super::dismiss::DismissButton {
-                                            label: translate_text("Dismiss"),
-                                            onclick: {
-                                                let id = n.id;
-                                                let ts = n.timestamp_ms;
-                                                let mut notifications = notifications;
-                                                let mut dismissed_notifications = dismissed_notifications;
-                                                let mut unread_notification_ids = unread_notification_ids;
-                                                move |_: MouseEvent| {
-                                                    let mut v = notifications.read().clone();
-                                                    v.retain(|x| x.id != id);
-                                                    notifications.set(v);
-                                                    let mut unread = unread_notification_ids.read().clone();
-                                                    unread.retain(|x| *x != id);
-                                                    unread_notification_ids.set(unread);
-                                                    let mut ids = dismissed_notifications.read().clone();
-                                                    let item = DismissedNotification {
-                                                        id,
-                                                        timestamp_ms: ts,
-                                                    };
-                                                    if !ids.contains(&item) {
-                                                        ids.push(item);
-                                                        ids.sort_by_key(|x| (x.id, x.timestamp_ms));
-                                                        dismissed_notifications.set(ids.clone());
-                                                        persist_dismissed_notifications(&ids);
-                                                    }
-
-                                                }
-                                            },
                                         }
                                     }
                                 }

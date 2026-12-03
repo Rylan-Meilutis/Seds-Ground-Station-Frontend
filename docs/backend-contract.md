@@ -286,7 +286,7 @@ Inbound (backend to UI), every variant the UI handles:
 | `BoardAbort` | `BoardAbortSnapshot` (same as `GET /api/board_abort`) | Board abort banners, launch gating |
 | `NetworkTopology` | same as `GET /api/network_topology` | Topology tab |
 | `Notifications` | `PersistentNotification[]` | Notification centre history (never pops up) |
-| `Notification` | `PersistentNotification` | One live popup (5 s), dedupe by `(id, timestamp_ms)` |
+| `Notification` | `PersistentNotification` | One live information popup, dedupe by `(id, timestamp_ms)`. It slides in, auto-dismisses after 5 s with a fade, and holds while the operator hovers, touches, presses or keyboard-focuses it (at least 2 s more after that ends). Example: the station's "Igniter fired: current rose to X A (estimated)" ([fixture](../tests/fixtures/backend-contract/websocket/notification-igniter-fired.json)) |
 | `Messages` | `PersistentNotification[]` | Messages tab |
 | `ActionPolicy` | same as `GET /api/action_policy` | Button enable/blink/reason. `controls[].disabled_reason` is the card's title and the line a try on the disabled card shows; `controls[].attempt_message` (optional, the proximity lock) marks a control the lock alone disables: the card shows a "Locked" badge and, only when tried, that one short line with `disabled_reason` behind (i) |
 | `FillTargets` | same as `GET /api/fill_targets` | Fill panel |
@@ -408,7 +408,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/alerts` | query `minutes` → `[{timestamp_ms, severity:"warning"\|"error", message, condition?}]` ([detail](backend-api.md#get-apialerts)) | seed, connect test | view_data | K |
 | POST | `/api/alerts/ack` | `{warning_timestamp_ms, error_timestamp_ms}` → `AlertAckStateMsg` ([detail](backend-api.md#post-apialertsack)) | alert badges | view_data | local ack only |
 | POST | `/api/alerts/history/clear` | `{confirm:true}` → `{history_cleared_through_ms, ...}` | Errors tab | admin or operator per backend | M |
-| GET | `/api/notifications` | → `PersistentNotification[]` ([detail](backend-api.md#get-apinotifications)) | seed | view_data | K |
+| GET | `/api/notifications` | → `PersistentNotification[]` ([detail](backend-api.md#get-apinotifications), [fixture](../tests/fixtures/backend-contract/notifications/igniter-fired.json)) | seed | view_data | K |
 | POST | `/api/notifications/{id}/dismiss` | empty → 2xx ([detail](backend-api.md#post-apinotificationsiddismiss)) | notification centre | view_data | local dismiss kept |
 | GET | `/api/messages` | → `PersistentNotification[]` ([detail](backend-api.md#get-apimessages)) | seed | view_data | K |
 | GET | `/api/boards` | → `{boards:[{board, board_label, sender_id, seen, packet_count, last_seen_ms?, age_ms?}]}` ([detail](backend-api.md#get-apiboards)) | seed, Connection tab | view_data | K |

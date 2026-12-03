@@ -534,6 +534,7 @@ Notes:
 - `persistent` defaults to `true` in the frontend
 - `action_label` and `action_cmd` are optional
 - users can clear visible local notification history from the Notifications tab; backend notifications can still return on the next `/api/notifications` or WebSocket `Notifications` payload unless dismissed server-side
+- every notification is information; only a live WebSocket `Notification` pops up. The popup (`toast.rs`) slides in, fades out after 5 s or when dismissed, and pauses while it is hovered, touched, pressed or holds keyboard focus (at least 2 s more after that ends); with reduced motion it does not slide and fades in 120 ms. The UI has no per-message styling or timing: the backend only sends the text, e.g. `Igniter fired: current rose to 5.9 A (estimated)`
 - frontend-generated WebSocket disconnect notifications are local-only, appear at most once during an outage, are not retained in notification history, and are removed automatically when the WebSocket reconnects
 
 ### `POST /api/alerts/ack`

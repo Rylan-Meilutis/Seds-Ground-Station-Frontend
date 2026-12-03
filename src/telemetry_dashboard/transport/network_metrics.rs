@@ -4,7 +4,9 @@ const WS_DISCONNECT_NOTIFICATION_PREFIX: &str = "GroundStation connection lost. 
 const RRLS_DISCONNECT_NOTIFICATION_PREFIX: &str = "RRLS connection lost. Reconnecting…";
 const LEGACY_WS_DISCONNECT_PREFIX: &str = "WebSocket disconnected.\nURL:";
 
-fn is_ws_disconnect_notification(notification: &PersistentNotification) -> bool {
+pub(in crate::telemetry_dashboard) fn is_ws_disconnect_notification(
+    notification: &PersistentNotification,
+) -> bool {
     notification
         .message
         .starts_with(WS_DISCONNECT_NOTIFICATION_PREFIX)

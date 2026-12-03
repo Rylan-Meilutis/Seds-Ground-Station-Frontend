@@ -31,7 +31,7 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
     let summary = view.summary(false, false);
     rsx! {
         if severity==Severity::Warning && !summary.snapshot_current {
-            div {class:"gs26-condition-status-unconfirmed",role:"status",style:"border:1px solid {theme.warning_border};color:{theme.warning_text};padding:10px;border-radius:10px;",
+            div {class:"gs26-condition-status-unconfirmed",role:"status",style:"border:1px solid {theme.warning_border};color:{theme.warning_text};padding:10px;border-radius:var(--gs-radius-lg,14px);",
                 "Current condition status is not confirmed yet. Acknowledging events does not confirm recovery."
             }
         }
@@ -49,7 +49,7 @@ pub(super) fn ConditionRows(severity: Severity, theme: ThemeConfig) -> Element {
             };
             rsx! {div {key:"{record.occurrence_id}",class:"gs26-condition-row","data-condition-key":"{record.key}","data-occurrence-id":"{record.occurrence_id}","data-condition-state":record.state_label(),
                 role:if resolved {"status"}else{"alert"},
-                style:"border:1px solid {border};background:{background};color:{color};padding:10px;border-radius:10px;",
+                style:"border:1px solid {border};background:{background};color:{color};padding:10px;border-radius:var(--gs-radius-lg,14px);",
                 strong {"{record.state_label()} · {record.source}"}
                 div {"{record.message}"}
                 small {"Raised {format_timestamp_ms_clock(record.raised_at_ms)}"}
