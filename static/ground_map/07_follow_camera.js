@@ -11,7 +11,8 @@ function snapFollowCameraTo(latLng) {
         }
         followCameraFrame = null;
     }
-    if (!followUserEnabled || Date.now() < suppressFollowCameraUntilMs) return;
+    // A jumpTo would end the viewer's gesture; following catches up when it ends (endMapGesture).
+    if (!followUserEnabled || Date.now() < suppressFollowCameraUntilMs || viewerGestureInProgress()) return;
     followCameraCenterLocked = true;
     markInternalCameraUpdate(120);
     try {
@@ -183,7 +184,7 @@ function followCameraDistancePx(latLng) {
 
 function scheduleFollowCameraUpdate(latLng) {
     if (!mapRuntimeActive || !groundMap || !Array.isArray(latLng)) return;
-    if (Date.now() < suppressFollowCameraUntilMs) return;
+    if (Date.now() < suppressFollowCameraUntilMs || viewerGestureInProgress()) return;
     if (followCameraDistancePx(latLng) <= FOLLOW_CAMERA_LOCK_DISTANCE_PX) {
         snapFollowCameraTo(latLng);
         return;
@@ -194,7 +195,7 @@ function scheduleFollowCameraUpdate(latLng) {
     followCameraLastFrameAt = performance.now();
     const step = safeMapCallback("follow camera frame", () => {
         const target = pendingFollowCameraLatLng;
-        if (!mapRuntimeActive || !groundMap || !followUserEnabled || !Array.isArray(target) || Date.now() < suppressFollowCameraUntilMs) {
+        if (!mapRuntimeActive || !groundMap || !followUserEnabled || !Array.isArray(target) || Date.now() < suppressFollowCameraUntilMs || viewerGestureInProgress()) {
             followCameraFrame = null;
             return;
         }
@@ -586,9 +587,9 @@ function animateUserMarkerTo(targetLatLng) {
 
 
 // ---- the view across the 2D/3D switch (station_ui/rendering/three/map-3d.js viewState/setViewState)
-/** The 2D view: {lat, lon, zoom, bearing, follow: idle | follow | user-up}; null before the map has one. */
+/** The 2D view: {lat, lon, zoom, bearing, pitch (degrees, 0 flat), follow: idle | follow | user-up}; null before the map has one. */
 function getGroundMapViewState() {
-    let lat = null, lon = null, zoom = null, bearing = mapBearingDeg;
+    let lat = null, lon = null, zoom = null, bearing = mapBearingDeg, pitch = 0;
     if (usingRasterFallback()) {
         lat = rasterFallbackCenterLat;
         lon = rasterFallbackCenterLon;
@@ -600,6 +601,7 @@ function getGroundMapViewState() {
             lon = center.lng;
             zoom = groundMap.getZoom();
             bearing = groundMap.getBearing();
+            pitch = Number(groundMap.getPitch && groundMap.getPitch()) || 0;
         } catch (e) {
             return null;
         }
@@ -609,7 +611,7 @@ function getGroundMapViewState() {
         zoom = lastMapView.zoom;
     }
     if (![lat, lon, zoom].every(Number.isFinite)) return null;
-    return {lat, lon, zoom, bearing: normalizeAngle(Number(bearing) || 0), follow: centerControlMode()};
+    return {lat, lon, zoom, bearing: normalizeAngle(Number(bearing) || 0), pitch, follow: centerControlMode()};
 }
 
 /** Takes a view (the 3D map's) as it is: centre, zoom, bearing and follow mode; no re-centring. */

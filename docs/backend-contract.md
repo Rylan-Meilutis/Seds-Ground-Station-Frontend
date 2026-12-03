@@ -1552,20 +1552,36 @@ The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
 `station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
 uses) and draws the rocket track coloured by flight phase, overlays, stations,
-the pad, the rocket and the viewer. Orbit by dragging one finger (dragging right
-raises the bearing, as MapLibre's rotate: the ground follows the finger). Pan by
-sliding two fingers, or with a right-drag or shift-drag: the pan grabs the ground,
-so the point under the fingers (the ray from the camera through their midpoint,
-cast onto the terrain) stays under them, and sliding up moves the view backwards,
-as in Google Maps. A two-finger gesture is one thing, decided from the fingers'
-first ~10 px of motion: a pan, a pinch (zoom) or a twist (turns the map with the
-fingers), so a pinch never drags the map and a pan never zooms. Scroll zooms;
-arrow keys orbit, `+`/`-` zoom, `R` refits. Panning and turning end following,
-zooming keeps it.
+the pad, the rocket and the viewer.
+
+Both views take the same gestures, a navigation app's (Google Maps, Apple Maps);
+the 2D map gets them from MapLibre's own handlers, the 3D view from `map-3d.js`:
+
+| Gesture | Effect |
+| --- | --- |
+| One-finger drag, left mouse drag | Pans by grabbing the ground: the point under the finger stays under it (3D: the ray through the finger cast onto the terrain), so sliding up moves the view backwards. A quick release flings the map on, slowing down. |
+| Pinch | Zooms about the fingers' midpoint (the ground under it stays under it and slides with it). |
+| Two-finger twist | Turns the map about the midpoint. A pinch turns only past a deliberate twist (25 px of arc), and a twist zooms only past a 7% spread. |
+| Two fingers sliding up or down together | Tilts: up towards the horizon, down towards straight down (0.5° a pixel; 2D up to 60°, 3D to nearly level). A tilt does nothing else. |
+| Two fingers sliding sideways together | Pans with the midpoint. |
+| Double tap, double click | Zooms in one level at the finger or cursor. |
+| Two-finger tap | Zooms out one level. |
+| Double tap held, then drag | Zooms: down zooms in, up zooms out (128 px a level). |
+| Scroll wheel, trackpad pinch | Zooms at the cursor. Sideways (or Shift) scrolling turns the map. |
+| Right-drag, Ctrl-drag, Shift-drag | Sideways turns the map (0.8° a pixel), up and down tilts it. |
+| Arrow keys / Shift+arrows | Pan / turn and tilt; `+`/`-` zoom; `R` refits (3D). |
+
+In 3D a two-finger gesture is one thing first, decided from the fingers' first
+~10 px of motion: a pinch, a twist, a tilt or a slide, so a pinch never turns or
+tilts by accident. Panning, turning and tilting end following; zooming (a pinch,
+a double tap, a two-finger tap, scrolling) keeps it and zooms about the viewer,
+who stays in the middle. A tap alone keeps following. A tilted 2D map hands its
+tilt to the 3D view (`getGroundMapViewState().pitch`); otherwise 3D keeps the
+tilt it last had.
 
 Both views have the same on-map controls, top right below the view buttons
 (`--gs26-map-ctrl-top`): zoom in/out, **locate** (off → follow me → follow me
-with the map turned to the device heading → off; dragging, panning or turning
+with the map turned to the device heading → off; panning, turning or tilting
 the map ends following) and the **compass** (shown when the map is turned; resets north up).
 The locate button shows its mode the same way in both views: off is an outline
 arrow on the theme's button colours; following is a filled arrow, white on a

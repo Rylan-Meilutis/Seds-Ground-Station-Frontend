@@ -25,11 +25,17 @@
 // station's heightmap next when the view moves away from the ground built so far.
 // Load and camera problems (no DEM, imagery tiles failing, a camera that is not a number or under the
 // ground, lost WebGL context) are queued, rate-limited, on window.__gs26_map3d_log for the app's log.
-// One-finger drag orbits the way MapLibre rotates: dragging right turns the map with the finger.
-// Two fingers grab the ground: the ground under them stays under them as they slide (sliding up
-// moves the view backwards), as do right- and shift-drags with a mouse. A two-finger gesture is a
-// pan, a pinch (zoom) or a twist (turn), decided from the fingers' first ~10 px of motion, so a pinch
-// never drags the map and a pan never zooms. Panning or turning ends following; zooming keeps it.
+// Gestures are a navigation app's (Google Maps, Apple Maps) and the 2D map's (MapLibre's own
+// handlers, static/ground_map/): one finger (or a left mouse drag) grabs the ground and pans, the
+// point under the finger staying under it, and a quick release flings the map on, slowing down. A
+// pinch zooms about the fingers' midpoint and a twist turns the map about it; both slide with the
+// midpoint. Two fingers sliding up or down together tilt the view. A two-finger gesture is decided
+// from the fingers' first ~10 px (pinch, twist, tilt or slide); a pinch then turns only past a
+// 25 px twist and a twist zooms only past a 7% spread, so a pinch never turns by accident, and a
+// tilt does nothing else. Double tap zooms in at the finger, a two-finger tap zooms out, and a
+// double tap held down zooms while dragging (down zooms in). Scroll zooms at the cursor (a trackpad
+// pinch too); a right-drag or Ctrl/Shift-drag turns (sideways) and tilts (up and down). Panning,
+// turning and tilting end following; zooming keeps it, about the viewer.
 // Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi.
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
@@ -60,8 +66,12 @@ export const GUIDE_COLOR = '#ef4444';
  * contrast, so hills read on the map and not only on the horizon.
  */
 export const TERRAIN_LIGHT = Object.freeze({sky: 1.61, sun: 3.0, direction: Object.freeze([-0.6 * Math.cos(35 * Math.PI / 180), Math.sin(35 * Math.PI / 180), 0.8 * Math.cos(35 * Math.PI / 180)])});
-/** One-finger orbit: radians of turn per pixel dragged. */
-export const ORBIT_RAD_PER_PX = 0.005;
+/** Mouse turn (right- or Ctrl/Shift-drag): radians of bearing per pixel sideways (MapLibre's 0.8 degrees). */
+export const ORBIT_RAD_PER_PX = 0.8 * Math.PI / 180;
+/** Tilt: radians per pixel up or down, for a mouse drag and two fingers alike (MapLibre's 0.5 degrees). */
+export const TILT_RAD_PER_PX = 0.5 * Math.PI / 180;
+/** The tilt range: from nearly straight down to nearly level (radians from straight down). */
+export const PHI_MIN = 0.12, PHI_MAX = 1.52;
 const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
 
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
@@ -69,19 +79,40 @@ export const normalizeDeg = d => ((d % 360) + 360) % 360;
 /** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
 export function bearingOfTheta(theta) {return normalizeDeg(deg(theta - Math.PI / 2));}
 export function thetaOfBearing(bearing) {return Math.PI / 2 + rad(bearing);}
+export const clampPhi = phi => Math.max(PHI_MIN, Math.min(PHI_MAX, phi));
 /**
- * One-finger orbit: dragging right raises the bearing, as MapLibre's rotate does, so the ground
- * under the finger follows it; dragging down tilts the view towards straight down.
+ * Mouse turn and tilt: dragging right raises the bearing, as MapLibre's rotate does, so the ground
+ * under the cursor follows it; dragging down tilts the view towards straight down.
  */
 export function orbitAngles(theta, phi, dx, dy) {
-  return {theta: theta + dx * ORBIT_RAD_PER_PX, phi: Math.max(0.12, Math.min(1.52, phi - dy * ORBIT_RAD_PER_PX))};
+  return {theta: theta + dx * ORBIT_RAD_PER_PX, phi: clampPhi(phi - dy * TILT_RAD_PER_PX)};
 }
+/** Two fingers sliding together by dy pixels (up is negative): up tilts towards the horizon. */
+export function tiltAngle(phi, dy) {return clampPhi(phi - dy * TILT_RAD_PER_PX);}
 
-// ---- two-finger gestures and grab-the-ground panning (pure; tests/map-3d-gestures.test.cjs)
-/** Per-finger pixels a two-finger gesture moves before it is decided (pan, zoom or rotate). */
+// ---- gestures and grab-the-ground panning (pure; tests/map-3d-gestures.test.cjs)
+/** Per-finger pixels a two-finger gesture moves before it is decided (pinch, twist, tilt or slide). */
 export const GESTURE_DECIDE_PX = 10;
-/** A twist counts this much against a pan or a pinch, so a sloppy pan never turns the map. */
+/** A twist counts this much against a slide or a pinch, so a sloppy slide never turns the map. */
 export const ROTATE_WEIGHT = 0.75;
+/** Once decided, a pinch also turns past this twist (arc pixels) and a twist also zooms past this spread (log2), as MapLibre. */
+export const ROTATE_JOIN_PX = 25, ZOOM_JOIN_LOG2 = 0.1;
+/** Taps (MapLibre's): a tap moves under 10 px and lasts under 500 ms; a second within 500 ms and 30 px is a double tap. */
+export const TAP_SLOP_PX = 10, TAP_MAX_MS = 500, DOUBLE_TAP_MS = 500, DOUBLE_TAP_PX = 30;
+/** A double tap held and dragged: 128 px down zooms in one level (MapLibre's), up zooms out. */
+export const TAP_DRAG_PX_PER_LEVEL = 128;
+/** Double tap, two-finger tap and the zoom buttons ease over this many milliseconds. */
+export const ZOOM_EASE_MS = 300;
+/** Scroll: pixels per zoom level for a wheel and for a trackpad pinch (ctrlKey), as MapLibre. */
+export const WHEEL_PX_PER_LEVEL = 450, PINCH_WHEEL_PX_PER_LEVEL = 100;
+/** Sideways (or Shift) scroll turns the map, as on the 2D map (WHEEL_ROTATE_DEG_PER_PIXEL). */
+export const WHEEL_ROTATE_DEG_PER_PX = 0.18;
+/**
+ * Fling after a pan: the release speed (px/ms, measured over the last FLING_SAMPLE_MS and capped
+ * like MapLibre's 1400 px/s) decays exponentially with FLING_TAU_MS; a release slower than
+ * FLING_MIN_SPEED, or after the finger rested FLING_REST_MS, does not fling.
+ */
+export const FLING = Object.freeze({sampleMs: 100, restMs: 50, minSpeed: 0.08, maxSpeed: 1.4, tauMs: 250, stopSpeed: 0.01});
 /** Midpoint, spacing and angle (screen radians, y down) of two fingers [[x, y], [x, y]]. */
 export function fingerPair(fingers) {
   const [a, b] = fingers;
@@ -99,23 +130,75 @@ export function twoFingerMotion(from, to) {
     zoom: Math.max(1, p.d) / Math.max(1, q.d), turn, from: p, to: q};
 }
 /**
+ * Two fingers sliding to tilt, as MapLibre's touchPitch: side by side (further apart across than
+ * up and down), each moving more up or down than sideways, both the same way.
+ */
+export function isTiltSlide(from, to) {
+  const a = [to[0][0] - from[0][0], to[0][1] - from[0][1]], b = [to[1][0] - from[1][0], to[1][1] - from[1][1]];
+  const sideBySide = Math.abs(from[1][0] - from[0][0]) >= Math.abs(from[1][1] - from[0][1]);
+  const vertical = v => Math.abs(v[1]) > Math.abs(v[0]);
+  return sideBySide && vertical(a) && vertical(b) && (a[1] > 0) === (b[1] > 0);
+}
+/**
  * What a two-finger gesture is, decided once from the fingers' motion since they went down:
- * 'pan', 'zoom' or 'rotate', whichever moved the fingers most (a tie is a pinch: one finger held
- * while the other moves away is a zoom); null until one passes threshold. A gesture does only what
- * it was decided as, so a pinch never drags the map and a pan never zooms.
+ * 'zoom' (a pinch), 'rotate' (a twist), 'tilt' (sliding up or down together) or 'pan' (sliding
+ * any other way), whichever moved the fingers most (a tie is a pinch: one finger held while the
+ * other moves away is a zoom); null until one passes threshold.
  * Touch screens report each finger's move on its own: the view decides once both fingers have
  * moved, or one alone has gone well past the threshold (gestureSettled).
  */
 export function classifyTwoFinger(from, to, threshold = GESTURE_DECIDE_PX) {
   const m = twoFingerMotion(from, to), rotate = m.rotate * ROTATE_WEIGHT, best = Math.max(m.pan, m.pinch, rotate);
   if (!(best >= threshold)) return null;
-  return best === m.pinch ? 'zoom' : best === m.pan ? 'pan' : 'rotate';
+  if (best === m.pinch) return 'zoom';
+  if (best === m.pan) return isTiltSlide(from, to) ? 'tilt' : 'pan';
+  return 'rotate';
+}
+/**
+ * What joins a decided gesture (pinch, twist or slide) since the fingers went down: zoom past a
+ * ZOOM_JOIN_LOG2 spread, a turn past a ROTATE_JOIN_PX twist (measured, as MapLibre, on the
+ * smaller spacing). A tilt is never joined.
+ */
+export function twoFingerJoins(from, to) {
+  const m = twoFingerMotion(from, to);
+  return {zoom: Math.abs(Math.log2(m.zoom)) >= ZOOM_JOIN_LOG2, rotate: Math.abs(m.turn) * Math.min(m.from.d, m.to.d) / 2 >= ROTATE_JOIN_PX};
 }
 /** Whether a two-finger gesture can be decided: both fingers reported a move, or one went 3x the threshold. */
 export function gestureSettled(from, to, threshold = GESTURE_DECIDE_PX) {
   const moved = from.map((p, i) => Math.hypot(to[i][0] - p[0], to[i][1] - p[1]));
   return (moved[0] > 0 && moved[1] > 0) || Math.max(...moved) >= 3 * threshold;
 }
+/** Whether a second tap (down at `at`, `ms` timestamp) makes a double tap with the last tap. */
+export function isDoubleTap(lastTap, at, ms, pointerType) {
+  return !!lastTap && lastTap.type === pointerType && ms - lastTap.t <= DOUBLE_TAP_MS && Math.hypot(at[0] - lastTap.x, at[1] - lastTap.y) <= DOUBLE_TAP_PX;
+}
+/** The camera distance factor for a scroll of dy pixels (a trackpad pinch when pinch): scrolling down zooms out. */
+export function wheelZoomFactor(dy, pinch = false) {return 2 ** (dy / (pinch ? PINCH_WHEEL_PX_PER_LEVEL : WHEEL_PX_PER_LEVEL));}
+/** The camera distance factor for a double tap held and dragged dy pixels: down zooms in. */
+export function tapDragZoomFactor(dy) {return 2 ** (-dy / TAP_DRAG_PX_PER_LEVEL);}
+/**
+ * The release velocity of a pan, [vx, vy] px/ms, from samples [[ms, x, y], ...]: over the last
+ * FLING.sampleMs, capped at FLING.maxSpeed; null when too slow or the finger rested before lifting.
+ */
+export function releaseVelocity(samples, nowMs) {
+  if (!samples?.length) return null;
+  const last = samples[samples.length - 1];
+  if (nowMs - last[0] > FLING.restMs) return null;
+  const first = samples.find(s => last[0] - s[0] <= FLING.sampleMs) || last, dt = last[0] - first[0];
+  if (!(dt > 0)) return null;
+  let vx = (last[1] - first[1]) / dt, vy = (last[2] - first[2]) / dt;
+  const speed = Math.hypot(vx, vy);
+  if (!(speed >= FLING.minSpeed)) return null;
+  if (speed > FLING.maxSpeed) {vx *= FLING.maxSpeed / speed;vy *= FLING.maxSpeed / speed;}
+  return [vx, vy];
+}
+/** How far a fling at velocity v has carried the ground after t ms: v * tau * (1 - e^(-t/tau)); it never passes v * tau. */
+export function flingOffset(v, tMs) {
+  const k = FLING.tauMs * (1 - Math.exp(-Math.max(0, tMs) / FLING.tauMs));
+  return [v[0] * k, v[1] * k];
+}
+/** Whether a fling at velocity v is still moving t ms after the release. */
+export function flingMoving(v, tMs) {return Math.hypot(v[0], v[1]) * Math.exp(-tMs / FLING.tauMs) > FLING.stopSpeed;}
 /**
  * Where a ray from `origin` along `dir` ([x, y, z], scene metres) meets the ground plane y = groundY,
  * as [x, z]. A ray that never meets it (at or above the horizon) or meets it farther than maxRange
@@ -127,6 +210,9 @@ export function rayGround(origin, dir, groundY, maxRange) {
   if (!(t >= 0) || t * across > maxRange) t = across > 1e-9 ? maxRange / across : 0;
   return [origin[0] + dir[0] * t, origin[2] + dir[2] * t];
 }
+/** The camera distance kept within what the view can show (80 m to 250 km). */
+export const clampDistance = d => Math.max(80, Math.min(250000, d));
+const validRect = r => !!r && r.width > 0 && r.height > 0;
 /** The locate button's next mode: off -> follow -> heading up (when a compass can answer) -> off. */
 export function nextFollowMode(mode, compass) {
   if (mode === 'follow') return compass ? 'user-up' : 'idle';
@@ -379,7 +465,7 @@ export class Map3dView {
     this.labels = []; this.stationLabels = []; this.follow = 'idle'; this.heading = null; this.user = null; this.liveRocket = null;
     const host = document.createElement('div');host.className = 'gs26-map3d';
     host.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:#0f172a;touch-action:none;user-select:none';
-    host.tabIndex = 0;host.setAttribute('role', 'application');host.setAttribute('aria-label', '3D map: terrain, flight track coloured by phase, predictions, stations, the rocket and you. Drag to orbit, two fingers or right-drag to pan, pinch or scroll to zoom.');
+    host.tabIndex = 0;host.setAttribute('role', 'application');host.setAttribute('aria-label', '3D map: terrain, flight track coloured by phase, predictions, stations, the rocket and you. Drag to move the map, pinch or scroll to zoom, twist two fingers to turn, slide two fingers up or down to tilt, double-tap to zoom in, tap with two fingers to zoom out. Right-drag or Ctrl-drag turns and tilts. Arrow keys move, Shift+arrows turn and tilt.');
     container.append(host);this.host = host;
     try {
       this.renderer = new T.WebGLRenderer({antialias: !opts.lowPower, alpha: false, powerPreference: 'low-power'});
@@ -434,7 +520,8 @@ export class Map3dView {
     if (window.__gs26_flight_track) this.doc = window.__gs26_flight_track;
     if (window.__gs26_map3d_buildings) this.buildingsDoc = window.__gs26_map3d_buildings;
     host.dataset.webgl = 'true';VIEWS.add(this);
-    const start = normalizeViewState(opts.viewState);if (start) this.setViewState(start);
+    // The whole state, so its tilt (the 2D map's, or 3D's last) is kept too.
+    if (normalizeViewState(opts.viewState)) this.setViewState(opts.viewState);
     this.rebuild();
   }
 
@@ -461,7 +548,7 @@ export class Map3dView {
   setViewState(state) {
     const v = normalizeViewState(state);if (!v) return false;
     this.pendingView = v;
-    if (Number.isFinite(state.tilt)) this.phi = Math.max(0.12, Math.min(1.52, state.tilt));
+    if (Number.isFinite(state.tilt)) this.phi = clampPhi(state.tilt);
     this.follow = v.follow;this.bearing = v.bearing;this.northAnim = null;
     const heightPx = this.host?.clientHeight || 600;
     this.distance = Math.max(80, Math.min(250000, distanceForZoom(v.zoom, v.lat, heightPx, this.camera?.fov || 50)));
@@ -558,7 +645,7 @@ export class Map3dView {
     if (this.follow === 'user-up') this.follow = 'follow';
     this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
   }
-  zoomBy(f) {this.distance = Math.max(80, Math.min(250000, this.distance * f));this.invalidate();}
+  zoomBy(f) {this.distance = clampDistance(this.distance * f);this.invalidate();}
 
   rebuildBuildings() {
     if (!this.renderer || !this.buildings) return;
@@ -889,76 +976,222 @@ export class Map3dView {
     const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 20;if (this.camera.position.y < ground) this.camera.position.y = ground;
     this.camera.lookAt(this.target);this.camera.updateMatrixWorld();
   }
+  /** The camera ray through a screen point (client pixels; `rect` the host's box): [origin, direction]. */
+  screenRay(p, rect) {
+    const o = this.camera.position, v = new T.Vector3((p[0] - rect.left) / rect.width * 2 - 1, 1 - (p[1] - rect.top) / rect.height * 2, 0.5).unproject(this.camera).sub(o);
+    return [[o.x, o.y, o.z], [v.x, v.y, v.z]];
+  }
+  /**
+   * The ground under a screen point, with the camera placed: {at: [x, y, z], groundY, maxRange}.
+   * The ray is cast onto the terrain where it lands (twice, so a slope is met near where it is).
+   */
+  groundUnder(p, rect) {
+    const maxRange = Math.max(1500, this.distance * 4), [origin, dir] = this.screenRay(p, rect);
+    let groundY = Number.isFinite(this.target.y) ? this.target.y : 0;
+    for (let i = 0; i < 2; i++) {const at = rayGround(origin, dir, groundY, maxRange), h = this.heightAt(at[0], at[1]);if (Number.isFinite(h)) groundY = h;}
+    const at = rayGround(origin, dir, groundY, maxRange);
+    return {at: [at[0], groundY, at[1]], groundY, maxRange};
+  }
+  /** Where a scene point is on screen (client pixels), with the camera placed; null behind the camera. */
+  screenOf(point, rect) {
+    this.placeCamera();
+    const v = new T.Vector3(point[0], point[1], point[2]).project(this.camera);
+    if (!(v.z < 1) || !Number.isFinite(v.x) || !Number.isFinite(v.y)) return null;
+    return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height];
+  }
   /**
    * Grab-the-ground pan: the ground under the screen point `from` (client pixels; `rect` the host's
    * box) moves to `to`. The ray is cast onto the terrain where it lands; the target then stands on
    * the ground there, and the shift is refined so the grabbed point stays under the finger on slopes.
    */
   panScreen(from, to, rect) {
-    if (!rect || !(rect.width > 0) || !(rect.height > 0)) return;
-    const maxRange = Math.max(1500, this.distance * 4);
-    const ray = p => {
-      const o = this.camera.position, v = new T.Vector3((p[0] - rect.left) / rect.width * 2 - 1, 1 - (p[1] - rect.top) / rect.height * 2, 0.5).unproject(this.camera).sub(o);
-      return [[o.x, o.y, o.z], [v.x, v.y, v.z]];
-    };
+    if (!validRect(rect)) return;
     this.placeCamera();
-    const [origin, dirFrom] = ray(from);
-    let groundY = Number.isFinite(this.target.y) ? this.target.y : 0;
-    for (let i = 0; i < 2; i++) {const at = rayGround(origin, dirFrom, groundY, maxRange), h = this.heightAt(at[0], at[1]);if (Number.isFinite(h)) groundY = h;}
-    const grabbed = rayGround(origin, dirFrom, groundY, maxRange);
+    const {at, groundY, maxRange} = this.groundUnder(from, rect), grabbed = [at[0], at[2]];
     for (let i = 0; i < 3; i++) {
       if (i) this.placeCamera();
-      const seen = rayGround(...ray(to), groundY, maxRange), dx = grabbed[0] - seen[0], dz = grabbed[1] - seen[1];
+      const seen = rayGround(...this.screenRay(to, rect), groundY, maxRange), dx = grabbed[0] - seen[0], dz = grabbed[1] - seen[1];
       if (!Number.isFinite(dx) || !Number.isFinite(dz)) return;
       this.target.x += dx;this.target.z += dz;
       const g = this.heightAt(this.target.x, this.target.z);if (Number.isFinite(g)) this.target.y = g;
       if (Math.hypot(dx, dz) < 0.01) break;
     }
   }
+  /** Puts the ground point `point` back under the screen point `p` (after a zoom or a turn moved it). */
+  reanchor(point, p, rect) {
+    const q = this.screenOf(point, rect);
+    if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-6) this.panScreen(q, p, rect);
+  }
+  /**
+   * Zoom by f (the camera distance multiplies by it) keeping the ground under the screen point `p`
+   * where it is; while following, about the viewer (the centre) instead, so following goes on.
+   */
+  zoomAround(p, f, rect) {
+    const next = clampDistance(this.distance * f);
+    if (this.follow !== 'idle' || !p || !validRect(rect)) {this.distance = next;return;}
+    this.placeCamera();const {at} = this.groundUnder(p, rect);
+    this.distance = next;this.reanchor(at, p, rect);
+  }
+  /**
+   * One step of a two-finger gesture from `prev` to `now`: zoom by the change in spacing and turn by
+   * the twist (each when on), about the fingers' midpoint, the ground under it sliding with it.
+   * While following, the view stays on the viewer (only a zoom is applied then).
+   */
+  twoFingerStep(prev, now, rect, {zoom = false, rotate = false} = {}) {
+    const m = twoFingerMotion(prev, now), anchor = this.follow === 'idle' && validRect(rect);
+    let at = null;if (anchor) {this.placeCamera();at = this.groundUnder(m.from.mid, rect).at;}
+    if (zoom) this.distance = clampDistance(this.distance * m.zoom);
+    // The map turns with the fingers (a clockwise twist turns it clockwise).
+    if (rotate) {this.theta -= m.turn;this.northAnim = null;}
+    if (at) this.reanchor(at, m.to.mid, rect);
+  }
+  /** Runs a gesture animation (a fling, an eased zoom): step(ms) each frame until it returns false. */
+  runGestureAnim(step) {
+    this.stopGestureAnim();
+    const raf = globalThis.requestAnimationFrame;if (typeof raf !== 'function') return;
+    const tick = () => {
+      this.gestureFrame = null;if (this.disposed) return;
+      const more = step(this.clock());this.invalidate();
+      if (more) this.gestureFrame = raf(tick);
+    };
+    this.gestureFrame = raf(tick);
+  }
+  stopGestureAnim() {if (this.gestureFrame != null) {globalThis.cancelAnimationFrame?.(this.gestureFrame);this.gestureFrame = null;}}
+  clock() {return typeof this.now === 'function' ? this.now() : performance.now();}
+  /** An eased zoom by f about the screen point `p` (double tap, two-finger tap, double click). */
+  zoomAroundEased(p, f, rect) {
+    const t0 = this.clock();let done = 0;
+    this.runGestureAnim(ms => {
+      const t = Math.min(1, (ms - t0) / ZOOM_EASE_MS), e = 1 - (1 - t) ** 3;
+      this.zoomAround(p, f ** (e - done), rect);done = e;
+      return t < 1;
+    });
+  }
+  /**
+   * The map carries on after a pan released at `at` with velocity v (px/ms), slowing down: as if
+   * the finger went on moving, so the ground it held stays under where the finger would be.
+   */
+  fling(at, v, rect) {
+    const t0 = this.clock();let off = [0, 0];
+    this.runGestureAnim(ms => {
+      const t = ms - t0, next = flingOffset(v, t);
+      this.panScreen([at[0] + off[0], at[1] + off[1]], [at[0] + next[0], at[1] + next[1]], rect);off = next;
+      return flingMoving(v, t);
+    });
+  }
   controls() {
-    const el = this.host, pointers = new Map();let last = null, pair = null;
+    const el = this.host, pointers = new Map();
+    // One pointer: {id, kind: pan | orbit | tapzoom, start, t0, rect, samples, moved, multi, second, twoTap}.
+    // Two: {start, prev, mode, zoom, rotate, rect, t0, moved, tap}.
+    let drag = null, pair = null, lastTap = null, wheelMode = null, wheelAt = -1e9;
     const orbit = (dx, dy) => {const a = orbitAngles(this.theta, this.phi, dx, dy);this.theta = a.theta;this.phi = a.phi;this.northAnim = null;};
-    // Dragging or turning the map ends following (zoom keeps it), as on the 2D map.
+    // Panning, turning or tilting the map ends following (zoom keeps it), as on the 2D map.
     const release = () => {if (this.follow !== 'idle') this.setFollowMode('idle');};
-    const zoom = f => {this.distance = Math.max(80, Math.min(250000, this.distance * f));};
-    // The host's box, read when a pan or a two-finger gesture starts (never during an orbit).
+    // The host's box, read when a gesture starts (never during one).
     const box = () => el.getBoundingClientRect();
+    const stamp = e => (Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : this.clock());
+    const startDrag = (id, at, ms, kind, extra = {}) => ({id, kind, start: at.slice(), t0: ms, rect: box(), samples: [[ms, at[0], at[1]]], moved: false, ...extra});
     el.addEventListener('pointerdown', e => {
-      el.setPointerCapture?.(e.pointerId);pointers.set(e.pointerId, [e.clientX, e.clientY]);
-      const pan = e.button === 2 || e.shiftKey;
-      last = {x: e.clientX, y: e.clientY, pan, rect: pan ? box() : null};
-      // Two fingers: a new gesture, decided from how they move (classifyTwoFinger).
-      if (pointers.size === 2) {const f = [...pointers.values()].map(p => p.slice());pair = {start: f, prev: f, mode: null, rect: box()};}
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      this.stopGestureAnim();
+      el.setPointerCapture?.(e.pointerId);
+      const at = [e.clientX, e.clientY], ms = stamp(e);pointers.set(e.pointerId, at);
+      if (pointers.size === 1) {
+        const type = e.pointerType || 'mouse', second = isDoubleTap(lastTap, at, ms, type);
+        // Right- or Ctrl/Shift-drag turns and tilts; a second tap held on a touch screen zooms.
+        const kind = e.button === 2 || e.ctrlKey || e.shiftKey ? 'orbit' : second && type !== 'mouse' ? 'tapzoom' : 'pan';
+        drag = startDrag(e.pointerId, at, ms, kind, {second, type});
+        if (!second) lastTap = null;
+      } else if (pointers.size === 2) {
+        // Two fingers: a new gesture, decided from how they move (classifyTwoFinger).
+        const f = [...pointers.values()].map(p => p.slice());
+        pair = {start: f, prev: f, mode: null, zoom: false, rotate: false, rect: box(), t0: ms, moved: false, tap: !!drag && !drag.moved && ms - drag.t0 < TAP_MAX_MS};
+        if (drag) drag.multi = true;lastTap = null;
+      }
     });
     el.addEventListener('pointermove', e => {
       if (!pointers.has(e.pointerId)) return;
-      const prev = pointers.get(e.pointerId);pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      const prev = pointers.get(e.pointerId), at = [e.clientX, e.clientY];pointers.set(e.pointerId, at);
       if (pointers.size >= 2) {
         if (!pair) return;
         const now = [...pointers.values()].slice(0, 2).map(p => p.slice());
+        if (now.some((p, i) => Math.hypot(p[0] - pair.start[i][0], p[1] - pair.start[i][1]) > TAP_SLOP_PX)) pair.moved = true;
         // Undecided, nothing moves; once decided, the motion so far is applied, so none is lost.
         if (!pair.mode && gestureSettled(pair.start, now)) pair.mode = classifyTwoFinger(pair.start, now);
         if (!pair.mode) return;
-        const m = twoFingerMotion(pair.prev, now);pair.prev = now;
-        if (pair.mode === 'zoom') zoom(m.zoom);
-        else if (pair.mode === 'pan') {release();this.panScreen(m.from.mid, m.to.mid, pair.rect);}
-        // The map turns with the fingers (a clockwise twist turns it clockwise).
-        else {release();this.theta -= m.turn;this.northAnim = null;}
-      } else if (last) {
-        const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
-        if (dx || dy) {release();last.pan ? this.panScreen(prev, [e.clientX, e.clientY], last.rect) : orbit(dx, dy);}
-      }
+        if (pair.mode === 'tilt') {
+          // A tilt does only that: the average slide up (negative) tilts towards the horizon.
+          release();this.phi = tiltAngle(this.phi, (now[0][1] - pair.prev[0][1] + now[1][1] - pair.prev[1][1]) / 2);this.northAnim = null;
+        } else {
+          const joins = twoFingerJoins(pair.start, now);
+          pair.zoom ||= pair.mode === 'zoom' || joins.zoom;pair.rotate ||= pair.mode === 'rotate' || joins.rotate;
+          if (pair.mode === 'pan' || pair.rotate) release();
+          this.twoFingerStep(pair.prev, now, pair.rect, {zoom: pair.zoom, rotate: pair.rotate});
+        }
+        pair.prev = now;
+      } else if (drag && drag.id === e.pointerId) {
+        const dx = at[0] - prev[0], dy = at[1] - prev[1], ms = stamp(e);
+        if (!dx && !dy) return;
+        drag.samples.push([ms, at[0], at[1]]);if (drag.samples.length > 32) drag.samples.splice(0, 16);
+        if (Math.hypot(at[0] - drag.start[0], at[1] - drag.start[1]) > TAP_SLOP_PX) drag.moved = true;
+        if (drag.kind === 'orbit') {release();orbit(dx, dy);}
+        // A double tap held: dragging down zooms in about where it was tapped (until it moves, it may still be a double tap).
+        else if (drag.kind === 'tapzoom') {if (drag.moved) this.zoomAround(drag.start, tapDragZoomFactor(dy), drag.rect);}
+        else {release();this.panScreen(prev, at, drag.rect);}
+      } else return;
       this.invalidate();
     });
-    const up = e => {pointers.delete(e.pointerId);if (pointers.size < 2) pair = null;if (!pointers.size) last = null;};
-    el.addEventListener('pointerup', up);el.addEventListener('pointercancel', up);
+    const up = (e, cancelled) => {
+      if (!pointers.has(e.pointerId)) return;
+      const at = pointers.get(e.pointerId), ms = stamp(e);pointers.delete(e.pointerId);
+      if (pair) {
+        // A two-finger tap zooms out once both fingers are up (nothing decided, nothing moved, quick).
+        const twoTap = !cancelled && pair.tap && !pair.mode && !pair.moved && ms - pair.t0 < TAP_MAX_MS ? {mid: fingerPair(pair.start).mid, rect: pair.rect, t0: pair.t0} : null;
+        if (pointers.size === 1) {
+          // The finger left goes on panning; no tap or fling comes of it.
+          const [id, rest] = [...pointers.entries()][0];
+          drag = {...startDrag(id, rest, ms, 'pan'), rect: pair.rect, multi: true, twoTap};
+        } else if (!pointers.size) drag = null;
+        if (pointers.size < 2) pair = null;
+        return;
+      }
+      if (pointers.size || !drag || drag.id !== e.pointerId) {if (!pointers.size) drag = null;return;}
+      const d = drag;drag = null;
+      if (cancelled) return;
+      const quick = !d.moved && ms - d.t0 < TAP_MAX_MS;
+      if (d.twoTap) {if (quick && ms - d.twoTap.t0 < TAP_MAX_MS) this.zoomAroundEased(d.twoTap.mid, 2, d.twoTap.rect);return;}
+      if (d.multi) return;
+      if (d.second && quick && d.kind !== 'orbit') {
+        // Double tap (or double click): zoom in one level at the point.
+        lastTap = null;this.zoomAroundEased(d.start, 0.5, d.rect);return;
+      }
+      if (quick && d.kind === 'pan') {lastTap = {x: at[0], y: at[1], t: ms, type: d.type};return;}
+      lastTap = null;
+      if (d.kind === 'pan' && d.moved) {const v = releaseVelocity(d.samples, ms);if (v) this.fling(at, v, d.rect);}
+    };
+    el.addEventListener('pointerup', e => up(e, false));el.addEventListener('pointercancel', e => up(e, true));
     el.addEventListener('contextmenu', e => e.preventDefault());
-    el.addEventListener('wheel', e => {e.preventDefault();zoom(Math.exp(e.deltaY * 0.0012));this.invalidate();}, {passive: false});
+    el.addEventListener('wheel', e => {
+      e.preventDefault();this.stopGestureAnim();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1, dx = (e.deltaX || 0) * unit, dy = (e.deltaY || 0) * unit, ms = stamp(e);
+      // A scroll gesture keeps what it started as (zoom or turn) until it pauses, as on the 2D map.
+      if (!wheelMode || ms - wheelAt > 300) wheelMode = !e.ctrlKey && (e.shiftKey ? Math.abs(dy) >= 1 : Math.abs(dx) >= 1 && Math.abs(dx) >= Math.abs(dy)) ? 'rotate' : 'zoom';
+      wheelAt = ms;
+      if (wheelMode === 'rotate') {release();this.bearing = this.bearing + (e.shiftKey ? dy : dx) * WHEEL_ROTATE_DEG_PER_PX;this.northAnim = null;}
+      else this.zoomAround([e.clientX, e.clientY], wheelZoomFactor(dy, e.ctrlKey), box());
+      this.invalidate();
+    }, {passive: false});
     el.addEventListener('keydown', e => {
-      const k = e.key, step = 30;
-      if (k === 'ArrowLeft') {release();orbit(-step, 0);} else if (k === 'ArrowRight') {release();orbit(step, 0);} else if (k === 'ArrowUp') orbit(0, -step); else if (k === 'ArrowDown') orbit(0, step);
-      else if (k === '+' || k === '=') zoom(0.8); else if (k === '-') zoom(1.25); else if (k === 'r' || k === 'R') this.fitCamera(); else return;
-      e.preventDefault();this.invalidate();
+      // As MapLibre's keyboard: arrows pan 100 px, Shift+arrows turn 15 degrees and tilt 10.
+      const k = e.key, arrows = {ArrowLeft: [100, 0], ArrowRight: [-100, 0], ArrowUp: [0, 100], ArrowDown: [0, -100]};
+      if (arrows[k] && e.shiftKey) {
+        release();if (k === 'ArrowLeft' || k === 'ArrowRight') this.bearing = this.bearing + (k === 'ArrowRight' ? 15 : -15);
+        else this.phi = clampPhi(this.phi + rad(k === 'ArrowUp' ? 10 : -10));
+        this.northAnim = null;
+      } else if (arrows[k]) {
+        const r = box(), c = [r.left + r.width / 2, r.top + r.height / 2];release();this.panScreen(c, [c[0] + arrows[k][0], c[1] + arrows[k][1]], r);
+      } else if (k === '+' || k === '=') this.zoomBy(0.5); else if (k === '-') this.zoomBy(2); else if (k === 'r' || k === 'R') this.fitCamera(); else return;
+      this.stopGestureAnim();e.preventDefault();this.invalidate();
     });
   }
 
@@ -1142,7 +1375,9 @@ export function setMapViewMode(container, mode, opts = {}) {
   // Into 3D where the 2D map is (a new view only: a mounted one keeps its own).
   if (!container.__gs26Map3d && opts.viewState === undefined) {
     let state = null;try {state = window.getGroundMapViewState?.() || null;} catch {}
-    if (state && Number.isFinite(lastTilt)) state = {...state, tilt: lastTilt};
+    // A 2D map tilted by hand gives 3D its tilt; a flat one, the tilt 3D last had.
+    if (state && Number.isFinite(state.pitch) && state.pitch >= 1) state = {...state, tilt: clampPhi(rad(state.pitch))};
+    else if (state && Number.isFinite(lastTilt)) state = {...state, tilt: lastTilt};
     opts = {...opts, viewState: state};
   }
   const view = mountMap3d(container, opts);

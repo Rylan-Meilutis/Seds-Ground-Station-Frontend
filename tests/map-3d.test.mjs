@@ -201,13 +201,13 @@ var usingRasterFallback=this.usingRasterFallback,normalizeAngle=this.normalizeAn
 function centerControlMode(){return followUserEnabled&&orientationMode==='user'?'user-up':followUserEnabled?'follow':'idle';}
 ${fnSrc};this.get=()=>JSON.stringify(getGroundMapViewState());this.apply=applyGroundMapViewState;this.state=()=>JSON.stringify({followUserEnabled,orientationMode,mapBearingDeg});`, box2d);
 const get2d = () => JSON.parse(box2d.get()), state2d = () => JSON.parse(box2d.state());
-assert.deepEqual(get2d(), {lat: 42.98, lon: -77.36, zoom: 13, bearing: 0, follow: 'idle'});
+assert.deepEqual(get2d(), {lat: 42.98, lon: -77.36, zoom: 13, bearing: 0, pitch: 0, follow: 'idle'}, 'the 2D view, with its tilt (pitch, flat here)');
 // 3D -> 2D: the 3D view (centred on the user, following, turned 37 degrees) is taken as it is.
 assert.equal(box2d.apply(view2d), true);
 assert.deepEqual(JSON.parse(JSON.stringify(fake.jumps.at(-1))), {center: [-77.364, 42.9625], zoom: 15.25, bearing: 37}, 'one jump to the same centre, zoom and bearing');
 assert.deepEqual(state2d(), {followUserEnabled: true, orientationMode: 'manual', mapBearingDeg: 37});
 assert.equal(box2d.followCalls, 1, 'following resumes on the user');
-assert.deepEqual(get2d(), view2d, '2D -> 3D reads back what 3D handed over');
+assert.deepEqual(get2d(), {...view2d, pitch: 0}, '2D -> 3D reads back what 3D handed over');
 box2d.apply({...view2d, follow: 'user-up'});assert.equal(get2d().follow, 'user-up');
 box2d.apply({...view2d, follow: 'idle', bearing: 0});assert.deepEqual(state2d(), {followUserEnabled: false, orientationMode: 'north', mapBearingDeg: 0});
 assert.equal(box2d.apply({lat: 'x'}), false);

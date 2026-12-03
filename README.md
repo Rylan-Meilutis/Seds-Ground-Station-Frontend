@@ -418,6 +418,26 @@ Provisioning profile defaults are intentionally separate:
 
 Distribution signing requires an `Apple Distribution:` identity that matches the distribution profile. Development signing requires an `Apple Development:` identity and a provisioning profile with provisioned devices.
 
+## Map Gestures
+
+The map tab's 2D and 3D views move the way Google Maps and Apple Maps do, the
+same in both and in live view and replays:
+
+- **One finger** (or a left mouse drag) pans: the ground under the finger stays
+  under it, and a quick release flings the map on.
+- **Pinch** zooms about your fingers; **twist** two fingers to turn the map
+  (a pinch turns only once you twist on purpose); **slide two fingers up or
+  down** to tilt it.
+- **Double tap** zooms in where you tap; **tap with two fingers** to zoom out;
+  **double tap and hold, then drag** down or up to zoom in or out.
+- With a mouse or trackpad: **scroll** or pinch zooms at the cursor;
+  **right-drag** (or Ctrl/Shift-drag) turns and tilts; sideways scrolling turns.
+  Arrow keys pan, Shift+arrows turn and tilt.
+- Panning, turning or tilting stops following your location; zooming keeps it.
+  The compass button puts north back up.
+
+Details and thresholds: [`docs/backend-contract.md` §12](docs/backend-contract.md#12-terrain-and-the-3d-map).
+
 ## Settings, Cache, And Map Prefetch
 
 The Settings overlay is split into tabs:

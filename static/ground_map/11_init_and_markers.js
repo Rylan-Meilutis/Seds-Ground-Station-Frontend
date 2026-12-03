@@ -176,10 +176,14 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
             scrollZoom: true,
             doubleClickZoom: true,
             boxZoom: false,
+            // Gestures as in Google Maps / Apple Maps and the 3D view (map-3d.js): one finger pans
+            // with a fling, a pinch zooms about the fingers and turns past a deliberate twist, two
+            // fingers sliding up or down tilt, double tap zooms in, a two-finger tap zooms out and a
+            // double tap held zooms while dragging; right- or Ctrl-drag turns and tilts.
             touchZoomRotate: true,
-            touchPitch: false,
-            pitchWithRotate: false,
-            maxPitch: 0,
+            touchPitch: true,
+            pitchWithRotate: true,
+            maxPitch: MAP_MAX_PITCH_DEG,
             attributionControl: false,
             cooperativeGestures: false,
             renderWorldCopies: false,
@@ -224,12 +228,12 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
     }
     if (groundMap.touchZoomRotate && typeof groundMap.touchZoomRotate.enable === "function") {
         groundMap.touchZoomRotate.enable();
-        if (typeof groundMap.touchZoomRotate.disableRotation === "function") {
-            groundMap.touchZoomRotate.disableRotation();
+        if (typeof groundMap.touchZoomRotate.enableRotation === "function") {
+            groundMap.touchZoomRotate.enableRotation();
         }
     }
-    if (groundMap.touchPitch && typeof groundMap.touchPitch.disable === "function") {
-        groundMap.touchPitch.disable();
+    if (groundMap.touchPitch && typeof groundMap.touchPitch.enable === "function") {
+        groundMap.touchPitch.enable();
     }
     addOverlayControls();
     logMapRuntimeBoundary("initGroundMap:after-addOverlayControls");
