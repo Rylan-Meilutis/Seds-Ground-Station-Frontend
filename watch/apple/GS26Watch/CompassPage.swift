@@ -23,9 +23,11 @@ import WatchCore
 /// app, a drag on the map pans it and stops following (WatchCore `MapDrag`;
 /// the map's drag wins over the page `TabView` inside the map); a swipe
 /// starting at the left or right edge changes page (without the map, every
-/// swipe does, as on other pages). Dragging the orientation button around the face
-/// turns the map (watchOS has no two-finger rotation). The button at
-/// 9 o'clock shows north and switches north-up / heading-up. The button at
+/// swipe does, as on other pages); a double tap zooms in one level at the
+/// finger (a single tap, the next target, waits for it). Dragging the
+/// orientation button around the face turns the map and stops following
+/// (watchOS has no two-finger rotation). The button at 9 o'clock shows north
+/// and switches north-up / heading-up (a tap keeps following). The button at
 /// 3 o'clock re-centres on the
 /// watch (while following: back to the fitted zoom). The watch dot carries
 /// a wedge for the way the watch faces and an arrow toward the target on
@@ -277,6 +279,7 @@ struct CompassPage: View {
                              predicted: t.predicted)
         }
         let pivot = CGPoint(x: size.width / 2, y: size.height / 2 + centerOffsetY)
+        let fit = fittedZoom(distanceM: selected.distanceM, user: user)
         ZStack {
             MapBackground(
                 tiles: link.tiles,
@@ -289,10 +292,16 @@ struct CompassPage: View {
             )
             // One finger on the map, as in a maps app: a drag pans it and
             // stops following, a drag from the left or right edge changes
-            // page, a tap selects the next target. A high-priority gesture,
-            // so inside the map the drag wins over the page TabView.
+            // page, a double tap zooms in at the finger, a tap selects the
+            // next target (it waits for a second tap, as SwiftUI's taps do).
+            // A high-priority drag, so inside the map it wins over the page
+            // TabView.
             Color.clear
                 .contentShape(Rectangle())
+                .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { location in
+                    zoomIn(at: location, pivot: pivot, viewCenter: camera.viewCenter(user: follow) ?? center,
+                           fit: fit)
+                }
                 .onTapGesture { selectNext(after: selected.id, in: targets) }
                 .highPriorityGesture(
                     DragGesture(minimumDistance: CGFloat(MapDrag.minimumDistance),
@@ -319,7 +328,7 @@ struct CompassPage: View {
                         }
                 )
                 .accessibilityHidden(true)
-            orientationButton(rotation: rotation, pivot: pivot)
+            orientationButton(rotation: rotation, pivot: pivot, viewCenter: camera.viewCenter(user: follow) ?? center)
                 .position(x: CGFloat(Self.controls.leftMargin) + Self.controlSize / 2, y: pivot.y)
             locateButton
                 .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2, y: pivot.y)
@@ -327,11 +336,26 @@ struct CompassPage: View {
         .coordinateSpace(name: Self.space)
     }
 
+    /// A double tap: one zoom level in at the finger (WatchCore
+    /// `moveAbout`: the ground under it stays put; while following, about
+    /// the watch, which stays in the middle). It is one crown detent, so
+    /// the crown stays in step.
+    private func zoomIn(at location: CGPoint, pivot: CGPoint, viewCenter: LatLon, fit: Double) {
+        let range = zoomRange
+        let next = MapCamera.crownOffset(crownOffset + MapCamera.doubleTapLevels, fit: fit, range: range)
+        guard next != crownOffset else { return }
+        let at = (x: Double(location.x - pivot.x), y: Double(location.y - pivot.y))
+        camera.moveAbout(levels: next - camera.zoomOffset, deg: 0, from: at, to: at, center: viewCenter, fit: fit,
+                         range: range, headingTrue: heading)
+        crownOffset = next
+    }
+
     /// North on screen (red tip); tap: north-up ↔ heading-up, free →
-    /// north-up; drag around the face: the map turns with the finger.
-    /// Without a heading it shows north-up with a faint ring: heading-up is
-    /// not available until a heading arrives.
-    private func orientationButton(rotation: Double, pivot: CGPoint) -> some View {
+    /// north-up, which keeps following; drag around the face: the map turns
+    /// with the finger and stops following (WatchCore `rotate`), as on the
+    /// phone. Without a heading it shows north-up with a faint ring:
+    /// heading-up is not available until a heading arrives.
+    private func orientationButton(rotation: Double, pivot: CGPoint, viewCenter: LatLon) -> some View {
         // Tap: switch orientation; drag around the face: turn the map.
         orientationFace(rotation: rotation).highPriorityGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
@@ -343,7 +367,7 @@ struct CompassPage: View {
                     let deg = MapTiles.turnDeg(pivot: (Double(pivot.x), Double(pivot.y)),
                                                from: (Double(from.x), Double(from.y)),
                                                to: (Double(value.location.x), Double(value.location.y)))
-                    camera.rotate(byDeg: deg, headingTrue: heading)
+                    camera.rotate(byDeg: deg, headingTrue: heading, from: viewCenter)
                     turnFrom = value.location
                 }
                 .onEnded { _ in

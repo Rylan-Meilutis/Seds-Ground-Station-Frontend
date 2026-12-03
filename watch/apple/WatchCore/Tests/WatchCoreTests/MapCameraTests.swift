@@ -93,8 +93,7 @@ final class MapCameraTests: XCTestCase {
                   orientation: MapOrientation(rawValue: o["orientation"] as? String ?? "") ?? .north,
                   center: latLon(o["center"]),
                   heldRotationDeg: d(o["held"]),
-                  zoomOffset: d(o["zoom_offset"]),
-                  panMode: o["pan_mode"] as? Bool ?? false)
+                  zoomOffset: d(o["zoom_offset"]))
     }
 
     func testCameraSequences() throws {
@@ -108,15 +107,17 @@ final class MapCameraTests: XCTestCase {
                 case "pan":
                     cam.pan(dx: d(op["dx"]), dy: d(op["dy"]), from: try XCTUnwrap(latLon(op["from"])),
                             zoom: d(op["zoom"]), headingTrue: heading)
-                case "rotate": cam.rotate(byDeg: d(op["deg"]), headingTrue: heading)
+                case "rotate":
+                    cam.rotate(byDeg: d(op["deg"]), headingTrue: heading, from: try XCTUnwrap(latLon(op["from"])))
                 case "orientation": cam.tapOrientation(headingAvailable: available)
                 case "locate": cam.tapLocate()
                 case "zoom": cam.zoomOffset += d(op["by"])
                 case "target": cam.targetChanged()
-                case "pan_mode": cam.togglePanMode(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
-                case "touch": cam.touchPan(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
-                case "idle": cam.endPanIfIdle(nowMs: (op["now_ms"] as? NSNumber)?.int64Value ?? 0)
-                case "leave": cam.endPanMode()
+                case "about":
+                    cam.moveAbout(levels: d(op["by"]), deg: d(op["deg"]), from: point(op["from_px"]),
+                                  to: point(op["to_px"]), center: try XCTUnwrap(latLon(op["center"])),
+                                  fit: d(op["fit"]), range: d(op["min"])...d(op["max"]), headingTrue: heading,
+                                  release: op["release"] as? Bool ?? false)
                 default: XCTFail("\(name): unknown op")
                 }
             }
@@ -127,7 +128,6 @@ final class MapCameraTests: XCTestCase {
             XCTAssertEqual(cam.zoomOffset, d(want["zoom_offset"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.rotationDeg(headingTrue: heading), d(want["rotation"]), accuracy: 1e-9, name)
             XCTAssertEqual(cam.headingUp(headingTrue: heading), want["heading_up"] as? Bool, name)
-            if let panMode = want["pan_mode"] as? Bool { XCTAssertEqual(cam.panMode, panMode, name) }
             if let center = latLon(want["center"]) {
                 assertLatLon(cam.center, center, name)
             } else {
@@ -168,13 +168,50 @@ final class MapCameraTests: XCTestCase {
         XCTAssertEqual(fresh.rotationDeg(headingTrue: 90), 270, accuracy: 1e-9)
     }
 
-    /// Pan mode is off by default: on the map page a swipe always changes page.
-    func testPanModeIsOffByDefault() {
-        XCTAssertFalse(MapCamera().panMode)
-        var cam = MapCamera()
-        cam.togglePanMode(nowMs: 0)
-        XCTAssertFalse(cam.panIdle(nowMs: MapCamera.panIdleMs - 1))
-        XCTAssertTrue(cam.panIdle(nowMs: MapCamera.panIdleMs))
+    /// Turning by hand (dragging the orientation button) stops following
+    /// where the view is; a tap on it (north-up / heading-up) keeps it.
+    func testManualTurnEndsFollowButOrientationTapKeepsIt() {
+        let here = LatLon(lat: 32.99, lon: -106.97)
+        var turned = MapCamera()
+        turned.rotate(byDeg: 10, headingTrue: 80, from: here)
+        XCTAssertFalse(turned.follow)
+        XCTAssertEqual(turned.center, here)
+        XCTAssertEqual(turned.orientation, .free)
+        // The map does not jump: the rotation goes on from the one drawn.
+        XCTAssertEqual(turned.rotationDeg(headingTrue: 80), normalizeDeg(-80 + 10), accuracy: 1e-9)
+        var tapped = MapCamera()
+        tapped.tapOrientation(headingAvailable: true)
+        XCTAssertTrue(tapped.follow)
+        XCTAssertEqual(tapped.orientation, .north)
+        tapped.tapOrientation(headingAvailable: true)
+        XCTAssertTrue(tapped.follow)
+        XCTAssertEqual(tapped.orientation, .heading)
+    }
+
+    /// A double tap zooms in one level at the finger: the ground under it
+    /// stays under it; while following, about the watch, which stays in the
+    /// middle.
+    func testDoubleTapZoomsInAtTheFinger() {
+        let range = 10.0...17.0
+        let here = LatLon(lat: 42.8864, lon: -78.8784)
+        var cam = MapCamera(follow: false, orientation: .free, center: here, heldRotationDeg: 30)
+        let tap = (x: 40.0, y: -30.0)
+        let ground = MapTiles.unproject(x: tap.x, y: tap.y, centerLat: here.lat, centerLon: here.lon, zoom: 14,
+                                        rotationDeg: 30)
+        cam.moveAbout(levels: MapCamera.doubleTapLevels, deg: 0, from: tap, to: tap, center: here, fit: 14,
+                      range: range, headingTrue: nil)
+        XCTAssertEqual(cam.viewZoom(fit: 14, range: range), 15, accuracy: 1e-12)
+        let center = cam.center ?? here
+        let at = MapTiles.screenOffset(lat: ground.lat, lon: ground.lon, centerLat: center.lat, centerLon: center.lon,
+                                       zoom: 15, rotationDeg: 30)
+        XCTAssertEqual(at.x, tap.x, accuracy: 1e-6)
+        XCTAssertEqual(at.y, tap.y, accuracy: 1e-6)
+        var following = MapCamera()
+        following.moveAbout(levels: MapCamera.doubleTapLevels, deg: 0, from: tap, to: tap, center: here, fit: 14,
+                            range: range, headingTrue: 80)
+        XCTAssertTrue(following.follow)
+        XCTAssertNil(following.center)
+        XCTAssertEqual(following.zoomOffset, 1, accuracy: 1e-12)
     }
 
     /// The crown's range is exactly the zoom range: every detent changes the
@@ -221,7 +258,13 @@ final class MapCameraTests: XCTestCase {
 
     /// A drag on the map pans it and leaves follow mode; one from the left or
     /// right edge changes page instead.
-    func testMapDragPansAndEdgesChangePage() {
+    func testMapDragPansAndEdgesChangePage() throws {
+        // The shared vectors (the Wear OS core checks the same ones).
+        for c in try cases("map_drag") {
+            let kind: MapDrag = MapDrag.kind(startX: d(c["start_x"]), width: d(c["width"]))
+            let want: [String: MapDrag] = ["pan": .pan, "left_edge": .leftEdge, "right_edge": .rightEdge]
+            XCTAssertEqual(kind, want[c["kind"] as? String ?? ""], c["name"] as? String ?? "")
+        }
         let width = 198.0
         XCTAssertEqual(MapDrag.kind(startX: 100, width: width), .pan)
         XCTAssertEqual(MapDrag.kind(startX: MapDrag.pageEdge + 1, width: width), .pan)

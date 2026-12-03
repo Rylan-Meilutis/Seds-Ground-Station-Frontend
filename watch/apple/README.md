@@ -7,8 +7,10 @@ watch action the station offers (six per screen, each button the name on
 one line, each with a Confirm/Cancel step that shows the command; the
 watch's own Actions switch is off until the user turns it on), an
 auto-cycle page, a recovery compass over a cached station map (tiles sent
-by the phone with `transferFile`; drag to pan, the Digital Crown zooms, a
-swipe from the screen edge changes page) and voice. The dashboard, cards and tabs can be rearranged on
+by the phone with `transferFile`; as in a maps app: drag to pan, the
+Digital Crown zooms, double tap to zoom in at the finger, a swipe from the
+screen edge changes page, and turning the map by hand with the orientation
+button stops following, while its tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
 the watch (touch and hold, drag), and the watch settings edited. Data comes from the
 phone, or from the station directly (URLSession, scoped watch token in the
 keychain) while the phone app is suspended. Protocol and behaviour:

@@ -60,6 +60,56 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("testCrownRangeHasNoDeadTravel", tests)
         self.assertIn("testMapDragPansAndEdgesChangePage", tests)
 
+    def test_apple_double_tap_zooms_and_a_turn_by_hand_ends_follow(self):
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        # The double tap comes first, so the single tap (next target) waits for it.
+        double = page.index(".onTapGesture(count: 2, coordinateSpace: .named(Self.space))")
+        single = page.index(".onTapGesture { selectNext(")
+        self.assertLess(double, single)
+        self.assertIn("MapCamera.doubleTapLevels", page)
+        self.assertIn("camera.moveAbout(levels:", page)
+        self.assertIn("camera.rotate(byDeg: deg, headingTrue: heading, from: viewCenter)", page)
+        core = read(APPLE / "WatchCore/Sources/WatchCore/MapCamera.swift")
+        self.assertNotIn("panMode", core)
+        tests = read(APPLE / "WatchCore/Tests/WatchCoreTests/MapCameraTests.swift")
+        self.assertIn("testManualTurnEndsFollowButOrientationTapKeepsIt", tests)
+        self.assertIn("testDoubleTapZoomsInAtTheFinger", tests)
+        self.assertIn('cases("map_drag")', tests)
+
+    def test_wear_map_pans_directly_like_the_apple_watch(self):
+        page = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
+        controls = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/MapControls.kt")
+        core = WEAR / "core/src/main/kotlin/com/ubseds/gs26/wear/core"
+        # No pan button or pan mode any more: one finger pans, the edges page.
+        for text in (page, controls, read(core / "MapCamera.kt")):
+            self.assertNotIn("panMode", text)
+            self.assertNotIn("PAN_IDLE", text)
+        self.assertNotIn("showPan", controls)
+        self.assertIn("MapDrag.kind(", controls)
+        self.assertIn("TwoFingers(", controls)
+        # Two fingers act about their midpoint; a double tap zooms in at the finger.
+        self.assertIn("camera.moveAbout(", page)
+        self.assertIn("onDoubleTap = if (showMap)", page)
+        self.assertIn("MapCamera.DOUBLE_TAP_LEVELS", page)
+        self.assertIn("camera.rotate(deg, headingTrue, center)", page)
+        self.assertIn(".onRotaryScrollEvent", page)
+        gesture = read(core / "MapGesture.kt")
+        for needle in ["const val ROTATE_JOIN = 25.0", "const val ZOOM_JOIN_LOG2 = 0.1", "const val PAGE_EDGE = 20.0"]:
+            self.assertIn(needle, gesture)
+        tests = WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core"
+        self.assertIn('cases("map_drag")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn("aPinchTurnsOnlyPast25PxOfArc", read(tests / "MapGestureTest.kt"))
+        # The Apple Watch uses the same edge width.
+        self.assertIn("public static let pageEdge = 20.0", read(APPLE / "WatchCore/Sources/WatchCore/MapCamera.swift"))
+
+    def test_map_vectors_have_no_pan_mode(self):
+        block = json.loads(read(ROOT / "watch/test-vectors.json"))["map_view"]
+        self.assertNotIn("pan_mode", json.dumps(block["camera"]))
+        names = {c["name"] for c in block["camera"]}
+        self.assertIn("rotate by hand goes free and stops following", names)
+        self.assertIn("double tap panned away zooms in at the tapped point", names)
+        self.assertTrue(block["map_drag"])
+
     def test_wear_page_places_every_line_in_its_row(self):
         page = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
         self.assertIn("CompassLayout.make(screen, MAP_CONTROLS, wanted)", page)
@@ -67,8 +117,9 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertNotIn('"STALE"', page)
         self.assertIn("banners.firstOrNull()", page)
         controls = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/MapControls.kt")
-        # MAP_CONTROLS matches the drawn buttons: 28 dp, 34 dp apart, 5 / 7 dp in.
-        for needle in ["CONTROL = 28.dp", "CONTROL_STEP = 34.dp", "padding(start = 5.dp)", "padding(end = 7.dp)"]:
+        # MAP_CONTROLS matches the drawn buttons: 28 dp, 5 / 7 dp in (the
+        # 34 dp step keeps the text band as on the Apple Watch).
+        for needle in ["CONTROL = 28.dp", "padding(start = 5.dp)", "padding(end = 7.dp)"]:
             self.assertIn(needle, controls)
         self.assertIn("size = 28.0, step = 34.0, leftMargin = 5.0, rightMargin = 7.0", page)
 

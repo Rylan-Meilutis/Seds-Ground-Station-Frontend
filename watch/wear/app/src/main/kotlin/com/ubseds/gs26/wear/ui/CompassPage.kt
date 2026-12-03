@@ -79,9 +79,10 @@ import androidx.compose.ui.platform.LocalView
 import com.ubseds.gs26.wear.core.MapCamera
 import com.ubseds.gs26.wear.core.MapGeometry
 import com.ubseds.gs26.wear.core.PositionSource
+import com.ubseds.gs26.wear.core.ScreenOffset
+import com.ubseds.gs26.wear.core.TwoFingerStep
 import com.ubseds.gs26.wear.hasHeadingSensor
 import kotlin.math.floor
-import kotlinx.coroutines.delay
 
 /**
  * Recovery compass. The watch's own GPS and rotation-vector sensor run only
@@ -98,15 +99,19 @@ import kotlinx.coroutines.delay
  * or by hand. Without a heading (no rotation-vector sensor, an unreliable
  * one, no reading yet) the map stays north-up, the orientation button shows
  * north-up and cannot turn heading-up on, and the dot has no facing wedge;
- * heading-up comes back when a heading arrives. Rotary
- * input zooms (a tick at every whole level, within the cached levels); two
- * fingers turn and pinch. One-finger swipes always belong to the pager, so
- * the page is left like any other: a drag pans (and stops following) only
- * in pan mode, turned on with the pan button (3 o'clock, upper; a check
- * mark ends it, as do the locate button, leaving the page and 10 s without
- * a drag; not offered with TalkBack). The button at 9 o'clock shows north
- * and switches north-up / heading-up (in pan mode drag it around to turn
- * the map); the lower one at 3 o'clock re-centres. The watch dot carries a wedge for the way
+ * heading-up comes back when a heading arrives. The gestures are a maps
+ * app's, as on the phone and the Apple Watch: a one-finger drag pans the map
+ * and stops following; a swipe starting at the left or right edge changes
+ * page (core `MapDrag`; the pager takes it); rotary input zooms (a tick at
+ * every whole level, within the cached levels); two fingers pinch and twist
+ * about their midpoint (core `TwoFingers`: a pinch turns only past 25 dp of
+ * arc, a twist zooms only past a 7% spread; a twist stops following, a
+ * pinch keeps it); a double tap zooms in one level at the finger, so a
+ * single tap (the next target) waits out the double-tap time. With TalkBack
+ * one finger never moves the map. The button at 9 o'clock shows north and
+ * switches north-up / heading-up (a tap keeps following); dragged around the
+ * face it turns the map and stops following. The one at 3 o'clock
+ * re-centres. The watch dot carries a wedge for the way
  * the watch faces and an arrow toward the target on screen. The text never
  * crosses the buttons (core `CompassLayout`): above them one banner, the
  * target name and one short status line (stale, saved position, predicted,
@@ -207,28 +212,28 @@ fun CompassPage(
             haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
     }
-    // Pan mode: off when the page is left or TalkBack runs, and after 10 s without a drag.
+    // With TalkBack its own swipes page: one finger never moves the map.
     val talkBack = rememberTouchExploration()
-    LaunchedEffect(visible, talkBack) { if (!visible || talkBack) camera = camera.endPanMode() }
-    LaunchedEffect(camera.panMode, camera.panTouchedMs) {
-        if (camera.panMode) {
-            delay(MapCamera.PAN_IDLE_MS)
-            camera = camera.endPanIfIdle(System.currentTimeMillis())
-        }
-    }
     // The gesture handlers read the camera state when they run, so every
     // move builds on the previous one.
-    val panMode by rememberUpdatedState(camera.panMode)
+    val panEnabled by rememberUpdatedState(!talkBack)
     val onPan by rememberUpdatedState { d: Offset ->
         camera.viewCenter(userPos ?: selectedPos)?.let { from ->
             camera = camera.pan(d.x.toDouble(), d.y.toDouble(), from, camera.viewZoom(fitZoom, zoomRange), headingTrue)
-                .touchPan(System.currentTimeMillis())
         }
     }
-    val onTwist by rememberUpdatedState { deg: Double, levels: Double ->
-        if (deg != 0.0) camera = camera.rotate(deg, headingTrue)
-        if (levels != 0.0) zoomBy(levels)
+    // A zoom and turn about a point (px from the view centre): two fingers, a double tap.
+    val moveAbout by rememberUpdatedState { levels: Double, deg: Double, from: ScreenOffset, to: ScreenOffset, release: Boolean ->
+        camera.viewCenter(userPos ?: selectedPos)?.let { center ->
+            val before = camera.viewZoom(fitZoom, zoomRange)
+            camera = camera.moveAbout(levels, deg, from, to, center, fitZoom, zoomRange, headingTrue, release)
+            // A tick at every whole zoom level, like the crown's detents.
+            if (floor(before) != floor(camera.viewZoom(fitZoom, zoomRange))) {
+                haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
     }
+    val onTwoFingers = { s: TwoFingerStep -> moveAbout(s.levels, s.deg, s.from, s.to, s.release) }
 
     Box(
         Modifier.fillMaxSize()
@@ -239,18 +244,30 @@ fun CompassPage(
             }
             .focusRequester(focus)
             .focusable()
-            .pointerInput(targets.size, selected) {
-                detectTapGestures(onTap = { step(1) }, onLongPress = { onLongPress() })
+            .pointerInput(targets.size, selected, showMap) {
+                // A tap: the next target. On the map a double tap zooms in one
+                // level at the finger (the single tap then waits out the
+                // double-tap time, as everywhere on Android).
+                detectTapGestures(
+                    onTap = { step(1) },
+                    onDoubleTap = if (showMap) {
+                        { p ->
+                            val at = ScreenOffset((p.x - size.width / 2f).toDouble(), (p.y - size.height / 2f).toDouble())
+                            moveAbout(MapCamera.DOUBLE_TAP_LEVELS, 0.0, at, at, false)
+                        }
+                    } else null,
+                    onLongPress = { onLongPress() },
+                )
             }
             .then(
                 if (showMap) {
-                    // Two fingers turn and pinch; one finger pans only in pan
-                    // mode, else the swipe goes to the pager.
+                    // One finger pans (from the edge it pages), two pinch and
+                    // twist about their midpoint.
                     Modifier.pointerInput(Unit) {
                         mapGestures(
-                            panMode = { panMode },
+                            panEnabled = { panEnabled },
                             onPan = { d -> onPan(d) },
-                            onTwist = { deg, levels -> onTwist(deg, levels) },
+                            onTwoFingers = { s -> onTwoFingers(s) },
                         )
                     }
                 } else {
@@ -294,7 +311,6 @@ fun CompassPage(
         if (showMap) {
             // One hint that needs the user; no tiles and no compass are icons.
             val hint = when {
-                camera.panMode -> "Drag to move the map" to Dim
                 !permitted && !fromPhone -> null
                 fromPhone -> "Phone GPS · no watch fix" to Amber
                 userPos == null -> "Waiting for watch GPS" to Dim
@@ -339,10 +355,11 @@ fun CompassPage(
                 rotationDeg = rotation,
                 headingUp = camera.headingUp(headingTrue),
                 headingAvailable = headingTrue != null,
-                showPan = !talkBack,
                 onOrientation = { camera = camera.tapOrientation(headingTrue != null) },
-                onTurn = { deg -> camera = camera.rotate(deg, headingTrue).touchPan(System.currentTimeMillis()) },
-                onPanMode = { camera = camera.togglePanMode(System.currentTimeMillis()) },
+                // Turning by hand stops following, as on the phone's map.
+                onTurn = { deg ->
+                    camera.viewCenter(userPos ?: selectedPos)?.let { center -> camera = camera.rotate(deg, headingTrue, center) }
+                },
                 onLocate = { camera = camera.tapLocate() },
             )
         }
@@ -550,7 +567,7 @@ private fun Arrow(deg: Double, color: Color, hollow: Boolean = false) {
     }
 }
 
-/** TalkBack (touch exploration) is on: pan mode is not offered, its swipes are TalkBack's. */
+/** TalkBack (touch exploration) is on: its swipes page, so one finger never moves the map. */
 @Composable
 private fun rememberTouchExploration(): Boolean {
     val context = LocalContext.current

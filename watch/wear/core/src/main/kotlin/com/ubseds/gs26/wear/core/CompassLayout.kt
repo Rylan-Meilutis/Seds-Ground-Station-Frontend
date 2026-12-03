@@ -38,7 +38,7 @@ enum class CompassLine(val key: String, val priority: Int, val top: Boolean) {
     /** One short line: stale, saved position, predicted, and the no-tiles / no-compass icons. */
     STATUS("status", 4, true),
 
-    /** One hint that needs the user (pan mode, phone GPS, waiting for GPS, look around, calibrate). */
+    /** One hint that needs the user (phone GPS, waiting for GPS, look around, calibrate). */
     HINT("hint", 5, false),
     DISTANCE("distance", 0, false),
 
