@@ -269,14 +269,20 @@ try {
         assert(moved.distance === start.distance && moved.phi === start.phi && moved.bearing === start.bearing, 'a one-finger pan does not zoom, tilt or turn');
         assert.equal(moved.follow, 'idle', 'a one-finger pan ends following');
       }
-      // A quick flick flings the map on after the finger lifts.
+      // A quick flick flings the map on after the finger lifts. A fling needs the lift within
+      // FLING.restMs (50 ms) of the last move; on a loaded machine the CDP round trips can exceed
+      // that, so the flick is tried up to three times and one fling is enough.
       {
-        await sleep(600);
-        await touch('touchStart', [[190, 600]]);
-        for (let i = 1; i <= 6; i++) {await touch('touchMove', [[190, 600 - 20 * i]]);await sleep(8);}
-        await touch('touchEnd', []);
-        const lifted = await where();await sleep(700);const later = await where();
-        assert(Math.hypot(later.target[0] - lifted.target[0], later.target[1] - lifted.target[1]) > 1, 'a flick carries the map on after the release');
+        let carried = 0;
+        for (let attempt = 0; attempt < 3 && carried <= 1; attempt++) {
+          await sleep(600);
+          await touch('touchStart', [[190, 600]]);
+          for (let i = 1; i <= 6; i++) {await touch('touchMove', [[190, 600 - 20 * i]]);await sleep(8);}
+          await touch('touchEnd', []);
+          const lifted = await where();await sleep(700);const later = await where();
+          carried = Math.hypot(later.target[0] - lifted.target[0], later.target[1] - lifted.target[1]);
+        }
+        assert(carried > 1, 'a flick carries the map on after the release');
       }
       // Two fingers sliding up together tilt towards the horizon and do nothing else.
       {

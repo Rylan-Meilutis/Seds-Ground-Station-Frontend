@@ -82,12 +82,21 @@ try {
     check(s.follow === 'idle', `one finger pans and ends following (${s.follow})`);
   }
   {
-    const before = await state();
-    await touch('touchStart', [[195, 500]]);
-    for (let i = 1; i <= 6; i++) {await touch('touchMove', [[195, 500 - 25 * i]]);await sleep(8);}
-    const released = await state();await touch('touchEnd', []);await settle();
-    const after = await state();
-    check(Math.abs(after.lat - released.lat) > 1e-6 && Math.abs(released.lat - before.lat) > 0, `a quick release flings the map on (${(after.lat - released.lat).toExponential(2)} deg)`);
+    // A fling needs the lift within RASTER_FLING.restMs (50 ms) of the last move; on a loaded
+    // machine the CDP round trips can exceed that, so the flick is tried up to three times.
+    let flung = false, moved = false, carried = 0;
+    for (let attempt = 0; attempt < 3 && !flung; attempt++) {
+      const before = await state();
+      await touch('touchStart', [[195, 500]]);
+      for (let i = 1; i <= 6; i++) {await touch('touchMove', [[195, 500 - 25 * i]]);await sleep(8);}
+      await touch('touchEnd', []);
+      const released = await state();await settle();
+      const after = await state();
+      moved = Math.abs(released.lat - before.lat) > 0;
+      carried = after.lat - released.lat;
+      flung = moved && Math.abs(carried) > 1e-6;
+    }
+    check(flung, `a quick release flings the map on (${carried.toExponential(2)} deg)`);
   }
 
   // ---- A pinch while following: zooms (fractional), keeps following, the viewer in the middle.
