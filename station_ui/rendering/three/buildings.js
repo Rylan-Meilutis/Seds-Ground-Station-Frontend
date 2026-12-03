@@ -402,6 +402,55 @@ export function pitchedRoof(pts, eave, top, shape) {
  * RGB bytes) and look ([facade layer, 1 on roofs]). heightAt(x, z) = terrain height; the base
  * stands on the lowest ground under the footprint.
  */
+/**
+ * A building's heights (local y) over its lowest ground: floor (its base when it starts above the
+ * ground), base (a little under the ground otherwise), top, and roofHeight, the pitched roof's
+ * rise (0 for a flat roof). Pitched roofs take their height from the roof levels, else a ~30 degree
+ * pitch, leaving 2 m of wall. buildTileGeometry draws with these, roofAt places markers with them.
+ */
+export function buildingLevels(b, pts, ground, style) {
+  const floor = ground + (b.min_height_m > 0 ? b.min_height_m : 0), base = b.min_height_m > 0 ? floor : ground - 0.5;
+  const top = ground + Math.max(b.height_m, b.min_height_m + 0.5), n = pts.length;
+  let roofHeight = 0;
+  if (!['flat', ''].includes(style.shape)) {
+    const short = Math.min(...pts.map((p, i) => Math.hypot(pts[(i + 1) % n][0] - p[0], pts[(i + 1) % n][1] - p[1])));
+    const rh = Math.min(style.roofLevels > 0 ? style.roofLevels * 3 : Math.min(8, Math.max(1, short * 0.29)), top - floor - 2);
+    if (rh >= 0.8) roofHeight = rh;
+  }
+  return {floor, base, top, roofHeight};
+}
+
+/** Whether a point (x, z) is inside a ring of [x, z] points (even-odd rule). */
+export function insideRing(pts, x, z) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i], [xj, zj] = pts[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * The roof under a point among one tile's buildings (local y), as buildTileGeometry draws them:
+ * the flat roof's height, or the eave of a pitched roof (a point under the slope is inside the
+ * building, never above it); the highest when footprints overlap. null when no footprint holds it.
+ */
+export function roofHeightAt(buildings, frame, heightAt, x, z, seedBase = 0) {
+  let best = null;
+  for (let bi = 0; bi < buildings.length; bi++) {
+    const b = buildings[bi], n = b.ring.length / 2, pts = new Array(n);
+    for (let k = 0; k < n; k++) pts[k] = frame.map(b.ring[2 * k], b.ring[2 * k + 1]);
+    if (!insideRing(pts, x, z)) continue;
+    let ground = Infinity, area = 0;
+    for (let k = 0; k < n; k++) {const p = pts[k], q = pts[(k + 1) % n], h = heightAt(p[0], p[1]); if (Number.isFinite(h) && h < ground) ground = h; area += p[0] * q[1] - q[0] * p[1];}
+    if (!Number.isFinite(ground) || Math.abs(area) < 1) continue;
+    const style = buildingStyle(b, Math.abs(area) / 2, n, seedBase + b.ring[0] * 31 + b.ring[1] * 17 + bi);
+    const lv = buildingLevels(b, pts, ground, style), roof = lv.top - lv.roofHeight;
+    if (best == null || roof > best) best = roof;
+  }
+  return best;
+}
+
 export function buildTileGeometry(T, buildings, frame, heightAt, seedBase = 0) {
   const buf = new TileBuffers();
   let drawn = 0, pitchedCount = 0, styled = 0;
@@ -419,16 +468,9 @@ export function buildTileGeometry(T, buildings, frame, heightAt, seedBase = 0) {
     if (area > 0) pts.reverse();
     const style = buildingStyle(b, Math.abs(area) / 2, n, seedBase + b.ring[0] * 31 + b.ring[1] * 17 + bi);
     if (b.look) styled++;
-    const floor = ground + (b.min_height_m > 0 ? b.min_height_m : 0), base = b.min_height_m > 0 ? floor : ground - 0.5;
-    const top = ground + Math.max(b.height_m, b.min_height_m + 0.5);
-    // Pitched roofs take their height from the roof levels, else a ~30 degree pitch, leaving 2 m of wall.
+    const {floor, base, top, roofHeight: rh} = buildingLevels(b, pts, ground, style);
     let roof = null, eave = top;
-    if (!['flat', ''].includes(style.shape)) {
-      const short = Math.min(...pts.map((p, i) => Math.hypot(pts[(i + 1) % n][0] - p[0], pts[(i + 1) % n][1] - p[1])));
-      let rh = style.roofLevels > 0 ? style.roofLevels * 3 : Math.min(8, Math.max(1, short * 0.29));
-      rh = Math.min(rh, top - floor - 2);
-      if (rh >= 0.8) {roof = pitchedRoof(pts, top - rh, top, style.shape); if (roof) {eave = top - rh; pitchedCount++;}}
-    }
+    if (rh > 0) {roof = pitchedRoof(pts, top - rh, top, style.shape); if (roof) {eave = top - rh; pitchedCount++;}}
     const wallH = eave - floor, levels = style.levels > 0 ? style.levels : Math.max(1, Math.round(wallH / STOREY_M));
     const storey = Math.max(0.5, wallH / levels) || STOREY_M;
     const wallLayer = LAYER[style.wall], wallTint = tintBytes(T, style.wallTint, style.jitter), bay = BAY_M[style.wall] || 3;
@@ -597,6 +639,27 @@ export class BuildingsLayer {
 
   setEnabled(on) {this.enabled = !!on; if (!this.enabled) this.group.visible = false;}
 
+  /**
+   * The roof over a point (local x/z), as drawn: {height (roofHeightAt over the tiles around it),
+   * entry (its tile)}, or null (no building there, no data). Markers stand on it while it is drawn
+   * (roofShown; map-3d.js). Kept per point until new data.
+   */
+  roofAt(x, z) {
+    if (!this.data || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const key = `${x.toFixed(1)},${z.toFixed(1)}`;
+    if (this.roofs?.has(key)) return this.roofs.get(key);
+    let best = null;
+    for (const e of this.entries) {
+      if (Math.hypot(x - e.frame.centre[0], z - e.frame.centre[1]) > e.frame.radius * 1.01) continue;
+      const h = roofHeightAt(e.tile.buildings, e.frame, this.heightAt || (() => 0), x, z, e.tile.x * 7919 + e.tile.y);
+      if (h != null && (!best || h > best.height)) best = {height: h, entry: e};
+    }
+    (this.roofs ||= new Map()).set(key, best);
+    return best;
+  }
+  /** Whether a roof from roofAt is drawn now (the layer on, its tile built and near the view). */
+  roofShown(roof) {return !!roof && this.enabled && this.group.visible && !!roof.entry.mesh?.visible;}
+
   /** Shows tiles near the view centre, builds a few more; returns true while builds are pending. */
   update(target, distance) {
     const show = this.lowPower ? BUILDINGS_DEFAULTS.lowPowerShowWithin_m : BUILDINGS_DEFAULTS.showWithin_m;
@@ -631,6 +694,6 @@ export class BuildingsLayer {
   }
 
   free(e) {if (!e.mesh) return; this.group.remove(e.mesh); e.mesh.geometry?.dispose?.(); e.mesh = null; this.stats.built--;}
-  clear() {for (const e of this.entries) this.free(e); this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0, styled: 0, imagery: this.stats?.imagery || 0};}
+  clear() {for (const e of this.entries) this.free(e); this.entries = []; this.data = null; this.roofs = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0, styled: 0, imagery: this.stats?.imagery || 0};}
   dispose() {this.clear(); this.material?.dispose(); this.material?.userData.empty.dispose(); this.facades?.dispose(); this.material = this.facades = null; this.group.removeFromParent?.();}
 }

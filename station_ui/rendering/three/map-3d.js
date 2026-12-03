@@ -14,8 +14,11 @@
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
 //   window.__gs26_user_alt/_alt_ref, __gs26_rocket_alt/_alt_ref, stations' alt_m/alt_ref   heights and their datum
-// Markers stand at their real height (converted to the terrain's datum by terrain.js) with a thin
-// line down to the ground and their height above it; without an altitude they sit on the ground.
+// The viewer and the live rocket stand at their real height (converted to the terrain's datum by
+// terrain.js) with a thin line down to the ground and their height above it; without an altitude
+// they sit on the ground. The stations and the pad never float: each stands on the ground or on the
+// roof of the building drawn under it (markerStandHeight, BuildingsLayer.roofAt); their GPS
+// altitude places nothing.
 // On-map controls match the 2D map's (static/ground_map/): zoom, locate (off -> follow me -> follow me
 // heading up -> off; dragging the map ends following) and the compass (reset north, shown when rotated).
 // The locate button's icons, labels and colours are the 2D map's (LOCATE_ICONS; tests/map-3d.test.mjs).
@@ -91,6 +94,12 @@ export function orbitAngles(theta, phi, dx, dy) {
 /** Two fingers sliding together by dy pixels (up is negative): up tilts towards the horizon. */
 export function tiltAngle(phi, dy) {return clampPhi(phi - dy * TILT_RAD_PER_PX);}
 
+/**
+ * The height a station marker stands at: the roof of the building drawn under it when there is one
+ * above the ground, else the ground (a point inside a footprint is on its roof or, under a pitched
+ * roof's slope, inside the building). Never a GPS altitude: markers never float.
+ */
+export function markerStandHeight(ground, roof) {return Number.isFinite(roof) && roof > ground ? roof : ground;}
 /** The camera distance kept within what the view can show (80 m to 250 km). */
 export const clampDistance = d => Math.max(80, Math.min(250000, d));
 const validRect = r => !!r && r.width > 0 && r.height > 0;
@@ -534,7 +543,7 @@ export class Map3dView {
   setShadow(on) {this.shadow = !!on;this.rebuildTrack();this.invalidate();}
   /** GET /api/buildings around the pad (null clears them). */
   setBuildings(doc) {this.buildingsDoc = doc && typeof doc === 'object' ? doc : null;this.rebuildBuildings();this.invalidate();}
-  setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.invalidate();}
+  setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.rebuildStations();this.invalidate();}
   /** The viewer's and the live rocket's positions from the window (Rust's js_update_markers). */
   readPositions() {
     const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;};
@@ -590,6 +599,8 @@ export class Map3dView {
     const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
     // Roofs show the ground's own imagery (terrain.js `imagery`), drawn as it arrives.
     this.buildings.setImagery(this.roofImagery());
+    // Station markers stand on these roofs.
+    this.rebuildStations();
     this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
     const doc = this.buildingsDoc;
     if (doc && this.origin && this.buildingsEnabled && stats.tiles) info3d('buildings-decoded', `${doc.lat_deg},${doc.lon_deg},${stats.buildings}`, `3D buildings: ${stats.buildings} buildings in ${stats.tiles} tiles ready around ${placeText(this.origin, doc.lat_deg, doc.lon_deg)}`);
@@ -930,38 +941,63 @@ export class Map3dView {
     const outline = makeLine([...pos, ...pos.slice(0, 3)], {color: style.color, opacity: style.opacity ?? 0.9, dashed: style.dashed});outline.name = `overlay-outline-${area.kind}`;this.overlayGroup.add(outline);
   }
 
+  /**
+   * Where a station marker stands at a local point: on the ground, or on the roof of the building
+   * drawn there (BuildingsLayer.roofAt / roofShown). {ground, roof} with roof null when none.
+   */
+  standAt(x, z) {
+    const ground = this.heightAt(x, z), roof = this.buildingsEnabled && this.buildings ? this.buildings.roofAt(x, z) : null;
+    return {ground, roof};
+  }
   rebuildStations() {
     if (!this.renderer) return;
     this.stationGroup.children.slice().forEach(c => {this.stationGroup.remove(c);disposeTree(c);});
-    this.stationMarkers = [];
+    this.stationMarkers = [];this.stationStands = [];
     if (!this.origin) return;
     const saved = this.markers;this.markers = this.stationMarkers;
-    // The pad: a flat ring on the terrain at the station's saved pad (its badge comes with the
-    // stations below), else at the scene origin with a plain label (the rocket glyph marks the rocket).
+    // Every station marker stands on the ground or on the roof of the building under it, never in
+    // the air: a station's GPS altitude (5-15 m vertical error, and the antenna's own height) is not
+    // used to place it, nor shown (it read as "42 m above ground" for an antenna on a roof).
+    // Each marker is a group at its stand height (markerStandHeight); the frame moves it between
+    // roof and ground as the building's tile is drawn or not (placeStations).
+    const stand = (x, z, name) => {
+      const g = new T.Group();g.name = name;const at = this.standAt(x, z);
+      g.position.set(x, markerStandHeight(at.ground, this.buildings?.roofShown(at.roof) ? at.roof.height : null), z);
+      this.stationGroup.add(g);this.stationStands.push({group: g, ...at});return g;
+    };
+    // The pad: a flat ring at the station's saved pad (its badge comes with the stations below),
+    // else at the scene origin with a plain label (the rocket glyph marks the rocket).
     const served = this.stations.find(s => s?.role === 'pad' && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon)));
     const padAt = (served && this.local(Number(served.lat), Number(served.lon), this.origin[2])) || null;
     const [padX, padZ] = padAt ? [padAt[0], padAt[2]] : [0, 0];
-    const padY = this.heightAt(padX, padZ);
+    const padStand = stand(padX, padZ, 'pad-stand');
     const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
-    pad.rotation.x = -Math.PI / 2;pad.position.set(padX, padY + 1.5, padZ);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;this.stationGroup.add(pad);
-    if (!padAt) this.markers.push({position: new T.Vector3(0, padY + 30, 0), label: 'Pad', color: PHASE_COLORS.pad});
-    // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) on a mast;
-    // the pad's badge sits over its ring.
+    pad.rotation.x = -Math.PI / 2;pad.position.set(0, 1.5, 0);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;padStand.add(pad);
+    if (!padAt) this.markers.push({position: new T.Vector3(0, 30, 0), stand: padStand, label: 'Pad', color: PHASE_COLORS.pad});
+    // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) over
+    // the marker; the pad's badge sits over its ring.
     this.stationLabelData = [];
     for (const s of this.stations.slice(0, 8)) {
       const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
-      const y = this.heightAt(l[0], l[2]);
-      if (s.role === 'pad') {this.stationLabelData.push({position: new T.Vector3(l[0], y + 30, l[2]), label: STATION_NAMES.pad, live: s.live === true, role: 'pad'});continue;}
-      // At the station's own height (its GPS altitude in the terrain's datum) when above the ground.
-      const at = this.placeMarker(lat, lon, orthometricHeight(s.alt_m, s.alt_ref, lat, lon));
-      const top = at ? at.position[1] : y, name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
-      const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(l[0], top + 15, l[2]);mast.name = 'station-' + (s.role || 'station');mast.userData = {aboveGround: at?.aboveGround || 0, clamped: at ? at.clamped : true};this.stationGroup.add(mast);
-      if (at && at.aboveGround > 0) {const drop = makeLine([l[0], top, l[2], l[0], y, l[2]], {color: '#f8fafc', opacity: 0.8});drop.name = 'drop-station-' + (s.role || 'station');this.stationGroup.add(drop);}
-      const height = aboveGroundText(at?.aboveGround);
-      this.stationLabelData.push({position: new T.Vector3(l[0], top + 42, l[2]), label: height ? `${name} · ${height}` : name, live: s.live === true, role: s.role});
+      const role = s.role || 'station', name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
+      const g = s.role === 'pad' && padAt ? padStand : stand(l[0], l[2], 'stand-' + role);
+      if (s.role !== 'pad') {
+        const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(0, 15, 0);mast.name = 'station-' + role;g.add(mast);
+      }
+      this.stationLabelData.push({position: new T.Vector3(0, s.role === 'pad' ? 30 : 42, 0), stand: g, label: s.role === 'pad' ? STATION_NAMES.pad : name, live: s.live === true, role: s.role});
     }
     this.markers = saved;
+  }
+  /**
+   * Each frame: a marker over a building stands on its roof while that building is drawn, else on
+   * the ground (the layer off, its tile not built or out of range). Moves only what changed.
+   */
+  placeStations() {
+    for (const st of this.stationStands || []) {
+      const y = markerStandHeight(st.ground, this.buildings?.roofShown(st.roof) ? st.roof.height : null);
+      if (st.group.position.y !== y) st.group.position.y = y;
+    }
   }
 
   renderLegend() {
@@ -1175,6 +1211,7 @@ export class Map3dView {
     this.sky.scale.setScalar(this.camera.far * 0.9 / 300000);
     // Buildings near the view centre (a few tiles built per frame until done).
     const pending = this.buildings?.update(this.target, this.distance);
+    this.placeStations();
     setData(this.host, 'buildingsShown', String(this.buildings?.group.visible ? this.buildings.stats.shown : 0));
     this.renderer.render(this.scene, this.camera);
     this.renderLabels(w, h);
@@ -1206,7 +1243,7 @@ export class Map3dView {
     while (this.labels.length < all.length) {const d = document.createElement('div');d.style.cssText = 'position:absolute;transform:translate(-50%,-120%);padding:1px 5px;border-radius:5px;background:#0f172acc;white-space:nowrap;font-size:11px';this.labelLayer.append(d);this.labels.push(d);}
     this.labels.forEach((d, i) => {
       const m = all[i];if (!m) {setStyle(d, 'display', 'none');return;}
-      const p = m.position.clone().project(this.camera);
+      const p = m.position.clone();if (m.stand) p.add(m.stand.position);p.project(this.camera);
       if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) {setStyle(d, 'display', 'none');return;}
       setStyle(d, 'display', 'block');setText(d, m.label);setStyle(d, 'borderLeft', `3px solid ${m.color}`);
       setStyle(d, 'left', `${((p.x + 1) / 2 * w).toFixed(1)}px`);setStyle(d, 'top', `${((1 - p.y) / 2 * h).toFixed(1)}px`);
@@ -1215,7 +1252,7 @@ export class Map3dView {
     const stations = this.stationLabelData || [];
     while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
     this.stationLabels.forEach((d, i) => {
-      const s = stations[i], at = s && screen(s.position);if (!at) {setStyle(d, 'display', 'none');return;}
+      const s = stations[i], at = s && screen(s.stand ? s.position.clone().add(s.stand.position) : s.position);if (!at) {setStyle(d, 'display', 'none');return;}
       setStyle(d, 'display', 'block');setText(d, s.label);setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
       setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
       setStyle(d, 'left', `${at[0].toFixed(1)}px`);setStyle(d, 'top', `${at[1].toFixed(1)}px`);

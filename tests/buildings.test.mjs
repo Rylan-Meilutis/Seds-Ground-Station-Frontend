@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {decodeBuildingsTile, decodeBuildingsDoc, tileToGps, tileFrame, buildTileGeometry, BuildingsLayer, BUILDINGS_DEFAULTS, BUILDINGS_ENCODING,
-  buildingStyle, facadePixels, FACADES, FACADE_SIZE, KINDS, WALL_MATERIALS, ROOF_MATERIALS, ROOF_SHAPES, pitchedRoof, STOREY_M} from '../station_ui/rendering/three/buildings.js';
+  buildingStyle, facadePixels, FACADES, FACADE_SIZE, KINDS, WALL_MATERIALS, ROOF_MATERIALS, ROOF_SHAPES, pitchedRoof, STOREY_M, roofHeightAt, insideRing} from '../station_ui/rendering/three/buildings.js';
+import {markerStandHeight} from '../station_ui/rendering/three/map-3d.js';
 import {gpsToLocal} from '../station_ui/rendering/three/replay-scene.js';
 import {imageryPlan, planUv, planTransform, localToGps} from '../station_ui/rendering/three/terrain.js';
 
@@ -241,3 +242,39 @@ assert(BUILDINGS_DEFAULTS.lowPowerShowWithin_m < BUILDINGS_DEFAULTS.showWithin_m
 layer.setData(null, toLocal, () => 0);assert.equal(layer.stats.tiles, 0);assert.equal(layer.update(centre, 100), false);
 layer.dispose();assert.equal(layer.material, null);
 console.log('PASS layer builds lazily near the view, shares one material, hides far out and frees distant tiles');
+
+// ---- markers stand on roofs: roofHeightAt / BuildingsLayer.roofAt (map-3d.js markerStandHeight)
+{
+  const sloped = (x, z) => 200 + x * 0.05; // terrain rising east
+  // A flat 12 m block and a small gabled house (four corners, house-sized, tagged gabled).
+  const tileBytes = encodeTile([{top: 12, base: 0, ring: square(1000, 1000, 600)}, {top: 9, base: 0, ring: square(2500, 2500, 120), look: {kind: 'house', shape: 'gabled'}}]);
+  const blocks = decodeBuildingsTile(tileBytes), map = frame.map;
+  const centreOf = (x0, s) => map(x0 + s / 2, x0 + s / 2);
+  const [bx, bz] = centreOf(1000, 600), corners = square(1000, 1000, 600).map(([x, y]) => map(x, y));
+  const lowest = Math.min(...corners.map(([x, z]) => sloped(x, z)));
+  const flat = roofHeightAt(blocks, frame, sloped, bx, bz, 0);
+  assert(Math.abs(flat - (lowest + 12)) < 1e-9, `a flat roof is 12 m over the footprint's lowest ground (${flat} vs ${lowest + 12})`);
+  const [hx, hz] = centreOf(2500, 120), houseLowest = Math.min(...square(2500, 2500, 120).map(([x, y]) => sloped(...map(x, y))));
+  const eave = roofHeightAt(blocks, frame, sloped, hx, hz, 0);
+  assert(eave < houseLowest + 9 && eave >= houseLowest + 2 - 1e-9, `a pitched roof gives its eave, never above the roof (${eave - houseLowest} m over the ground)`);
+  assert.equal(roofHeightAt(blocks, frame, sloped, ...map(200, 200), 0), null, 'open ground: no roof');
+  assert(insideRing([[0, 0], [10, 0], [10, 10], [0, 10]], 5, 5) && !insideRing([[0, 0], [10, 0], [10, 10], [0, 10]], 15, 5));
+  // The layer finds the roof through its tiles, keeps it per point and says whether it is drawn.
+  const layer = new BuildingsLayer(T, {});
+  const tileDoc = {available: true, format: 'gs26.buildings', version: 1, encoding: 'gs26-bldg-v2-base64', tile_zoom: 15, extent: 4096, tiles: [{x: tx, y: ty, data: Buffer.from(tileBytes).toString('base64')}]};
+  layer.setData(tileDoc, toLocal, sloped);
+  const roof = layer.roofAt(bx, bz);
+  assert(roof && Math.abs(roof.height - flat) < 1e-9 && layer.roofAt(bx, bz) === roof, 'roofAt: the drawn roof, cached');
+  assert.equal(layer.roofAt(...map(200, 200)), null);
+  assert.equal(layer.roofShown(roof), false, 'not drawn until its tile is built');
+  layer.update(new T.Vector3(bx, 0, bz), 1500);
+  assert.equal(layer.roofShown(roof), true, 'drawn once its tile is built near the view');
+  layer.setEnabled(false);assert.equal(layer.roofShown(roof), false, 'buildings off: no roof to stand on');
+  // The stand height: the roof when drawn and above the ground, else the ground; never a GPS height.
+  const ground = sloped(bx, bz);
+  assert.equal(markerStandHeight(ground, roof.height), roof.height);
+  assert.equal(markerStandHeight(ground, null), ground);
+  assert.equal(markerStandHeight(ground, ground - 3), ground, 'a roof under the ground (bad data) does not bury the marker');
+  layer.dispose();
+  console.log('PASS station markers stand on the ground or on the roof of the building drawn under them');
+}
