@@ -322,6 +322,44 @@ try {
     await page.close();
   }
 
+  // ---- 3c. Real station heights: the replies a station sent for UB North (GET /api/terrain/heightmap,
+  // 12 km at z11: 172.2-216.0 m; the inner 3 km at z13: 173.3-186.5 m), saved as fixtures. The mesh
+  // the view draws carries those heights: the relief in its vertices (curvature removed) is the
+  // documents' relief, and the height under each grid sample is the decoded value. Drawn at true
+  // scale (no exaggeration), so 13 m over 3 km looks flat, as it is.
+  {
+    const page = await openPage();
+    await setUser(page, PAD);
+    const live = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/terrain-live/${name}.json`, import.meta.url)));
+    const hm12 = live('heightmap-12km'), hm3 = live('heightmap-3km');
+    const r = await page.evaluate(async ({hm12, hm3}) => {
+      const m = await import('/three/map-3d.js'), t = await import('/three/terrain.js'), rs = await import('/three/replay-scene.js');window.__m = m;
+      const el = document.getElementById('gs26-map-3d'), view = m.setMapViewMode(el, '3d', {map2d: document.getElementById('ground-map'), lowPower: true});window.__view = view;
+      view.setFollowMode('idle');view.setOrigin([hm12.lat_deg, hm12.lon_deg, null]);view.setTerrain(hm12, {}, [hm12.lat_deg, hm12.lon_deg], hm3);
+      for (let i = 0; i < 200 && view.host.dataset.terrainSource !== 'dem'; i++) await new Promise(r => setTimeout(r, 50));
+      const relief = name => {const p = view.terrain.group.getObjectByName(name).geometry.getAttribute('position');let lo = Infinity, hi = -Infinity;
+        for (let i = 0; i < p.count; i++) {const y = p.getY(i) - t.curvatureDrop(Math.hypot(p.getX(i), p.getZ(i)));lo = Math.min(lo, y);hi = Math.max(hi, y);}return [lo, hi];};
+      // Every 9th sample of each grid (inside its edge): the drawn ground under it against the document's value.
+      let worst = 0;
+      for (const doc of [hm12, hm3]) {const d = t.decodeHeightmap(doc), n = d.size, step = d.extent_m / (n - 1);
+        for (let row = 0; row < n; row += 9) for (let col = 0; col < n; col += 9) {
+          const [lat, lon] = t.localToGps(d.lat, d.lon, -d.extent_m / 2 + col * step, d.extent_m / 2 - row * step), l = rs.gpsToLocal([lat, lon, d.heights[row * n + col]], view.origin);
+          // The near grid replaces the 12 km grid in its square; its own edge is stitched onto the 12 km grid.
+          if (doc === hm12 && Math.abs(l[0]) < 1600 && Math.abs(l[2]) < 1600) continue;
+          if (row === 0 || col === 0 || row === n - 1 || col === n - 1) continue;
+          worst = Math.max(worst, Math.abs(view.heightAt(l[0], l[2]) - l[1]));
+        }}
+      return {source: view.host.dataset.terrainSource, near: view.terrain.group.userData.near, nearRelief: relief('terrain-near'), farRelief: relief('terrain-far'), worst, origin: view.origin};
+    }, {hm12, hm3});
+    const span = ([lo, hi]) => hi - lo;
+    check(r.source === 'dem' && r.near?.gridSize === 129, `the station's 12 km and 3 km heightmaps build the DEM ground with the near grid (${r.source}, near ${r.near?.gridSize})`);
+    check(Math.abs(r.origin[2] - hm12.min_m) < 0.01, `with no track the scene sits at the DEM's lowest point (${r.origin[2]} m)`);
+    check(Math.abs(span(r.farRelief) - (hm12.max_m - hm12.min_m)) < 1, `the 12 km mesh has the document's relief: ${span(r.farRelief).toFixed(1)} m (station ${(hm12.max_m - hm12.min_m).toFixed(1)} m)`);
+    check(Math.abs(span(r.nearRelief) - (hm3.max_m - hm3.min_m)) < 1, `the near 3 km mesh has the document's relief: ${span(r.nearRelief).toFixed(1)} m (station ${(hm3.max_m - hm3.min_m).toFixed(1)} m)`);
+    check(r.worst < 0.6, `the drawn ground under each sampled DEM value is that value (worst ${r.worst.toFixed(2)} m)`);
+    await page.close();
+  }
+
   // ---- 4. No location: 3D still opens on the pad with ground.
   {
     const page = await openPage();

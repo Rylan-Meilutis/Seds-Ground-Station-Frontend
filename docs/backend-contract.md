@@ -1939,6 +1939,13 @@ brightness as before, and a slope turned 10° towards or away from the sun is
 about 13 % brighter or darker, so hills read across the map, not only on the
 horizon. Heights are never exaggerated: ground with little relief (a 6 km
 square at UB North spans 14 m in the station's z11 DEM) looks flat, as it is.
+The station's own replies for UB North (`tests/fixtures/terrain-live/`: the
+12 km square at z11, 172.2–216.0 m, and its inner 3 km at z13, 173.3–186.5 m)
+are drawn with exactly that relief: 43.8 m in the 12 km mesh and 13.2 m in the
+near mesh, each sampled DEM value within 0.1 m of the drawn ground
+(`tests/map-3d-view-browser.mjs`, section 3c). At true scale 13 m over 3 km is a
+slope of about a quarter of a degree, which neither the eye nor the sun's
+shading picks out; the relief is there, not lost.
 The app's log line for each heightmap gives its zoom, relief, coverage and
 `exact` (the station's `exact_fraction`: the share of samples from tiles at
 that zoom; the rest came from coarser cached tiles and are smoother).
