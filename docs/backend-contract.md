@@ -660,6 +660,14 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | PUT | `/api/recordings/{id}/sd/imports/{token}` | CSV body | same | send_commands | M |
 | DELETE | `/api/recordings/{id}/sd/imports/{token}` | none (abort) | same | send_commands | M |
 | POST | `/api/recordings/{id}/sd/imports/{token}/download` | body → result | same (network source) | send_commands | M |
+| POST | `/api/board_sd/uploads?filename=<name>[&capture=<id>]` | the raw file (`Content-Type: text/csv`) → `UploadResult` `{status: matched\|lead_up\|pending\|ambiguous\|no_capture\|invalid, upload_id, file, board, bytes, data_from_ms, data_to_ms, rows, already, capture?, matched_by?, candidates[], message}` (200 matched/lead_up, 202 pending/ambiguous/no_capture, 422 invalid); `station_ui/board-sd-upload.js` streams each File | Recordings › Upload board SD files (no recording selected; several files at once) | `upload_board_data` | M |
+| GET | `/api/board_sd/uploads` | → `{uploads:[Waiting], max_bytes, max_waiting, boards}` | same: files waiting for their capture or a choice | `upload_board_data` | M |
+| GET | `/api/board_sd/uploads/{upload_id}` | → `UploadResult` | (unattended clients) | `upload_board_data` | O |
+| POST | `/api/board_sd/uploads/{upload_id}/attach` | `{capture}` → `UploadResult` | same: the operator's choice | `upload_board_data` | M |
+| DELETE | `/api/board_sd/uploads/{upload_id}` | → 204 | same: drop a waiting file | `upload_board_data` | M |
+| GET | `/api/admin/upload-tokens` | → `[{id, label, issuer, created_ms, expires_at_ms, permissions}]` | same: board data upload tokens | admin | M |
+| POST | `/api/admin/upload-tokens` | `{label, ttl_hours}` → `{id, token, label, issuer, created_ms, expires_at_ms, permissions}` (token shown once) | same | admin | M |
+| POST | `/api/admin/upload-tokens/{id}/revoke` | `{}` → `{revoked}` | same | admin | M |
 | GET | `/api/recovery` | → `{recovery_marker_supported, clock_reset_request_supported, reset, clock, synchronized, clock_known?, persistence_error?, station, events[]}` | recovery marker | view_data | H |
 | POST | `/api/recovery/reached` | `{launch_session}` → `Event` | recovery marker | send_commands | M |
 | GET | `/api/recovery/export.{kind}` | `kind` = `csv` or `json`: `/api/recovery/export.csv`, `/api/recovery/export.json` | Recordings → exports | view_data | M |
@@ -667,7 +675,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview` | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
 | GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms` (optional window), `raster` (default `true`; `false` leaves the PNG charts and PDF report out; the UI does not send it, and an offline replay answers as the station does with `false`); ZIP | Flight review | view_data | M |
 | GET | `/api/burn_reports` | → `List` | Burn reports | view_data | M |
-| GET | `/api/burn_reports/{id}` | → `Report`: the computed motor data, including `tank_psi_max`, `environment` `{fill_kg, tank_psi_at_ignition, n2o_temp_c, n2o_temp_source, ambient_c, ambient_pa, ambient_source}` and `phases` (see "Burn phases" below) | Burn reports; the Motor & flight tab (`/api/flight_review/...` carries the same `report`) | view_data | M |
+| GET | `/api/burn_reports/{id}` | → `Report`: the computed motor data, including `tank_psi_max`, `environment` `{fill_kg, tank_psi_at_ignition, n2o_temp_c, n2o_temp_source, ambient_c, ambient_pa, ambient_source}`, `phases` (see "Burn phases" below), `coverage.htfp_sd`/`htfp_rows`, `tank_source` `{used: valve_board\|htfp\|none, reason, valve_board, htfp, secondary?}` and `tank_secondary_curve` (one tank PT per fire; the capture manifest's `details.tank_pressure_source` repeats `tank_source` and the Recordings panel shows it) | Burn reports; the Motor & flight tab (`/api/flight_review/...` carries the same `report`) | view_data | M |
 | GET | `/api/fire_archive` | → `Archive`: each fire also carries `tank_psi_max`, `chamber_peak_psi`, `phases` and the served `environment` (contract fixture `fire-archive/list`) | Fire archive | view_data | M |
 | PATCH | `/api/fire_archive/{id}` | patch → `Fire` | Fire archive | send_commands | M |
 | GET | `/api/fire_archive/{id}/thrust` | → `Curve` | Fire archive | view_data | M |
@@ -1403,6 +1411,9 @@ GroundStation26 (sibling repository):
 - GroundStation26 `docs/backend/contract-fixtures.md`: how fixtures are
   produced.
 - GroundStation26 `docs/vehicle-geometry.md`: `GET /api/vehicle/geometry`.
+- GroundStation26 `docs/integration/external-board-sd-format.md`: board SD
+  uploads without a recording id, the external-board (HTFP) file format,
+  board data upload tokens and the one-tank-PT-per-fire rule.
 - GroundStation26 `docs/backend/*.md`: feature documents named in section 5.
 
 ---
@@ -2122,6 +2133,14 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `PUT /api/recordings/{id}/sd/imports/{token}`
 - `DELETE /api/recordings/{id}/sd/imports/{token}`
 - `POST /api/recordings/{id}/sd/imports/{token}/download`
+- `POST /api/board_sd/uploads`
+- `GET /api/board_sd/uploads`
+- `GET /api/board_sd/uploads/{upload_id}`
+- `POST /api/board_sd/uploads/{upload_id}/attach`
+- `DELETE /api/board_sd/uploads/{upload_id}`
+- `GET /api/admin/upload-tokens`
+- `POST /api/admin/upload-tokens`
+- `POST /api/admin/upload-tokens/{id}/revoke`
 - `GET /api/recovery`
 - `POST /api/recovery/reached`
 - `GET /api/recovery/export.{kind}`

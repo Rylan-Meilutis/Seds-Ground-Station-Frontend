@@ -46,6 +46,21 @@ pub(crate) struct Coverage {
     pub gs_telemetry: bool,
     pub daq_rows: u64,
     pub gs_rows: u64,
+    /// An HTFP SD launch file is merged.
+    pub htfp_sd: bool,
+    pub htfp_rows: u64,
+}
+
+/// The fire's one tank PT (`tank_source`): which and why.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct TankSource {
+    /// `valve_board`, `htfp` or `none`.
+    pub used: String,
+    pub reason: String,
+    pub valve_board: String,
+    pub htfp: String,
+    pub secondary: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
@@ -283,6 +298,9 @@ pub(crate) struct Report {
     pub tank_psi_max: Option<f64>,
     pub phases: Option<Phases>,
     pub environment: Environment,
+    pub tank_source: Option<TankSource>,
+    /// The other tank PT, shown beside the chosen one (never combined).
+    pub tank_secondary_curve: Vec<[f64; 2]>,
 }
 
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
@@ -407,17 +425,41 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
             ),
         ));
     }
+    if let Some(t) = &r.tank_source {
+        let name = |s: &str| match s {
+            "valve_board" => "Valve Board PT",
+            "htfp" => "HTFP PT",
+            _ => "none",
+        };
+        rows.push((
+            "Tank pressure source".to_owned(),
+            match t.secondary.as_deref() {
+                Some(other) => format!(
+                    "{} ({}); {} shown as secondary",
+                    name(&t.used),
+                    t.reason,
+                    name(other)
+                ),
+                None => format!("{} ({})", name(&t.used), t.reason),
+            },
+        ));
+    }
     rows.extend(phase_rows(r.phases.as_ref()));
     rows.extend(environment_rows(&r.environment));
     let c = &r.coverage;
     rows.push((
         "Data".to_owned(),
         format!(
-            "DAQ SD {} ({} rows), GS telemetry {} ({} rows)",
+            "DAQ SD {} ({} rows), GS telemetry {} ({} rows){}",
             if c.daq_sd { "yes" } else { "no" },
             c.daq_rows,
             if c.gs_telemetry { "yes" } else { "no" },
-            c.gs_rows
+            c.gs_rows,
+            if c.htfp_sd {
+                format!(", HTFP SD yes ({} rows)", c.htfp_rows)
+            } else {
+                String::new()
+            }
         ),
     ));
     rows

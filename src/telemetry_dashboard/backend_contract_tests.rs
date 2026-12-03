@@ -774,3 +774,36 @@ fn proximity_status_decodes_with_the_stations_lists() {
             .is_some_and(|w| w.contains("distance cannot be checked"))
     );
 }
+
+#[test]
+fn board_sd_upload_replies_decode_with_the_upload_panel_types() {
+    use super::recording::board_sd_upload::{
+        IssuedUploadToken, UploadResult, UploadToken, WaitingList, result_line,
+    };
+    let matched: UploadResult = decode("board-sd/upload-matched");
+    assert_eq!(matched.status, "matched");
+    assert_eq!(matched.board.as_deref(), Some("HTFP"));
+    let capture = matched.capture.clone().expect("the fire it went to");
+    assert!(capture.id.is_some() && capture.covers_file && !capture.open);
+    assert!(capture.burn_report_id.is_some());
+    assert!(result_line(&matched).contains("matched to its fire"));
+    let again: UploadResult = decode("board-sd/upload-already");
+    assert!(again.already && again.status == "matched");
+    let none: UploadResult = decode("board-sd/upload-no-capture");
+    assert_eq!(none.status, "no_capture");
+    assert!(!none.candidates.is_empty() && none.candidates.iter().all(|c| c.id.is_some()));
+    let invalid: UploadResult = decode("board-sd/upload-invalid");
+    assert_eq!(invalid.status, "invalid");
+    assert!(!invalid.message.is_empty());
+    let waiting: WaitingList = decode("board-sd/uploads");
+    assert_eq!(waiting.uploads.len(), 1);
+    assert_eq!(waiting.uploads[0].status, "no_capture");
+    assert!(waiting.boards.iter().any(|b| b == "HTFP"));
+    assert!(waiting.max_bytes > 0 && waiting.max_waiting > 0);
+    let issued: IssuedUploadToken = decode("board-sd/upload-token-issued");
+    assert!(issued.token.starts_with("gsu1."));
+    assert_eq!(issued.permissions, vec!["upload_board_data".to_string()]);
+    let tokens: Vec<UploadToken> = decode("board-sd/upload-tokens");
+    assert_eq!(tokens.len(), 1);
+    assert_eq!(tokens[0].label, "HTFP UI");
+}

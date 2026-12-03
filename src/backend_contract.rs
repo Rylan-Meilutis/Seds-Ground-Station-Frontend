@@ -186,6 +186,13 @@ pub(crate) const COVERED: &[&str] = &[
     "websocket/flight-state-in-flight",
     "websocket/resource",
     "websocket/resource-snapshot",
+    "board-sd/upload-already",
+    "board-sd/upload-invalid",
+    "board-sd/upload-matched",
+    "board-sd/upload-no-capture",
+    "board-sd/upload-token-issued",
+    "board-sd/upload-tokens",
+    "board-sd/uploads",
     "websocket/station-mode-changed",
 ];
 

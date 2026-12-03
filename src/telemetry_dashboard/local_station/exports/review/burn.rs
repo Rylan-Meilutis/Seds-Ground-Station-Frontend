@@ -4,6 +4,7 @@
 //! files come from the bundle ([`Model`]) instead of the station's build.
 use super::merge::{self, Channel, Sample, Source};
 use super::phases;
+use super::tank_source;
 use super::thrust::{self, Flag};
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
@@ -74,6 +75,11 @@ pub struct Coverage {
     pub gs_telemetry: bool,
     pub daq_rows: usize,
     pub gs_rows: usize,
+    /// An external board's (HTFP) SD launch file is merged.
+    #[serde(default)]
+    pub htfp_sd: bool,
+    #[serde(default)]
+    pub htfp_rows: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,6 +158,12 @@ pub struct BurnReport {
     /// The conditions at the fire.
     #[serde(default)]
     pub environment: Environment,
+    /// Which tank PT `tank_curve` and the tank values come from, and why.
+    #[serde(default)]
+    pub tank_source: Option<tank_source::TankSource>,
+    /// The other tank PT (`tank_source.secondary`), 0.1 s bin medians.
+    #[serde(default)]
+    pub tank_secondary_curve: Vec<[f64; 2]>,
 }
 
 /// GroundStation26 `burn_report::Environment`.
@@ -361,6 +373,12 @@ pub(crate) struct Inputs {
     pub channels: HashMap<Channel, Vec<Sample>>,
     /// Main valve open (VB VALVE_STATE valve 0) times seen.
     pub valve_open_ms: Vec<i64>,
+    /// An external board's (HTFP) tank PT: a second tank source.
+    pub htfp_tank: Vec<Sample>,
+    /// The external board's file says `tank_pressure_disabled=1`.
+    pub htfp_tank_disabled: bool,
+    /// Valve Board tank PT sensor fault reports (F/S/I warnings) seen, network ms.
+    pub vb_sensor_faults: Vec<i64>,
 }
 
 impl Inputs {
@@ -588,7 +606,52 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             ),
         ));
     }
-    let tank = rel(Channel::Tank);
+    // One tank PT per fire: the Valve Board's when present and healthy,
+    // else the HTFP's; the other is kept as the secondary trace.
+    let vb_tank = rel(Channel::Tank);
+    let htfp_tank: Vec<(f64, f64)> = inputs
+        .htfp_tank
+        .iter()
+        .filter(|s| s.t_ms >= t0 - PRE_MS && s.t_ms <= t0 + POST_MS && s.value.is_finite())
+        .map(|s| ((s.t_ms - t0) as f64 / 1000.0, s.value))
+        .collect();
+    let vb_faults = inputs
+        .vb_sensor_faults
+        .iter()
+        .filter(|t| **t >= t0 - PRE_MS && **t <= t0 + POST_MS)
+        .count();
+    let tank_choice = tank_source::select(
+        &vb_tank,
+        &htfp_tank,
+        vb_faults,
+        inputs.htfp_tank_disabled,
+        thrust.burn_end_s,
+    );
+    let (tank, secondary_tank) = if tank_choice.used == tank_source::HTFP {
+        (htfp_tank, vb_tank)
+    } else {
+        (vb_tank, htfp_tank)
+    };
+    let tank_secondary_curve = if tank_choice.secondary.is_some() {
+        binned(&secondary_tank, 12.0)
+    } else {
+        Vec::new()
+    };
+    if tank_choice.used == tank_source::HTFP {
+        flags.push(Flag::new(
+            "tank_pt_htfp",
+            "info",
+            format!("tank pressure from the HTFP: {}", tank_choice.reason),
+        ));
+    } else if tank_choice.used == tank_source::VALVE_BOARD
+        && tank_choice.valve_board != tank_source::Health::Healthy
+    {
+        flags.push(Flag::new(
+            "tank_pt_suspect",
+            "warn",
+            format!("tank pressure: {}", tank_choice.reason),
+        ));
+    }
     let tank_at = median(
         tank.iter()
             .filter(|(t, _)| *t >= -1.5 && *t <= -0.05)
@@ -673,13 +736,21 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             .filter(|s| s.source == source && (s.t_ms - t0).abs() <= POST_MS)
             .count()
     };
+    let htfp_rows = count(Source::HtfpSd)
+        + inputs
+            .htfp_tank
+            .iter()
+            .filter(|s| (s.t_ms - t0).abs() <= POST_MS)
+            .count();
     let coverage = Coverage {
         daq_sd: count(Source::DaqSd) > 0,
         gs_telemetry: count(Source::GsTelemetry) > 0,
         daq_rows: count(Source::DaqSd),
         gs_rows: count(Source::GsTelemetry),
+        htfp_sd: htfp_rows > 0,
+        htfp_rows,
     };
-    if !coverage.daq_sd {
+    if !coverage.daq_sd && !coverage.htfp_sd {
         flags.push(Flag::new("telemetry_only", "info", "computed from the station telemetry alone; the DAQ SD launch file has not been merged yet"));
     }
     if meta.simulated {
@@ -689,7 +760,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             "HITL or simulator data: excluded from the motor fit by default",
         ));
     }
-    let status = if coverage.daq_sd {
+    let status = if coverage.daq_sd || coverage.htfp_sd {
         Status::Final
     } else {
         Status::Provisional
@@ -743,6 +814,8 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
             Some((thrust.kg50_pre_kg * 1000.0).round() / 1000.0),
             tank_at.map(|p| (p * 10.0).round() / 10.0),
         ),
+        tank_source: Some(tank_choice),
+        tank_secondary_curve,
     })
 }
 
