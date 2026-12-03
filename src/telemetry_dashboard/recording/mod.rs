@@ -3,6 +3,7 @@
 // Files here name dashboard-level items through `super::`.
 use super::*;
 
+pub(super) mod board_sd_upload;
 pub(super) mod recording_download;
 pub(super) mod recording_store_view;
 pub(super) mod report_studio;

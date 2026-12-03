@@ -174,6 +174,11 @@ pub fn can_view_data() -> bool {
     is_admin() || current_status().permissions.view_data
 }
 
+/// May upload board SD files (`upload_board_data`).
+pub fn can_upload_board_data() -> bool {
+    is_admin() || current_status().permissions.upload_board_data
+}
+
 pub fn can_view_actions() -> bool {
     is_admin() || current_status().permissions.send_commands
 }

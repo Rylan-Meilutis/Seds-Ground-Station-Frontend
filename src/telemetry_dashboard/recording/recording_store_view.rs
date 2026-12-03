@@ -52,6 +52,22 @@ pub(super) struct Manifest {
     pub rows: BTreeMap<String, i64>,
     #[serde(default)]
     pub board_sd: Vec<BoardSdEntry>,
+    /// `tank_pressure_source`: the fire's one tank PT (burn report `tank_source`).
+    #[serde(default)]
+    pub details: serde_json::Value,
+}
+
+/// "Tank pressure: Valve Board PT — reason" for a capture whose burn report
+/// chose its tank PT source.
+pub(super) fn tank_source_line(details: &serde_json::Value) -> Option<String> {
+    let source = details.get("tank_pressure_source")?;
+    let used = match source.get("used")?.as_str()? {
+        "valve_board" => "Valve Board PT",
+        "htfp" => "HTFP PT",
+        _ => "none",
+    };
+    let reason = source.get("reason").and_then(|r| r.as_str()).unwrap_or("");
+    Some(format!("Tank pressure: {used} — {reason}"))
 }
 
 /// A board SD launch file attached automatically to a launch capture.
@@ -528,6 +544,9 @@ pub(super) fn RecordingStorePanel(
                     }
                 }
             }
+            if crate::auth::can_upload_board_data() {
+                super::board_sd_upload::BoardSdUpload { on_change: move |_| refresh += 1 }
+            }
             if on_replay.is_some() {
                 details { class: "gs-info", "data-replay-range": "true",
                     summary { "Replay a time range of the rolling store" }
@@ -654,6 +673,9 @@ pub(super) fn RecordingStorePanel(
                                             button { onclick: { let id = capture.id.clone(); move |_| pending_delete.set(Some(id.clone())) }, "Delete…" }
                                         }
                                     }
+                                }
+                                if let Some(line) = tank_source_line(&capture.manifest.details) {
+                                    div { class: "gs26-tank-source", "{line}" }
                                 }
                                 for entry in capture.manifest.board_sd.iter() {
                                     div { key: "{entry.board}-{entry.file}", class: "gs26-board-sd",
