@@ -10,6 +10,21 @@ const MAP_CONTROL_GAP_PX: u32 = 10;
 /// Styled like the 2D map's MapLibre control groups (static/ground_map/06_controls_and_sources.js)
 /// and the 3D map's (station_ui/rendering/three/map-3d.js), so every floating control matches.
 pub(super) const MAP_CHROME_CSS: &str = r#"
+    .gs26-map-card {
+      display:flex; flex:1 1 auto; flex-direction:column; gap:8px; padding-top:8px;
+      width:100%; height:100%; max-height:100%; min-height:0;
+      border-radius:12px; background:var(--gs26-map-card-bg, #121b26);
+      border:1px solid var(--gs26-map-card-border, #50627c);
+      box-shadow:0 10px 25px rgba(0,0,0,0.45); box-sizing:border-box; overflow:hidden;
+    }
+    /* Full screen covers the page, clear of the notch and the home indicator. */
+    .gs26-map-card.gs26-map-card-fullscreen {
+      position:fixed; inset:0; z-index:9999; width:auto; height:auto; max-height:none;
+      padding:max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+        max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+      border:0; border-radius:0; box-shadow:none;
+      background:var(--gs26-map-fullscreen-bg, #030712);
+    }
     .gs26-map-stage #ground-map .maplibregl-ctrl-top-right {
       top: var(--gs26-map-ctrl-top, 0px);
     }

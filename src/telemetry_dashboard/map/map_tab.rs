@@ -530,18 +530,18 @@ pub fn MapTab(
         show_header_altitude,
     );
     let show_compass_chip = cfg!(target_os = "ios") && *show_enable_compass.read();
-    let outer_style = if fullscreen {
-        format!(
-            "position:fixed; inset:0; z-index:9999; padding:10px; background:{}; display:flex; flex-direction:column; gap:8px;",
-            theme.app_background
-        )
+    // The card's look is in classes (MAP_CHROME_CSS); the style holds only the theme's colours,
+    // the same properties in and out of full screen. Dioxus keeps an inline property the new style
+    // string leaves out (so a script's `--gs26-map-max` survives a re-render), so toggling a
+    // `position:fixed; inset:0` string left the map fixed over the page after leaving full screen.
+    let outer_style = format!(
+        "--gs26-map-card-bg:{}; --gs26-map-fullscreen-bg:{}; --gs26-map-card-border:{};",
+        theme.tab_shell_background, theme.app_background, theme.border_strong
+    );
+    let card_class = if fullscreen {
+        "gs26-map-card gs26-map-card-fullscreen"
     } else {
-        format!(
-            "display:flex; flex:1 1 auto; flex-direction:column; gap:8px; padding-top:8px; width:100%; height:100%; max-height:100%; min-height:0; \
-             border-radius:12px; background:{}; border:1px solid {}; \
-             box-shadow:0 10px 25px rgba(0,0,0,0.45); box-sizing:border-box; overflow:hidden;",
-            theme.tab_shell_background, theme.border_strong
-        )
+        "gs26-map-card"
     };
     let notice_margin = if fullscreen { "0" } else { "0 8px" };
 
@@ -549,6 +549,8 @@ pub fn MapTab(
         style { "{MAP_CHROME_CSS}" }
         div {
             id: if fullscreen { "map-card-fullscreen" } else { "map-card" },
+            class: "{card_class}",
+            "data-map-fullscreen-card": "{fullscreen}",
             style: "{outer_style}",
             if let Some(warning_text) = diagnostics_warning {
                 div { style: "margin:{notice_margin}; padding:6px 8px; border-radius:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; font-size:0.82rem; font-weight:700; line-height:1.15;",
