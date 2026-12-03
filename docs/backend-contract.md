@@ -1764,46 +1764,65 @@ on the Data tab (Positions), the offline coverage on the About page.
 
 ### Caching the 3D ground
 
-An area the 3D view has shown is not asked for again when the view comes back
-to it (panning away and back, the ground following the viewer):
+The app caches the map's tiles, heightmaps and buildings itself, on every
+platform, and never relies on HTTP caching: whatever headers the station sends
+(none, `no-store`, a short `max-age`), a reply the app has kept is not asked
+for again, and the station needs no `Cache-Control`, `ETag` or `Last-Modified`
+for it. An area the 3D view has shown is not asked for again when the view
+comes back to it (panning away and back, the ground following the viewer, a
+reload of the page or a restart of the app):
 
 - **Where the ground goes.** The view asks for a new ground only once it is
   30 % of the ground's side away from the current one, and then for one it
   built before near there if there is one (the last 12, map-3d.js
   `chooseTerrainCentre`), else for a centre on a grid of a quarter of the side
-  (3 km), so nearby and repeated views ask for the same requests.
-- **Imagery tiles** (`terrain.js` `TileCache`): the tiles' bytes as the station
-  sent them, in memory, least recently used first out, bounded by bytes:
-  16 MiB on phones, 32 MiB on desktops and the Pi (about 1,000 and 2,000
+  (3 km), so nearby and repeated views ask for the same requests. The finer
+  DEM's blocks under the camera are on that ground's grid too (snapped to
+  8 cells), so they repeat as well.
+- **Imagery tiles**, in front: `terrain.js` `TileCache`, the tiles' bytes as
+  the station sent them in memory, least recently used first out, bounded by
+  bytes: 16 MiB on phones, 32 MiB on desktops and the Pi (about 1,000 and 2,000
   tiles). A tile the station does not have is remembered too; a request that
-  failed is not; one request per tile at a time. The 3D map and the 3D replay
-  share it. The tiles come through the 2D map's source
-  (`gs26FetchMapTileBytes`), so behind this cache are the 2D map's own: the
-  browser's Cache API where there is one, and the native apps' disk tile cache
-  (the `gs26://` tile handler, `native_storage::tile_cache_root()`).
+  failed is not; one request per tile at a time. The 3D map, its camera levels
+  and the 3D replay share it. Behind it, the 2D map's own store (through
+  `gs26FetchMapTileBytes`, which reads it also in the startup window when the
+  2D map asks the network first), which the 2D map's tiles use the same way:
+  its memory cache (8 MiB, least recently used out) on every platform, then
+  in the web build IndexedDB (`static/ground_map/01_tile_cache.js`
+  `tileStorage`: least recently used first out within the **Maximum local
+  storage** setting, 500 MiB by default; it works on a plain-HTTP station page,
+  where the Cache API does not exist), in the native apps the WebView's Cache
+  API where it has one and the native tile handler's disk cache (`gs26://`,
+  `native_storage::tile_cache_root()`, the only persistent copy in an iOS
+  WebView).
 - **Heightmaps and buildings** (`terrain_cache.rs`): the replies in memory
-  (8 MiB on phones, 24 MiB elsewhere, least recently used first out) and, in the
-  native apps (iOS, Android, desktop), on disk next to the map tiles
+  (8 MiB on phones, 24 MiB elsewhere, least recently used first out); in the
+  native apps (iOS, Android, desktop) on disk next to the map tiles
   (`<tile cache>/terrain-3d/<station>/`, at most 96 replies and 64 MiB per
-  station, oldest out; counted in and cleared with the map tile cache). The web
-  build has the browser's HTTP cache (`Cache-Control: private, max-age=300`).
+  station, oldest out); in the web build in the same IndexedDB store as the
+  tiles (`gs26TerrainReplyCache`, within its budget).
+- **Clearing.** "Clear map tile cache" (and clearing all caches) empties all
+  of it: the 3D tile cache and camera levels (`gs26ClearMap3dCaches`), the
+  replies in memory, the web store and the native disk caches.
 - **Keys** carry the station's data version (`stationDataVersion` /
   `station_data_version`: a hash of `GET /api/terrain/status`'s DEM tile counts
   per zoom, imagery and buildings counts, and its `data_version` when it sends
-  one), so after the station downloads new data nothing old is used. The
-  station sends no `ETag` or `Last-Modified` on `/tiles/*`,
-  `/api/terrain/heightmap` or `/api/buildings`; a station that wants exact
-  invalidation should send a `data_version` string in `GET /api/terrain/status`
-  that changes whenever its offline imagery, DEM or buildings change, and a
-  strong `ETag` (with `Cache-Control: private, max-age=86400`) on those three
-  routes.
+  one), so after the station downloads new data nothing old is used. A station
+  that wants exact invalidation can send a `data_version` string in
+  `GET /api/terrain/status` that changes whenever its offline imagery, DEM or
+  buildings change; nothing else is needed.
 - **Nothing pops to empty.** A ground built somewhere new starts from the
   previous ground's textures, and each texture from the coarser ones as they
-  finish (see the horizon above).
+  finish (see the horizon above); the camera's levels fall back to the coarser
+  ones while theirs load.
 
 `tests/map-3d-view-browser.mjs` (section 3d) pans 9 km away and back and counts
 every tile request at the network layer: none on the way back (before this,
 80 of the first ground's tiles were asked for again).
+`tests/map-tile-store-browser.mjs` runs the web build against a station whose
+every reply says `Cache-Control: no-store`, with the browser's HTTP cache off:
+panning away and back, and reloading the page, in 3D and 2D, repeat no tile,
+heightmap or buildings request; clearing the map tile cache empties the store.
 
 ### Sources, attribution and licence
 

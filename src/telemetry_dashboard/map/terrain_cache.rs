@@ -9,8 +9,13 @@
 //!   cache directory (`native_storage::tile_cache_root()/terrain-3d/<station>/`), so a restart or a
 //!   flight without the station still has them; at most [`DISK_FILES`] replies and
 //!   [`DISK_BYTES`] per station, oldest out. The About page's tile cache size counts them and
-//!   "Clear map tile cache" removes them. The web build has the browser's HTTP cache instead (the
-//!   station sends `Cache-Control: private, max-age=300` on both).
+//!   "Clear map tile cache" removes them.
+//! - In the web build, the app's own tile store (static/ground_map/01_tile_cache.js
+//!   `gs26TerrainReplyCache`: IndexedDB, least recently used first out within the storage
+//!   budget, emptied with the map tile cache), so a reload of the page still has them.
+//!
+//! The app never relies on HTTP caching: whatever headers the station sends (none, or
+//! `no-store`), a kept reply is not asked for again.
 //!
 //! Keys are the station's address, its data version ([`station_data_version`], from `GET
 //! /api/terrain/status`: the station sends no ETag or Last-Modified, so a station that downloads
@@ -153,12 +158,14 @@ pub(crate) fn lookup(base: &str, version: &str, path: &str, low_power: bool) -> 
     None
 }
 
-/// Keeps a reply in memory and (native) on disk.
+/// Keeps a reply in memory and on disk (native) or in the tile store (web).
 pub(crate) fn store(base: &str, version: &str, path: &str, value: &Value) {
     let key = cache_key(base, version, path);
     let text = value.to_string();
     #[cfg(not(target_arch = "wasm32"))]
     disk::write(base, &key, &text);
+    #[cfg(target_arch = "wasm32")]
+    web::write(&key, &text);
     if let Ok(mut memory) = MEMORY.lock() {
         memory.insert(key, value.clone(), text.len());
     }
@@ -170,9 +177,53 @@ pub(crate) async fn get_json(path: &str, version: &str, low_power: bool) -> Resu
     if let Some(value) = lookup(&base, version, path, low_power) {
         return Ok(value);
     }
+    #[cfg(target_arch = "wasm32")]
+    if let Some((value, cost)) = web::read(&cache_key(&base, version, path)).await {
+        if let Ok(mut memory) = MEMORY.lock() {
+            memory.insert(cache_key(&base, version, path), value.clone(), cost);
+        }
+        return Ok(value);
+    }
     let value = super::http_get_json::<Value>(path).await?;
     store(&base, version, path, &value);
     Ok(value)
+}
+
+/// Forgets the replies kept in memory ("Clear map tile cache"; the disk and web stores are
+/// emptied with the tiles).
+pub(crate) fn clear_memory() {
+    if let Ok(mut memory) = MEMORY.lock() {
+        memory.entries.clear();
+        memory.bytes = 0;
+    }
+}
+
+/// The web build's persistent copy, in the app's tile store (`window.gs26TerrainReplyCache`).
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use serde_json::Value;
+
+    pub(super) async fn read(key: &str) -> Option<(Value, usize)> {
+        let key = serde_json::to_string(key).ok()?;
+        let script = format!(
+            "const c=window.gs26TerrainReplyCache;try{{return c?await c.get({key}):null;}}catch(e){{return null;}}"
+        );
+        let text = dioxus::document::eval(&script)
+            .join::<Option<String>>()
+            .await
+            .ok()??;
+        let value = serde_json::from_str(&text).ok()?;
+        Some((value, text.len()))
+    }
+
+    pub(super) fn write(key: &str, text: &str) {
+        let (Ok(key), Ok(text)) = (serde_json::to_string(key), serde_json::to_string(text)) else {
+            return;
+        };
+        super::super::js_eval(&format!(
+            "try{{window.gs26TerrainReplyCache&&window.gs26TerrainReplyCache.put({key},{text});}}catch(e){{}}"
+        ));
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,6 +341,14 @@ mod tests {
             "a station's own version wins"
         );
         assert_eq!(station_data_version(&Value::Null), "");
+    }
+
+    #[test]
+    fn clearing_forgets_the_replies_in_memory() {
+        let base = "http://clear-test.invalid:3000";
+        store(base, "v1", "/api/buildings?lat=2", &Value::from(5));
+        clear_memory();
+        assert_eq!(MEMORY.lock().unwrap().bytes, 0);
     }
 
     #[test]

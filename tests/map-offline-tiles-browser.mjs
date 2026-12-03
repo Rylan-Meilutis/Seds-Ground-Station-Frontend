@@ -2,7 +2,7 @@
 // shows those tiles from the cache after the station stops answering, in a
 // fresh page (an app restart) and inside the startup window that otherwise
 // asks the network first. Synthetic tiles only; no station is contacted.
-// (A .localhost origin: the Cache API needs a secure context.)
+// (The web build keeps tiles in IndexedDB: tileStorage(), static/ground_map/01_tile_cache.js.)
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -48,7 +48,7 @@ try {
  const area=await first.evaluate(()=>({key:precacheAreaAnchors().key,tiles:buildPrecacheAreaPlan().coords.length,done:precacheAreaDone(precacheAreaAnchors().key)}));
  assert(area.done,'the area is remembered as cached');
  assert(area.tiles>=200,`area tiles ${area.tiles}`);
- const cached=await first.evaluate(async TILES=>(await (await caches.open(tileCacheName(TILES))).keys()).length,TILES);
+ const cached=await first.evaluate(async TILES=>(await (await tileStorage().open(tileCacheName(TILES))).keys()).length,TILES);
  assert(cached>=area.tiles,`cached ${cached} of ${area.tiles}`);
  console.log(`first start: ${served.size} tiles fetched, ${cached} cached`);
  await first.close();

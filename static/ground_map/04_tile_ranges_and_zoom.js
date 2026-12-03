@@ -288,7 +288,7 @@ async function discoverCachedNativeZoomRange(tilesUrl) {
     const matcher = tileUrlZoomRegex(tilesUrl);
     if (!matcher) return null;
     try {
-        const cache = await caches.open(tileCacheName(tilesUrl));
+        const cache = await tileStorage().open(tileCacheName(tilesUrl));
         const requests = await cache.keys();
         let minZoom = null;
         let maxZoom = null;

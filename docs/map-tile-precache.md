@@ -117,7 +117,7 @@ not yield through timers, and between batches the job waits a real gap.
 
 | Platform | Cache | Survives a restart |
 | --- | --- | --- |
-| Web | the browser's Cache API (`gs26-tiles-v2:<source>`), persistent storage requested | yes, until the browser evicts it or site data is cleared. The page itself comes from the station, so the cache serves an open page that lost the station, not a reload while it is away. Browsers offer the Cache API only to HTTPS (and localhost) pages: a station opened over plain HTTP gets no tile cache and no pre-cache, only what the browser's HTTP cache keeps; use the apps there. |
+| Web | the app's own store in IndexedDB (`gs26-tile-store`, one entry per tile under `gs26-tiles-v2:<source>`), least recently used first out within the **Maximum local storage** setting (500 MiB by default), persistent storage requested | yes, until the browser evicts it or site data is cleared. The page itself comes from the station, so the cache serves an open page that lost the station, not a reload while it is away. IndexedDB works on a station opened over plain HTTP too (the Cache API needs HTTPS), so the tile cache and the pre-cache work there. |
 | Android | the app's tile handler (`https://gs26.local/tiles/...`) keeps tiles in the app's cache directory; the WebView's Cache API keeps a second copy | yes, until Android clears the app cache for space |
 | iOS, macOS | the app's tile handler (`gs26://`) keeps tiles in `Library/Caches/gs26/tile-cache`; the WebView's Cache API, where it has one, keeps a copy | yes, until the OS clears caches for space |
 | Windows | the tile handler's `%LOCALAPPDATA%\gs26\tile-cache`, and the WebView2 Cache API | yes |
@@ -132,6 +132,12 @@ job still requests each tile, so the native handler stores it.
 When the station is unreachable the map takes tiles from the cache the same
 way (cache first), and a tile request that fails still falls back to the
 cache.
+
+The app caches tiles itself and never relies on HTTP caching: whatever headers
+the station sends (none, `no-store`, a short `max-age`), a tile the app has
+kept is not asked for again, and every platform also keeps the tiles of this
+session in memory first (least recently used out at 8 MiB), an iOS WebView
+without a persistent store too. The station needs no cache headers.
 
 ## Related tile work
 

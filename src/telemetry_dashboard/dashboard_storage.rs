@@ -432,6 +432,10 @@ pub(super) fn clear_browser_tile_and_data_caches() {
                 window.localStorage.removeItem("gs26_ground_map_max_zoom_v1");
                 window.localStorage.removeItem("gs26_tile_cache_usage_bytes");
               }
+              // The 3D map's tiles and imagery levels in memory (map-3d.js).
+              if (typeof window.gs26ClearMap3dCaches === "function") {
+                window.gs26ClearMap3dCaches();
+              }
               if (typeof window.clearGroundMapTileCaches === "function") {
                 await window.clearGroundMapTileCaches();
               } else if (window.GS26 && typeof window.GS26.clearGroundMapTileCaches === "function") {
@@ -487,6 +491,8 @@ pub(super) fn clear_frontend_data_caches() {
 
 pub(super) fn clear_map_tile_caches() {
     clear_browser_tile_and_data_caches();
+    // The 3D map's heightmap and buildings replies kept in memory.
+    crate::telemetry_dashboard::map::terrain_cache::clear_memory();
     #[cfg(not(target_arch = "wasm32"))]
     {
         clear_native_tile_cache();
