@@ -357,10 +357,11 @@ function scheduleTileCacheSweep(tilesUrl) {
     tileCacheSweepTimer = setTimeout(safeMapCallback("tile cache sweep timer", async () => {
         try {
             const active = tileCacheName(tilesUrl);
-            const keys = await caches.keys();
+            const storage = tileStorage();
+            const keys = await storage.keys();
             await Promise.all(keys
                 .filter((key) => isGroundMapTileCacheName(key) && key !== active)
-                .map((key) => caches.delete(key)));
+                .map((key) => storage.delete(key)));
         } catch (e) {
             if (mapDebugLoggingEnabled()) console.warn("[GS26 map] cache sweep failed", e);
         }

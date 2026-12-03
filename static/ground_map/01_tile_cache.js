@@ -1,6 +1,210 @@
-function tileCacheSupported() {
-    return typeof window !== "undefined" && typeof window.caches !== "undefined" && typeof window.fetch === "function";
+// ---- The app's own tile store
+//
+// The app keeps the tiles it has fetched itself, on every platform, whatever HTTP headers the
+// station sends (it may send none, or no-store): a tile kept is never asked for again.
+//   - Memory (tileMemoryCache, least recently used first out) everywhere, in front of the rest.
+//   - The web build (a page served over http or https by the station or any host): IndexedDB
+//     (TILE_STORE_DB), which a plain-http station page has too (the Cache API needs a secure
+//     context). Least recently used first out, bounded by the "Maximum local storage" setting
+//     (configuredCacheBudgetBytes, 500 MiB by default).
+//   - The native apps: the Cache API where their WebView has one, and behind every tile request
+//     the native tile handler's own disk cache (gs26://, native_storage::tile_cache_root()); an
+//     iOS WebView has no Cache API and keeps only the memory and disk caches.
+// tileStorage() is a small Cache-API-shaped object either way (open(name) -> {match, put, delete,
+// keys}, keys(), delete(name)), so the rest of the runtime does not care which it is. The 3D map's
+// heightmap and buildings replies (terrain_cache.rs on the web) are kept in it too, as
+// TERRAIN_REPLY_STORE (window.gs26TerrainReplyCache). "Clear map tile cache" empties both.
+const TILE_STORE_DB = "gs26-tile-store";
+const TERRAIN_REPLY_STORE = "gs26-terrain-replies-v1";
+// A read marks a stored tile used at most this often (a write per read would be a write per tile drawn).
+const TILE_STORE_TOUCH_MS = 60 * 1000;
+let tileStorageHandle;
+
+/** A native app's page (a custom scheme, or the WebView's own dioxus.index.html origin), not a web page. */
+function isNativeAppPage() {
+    try {
+        const loc = window.location || {};
+        return !/^https?:$/i.test(String(loc.protocol || "")) || /^dioxus\.index\.html$/i.test(String(loc.hostname || ""));
+    } catch (e) {
+        return true;
+    }
 }
+
+function idbRequest(request) {
+    return new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function idbDone(tx) {
+    return new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error("tile store transaction aborted"));
+    });
+}
+
+/**
+ * The web build's store in IndexedDB: entries {id: name + "\n" + key, name, key, body, status,
+ * headers, bytes, used}, a running byte total, and least recently used first out past the budget.
+ */
+function indexedDbTileStorage() {
+    let dbPromise = null;
+    const db = () => dbPromise ||= new Promise((resolve, reject) => {
+        const open = indexedDB.open(TILE_STORE_DB, 1);
+        open.onupgradeneeded = () => {
+            const d = open.result;
+            const entries = d.createObjectStore("entries", {keyPath: "id"});
+            entries.createIndex("name", "name");
+            entries.createIndex("used", "used");
+            d.createObjectStore("meta");
+        };
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => {dbPromise = null;reject(open.error);};
+    });
+    const total = async () => Number(await idbRequest((await db()).transaction("meta").objectStore("meta").get("bytes"))) || 0;
+    const addBytes = (tx, delta) => {
+        const meta = tx.objectStore("meta"), get = meta.get("bytes");
+        get.onsuccess = () => meta.put(Math.max(0, (Number(get.result) || 0) + delta), "bytes");
+    };
+    let evicting = null;
+    /** Oldest-used entries out until the store is under 90% of the budget. */
+    const evict = () => evicting ||= (async () => {
+        try {
+            const budget = configuredCacheBudgetBytes(), kept = await total();
+            if (kept <= budget) return;
+            // (No await between here and the cursor: a transaction left idle commits.)
+            const over = kept - budget * 0.9, d = await db(), tx = d.transaction(["entries", "meta"], "readwrite");
+            let freed = 0;
+            await new Promise((resolve, reject) => {
+                const cursor = tx.objectStore("entries").index("used").openCursor();
+                cursor.onsuccess = () => {
+                    const c = cursor.result;
+                    if (!c || freed >= over) {resolve();return;}
+                    freed += Number(c.value.bytes) || 0;c.delete();c.continue();
+                };
+                cursor.onerror = () => reject(cursor.error);
+            });
+            addBytes(tx, -freed);
+            await idbDone(tx);
+        } catch (e) {
+            if (mapDebugLoggingEnabled()) console.warn("[GS26 map] tile store eviction failed", e);
+        } finally {
+            evicting = null;
+        }
+    })();
+    const store = name => ({
+        async match(key) {
+            const d = await db(), entry = await idbRequest(d.transaction("entries").objectStore("entries").get(`${name}\n${key}`));
+            if (!entry) return undefined;
+            if (Date.now() - (entry.used || 0) > TILE_STORE_TOUCH_MS) {
+                try {const tx = d.transaction("entries", "readwrite");tx.objectStore("entries").put({...entry, used: Date.now()});} catch (e) {}
+            }
+            return new Response(entry.body, {status: entry.status || 200, headers: entry.headers || {}});
+        },
+        async put(key, response) {
+            const body = await response.arrayBuffer(), headers = {};
+            try {response.headers.forEach((v, k) => {headers[k] = v;});} catch (e) {}
+            const d = await db(), tx = d.transaction(["entries", "meta"], "readwrite"), entries = tx.objectStore("entries"), id = `${name}\n${key}`;
+            const old = entries.get(id);
+            old.onsuccess = () => {
+                addBytes(tx, body.byteLength - (Number(old.result?.bytes) || 0));
+                entries.put({id, name, key, body, status: response.status || 200, headers, bytes: body.byteLength, used: Date.now()});
+            };
+            await idbDone(tx);
+            evict();
+        },
+        async delete(key) {
+            const d = await db(), tx = d.transaction(["entries", "meta"], "readwrite"), entries = tx.objectStore("entries"), id = `${name}\n${key}`;
+            const old = entries.get(id);
+            old.onsuccess = () => {if (old.result) {addBytes(tx, -(Number(old.result.bytes) || 0));entries.delete(id);}};
+            await idbDone(tx);
+            return true;
+        },
+        async keys() {
+            const d = await db(), list = await idbRequest(d.transaction("entries").objectStore("entries").index("name").getAllKeys(name));
+            return list.map(id => ({url: String(id).slice(name.length + 1)}));
+        },
+    });
+    return {
+        kind: "indexeddb",
+        async open(name) {return store(name);},
+        async keys() {
+            const d = await db(), names = new Set();
+            await new Promise((resolve, reject) => {
+                const cursor = d.transaction("entries").objectStore("entries").index("name").openKeyCursor(null, "nextunique");
+                cursor.onsuccess = () => {const c = cursor.result;if (!c) {resolve();return;}names.add(c.key);c.continue();};
+                cursor.onerror = () => reject(cursor.error);
+            });
+            return [...names];
+        },
+        async delete(name) {
+            const d = await db(), tx = d.transaction(["entries", "meta"], "readwrite");
+            let freed = 0;
+            await new Promise((resolve, reject) => {
+                const cursor = tx.objectStore("entries").index("name").openCursor(name);
+                cursor.onsuccess = () => {const c = cursor.result;if (!c) {resolve();return;}freed += Number(c.value.bytes) || 0;c.delete();c.continue();};
+                cursor.onerror = () => reject(cursor.error);
+            });
+            addBytes(tx, -freed);
+            await idbDone(tx);
+            return true;
+        },
+        /** Bytes kept (for tests and the storage page). */
+        bytes: total,
+        /** Least recently used out until within the budget (each put does it too). */
+        trim: evict,
+    };
+}
+
+/** The persistent tile store (see above), or null where the native tile handler's disk cache is the only one. */
+function tileStorage() {
+    if (tileStorageHandle !== undefined) return tileStorageHandle;
+    tileStorageHandle = null;
+    try {
+        if (typeof window === "undefined" || typeof window.fetch !== "function") return tileStorageHandle;
+        if (!isNativeAppPage() && typeof indexedDB !== "undefined" && indexedDB && window.__gs26_tile_store !== "cache-api") {
+            tileStorageHandle = indexedDbTileStorage();
+        } else if (typeof window.caches !== "undefined" && window.caches) {
+            tileStorageHandle = {kind: "cache-api", open: name => caches.open(name), keys: () => caches.keys(), delete: name => caches.delete(name)};
+        }
+    } catch (e) {
+        tileStorageHandle = null;
+    }
+    return tileStorageHandle;
+}
+
+function tileCacheSupported() {
+    return !!tileStorage();
+}
+
+/**
+ * The 3D map's heightmap and buildings replies on the web (terrain_cache.rs keeps them in memory;
+ * here they outlive a reload): the reply's JSON text by its cache key (station, data version, path).
+ */
+if (typeof window !== "undefined") window.gs26TerrainReplyCache = {
+    async get(key) {
+        const storage = tileStorage();
+        if (!storage || !tileCacheEnabled()) return null;
+        try {
+            const hit = await (await storage.open(TERRAIN_REPLY_STORE)).match(tileCacheRequestKey(`terrain:${key}`));
+            return hit ? await hit.text() : null;
+        } catch (e) {
+            return null;
+        }
+    },
+    async put(key, text) {
+        const storage = tileStorage();
+        if (!storage || !tileCacheEnabled() || typeof text !== "string") return false;
+        try {
+            await (await storage.open(TERRAIN_REPLY_STORE)).put(tileCacheRequestKey(`terrain:${key}`), new Response(text, {headers: {"content-type": "application/json"}}));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+};
 
 function tilePrefetchSupported() {
     return typeof window !== "undefined" && typeof window.fetch === "function";
@@ -18,6 +222,9 @@ async function yieldBrowserTileWork() {
     // The map tab is not showing: no frames to keep smooth. (The map's size is
     // observed, not read: asking here forces no style recalculation.)
     if (!mapRuntimeRequested || !isGroundMapVisibleForPrefetch()) return;
+    // Under the 3D view the 2D map draws nothing (setGroundMapCovered), and the 3D view draws
+    // only on change: no frames to give way to, so the 3D ground's tiles add no timer each.
+    if (mapCoveredBy3d) return;
     if (isBrowserHostedMapRuntime()) {
         await new Promise((resolve) => setTimeout(resolve, BROWSER_VISIBLE_PREFETCH_YIELD_MS));
         return;
@@ -496,7 +703,7 @@ async function openTileCache(cacheName) {
         }
     }
     if (!tileCacheHandles.has(cacheName)) {
-        tileCacheHandles.set(cacheName, caches.open(cacheName).catch((e) => {
+        tileCacheHandles.set(cacheName, tileStorage().open(cacheName).catch((e) => {
             tileCacheHandles.delete(cacheName);
             throw e;
         }));
@@ -566,12 +773,13 @@ function clearTileRuntimeCaches(options = {}) {
 }
 
 async function clearPersistentTileCaches(options = {}) {
-    if (!tileCacheSupported() || typeof caches.keys !== "function") return;
+    const storage = tileStorage();
+    if (!storage) return;
     const keepName = options.keepName || "";
-    const keys = await caches.keys();
+    const keys = await storage.keys();
     await Promise.all(keys
-        .filter((key) => isGroundMapTileCacheName(key) && key !== keepName)
-        .map((key) => caches.delete(key)));
+        .filter((key) => (isGroundMapTileCacheName(key) && key !== keepName) || (!keepName && key === TERRAIN_REPLY_STORE))
+        .map((key) => storage.delete(key)));
     if (!keepName) {
         setStoredTileCacheUsageBytes(0);
         forgetPrecacheDone();

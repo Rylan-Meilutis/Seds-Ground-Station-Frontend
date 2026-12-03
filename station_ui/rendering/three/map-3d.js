@@ -1254,6 +1254,16 @@ export class Map3dView {
   }
 }
 
+/**
+ * "Clear map tile cache" (dashboard_storage.rs): the 3D map's tiles in memory and every view's
+ * imagery levels; the persistent store behind them is the 2D map's, cleared with it.
+ */
+export function clearMap3dCaches() {
+  tileCache.clear();
+  for (const v of VIEWS) {v.clipmap?.clear();v.invalidate();}
+}
+if (typeof window !== 'undefined') window.gs26ClearMap3dCaches = clearMap3dCaches;
+
 /** Disposes views whose element left the document (the map tab unmounted or remounted). */
 export function disposeDetached() {
   let disposed = false;

@@ -484,13 +484,17 @@ function setGroundMapFlightTrack(doc) {
     }
 }
 
-/** One imagery tile for the 3D map through the 2D map's own source, caches and validation. */
+/**
+ * One imagery tile for the 3D map through the 2D map's own source, caches and validation. The
+ * app's store answers first (also in the startup window, when the 2D map asks the network first):
+ * a tile kept is never asked for again.
+ */
 async function fetchGroundMapTileBitmap(z, x, y) {
     const tilesUrl = effectivePrefetchTilesUrl();
     const url = resolvePrefetchTileUrl(tilesUrl, z, x, y);
     if (!url || typeof createImageBitmap !== "function") return null;
     const cacheName = tileCacheName(tilesUrl);
-    const data = (await readCachedTileArrayBuffer(cacheName, url)) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
+    const data = (await readCachedTileArrayBuffer(cacheName, url, {allowPersistent: true})) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
     if (!data || !isRasterTileData(data)) return null;
     return await createImageBitmap(new Blob([data]));
 }
@@ -507,7 +511,7 @@ async function fetchGroundMapTileBytes(z, x, y) {
     const cacheName = tileCacheName(tilesUrl);
     let data = null;
     try {
-        data = (await readCachedTileArrayBuffer(cacheName, url)) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
+        data = (await readCachedTileArrayBuffer(cacheName, url, {allowPersistent: true})) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
     } catch (e) {
         if (isKnownMissingTile(cacheName, url)) return null;
         throw e;

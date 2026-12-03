@@ -773,10 +773,12 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
   3D camera moves it also asks for the 3 km block under the camera (the same
   `extent_m=3000` request around another point of the 12 km grid).
 - `GET /api/terrain/status`: coverage, shown on the About page. The app also
-  keys its 3D caches with it (DEM tile counts per zoom, imagery and buildings
-  counts); add a `data_version` string that changes whenever your offline
-  data changes, and a strong `ETag` on `/tiles/*`, the heightmap and the
-  buildings, for exact invalidation (backend-contract.md "Caching the 3D ground").
+  keys its caches of tiles, heightmaps and buildings with it (DEM tile counts
+  per zoom, imagery and buildings counts); you may add a `data_version` string
+  that changes whenever your offline data changes, for exact invalidation. The
+  app caches those replies itself on every platform, so no cache headers
+  (`Cache-Control`, `ETag`) are needed on `/tiles/*`, the heightmap or the
+  buildings (backend-contract.md "Caching the 3D ground").
 - `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=&encoding=gs26-bldg-v2`:
   building footprints with heights (`gs26-bldg-v1`), or with their appearance
   (type, levels, materials, roof shape, colours: `gs26-bldg-v2`, optional),

@@ -252,9 +252,11 @@ function shouldBypassPersistentTileCacheRead() {
 }
 
 async function readCachedTileArrayBuffer(cacheName, url, options = {}) {
-    if (!tileCacheEnabled() || !tileCacheSupported() || !url) return null;
+    if (!tileCacheEnabled() || !url) return null;
+    // Memory first, on every platform (an iOS WebView without a persistent store too).
     const hot = readTileMemoryCache(cacheName, url);
     if (hot) return hot;
+    if (!tileCacheSupported()) return null;
     if (options.allowPersistent !== true && shouldBypassPersistentTileCacheRead()) {
         return null;
     }
@@ -296,16 +298,28 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
     }
 
     if (!tileCacheEnabled() || !tileCacheSupported()) {
-        await yieldBrowserTileWork();
-        const response = await fetchRasterTile(cacheName, url);
-        if (!response.ok) {
-            if (response.status === 404 || response.status === 410) {
-                rememberMissingTile(cacheName, url, response.status);
+        // No persistent store here (an iOS WebView: the native tile handler keeps its disk copy):
+        // the memory cache still answers a tile fetched before, and one request per tile at a time.
+        const hot = tileCacheEnabled() ? readTileMemoryCache(cacheName, url) : null;
+        if (hot) return hot;
+        const data = await runInflightTileFetch(cacheName, url, async () => {
+            // Another request may have just fetched it (its persistent copy still being written).
+            const kept = tileCacheEnabled() ? readTileMemoryCache(cacheName, url) : null;
+            if (kept) return kept;
+            await yieldBrowserTileWork();
+            const response = await fetchRasterTile(cacheName, url);
+            if (!response.ok) {
+                if (response.status === 404 || response.status === 410) {
+                    rememberMissingTile(cacheName, url, response.status);
+                }
+                throw new Error(`tile fetch failed: ${response.status}`);
             }
-            throw new Error(`tile fetch failed: ${response.status}`);
-        }
-        await yieldBrowserTileWork();
-        return await response.arrayBuffer();
+            await yieldBrowserTileWork();
+            const data = await response.arrayBuffer();
+            writeTileMemoryCache(cacheName, url, data);
+            return cloneTileArrayBuffer(data);
+        });
+        return cloneTileArrayBuffer(data);
     }
 
     if (options.skipCacheLookup !== true) {
@@ -315,6 +329,9 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
 
     if (options.skipCacheLookup === true) {
         const data = await runInflightTileFetch(cacheName, url, async () => {
+            // Another request may have just fetched it (its persistent copy still being written).
+            const kept = tileCacheEnabled() ? readTileMemoryCache(cacheName, url) : null;
+            if (kept) return kept;
             await yieldBrowserTileWork();
             const response = await fetchRasterTile(cacheName, url);
             if (!response.ok) {
@@ -380,6 +397,9 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
     }
 
     const data = await runInflightTileFetch(cacheName, url, async () => {
+        // Another request may have just fetched it (its persistent copy still being written).
+        const kept = tileCacheEnabled() ? readTileMemoryCache(cacheName, url) : null;
+        if (kept) return kept;
         await yieldBrowserTileWork();
         const response = await fetchRasterTile(cacheName, url);
         if (!response.ok) {
