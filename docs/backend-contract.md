@@ -1690,39 +1690,107 @@ Sample `i` (row-major, row 0 north, column 0 west, evenly spaced over
 `base_m + u16le(values)[i] * scale_m` metres MSL. With no DEM:
 `{"available": false, "format": "gs26.heightmap", "version": 1, "reason", "source", "attribution"}` (HTTP 200).
 
+The app asks twice around the same point: `extent_m=12000&size=129` (the whole
+ground, ~94 m between samples) and, when that one is available,
+`extent_m=3000&size=129` (`size=65` on phones) for the inner quarter, the
+square under the camera, at ~23 m (47 m). The station answers each from the
+DEM zoom that matches its spacing (zoom 13 for the inner one where it has it,
+else the nearest coarser zoom). The view (`view.setTerrain(heightmap, status,
+centre, near)`, `window.__gs26_map3d_terrain.near`) draws the inner quarter
+from it, stitched to the outer grid; an older station or a failed request
+leaves the outer grid there, as before. The 3D flight replay asks the same
+pair around its track (`replay_extras.terrain_near`).
+
 ### 3D buildings: `GET /api/buildings`
 
 The map's floating view buttons have a **Buildings** button in 3D (on by default,
 remembered on the device as `gs26_map_buildings_v1`). While it is on, the app
-requests `GET /api/buildings?lat=&lon=&radius_m=6000&max_buildings=40000`
+requests `GET /api/buildings?lat=&lon=&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2`
 (15,000 on phones) around the pad when 3D opens or the pad moves, with its own
 credentials, and hands the reply to the view (`view.setBuildings(doc)`,
-`view.setBuildingsEnabled(on)`; `window.__gs26_map3d_buildings`).
+`view.setBuildingsEnabled(on)`; `window.__gs26_map3d_buildings`). The 3D
+flight replay asks for the buildings around its track the same way (radius:
+the track's reach plus 500 m, 1.5–6 km; `replay_extras.buildings`, also
+embedded in a standalone replay file up to 3 MiB).
 
 ```json
-{"available": true, "format": "gs26.buildings", "version": 1, "encoding": "gs26-bldg-v1-base64",
+{"available": true, "format": "gs26.buildings", "version": 1, "encoding": "gs26-bldg-v2-base64",
  "tile_zoom": 15, "extent": 4096, "lat_deg": 42.7004, "lon_deg": -77.1941, "radius_m": 1500.0,
- "buildings": 3, "truncated": false, "tiles": [{"x": 9357, "y": 12077, "count": 2, "data": "R1NCMQ…"}],
+ "buildings": 3, "truncated": false, "appearance_tiles": 2, "tiles": [{"x": 9357, "y": 12077, "count": 2, "data": "R1NCMg…"}],
  "source": "…", "attribution": "Buildings: © OpenStreetMap contributors", "license": "…"}
 ```
 
-Each tile's `data` is `gs26-bldg-v1`: `GSB1`, varint count, then per building
-varint top and base (decimetres above ground), varint point count and
-zigzag-varint `(dx, dy)` deltas in tile units (0..`extent` across the tile, x
-east, y south). With no bundle on the station (or outside its high-detail
-regions) the reply is `{"available": false, "reason", …}` or has no tiles, and
-nothing is drawn. `GET /api/terrain/status` adds `buildings: {available,
-buildings, …}`. The station also serves one raw tile at
-`GET /buildings/15/{x}/{y}.bin` (204 when none).
+`encoding` is `gs26-bldg-v2-base64` when the station has appearance to offer
+(contract fixture `buildings/area-v2`) and `gs26-bldg-v1-base64` from a
+station that predates it (`buildings/area`, no `appearance_tiles`); the view
+reads both. Each tile's `data` starts with its kind:
+
+- `GSB1` (`gs26-bldg-v1`): varint count, then per building varint top and
+  base (decimetres above ground), varint point count and zigzag-varint
+  `(dx, dy)` deltas in tile units (0..`extent` across the tile, x east, y
+  south).
+- `GSB2` (`gs26-bldg-v2`): the same, then one appearance record per building
+  in order: a flags byte, one byte for each field whose bit is set (bit 0
+  type, 1 levels, 2 roof levels, 3 wall material, 4 roof material, 5 roof
+  shape) and three bytes R, G, B each for bit 6 (wall colour) and bit 7 (roof
+  colour). The codes are 1-based positions in these lists (`buildings.js`
+  `KINDS`, `WALL_MATERIALS`, `ROOF_MATERIALS`, `ROOF_SHAPES`):
+  - type: house, residential, commercial, industrial, civic, religious,
+    outbuilding, farm, parking, greenhouse, roof;
+  - wall material: brick, concrete, glass, metal, wood, plaster, stone;
+  - roof material: tiles, concrete, metal, asphalt, slate, glass, grass,
+    wood, gravel, stone, thatch;
+  - roof shape: flat, gabled, hipped, pyramidal, skillion, dome, gambrel,
+    mansard, half-hipped, round, onion, cone, saltbox, sawtooth.
+
+A v2 reply mixes both kinds: tiles downloaded before the station kept
+appearance stay `GSB1` until that area is downloaded again. With no bundle on
+the station (or outside its high-detail regions) the reply is
+`{"available": false, "reason", …}` or has no tiles, and nothing is drawn.
+`GET /api/terrain/status` adds `buildings: {available, buildings,
+appearance_tiles, …}`. The station also serves one raw tile at
+`GET /buildings/15/{x}/{y}.bin` (`?encoding=gs26-bldg-v2` for `GSB2`; 204
+when none).
 
 `station_ui/rendering/three/buildings.js` (served at
-`/assets/three/buildings.js`): one merged mesh per tile, two shared rings per
-building (flat shading, no stored normals or colours; walls `#d9d4cc`, roofs
-`#a8a29e`), the base on the lowest terrain under the footprint and rebuilt
-when the terrain loads. Tiles within 4.5 km of the view centre (2.5 km on
-phones, less when zoomed in) are drawn, built lazily nearest first, six per
-frame; tiles beyond twice that are freed; the layer hides when the camera is
-farther than 16 km (9 km on phones) and when the switch is off.
+`/assets/three/buildings.js`; the 3D flight replay and the standalone replay
+file use the same module):
+
+- **Walls** get a facade from one texture array generated in the page (16
+  layers of 128 px; nothing is downloaded or shipped as an image): brick,
+  concrete, glass, metal, wood, plaster and stone with windows, and plain,
+  shed and barn walls without. The wall material picks it; without one the
+  type does (houses: wood, plaster or brick; offices: glass, concrete or
+  brick; industrial: shed, metal or concrete; and so on), and without a type
+  the size (towers of 25 m and more: glass or concrete; large low buildings:
+  sheds; small ones: houses), chosen steadily per building so neighbours
+  differ. The colour tag tints it (else the facade's own colour, ±8 % per
+  building); window glass and frames are never tinted. The texture repeats
+  once per storey up (the level count, else about 3.2 m) and once per window
+  bay across (3–4 m, a whole number per wall), so windows keep their size.
+- **Roofs** show the satellite imagery the ground is draped with: each roof
+  point is projected by its position into the terrain's own near or far
+  imagery texture (no second copy). Where that texture has no tile (or there
+  is no imagery) the roof shows its material texture tinted with its colour
+  (untagged: asphalt shingles on pitched roofs, a light membrane on flat
+  ones). `roof:shape` gabled, gambrel, saltbox and round are built as gabled,
+  hipped, half-hipped and mansard as hipped (four-cornered convex
+  footprints), pyramidal, dome, onion and cone as pyramidal (convex, up to 12
+  corners); untagged four-cornered houses, farm buildings and churches under
+  600 m² are gabled. The roof is `roof:levels` × 3 m high, else a ~30° pitch,
+  leaving at least 2 m of wall; other shapes stay flat.
+- Lit by the scene's sky and sun (`TERRAIN_LIGHT`, the ground's light) and
+  fogged like the ground; one material and one draw call per z15 tile; the
+  base on the lowest terrain under the footprint and rebuilt when the terrain
+  loads. Tiles within 4.5 km of the view centre (3.5 km on phones, less when
+  zoomed in) are drawn, built lazily nearest first, six per frame; tiles
+  beyond twice that are freed; the layer hides when the camera is farther
+  than 16 km (12 km on phones) and when the switch is off.
+
+No attribution is drawn on the map; the About page lists the station's
+credits (`GET /api/credits`). The 3D flight replay, which may be a file
+opened with no station, adds the buildings' attribution ("Buildings: ©
+OpenStreetMap contributors") to its note under the scene.
 
 ### `GET /api/credits`
 
@@ -1772,21 +1840,27 @@ event (MapOverlay arrays) and the station markers (`gs26-map-stations`).
 ### Terrain module (`terrain.js`)
 
 `loadTerrain(T, origin, opts)` → `{group, heightAt(x, z), source, attribution,
-ready, dispose()}`; `source` is `dem`, `flat-imagery` or `generic`, and it
-never throws. `opts`: `extent_m`, `fetchJson(path)`, `fetchImage(path)` or
-`fetchTile(z, x, y)`, `bundle: {heightmap, tiles: {"z/x/y": Blob|bytes|image},
-offline}`, `maxTriangles` (default 60,000), `maxTextureSize` (default 2,048),
+ready, imagery, dispose()}`; `source` is `dem`, `flat-imagery` or `generic`, and it
+never throws. `imagery` is the imagery textures for the buildings' roofs (near
+first: `{plan, xf, texture, attached}`, `xf` mapping local x/z to the texture's
+uv; texels with no tile drawn are half transparent). `opts`: `extent_m`,
+`fetchJson(path)`, `fetchImage(path)` or `fetchTile(z, x, y)`, `bundle:
+{heightmap, nearHeightmap, tiles: {"z/x/y": Blob|bytes|image}, offline}`
+(`nearHeightmap`: the inner quarter of the same square, used when its centre
+and extent match), `maxTriangles` (default 60,000), `maxTextureSize` (default 2,048),
 `maxTiles` (36 per texture), `maxImageryZoom` (17). Also exported:
 `groundOffset(positions, heightAt)` (the vertical shift that puts a track's
 lowest point on the ground, at most 300 m), `decodeHeightmap`,
-`terrariumHeight`. Bounds: a 129 × 129 grid (32,768 triangles) plus a
+`terrariumHeight`. Bounds: a 129 × 129 grid (32,768 triangles), with the near
+grid 30,720 more (its 129 × 129 replace the inner 32 × 32 cells), plus a
 4,608-triangle far-field ring to 150 km following the Earth's curvature; two
 imagery textures (the inner quarter around the pad at a finer zoom, the whole
 grid at a coarser one), each at most 36 tiles and 2,048 px (1,024 on phones);
 tiles load nearest-first, four at a time, after the mesh is shown. The view
 renders only when something changes, at a pixel ratio of at most 1.5. The
 ground is lit by a sky light and a low sun from the south-west, 35° up
-(`TERRAIN_LIGHT` in `map-3d.js`): flat ground shows its imagery at the same
+(`TERRAIN_LIGHT` in `terrain.js`, used by `map-3d.js` and the 3D flight
+replay once its terrain is up): flat ground shows its imagery at the same
 brightness as before, and a slope turned 10° towards or away from the sun is
 about 13 % brighter or darker, so hills read across the map, not only on the
 horizon. Heights are never exaggerated: ground with little relief (a 6 km
@@ -1795,10 +1869,17 @@ The app's log line for each heightmap gives its zoom, relief, coverage and
 `exact` (the station's `exact_fraction`: the share of samples from tiles at
 that zoom; the rest came from coarser cached tiles and are smoother).
 
-Tests: `tests/terrain.test.mjs`, `tests/buildings.test.mjs`,
+Tests: `tests/terrain.test.mjs` (the near grid and its seam, the imagery
+slots), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
+facade texture, walls, gables and pitched roofs, the roof imagery transform),
 `tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on
-the terrain, the switch, far-out hiding, no on-map attribution), `map_3d.rs`,
-`version_page.rs` and `local_station/tests.rs`.
+the terrain, the switch, far-out hiding, no on-map attribution),
+`tests/buildings-textured-browser.mjs` (the textured path in the 3D map and
+the 3D flight replay: the shader compiles, roofs show the imagery and fall
+back to their material, the near grid, the replay's light),
+`tests/standalone-terrain-browser.mjs` (a standalone replay file with
+buildings), `map_3d.rs`, `replay_terrain.rs`, `version_page.rs` and
+`local_station/tests.rs`.
 
 ---
 

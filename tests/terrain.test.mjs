@@ -125,3 +125,52 @@ for (const extent of [2000, 12000, 60000]) {
 assert(imageryZoom(pad[0], 3000, 36, 17) > imageryZoom(pad[0], 12000, 36, 17), 'finer imagery near the pad than over the whole grid');
 big.dispose();
 console.log('PASS bounded triangles, tiles and texture sizes');
+
+// ---- the finer near grid: the inner quarter at four times the resolution, stitched to the coarse grid
+{
+  // Ripples 180 m long: the 94 m coarse grid misses them, the 23 m near grid draws them.
+  const ripple = (e, n) => 900 + 10 * Math.sin(e / 90 * Math.PI) * Math.cos(n / 90 * Math.PI) + e * 0.01;
+  const coarseDoc = syntheticDoc(pad[0], pad[1], 12000, 129, ripple), nearDoc = syntheticDoc(pad[0], pad[1], 3000, 129, ripple);
+  const withNear = await loadTerrain(T, pad, {bundle: {heightmap: coarseDoc, nearHeightmap: nearDoc}, maxTriangles: 60000});
+  const plain = await loadTerrain(T, pad, {bundle: {heightmap: coarseDoc}, maxTriangles: 60000});
+  const nearInfo = withNear.group.userData.near;
+  assert(nearInfo && nearInfo.gridSize === 129 && Math.abs(nearInfo.spacing_m - 3000 / 128) < 1e-9, JSON.stringify(nearInfo));
+  assert.equal(plain.group.userData.near, null, 'without it the coarse grid is drawn there');
+  const mesh = withNear.group.getObjectByName('terrain-near');
+  assert.equal(mesh.geometry.getAttribute('position').count, 129 * 129, 'the near mesh is the fine grid');
+  assert.equal(withNear.group.userData.triangles, plain.group.userData.triangles + 128 * 128 * 2 - 32 * 32 * 2);
+  // Inside, heights follow the fine data; outside, the coarse grid.
+  const err = t => {let worst = 0; for (let e = -1300; e <= 1300; e += 37) for (let n = -1300; n <= 1300; n += 41) {
+    const l = gpsToLocal([...localToGps(pad[0], pad[1], e, n), 0], [pad[0], pad[1], 0]);
+    worst = Math.max(worst, Math.abs(t.heightAt(l[0], l[2]) - (ripple(e, n) - pad[2]) - (l[1])));
+  } return worst;};
+  assert(err(withNear) < 2 && err(plain) > 6, `near grid error ${err(withNear).toFixed(2)} m, coarse ${err(plain).toFixed(2)} m`);
+  near(withNear.heightAt(4000, 0), plain.heightAt(4000, 0), 1e-9, 'outside the near square the coarse grid');
+  // The seam: every edge vertex of the fine grid lies on the coarse surface (no crack).
+  const p = mesh.geometry.getAttribute('position'), coarse = terrainGrid(pad, decodeHeightmap(coarseDoc));
+  let seam = 0;
+  for (let k = 0; k < 129; k++) for (const i of [k, 128 * 129 + k, k * 129, k * 129 + 128]) seam = Math.max(seam, Math.abs(p.getY(i) - coarse.sampleGrid(p.getX(i), p.getZ(i)).y));
+  assert(seam < 1e-3, `seam gap ${seam} m`);
+  // A near grid of another square (centre or extent) is ignored.
+  const off = await loadTerrain(T, pad, {bundle: {heightmap: coarseDoc, nearHeightmap: syntheticDoc(pad[0] + 0.001, pad[1], 3000, 129, ripple)}});
+  assert.equal(off.group.userData.near, null);
+  const wide = await loadTerrain(T, pad, {bundle: {heightmap: coarseDoc, nearHeightmap: syntheticDoc(pad[0], pad[1], 6000, 129, ripple)}});
+  assert.equal(wide.group.userData.near, null);
+  for (const t of [withNear, plain, off, wide]) t.dispose();
+  console.log('PASS the near grid: finer heights inside, coarse outside, no crack at the seam');
+}
+
+// ---- imagery for the buildings' roofs: slots attached as the textures are drawn, half-transparent background
+{
+  const fills = [];
+  const canvas = (w, h) => ({width: w, height: h, getContext: () => ({fillRect() {}, drawImage() {}, set fillStyle(v) {fills.push(v);}})});
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 129, () => 900)}, fetchTile: async () => ({width: 256, height: 256}), createCanvas: canvas, maxTiles: 4, nearMaxTiles: 4});
+  assert.equal(t.imagery.length, 2, 'near and far');
+  assert(t.imagery.every(s => Array.isArray(s.xf) && s.xf.length === 6 && s.plan));
+  await t.ready;
+  assert(t.imagery.every(s => s.attached && s.texture === t.group.getObjectByName(s === t.imagery[0] ? 'terrain-near' : 'terrain-far').material.map), 'each slot holds its mesh texture');
+  assert(fills.every(f => /rgba\(65, 94, 85, 0\.5\)/.test(f)), `unpainted texels are half transparent (${fills})`);
+  t.dispose();
+  assert(t.imagery.every(s => !s.attached && !s.texture), 'disposed textures are not offered');
+  console.log('PASS imagery slots for the buildings attach as drawn and clear on dispose');
+}

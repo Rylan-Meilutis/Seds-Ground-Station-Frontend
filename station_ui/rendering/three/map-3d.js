@@ -5,7 +5,8 @@
 //
 // Inputs (all optional, any order):
 //   view.setTrack(doc, {at_ms})  doc = GET /api/flight_phases or GET /api/recordings/{id}/replay/trajectory
-//   view.setTerrain(heightmapDoc, status)   GET /api/terrain/heightmap (+ /api/terrain/status)
+//   view.setTerrain(heightmapDoc, status, centre, nearDoc)   GET /api/terrain/heightmap (+ /api/terrain/status, + the
+//     finer heightmap of the inner quarter: the same request with extent_m / 4)
 //   view.setBuildings(doc), view.setBuildingsEnabled(on)   GET /api/buildings (buildings.js)
 //   window.__gs26_map_overlays + 'gs26-map-overlays' event   MapOverlay[] (CONTRACT.md)
 //   window.__gs26_pending_stations + 'gs26-map-stations' event   [{role, lat, lon, live}] (gs, rrls, pad)
@@ -41,7 +42,7 @@
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
 import {gpsToLocal, validGps} from './replay-scene.js';
-import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
+import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
@@ -58,14 +59,8 @@ export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
 export const GUIDE_COLOR = '#ef4444';
-/**
- * The ground's light: a sky (hemisphere) light and a low sun from the south-west (the buildings'
- * baked SUN_DIRECTION), 35 degrees up. Flat ground gets (sky + sun * sin 35) / pi = 1.06 of its
- * imagery's colour, as it did with the old high sun (2.2 sky, 1.4 sun at 54 degrees); a slope turned
- * 10 degrees towards the sun gets about 13% more and one turned away 13% less, three times the old
- * contrast, so hills read on the map and not only on the horizon.
- */
-export const TERRAIN_LIGHT = Object.freeze({sky: 1.61, sun: 3.0, direction: Object.freeze([-0.6 * Math.cos(35 * Math.PI / 180), Math.sin(35 * Math.PI / 180), 0.8 * Math.cos(35 * Math.PI / 180)])});
+// The ground's and the buildings' light (terrain.js TERRAIN_LIGHT, shared with the 3D flight replay).
+export {TERRAIN_LIGHT};
 /** Mouse turn (right- or Ctrl/Shift-drag): radians of bearing per pixel sideways (MapLibre's 0.8 degrees). */
 export const ORBIT_RAD_PER_PX = 0.8 * Math.PI / 180;
 /** Tilt: radians per pixel up or down, for a mouse drag and two fingers alike (MapLibre's 0.5 degrees). */
@@ -486,7 +481,7 @@ export class Map3dView {
     canvas.addEventListener('webglcontextrestored', () => {this.contextLost = false;host.dataset.webglContext = 'restored';report3d('webgl-context-restored', 'the 3D map got its WebGL context back');this.terrainKey = '';this.rebuild();});
     // The ground's relief reads from a low sun (TERRAIN_LIGHT): flat ground is as bright as before,
     // slopes facing the sun or away from it three times as far apart.
-    this.scene.add(new T.HemisphereLight(0xffffff, 0x4b5563, TERRAIN_LIGHT.sky));const sun = new T.DirectionalLight(0xffffff, TERRAIN_LIGHT.sun);sun.position.set(...TERRAIN_LIGHT.direction);this.scene.add(sun);
+    this.scene.add(new T.HemisphereLight(0xffffff, TERRAIN_LIGHT.ground, TERRAIN_LIGHT.sky));const sun = new T.DirectionalLight(0xffffff, TERRAIN_LIGHT.sun);sun.position.set(...TERRAIN_LIGHT.direction);this.scene.add(sun);
     this.camera = new T.PerspectiveCamera(50, 1, 5, 400000);
     this.world = new T.Group();this.scene.add(this.world);
     this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);
@@ -581,13 +576,17 @@ export class Map3dView {
   setTrack(doc, {at_ms} = {}) {this.doc = doc && typeof doc === 'object' ? doc : null;this.atMs = at_ms;this.rebuild();}
   setOverlays(list) {this.overlays = Array.isArray(list) ? list.slice(0, MAX_OVERLAYS) : [];this.rebuildOverlays();this.renderLegend();this.invalidate();}
   setStations(list) {this.stations = Array.isArray(list) ? list : [];if (!this.origin) {this.rebuild();return;}this.rebuildStations();this.invalidate();}
-  /** centre: [lat, lon] the heightmap was fetched around (the ground's centre), else the origin. */
-  setTerrain(heightmap, status, centre) {
+  /**
+   * centre: [lat, lon] the heightmap was fetched around (the ground's centre), else the origin.
+   * near: the finer heightmap of the inner quarter around the same centre (optional).
+   */
+  setTerrain(heightmap, status, centre, near) {
     const nextCentre = Array.isArray(centre) && Number.isFinite(centre[0]) && Number.isFinite(centre[1]) ? [centre[0], centre[1]] : this.terrainCentre;
     if (status !== undefined) this.status = status;
+    const nextNear = near && typeof near === 'object' && near.available === true ? near : null;
     // The same ground again (a repeated reply) keeps the ground built: no second load of it.
-    const same = this.terrain && !this.terrain.placeholder && sameHeightmap(heightmap, this.heightmap) && String(nextCentre) === String(this.terrainCentre);
-    this.heightmap = heightmap || null;this.terrainCentre = nextCentre;
+    const same = this.terrain && !this.terrain.placeholder && sameHeightmap(heightmap, this.heightmap) && (nextNear ? sameHeightmap(nextNear, this.nearHeightmap) : !this.nearHeightmap) && String(nextCentre) === String(this.terrainCentre);
+    this.heightmap = heightmap || null;this.nearHeightmap = nextNear;this.terrainCentre = nextCentre;
     if (same) return;
     this.terrainKey = '';this.rebuild();
   }
@@ -650,6 +649,8 @@ export class Map3dView {
   rebuildBuildings() {
     if (!this.renderer || !this.buildings) return;
     const stats = this.buildings.setData(this.origin ? this.buildingsDoc : null, (lat, lon) => this.local(lat, lon, this.origin[2]), (x, z) => this.heightAt(x, z));
+    // Roofs show the ground's own imagery (terrain.js `imagery`), drawn as it arrives.
+    this.buildings.setImagery(this.terrain?.imagery);
     this.host.dataset.buildingTiles = String(stats.tiles);this.host.dataset.buildings = String(stats.buildings);
     const doc = this.buildingsDoc;
     if (doc && this.origin && this.buildingsEnabled && stats.tiles) info3d('buildings-decoded', `${doc.lat_deg},${doc.lon_deg},${stats.buildings}`, `3D buildings: ${stats.buildings} buildings in ${stats.tiles} tiles ready around ${placeText(this.origin, doc.lat_deg, doc.lon_deg)}`);
@@ -710,7 +711,7 @@ export class Map3dView {
         extent_m: this.opts.extent_m || TERRAIN_DEFAULTS.extent_m,
         // The heightmap comes from the app (it holds the station credentials); imagery uses the
         // 2D map's own tile source and caches (static/ground_map/06_controls_and_sources.js gs26FetchMapTileBitmap).
-        bundle: {heightmap: hm, tiles: this.opts.tiles || null},
+        bundle: {heightmap: hm, nearHeightmap: hm ? this.nearHeightmap : null, tiles: this.opts.tiles || null},
         fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
         fetchImage: this.opts.fetchImage,
         // 2048 on phones too: at 1024 the ground under the camera was blurry (about 5 m a pixel).
@@ -726,8 +727,9 @@ export class Map3dView {
       this.host.dataset.terrainSource = terrain.source;this.host.dataset.terrainCentre = centre.map(v => v.toFixed(4)).join(',');
       if (!terrain.group) report3d('terrain-failed', `no 3D ground could be built around ${placeText(this.origin, centre[0], centre[1])}`);
       const where = placeText(this.origin, centre[0], centre[1]), info = terrain.group?.userData || {};
-      if (terrain.source === 'dem') info3d('terrain-built', where, `3D ground around ${where}: DEM zoom ${info.zoom ?? '?'}, ${info.gridSize ?? '?'} samples, imagery zoom ${(info.imageryZooms || []).join('/') || 'none'}, ${Math.round(performance.now() - started)} ms`);
+      if (terrain.source === 'dem') info3d('terrain-built', where, `3D ground around ${where}: DEM zoom ${info.zoom ?? '?'}, ${info.gridSize ?? '?'} samples${info.near ? `, near ${Math.round(info.near.extent_m / 100) / 10} km at ${Math.round(info.near.spacing_m)} m (zoom ${info.near.zoom ?? '?'})` : ''}, imagery zoom ${(info.imageryZooms || []).join('/') || 'none'}, ${Math.round(performance.now() - started)} ms`);
       else report3d('imagery-fallback', terrain.source === 'flat-imagery' ? `no DEM around ${where}: flat ground with imagery` : `no DEM and no imagery around ${where}: plain ground`);
+      this.host.dataset.terrainNear = info.near ? String(info.near.gridSize) : '0';
       if (terrain.probeTimedOut) report3d('imagery-slow', `the first imagery tile around ${placeText(this.origin, centre[0], centre[1])} took over ${TERRAIN_DEFAULTS.probeTimeoutMs} ms; flat ground shown, imagery drawn as it arrives`);
       if (performance.now() - started > 5000) report3d('terrain-loaded-late', `the 3D ground took ${Math.round(performance.now() - started)} ms`);
       // The camera target stands on the new ground.

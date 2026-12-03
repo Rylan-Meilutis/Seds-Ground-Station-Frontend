@@ -432,7 +432,7 @@ function mount(root,input,options={}){
  function markCamera(){for(const b of cameras.children){const on=b.dataset.camera===visual?.cameraMode;b.setAttribute('aria-pressed',String(on));b.style.background=on?'#0ea5e9':'#1e293bdd';}}
  function updateVisualNote(){
   if(!visual)return;
-  if(flightScene){const terrainText=visual.terrainSource==='pad-altitude'?'ground at the pad altitude (no terrain data)':visual.terrainSource==='generic'?'reference ground':'terrain'+(visual.terrainAttribution?' · '+visual.terrainAttribution:'');
+  if(flightScene){const terrainText=(visual.terrainSource==='pad-altitude'?'ground at the pad altitude (no terrain data)':visual.terrainSource==='generic'?'reference ground':'terrain'+(visual.terrainAttribution?' · '+visual.terrainAttribution:''))+(visual.buildingsAttribution?' · '+visual.buildingsAttribution:'');
    visualNote.textContent=visualUnavailable?'3D context lost · saved text values remain available':`Vehicle from the station geometry at its ${model.predicted.predicted?'predicted':'recorded GPS'} position · ${terrainText} · attitude ${visualState?.attitudeSource||'reference'}${visual.software?' · reduced-detail 3D':''}${model.track.sampled?' · sampled path':''}`+noteSuffix;
    sceneNote.textContent=terrainText;return;}
   visualNote.textContent=visualUnavailable?'3D context lost · saved text values remain available':
@@ -445,8 +445,12 @@ function mount(root,input,options={}){
   if(useFlight){
    const geometry=p.vehicle_geometry||extras.vehicle_geometry;
    // Terrain the file or the app carries: the heightmap and, in a standalone file, its imagery tiles.
-   const terrainBundle=extras.terrain?.available===true?{heightmap:extras.terrain,tiles:terrainTiles(extras.terrain_tiles),offline:!options.fetchJson}:undefined;
-   visual=visuals.mountFlightScene(visuals.T,visuals.SoftwareRenderer,host,{geometry,timeline:model.timeline,onStatus,onTerrain:()=>updateVisualNote(),onCamera:()=>markCamera(),railLength_m:extras.flight_plan?.inputs?.launch?.rail_length_m,loadTerrain:options.loadTerrain||(terrainBundle?visuals.loadTerrain:undefined),fetchJson:options.fetchJson,terrainBundle});
+   // The 3D map's ground and buildings: the heightmap (and its finer near grid), imagery from the
+   // file or, in the app, the map's own tile source, and the station's buildings.
+   const fetchTile=typeof globalThis.gs26FetchMapTileBitmap==='function'?(z,x,y)=>globalThis.gs26FetchMapTileBitmap(z,x,y):undefined;
+   const terrainBundle=extras.terrain?.available===true?{heightmap:extras.terrain,nearHeightmap:extras.terrain_near?.available===true?extras.terrain_near:null,tiles:terrainTiles(extras.terrain_tiles),offline:!options.fetchJson&&!fetchTile}:undefined;
+   const buildings=extras.buildings?.available===true?extras.buildings:null;
+   visual=visuals.mountFlightScene(visuals.T,visuals.SoftwareRenderer,host,{geometry,timeline:model.timeline,onStatus,onTerrain:()=>updateVisualNote(),onBuildings:()=>updateVisualNote(),onCamera:()=>markCamera(),railLength_m:extras.flight_plan?.inputs?.launch?.rail_length_m,loadTerrain:options.loadTerrain||(terrainBundle?visuals.loadTerrain:undefined),fetchJson:options.fetchJson,fetchTile,terrainBundle,buildings,loadBuildings:options.loadBuildings||visuals.loadBuildings});
    flightScene=true;visual.setStations(model.stations);visual.setOverlays(model.overlays);visual.setTrack(trackForScene(),null,{timeline:model.timeline});
   }else{
    visual=visuals.mountReplayCanvas(visuals.T,visuals.SoftwareRenderer,host,p.mode==='test_fire'?'test_fire':'flight',onStatus,p.vehicle_geometry);flightScene=false;

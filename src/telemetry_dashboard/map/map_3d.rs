@@ -4,14 +4,16 @@
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
 //!   static/ground_map/) and the 3D view (station_ui/rendering/three/map-3d.js) listens for it.
-//! - In 3D the station's offline terrain (`GET /api/terrain/heightmap`) and coverage
-//!   (`GET /api/terrain/status`) are fetched here, with the app's credentials, and handed to
-//!   the view; imagery comes through the 2D map's own tile source. 2D stays the default and
+//! - In 3D the station's offline terrain (`GET /api/terrain/heightmap`, 12 km at ~94 m, plus
+//!   the inner 3 km again at ~23 m, ~47 m on phones, from the station's deepest DEM zoom there)
+//!   and coverage (`GET /api/terrain/status`) are fetched here, with the app's credentials, and
+//!   handed to the view; imagery comes through the 2D map's own tile source. 2D stays the default and
 //!   the fallback (no WebGL: the view says so and the 2D map stays visible). Nothing about the
 //!   coverage is written on the map: the About page shows it (version_page.rs).
 //! - The station's offline 3D buildings around the pad (`GET /api/buildings`, OpenStreetMap
-//!   footprints for its high-detail regions only) are fetched here too and handed to the view
-//!   (station_ui/rendering/three/buildings.js); the buildings button (on by default) hides
+//!   footprints for its high-detail regions only, with their appearance: `encoding=gs26-bldg-v2`,
+//!   which an older station ignores and answers with plain v1 tiles) are fetched here too and
+//!   handed to the view (station_ui/rendering/three/buildings.js); the buildings button (on by default) hides
 //!   them and skips the fetch. No attribution is drawn on the map: the station's credits
 //!   (`GET /api/credits`) are on the About page.
 //!
@@ -34,6 +36,10 @@ const VIEW_STORAGE_KEY: &str = "gs26_map_view_mode_v1";
 /// The 3D DEM grid: 12 km square, 129 samples (~94 m spacing; 32k triangles).
 const TERRAIN_EXTENT_M: u32 = 12_000;
 const TERRAIN_GRID_SIZE: u32 = 129;
+/// The finer grid of the inner quarter (terrain.js `nearGrid`): 3 km at ~23 m (phones ~47 m).
+const TERRAIN_NEAR_EXTENT_M: u32 = TERRAIN_EXTENT_M / 4;
+const TERRAIN_NEAR_GRID_SIZE: u32 = 129;
+const TERRAIN_NEAR_GRID_SIZE_LOW_POWER: u32 = 65;
 const BUILDINGS_STORAGE_KEY: &str = "gs26_map_buildings_v1";
 /// Buildings around the pad: the terrain square's half-diagonal, nearest first.
 const BUILDINGS_RADIUS_M: u32 = 6_000;
@@ -206,7 +212,19 @@ pub(crate) fn buildings_path(lat: f64, lon: f64, low_power: bool) -> String {
         BUILDINGS_MAX
     };
     format!(
-        "/api/buildings?lat={lat:.6}&lon={lon:.6}&radius_m={BUILDINGS_RADIUS_M}&max_buildings={max}"
+        "/api/buildings?lat={lat:.6}&lon={lon:.6}&radius_m={BUILDINGS_RADIUS_M}&max_buildings={max}&encoding=gs26-bldg-v2"
+    )
+}
+
+/// The finer heightmap of the ground's inner quarter around the same point.
+pub(crate) fn near_heightmap_path(lat: f64, lon: f64, low_power: bool) -> String {
+    let size = if low_power {
+        TERRAIN_NEAR_GRID_SIZE_LOW_POWER
+    } else {
+        TERRAIN_NEAR_GRID_SIZE
+    };
+    format!(
+        "/api/terrain/heightmap?lat={lat:.6}&lon={lon:.6}&extent_m={TERRAIN_NEAR_EXTENT_M}&size={size}"
     )
 }
 
@@ -266,7 +284,7 @@ pub(crate) fn view_js(three_d: bool, low_power: bool) -> String {
 if('{mode}'==='2d'&&!window.__gs26Map3dModule){{el.style.display='none';el.dataset.mapView='2d';return;}}
 window.__gs26Map3dModule ||= import({url});
 window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map2d,lowPower:{low_power},buildings:window.__gs26_map3d_buildings_enabled!==false}});window.__gs26Map3dView=view;
- if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre);
+ if(view&&window.__gs26_map3d_terrain)view.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre,window.__gs26_map3d_terrain.near);
  if(view&&window.__gs26_map3d_origin)view.setOrigin(window.__gs26_map3d_origin);
  if(view&&view.setBuildings&&window.__gs26_map3d_buildings)view.setBuildings(window.__gs26_map3d_buildings);}}).catch(e=>{{el.dataset.mapView='3d-unavailable';el.textContent='The 3D map could not load from the station. The 2D map stays available.';if(map2d)map2d.style.visibility='';console.warn('map-3d',e);(window.__gs26_map3d_log||=[]).push('warn module-load: the 3D map module could not load from the station: '+String(e&&e.message||e));}});}})();"#
     )
@@ -275,11 +293,12 @@ window.__gs26Map3dModule.then(m=>{{const view=m.setMapViewMode(el,'{mode}',{{map
 /// Frees 3D views whose map left the page (after the DOM update, so a remounted map keeps its view).
 const DISPOSE_JS: &str = "(function(){setTimeout(function(){if(window.__gs26Map3dModule){window.__gs26Map3dModule.then(function(m){m.disposeDetached();if(window.__gs26Map3dView&&window.__gs26Map3dView.disposed)window.__gs26Map3dView=null;});}},0);})();";
 
-/// The script that hands the terrain (fetched around `centre`) and the fallback origin (the
-/// station's launch site; None leaves the view to place itself at the saved pad or the viewer,
-/// never at 0,0) to the view.
+/// The script that hands the terrain (fetched around `centre`, with the finer `near` grid of
+/// its inner quarter when there is one) and the fallback origin (the station's launch site;
+/// None leaves the view to place itself at the saved pad or the viewer, never at 0,0) to the view.
 pub(crate) fn terrain_js(
     heightmap: &serde_json::Value,
+    near: &serde_json::Value,
     status: &serde_json::Value,
     origin: Option<(f64, f64)>,
     centre: Option<(f64, f64)>,
@@ -292,7 +311,7 @@ pub(crate) fn terrain_js(
     let origin = pair(origin, ",null");
     let centre = pair(centre, "");
     format!(
-        "(function(){{window.__gs26_map3d_terrain={{heightmap:{heightmap},status:{status},centre:{centre}}};window.__gs26_map3d_origin={origin};const v=window.__gs26Map3dView;if(v){{v.setOrigin(window.__gs26_map3d_origin);v.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre);}}}})();"
+        "(function(){{window.__gs26_map3d_terrain={{heightmap:{heightmap},status:{status},centre:{centre},near:{near}}};window.__gs26_map3d_origin={origin};const v=window.__gs26Map3dView;if(v){{v.setOrigin(window.__gs26_map3d_origin);v.setTerrain(window.__gs26_map3d_terrain.heightmap,window.__gs26_map3d_terrain.status,window.__gs26_map3d_terrain.centre,window.__gs26_map3d_terrain.near);}}}})();"
     )
 }
 
@@ -579,6 +598,7 @@ pub(super) fn Map3dPanel() -> Element {
                 ));
                 js_eval(&terrain_js(
                     &serde_json::json!({"available": false, "reason": "no point to fetch terrain around"}),
+                    &serde_json::Value::Null,
                     &raw_status,
                     None,
                     None,
@@ -608,8 +628,26 @@ pub(super) fn Map3dPanel() -> Element {
                 return;
             }
             log3d(heightmap_log(&heightmap, (lat, lon), scene));
+            // The finer grid of the inner quarter: only where there is a DEM at all.
+            let near = if heightmap.get("available").and_then(|v| v.as_bool()) == Some(true) {
+                http_get_json::<serde_json::Value>(&near_heightmap_path(
+                    lat,
+                    lon,
+                    low_power_device(),
+                ))
+                .await
+                .ok()
+                .filter(|doc| doc.get("available").and_then(|v| v.as_bool()) == Some(true))
+                .unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            };
+            if *terrain_generation.peek() != generation {
+                return;
+            }
             js_eval(&terrain_js(
                 &heightmap,
+                &near,
                 &raw_status,
                 scene,
                 Some((lat, lon)),
@@ -784,8 +822,12 @@ mod tests {
         let path = buildings_path(42.7, -77.19, true);
         assert!(
             path.starts_with("/api/buildings?lat=42.700000&lon=-77.190000")
-                && path.ends_with("max_buildings=15000")
+                && path.contains("max_buildings=15000")
+                && path.ends_with("&encoding=gs26-bldg-v2")
         );
+        // A station with appearance answers v2 (same summary fields).
+        let v2: BuildingsSummary = decode("buildings/area-v2");
+        assert!(v2.available && v2.buildings > 0 && !v2.tiles.is_empty());
         let js = buildings_js(Some(&serde_json::json!({"available": true})), true);
         assert!(js.contains("setBuildings(") && js.contains("setBuildingsEnabled(true)"));
         assert!(buildings_js(None, false).contains("__gs26_map3d_buildings=null"));
@@ -851,15 +893,27 @@ mod tests {
         );
         let js = terrain_js(
             &serde_json::json!({"available": false}),
+            &serde_json::json!({"available": true, "extent_m": 3000.0}),
             &serde_json::Value::Null,
             Some((31.758, -102.046)),
             Some((31.76, -102.05)),
         );
         assert!(js.contains("[31.758,-102.046,null]") && js.contains("setTerrain"));
         assert!(js.contains("centre:[31.76,-102.05]"));
+        assert!(
+            js.contains(r#"near:{"available":true,"extent_m":3000.0}"#)
+                && js.contains(".centre,window.__gs26_map3d_terrain.near)")
+        );
+        assert!(view_js(true, false).contains("window.__gs26_map3d_terrain.near)"));
+        assert_eq!(
+            near_heightmap_path(43.0, -78.79, false),
+            "/api/terrain/heightmap?lat=43.000000&lon=-78.790000&extent_m=3000&size=129"
+        );
+        assert!(near_heightmap_path(43.0, -78.79, true).ends_with("&size=65"));
         // No point is no origin, never 0,0 (the view then uses the saved pad or the viewer).
         let js = terrain_js(
             &serde_json::json!({"available": false}),
+            &serde_json::Value::Null,
             &serde_json::Value::Null,
             None,
             Some((0.0, 0.0)),

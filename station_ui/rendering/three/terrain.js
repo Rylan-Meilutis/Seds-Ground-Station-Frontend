@@ -7,6 +7,17 @@
 // the plain reference ground. It never throws and never blocks: the mesh is returned as soon as
 // the heightmap is decoded and imagery is drawn into the texture as tiles arrive.
 //
+// Near the centre (the inner quarter, under the camera) a second, finer heightmap of that square
+// (bundle.nearHeightmap, the same request with extent/4) replaces the coarse grid when the app has
+// one: 23 m samples instead of 94 m, from the station's deepest DEM zoom there. Its edge is
+// stitched onto the coarse grid, so the two meet without a crack; without it the coarse grid is
+// drawn there as before.
+//
+// The imagery textures are also offered to the 3D buildings (result.imagery: near, then far, each
+// {plan, xf, texture, attached}): xf maps local x/z to the texture's uv, so a roof shows the photo
+// of itself. Unpainted texels (no tile there) are half transparent, which tells a roof to use its
+// own material; the ground ignores alpha and keeps the same colour.
+//
 // Local frame: gpsToLocal's (east +X, up +Y, north -Z, metres), which keeps the Earth-curvature
 // drop, so far terrain and the far-field ring curve away like the existing reference ground.
 // Sources: DEM = AWS Terrain Tiles (Terrarium), imagery = Esri World Imagery; see
@@ -25,6 +36,15 @@ export const TERRAIN_DEFAULTS = Object.freeze({
   probeTimeoutMs: 2500, // no DEM: how long the first imagery tile may take before the flat ground goes up
   imageryFlushMs: 250,  // tiles arriving within this are uploaded to the GPU and drawn together
 });
+/**
+ * The ground's light (the 3D map's and the 3D flight replay's scene lights; the buildings are lit
+ * by the same): a sky (hemisphere) light and a low sun from the south-west, 35 degrees up. Flat
+ * ground gets (sky + sun * sin 35) / pi = 1.06 of its imagery's colour, as it did with the old high
+ * sun (2.2 sky, 1.4 sun at 54 degrees); a slope turned 10 degrees towards the sun gets about 13%
+ * more and one turned away 13% less, three times the old contrast, so hills read on the map and
+ * not only on the horizon. A wall facing the sun gets about 1.1 of its colour, one facing away 0.33.
+ */
+export const TERRAIN_LIGHT = Object.freeze({sky: 1.61, ground: 0x4b5563, sun: 3.0, direction: Object.freeze([-0.6 * Math.cos(35 * Math.PI / 180), Math.sin(35 * Math.PI / 180), 0.8 * Math.cos(35 * Math.PI / 180)])});
 const PROBE_TIMEOUT = Object.freeze({timeout: true});
 export const IMAGERY_ATTRIBUTION = 'Imagery: Esri, Maxar, Earthstar Geographics and the GIS User Community';
 export const DEM_ATTRIBUTION = 'Terrain: Mapzen/Tilezen Terrain Tiles via AWS Open Data (SRTM, USGS 3DEP, GMTED2010, ETOPO1 and others)';
@@ -202,7 +222,26 @@ export function imageryPlan(lat, lon, extent_m, opts) {
   tiles.sort((a, b) => Math.hypot(a[1] * 256 + 128 - cx, a[2] * 256 + 128 - cy) - Math.hypot(b[1] * 256 + 128 - cx, b[2] * 256 + 128 - cy));
   const max = opts.maxTextureSize ?? TERRAIN_DEFAULTS.maxTextureSize;
   const scale = Math.min(1, max / Math.max(x1 - x0, y1 - y0));
-  return {z, x0, y0, x1, y1, tiles: tiles.slice(0, maxTiles), width: Math.max(1, Math.ceil((x1 - x0) * scale)), height: Math.max(1, Math.ceil((y1 - y0) * scale)), scale};
+  return {z, x0, y0, x1, y1, lat, lon, tiles: tiles.slice(0, maxTiles), width: Math.max(1, Math.ceil((x1 - x0) * scale)), height: Math.max(1, Math.ceil((y1 - y0) * scale)), scale};
+}
+
+/**
+ * The affine map from local x/z (gpsToLocal around `origin`) to a plan's uv, [a, b, c, d, e, f]
+ * with u = a x + b z + c, v = d x + e z + f, fitted at the plan's centre and 500 m east and north
+ * (exact there; a few centimetres off across the near texture, about a metre at the far one's edge).
+ */
+export function planTransform(plan, origin) {
+  if (!plan || !Number.isFinite(plan.lat) || !Number.isFinite(plan.lon)) return null;
+  const pts = [[0, 0], [500, 0], [0, 500]].map(([e, n]) => localToGps(plan.lat, plan.lon, e, n));
+  const loc = pts.map(([lat, lon]) => gpsToLocal([lat, lon, origin[2]], origin)), uv = planUv(plan, pts);
+  if (loc.some(p => !p)) return null;
+  const [[x0, , z0], [x1, , z1], [x2, , z2]] = loc, det = (x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0);
+  if (!(Math.abs(det) > 1e-9)) return null;
+  const solve = (w0, w1, w2) => {
+    const a = ((w1 - w0) * (z2 - z0) - (w2 - w0) * (z1 - z0)) / det, b = ((x1 - x0) * (w2 - w0) - (x2 - x0) * (w1 - w0)) / det;
+    return [a, b, w0 - a * x0 - b * z0];
+  };
+  return [...solve(uv[0], uv[2], uv[4]), ...solve(uv[1], uv[3], uv[5])];
 }
 
 /** UVs for coordinates against a plan (flipY textures: v = 0 at the bottom). */
@@ -220,11 +259,12 @@ export function planUv(plan, coords) {
  * tile shows at once; later ones are uploaded (the whole texture) and redrawn together at most
  * every imageryFlushMs, not once per tile.
  */
-async function paintImagery(T, plan, material, opts, state) {
+async function paintImagery(T, plan, material, opts, state, slot) {
   const canvas = makeCanvas(opts, plan.width, plan.height);
   const ctx = canvas?.getContext?.('2d');
   if (!ctx) return 0;
-  ctx.fillStyle = '#415e55'; ctx.fillRect(0, 0, plan.width, plan.height);
+  // Half transparent: the ground's colour where no tile is drawn, and "no photo here" for roofs.
+  ctx.fillStyle = 'rgba(65, 94, 85, 0.5)'; ctx.fillRect(0, 0, plan.width, plan.height);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 4;
   const load = tileLoader(opts);
@@ -234,7 +274,7 @@ async function paintImagery(T, plan, material, opts, state) {
     if (timer) {clearTimeout(timer); timer = null;}
     if (state.disposed || flushed === drawn) return;
     flushed = drawn;
-    if (!attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; attached = true;}
+    if (!attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; attached = true; if (slot) {slot.texture = texture; slot.attached = true;}}
     texture.needsUpdate = true;
     opts.onUpdate?.();
   };
@@ -302,11 +342,28 @@ function genericGround(T, centre, heightAt) {
   return group;
 }
 
+/**
+ * The finer heightmap of the near square as a grid stitched onto the coarse one, or null when it
+ * is absent or does not cover exactly that square (another centre or extent, or an odd split).
+ * Its edge samples take the coarse surface's heights there, so the meshes meet without a crack.
+ */
+export function nearGrid(origin, doc, hm, nearExtent, aligned, coarse) {
+  const near = doc ? decodeHeightmap(doc) : null;
+  if (!near || !aligned || near.size < 9) return null;
+  if (Math.abs(near.extent_m - nearExtent) > 0.5 || Math.abs(near.lat - hm.lat) > 1e-6 || Math.abs(near.lon - hm.lon) > 1e-6) return null;
+  const fine = terrainGrid(origin, near), m = near.size;
+  for (let k = 0; k < m; k++) for (const i of [k, (m - 1) * m + k, k * m, k * m + m - 1]) {
+    fine.positions[i * 3 + 1] = coarse.sampleGrid(fine.positions[i * 3], fine.positions[i * 3 + 2]).y;
+  }
+  return {...fine, size: m, zoom: near.zoom};
+}
+
 // ---------------------------------------------------------------- loader
 
 function result(T, group, heightAt, source, attribution, state) {
-  return {group, heightAt, source, attribution, ready: state.ready || Promise.resolve(), probeTimedOut: !!state.probeTimedOut, dispose() {
+  return {group, heightAt, source, attribution, ready: state.ready || Promise.resolve(), probeTimedOut: !!state.probeTimedOut, imagery: state.imagery || [], dispose() {
     state.disposed = true;
+    for (const slot of state.imagery || []) {slot.attached = false; slot.texture = null;}
     group.traverse(o => {o.geometry?.dispose?.(); const m = o.material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose?.();});
     for (const t of state.textures) t.dispose();
     group.removeFromParent?.();
@@ -366,21 +423,32 @@ export async function loadTerrain(T, origin, opts = {}) {
       const nearCells = Math.max(2, Math.round((n - 1) / 4)), lo = Math.floor((n - 1 - nearCells) / 2), hi = lo + nearCells;
       const [inner, outer] = gridIndices(n, (r, c) => r >= lo && r < hi && c >= lo && c < hi);
       const nearExtent = hm.extent_m * nearCells / (n - 1);
+      // The finer grid of the same square, when the app fetched it (see the header).
+      const fine = nearGrid(pad, opts.bundle?.nearHeightmap, hm, nearExtent, (n - 1 - nearCells) % 2 === 0, grid);
       const plans = imageryWanted ? [imageryPlan(hm.lat, hm.lon, nearExtent, {...opts, maxTiles: opts.nearMaxTiles ?? opts.maxTiles ?? TERRAIN_DEFAULTS.nearMaxTiles}), imageryPlan(hm.lat, hm.lon, hm.extent_m, opts)] : [null, null];
       const meshes = [[inner, plans[0], 'terrain-near'], [outer, plans[1], 'terrain-far']].map(([idx, plan, name]) => {
         const g = new T.BufferGeometry();
-        g.setAttribute('position', position); g.setIndex(idx);
-        if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, grid.gps), 2));
+        if (fine && name === 'terrain-near') {
+          g.setAttribute('position', new T.Float32BufferAttribute(fine.positions, 3)); g.setIndex(gridIndices(fine.size, () => true)[0]);
+          if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, fine.gps), 2));
+        } else {
+          g.setAttribute('position', position); g.setIndex(idx);
+          if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, grid.gps), 2));
+        }
         g.computeVertexNormals();
         const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = name;mesh.userData.terrain = true;
         group.add(mesh); return [mesh, plan];
       });
       group.add(farRing(T, grid.heightAt, hm.extent_m, [grid.centre[0], grid.centre[2]], groundMaterial(T)));
-      group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
+      const fineTriangles = fine ? (fine.size - 1) ** 2 * 2 - nearCells * nearCells * 2 : 0;
+      group.userData = {triangles: (n - 1) * (n - 1) * 2 + fineTriangles + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
+        near: fine ? {gridSize: fine.size, extent_m: nearExtent, spacing_m: nearExtent / (fine.size - 1), zoom: fine.zoom} : null,
         imageryZooms: plans.filter(Boolean).map(p => p.z), textureSizes: plans.filter(Boolean).map(p => [p.width, p.height])};
-      state.ready = Promise.all(meshes.map(([mesh, plan]) => plan ? paintImagery(T, plan, mesh.material, opts, state) : 0)).catch(() => 0);
+      state.imagery = plans.map(plan => plan ? {plan, xf: planTransform(plan, pad), texture: null, attached: false} : null).filter(Boolean);
+      state.ready = Promise.all(meshes.map(([mesh, plan]) => plan ? paintImagery(T, plan, mesh.material, opts, state, state.imagery.find(s => s.plan === plan)) : 0)).catch(() => 0);
       const attribution = [hm.attribution, imageryWanted ? (opts.imageryAttribution || IMAGERY_ATTRIBUTION) : null].filter(Boolean).join(' · ');
-      return result(T, group, grid.heightAt, 'dem', attribution, state);
+      const heightAt = fine ? (x, z) => {const s = fine.sampleGrid(x, z); return s.inside ? s.y : grid.heightAt(x, z);} : grid.heightAt;
+      return result(T, group, heightAt, 'dem', attribution, state);
     }
     if (imageryWanted) {
       // No DEM: flat ground at pad altitude with the imagery, if any tile loads. The probe waits
@@ -407,7 +475,8 @@ export async function loadTerrain(T, origin, opts = {}) {
         const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = 'terrain-flat';mesh.userData.terrain = true;group.add(mesh);
         group.add(farRing(T, fallbackHeight, flatExtent, centreAt, groundMaterial(T)));
         group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, imageryZooms: [plan.z], textureSizes: [[plan.width, plan.height]]};
-        state.ready = paintImagery(T, plan, mesh.material, opts, state).catch(() => 0);
+        state.imagery = [{plan, xf: planTransform(plan, pad), texture: null, attached: false}];
+        state.ready = paintImagery(T, plan, mesh.material, opts, state, state.imagery[0]).catch(() => 0);
         return result(T, group, fallbackHeight, 'flat-imagery', opts.imageryAttribution || IMAGERY_ATTRIBUTION, state);
       }
     }

@@ -4,9 +4,11 @@
 //!
 //! - Recording: `GET /api/recordings/{id}/replay/export` (the rows), plus the
 //!   optional `/replay` snapshot and `/replay/trajectory`, the flight review,
-//!   `/api/antenna/status` (station positions), the heightmap under the track
-//!   (`/api/terrain/heightmap`, see `replay_terrain`) and the latest flight plans as
-//!   overlays (`/api/flight_plans`). A missing optional route only removes its part.
+//!   `/api/antenna/status` (station positions), the heightmap under the track and the
+//!   finer grid of its inner quarter (`/api/terrain/heightmap`, see `replay_terrain`), the
+//!   station's buildings around it (`/api/buildings`, with their appearance, drawn as on the
+//!   3D map) and the latest flight plans as overlays (`/api/flight_plans`). A missing
+//!   optional route only removes its part.
 //! - Live: the dashboard's own telemetry store (no extra request for rows); the
 //!   player follows the newest data until the operator scrubs.
 use super::{UrlConfig, http_get_json, js_eval};
@@ -14,6 +16,8 @@ use dioxus::prelude::*;
 use serde_json::{Value, json};
 
 static PANEL_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Buildings in a replay (the 3D map's phone limit: the replay also runs on phones).
+const REPLAY_BUILDINGS_MAX: u32 = 15_000;
 
 /// Data types the live view follows: GPS, flight state and the HUD channels.
 /// The player binds them through the layout; absent types show a dash.
@@ -123,11 +127,22 @@ async fn recording_document(id: &str) -> Result<(Value, Value), String> {
     if let Some(stations) = optional("/api/antenna/status").await {
         extras.insert("stations".into(), stations);
     }
-    // The ground under the track, as a replay bundle snapshots it (flat ground without it).
+    // The ground under the track, as a replay bundle snapshots it (flat ground without it),
+    // with the 3D map's finer near grid and the station's buildings (their appearance too).
     if let Some(path) = super::replay_terrain::heightmap_path(&document)
         && let Some(terrain) = optional(&path).await.filter(|t| t["available"] == true)
     {
         extras.insert("terrain".into(), terrain);
+        if let Some(path) = super::replay_terrain::near_heightmap_path(&document)
+            && let Some(near) = optional(&path).await.filter(|t| t["available"] == true)
+        {
+            extras.insert("terrain_near".into(), near);
+        }
+    }
+    if let Some(path) = super::replay_terrain::buildings_path(&document, REPLAY_BUILDINGS_MAX)
+        && let Some(buildings) = optional(&path).await.filter(|b| b["available"] == true)
+    {
+        extras.insert("buildings".into(), buildings);
     }
     extras.insert(
         "overlays".into(),

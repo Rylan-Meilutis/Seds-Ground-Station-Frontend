@@ -143,6 +143,12 @@ pub(crate) struct Session {
     pub plans: Vec<super::flight_plans::PlanDoc>,
     /// A bundle's `terrain/heightmap.json` (`GET /api/terrain/heightmap`).
     pub terrain: Option<Value>,
+    /// Its finer grid of the inner quarter (`terrain/heightmap-near.json`),
+    /// answered to a heightmap request of that extent.
+    pub terrain_near: Option<Value>,
+    /// The station's buildings over the heightmap (`buildings/area.json`,
+    /// `GET /api/buildings`).
+    pub buildings: Option<Value>,
     /// A bundle's `derived/trajectory.json` with its flight phases.
     pub trajectory: Option<Value>,
     /// A bundle's `derived/recovery_search.json` (`GET /api/recovery_search`).
@@ -251,6 +257,8 @@ impl Session {
             predicted: None,
             plans: Vec::new(),
             terrain: None,
+            terrain_near: None,
+            buildings: None,
             trajectory: None,
             recovery_search: None,
             routes: BTreeMap::new(),
@@ -356,7 +364,12 @@ impl Session {
     /// A station route answered from this session at time `at`: the same
     /// JSON a Ground Station returns (status, body). `None`: not served.
     pub fn get(&self, path: &str, at: i64) -> Option<Value> {
-        let path = path.split('?').next().unwrap_or(path);
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        // A heightmap request of the near grid's extent gets the near grid.
+        let extent = query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("extent_m="))
+            .and_then(|v| v.parse::<f64>().ok());
         let wall = |t: i64| t + self.epoch_ms;
         Some(match path {
             "/api/auth/session" => json!({
@@ -400,8 +413,15 @@ impl Session {
             }
             "/api/vehicle/geometry" => self.vehicle_geometry.clone()?,
             // The bundle's DEM grid around the pad (the 3D map draws flat ground without it).
-            "/api/terrain/heightmap" => self.terrain.clone().unwrap_or_else(|| json!({
-                "available": false, "format": "gs26.heightmap", "version": 1, "reason": "This replay carries no terrain.",
+            "/api/terrain/heightmap" => match &self.terrain_near {
+                Some(near) if extent.is_some_and(|e| near["extent_m"].as_f64().is_some_and(|n| (n - e).abs() < 0.5)) => near.clone(),
+                _ => self.terrain.clone().unwrap_or_else(|| json!({
+                    "available": false, "format": "gs26.heightmap", "version": 1, "reason": "This replay carries no terrain.",
+                })),
+            },
+            // The bundle's buildings over its terrain (none outside the station's high-detail regions).
+            "/api/buildings" => self.buildings.clone().unwrap_or_else(|| json!({
+                "available": false, "format": "gs26.buildings", "version": 1, "reason": "This replay carries no buildings.",
             })),
             // The recorded track with the station's phases, up to the replay position.
             "/api/flight_phases" => {

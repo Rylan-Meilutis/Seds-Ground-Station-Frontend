@@ -264,6 +264,8 @@ pub(crate) fn open(file_name: &str, bytes: &[u8]) -> Result<Session, String> {
         ("flight_plans", "derived/flight_plans.json"),
         ("stations", "derived/stations.json"),
         ("terrain", "terrain/heightmap.json"),
+        ("terrain_near", "terrain/heightmap-near.json"),
+        ("buildings", "buildings/area.json"),
     ] {
         if let Some(value) = json(&files, path) {
             extras.insert(key.into(), value);
@@ -307,6 +309,9 @@ pub(crate) fn open(file_name: &str, bytes: &[u8]) -> Result<Session, String> {
         .cloned()
         .map(std::rc::Rc::new);
     session.terrain = json(&files, "terrain/heightmap.json").filter(|t| t["available"] == true);
+    session.terrain_near =
+        json(&files, "terrain/heightmap-near.json").filter(|t| t["available"] == true);
+    session.buildings = json(&files, "buildings/area.json").filter(|b| b["available"] == true);
     session.trajectory = json(&files, "derived/trajectory.json");
     session.recovery_search =
         json(&files, "derived/recovery_search.json").filter(|v| v["overlay"].is_object());

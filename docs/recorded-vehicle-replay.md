@@ -131,6 +131,18 @@ inside a standalone file. Without one the ground is a curved surface at the pad
 altitude with a scale grid, labelled as such; the player never fetches terrain
 itself.
 
+**Same ground and buildings as the 3D map.** The scene is its own renderer (the
+vehicle, cameras and timeline), but its ground and buildings are the 3D map's:
+the same `terrain.js` with the finer grid of the inner quarter
+(`replay_extras.terrain_near`, the station's heightmap of that square), the
+map's imagery (in the app the 2D map's own tile source, `gs26FetchMapTileBitmap`;
+in a standalone file its embedded tiles), the same `buildings.js` with the
+station's buildings around the track (`replay_extras.buildings`, `GET
+/api/buildings` with appearance: facades, imagery roofs, pitched roofs) and the
+map's light (`TERRAIN_LIGHT`) once the terrain is up. The note under the scene
+gives the terrain, imagery and buildings attribution. The software renderer
+(no WebGL) draws no buildings.
+
 **Sensors.** The HUD and the charts bind generically: for each role the recorded
 data types are matched by name and the channel by the layout's data-tab channel
 names; units come from `channel_formatters[].suffix` or a `(unit)` in the channel
@@ -247,7 +259,10 @@ heightmap first (`replay_extras.terrain`; without it there is no terrain), then
 the imagery tiles the 3D scene paints (`replay_extras.terrain_tiles`,
 `{"z/x/y": base64 JPEG}`), nearest the pad first, until the cap. Tiles over the
 cap are left out (the scene paints what it has over the terrain) and the export
-status says how many were included. The GroundStation does not produce this
+status says how many were included. The finer near heightmap
+(`replay_extras.terrain_near`, about 45 KB) and the station's buildings around
+the track (`replay_extras.buildings`, at most 15,000 buildings and 3 MiB; a
+larger reply is left out whole) go in beside it. The GroundStation does not produce this
 file, so it is not one of the exports a replay bundle reproduces byte for
 byte; exported from a replay bundle offline, it takes the bundle's heightmap and
 tiles. Choose portable JSON to import through

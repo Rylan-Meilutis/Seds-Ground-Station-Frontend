@@ -158,6 +158,7 @@ pub(crate) const COVERED: &[&str] = &[
     "terrain/heightmap",
     // map_3d.rs `buildings_route_decodes_with_and_without_a_bundle`.
     "buildings/area",
+    "buildings/area-v2",
     // Opt-in cameras: live_stream_tab.rs `station_camera_listing_decodes...`.
     "cameras/live-streams",
     "cameras/start",
