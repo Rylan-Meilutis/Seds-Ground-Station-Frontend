@@ -7,7 +7,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
-  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, SKY_HORIZON,
+  metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
   sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
@@ -238,6 +238,20 @@ assert(Math.abs(horizonDistance(360) - 67750) < 300, `horizon from 360 m: ${hori
 assert.deepEqual(clipPlanes(10, 60000), {near: 5, far: 200000});
 assert(clipPlanes(250000, 390000).far >= 390000 && clipPlanes(250000, 390000).near <= 2000, 'clip planes hold the ground to the haze');
 console.log('PASS 3D log rate limit, sky gradient and haze');
+// ---- caching: the station's data version and where the next ground goes
+{
+  const status = {dem: {tiles: 1186, max_zoom: 13, zooms: [{z: 13, tiles: 177}]}, imagery: {available: true, max_zoom: 17}, buildings: {tiles: 1108, buildings: 100897}, check: {lat_deg: 1}};
+  const v = stationDataVersion(status);
+  assert(v && v === stationDataVersion({...status, check: {lat_deg: 2}}), 'where it checked is not data');
+  assert.notEqual(stationDataVersion({...status, dem: {...status.dem, zooms: [{z: 13, tiles: 180}]}}), v, 'new DEM tiles');
+  assert.notEqual(stationDataVersion({...status, data_version: 'x'}), v, "the station's own version");
+  assert.equal(stationDataVersion(null), '');assert.equal(stationDataVersion({}), '', 'no data, no version');
+  const snap = f => ['snapped', ...f], cur = {gps: [1, 1], at: [0, 0]}, old = {gps: [2, 2], at: [9000, 0]};
+  assert.deepEqual(chooseTerrainCentre([1000, 0], cur, [old], 12000, snap), [1, 1], 'near the current ground: keep it');
+  assert.deepEqual(chooseTerrainCentre([8000, 500], cur, [cur, old], 12000, snap), [2, 2], 'near a ground built before: that one');
+  assert.deepEqual(chooseTerrainCentre([20000, 0], cur, [old], 12000, snap), ['snapped', 20000, 0], 'elsewhere: a snapped new centre');
+  console.log('PASS cache keys follow the station data version; revisits ask for the ground built before');
+}
 
 // ---- battery: a frame writes only what changed, and a repeated heightmap reply is not a new ground
 {

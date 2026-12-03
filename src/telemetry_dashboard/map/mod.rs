@@ -11,3 +11,4 @@ pub(super) mod map_stations;
 pub mod map_tab;
 pub(super) mod replay_terrain;
 pub(super) mod station_fix;
+pub(super) mod terrain_cache;

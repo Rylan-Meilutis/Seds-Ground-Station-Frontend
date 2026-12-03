@@ -17,6 +17,9 @@
 //!   them and skips the fetch. No attribution is drawn on the map: the station's credits
 //!   (`GET /api/credits`) are on the About page.
 //!
+//! - Heightmaps and buildings go through `terrain_cache.rs` (memory everywhere, disk in the
+//!   native apps, keyed with the station's data version), so a ground shown before is not asked
+//!   for again; the view keeps the imagery tiles itself (terrain.js `TileCache`).
 //! - The ground follows the view: the view says where it wants the ground next
 //!   (`wantedTerrainCentre`, once the view is well away from the ground built so far: the
 //!   viewer far from the pad, say) and the heightmap and buildings are fetched around that point.
@@ -501,6 +504,8 @@ pub(super) fn buildings_enabled() -> bool {
 pub(super) fn Map3dPanel() -> Element {
     let mut track = use_signal(FlightTrack::default);
     let mut status = use_signal(|| None::<TerrainStatus>);
+    // The station's data version (terrain_cache::station_data_version): the cache keys' version.
+    let mut data_version = use_signal(String::new);
     use_future(move || async move {
         loop {
             if super::dashboard_page_visible()
@@ -584,6 +589,10 @@ pub(super) fn Map3dPanel() -> Element {
                 }
             };
             let parsed: Option<TerrainStatus> = serde_json::from_value(raw_status.clone()).ok();
+            let version = super::terrain_cache::station_data_version(&raw_status);
+            if *data_version.peek() != version {
+                data_version.set(version.clone());
+            }
             // The scene origin: the track's first fix, else the station's launch site.
             let scene = origin
                 .map(|o| (o.0, o.1))
@@ -618,7 +627,14 @@ pub(super) fn Map3dPanel() -> Element {
                     TERRAIN_EXTENT_M / 1000
                 ),
             ));
-            let heightmap = match http_get_json::<serde_json::Value>(&path).await {
+            // Through the app's cache: a ground shown before is not asked for again.
+            let heightmap = match super::terrain_cache::get_json(
+                &path,
+                &version,
+                low_power_device(),
+            )
+            .await
+            {
                 Ok(doc) => doc,
                 Err(error) => {
                     serde_json::json!({"available": false, "reason": format!("request failed: {error}")})
@@ -630,11 +646,11 @@ pub(super) fn Map3dPanel() -> Element {
             log3d(heightmap_log(&heightmap, (lat, lon), scene));
             // The finer grid of the inner quarter: only where there is a DEM at all.
             let near = if heightmap.get("available").and_then(|v| v.as_bool()) == Some(true) {
-                http_get_json::<serde_json::Value>(&near_heightmap_path(
-                    lat,
-                    lon,
+                super::terrain_cache::get_json(
+                    &near_heightmap_path(lat, lon, low_power_device()),
+                    &version,
                     low_power_device(),
-                ))
+                )
                 .await
                 .ok()
                 .filter(|doc| doc.get("available").and_then(|v| v.as_bool()) == Some(true))
@@ -686,6 +702,7 @@ pub(super) fn Map3dPanel() -> Element {
             .filter(|p| usable_point(p.0, p.1));
         let generation = *buildings_generation.peek() + 1;
         buildings_generation.set(generation);
+        let version = data_version.peek().clone();
         spawn(async move {
             if !three_d {
                 return;
@@ -695,11 +712,11 @@ pub(super) fn Map3dPanel() -> Element {
                 return;
             }
             let Some((lat, lon)) = origin else { return };
-            let doc = match http_get_json::<serde_json::Value>(&buildings_path(
-                lat,
-                lon,
+            let doc = match super::terrain_cache::get_json(
+                &buildings_path(lat, lon, low_power_device()),
+                &version,
                 low_power_device(),
-            ))
+            )
             .await
             {
                 Ok(doc) => Some(doc),

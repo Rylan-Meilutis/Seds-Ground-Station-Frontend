@@ -770,7 +770,11 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
   the view's centre, so cover the areas people use the map in. It asks twice
   per point: 12 km, then the inner 3 km at a finer spacing; answer the second
   from finer elevation data if you have it, or the same data resampled.
-- `GET /api/terrain/status`: coverage, shown on the About page.
+- `GET /api/terrain/status`: coverage, shown on the About page. The app also
+  keys its 3D caches with it (DEM tile counts per zoom, imagery and buildings
+  counts); add a `data_version` string that changes whenever your offline
+  data changes, and a strong `ETag` on `/tiles/*`, the heightmap and the
+  buildings, for exact invalidation (backend-contract.md "Caching the 3D ground").
 - `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=&encoding=gs26-bldg-v2`:
   building footprints with heights (`gs26-bldg-v1`), or with their appearance
   (type, levels, materials, roof shape, colours: `gs26-bldg-v2`, optional),

@@ -23,7 +23,9 @@
 // bearing and the follow mode pass between the views (viewState / setViewState, the 2D map's
 // getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres.
 // The ground follows the view: wantedTerrainCentre() tells the app (map_3d.rs) where to fetch the
-// station's heightmap next when the view moves away from the ground built so far.
+// station's heightmap next when the view moves away from the ground built so far: a ground built
+// before near there, else a centre on a 3 km grid, so revisits repeat the same (cached) requests.
+// Imagery tiles are kept in terrain.js's TileCache (bytes, keyed with stationDataVersion).
 // Load and camera problems (no DEM, imagery tiles failing, a camera that is not a number or under the
 // ground, lost WebGL context) are queued, rate-limited, on window.__gs26_map3d_log for the app's log.
 // Gestures are a navigation app's (Google Maps, Apple Maps) and the 2D map's (MapLibre's own
@@ -46,7 +48,7 @@ import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M} from './replay-
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
 export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING};
-import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
+import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {BuildingsLayer} from './buildings.js';
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
@@ -242,6 +244,38 @@ function ensureControlStyles() {
 }
 const PREDICTED_OPACITY = 0.55, MAX_POINTS = 8192, MAX_OVERLAYS = 24, MAX_LABELS = 32, MAX_DROP_LINES = 24;
 
+/**
+ * The station's data version for cache keys, from GET /api/terrain/status: its DEM tile counts per
+ * zoom, its imagery and buildings counts. A station that downloads new data (another region, a
+ * refresh) changes them, so tiles kept under the old version are not used. '' without a status.
+ * (The station sends no ETag or Last-Modified on tiles, heightmaps or buildings.)
+ */
+export function stationDataVersion(status) {
+  if (!status || typeof status !== 'object') return '';
+  const dem = status.dem || {}, img = status.imagery || {}, bld = status.buildings || {};
+  const parts = [status.data_version ?? '', dem.tiles ?? '', dem.max_zoom ?? '', (Array.isArray(dem.zooms) ? dem.zooms : []).map(z => `${z?.z}:${z?.tiles}`).join(','),
+    img.max_zoom ?? '', img.tiles ?? '', img.available ?? '', bld.tiles ?? '', bld.buildings ?? ''];
+  if (parts.every(p => p === '')) return '';
+  let h = 2166136261;
+  for (const ch of parts.join('|')) {h ^= ch.charCodeAt(0);h = Math.imul(h, 16777619) >>> 0;}
+  return h.toString(36);
+}
+/**
+ * Where the ground goes next for a view centred at `focus` (local [x, z]): the current ground while
+ * the view is within 30% of its side of it, else a ground built before near there (`recent`, local
+ * [x, z] with its [lat, lon]), so revisiting an area asks for the same heightmap, imagery and
+ * buildings as the first time (all cached), else a new centre snapped to a grid of a quarter of the
+ * side (`snap(focus)`), so nearby views share it.
+ */
+export function chooseTerrainCentre(focus, current, recent, extent, snap) {
+  const within = c => c && Math.hypot(focus[0] - c.at[0], focus[1] - c.at[1]) < extent * 0.3;
+  if (within(current)) return current.gps;
+  let best = null;
+  for (const c of recent || []) if (within(c) && (!best || Math.hypot(focus[0] - c.at[0], focus[1] - c.at[1]) < Math.hypot(focus[0] - best.at[0], focus[1] - best.at[1]))) best = c;
+  return best ? best.gps : snap(focus);
+}
+const RECENT_GROUNDS = 12;
+
 /** Whether two heightmap replies describe the same ground (GET /api/terrain/heightmap). */
 export function sameHeightmap(a, b) {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -362,6 +396,8 @@ export class Map3dView {
       info3d('view-ready', 'session', `3D view ready: ${caps.isWebGL2 ? 'WebGL2' : 'WebGL1'}, max texture ${caps.maxTextureSize}, ${opts.lowPower ? 'phone' : 'full'} quality, ${host.clientWidth}x${host.clientHeight} px`);
     }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.maxPixelRatio || 1.5));
+    // The tile cache's budget: smaller on phones (a desktop or the Pi keeps the larger one).
+    tileCache.resize(opts.tileCacheBytes || (opts.lowPower ? TILE_CACHE_BYTES.lowPower : TILE_CACHE_BYTES.full));
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     this.scene = new T.Scene();this.scene.background = new T.Color(SKY_HORIZON);this.scene.fog = new T.Fog(SKY_HORIZON, 60000, 160000);
@@ -456,11 +492,15 @@ export class Map3dView {
     const u = this.follow !== 'idle' ? this.userPosition() : null, focus = u ? [u[0], u[2]] : [this.target.x, this.target.z];
     if (!focus.every(Number.isFinite)) return null;
     const current = this.terrainCentre || [this.origin[0], this.origin[1]];
-    const at = this.local(current[0], current[1], this.origin[2]) || [0, 0, 0];
     const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;
-    if (Math.hypot(focus[0] - at[0], focus[1] - at[2]) < extent * 0.3) return current;
-    const [lat, lon] = this.gpsOf(focus[0], focus[1]);
-    return [Math.round(lat * 1000) / 1000, Math.round(lon * 1000) / 1000];
+    const place = gps => {const l = this.local(gps[0], gps[1], this.origin[2]) || [0, 0, 0];return {gps, at: [l[0], l[2]]};};
+    const recent = (this.recentCentres || []).map(place);
+    // A new centre on a grid of a quarter of the side (in degrees at this latitude).
+    const snap = f => {
+      const [lat, lon] = this.gpsOf(f[0], f[1]), step = extent / 4, dLat = step / 111195, dLon = step / (111195 * Math.max(0.01, Math.cos(rad(lat))));
+      return [Math.round(lat / dLat) * dLat, Math.round(lon / dLon) * dLon].map(v => Math.round(v * 1e6) / 1e6);
+    };
+    return chooseTerrainCentre(focus, place(current), recent, extent, snap);
   }
 
   // ---- inputs
@@ -478,6 +518,8 @@ export class Map3dView {
     // The same ground again (a repeated reply) keeps the ground built: no second load of it.
     const same = this.terrain && !this.terrain.placeholder && sameHeightmap(heightmap, this.heightmap) && (nextNear ? sameHeightmap(nextNear, this.nearHeightmap) : !this.nearHeightmap) && String(nextCentre) === String(this.terrainCentre);
     this.heightmap = heightmap || null;this.nearHeightmap = nextNear;this.terrainCentre = nextCentre;
+    // The grounds built so far (most recent last): revisiting one asks for the same data again.
+    if (nextCentre) {this.recentCentres = (this.recentCentres || []).filter(c => String(c) !== String(nextCentre));this.recentCentres.push(nextCentre);if (this.recentCentres.length > RECENT_GROUNDS) this.recentCentres.shift();}
     if (same) return;
     this.terrainKey = '';this.rebuild();
   }
@@ -603,7 +645,11 @@ export class Map3dView {
         // The heightmap comes from the app (it holds the station credentials); imagery uses the
         // 2D map's own tile source and caches (static/ground_map/06_controls_and_sources.js gs26FetchMapTileBitmap).
         bundle: {heightmap: hm, nearHeightmap: hm ? this.nearHeightmap : null, tiles: this.opts.tiles || null},
+        // Tile bytes go through the shared tile cache (terrain.js TileCache), keyed with the
+        // station's data version: a ground rebuilt over an area already seen asks for nothing.
+        fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
         fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
+        cacheVersion: stationDataVersion(this.status),
         fetchImage: this.opts.fetchImage,
         // 2048 on phones too: at 1024 the ground under the camera was blurry (about 5 m a pixel).
         maxTextureSize: Math.min(this.opts.maxTextureSize || 2048, this.renderer.capabilities.maxTextureSize || 2048),

@@ -68,9 +68,12 @@ const check = (ok, what) => {if (!ok) failures.push(what);console.log(`${ok ? 'o
 async function openPage({hangTiles = false} = {}) {
   const page = await browser.newPage({viewport: {width: 430, height: 900}});
   page.on('pageerror', e => console.log('pageerror:', e.message));
+  // Every tile request that reaches the network, in order.
+  page.tileRequests = [];
   await page.route(ORIGIN + '/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/tiles/')) {
+      page.tileRequests.push(url.pathname);
       if (hangTiles) return; // a request that never answers
       const [, , z, x, y] = url.pathname.replace('.jpg', '').split('/').map(Number);
       await route.fulfill({contentType: 'image/png', body: tilePngs[(x * 7 + y * 13 + z) % tilePngs.length]});return;
@@ -360,6 +363,48 @@ try {
     await page.close();
   }
 
+  // ---- 3d. Panning away and back: the ground comes back from the tile cache. Counted at the
+  // network layer (every /tiles/ request the page makes); the 2D map's own caches are off here (as
+  // in a WebView without the Cache API), so only the 3D view's cache can answer. The heightmaps are
+  // handed in as map_3d.rs does (its own cache answers those: terrain_cache.rs).
+  {
+    const page = await openPage();
+    // The 2D map's own requests (before 3D opens) are not the 3D view's.
+    const start = page.tileRequests.length;
+    await to3d(page);
+    await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem', null, {timeout: 20000});
+    await page.evaluate(() => window.__view.terrain.ready);
+    page.tileRequests.splice(0, start);
+    const first = page.tileRequests.length;
+    /** Moves the view's centre east by `dx` metres, fetches the ground the view asks for (as map_3d.rs) and waits for its imagery. */
+    const moveTo = async dx => {
+      const centre = await page.evaluate(dx => {const v = window.__view;v.setFollowMode('idle');v.target.x = dx;v.target.z = 0;v.render();return v.wantedTerrainCentre();}, dx);
+      return page.evaluate(async ({centre, doc}) => {
+        const v = window.__view, before = v.terrain;
+        v.setTerrain(doc, v.status, centre);
+        for (let i = 0; i < 400 && (v.terrain === before || v.terrain?.placeholder); i++) await new Promise(r => setTimeout(r, 25));
+        // Right after the new ground is built, before any tile: every texture already shows imagery.
+        const shown = ['terrain-near', 'terrain-far', 'terrain-far-mid', 'terrain-far-horizon'].map(n => !!v.terrain.group.getObjectByName(n)?.material.map);
+        await v.terrain.ready;
+        return {centre, shown};
+      }, {centre, doc: heightmap(centre[0], centre[1])});
+    };
+    const away = await moveTo(9000);
+    const afterAway = page.tileRequests.length;
+    const back = await moveTo(0);
+    const returned = page.tileRequests.slice(afterAway), seen = new Set(page.tileRequests.slice(0, afterAway));
+    const repeats = page.tileRequests.filter((t, i) => page.tileRequests.indexOf(t) !== i);
+    const stats = await page.evaluate(async () => (await import('/three/terrain.js')).tileCache.stats());
+    check(!near(away.centre, PAD, 3000), `panned 9 km east, the view asks for ground there (${away.centre.map(v => v.toFixed(4))})`);
+    check(near(back.centre, PAD, 1), `back at the pad it asks for the ground it built there first (${back.centre.map(v => v.toFixed(4))}), not a new centre`);
+    check(first > 0 && afterAway > first, `tiles requested: ${first} for the first ground, ${afterAway - first} more for the new area`);
+    check(returned.length === 0 && repeats.length === 0, `back at the pad: ${returned.length} tile requests (${returned.filter(t => seen.has(t)).length} for tiles already seen); ${repeats.length} repeated requests in all`);
+    check(away.shown.every(Boolean) && back.shown.every(Boolean), `every texture shows imagery as soon as a ground is built, before its tiles arrive (away ${away.shown}, back ${back.shown})`);
+    check(stats.maxBytes === 16 * 1024 * 1024 && stats.bytes > 0 && stats.bytes <= stats.maxBytes && stats.hits > 0, `tile cache: ${stats.entries} tiles, ${(stats.bytes / 1024).toFixed(0)} KiB of ${stats.maxBytes / 1048576} MiB (phone), ${stats.hits} hits, ${stats.misses} misses`);
+    console.log(`tile requests: first ground ${first}, new area ${afterAway - first}, back ${returned.length}; repeated ${repeats.join(" ")}`);
+    await page.close();
+  }
+
   // ---- 4. No location: 3D still opens on the pad with ground.
   {
     const page = await openPage();
@@ -404,7 +449,7 @@ try {
     check(close && near(close, PAD, 1), `2 km out the ground stays where it is (${close})`);
     const away = [42.93, -78.75];
     const wanted = await page.evaluate(away => {window.__gs26_user_lat = away[0];window.__gs26_user_lon = away[1];const v = window.__view;v.readPositions();v.render();return v.wantedTerrainCentre();}, away);
-    check(wanted && near(wanted, away, 120), `the view asks for ground around the viewer when far from it (${wanted})`);
+    check(wanted && near(wanted, away, 3000 / Math.SQRT2 + 50), `the view asks for ground around the viewer when far from it, on the 3 km grid (${wanted})`);
     await page.close();
   }
   if (failures.length) throw Error(`${failures.length} check(s) failed:\n${failures.join('\n')}`);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {gpsToLocal} from '../station_ui/rendering/three/replay-scene.js';
 import {terrariumHeight, decodeTerrariumPixels, decodeHeightmap, loadTerrain, terrainGrid, groundOffset, gridSizeFor, imageryPlan, imageryZoom,
-  curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage} from '../station_ui/rendering/three/terrain.js';
+  curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage, TileCache, TILE_CACHE_BYTES} from '../station_ui/rendering/three/terrain.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 const near = (a, b, tol = 1e-6, msg = '') => assert(Math.abs(a - b) <= tol, `${msg} ${a} != ${b} (±${tol})`);
@@ -213,4 +213,26 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   assert.deepEqual(calls[0].slice(1).map(v => Math.round(v)), [100, 100, 128, 128, 0, 0, 256, 256]);
   assert.equal(drawImagerySource(ctx, {z: 13, x0: 9000, y0: 9000, x1: 9256, y1: 9256, scale: 1}, src), false);
   console.log('PASS the far field: imagery rings to 300 km, coarse first, the previous ground shown while tiles load');
+}
+
+// ---- the tile cache: bytes-bounded LRU, missing tiles remembered, failures not, one request per key
+{
+  const c = new TileCache(100), bytes = n => new Uint8Array(n).buffer;
+  let calls = 0;const fetch = n => async () => {calls++;await new Promise(r => setTimeout(r, 5));return bytes(n);};
+  const k = (z, x, y, v = 'v1') => TileCache.key('imagery', v, z, x, y);
+  const [a, b] = await Promise.all([c.load(k(1, 0, 0), fetch(40)), c.load(k(1, 0, 0), fetch(40))]);
+  assert(a === b && calls === 1, 'concurrent askers share one request');
+  await c.load(k(1, 1, 0), fetch(40));
+  assert.equal(c.get(k(1, 0, 0)).byteLength, 40, 'used: now the most recent');
+  await c.load(k(1, 2, 0), fetch(40));
+  assert(c.has(k(1, 0, 0)) && !c.has(k(1, 1, 0)) && c.stats().bytes <= 100, 'the least recently used goes first, within the bytes');
+  calls = 0;await c.load(k(1, 0, 0), fetch(40));assert.equal(calls, 0, 'a kept tile is not asked for');
+  await c.load(k(1, 0, 0, 'v2'), fetch(40));assert.equal(calls, 1, 'another station data version is another tile');
+  assert.equal(await c.load(k(2, 0, 0), async () => null), null);calls = 0;
+  assert.equal(await c.load(k(2, 0, 0), fetch(10)), null);assert.equal(calls, 0, 'a tile the station has not is remembered');
+  await assert.rejects(c.load(k(3, 0, 0), async () => {throw Error('offline');}));
+  assert(!c.has(k(3, 0, 0)), 'a failed request is not remembered');
+  c.resize(50);assert(c.stats().bytes <= 50);
+  assert(TILE_CACHE_BYTES.lowPower < TILE_CACHE_BYTES.full && TILE_CACHE_BYTES.lowPower === 16 * 1024 * 1024);
+  console.log('PASS tile cache: LRU by bytes, versioned keys, missing tiles remembered, failures not, shared requests');
 }

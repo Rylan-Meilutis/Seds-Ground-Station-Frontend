@@ -343,9 +343,19 @@ fn standalone_html_export_carries_terrain_and_imagery() {
     // The player and its modules (three.js and the rest), plus the buildings module.
     let buildings_module =
         include_str!("../../../../station_ui/rendering/three/buildings.js").len();
+    // terrain.js grew by its far field (the horizon rings) and its tile cache: 16 KiB more.
+    let far_field_and_tile_cache = 16 * 1024;
     assert!(
-        html.len() < data.to_string().len() + 2 * 1024 * 1024 + 400_000 + buildings_module + 4096,
-        "terrain stays within its cap"
+        html.len()
+            < data.to_string().len()
+                + 2 * 1024 * 1024
+                + 400_000
+                + buildings_module
+                + far_field_and_tile_cache
+                + 4096,
+        "terrain stays within its cap: html {} data {}",
+        html.len(),
+        data.to_string().len()
     );
     if let Some(path) = std::env::var_os("GS_REPLAY_TERRAIN_HTML_PROOF") {
         std::fs::write(path, html).unwrap();
