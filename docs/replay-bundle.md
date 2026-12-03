@@ -114,11 +114,16 @@ keys sorted (`serde_json` order), not necessarily the route's bytes;
 | `exports/index.json` | no | `{kind: {path, filename, from_ms, to_ms, generated_ms, raster}}` for each bundled review export; `{}` when none applies | which review exports exist, their file names and windows |
 | `tiles/{z}/{x}/{y}.jpg` | no | `GET /tiles/{z}/{x}/{y}.jpg` around the track | map background, 3D terrain imagery |
 | `terrain/heightmap.json` | no | `GET /api/terrain/heightmap?lat=…&lon=…&extent_m=…&size=129`, centred on the track's first fix and covering the track plus 1 km (2–30 km), at most 1 MiB, only when the station has DEM tiles there | 3D terrain ([backend-contract.md §12](backend-contract.md#12-terrain-and-the-3d-map)) |
+| `terrain/heightmap-near.json` | no | the same request for the inner quarter (a quarter of `extent_m`), beside the heightmap | the 3D map's and replay's finer ground near the pad |
+| `buildings/area.json` | no | `GET /api/buildings?lat=…&lon=…&radius_m=<extent / 2, at most 8,000>&max_buildings=15000&encoding=gs26-bldg-v2`, beside the heightmap, at most 4 MiB, only when the station has buildings there | 3D buildings with their appearance (§12 "3D buildings") |
 
 Terrain follows the tiles: `?tiles=1` also adds the heightmap when the station
 has a DEM for the area (`terrain=0` leaves it out, `terrain=1` adds it without
 tiles). Without it the 3D view draws flat ground at the pad's altitude.
-The flight replay player gets the heightmap through `replay_extras.terrain`, and
+The flight replay player gets the heightmap through `replay_extras.terrain` (the
+near grid through `replay_extras.terrain_near`, the buildings through
+`replay_extras.buildings`; the offline 3D map is answered from the same entries:
+a heightmap request of the near grid's extent gets the near grid), and
 the recovery search coverage (`derived/recovery_search.json`) as one of its
 `replay_extras.overlays`, so an offline replay shows the ground and the search.
 

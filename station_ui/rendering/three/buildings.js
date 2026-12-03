@@ -1,21 +1,35 @@
-// 3D buildings for the map tab's 3D view: the station's offline OpenStreetMap footprints
-// (GET /api/buildings, docs/backend-contract.md "3D buildings"), extruded and stood on the
-// terrain. Only the station's high-detail regions have buildings; elsewhere the reply has no
-// tiles and nothing is drawn. Nothing here knows any region: it draws what the station sends.
+// 3D buildings for the map tab's 3D view and the 3D flight replay: the station's offline
+// OpenStreetMap footprints (GET /api/buildings, docs/backend-contract.md "3D buildings"), extruded
+// and stood on the terrain. Only the station's high-detail regions have buildings; elsewhere the
+// reply has no tiles and nothing is drawn. Nothing here knows any region: it draws what the
+// station sends.
 //
-// Tile encoding `gs26-bldg-v1` (one z15 tile, base64 in the reply): "GSB1", varint count, then
-// per building varint top and base (decimetres above ground), varint point count and
-// zigzag-varint (dx, dy) deltas in tile units (0..extent across the tile, x east, y south).
+// Tile encodings (one z15 tile, base64 in the reply). The app asks for `encoding=gs26-bldg-v2`;
+// a station that predates it answers v1, and a v2 reply mixes both tile kinds:
+// - `GSB1` (gs26-bldg-v1): varint count, then per building varint top and base (decimetres above
+//   ground), varint point count and zigzag-varint (dx, dy) deltas in tile units (0..extent across
+//   the tile, x east, y south).
+// - `GSB2` (gs26-bldg-v2): the same, followed by one appearance record per building, in order: a
+//   flags byte, then one byte for each field whose bit is set (bit 0 kind, 1 levels, 2 roof levels,
+//   3 wall material, 4 roof material, 5 roof shape) and three bytes (R, G, B) each for bit 6 (wall
+//   colour) and bit 7 (roof colour). The code tables are KINDS, WALL_MATERIALS, ROOF_MATERIALS
+//   and ROOF_SHAPES below.
 //
-// Phones: one merged mesh per tile, built lazily nearest the view first, a few per frame; tiles
-// beyond a radius around the view centre are hidden and far ones freed; the layer hides when
-// zoomed far out.
+// Look: walls get a procedural facade (FACADES: brick, concrete, glass, metal, wood, plaster, stone
+// and window-less sheds, barns and outbuildings) picked from the wall material, else inferred from
+// the building type or its size, tinted with its colour, with one row of windows per level
+// (`building:levels`, else about 3.2 m per storey) and window bays a few metres wide whatever the
+// wall's length. Roofs show the satellite imagery the ground is draped with, projected by position
+// (the terrain's own texture: no second download); where that imagery has no tile, or there is no
+// imagery, the roof's material texture tinted with its colour. Tagged or typical pitched roofs
+// (gabled, hipped, pyramidal) are built on four-cornered and convex footprints. Every facade is one
+// layer of a single texture array generated here at startup (no image is downloaded or shipped).
+// Buildings are lit by the scene's lights (the terrain's TERRAIN_LIGHT sky and low sun) like the
+// ground, and fogged like it.
 //
-// Shading is baked into vertex colours (an unlit material): light warm walls, each wall face lit
-// by its direction to a low sun in the south-west and darkened towards its foot (a cheap ambient
-// occlusion), and dark slate roofs, so buildings read against satellite imagery whatever the
-// scene's lights do to the ground. The station's tiles carry footprints and heights only (no roof
-// colour or material), so the colours are the same for every building.
+// Phones: one merged mesh (one draw call) per tile, built lazily nearest the view first, a few per
+// frame; tiles beyond a radius around the view centre are hidden and far ones freed; the layer
+// hides when zoomed far out.
 export const BUILDINGS_DEFAULTS = Object.freeze({
   radius_m: 6000,          // what the app requests around the pad
   maxBuildings: 40000,     // per request (the station caps the reply)
@@ -26,27 +40,54 @@ export const BUILDINGS_DEFAULTS = Object.freeze({
   lowPowerHideAbove_m: 12000,
   buildPerUpdate: 6,       // tile meshes built per rendered frame
 });
-export const WALL_COLOR = 0xe2d9c8, ROOF_COLOR = 0x5a6270;
-/** Light for the baked wall shading: from the south-west, low (x east, z south). */
-export const SUN_DIRECTION = Object.freeze([-0.6, 0, 0.8]);
-/** Wall brightness: shade = WALL_AMBIENT + (1 - WALL_AMBIENT) * max(0, n . sun); feet darkened by WALL_FOOT. */
-export const WALL_AMBIENT = 0.55, WALL_FOOT = 0.72;
-/** The baked brightness of a wall whose outward normal is (nx, nz). */
-export function wallShade(nx, nz) {
-  const len = Math.hypot(nx, nz) || 1, d = (nx * SUN_DIRECTION[0] + nz * SUN_DIRECTION[2]) / len;
-  return WALL_AMBIENT + (1 - WALL_AMBIENT) * Math.max(0, d);
-}
-const MAGIC = [0x47, 0x53, 0x42, 0x31]; // GSB1
+/** What the app asks the station for (it answers v1 when it predates v2). */
+export const BUILDINGS_ENCODING = 'gs26-bldg-v2';
+export const BUILDINGS_ENCODINGS = Object.freeze(['gs26-bldg-v1-base64', 'gs26-bldg-v2-base64']);
+// Appearance codes (index = the byte on the wire; 0 = not tagged). The station's
+// map_downloader/src/buildings/appearance.rs keeps the same tables.
+export const KINDS = Object.freeze(['', 'house', 'residential', 'commercial', 'industrial', 'civic', 'religious', 'outbuilding', 'farm', 'parking', 'greenhouse', 'roof']);
+export const WALL_MATERIALS = Object.freeze(['', 'brick', 'concrete', 'glass', 'metal', 'wood', 'plaster', 'stone']);
+export const ROOF_MATERIALS = Object.freeze(['', 'tiles', 'concrete', 'metal', 'asphalt', 'slate', 'glass', 'grass', 'wood', 'gravel', 'stone', 'thatch']);
+export const ROOF_SHAPES = Object.freeze(['', 'flat', 'gabled', 'hipped', 'pyramidal', 'skillion', 'dome', 'gambrel', 'mansard', 'half-hipped', 'round', 'onion', 'cone', 'saltbox', 'sawtooth']);
+
+/** The facade texture array's layers (walls first, then the roof materials used without imagery). */
+export const FACADES = Object.freeze(['plaster', 'brick', 'concrete', 'glass', 'metal', 'wood', 'stone', 'plain', 'shed', 'barn',
+  'roof-asphalt', 'roof-tiles', 'roof-metal', 'roof-flat', 'roof-slate', 'roof-grass']);
+const LAYER = Object.freeze(Object.fromEntries(FACADES.map((name, i) => [name, i])));
+/** Texels per layer side: one storey high and one window bay wide. */
+export const FACADE_SIZE = 128;
+/** Metres per window bay across a wall (the texture repeats once per bay). */
+export const BAY_M = Object.freeze({plaster: 3, brick: 3, concrete: 3.6, glass: 3, metal: 4, wood: 3, stone: 3, plain: 4, shed: 4, barn: 4});
+/** Storey height used when the station gives no level count. */
+export const STOREY_M = 3.2;
+/** Metres per repeat of a roof material texture. */
+export const ROOF_TILE_M = 4;
+/** Untagged colours (sRGB) of each wall facade and roof material. */
+export const WALL_TINT = Object.freeze({plaster: 0xe9e0cf, brick: 0xa8604a, concrete: 0xc4bfb5, glass: 0x9aa9b4, metal: 0xb4b9bd, wood: 0xdcd2bf, stone: 0xcdbfa3, plain: 0xd8d0c0, shed: 0xaab0b5, barn: 0x9a503d});
+export const ROOF_TINT = Object.freeze({tiles: 0xa5583d, concrete: 0xb3b0a9, metal: 0x8f979e, asphalt: 0x5e6166, slate: 0x515864, glass: 0x9aa9b4, grass: 0x6b8748, wood: 0x7a6047, gravel: 0xa09b92, stone: 0x857e74, thatch: 0xb09a64, flat: 0xa8a7a2});
+const ROOF_LAYER = Object.freeze({tiles: 'roof-tiles', concrete: 'roof-flat', metal: 'roof-metal', asphalt: 'roof-asphalt', slate: 'roof-slate', glass: 'glass', grass: 'roof-grass', wood: 'barn', gravel: 'roof-flat', stone: 'roof-slate', thatch: 'roof-grass', flat: 'roof-flat'});
+/** Facades a building type is drawn with (one picked per building, steadily). */
+const KIND_WALLS = Object.freeze({house: ['wood', 'plaster', 'brick'], residential: ['brick', 'plaster', 'concrete'], commercial: ['glass', 'concrete', 'brick'],
+  industrial: ['shed', 'metal', 'concrete'], civic: ['brick', 'concrete', 'stone'], religious: ['stone', 'brick'], outbuilding: ['plain', 'shed', 'barn'],
+  farm: ['barn', 'shed'], parking: ['concrete'], greenhouse: ['glass'], roof: ['plain']});
+const PITCHED_KINDS = new Set(['house', 'farm', 'religious']);
+const MAGIC_V1 = [0x47, 0x53, 0x42, 0x31], MAGIC_V2 = [0x47, 0x53, 0x42, 0x32]; // GSB1, GSB2
 
 function base64Bytes(text) {
   if (typeof atob === 'function') {const s = atob(text), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b;}
   return new Uint8Array(Buffer.from(text, 'base64'));
 }
 
-/** Decodes one gs26-bldg-v1 tile: [{height_m, min_height_m, ring: Int32Array [x0, y0, x1, y1, ...]}]; null when malformed. */
+/**
+ * Decodes one gs26-bldg-v1 or -v2 tile: [{height_m, min_height_m, ring: Int32Array [x0, y0, x1, y1, ...],
+ * look}], look = {kind, levels, roofLevels, wall, roof, shape, wallColour, roofColour} (names from the
+ * code tables, colours [r, g, b] or null) for a v2 tile, null for v1. Null when malformed.
+ */
 export function decodeBuildingsTile(bytes) {
   try {
-    if (!(bytes instanceof Uint8Array) || bytes.length < 5 || MAGIC.some((m, i) => bytes[i] !== m)) return null;
+    if (!(bytes instanceof Uint8Array) || bytes.length < 5) return null;
+    const v2 = MAGIC_V2.every((m, i) => bytes[i] === m);
+    if (!v2 && MAGIC_V1.some((m, i) => bytes[i] !== m)) return null;
     let at = 4;
     const varint = () => {
       let v = 0, mul = 1;
@@ -68,28 +109,39 @@ export function decodeBuildingsTile(bytes) {
       const ring = new Int32Array(n * 2);
       let x = 0, y = 0;
       for (let k = 0; k < n; k++) {x += unzig(varint()); y += unzig(varint()); ring[2 * k] = x; ring[2 * k + 1] = y;}
-      out[i] = {height_m: top, min_height_m: Math.min(base, top), ring};
+      out[i] = {height_m: top, min_height_m: Math.min(base, top), ring, look: null};
+    }
+    if (v2) {
+      const byte = () => {if (at >= bytes.length) throw Error('truncated'); return bytes[at++];};
+      const rgb = () => [byte(), byte(), byte()];
+      for (let i = 0; i < count; i++) {
+        const f = byte(), field = bit => (f & (1 << bit) ? byte() : 0);
+        const kind = field(0), levels = field(1), roofLevels = field(2), wall = field(3), roof = field(4), shape = field(5);
+        out[i].look = {kind: KINDS[kind] || '', levels, roofLevels, wall: WALL_MATERIALS[wall] || '', roof: ROOF_MATERIALS[roof] || '',
+          shape: ROOF_SHAPES[shape] || '', wallColour: f & 64 ? rgb() : null, roofColour: f & 128 ? rgb() : null};
+      }
     }
     return at === bytes.length ? out : null;
   } catch {return null;}
 }
 
-/** Decodes a `gs26.buildings` reply; null when unavailable or malformed. Bad tiles are skipped. */
+/** Decodes a `gs26.buildings` reply (v1 or v2); null when unavailable or malformed. Bad tiles are skipped. */
 export function decodeBuildingsDoc(doc) {
   try {
     if (typeof doc === 'string') doc = JSON.parse(doc);
-    if (!doc || doc.available !== true || doc.format !== 'gs26.buildings' || doc.version !== 1 || doc.encoding !== 'gs26-bldg-v1-base64') return null;
+    if (!doc || doc.available !== true || doc.format !== 'gs26.buildings' || doc.version !== 1 || !BUILDINGS_ENCODINGS.includes(doc.encoding)) return null;
     const z = doc.tile_zoom, extent = doc.extent;
     if (!Number.isInteger(z) || z < 1 || z > 22 || !(extent > 0) || !Array.isArray(doc.tiles)) return null;
     const tiles = [];
-    let count = 0;
+    let count = 0, styled = 0;
     for (const t of doc.tiles) {
       if (!Number.isInteger(t?.x) || !Number.isInteger(t?.y) || typeof t.data !== 'string') continue;
       const buildings = decodeBuildingsTile(base64Bytes(t.data));
       if (!buildings) continue;
       tiles.push({x: t.x, y: t.y, buildings}); count += buildings.length;
+      if (buildings[0]?.look) styled += buildings.length;
     }
-    return {z, extent, tiles, count, truncated: doc.truncated === true, attribution: typeof doc.attribution === 'string' ? doc.attribution : ''};
+    return {z, extent, tiles, count, styled, truncated: doc.truncated === true, attribution: typeof doc.attribution === 'string' ? doc.attribution : ''};
   } catch {return null;}
 }
 
@@ -116,18 +168,245 @@ export function tileFrame(z, x, y, extent, toLocal) {
   return {map, centre, radius: Math.hypot(corner[0] - centre[0], corner[1] - centre[1])};
 }
 
+// ---------------------------------------------------------------- facade textures
+
+/** A steady pseudo-random number in [0, 1) for integers (texel noise, per-building picks). */
+export function hash01(a, b = 0, c = 0) {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
 /**
- * One tile's merged mesh geometry: per building one wall quad per edge (its own four vertices, so
- * each face gets its own shade) and a roof on its own ring. Group 0 = walls, group 1 = roofs.
- * Colours are baked per vertex (see the header). heightAt(x, z) = terrain height; the base stands
- * on the lowest ground under the footprint.
+ * The facade texture array as RGBA bytes: FACADES.length layers of FACADE_SIZE^2 texels, row 0 at
+ * the foot of the storey. RGB is the pattern (near white where the tint shows), alpha how much
+ * of the tint applies: 255 on walls and roofs, 0 on window glass and frames (never tinted).
  */
-export function buildTileGeometry(T, buildings, frame, heightAt) {
-  const pos = [], col = [], walls = [], roofs = [];
-  const wall = new T.Color(WALL_COLOR), roof = new T.Color(ROOF_COLOR);
-  let drawn = 0;
-  for (const b of buildings) {
-    const n = b.ring.length / 2, pts = new Array(n);
+export function facadePixels(size = FACADE_SIZE) {
+  const out = new Uint8Array(FACADES.length * size * size * 4);
+  const s = size, f = v => Math.max(0, Math.min(255, Math.round(v)));
+  for (let layer = 0; layer < FACADES.length; layer++) {
+    const name = FACADES[layer], base = layer * s * s * 4;
+    const put = (x, y, r, g, b, a = 255) => {const i = base + (y * s + x) * 4; out[i] = f(r); out[i + 1] = f(g); out[i + 2] = f(b); out[i + 3] = f(a);};
+    const grey = (x, y, v, a = 255) => put(x, y, v, v, v, a);
+    // One window per bay: glass with a sky gradient, a light frame and a sill (untinted).
+    const win = (x0, x1, y0, y1) => (x, y) => {
+      if (x < x0 * s || x >= x1 * s || y < y0 * s || y >= y1 * s) return false;
+      const fx = (x - x0 * s) / ((x1 - x0) * s), fy = (y - y0 * s) / ((y1 - y0) * s), edge = Math.min(x - x0 * s, (x1 * s) - 1 - x, y - y0 * s, (y1 * s) - 1 - y);
+      if (edge < 2) {put(x, y, 226, 223, 214, 0); return true;}
+      const bar = Math.abs(fx - 0.5) * (x1 - x0) * s < 1;
+      if (bar) {put(x, y, 214, 211, 203, 0); return true;}
+      const glint = (fx + fy * 0.6) % 0.7 < 0.08 ? 22 : 0, n = hash01(x, y, 77) * 8;
+      put(x, y, 38 + fy * 34 + glint + n, 52 + fy * 40 + glint + n, 66 + fy * 46 + glint + n, 0);
+      return true;
+    };
+    const sill = (x0, x1, y) => (x, yy) => yy >= y * s - 3 && yy < y * s && x >= x0 * s - 2 && x < x1 * s + 2;
+    const houseWin = win(0.32, 0.68, 0.3, 0.8), houseSill = sill(0.32, 0.68, 0.3);
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const n = hash01(x, y, layer) - 0.5;
+      switch (name) {
+        case 'plaster': case 'plain': {
+          if (name === 'plaster' && (houseWin(x, y))) break;
+          if (name === 'plaster' && houseSill(x, y)) {grey(x, y, 238); break;}
+          grey(x, y, (y < 6 && name === 'plain' ? 200 : 232) + n * 12);
+          break;
+        }
+        case 'brick': {
+          if (houseWin(x, y)) break;
+          if (houseSill(x, y) || (y >= 0.8 * s && y < 0.8 * s + 5 && x >= 0.3 * s && x < 0.7 * s)) {put(x, y, 236, 230, 218, 0); break;}
+          // Courses of about 15 cm; the mortar mostly takes the tint too, so a wall far away
+          // averages to its brick colour rather than to pink.
+          const row = Math.floor(y / 6), off = row % 2 ? 7 : 0, col = Math.floor((x + off) / 14);
+          const mortar = y % 6 === 5 || (x + off) % 14 === 13;
+          grey(x, y, mortar ? 236 : 200 + (hash01(col, row, 5) - 0.5) * 34 + n * 8, mortar ? 170 : 255);
+          break;
+        }
+        case 'concrete': {
+          if (win(0.12, 0.88, 0.32, 0.86)(x, y)) break;
+          const joint = x < 2 || y < 2 || (y >= 0.9 * s && y < 0.9 * s + 2);
+          grey(x, y, (joint ? 175 : 222) + n * 10 + (hash01(Math.floor(x / 32), Math.floor(y / 32), 9) - 0.5) * 10);
+          break;
+        }
+        case 'glass': {
+          const mull = x % (s / 2) < 3, transom = y < 5;
+          if (mull || transom) {grey(x, y, 214 + n * 6); break;}
+          const fy = y / s, sweep = ((x / s + fy * 0.5) % 1) < 0.18 ? 26 : 0;
+          put(x, y, 70 + fy * 60 + sweep + n * 6, 95 + fy * 62 + sweep + n * 6, 115 + fy * 66 + sweep + n * 6, 90);
+          break;
+        }
+        case 'metal': case 'shed': {
+          if (name === 'metal' && y >= 0.55 * s && y < 0.78 * s && x % 32 > 3) {
+            const fy = (y - 0.55 * s) / (0.23 * s);put(x, y, 44 + fy * 30, 58 + fy * 34, 70 + fy * 40, 0); break;
+          }
+          grey(x, y, 214 + 26 * Math.sin(x / 8 * Math.PI * 2) * (x % 8 < 2 ? 1 : 0.35) + n * 6);
+          break;
+        }
+        case 'wood': {
+          if (houseWin(x, y)) break;
+          if (houseSill(x, y)) {put(x, y, 240, 238, 232, 0); break;}
+          const lap = y % 6, v = lap === 0 ? 168 : 236 - lap * 3;
+          grey(x, y, v + n * 8);
+          break;
+        }
+        case 'barn': {
+          const gap = x % 11 === 0;
+          grey(x, y, (gap ? 150 : 214 + (hash01(Math.floor(x / 11), 0, 13) - 0.5) * 30) + n * 10);
+          break;
+        }
+        case 'stone': {
+          if (houseWin(x, y)) break;
+          if (houseSill(x, y)) {put(x, y, 232, 226, 214, 0); break;}
+          const row = Math.floor(y / 16), w = 18 + Math.floor(hash01(row, 3, 21) * 16), col = Math.floor((x + row * 7) / w);
+          const mortar = y % 16 < 2 || (x + row * 7) % w < 2;
+          grey(x, y, mortar ? 236 : 198 + (hash01(col, row, 11) - 0.5) * 40 + n * 10);
+          break;
+        }
+        case 'roof-asphalt': {
+          const row = Math.floor(y / 8), off = row % 2 ? 6 : 0, tab = Math.floor((x + off) / 12);
+          const line = y % 8 === 0 || ((x + off) % 12 === 0 && y % 8 < 5);
+          grey(x, y, line ? 150 : 205 + (hash01(tab, row, 31) - 0.5) * 40 + n * 22);
+          break;
+        }
+        case 'roof-tiles': {
+          const row = Math.floor(y / 10), off = row % 2 ? 6 : 0, u = ((x + off) % 12) / 12;
+          grey(x, y, y % 10 === 0 ? 150 : 165 + 75 * Math.sin(u * Math.PI) + n * 10);
+          break;
+        }
+        case 'roof-metal': grey(x, y, (x % 16 < 2 ? 245 : 210) + n * 6); break;
+        case 'roof-flat': grey(x, y, 222 + n * 26 + (x % 64 === 0 || y % 64 === 0 ? -30 : 0)); break;
+        case 'roof-slate': {
+          const row = Math.floor(y / 7), off = row % 2 ? 5 : 0, slate = Math.floor((x + off) / 10);
+          grey(x, y, y % 7 === 0 || (x + off) % 10 === 0 ? 150 : 200 + (hash01(slate, row, 41) - 0.5) * 36 + n * 8);
+          break;
+        }
+        case 'roof-grass': grey(x, y, 190 + n * 90 + (hash01(x >> 3, y >> 3, 51) - 0.5) * 40); break;
+      }
+    }
+  }
+  return out;
+}
+
+/** The facade texture array (one texture for every building and roof material). */
+export function facadeTexture(T, pixels = facadePixels(FACADE_SIZE)) {
+  const tex = new T.DataArrayTexture(pixels, FACADE_SIZE, FACADE_SIZE, FACADES.length);
+  tex.format = T.RGBAFormat; tex.type = T.UnsignedByteType; tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.magFilter = T.LinearFilter; tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------------------------------------------------------------- appearance
+
+/** sRGB [r, g, b] bytes (or a 0xRRGGBB number) to linear 0..255 tint bytes, scaled by `k`. */
+function tintBytes(T, colour, k = 1) {
+  const c = Array.isArray(colour) ? new T.Color(colour[0] / 255, colour[1] / 255, colour[2] / 255) : new T.Color(colour);
+  if (Array.isArray(colour)) c.convertSRGBToLinear();
+  return [c.r, c.g, c.b].map(v => Math.max(0, Math.min(255, Math.round(Math.min(1, v * k) * 255))));
+}
+
+/**
+ * How one building is drawn: {wall, wallTint, roof, roofTint, shape, levels, roofHeight_m}.
+ * wall/roof are FACADES names; tints are sRGB numbers or [r, g, b]. Untagged buildings are inferred
+ * from their type, else their size (tall: glass and concrete; large and low: sheds; small: houses),
+ * picked steadily per building (`seed`) so neighbours differ.
+ */
+export function buildingStyle(b, area_m2, corners, seed = 0) {
+  const look = b.look || {}, height = Math.max(0.5, b.height_m - (b.min_height_m || 0));
+  let kind = look.kind || '';
+  if (!kind) kind = b.height_m >= 25 ? 'tall' : area_m2 >= 2500 && b.height_m <= 14 ? 'big' : area_m2 <= 30 ? 'tiny' : area_m2 <= 200 && b.height_m <= 10 ? 'small' : 'mid';
+  const inferred = {tall: ['glass', 'concrete'], big: ['shed', 'concrete', 'metal'], tiny: ['plain'], small: ['wood', 'plaster', 'brick'], mid: ['brick', 'plaster', 'concrete']};
+  const choices = KIND_WALLS[kind] || inferred[kind] || ['plaster'];
+  let wall = look.wall || choices[Math.floor(hash01(seed, 7) * choices.length) % choices.length];
+  if ((kind === 'outbuilding' || kind === 'farm') && look.wall) wall = look.wall === 'wood' ? 'barn' : look.wall === 'metal' ? 'shed' : look.wall;
+  let shape = look.shape || '';
+  if (!shape) shape = corners === 4 && ((PITCHED_KINDS.has(kind) && area_m2 < 600) || ((kind === 'small' || kind === 'residential') && area_m2 < 250)) ? 'gabled' : 'flat';
+  const pitched = !['flat', 'sawtooth', 'skillion', ''].includes(shape);
+  const roofMat = look.roof || (pitched ? 'asphalt' : 'flat');
+  // A steady 0.9-1.06 brightness per building, so a street of untagged houses is not one colour.
+  const jitter = 0.9 + hash01(seed, 19) * 0.16;
+  return {kind, wall, wallTint: look.wallColour || WALL_TINT[wall], roof: ROOF_LAYER[roofMat] || 'roof-flat', roofTint: look.roofColour || ROOF_TINT[roofMat] || ROOF_TINT.flat,
+    shape, levels: look.levels || 0, roofLevels: look.roofLevels || 0, jitter, height};
+}
+
+// ---------------------------------------------------------------- geometry
+
+/** Merged attribute arrays of one tile (one draw call): position, normal, uv, tint, look. */
+class TileBuffers {
+  constructor() {this.pos = []; this.nor = []; this.uv = []; this.tint = []; this.look = []; this.idx = [];}
+  vertex(p, n, uv, tint, layer, roof) {
+    this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.uv.push(uv[0], uv[1]);
+    this.tint.push(tint[0], tint[1], tint[2]); this.look.push(layer, roof);
+    return this.pos.length / 3 - 1;
+  }
+  /** A triangle facing `n` (wound counter-clockwise seen from that side). */
+  tri(a, b, c, n) {
+    const P = i => [this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]], A = P(a), B = P(b), C = P(c);
+    const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const cx = u[1] * v[2] - u[2] * v[1], cy = u[2] * v[0] - u[0] * v[2], cz = u[0] * v[1] - u[1] * v[0];
+    if (cx * n[0] + cy * n[1] + cz * n[2] < 0) this.idx.push(a, c, b); else this.idx.push(a, b, c);
+  }
+}
+
+const unit3 = v => {const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l];};
+function faceNormal(a, b, c) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const n = unit3([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+  return n[1] < 0 ? n.map(x => -x) : n;
+}
+function convex(pts) {
+  let sign = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], c = pts[(i + 2) % pts.length];
+    const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (Math.abs(cr) < 1e-9) continue;
+    if (sign && Math.sign(cr) !== sign) return false;
+    sign = Math.sign(cr);
+  }
+  return true;
+}
+
+/**
+ * A pitched roof over pts ([x, z], wound with negative x/z area) between eave and top:
+ * {faces: [[p3...]] (roof planes, first edge along the eave), gables: [{edge, tri: [p3, p3, p3]}]}, or
+ * null when the shape does not fit the footprint (the roof stays flat).
+ */
+export function pitchedRoof(pts, eave, top, shape) {
+  const n = pts.length, P = (p, y) => [p[0], y, p[1]];
+  const kind = ['gabled', 'gambrel', 'saltbox', 'round'].includes(shape) ? 'gabled' : ['hipped', 'half-hipped', 'mansard'].includes(shape) ? 'hipped'
+    : ['pyramidal', 'dome', 'onion', 'cone'].includes(shape) ? 'pyramidal' : null;
+  if (!kind || n < 3 || !convex(pts) || !(top > eave)) return null;
+  if (kind === 'pyramidal' || n !== 4) {
+    if (n > 12) return null;
+    const c = pts.reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]), apex = P(c, top);
+    return {faces: pts.map((p, i) => [P(p, eave), P(pts[(i + 1) % n], eave), apex]), gables: []};
+  }
+  const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let q = pts;
+  if (len(q[0], q[1]) + len(q[2], q[3]) < len(q[1], q[2]) + len(q[3], q[0])) q = [q[1], q[2], q[3], q[0]];
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  let r1 = mid(q[1], q[2]), r3 = mid(q[3], q[0]);
+  if (kind === 'hipped') {
+    const half = (len(q[1], q[2]) + len(q[3], q[0])) / 4, ridge = len(r1, r3), t = Math.min(0.45, half / Math.max(ridge, 1e-6));
+    [r1, r3] = [[r1[0] + (r3[0] - r1[0]) * t, r1[1] + (r3[1] - r1[1]) * t], [r3[0] + (r1[0] - r3[0]) * t, r3[1] + (r1[1] - r3[1]) * t]];
+    return {faces: [[P(q[0], eave), P(q[1], eave), P(r1, top), P(r3, top)], [P(q[2], eave), P(q[3], eave), P(r3, top), P(r1, top)],
+      [P(q[1], eave), P(q[2], eave), P(r1, top)], [P(q[3], eave), P(q[0], eave), P(r3, top)]], gables: []};
+  }
+  return {faces: [[P(q[0], eave), P(q[1], eave), P(r1, top), P(r3, top)], [P(q[2], eave), P(q[3], eave), P(r3, top), P(r1, top)]],
+    gables: [{edge: [q[1], q[2]], tri: [P(q[1], eave), P(q[2], eave), P(r1, top)]}, {edge: [q[3], q[0]], tri: [P(q[3], eave), P(q[0], eave), P(r3, top)]}]};
+}
+
+/**
+ * One tile's merged mesh geometry (one material, one draw call): per building one textured wall
+ * quad per edge (with its outward normal), gable ends, and a flat or pitched roof. Attributes:
+ * position, normal, uv (walls: bays across, storeys up; roofs: ROOF_TILE_M repeats), tint (linear
+ * RGB bytes) and look ([facade layer, 1 on roofs]). heightAt(x, z) = terrain height; the base
+ * stands on the lowest ground under the footprint.
+ */
+export function buildTileGeometry(T, buildings, frame, heightAt, seedBase = 0) {
+  const buf = new TileBuffers();
+  let drawn = 0, pitchedCount = 0, styled = 0;
+  for (let bi = 0; bi < buildings.length; bi++) {
+    const b = buildings[bi], n = b.ring.length / 2, pts = new Array(n);
     let ground = Infinity, area = 0;
     for (let k = 0; k < n; k++) {
       const p = frame.map(b.ring[2 * k], b.ring[2 * k + 1]);pts[k] = p;
@@ -136,45 +415,140 @@ export function buildTileGeometry(T, buildings, frame, heightAt) {
     if (!Number.isFinite(ground)) continue;
     for (let k = 0; k < n; k++) {const p = pts[k], q = pts[(k + 1) % n]; area += p[0] * q[1] - q[0] * p[1];}
     if (Math.abs(area) < 1) continue;
-    // Walls face outward: wind the ring counter-clockwise seen from above (x east, z south).
+    // One winding for every ring: negative x/z area (counter-clockwise seen from above).
     if (area > 0) pts.reverse();
-    const base = ground + (b.min_height_m > 0 ? b.min_height_m : -0.5), top = ground + Math.max(b.height_m, b.min_height_m + 0.5);
-    const foot = b.min_height_m > 0 ? 1 : WALL_FOOT;
-    for (let k = 0; k < n; k++) {
-      const p = pts[k], q = pts[(k + 1) % n], at = pos.length / 3;
-      // Outward normal of the edge p -> q (counter-clockwise from above, x east, z south).
-      const shade = wallShade(q[1] - p[1], p[0] - q[0]);
-      pos.push(p[0], base, p[1], q[0], base, q[1], p[0], top, p[1], q[0], top, q[1]);
-      for (const s of [shade * foot, shade * foot, shade, shade]) col.push(wall.r * s, wall.g * s, wall.b * s);
-      walls.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
+    const style = buildingStyle(b, Math.abs(area) / 2, n, seedBase + b.ring[0] * 31 + b.ring[1] * 17 + bi);
+    if (b.look) styled++;
+    const floor = ground + (b.min_height_m > 0 ? b.min_height_m : 0), base = b.min_height_m > 0 ? floor : ground - 0.5;
+    const top = ground + Math.max(b.height_m, b.min_height_m + 0.5);
+    // Pitched roofs take their height from the roof levels, else a ~30 degree pitch, leaving 2 m of wall.
+    let roof = null, eave = top;
+    if (!['flat', ''].includes(style.shape)) {
+      const short = Math.min(...pts.map((p, i) => Math.hypot(pts[(i + 1) % n][0] - p[0], pts[(i + 1) % n][1] - p[1])));
+      let rh = style.roofLevels > 0 ? style.roofLevels * 3 : Math.min(8, Math.max(1, short * 0.29));
+      rh = Math.min(rh, top - floor - 2);
+      if (rh >= 0.8) {roof = pitchedRoof(pts, top - rh, top, style.shape); if (roof) {eave = top - rh; pitchedCount++;}}
     }
-    const roofAt = pos.length / 3;
-    for (const p of pts) {pos.push(p[0], top, p[1]);col.push(roof.r, roof.g, roof.b);}
-    let faces = [];
-    try {faces = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p[0], -p[1])), []);} catch {faces = [];}
-    for (const f of faces) roofs.push(roofAt + f[0], roofAt + f[1], roofAt + f[2]);
+    const wallH = eave - floor, levels = style.levels > 0 ? style.levels : Math.max(1, Math.round(wallH / STOREY_M));
+    const storey = Math.max(0.5, wallH / levels) || STOREY_M;
+    const wallLayer = LAYER[style.wall], wallTint = tintBytes(T, style.wallTint, style.jitter), bay = BAY_M[style.wall] || 3;
+    const wallUv = (edge, x, z, y) => {
+      const [p, q] = edge, len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, bays = Math.max(1, Math.round(len / bay));
+      return [((x - p[0]) * (q[0] - p[0]) + (z - p[1]) * (q[1] - p[1])) / (len * len) * bays, (y - floor) / storey];
+    };
+    for (let k = 0; k < n; k++) {
+      const p = pts[k], q = pts[(k + 1) % n], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1;
+      // Outward: the ring runs counter-clockwise seen from above (x east, z south).
+      const nrm = [-dz / l, 0, dx / l], e = [p, q];
+      const a = buf.vertex([p[0], base, p[1]], nrm, wallUv(e, p[0], p[1], base), wallTint, wallLayer, 0);
+      const bq = buf.vertex([q[0], base, q[1]], nrm, wallUv(e, q[0], q[1], base), wallTint, wallLayer, 0);
+      const c = buf.vertex([p[0], eave, p[1]], nrm, wallUv(e, p[0], p[1], eave), wallTint, wallLayer, 0);
+      const d = buf.vertex([q[0], eave, q[1]], nrm, wallUv(e, q[0], q[1], eave), wallTint, wallLayer, 0);
+      buf.tri(a, bq, c, nrm); buf.tri(bq, d, c, nrm);
+    }
+    const roofLayer = LAYER[style.roof], roofTint = tintBytes(T, style.roofTint, style.jitter);
+    if (roof) {
+      for (const g of roof.gables) {
+        const [p, q] = g.edge, dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz) || 1, nrm = [-dz / l, 0, dx / l];
+        const ids = g.tri.map(v => buf.vertex(v, nrm, wallUv(g.edge, v[0], v[2], v[1]), wallTint, wallLayer, 0));
+        buf.tri(ids[0], ids[1], ids[2], nrm);
+      }
+      for (const face of roof.faces) {
+        const nrm = faceNormal(face[0], face[1], face[2]), ex = face[1][0] - face[0][0], ez = face[1][2] - face[0][2], el = Math.hypot(ex, ez) || 1;
+        const ux = ex / el, uz = ez / el;
+        const ids = face.map(v => buf.vertex(v, nrm, [(v[0] * ux + v[2] * uz) / ROOF_TILE_M, (-v[0] * uz + v[2] * ux) / ROOF_TILE_M], roofTint, roofLayer, 1));
+        for (let i = 1; i + 1 < ids.length; i++) buf.tri(ids[0], ids[i], ids[i + 1], nrm);
+      }
+    } else {
+      const up = [0, 1, 0], at = buf.pos.length / 3;
+      for (const p of pts) buf.vertex([p[0], top, p[1]], up, [p[0] / ROOF_TILE_M, p[1] / ROOF_TILE_M], roofTint, roofLayer, 1);
+      let faces = [];
+      try {faces = T.ShapeUtils.triangulateShape(pts.map(p => new T.Vector2(p[0], -p[1])), []);} catch {faces = [];}
+      for (const f of faces) buf.tri(at + f[0], at + f[1], at + f[2], up);
+    }
     drawn++;
   }
   if (!drawn) return null;
   const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-  g.setIndex(walls.concat(roofs));
-  g.addGroup(0, walls.length, 0);g.addGroup(walls.length, roofs.length, 1);
+  g.setAttribute('position', new T.Float32BufferAttribute(buf.pos, 3));
+  g.setAttribute('normal', new T.Float32BufferAttribute(buf.nor, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(buf.uv, 2));
+  g.setAttribute('tint', new T.Uint8BufferAttribute(buf.tint, 3, true));
+  g.setAttribute('look', new T.Uint8BufferAttribute(buf.look, 2));
+  g.setIndex(buf.idx);
   g.computeBoundingSphere();
-  g.userData = {buildings: drawn, vertices: pos.length / 3};
+  g.userData = {buildings: drawn, vertices: buf.pos.length / 3, pitched: pitchedCount, styled};
   return g;
 }
 
-/** The buildings layer of a Map3dView. */
+// ---------------------------------------------------------------- material
+
+/** No imagery yet: a transparent texel, so a roof falls back to its material. */
+function emptyTexture(T) {const t = new T.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t;}
+
+/**
+ * The buildings' material: Lambert (lit by the scene's sky and sun, fogged) with the facade
+ * texture array for walls, and for roofs the terrain's imagery (near, then far texture: local x/z
+ * to uv by each plan's affine transform) wherever a tile was drawn there (its alpha is 1; the
+ * texture's unpainted background is half transparent), else the roof material.
+ */
+export function buildingsMaterial(T, facades) {
+  const empty = emptyTexture(T);
+  const uniforms = {facadeMap: {value: facades}, imageryNear: {value: empty}, imageryFar: {value: empty},
+    nearXf: {value: new T.Matrix3()}, farXf: {value: new T.Matrix3()}, imageryOn: {value: new T.Vector2(0, 0)}};
+  const material = new T.MeshLambertMaterial({color: 0xffffff, side: T.DoubleSide});
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 tint;\nattribute vec2 look;\nvarying vec3 vTint;\nvarying vec2 vLook;\nvarying vec2 vFacadeUv;\nvarying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint; vLook = look; vFacadeUv = uv; vGround = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform highp sampler2DArray facadeMap;
+uniform sampler2D imageryNear;
+uniform sampler2D imageryFar;
+uniform mat3 nearXf;
+uniform mat3 farXf;
+uniform vec2 imageryOn;
+varying vec3 vTint;
+varying vec2 vLook;
+varying vec2 vFacadeUv;
+varying vec2 vGround;
+float gsInside(vec2 uv) {return step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0);}`)
+      .replace('#include <map_fragment>', `
+// Gradients first (uniform control flow), then only the texture this fragment needs: one fetch
+// for a wall, usually one for a roof.
+vec2 gsNearUv = (nearXf * vec3(vGround, 1.0)).xy, gsFarUv = (farXf * vec3(vGround, 1.0)).xy;
+vec2 gsNdx = dFdx(gsNearUv), gsNdy = dFdy(gsNearUv), gsFdx = dFdx(gsFarUv), gsFdy = dFdy(gsFarUv);
+vec2 gsUdx = dFdx(vFacadeUv), gsUdy = dFdy(vFacadeUv);
+vec4 gsPhoto = vec4(0.0);
+if (vLook.y > 0.5) {
+  if (imageryOn.x > 0.5 && gsInside(gsNearUv) > 0.5) gsPhoto = textureGrad(imageryNear, gsNearUv, gsNdx, gsNdy);
+  if (gsPhoto.a < 0.75 && imageryOn.y > 0.5 && gsInside(gsFarUv) > 0.5) gsPhoto = textureGrad(imageryFar, gsFarUv, gsFdx, gsFdy);
+}
+vec3 gsColour;
+if (gsPhoto.a >= 0.75) gsColour = gsPhoto.rgb;
+else {
+  vec4 gsFacade = textureGrad(facadeMap, vec3(vFacadeUv, vLook.x), gsUdx, gsUdy);
+  gsColour = mix(gsFacade.rgb, gsFacade.rgb * vTint, gsFacade.a);
+}
+diffuseColor.rgb *= gsColour;`);
+  };
+  material.customProgramCacheKey = () => 'gs26-buildings-2';
+  material.userData.uniforms = uniforms;
+  material.userData.empty = empty;
+  return material;
+}
+
+let facadeCache = null;
+
+/** The buildings layer of a Map3dView or a flight replay scene. */
 export class BuildingsLayer {
   constructor(T, opts = {}) {
     this.T = T; this.lowPower = !!opts.lowPower; this.enabled = opts.enabled !== false;
     this.group = new T.Group(); this.group.name = 'buildings';
-    // Unlit, with the shading baked into the vertex colours (buildTileGeometry); fogged like the ground.
-    const mat = () => new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide});
-    this.materials = [mat(), mat()];
-    this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0};
+    this.facades = null; this.material = null; this.imagery = [];
+    this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0, styled: 0, imagery: 0};
   }
 
   /** doc = GET /api/buildings (or null); toLocal(lat, lon) = scene metres [x, y, z]; heightAt = the terrain sampler. */
@@ -187,8 +561,38 @@ export class BuildingsLayer {
       const frame = tileFrame(data.z, t.x, t.y, data.extent, toLocal);
       if (frame) this.entries.push({tile: t, frame, mesh: null});
     }
-    this.stats = {tiles: this.entries.length, built: 0, shown: 0, buildings: data.count};
+    this.stats = {tiles: this.entries.length, built: 0, shown: 0, buildings: data.count, styled: data.styled, imagery: this.stats.imagery || 0};
     return this.stats;
+  }
+
+  /**
+   * The terrain's imagery textures (terrain.js `imagery`: [{xf: [a, b, c, d, e, f], texture, attached}],
+   * near first): roofs show them once a texture is drawn. Read again at every update.
+   */
+  setImagery(slots) {this.imagery = Array.isArray(slots) ? slots.slice(0, 2) : []; this.syncImagery();}
+
+  /** The material and its facade texture, made with the first building (the pixels once per page). */
+  ensureMaterial() {
+    if (this.material) return this.material;
+    facadeCache ||= facadePixels(FACADE_SIZE);
+    this.facades = facadeTexture(this.T, facadeCache);
+    this.material = buildingsMaterial(this.T, this.facades);
+    this.syncImagery();
+    return this.material;
+  }
+
+  syncImagery() {
+    if (!this.material) return;
+    const u = this.material.userData.uniforms, on = [0, 0];
+    [[u.imageryNear, u.nearXf], [u.imageryFar, u.farXf]].forEach(([tex, xf], i) => {
+      const s = this.imagery[i];
+      if (s?.attached && s.texture && Array.isArray(s.xf)) {
+        if (tex.value !== s.texture) tex.value = s.texture;
+        const [a, b, c, d, e, f] = s.xf; xf.value.set(a, b, c, d, e, f, 0, 0, 1); on[i] = 1;
+      } else if (tex.value !== this.material.userData.empty) tex.value = this.material.userData.empty;
+    });
+    u.imageryOn.value.set(on[0], on[1]);
+    this.stats.imagery = on[0] + on[1];
   }
 
   setEnabled(on) {this.enabled = !!on; if (!this.enabled) this.group.visible = false;}
@@ -199,6 +603,7 @@ export class BuildingsLayer {
     const hide = this.lowPower ? BUILDINGS_DEFAULTS.lowPowerHideAbove_m : BUILDINGS_DEFAULTS.hideAbove_m;
     if (!this.enabled || !this.entries.length || !(distance < hide)) {this.group.visible = false; return false;}
     this.group.visible = true;
+    this.syncImagery();
     const tx = target?.x || 0, tz = target?.z || 0;
     // Nearer the ground, a smaller radius is enough; never below 1.2 km.
     const within = Math.min(show, Math.max(1200, distance * 1.5));
@@ -214,9 +619,10 @@ export class BuildingsLayer {
       }
     }
     wanted.sort((a, b) => a.d - b.d);
+    if (wanted.length) this.ensureMaterial();
     for (const e of wanted.slice(0, BUILDINGS_DEFAULTS.buildPerUpdate)) {
-      const g = buildTileGeometry(this.T, e.tile.buildings, e.frame, this.heightAt || (() => 0));
-      e.mesh = g ? new this.T.Mesh(g, this.materials) : new this.T.Group();
+      const g = buildTileGeometry(this.T, e.tile.buildings, e.frame, this.heightAt || (() => 0), e.tile.x * 7919 + e.tile.y);
+      e.mesh = g ? new this.T.Mesh(g, this.material) : new this.T.Group();
       e.mesh.name = `buildings-${e.tile.x}-${e.tile.y}`;
       this.group.add(e.mesh); this.stats.built++; shown++;
     }
@@ -225,6 +631,6 @@ export class BuildingsLayer {
   }
 
   free(e) {if (!e.mesh) return; this.group.remove(e.mesh); e.mesh.geometry?.dispose?.(); e.mesh = null; this.stats.built--;}
-  clear() {for (const e of this.entries) this.free(e); this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0};}
-  dispose() {this.clear(); for (const m of this.materials) m.dispose(); this.group.removeFromParent?.();}
+  clear() {for (const e of this.entries) this.free(e); this.entries = []; this.data = null; this.stats = {tiles: 0, built: 0, shown: 0, buildings: 0, styled: 0, imagery: this.stats?.imagery || 0};}
+  dispose() {this.clear(); this.material?.dispose(); this.material?.userData.empty.dispose(); this.facades?.dispose(); this.material = this.facades = null; this.group.removeFromParent?.();}
 }

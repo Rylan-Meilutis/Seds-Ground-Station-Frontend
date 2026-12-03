@@ -767,12 +767,16 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
   or `{"available": false, "reason": "..."}` (HTTP 200) when you have none.
   The UI then draws flat ground and logs the reason. It asks around the pad
   and, when the view moves well away (the viewer far from the pad), around
-  the view's centre, so cover the areas people use the map in.
+  the view's centre, so cover the areas people use the map in. It asks twice
+  per point: 12 km, then the inner 3 km at a finer spacing; answer the second
+  from finer elevation data if you have it, or the same data resampled.
 - `GET /api/terrain/status`: coverage, shown on the About page.
-- `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=`: building
-  footprints with heights, or `{"available": false, ...}`. Which areas get
-  buildings is up to you; the reference implementation only covers a few
-  pre-downloaded high-detail regions.
+- `GET /api/buildings?lat=&lon=&radius_m=&max_buildings=&encoding=gs26-bldg-v2`:
+  building footprints with heights (`gs26-bldg-v1`), or with their appearance
+  (type, levels, materials, roof shape, colours: `gs26-bldg-v2`, optional),
+  or `{"available": false, ...}`. Which areas get buildings is up to you; the
+  reference implementation only covers a few pre-downloaded high-detail
+  regions. Without appearance the UI picks facades from each building's size.
 - `GET /api/credits`: attribution for your map data and software, listed on
   the About page. The UI has no attribution of its own for your data, so if
   your tiles or terrain need credit, list it here.

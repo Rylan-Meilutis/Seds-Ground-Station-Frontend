@@ -464,18 +464,25 @@ function fallbackGround(T,extent){
  return {group,heightAt:(x,z)=>{const r2=x*x+z*z;return r2<R*R?Math.sqrt(R*R-r2)-R:0;},source:'pad-altitude',attribution:'',dispose(){group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});}};
 }
 export async function loadTerrainModule(loader){try{const m=await (loader?loader():import('./terrain.js'));return typeof m?.loadTerrain==='function'?m:null;}catch{return null;}}
+export async function loadBuildingsModule(loader){try{const m=await (loader?loader():import('./buildings.js'));return typeof m?.BuildingsLayer==='function'?m:null;}catch{return null;}}
 // The 3D flight replay: the vehicle at its recorded position and attitude over the
 // ground (terrain when terrain.js is present), its track coloured by phase, the pad,
 // the stations and the overlays, with camera modes. The player drives it with
 // setTrack / update(frame); it redraws only when something changed.
+// With terrain it uses the 3D map's ground (terrain.js: the same DEM, the finer near grid when
+// options.terrainBundle.nearHeightmap has it, the same imagery) under the same light
+// (TERRAIN_LIGHT), and the station's buildings (options.buildings, GET /api/buildings) drawn by
+// the 3D map's buildings.js with their facades and imagery roofs. WebGL only: the software
+// renderer draws no buildings.
 export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  let renderer,software=false;
  try{renderer=new T.WebGLRenderer({alpha:false,antialias:false,logarithmicDepthBuffer:true,powerPreference:'low-power'});}catch{renderer=new SoftwareRenderer();software=true;}
  const quality=renderQuality({software,forced:options.quality});
  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio||1,quality==='low'?1:1.5));
  const canvas=renderer.domElement;canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none;';canvas.tabIndex=0;canvas.dataset.scene='flight-replay';canvas.dataset.quality=quality;canvas.setAttribute('aria-label','Flight replay scene. Drag to orbit, scroll or pinch to zoom; keys 1 to 6 change the camera.');container.append(canvas);
- const scene=new T.Scene();scene.background=new T.Color(0x7aa3c2);scene.add(new T.HemisphereLight(0xffffff,0x3b4a3f,2.6));
+ const scene=new T.Scene();scene.background=new T.Color(0x7aa3c2);const hemi=new T.HemisphereLight(0xffffff,0x3b4a3f,2.6);scene.add(hemi);
  const sun=new T.DirectionalLight(0xffffff,2.6);sun.position.set(400,900,300);scene.add(sun);
+ let buildings=null,buildingsDoc=options.buildings||null,buildingsToken=0;
  const vehicle=createFlightVehicle(T,options.geometry,{quality});scene.add(vehicle.group);
  // A locator for far views (pad, station, top-down): the model keeps its true size.
  const locator=new T.Mesh(new T.SphereGeometry(1,12,8),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.85,depthTest:false}));locator.name='RocketLocator';locator.renderOrder=30;locator.userData.scaleWithDistance=.005;scene.add(locator);
@@ -518,14 +525,29 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
    world.add(mast);s.local=[p[0],y,p[2]];
   }
   if(overlays.length){overlayGroup=buildOverlayGroup(T,overlays,origin,heightAt,offset);world.add(overlayGroup);}
-  canvas.dataset.terrain=terrain.source||'generic';request();
+  canvas.dataset.terrain=terrain.source||'generic';placeBuildings();request();
  }
+ // The station's buildings on this ground (outside `world`, so a rebuild keeps their material).
+ function placeBuildings(){
+  if(!buildings)return;
+  buildings.setData(origin?buildingsDoc:null,(lat,lon)=>gpsToLocal([lat,lon,origin[2]],origin),heightAt);buildings.setImagery(terrain?.imagery);
+  canvas.dataset.buildings=String(buildings.stats.buildings);canvas.dataset.buildingsStyled=String(buildings.stats.styled||0);
+  options.onBuildings?.(buildings.stats);
+ }
+ async function startBuildings(){
+  if(software||!buildingsDoc||buildings)return;
+  const token=++buildingsToken,module=await loadBuildingsModule(options.loadBuildings);if(disposed||token!==buildingsToken||!module||buildings)return;
+  buildings=new module.BuildingsLayer(T,{lowPower:quality==='low'});scene.add(buildings.group);placeBuildings();request();
+ }
+ function setBuildings(doc){buildingsDoc=doc&&typeof doc==='object'?doc:null;if(buildings)placeBuildings();else startBuildings();request();}
  async function startTerrain(){
   const token=++terrainToken,module=await loadTerrainModule(options.loadTerrain);if(disposed||token!==terrainToken||!module||!origin)return;
   try{
    const extent=Math.min(30000,Math.max(3000,...positions.map(p=>Math.hypot(p[0],p[2])*1.4)));
-   const loaded=await module.loadTerrain(T,origin,{extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096});
+   const loaded=await module.loadTerrain(T,origin,{extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,fetchTile:options.fetchTile,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096,onUpdate:request});
    if(disposed||token!==terrainToken||!loaded?.group)return;
+   // The 3D map's light with its ground, so the replay looks like the map.
+   const L=module.TERRAIN_LIGHT;if(L){hemi.intensity=L.sky;hemi.groundColor.set(L.ground);sun.intensity=L.sun;sun.position.set(...L.direction);}
    if(terrain?.fallback)terrain.dispose();terrain=loaded;options.onTerrain?.(loaded);buildWorld();
   }catch{}
  }
@@ -536,6 +558,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
   for(const p of valid){const local=gpsToLocal([p.lat,p.lon,p.alt],origin);if(!local)continue;if(times.length&&p.t<=times.at(-1))continue;if(p.break_before&&times.length)breaks.push(times.length);times.push(p.t);positions.push(local);}
   sampler=trackSampler(times,positions,breaks);if(opts.timeline)options.timeline=opts.timeline;
   if(terrain&&!terrain.fallback){buildWorld();}else{terrain?.dispose?.();terrain=null;buildWorld();startTerrain();}
+  startBuildings();
  }
  function setOverlays(list){overlays=Array.isArray(list)?list.filter(o=>o&&typeof o==='object').slice(0,16):[];if(origin)buildWorld();}
  function setStations(list){stations=(Array.isArray(list)?list:[]).filter(s=>s&&Number.isFinite(s.lat)&&Number.isFinite(s.lon)).slice(0,8).map(s=>({...s}));if(origin)buildWorld();}
@@ -578,8 +601,12 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  function redraw(){
   if(disposed||contextLost||!dirty||!container.isConnected||document.hidden)return;
   const w=Math.max(1,container.clientWidth),h=Math.max(1,container.clientHeight);if(w!==width||h!==height){width=w;height=h;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  placeCamera();scaleMarkers();locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+  const pose=placeCamera();scaleMarkers();locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+  // Buildings around what the camera looks at, a few tiles more per frame until done.
+  const centre={x:pose.target[0],z:pose.target[2]},pending=buildings?buildings.update(centre,camera.position.distanceTo(tmp.set(...pose.target))):false;
+  if(buildings)canvas.dataset.buildingsShown=String(buildings.group.visible?buildings.stats.shown:0);
   renderer.render(scene,camera);canvas.dataset.rendered='true';dirty=false;
+  if(pending)request();
  }
  function request(){dirty=true;canvas.dataset.rendered='false';if(!raf)raf=requestAnimationFrame(()=>{raf=0;redraw();});}
  function setCameraMode(mode){
@@ -606,6 +633,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  function zoom(f){view.distance=clamp(view.distance*f,1,2e5);request();}
  request();
  return {canvas,software,quality,vehicle,scene,camera,setTrack,setOverlays,setStations,setTimeline,update,setCameraMode,reset,zoom,
+  setBuildings,get buildings(){return buildings;},get buildingsAttribution(){return buildings?.stats.tiles?buildings.data?.attribution||'':'';},
   get cameraMode(){return view.mode;},get terrainSource(){return terrain?.source||'none';},get terrainAttribution(){return terrain?.attribution||'';},get overlayGroup(){return overlayGroup;},get origin(){return origin;},heightAt,
-  dispose(){disposed=true;terrainToken++;cancelAnimationFrame(raf);resize?.disconnect();for(const remove of listeners)remove();clearWorld();terrain?.dispose?.();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
+  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();for(const remove of listeners)remove();clearWorld();terrain?.dispose?.();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
 }

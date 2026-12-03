@@ -362,3 +362,47 @@ fn a_bundles_terrain_and_search_reach_the_flight_replay() {
             .any(|o| o["kind"] == "search_coverage")
     );
 }
+
+/// A bundle with the near grid and buildings (GroundStation's `?terrain=1`
+/// beside its heightmap): the flight replay gets both, and the 3D map's
+/// requests are answered from them offline.
+#[test]
+fn a_bundles_near_grid_and_buildings_reach_the_replay_and_the_map() {
+    let mut files = bundle::unzip(BUNDLE).unwrap();
+    let read = |name: &str| {
+        std::fs::read(format!(
+            "{}/tests/fixtures/backend-contract/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    };
+    let mut near: Value = serde_json::from_slice(&read("terrain/heightmap")).unwrap();
+    near["extent_m"] = json!(500.0);
+    files.insert("terrain/heightmap.json".into(), read("terrain/heightmap"));
+    files.insert(
+        "terrain/heightmap-near.json".into(),
+        serde_json::to_vec(&near).unwrap(),
+    );
+    files.insert("buildings/area.json".into(), read("buildings/area-v2"));
+    let s = bundle::open("flight.gsreplay", &stored_zip(&files)).unwrap();
+    let extras = &s.replay_document.as_ref().unwrap()["replay_extras"];
+    assert_eq!(extras["terrain_near"]["extent_m"], 500.0);
+    assert_eq!(extras["buildings"]["encoding"], "gs26-bldg-v2-base64");
+    let get = |path: &str| s.get(path, 0).unwrap();
+    assert_eq!(
+        get("/api/terrain/heightmap?lat=31.758&lon=-102.046&extent_m=2000&size=129")["extent_m"],
+        2000.0
+    );
+    assert_eq!(
+        get("/api/terrain/heightmap?lat=31.758&lon=-102.046&extent_m=500&size=129")["extent_m"],
+        500.0,
+        "the near grid's extent gets the near grid"
+    );
+    assert_eq!(
+        get("/api/buildings?lat=42.7&lon=-77.19&encoding=gs26-bldg-v2")["appearance_tiles"],
+        2
+    );
+    // Without them: the heightmap for any extent, and no buildings.
+    let plain = bundle::open("flight.gsreplay", BUNDLE).unwrap();
+    assert_eq!(plain.get("/api/buildings", 0).unwrap()["available"], false);
+}

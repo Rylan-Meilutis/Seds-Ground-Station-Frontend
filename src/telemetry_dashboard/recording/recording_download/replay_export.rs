@@ -56,7 +56,8 @@ pub(in crate::telemetry_dashboard) async fn embed_standalone_terrain(
     owner: std::rc::Rc<ExportOwner>,
 ) -> Result<String, String> {
     use super::super::replay_terrain::{
-        STANDALONE_TERRAIN_MAX_BYTES, TILE_MAX_BYTES, embed, heightmap_path,
+        STANDALONE_BUILDINGS_MAX, STANDALONE_BUILDINGS_MAX_BYTES, STANDALONE_TERRAIN_MAX_BYTES,
+        TILE_MAX_BYTES, buildings_path, embed, embed_extras, heightmap_path, near_heightmap_path,
     };
     let Some(path) = heightmap_path(file) else {
         return Ok("No terrain: the recording has no GPS fix.".into());
@@ -71,7 +72,28 @@ pub(in crate::telemetry_dashboard) async fn embed_standalone_terrain(
     })
     .await;
     owner.check()?;
-    Ok(embedded.note())
+    // The 3D map's finer near grid and the station's buildings, as the app's replay shows them.
+    let mut near = None;
+    if embedded.heightmap
+        && let Some(path) = near_heightmap_path(file)
+    {
+        near = saved_json::<serde_json::Value>(&path, owner.clone())
+            .await
+            .ok();
+        owner.check()?;
+    }
+    let mut buildings = None;
+    if let Some(path) = buildings_path(file, STANDALONE_BUILDINGS_MAX) {
+        buildings = saved_json::<serde_json::Value>(&path, owner.clone())
+            .await
+            .ok();
+        owner.check()?;
+    }
+    let (_, count) = embed_extras(file, near, buildings, STANDALONE_BUILDINGS_MAX_BYTES);
+    Ok(match count {
+        Some(n) if n > 0 => format!("{} {n} buildings included.", embedded.note()),
+        _ => embedded.note(),
+    })
 }
 
 /// The standalone file carries its player, data and config. It runs from file://
@@ -85,6 +107,7 @@ pub(in crate::telemetry_dashboard) fn offline_replay_script() -> Result<String, 
         "scene":include_str!("../../../../station_ui/rendering/three/replay-scene.js"),
         "software":include_str!("../../../../station_ui/rendering/three/software-renderer.js"),
         "terrain":include_str!("../../../../station_ui/rendering/three/terrain.js"),
+        "buildings":include_str!("../../../../station_ui/rendering/three/buildings.js"),
         "license":include_str!("../../../../station_ui/rendering/three/LICENSE")
     });
     let assets = serde_json::to_string(&assets)
@@ -105,7 +128,8 @@ globalThis.GSLoadReplay3D=()=>loading||=(async()=>{{
  const software=moduleURL(assets.software.replaceAll("'./three.module.js'",JSON.stringify(three)));
  const terrain=moduleURL(assets.terrain.replaceAll("'./replay-scene.js'",JSON.stringify(scene)));
  const [T,visuals,fallback]=await Promise.all([import(three),import(scene),import(software)]);
- return {{T,...visuals,SoftwareRenderer:fallback.SoftwareRenderer,loadTerrain:()=>import(terrain)}};
+ const buildings=moduleURL(assets.buildings);
+ return {{T,...visuals,SoftwareRenderer:fallback.SoftwareRenderer,loadTerrain:()=>import(terrain),loadBuildings:()=>import(buildings)}};
 }})();
 addEventListener('pagehide',()=>{{for(const url of urls)URL.revokeObjectURL(url);}},{{once:true}});
 }}
@@ -281,6 +305,17 @@ fn standalone_html_export_carries_terrain_and_imagery() {
         embedded.heightmap
             && embedded.tiles == super::super::replay_terrain::imagery_tiles(&heightmap).len()
     );
+    // The finer near grid (the inner quarter of the same square) and v2 buildings by the pad.
+    let mut near = heightmap.clone();
+    near["extent_m"] = serde_json::json!(heightmap["extent_m"].as_f64().unwrap() / 4.0);
+    let buildings = synthetic_v2_buildings(31.758, -102.046);
+    let (near_added, count) = super::super::replay_terrain::embed_extras(
+        &mut data,
+        Some(near.clone()),
+        Some(buildings.clone()),
+        super::super::replay_terrain::STANDALONE_BUILDINGS_MAX_BYTES,
+    );
+    assert!(near_added && count == buildings["buildings"].as_u64());
     let html = portable_replay_html(&data).unwrap();
     let encoded = html
         .split("id=\"recording\">")
@@ -291,6 +326,8 @@ fn standalone_html_export_carries_terrain_and_imagery() {
         .unwrap();
     let restored: serde_json::Value = serde_json::from_str(encoded).unwrap();
     assert_eq!(restored["replay_extras"]["terrain"], heightmap);
+    assert_eq!(restored["replay_extras"]["terrain_near"], near);
+    assert_eq!(restored["replay_extras"]["buildings"], buildings);
     assert_eq!(
         restored["replay_extras"]["terrain_tiles"]
             .as_object()
@@ -298,13 +335,88 @@ fn standalone_html_export_carries_terrain_and_imagery() {
             .len(),
         embedded.tiles
     );
-    // The scene's terrain module travels in the file too.
+    // The scene's terrain and buildings modules travel in the file too.
     assert!(html.contains("loadTerrain:()=>import(terrain)") && html.contains("decodeHeightmap"));
     assert!(
-        html.len() < data.to_string().len() + 2 * 1024 * 1024 + 400_000,
+        html.contains("loadBuildings:()=>import(buildings)") && html.contains("BuildingsLayer")
+    );
+    // The player and its modules (three.js and the rest), plus the buildings module.
+    let buildings_module =
+        include_str!("../../../../station_ui/rendering/three/buildings.js").len();
+    assert!(
+        html.len() < data.to_string().len() + 2 * 1024 * 1024 + 400_000 + buildings_module + 4096,
         "terrain stays within its cap"
     );
     if let Some(path) = std::env::var_os("GS_REPLAY_TERRAIN_HTML_PROOF") {
         std::fs::write(path, html).unwrap();
     }
+}
+
+/// A `gs26.buildings` v2 reply of a few houses, sheds and a glass block in
+/// the z15 tile holding (lat, lon) (the station's encoding, synthetic).
+#[cfg(test)]
+pub(crate) fn synthetic_v2_buildings(lat: f64, lon: f64) -> serde_json::Value {
+    use base64::Engine;
+    let n = 2f64.powi(15);
+    let rad = lat.to_radians();
+    let fx = (lon + 180.0) / 360.0 * n;
+    let fy = (1.0 - (rad.tan() + 1.0 / rad.cos()).ln() / std::f64::consts::PI) / 2.0 * n;
+    let (x, y) = (fx.floor(), fy.floor());
+    let (px, py) = (((fx - x) * 4096.0) as i64, ((fy - y) * 4096.0) as i64);
+    let mut out = b"GSB2".to_vec();
+    let varint = |out: &mut Vec<u8>, mut v: u64| {
+        while v >= 0x80 {
+            out.push((v as u8) | 0x80);
+            v >>= 7;
+        }
+        out.push(v as u8);
+    };
+    let zig = |v: i64| ((v << 1) ^ (v >> 63)) as u64;
+    // (dx, dy) of the north-west corner from the pad in tile units (~0.2 m), size, height (dm).
+    let list = [
+        (150, -100, 60, 80, 70),
+        (-260, 120, 120, 70, 90),
+        (300, 260, 200, 160, 450),
+        (-200, -300, 90, 90, 40),
+    ];
+    varint(&mut out, list.len() as u64);
+    for (dx, dy, w, h, top) in list {
+        varint(&mut out, top);
+        varint(&mut out, 0);
+        varint(&mut out, 4);
+        let (mut lx, mut ly) = (0i64, 0i64);
+        for (cx, cy) in [(0, 0), (w, 0), (w, h), (0, h)] {
+            let (qx, qy) = (px + dx + cx, py + dy + cy);
+            varint(&mut out, zig(qx - lx));
+            varint(&mut out, zig(qy - ly));
+            (lx, ly) = (qx, qy);
+        }
+    }
+    // A brick house with a gabled roof of red tiles, a white-sided house, a glass
+    // office of four levels with a flat roof, and an untagged shed.
+    out.extend([
+        0b0010_1001,
+        1,
+        1,
+        2,
+        0b1100_0011,
+        1,
+        2,
+        0xf0,
+        0xee,
+        0xe8,
+        0x8b,
+        0x3a,
+        0x2a,
+        0b0000_1011,
+        3,
+        4,
+        3,
+        0,
+    ]);
+    serde_json::json!({"available": true, "format": "gs26.buildings", "version": 1, "encoding": "gs26-bldg-v2-base64",
+        "tile_zoom": 15, "extent": 4096, "lat_deg": lat, "lon_deg": lon, "radius_m": 1500.0, "buildings": list.len(),
+        "truncated": false, "appearance_tiles": 1, "tiles": [{"x": x as u64, "y": y as u64, "count": list.len(),
+        "data": base64::engine::general_purpose::STANDARD.encode(&out)}], "source": "synthetic",
+        "attribution": "Buildings: © OpenStreetMap contributors", "license": "test"})
 }

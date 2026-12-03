@@ -36,9 +36,9 @@ function flatPng(r, g, b) {
 }
 const TILE = flatPng(0x8a, 0x7a, 0x5c);
 
-/** A synthetic heightmap in the station's gs26.heightmap encoding. */
-function heightmap() {
-  const size = 129, extent = 12000, base = Math.floor(PAD.alt - 30), bytes = Buffer.alloc(size * size * 2);
+/** A synthetic heightmap in the station's gs26.heightmap encoding (the app also asks for the inner 3 km). */
+function heightmap(extent = 12000, size = 129) {
+  const base = Math.floor(PAD.alt - 30), bytes = Buffer.alloc(size * size * 2);
   for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
     const e = -extent / 2 + c * extent / (size - 1), n = extent / 2 - r * extent / (size - 1);
     const h = PAD.alt + 60 * Math.exp(-(((e + 1800) / 1200) ** 2 + ((n - 1500) / 900) ** 2)) + 8 * Math.sin(e / 700) * Math.cos(n / 900);
@@ -49,23 +49,29 @@ function heightmap() {
     source: 'synthetic', attribution: 'Terrain: synthetic test grid'};
 }
 
-/** Synthetic buildings around the pad in the station's gs26.buildings reply. */
-function buildings() {
+/**
+ * Synthetic buildings around the pad in the station's gs26.buildings reply: v2 (with appearance:
+ * types, levels, materials, a pitched roof on every third block) when the app asks for it.
+ */
+function buildings(v2) {
   const z = 15, n = 2 ** z, rad = PAD.lat * Math.PI / 180;
   const fx = (PAD.lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;
   const tiles = []; let total = 0;
   for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
-    const out = [0x47, 0x53, 0x42, 0x31], varint = v => { while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); } out.push(v); };
+    const out = [0x47, 0x53, 0x42, v2 ? 0x32 : 0x31], varint = v => { while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); } out.push(v); };
     const zig = v => (v < 0 ? -2 * v - 1 : 2 * v), list = [];
     for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
       const x = 200 + i * 470, y = 200 + j * 470, h = 4 + ((i * 7 + j * 13 + dx * 5 + dy * 3 + 40) % 9) * 3;
-      list.push({top: h, ring: [[x, y], [x + 260, y], [x + 260, y + 180], [x + 120, y + 180], [x + 120, y + 300], [x, y + 300]]});
+      // L-shaped blocks; with v2 every third is a four-cornered house (it gets a pitched roof).
+      list.push({top: h, ring: v2 && list.length % 3 === 0 ? [[x, y], [x + 260, y], [x + 260, y + 180], [x, y + 180]] : [[x, y], [x + 260, y], [x + 260, y + 180], [x + 120, y + 180], [x + 120, y + 300], [x, y + 300]]});
     }
     varint(list.length);
     for (const b of list) { varint(b.top * 10); varint(0); varint(b.ring.length); let px = 0, py = 0; for (const [x, y] of b.ring) { varint(zig(x - px)); varint(zig(y - py)); px = x; py = y; } }
+    // Every third a house with a gabled roof, the others a type, levels and a wall material.
+    if (v2) list.forEach((b, i) => out.push(...(i % 3 === 0 ? [0b0010_1001, 1, 1 + (i % 7), 2] : [0b0000_1011, 2 + (i % 3), 1 + (i % 4), 1 + (i % 7)])));
     tiles.push({x: Math.floor(fx) + dx, y: Math.floor(fy) + dy, count: list.length, data: Buffer.from(out).toString('base64')}); total += list.length;
   }
-  return {available: true, format: 'gs26.buildings', version: 1, encoding: 'gs26-bldg-v1-base64', tile_zoom: z, extent: 4096, lat_deg: PAD.lat, lon_deg: PAD.lon,
+  return {available: true, format: 'gs26.buildings', version: 1, encoding: v2 ? 'gs26-bldg-v2-base64' : 'gs26-bldg-v1-base64', tile_zoom: z, extent: 4096, lat_deg: PAD.lat, lon_deg: PAD.lon,
     radius_m: 6000, buildings: total, truncated: false, tiles, source: 'synthetic', attribution: 'Buildings: synthetic test blocks', license: 'test'};
 }
 
@@ -98,7 +104,7 @@ export async function startStation({bundle, layout = example('layout.full'), til
   const requests = new Map();
   const sockets = new Set();
   const server = http.createServer((req, res) => {
-    const pathname = new URL(req.url, 'http://localhost').pathname;
+    const url = new URL(req.url, 'http://localhost'), pathname = url.pathname;
     requests.set(pathname, (requests.get(pathname) || 0) + 1);
     if (pathname.startsWith('/tiles/')) {
       res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'max-age=3600');
@@ -110,9 +116,15 @@ export async function startStation({bundle, layout = example('layout.full'), til
       res.setHeader('Content-Type', 'application/json');
       let data = replies[pathname];
       if (pathname === '/api/system/time') data = {utc_ms: Date.now()};
-      else if (pathname === '/api/terrain/heightmap') data = terrain ||= heightmap();
+      else if (pathname === '/api/terrain/heightmap') {
+        const extent = Number(url.searchParams.get('extent_m')) || 12000, size = Number(url.searchParams.get('size')) || 129;
+        data = (terrain ||= new Map()).get(`${extent}/${size}`) || terrain.set(`${extent}/${size}`, heightmap(extent, size)).get(`${extent}/${size}`);
+      }
       else if (pathname === '/api/terrain/status') data = {available: true, coverage: 1, exact_fraction: 1};
-      else if (pathname === '/api/buildings') data = blocks ||= buildings();
+      else if (pathname === '/api/buildings') {
+        const v2 = url.searchParams.get('encoding') === 'gs26-bldg-v2';
+        data = (blocks ||= new Map()).get(v2) || blocks.set(v2, buildings(v2)).get(v2);
+      }
       else if (pathname === '/api/flight_phases') data = flightTrack();
       res.end(JSON.stringify(data === undefined ? [] : data));
       return;

@@ -15,6 +15,11 @@ use serde_json::Value;
 
 /// Heightmap plus base64 imagery embedded in one standalone replay file.
 pub(crate) const STANDALONE_TERRAIN_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// The station's buildings around the track in one standalone replay file
+/// (a few thousand buildings; a reply over it is left out, never cut).
+pub(crate) const STANDALONE_BUILDINGS_MAX_BYTES: usize = 3 * 1024 * 1024;
+/// Buildings asked for a standalone file.
+pub(crate) const STANDALONE_BUILDINGS_MAX: u32 = 15_000;
 /// One imagery tile (station tiles are 256 px JPEGs of tens of KiB).
 pub(crate) const TILE_MAX_BYTES: usize = 512 * 1024;
 /// Missing tiles in a row after which the station is taken to have none here.
@@ -55,19 +60,55 @@ fn distance_m((lat0, lon0): (f64, f64), (lat, lon): (f64, f64)) -> f64 {
     north.hypot(east)
 }
 
-/// The heightmap request for a replay: centred on the track's first fix and
-/// covering the track plus 1 km (2–30 km), as a replay bundle requests it.
-pub(crate) fn heightmap_path(document: &Value) -> Option<String> {
+/// The track's first fix and how far the track goes from it (metres).
+fn reach(document: &Value) -> Option<((f64, f64), f64)> {
     let fixes = fixes(document);
     let first = *fixes.first()?;
     let reach = fixes
         .iter()
         .map(|f| distance_m(first, *f))
         .fold(0.0, f64::max);
-    let extent = (2.0 * (reach + 1000.0)).clamp(2000.0, 30000.0).round();
+    Some((first, reach))
+}
+
+/// The heightmap's side: the track plus 1 km each way (2–30 km).
+fn extent_m(reach: f64) -> f64 {
+    (2.0 * (reach + 1000.0)).clamp(2000.0, 30000.0).round()
+}
+
+/// The heightmap request for a replay: centred on the track's first fix and
+/// covering the track plus 1 km (2–30 km), as a replay bundle requests it.
+pub(crate) fn heightmap_path(document: &Value) -> Option<String> {
+    let (first, reach) = reach(document)?;
     Some(format!(
-        "/api/terrain/heightmap?lat={:.6}&lon={:.6}&extent_m={extent}&size={GRID_SIZE}",
-        first.0, first.1
+        "/api/terrain/heightmap?lat={:.6}&lon={:.6}&extent_m={}&size={GRID_SIZE}",
+        first.0,
+        first.1,
+        extent_m(reach)
+    ))
+}
+
+/// The finer heightmap of the inner quarter of [`heightmap_path`]'s square
+/// (terrain.js `nearGrid`: same centre, a quarter of the side, same size).
+pub(crate) fn near_heightmap_path(document: &Value) -> Option<String> {
+    let (first, reach) = reach(document)?;
+    Some(format!(
+        "/api/terrain/heightmap?lat={:.6}&lon={:.6}&extent_m={}&size={GRID_SIZE}",
+        first.0,
+        first.1,
+        extent_m(reach) / 4.0
+    ))
+}
+
+/// The buildings request for a replay (the 3D map's, with appearance):
+/// around the first fix, as far as the track goes plus 500 m (1.5–6 km).
+pub(crate) fn buildings_path(document: &Value, max_buildings: u32) -> Option<String> {
+    let (first, reach) = reach(document)?;
+    Some(format!(
+        "/api/buildings?lat={:.6}&lon={:.6}&radius_m={}&max_buildings={max_buildings}&encoding=gs26-bldg-v2",
+        first.0,
+        first.1,
+        (reach + 500.0).clamp(1500.0, 6000.0).round()
     ))
 }
 
@@ -225,6 +266,37 @@ where
     out
 }
 
+/// Adds the finer near heightmap (with the heightmap already embedded) and
+/// the station's buildings reply (within `cap` bytes) to the replay's
+/// `replay_extras` (`terrain_near`, `buildings`). Returns (near added,
+/// buildings added).
+pub(crate) fn embed_extras(
+    document: &mut Value,
+    near: Option<Value>,
+    buildings: Option<Value>,
+    cap: usize,
+) -> (bool, Option<u64>) {
+    if !document["replay_extras"].is_object() {
+        document["replay_extras"] = Value::Object(Default::default());
+    }
+    let extras = &mut document["replay_extras"];
+    let near = near.filter(|n| n["available"] == true && extras["terrain"]["available"] == true);
+    let near_added = near.is_some();
+    if let Some(near) = near {
+        extras["terrain_near"] = near;
+    }
+    let buildings = buildings.filter(|b| {
+        b["available"] == true && serde_json::to_string(b).is_ok_and(|t| t.len() <= cap)
+    });
+    let count = buildings
+        .as_ref()
+        .map(|b| b["buildings"].as_u64().unwrap_or(0));
+    if let Some(buildings) = buildings {
+        extras["buildings"] = buildings;
+    }
+    (near_added, count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +340,23 @@ mod tests {
             None,
             "no fix, no terrain"
         );
+        // The finer near grid: the same centre, a quarter of the side (terrain.js nearGrid).
+        let near = near_heightmap_path(&replay()).unwrap();
+        assert_eq!(
+            near,
+            format!(
+                "/api/terrain/heightmap?lat=31.758000&lon=-102.046000&extent_m={}&size=129",
+                extent / 4.0
+            )
+        );
+        // Buildings around the track, with their appearance.
+        let buildings = buildings_path(&replay(), 15000).unwrap();
+        assert!(
+            buildings.starts_with("/api/buildings?lat=31.758000&lon=-102.046000&radius_m=")
+                && buildings.ends_with("&max_buildings=15000&encoding=gs26-bldg-v2"),
+            "{buildings}"
+        );
+        assert_eq!(buildings_path(&serde_json::json!({"samples": []}), 1), None);
     }
 
     /// Tiles `imageryPlan` in terrain.js asks for over the fixture heightmap
@@ -411,5 +500,33 @@ mod tests {
             Embedded::default().note(),
             "No terrain: the station has none for this area."
         );
+    }
+
+    #[test]
+    fn the_near_grid_needs_the_heightmap_and_buildings_fit_their_cap() {
+        let near = serde_json::json!({"available": true, "extent_m": 500.0});
+        let buildings = serde_json::json!({"available": true, "buildings": 3, "tiles": []});
+        // No heightmap in the file: no near grid; the buildings still go in.
+        let mut doc = replay();
+        let (added, count) = embed_extras(
+            &mut doc,
+            Some(near.clone()),
+            Some(buildings.clone()),
+            1 << 20,
+        );
+        assert_eq!((added, count), (false, Some(3)));
+        assert!(doc["replay_extras"]["terrain_near"].is_null());
+        doc["replay_extras"]["terrain"] = heightmap();
+        let (added, _) = embed_extras(&mut doc, Some(near.clone()), None, 1 << 20);
+        assert!(added && doc["replay_extras"]["terrain_near"] == near);
+        // A reply over the cap is left out whole; an unavailable one too.
+        let mut doc = replay();
+        assert_eq!(
+            embed_extras(&mut doc, None, Some(buildings.clone()), 10).1,
+            None
+        );
+        assert!(doc["replay_extras"]["buildings"].is_null());
+        let none = serde_json::json!({"available": false});
+        assert_eq!(embed_extras(&mut doc, None, Some(none), 1 << 20).1, None);
     }
 }
