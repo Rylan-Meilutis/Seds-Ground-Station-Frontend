@@ -44,6 +44,8 @@ try {
  for(const socket of sockets)socket.send(JSON.stringify({ty:'Notification',data:{id:987,timestamp_ms:Date.now(),message:longText,persistent:true}}));
  for(const socket of sockets)socket.send(JSON.stringify({ty:'Warning',data:{timestamp_ms:Date.now(),message:longText}}));
  await page.locator('.gs26-message-card').first().waitFor();
+ // Layout is measured once the popups have slid in (toast.rs).
+ await page.waitForFunction(()=>[...document.querySelectorAll('.gs26-message-card')].length>=2&&document.getAnimations().every(a=>a.animationName!=='gs26-toast-in'||a.playState==='finished'));
  for(const width of [320,390,768]) {
    await page.setViewportSize({width,height:900});
    for(const card of await page.locator('.gs26-message-card').all()) {
