@@ -34,7 +34,7 @@ pub(crate) fn transaction_lock(path: &Path) -> io::Result<File> {
         options.mode(0o600);
     }
     let file = options.open(parent.join(name))?;
-    fs4::fs_std::FileExt::lock_exclusive(&file)?;
+    file.lock()?;
     Ok(file)
 }
 
@@ -95,6 +95,15 @@ pub(crate) fn remove_durable(path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Whether an exclusive lock was taken (false: another handle holds it).
+    #[cfg(target_os = "linux")]
+    fn try_lock(file: &File) -> bool {
+        match file.try_lock() {
+            Ok(()) => true,
+            Err(fs::TryLockError::WouldBlock) => false,
+            Err(fs::TryLockError::Error(err)) => panic!("lock failed: {err}"),
+        }
+    }
     fn directory() -> PathBuf {
         std::env::temp_dir().join(format!(
             "gs26-storage-{}-{:?}",
@@ -114,17 +123,17 @@ mod tests {
             .write(true)
             .open(dir.join("storage.json.lock"))
             .unwrap();
-        assert!(!fs4::fs_std::FileExt::try_lock_exclusive(&competing).unwrap());
+        assert!(!try_lock(&competing));
         atomic_write(&path, b"replacement").unwrap();
         assert!(
-            !fs4::fs_std::FileExt::try_lock_exclusive(&competing).unwrap(),
+            !try_lock(&competing),
             "rename must not invalidate sidecar lock"
         );
         drop(holder);
         // A child another test is starting holds a copy of every descriptor,
         // and so of this lock, for the moment between its fork and exec.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while !fs4::fs_std::FileExt::try_lock_exclusive(&competing).unwrap() {
+        while !try_lock(&competing) {
             assert!(
                 std::time::Instant::now() < deadline,
                 "dropping the handle releases the lock"
