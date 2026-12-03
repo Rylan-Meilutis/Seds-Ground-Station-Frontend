@@ -329,7 +329,7 @@ def bootstrap(name):
         checked(["cargo", "generate-lockfile"], env, "resolve-application-lock")
     # GitLab's Docker jobs run as root, and pip warns about that on every install.
     checked([sys.executable, "-m", "pip", "install", "--root-user-action=ignore", "--disable-pip-version-check",
-             "Pillow==12.0.0"], env, "pillow")
+             "Pillow==13.0.0"], env, "pillow")
     versions = resolved_tool_versions()
     # Resolve/download the exact application lock before dx's timer-based
     # metadata spinner; subsequent application Cargo work is offline/locked.
@@ -342,7 +342,7 @@ def bootstrap(name):
     install_dioxus_cli(host, versions["dioxus"], env)
     install_wasm_bindgen(host, versions["wasm-bindgen"], env)
     npm = shutil.which("npm")
-    checked([npm, "install", "--prefix", str(ROOT / ".ci-tools/node"), "esbuild@0.25.12"], env, "esbuild")
+    checked([npm, "install", "--prefix", str(ROOT / ".ci-tools/node"), "esbuild@0.28.2"], env, "esbuild")
     install_binaryen(host)
     if name.startswith("android"):
         install_bundletool(env)
