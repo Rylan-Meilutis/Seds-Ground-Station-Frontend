@@ -1721,6 +1721,49 @@ with a `gs26-map-markers` event.
 No status text is drawn on either map: the GS, RRLS and rocket coordinates are
 on the Data tab (Positions), the offline coverage on the About page.
 
+### Caching the 3D ground
+
+An area the 3D view has shown is not asked for again when the view comes back
+to it (panning away and back, the ground following the viewer):
+
+- **Where the ground goes.** The view asks for a new ground only once it is
+  30 % of the ground's side away from the current one, and then for one it
+  built before near there if there is one (the last 12, map-3d.js
+  `chooseTerrainCentre`), else for a centre on a grid of a quarter of the side
+  (3 km), so nearby and repeated views ask for the same requests.
+- **Imagery tiles** (`terrain.js` `TileCache`): the tiles' bytes as the station
+  sent them, in memory, least recently used first out, bounded by bytes:
+  16 MiB on phones, 32 MiB on desktops and the Pi (about 1,000 and 2,000
+  tiles). A tile the station does not have is remembered too; a request that
+  failed is not; one request per tile at a time. The 3D map and the 3D replay
+  share it. The tiles come through the 2D map's source
+  (`gs26FetchMapTileBytes`), so behind this cache are the 2D map's own: the
+  browser's Cache API where there is one, and the native apps' disk tile cache
+  (the `gs26://` tile handler, `native_storage::tile_cache_root()`).
+- **Heightmaps and buildings** (`terrain_cache.rs`): the replies in memory
+  (8 MiB on phones, 24 MiB elsewhere, least recently used first out) and, in the
+  native apps (iOS, Android, desktop), on disk next to the map tiles
+  (`<tile cache>/terrain-3d/<station>/`, at most 96 replies and 64 MiB per
+  station, oldest out; counted in and cleared with the map tile cache). The web
+  build has the browser's HTTP cache (`Cache-Control: private, max-age=300`).
+- **Keys** carry the station's data version (`stationDataVersion` /
+  `station_data_version`: a hash of `GET /api/terrain/status`'s DEM tile counts
+  per zoom, imagery and buildings counts, and its `data_version` when it sends
+  one), so after the station downloads new data nothing old is used. The
+  station sends no `ETag` or `Last-Modified` on `/tiles/*`,
+  `/api/terrain/heightmap` or `/api/buildings`; a station that wants exact
+  invalidation should send a `data_version` string in `GET /api/terrain/status`
+  that changes whenever its offline imagery, DEM or buildings change, and a
+  strong `ETag` (with `Cache-Control: private, max-age=86400`) on those three
+  routes.
+- **Nothing pops to empty.** A ground built somewhere new starts from the
+  previous ground's textures, and each texture from the coarser ones as they
+  finish (see the horizon above).
+
+`tests/map-3d-view-browser.mjs` (section 3d) pans 9 km away and back and counts
+every tile request at the network layer: none on the way back (before this,
+80 of the first ground's tiles were asked for again).
+
 ### Sources, attribution and licence
 
 | Layer | Source | Attribution / licence |
@@ -1917,7 +1960,11 @@ uv; texels with no tile drawn are half transparent). `opts`: `extent_m`,
 {heightmap, nearHeightmap, tiles: {"z/x/y": Blob|bytes|image}, offline}`
 (`nearHeightmap`: the inner quarter of the same square, used when its centre
 and extent match), `maxTriangles` (default 60,000), `maxTextureSize` (default 2,048),
-`maxTiles` (36 per texture), `maxImageryZoom` (17). Also exported:
+`maxTiles` (36 per texture), `maxImageryZoom` (17), `fetchTileBytes(z, x, y)`
+(the encoded tile, null when the station has none: tiles then go through
+`tileCache`, keyed with `cacheVersion`), `previousImagery`. Also exported:
+`TileCache` / `tileCache` / `TILE_CACHE_BYTES`, `FAR_FIELD`, `farRings`,
+`drawImagerySource`,
 `groundOffset(positions, heightAt)` (the vertical shift that puts a track's
 lowest point on the ground, at most 300 m), `decodeHeightmap`,
 `terrariumHeight`. Bounds: a 129 × 129 grid (32,768 triangles), with the near

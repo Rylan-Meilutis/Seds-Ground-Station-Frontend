@@ -204,16 +204,81 @@ async function bundleImage(value) {
   return createImageBitmap(blob);
 }
 
-/** Resolves one imagery tile from the bundle or the station; null when unavailable. */
+// ---------------------------------------------------------------- the tile cache
+//
+// The 3D ground's imagery tiles, kept in memory as the station sent them (encoded JPEG/PNG bytes,
+// tens of KiB each) so a ground rebuilt over an area already seen (panning away and back, the
+// view's ground following it) draws from memory and asks the station for nothing. Least recently
+// used first out, bounded by bytes (TILE_CACHE_BYTES: 16 MiB on phones, 32 MiB elsewhere, set by
+// the view). Keys are the layer, the station's data version (map-3d.js `stationDataVersion`, from
+// GET /api/terrain/status: a station that downloads new data gets new keys) and z/x/y. A tile the
+// station does not have is remembered too (a few bytes), so it is not asked for again; a request
+// that failed is not. One request per key at a time: a second asker waits for the first.
+export const TILE_CACHE_BYTES = Object.freeze({lowPower: 16 * 1024 * 1024, full: 32 * 1024 * 1024});
+const MISSING_TILE_COST = 64;
+export class TileCache {
+  constructor(maxBytes = TILE_CACHE_BYTES.full) {this.maxBytes = maxBytes; this.map = new Map(); this.bytes = 0; this.inflight = new Map(); this.hits = 0; this.misses = 0;}
+  static key(layer, version, z, x, y) {return `${layer}|${version || ''}|${z}/${x}/${y}`;}
+  has(key) {return this.map.has(key);}
+  /** The bytes kept for a key (null: the station has none), or undefined when not kept. Marks it used. */
+  get(key) {
+    if (!this.map.has(key)) return undefined;
+    const e = this.map.get(key); this.map.delete(key); this.map.set(key, e);
+    return e.data;
+  }
+  set(key, data) {
+    const cost = data ? data.byteLength || data.size || 0 : MISSING_TILE_COST;
+    if (cost > this.maxBytes) return;
+    if (this.map.has(key)) {this.bytes -= this.map.get(key).cost; this.map.delete(key);}
+    this.map.set(key, {data, cost}); this.bytes += cost;
+    for (const [k, e] of this.map) {if (this.bytes <= this.maxBytes) break; this.map.delete(k); this.bytes -= e.cost;}
+  }
+  /** Lowers (or raises) the budget, dropping the least recently used until it fits. */
+  resize(maxBytes) {
+    if (!(maxBytes > 0)) return;
+    this.maxBytes = maxBytes;
+    for (const [k, e] of this.map) {if (this.bytes <= this.maxBytes) break; this.map.delete(k); this.bytes -= e.cost;}
+  }
+  /** The kept bytes, else `fetch()` once (concurrent askers share it); null = the station has none. */
+  async load(key, fetch) {
+    const kept = this.get(key);
+    if (kept !== undefined) {this.hits++; return kept;}
+    if (this.inflight.has(key)) return this.inflight.get(key);
+    this.misses++;
+    const p = (async () => {
+      try {const data = await fetch(); this.set(key, data ?? null); return data ?? null;}
+      finally {this.inflight.delete(key);}
+    })();
+    this.inflight.set(key, p);
+    return p;
+  }
+  clear() {this.map.clear(); this.bytes = 0; this.inflight.clear();}
+  stats() {return {entries: this.map.size, bytes: this.bytes, maxBytes: this.maxBytes, hits: this.hits, misses: this.misses};}
+}
+/** The one cache the 3D map and the 3D replay share in a page. */
+export const tileCache = new TileCache();
+
+async function decodeTileBytes(bytes) {
+  if (!bytes) return null;
+  if (typeof createImageBitmap !== 'function') return null;
+  return createImageBitmap(bytes instanceof Blob ? bytes : new Blob([bytes]));
+}
+
+/**
+ * Resolves one imagery tile from the bundle or the station; null when unavailable. With
+ * `fetchTileBytes(z, x, y)` (the encoded tile, null when the station has none) tiles go through
+ * the tile cache (`opts.tileCache`, default the shared one, keyed with `opts.cacheVersion`).
+ */
 function tileLoader(opts) {
-  const tiles = opts.bundle?.tiles;
+  const tiles = opts.bundle?.tiles, cache = opts.tileCache || tileCache;
   return async (z, x, y) => {
     try {
       if (tiles) {
         const key = `${z}/${x}/${y}`, value = tiles instanceof Map ? tiles.get(key) : tiles[key];
         if (value) return await bundleImage(value);
-        if (!(opts.fetchImage || opts.fetchTile) || opts.bundle?.offline) return null;
+        if (!(opts.fetchImage || opts.fetchTile || opts.fetchTileBytes) || opts.bundle?.offline) return null;
       }
+      if (opts.fetchTileBytes) return await decodeTileBytes(await cache.load(TileCache.key('imagery', opts.cacheVersion, z, x, y), () => opts.fetchTileBytes(z, x, y)));
       if (opts.fetchTile) return await opts.fetchTile(z, x, y);
       return opts.fetchImage ? await opts.fetchImage(`/tiles/${z}/${x}/${y}.jpg`) : null;
     } catch {return null;}
@@ -545,7 +610,7 @@ export async function loadTerrain(T, origin, opts = {}) {
         hm = decodeHeightmap(await opts.fetchJson(`/api/terrain/heightmap?lat=${centre[0]}&lon=${centre[1]}&extent_m=${extent}&size=${size}`));
       } catch {hm = null;}
     }
-    const imageryWanted = opts.imagery !== false && !!(opts.fetchImage || opts.fetchTile || opts.bundle?.tiles);
+    const imageryWanted = opts.imagery !== false && !!(opts.fetchImage || opts.fetchTile || opts.fetchTileBytes || opts.bundle?.tiles);
     const group = new T.Group();group.name = 'terrain';
     if (hm) {
       const grid = terrainGrid(pad, hm), n = hm.size;

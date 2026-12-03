@@ -495,7 +495,28 @@ async function fetchGroundMapTileBitmap(z, x, y) {
     return await createImageBitmap(new Blob([data]));
 }
 
+/**
+ * One imagery tile's bytes for the 3D map (which keeps them in its own memory cache, terrain.js
+ * TileCache) through the 2D map's source, caches and validation: null when the station has no
+ * tile there; a failed request throws (it is not remembered as missing).
+ */
+async function fetchGroundMapTileBytes(z, x, y) {
+    const tilesUrl = effectivePrefetchTilesUrl();
+    const url = resolvePrefetchTileUrl(tilesUrl, z, x, y);
+    if (!url) return null;
+    const cacheName = tileCacheName(tilesUrl);
+    let data = null;
+    try {
+        data = (await readCachedTileArrayBuffer(cacheName, url)) || (await fetchAndCacheTileArrayBuffer(cacheName, url, {skipCacheLookup: true}));
+    } catch (e) {
+        if (isKnownMissingTile(cacheName, url)) return null;
+        throw e;
+    }
+    return data && isRasterTileData(data) ? data : null;
+}
+
 window.GS26_PHASE_COLORS = GS26_PHASE_COLORS;
+window.gs26FetchMapTileBytes = fetchGroundMapTileBytes;
 window.setGroundMapFlightTrack = setGroundMapFlightTrack;
 window.gs26FetchMapTileBitmap = fetchGroundMapTileBitmap;
 
