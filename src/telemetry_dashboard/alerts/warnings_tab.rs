@@ -40,17 +40,18 @@ pub fn WarningsTab(
                         let projection=condition_view.event_projection(w.condition.as_ref(),acknowledged);
                         let row_style = if projection.history_gray(acknowledged) {
                             format!(
-                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:10px;",
+                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:var(--gs-radius-lg,14px);",
                                 theme.border, theme.panel_background, theme.text_secondary
                             )
                         } else {
                             format!(
-                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:10px;",
+                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:var(--gs-radius-lg,14px);",
                                 theme.warning_border, theme.warning_background, theme.warning_text
                             )
                         };
                         rsx! {
                             div {
+                                class: "gs26-alert-card", "data-severity": "warning",
                                 style: "{row_style}",
                                 div { style: "font-size:12px; opacity:0.85; line-height:1.25;", "{format_timestamp_ms_clock(w.timestamp_ms)}" }
                                 small {"{projection.event_label(acknowledged)}"}

@@ -463,7 +463,7 @@ same as the matching HTTP route, so you can share code.
 | `BoardStatus` | `{"boards": [...]}` | `GET /api/boards` |
 | `ActionPolicy` | action policy | `GET /api/action_policy` |
 | `Warning`, `Error` | `{"timestamp_ms", "message"}` | one entry of `/api/alerts` |
-| `Notification` | `{"id", "timestamp_ms", "message"}` | a short popup |
+| `Notification` | `{"id", "timestamp_ms", "message"}` | a short information popup (auto-dismisses after 5 s unless the operator is using it) |
 | `Notifications`, `Messages` | arrays of the above | `/api/notifications`, `/api/messages` |
 | `NetworkTopology` | topology | `GET /api/network_topology` |
 | `LaunchClock` | launch clock | `GET /api/launch_clock` |

@@ -73,7 +73,21 @@
  .gs26-message-card button {height:auto !important;min-height:44px !important}
 }
 
-.gs26-warning-toast button {border:1px solid #a68a42;border-radius:10px;background:#44381b;color:#fff3c4;font-family:inherit;cursor:pointer}
+.gs26-warning-toast button {border:1px solid #a68a42;border-radius:var(--gs-radius,10px);background:#44381b;color:#fff3c4;font-family:inherit;cursor:pointer}
+
+/* Popups (toast.rs) and the alert cards of every severity share the card
+   radius token. Popups slide in from the dock's edge and fade out; a fade the
+   operator interrupts is cancelled (data-phase=resumed: no second slide). */
+.gs26-toast,.gs26-alert-card {border-radius:var(--gs-radius-lg,14px) !important}
+.gs26-toast {animation:gs26-toast-in 240ms cubic-bezier(.2,.8,.2,1) both}
+.gs26-toast[data-phase=resumed] {animation:none;opacity:1}
+.gs26-toast[data-phase=leaving] {animation:gs26-toast-out 280ms ease-in forwards}
+@keyframes gs26-toast-in {from {opacity:0;transform:translateX(calc(100% + 24px))} to {opacity:1;transform:none}}
+@keyframes gs26-toast-out {from {opacity:1} to {opacity:0}}
+@media (prefers-reduced-motion:reduce) {
+ .gs26-toast {animation:none}
+ .gs26-toast[data-phase=leaving] {animation:gs26-toast-out 120ms linear forwards}
+}
 
 /* Every connection failure occupies the content column, never an implicit
    navigation cell. Text and controls get separate rows at mobile widths. */

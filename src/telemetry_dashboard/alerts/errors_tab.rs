@@ -56,7 +56,7 @@ pub fn ErrorsTab(
             div { style: "display:flex; flex-direction:column; gap:6px;",
                 if let Some(message)=history_error.as_deref() {
                     div {role:"alert",class:"gs26-active-history-error",
-                        style:"border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:10px;",
+                        style:"border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
                         strong {"Active: Abort history unavailable"}
                         p {"{message}"}
                         small {"A current station report must confirm that saved history is healthy. Acknowledging messages does not clear this error."}
@@ -64,8 +64,8 @@ pub fn ErrorsTab(
                 }
                 super::alert_condition_panel::ConditionRows {severity:super::alert_conditions::Severity::Error,theme:theme.clone()}
                 for error in active.iter() {
-                    div { key: "{error.source}", role: "alert",
-                        style: "border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:10px;",
+                    div { key: "{error.source}", role: "alert", class: "gs26-alert-card", "data-severity": "error",
+                        style: "border:1px solid {theme.error_border}; background:{theme.error_background}; color:{theme.error_text}; padding:10px; border-radius:var(--gs-radius-lg,14px);",
                         strong { "Active: {error.board_label}" }
                         p { "{error.message}" }
                         if error.dismissible {
@@ -87,17 +87,18 @@ pub fn ErrorsTab(
                         let projection=condition_view.event_projection(e.condition.as_ref(),acknowledged);
                         let row_style = if projection.history_gray(acknowledged) {
                             format!(
-                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:10px;",
+                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:var(--gs-radius-lg,14px);",
                                 theme.border, theme.panel_background, theme.text_secondary
                             )
                         } else {
                             format!(
-                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:10px;",
+                                "border:1px solid {}; background:{}; color:{}; padding:8px 10px 10px 10px; border-radius:var(--gs-radius-lg,14px);",
                                 theme.error_border, theme.error_background, theme.error_text
                             )
                         };
                         rsx! {
                             div {
+                                class: "gs26-alert-card", "data-severity": "error",
                                 style: "{row_style}",
                                 div { style: "font-size:12px; opacity:0.85; line-height:1.25;", "{format_timestamp_ms_clock(e.timestamp_ms)}" }
                                 small {"{projection.event_label(acknowledged)}"}
@@ -229,7 +230,7 @@ fn ClearHistoryControl(theme: ThemeConfig, on_cleared: EventHandler<i64>) -> Ele
     rsx! {
         if *confirming.read() {
             div { role: "alertdialog", "aria-label": "Clear alert history",
-                style: "display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; border-radius:10px; margin:0 0 8px 0;",
+                style: "display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; border-radius:var(--gs-radius-lg,14px); margin:0 0 8px 0;",
                 strong { "Clear error and warning history for every station viewer?" }
                 small { "Resolved conditions and older error and warning events are removed. Active errors and board Abort latches stay. Your name is recorded." }
                 div { style: "display:flex; gap:8px; flex-wrap:wrap;",

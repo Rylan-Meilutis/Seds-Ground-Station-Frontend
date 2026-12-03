@@ -589,6 +589,26 @@ fn radio_tx_budget_shape_is_known() {
     );
 }
 
+/// The "Igniter fired" information notice: the live `Notification` frame pops
+/// up (and auto-dismisses like every live popup); the same entry seeds the
+/// Notification Center from `GET /api/notifications`.
+#[test]
+fn igniter_fired_notification_frame_and_route_decode() {
+    let WsInMsg::Notification(notice) = decode::<WsInMsg>("websocket/notification-igniter-fired")
+    else {
+        panic!("not a Notification frame");
+    };
+    assert_eq!(
+        notice.message,
+        "Igniter fired: current rose to 5.9 A (estimated)"
+    );
+    assert!(!notice.persistent);
+    assert_eq!((notice.action_label, notice.action_cmd), (None, None));
+    let list: Vec<PersistentNotification> = decode("notifications/igniter-fired");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].message, notice.message);
+}
+
 /// The FC's Kalman filter status: the `FcEstimator` frame after it started at
 /// T+0.3 s shows "running" with that start, and the route decodes too.
 #[test]

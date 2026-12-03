@@ -197,6 +197,8 @@ pub(crate) const COVERED: &[&str] = &[
     "board-sd/upload-tokens",
     "board-sd/uploads",
     "websocket/station-mode-changed",
+    "websocket/notification-igniter-fired",
+    "notifications/igniter-fired",
 ];
 
 fn json_files(root: &Path, dir: &Path, out: &mut Vec<String>) {

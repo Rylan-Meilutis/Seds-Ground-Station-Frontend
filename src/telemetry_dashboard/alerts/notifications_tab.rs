@@ -42,7 +42,8 @@ pub fn NotificationsTab(
             div { style: "display:flex; flex-direction:column; gap:6px;",
                 for n in entries.iter() {
                     div {
-                        style: "border:1px solid {theme.notification_border}; background:{theme.notification_background}; color:{theme.notification_text}; padding:8px 10px 10px 10px; border-radius:10px; font-family:{font_stack};",
+                        class: "gs26-alert-card", "data-severity": "info",
+                        style: "border:1px solid {theme.notification_border}; background:{theme.notification_background}; color:{theme.notification_text}; padding:8px 10px 10px 10px; border-radius:var(--gs-radius-lg,14px); font-family:{font_stack};",
                         div { style: "font-size:12px; opacity:0.85; line-height:1.25;", "{format_timestamp_ms_clock(n.timestamp_ms)}" }
                         div { style: "font-size:14px; line-height:1.3; padding-bottom:1px;",
                             if super::igt::is_simulated_message(&n.message) { span { class: "gs26-simulated-badge", "data-simulated": "true", style: "display:inline-block; margin-right:6px; padding:0 6px; border-radius:6px; background:#b91c1c; color:#fff; font-size:0.75em; font-weight:800; letter-spacing:0.04em;", "SIMULATED" } }
