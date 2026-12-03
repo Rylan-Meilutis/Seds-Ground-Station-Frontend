@@ -699,24 +699,44 @@ pub fn create_delegate_class() {
     }
   }
 
+  /// Calls `f` with each object of an `NSSet`/`NSArray`; a nil collection has none.
+  ///
+  /// A plain launch connects a scene with nil `URLContexts` (and `userActivities` can be
+  /// nil). Messaging nil is a no-op in release builds but panics under objc2's debug
+  /// checks, and a panic inside these `extern "C"` callbacks cannot unwind: it aborts.
+  unsafe fn for_each_object(collection: id, mut f: impl FnMut(id)) {
+    if collection == nil {
+      return;
+    }
+    let enumerator: id = msg_send![collection, objectEnumerator];
+    if enumerator == nil {
+      return;
+    }
+    loop {
+      let object: id = msg_send![enumerator, nextObject];
+      if object == nil {
+        break;
+      }
+      f(object);
+    }
+  }
+
   extern "C" fn scene_open_urls(_: &Object, _: Sel, _: id, contexts: id) {
     unsafe {
-      let enumerator: id = msg_send![contexts, objectEnumerator];
-      loop {
-        let context: id = msg_send![enumerator, nextObject];
-        if context == nil {
-          break;
-        }
+      for_each_object(contexts, |context| {
         let url: id = msg_send![context, URL];
         if url != nil {
           handle_deep_link(url);
         }
-      }
+      });
     }
   }
 
   extern "C" fn scene_continue(_: &Object, _: Sel, _: id, activity: id) {
     unsafe {
+      if activity == nil {
+        return;
+      }
       let url: id = msg_send![activity, webpageURL];
       if url != nil {
         handle_deep_link(url);
@@ -736,36 +756,35 @@ pub fn create_delegate_class() {
       // A restored single scene reuses Tao's existing windows and event loop.
       if previous != nil {
         let windows: id = msg_send![previous, windows];
-        let windows: id = msg_send![windows, copy];
-        let enumerator: id = msg_send![windows, objectEnumerator];
-        loop {
-          let window: id = msg_send![enumerator, nextObject];
-          if window == nil {
-            break;
-          }
+        let windows: id = if windows == nil {
+          nil
+        } else {
+          msg_send![windows, copy]
+        };
+        for_each_object(windows, |window| {
           let is_tao: bool = msg_send![window, isKindOfClass: class!(TaoUIWindow)];
           if is_tao {
             attach_window_to_scene(window);
             let () = msg_send![window, makeKeyAndVisible];
           }
+        });
+        if windows != nil {
+          let () = msg_send![windows, release];
         }
-        let () = msg_send![windows, release];
         let () = msg_send![previous, release];
       }
       if !SCENE_LAUNCHED.with(|launched| launched.replace(true)) {
         app_state::did_finish_launching();
       }
+      if options == nil {
+        return;
+      }
       let contexts: id = msg_send![options, URLContexts];
       scene_open_urls(delegate, sel!(scene:openURLContexts:), scene, contexts);
       let activities: id = msg_send![options, userActivities];
-      let enumerator: id = msg_send![activities, objectEnumerator];
-      loop {
-        let activity: id = msg_send![enumerator, nextObject];
-        if activity == nil {
-          break;
-        }
+      for_each_object(activities, |activity| {
         scene_continue(delegate, sel!(scene:continueUserActivity:), scene, activity);
-      }
+      });
     }
   }
 
