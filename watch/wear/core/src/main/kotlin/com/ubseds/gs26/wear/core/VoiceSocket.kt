@@ -108,12 +108,12 @@ class VoiceSocket(
         while (true) {
             val f = readFrame(input, maxMessageBytes)
             when (f.opcode) {
-                OP_PING -> runCatching { send(OP_PONG, f.payload) }
+                OP_PING -> { val _ = runCatching { send(OP_PONG, f.payload) } }
                 OP_PONG -> {}
                 OP_CLOSE -> {
                     val code = if (f.payload.size >= 2) ((f.payload[0].toInt() and 0xff) shl 8) or (f.payload[1].toInt() and 0xff) else 1005
                     val reason = if (f.payload.size > 2) String(f.payload, 2, f.payload.size - 2, Charsets.UTF_8) else ""
-                    runCatching { synchronized(writeLock) { if (!closed) { output.write(encodeFrame(OP_CLOSE, f.payload.copyOf(minOf(2, f.payload.size)), ByteArray(4).also(random::nextBytes))); output.flush() } } }
+                    val _ = runCatching { synchronized(writeLock) { if (!closed) { output.write(encodeFrame(OP_CLOSE, f.payload.copyOf(minOf(2, f.payload.size)), ByteArray(4).also(random::nextBytes))); output.flush() } } }
                     close()
                     return WsMessage.Close(code, reason)
                 }
@@ -141,14 +141,14 @@ class VoiceSocket(
         val s = socket ?: return
         synchronized(writeLock) {
             if (!closed) {
-                runCatching {
+                val _ = runCatching {
                     output.write(encodeFrame(OP_CLOSE, byteArrayOf((code shr 8).toByte(), code.toByte()), ByteArray(4).also(random::nextBytes)))
                     output.flush()
                 }
             }
             closed = true
         }
-        runCatching { s.close() }
+        val _ = runCatching { s.close() }
     }
 
     class Frame(val fin: Boolean, val opcode: Int, val payload: ByteArray)

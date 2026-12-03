@@ -2,8 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     // The same plugin set as watch/wear, so one dependency cache serves both.
-    id("com.android.application") version "8.13.2" apply false
-    kotlin("jvm") version "2.2.21"
+    id("com.android.application") version "9.5.3" apply false
+    kotlin("jvm") version "2.5.0"
 }
 
 java {

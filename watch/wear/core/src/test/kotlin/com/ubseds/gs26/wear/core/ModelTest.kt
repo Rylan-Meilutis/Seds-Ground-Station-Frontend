@@ -53,7 +53,7 @@ class ModelTest {
         assertEquals(42L, s.seq)
         assertEquals(Mode.LIVE, s.mode)
         assertEquals("GroundStation", s.station!!.name)
-        assertEquals(350L, s.station!!.telemetryAgeMs)
+        assertEquals(350L, s.station.telemetryAgeMs)
         assertEquals(listOf("flight", "cycle", "compass"), s.pages.map { it.id })
         assertEquals(83000L, s.items["t_clock"]!!.clock!!.ms)
         assertEquals(1234.0, s.items["altitude"]!!.value!!, 0.0)
@@ -228,7 +228,7 @@ class ModelTest {
         val mag = Compass.view(targets[0], watch, 0.0, 10.0, settings.withNorth(WatchSettings.NORTH_MAGNETIC), 0, 0)
         val expected = Geodesy.trueToMagneticDeg(brg, 10.0)
         assertTrue(mag.bearingText!!.startsWith("${Math.round(expected) % 360}°"))
-        assertTrue(mag.bearingText!!.endsWith("mag"))
+        assertTrue(mag.bearingText.endsWith("mag"))
         // Arrow is independent of the north setting.
         assertEquals(Compass.view(targets[0], watch, 0.0, 10.0, settings, 0, 0).arrowDeg!!, mag.arrowDeg!!, 1e-12)
     }

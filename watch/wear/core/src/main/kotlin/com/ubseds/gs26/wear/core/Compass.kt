@@ -101,7 +101,7 @@ object Compass {
             // A prediction's age is the time since the last fix, so it never goes stale by age.
             stale = target.stale || (!target.predicted && age > settings.compass.staleAfterS * 1000L),
             fallbackLabel = if (target.fallback) FALLBACK_LABEL else null,
-            nearText = if (near) "Within ${Format.distance(distance!!, settings.metric)} — look around" else null,
+            nearText = if (near) "Within ${Format.distance(distance, settings.metric)} — look around" else null,
             predicted = target.predicted,
         )
     }

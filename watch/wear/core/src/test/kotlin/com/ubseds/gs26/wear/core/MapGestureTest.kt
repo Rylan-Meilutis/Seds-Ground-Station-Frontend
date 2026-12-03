@@ -94,7 +94,7 @@ class MapGestureTest {
             val step = g.move(p) ?: continue
             cam = cam.moveAbout(step.levels, step.deg, step.from, step.to, cam.center!!, fit, range, null, step.release)
             val at = MapGeometry.screenOffset(
-                ground.lat, ground.lon, cam.center!!.lat, cam.center!!.lon, cam.viewZoom(fit, range), cam.rotationDeg(null),
+                ground.lat, ground.lon, cam.center!!.lat, cam.center.lon, cam.viewZoom(fit, range), cam.rotationDeg(null),
             )
             val mid = TwoFingers.mid(p.first, p.second)
             assertEquals(mid.x, at.x, 1e-6)
@@ -114,6 +114,6 @@ class MapGestureTest {
         val twisted = MapCamera().moveAbout(0.0, 5.0, ScreenOffset(0.0, 0.0), ScreenOffset(0.0, 0.0), here, 14.0, 10.0..17.0, 80.0)
         assertFalse(twisted.follow)
         assertEquals(here.lat, twisted.center!!.lat, 1e-9)
-        assertEquals(here.lon, twisted.center!!.lon, 1e-9)
+        assertEquals(here.lon, twisted.center.lon, 1e-9)
     }
 }

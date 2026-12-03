@@ -27,6 +27,6 @@ object Haptics {
             Kind.FAILURE -> VibrationEffect.createWaveform(longArrayOf(0, 60, 80, 60, 80, 60), -1)
             Kind.RETRY -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
         }
-        runCatching { vibrator.vibrate(effect) }
+        val _ = runCatching { vibrator.vibrate(effect) }
     }
 }

@@ -142,7 +142,7 @@ class StatusTileService : TileService() {
 
         /** The state or the clock kind changed: redraw the tile (the system rate-limits this). */
         fun requestUpdate(context: Context) {
-            runCatching { getUpdater(context).requestUpdate(StatusTileService::class.java) }
+            val _ = runCatching { getUpdater(context).requestUpdate(StatusTileService::class.java) }
         }
     }
 }

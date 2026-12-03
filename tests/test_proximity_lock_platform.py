@@ -69,7 +69,7 @@ class AndroidManifestContract(unittest.TestCase):
             for _ in range(2):
                 build._configure_android_app_gradle(ROOT, project)
             raw = gradle.read_text()
-            self.assertEqual(raw.count('implementation("com.google.android.gms:play-services-location:21.3.0")'), 1)
+            self.assertEqual(raw.count('implementation("com.google.android.gms:play-services-location:21.4.0")'), 1)
             self.assertEqual(raw.count("play-services-wearable"), 1)
             self.assertEqual(raw.count('debugSymbolLevel = "SYMBOL_TABLE"'), 1)
 

@@ -192,7 +192,7 @@ fun CompassPage(
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
     val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(visible) { if (visible) runCatching { focus.requestFocus() } }
+    LaunchedEffect(visible) { if (visible) { val _ = runCatching { focus.requestFocus() } } }
     val selectedPos = Compass.position(targets[selected], userPos)
     val zoomRange = remember(cachedKeys) { MapGeometry.viewZoomRange(cachedKeys) }
     val fitZoom = if (userPos != null && view.distanceM != null) {
@@ -253,7 +253,7 @@ fun CompassPage(
                     onDoubleTap = if (showMap) {
                         { p ->
                             val at = ScreenOffset((p.x - size.width / 2f).toDouble(), (p.y - size.height / 2f).toDouble())
-                            moveAbout(MapCamera.DOUBLE_TAP_LEVELS, 0.0, at, at, false)
+                            val _ = moveAbout(MapCamera.DOUBLE_TAP_LEVELS, 0.0, at, at, false)
                         }
                     } else null,
                     onLongPress = { onLongPress() },
@@ -266,8 +266,8 @@ fun CompassPage(
                     Modifier.pointerInput(Unit) {
                         mapGestures(
                             panEnabled = { panEnabled },
-                            onPan = { d -> onPan(d) },
-                            onTwoFingers = { s -> onTwoFingers(s) },
+                            onPan = { d -> val _ = onPan(d) },
+                            onTwoFingers = { s -> val _ = onTwoFingers(s) },
                         )
                     }
                 } else {

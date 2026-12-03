@@ -2668,11 +2668,11 @@ def _configure_android_app_gradle(frontend_dir: Path, project_dir: Path) -> None
                 )
 
     # Wear OS companion bridge (platform/android/kotlin/.../WatchBridge.kt).
-    wearable_dep = '    implementation("com.google.android.gms:play-services-wearable:19.0.0")\n'
+    wearable_dep = '    implementation("com.google.android.gms:play-services-wearable:20.0.1")\n'
     if "play-services-wearable" not in raw and "dependencies {\n" in raw:
         raw = raw.replace("dependencies {\n", "dependencies {\n" + wearable_dep, 1)
     # Proximity lock and recovery search (ProximityService.kt, SearchTrackService.kt): fused location.
-    location_dep = '    implementation("com.google.android.gms:play-services-location:21.3.0")\n'
+    location_dep = '    implementation("com.google.android.gms:play-services-location:21.4.0")\n'
     if "play-services-location" not in raw and "dependencies {\n" in raw:
         raw = raw.replace("dependencies {\n", "dependencies {\n" + location_dep, 1)
 
