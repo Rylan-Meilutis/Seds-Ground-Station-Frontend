@@ -12,6 +12,9 @@ struct Permissions {
     camera_publish: bool,
     #[serde(default)]
     sign_checklists: bool,
+    /// Board data upload and live streaming (HTFP); no view or command access.
+    #[serde(default)]
+    upload_board_data: bool,
 }
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct CommandAccess {
@@ -68,13 +71,14 @@ const STREAM_ROLES: [(&str, &str, &str); 4] = [
     ),
 ];
 /// Per-permission toggles offered to non-administrator accounts.
-const PERMISSION_TOGGLES: [(&str, &str); 6] = [
+const PERMISSION_TOGGLES: [(&str, &str); 7] = [
     ("view_data", "View telemetry and station data"),
     ("send_commands", "Send hardware commands"),
     ("sign_checklists", "Sign off checklists"),
     ("voice_transmit", "Join and talk on voice chat"),
     ("camera_publish", "Share camera and microphone"),
     ("set_system_time", "Set station system time"),
+    ("upload_board_data", "Upload and stream board data (HTFP)"),
 ];
 /// Choices when creating an account; each is a starting point that can be edited.
 const NEW_ACCOUNT_KINDS: [(&str, &str, &str); 3] = [
@@ -111,6 +115,7 @@ fn permission(account: &Account, name: &str) -> bool {
         "voice_transmit" => p.voice_transmit,
         "camera_publish" => p.camera_publish,
         "sign_checklists" => p.sign_checklists,
+        "upload_board_data" => p.upload_board_data,
         _ => false,
     }
 }
@@ -134,6 +139,7 @@ fn set_permission(account: &mut Account, name: &str, value: bool) {
         "voice_transmit" => p.voice_transmit = value,
         "camera_publish" => p.camera_publish = value,
         "sign_checklists" => p.sign_checklists = value,
+        "upload_board_data" => p.upload_board_data = value,
         _ => {}
     }
 }

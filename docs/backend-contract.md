@@ -198,7 +198,7 @@ schema: [backend-api.md](backend-api.md#get-apiauthsession).
 | `authenticated`, `anonymous` | bool | Sign-in gate; anonymous sessions never get camera/voice |
 | `username` | string? | Header, audit text |
 | `roles` | string[] | `admin` grants every permission client-side; `stream_master`, `stream_admin`, `stream_viewer` gate broadcast tools |
-| `permissions` | object of bool: `view_data`, `send_commands`, `set_system_time`, `voice_transmit`, `camera_publish`, `sign_checklists` | Tab and control gating (unknown flags default to false) |
+| `permissions` | object of bool: `view_data`, `send_commands`, `set_system_time`, `voice_transmit`, `camera_publish`, `sign_checklists`, `upload_board_data` | Tab and control gating (unknown flags default to false) |
 | `allowed_commands` | string[] | Empty = all commands; otherwise per-command allow list (`NitrogenClose`/`NitrousClose` are checked as `Nitrogen`/`Nitrous`) |
 | `can_view_calibration`, `can_edit_calibration` | bool? | Calibration page and load-cell settings |
 | `session_type`, `expires_at_ms` | string?, i64? | Display only |

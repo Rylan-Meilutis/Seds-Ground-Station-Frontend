@@ -12,6 +12,7 @@
 //! | --- | --- | --- |
 //! | `zip.rs`, `plot.rs` | `flight_review/zip.rs`, `flight_review/plot.rs` | copies |
 //! | `thrust.rs`, `merge.rs`, `phases.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs` | copies |
+//! | `thrust_load.rs` | `thrust_load.rs` (the 1000 kg load with the KG50 unloading) | copy |
 //! | `hybrid.rs` | `apogee_planner/hybrid.rs` up to "committed model files" | copy |
 //! | `burn.rs` | `burn_report.rs`: types, inputs, `compute`, `predict` | port (model from the bundle) |
 //! | `data.rs`, `motor.rs`, `flight.rs`, `export.rs` | `flight_review/{data,motor,flight,export}.rs` | ports |
@@ -45,6 +46,8 @@ mod phases;
 mod plot;
 #[allow(dead_code)]
 mod thrust;
+#[allow(dead_code)]
+mod thrust_load;
 #[allow(dead_code)]
 mod zip;
 

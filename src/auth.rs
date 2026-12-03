@@ -62,6 +62,7 @@ permission_set! {
     voice_transmit,
     camera_publish,
     sign_checklists,
+    upload_board_data,
 }
 
 pub fn init_from_storage(base: &str) {
