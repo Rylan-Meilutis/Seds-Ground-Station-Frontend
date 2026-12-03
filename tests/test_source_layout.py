@@ -34,6 +34,9 @@ ALLOWED = {
     "src/telemetry_dashboard/dashboard_component.rs": "TelemetryDashboardInner component",
     "src/telemetry_dashboard/settings/layout_settings_tab.rs": "SettingsPage component",
     "src/telemetry_dashboard/calibration/calibration_tab.rs": "CalibrationTab component",
+    # 725 of its lines are the EGM96 geoid grid (data, BEGIN/END EGM96 GRID); the code is
+    # about 1,130 lines in the one terrain module the station and the replay files carry.
+    "station_ui/rendering/three/terrain.js": "terrain code plus the EGM96 grid data",
     # A copy of GroundStation26's file, kept identical (scripts/check_review_port.py).
     "src/telemetry_dashboard/local_station/exports/review/hybrid.rs": "GroundStation26 copy",
 }

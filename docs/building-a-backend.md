@@ -769,7 +769,9 @@ The Map tab has a 2D/3D button on the map. For real ground in 3D, serve:
   and, when the view moves well away (the viewer far from the pad), around
   the view's centre, so cover the areas people use the map in. It asks twice
   per point: 12 km, then the inner 3 km at a finer spacing; answer the second
-  from finer elevation data if you have it, or the same data resampled.
+  from finer elevation data if you have it, or the same data resampled. As the
+  3D camera moves it also asks for the 3 km block under the camera (the same
+  `extent_m=3000` request around another point of the 12 km grid).
 - `GET /api/terrain/status`: coverage, shown on the About page. The app also
   keys its 3D caches with it (DEM tile counts per zoom, imagery and buildings
   counts); add a `data_version` string that changes whenever your offline

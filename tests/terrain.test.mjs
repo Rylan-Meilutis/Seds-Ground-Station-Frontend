@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {gpsToLocal} from '../station_ui/rendering/three/replay-scene.js';
 import {terrariumHeight, decodeTerrariumPixels, decodeHeightmap, loadTerrain, terrainGrid, groundOffset, gridSizeFor, imageryPlan, imageryZoom,
-  curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage, TileCache, TILE_CACHE_BYTES} from '../station_ui/rendering/three/terrain.js';
+  curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage, TileCache, TILE_CACHE_BYTES,
+  CLIPMAP, ImageryClipmap, clipmapLayout, clipWindow, clipPlan, zoomForPixel, tileMetres, gpsOfWorldPixel, worldPixel, nearBlockAt, clipShader} from '../station_ui/rendering/three/terrain.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 const near = (a, b, tol = 1e-6, msg = '') => assert(Math.abs(a - b) <= tol, `${msg} ${a} != ${b} (±${tol})`);
@@ -235,4 +236,96 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   c.resize(50);assert(c.stats().bytes <= 50);
   assert(TILE_CACHE_BYTES.lowPower < TILE_CACHE_BYTES.full && TILE_CACHE_BYTES.lowPower === 16 * 1024 * 1024);
   console.log('PASS tile cache: LRU by bytes, versioned keys, missing tiles remembered, failures not, shared requests');
+}
+
+// ---- the clipmap: imagery detail placed by the camera (ImageryClipmap)
+{
+  const lat = 43;
+  // Zoom for a screen pixel's ground footprint: z17 texels are ~0.87 m here.
+  near(tileMetres(lat, 17) / 256, 0.873, 0.01, 'z17 texel');
+  assert.equal(zoomForPixel(lat, 0.9, 17), 17);assert.equal(zoomForPixel(lat, 1.8, 17), 16);assert.equal(zoomForPixel(lat, 0.1, 17), 17, 'capped at the station zoom');
+  assert.equal(zoomForPixel(lat, 0.1, 15), 15);
+  const [la, lo] = gpsOfWorldPixel(...worldPixel(43.0008, -78.789, 16), 16);near(la, 43.0008, 1e-9);near(lo, -78.789, 1e-9);
+  // Low tilt (camera 3 km from the target, 7 degrees above the horizon): the finest level is at the
+  // camera's nearest ground, each next one a zoom coarser and twice the side, placed ahead of it.
+  const low = clipmapLayout({eye: [0, 365, 2980], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266}, lat);
+  assert.deepEqual(low.levels.map(l => l.z), [17, 16, 15, 14], JSON.stringify(low));
+  assert(low.levels.every((l, i) => i === 0 || near(l.side, low.levels[i - 1].side * 2, 1) === undefined));
+  assert(low.levels.every(l => l.centre[1] < 2980 && l.centre[1] > 2980 - l.side * 0.5), 'each level is ahead of the camera (towards the target), within half its side');
+  // Top-down from 6 km: coarser and centred under the camera.
+  const top = clipmapLayout({eye: [0, 6000, 0.01], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266}, lat);
+  assert(top.levels[0].z <= 15 && Math.hypot(...top.levels[0].centre) < 1, JSON.stringify(top.levels[0]));
+  assert.equal(clipmapLayout({eye: [0, 300, 2000], target: [0, 0, 0], ground: 0, heightPx: 1266}, lat, {maxZoom: 15}).levels[0].z, 15, 'never finer than the station has');
+  assert.deepEqual(clipmapLayout({eye: [0, 365, 2980], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266}, lat, {floorZoom: 15}).levels.map(l => l.z), [17, 16], 'no level as coarse as the ground texture');
+  assert.equal(clipmapLayout({eye: [0, 40000, 1], target: [0, 0, 0], ground: 0, heightPx: 1266}, lat, {floorZoom: 13}).levels.length, 0, "none from high up (40 km: z13 is a screen pixel)");
+  // A level stays put until the camera has gone 3/4 of a tile; then it moves a whole tile.
+  const w = clipWindow(1000.2 * 256, 2000.2 * 256, 16, 4, null);
+  assert.deepEqual([w.tx0, w.ty0], [998, 1998]);
+  assert.equal(clipWindow(1000.2 * 256 + 100, 2000.2 * 256 - 100, 16, 4, w), w, 'a small move keeps the window');
+  assert.deepEqual(clipWindow(1000.2 * 256 + 250, 2000.2 * 256, 16, 4, w).tx0, 999, 'most of a tile moves it a whole tile');
+  const plan = clipPlan(w, 4, 1024, [998.3 * 256, 1998.3 * 256]);
+  assert.equal(plan.tiles.length, 16);assert.equal(plan.scale, 1);assert.deepEqual(plan.tiles[0].slice(1, 3), [998, 1998], 'nearest the camera first');
+  // The shader composites finest first (it wins), weights by the drawn alpha, fades the edge and skips covered pixels.
+  const sh = clipShader(4);
+  assert(sh.fragment.indexOf('gsClipMap0') < sh.fragment.indexOf('gsClipMap3') && /smoothstep\(0\.55,0\.95,t\.a\)\*gsRest/.test(sh.fragment) && /if\(gsRest>0\.002&&gsClipOn0>0\.5\)/.test(sh.fragment) && sh.vertex === 'vGsXZ=position.xz;', 'finest first, stopping once covered');
+  // The class: levels drawn from the tile source, a small move draws nothing, zoomAt says which zoom is drawn.
+  const asked = [], drawn = [];
+  const canvas = (w2, h2) => ({width: w2, height: h2, getContext: () => ({clearRect() {}, drawImage(img) {if (img?.tile) drawn.push(img.tile);}})});
+  let updates = 0;
+  const clip = new ImageryClipmap(T, {createCanvas: canvas, imageryFlushMs: 0, onUpdate: () => updates++});
+  const origin = [43.0008, -78.789, 180];
+  clip.configure(origin, {fetchTile: async (z, x, y) => {asked.push(`${z}/${x}/${y}`);return {width: 256, height: 256, tile: `${z}/${x}/${y}`};}, maxImageryZoom: 17});
+  const cam = {eye: [0, 365, 2980], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266};
+  assert.equal(clip.update(cam), true, 'first placement');
+  for (let i = 0; i < 50 && (clip.queue.length || clip.running); i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal(asked.length, 64, `4 levels x 16 tiles (${asked.length})`);
+  assert(asked.slice(0, 16).every(k => k.startsWith('14/')), 'coarsest level first');
+  assert(updates > 0 && clip.info().every(l => l.drawn === 16));
+  assert.equal(clip.zoomAt(0, 2400), 17, 'the ground just ahead of the camera is drawn at z17');
+  assert.equal(clip.zoomAt(0, -3000), 14, 'far beyond the target only the coarsest level has it');
+  assert.equal(clip.update({...cam, eye: [5, 365, 2975]}), false, 'a 5 m move changes nothing');
+  assert.equal(asked.length, 64);
+  // Moving one tile at z17 (~220 m) redraws one row of z17 tiles, keeping the rest.
+  clip.update({...cam, eye: [0, 365, 2980 - 260], target: [0, 0, -260]});
+  for (let i = 0; i < 50 && (clip.queue.length || clip.running); i++) await new Promise(r => setTimeout(r, 5));
+  const more = asked.slice(64);
+  assert(more.length > 0 && more.length <= 8 && more.every(k => /^1[67]\//.test(k)), `a one-tile move fetches the new row only (${more})`);
+  // Uniforms: level i's texture and transform, on once drawn.
+  assert.equal(clip.uniforms.gsClipOn0.value, 1);assert(clip.uniforms.gsClipU0.value.x !== 0);
+  const m = clip.patch(new T.MeshLambertMaterial());assert(m.userData.gsClip && m.customProgramCacheKey() === 'gs26-clip-4');
+  const slot = clip.slotAt(0, 2400);assert(slot && slot.attached && slot.xf.length === 6 && slot.plan.z === 17);
+  clip.dispose();
+  console.log('PASS the clipmap: zoom per screen pixel, levels nested ahead of the camera, whole-tile moves, coarse first, only changed tiles fetched');
+}
+
+// ---- the finer DEM block follows the camera (nearBlockAt / setNear)
+{
+  const coarseDoc = syntheticDoc(pad[0], pad[1], 12000, 129, (e, n) => pad[2] + 30 * Math.sin(e / 700) + 20 * Math.cos(n / 500));
+  const hmc = decodeHeightmap(coarseDoc), step = 12000 / 128;
+  // A block centred 24 cells east and 16 cells south of the centre (on the grid, a quarter of the side).
+  const [blat, blon] = localToGps(hmc.lat, hmc.lon, 24 * step, -16 * step);
+  const nearDoc = syntheticDoc(blat, blon, 3000, 65, (e, n) => pad[2] + 50 + 3 * Math.sin(e / 60));
+  assert.deepEqual(nearBlockAt(hmc, decodeHeightmap(nearDoc), 32), {r0: 48 + 16, c0: 48 + 24});
+  assert.equal(nearBlockAt(hmc, decodeHeightmap(syntheticDoc(blat + 0.0003, blon, 3000, 65, () => 0)), 32), null, 'off the grid');
+  assert.equal(nearBlockAt(hmc, decodeHeightmap(syntheticDoc(blat, blon, 2000, 65, () => 0)), 32), null, 'another size');
+  const clip = new ImageryClipmap(T, {createCanvas: (w2, h2) => ({width: w2, height: h2, getContext: () => ({clearRect() {}, drawImage() {}, fillRect() {}})})});
+  clip.configure(pad, {fetchTile: async () => null});
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: coarseDoc}, fetchTile: async () => null, clipmap: clip, createCanvas: (w2, h2) => ({width: w2, height: h2, getContext: () => ({fillRect() {}, drawImage() {}, clearRect() {}})})});
+  assert(t.group.userData.clipmap && t.group.userData.near === null && t.imagery.length === 1, 'with a clipmap: no near texture, one ground texture');
+  const nearMesh = t.group.getObjectByName('terrain-near'), farMesh = t.group.getObjectByName('terrain-far');
+  assert(nearMesh.material === farMesh.material && nearMesh.material.userData.gsClip && t.group.getObjectByName('terrain-far-mid').material.userData.gsClip, 'ground materials carry the clipmap');
+  const want = t.nearCentreFor(24 * step, 16 * step);
+  assert.deepEqual(want.block, [64, 72]);near(want.gps[0], blat, 2e-6);near(want.gps[1], blon, 2e-6);
+  assert(t.setNear(nearDoc), 'the block is taken');
+  assert.deepEqual(t.group.userData.near.block, [64, 72]);
+  // Inside the block the finer heights (50 m up), outside the coarse ones; the edge on the coarse surface.
+  near(t.heightAt(24 * step, 16 * step) - (pad[2] + 50 - pad[2]), 0, 3.5, 'finer heights inside');
+  const coarse = terrainGrid(pad, hmc);near(t.heightAt(-3000, -3000), coarse.heightAt(-3000, -3000), 1e-6, 'coarse outside');
+  const p = nearMesh.geometry.getAttribute('position');let worst = 0;
+  for (let k = 0; k < 65; k++) {const i = k;worst = Math.max(worst, Math.abs(p.getY(i) - coarse.sampleGrid(p.getX(i), p.getZ(i)).y));}
+  assert(worst < 0.05, `the block's north edge is on the coarse surface (worst ${worst})`);
+  assert.equal(farMesh.geometry.getIndex().count, (128 * 128 - 32 * 32) * 6, 'the coarse mesh leaves out exactly the block');
+  assert.equal(t.setNear(syntheticDoc(blat + 0.0003, blon, 3000, 65, () => 0)), false, 'a heightmap off the grid is refused');
+  t.dispose();clip.dispose();
+  console.log('PASS the finer DEM block moves to where the camera is, stitched to the coarse grid');
 }

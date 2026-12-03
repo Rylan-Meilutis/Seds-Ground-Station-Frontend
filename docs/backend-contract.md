@@ -1681,8 +1681,9 @@ horizon from the camera's height (`horizonDistance`), or at the end of the
 ground if that is nearer (`hazeRange`), so the ground runs on under the haze
 and meets the sky's horizon colour over many rows of pixels, never empty sky;
 the camera's clip planes and the sky dome follow the height. Imagery loads
-coarsest first (horizon ring, middle ring, DEM square, near square): the whole
-view has imagery after a few dozen small tiles, then gains detail inward. A
+coarsest first (horizon ring, middle ring, DEM square, then the camera's
+levels below): the whole view has imagery after a few dozen small tiles, then
+gains detail where the camera is. A
 ground built somewhere new starts from the imagery of the one before it
 (`previousImagery`), and each finer texture from the coarser ones as they
 finish, so nothing turns blank while its own tiles load. Load
@@ -1692,6 +1693,46 @@ lost WebGL context) are written to the app's log (`[3d-map]` lines in
 frontend.log, with the view's readiness, each area's terrain request and DEM,
 imagery and buildings as `info` lines once per area), at most once a minute
 each; areas are given relative to the pad, never as coordinates.
+
+**Detail where the camera is.** As in a navigation app's 3D map, the imagery's
+zoom follows each part of the ground's size on screen, finest nearest the
+camera: at a low tilt the bottom of the screen (the ground just ahead of the
+camera, where a screen pixel covers the least ground) is the sharpest, and the
+zoom falls with distance. The ground's own textures (the DEM square's and the
+rings') are the base; over them `terrain.js` `ImageryClipmap` lays four nested
+imagery textures centred on the camera (camera-centred nested textures, a
+clipmap, rather than a quadtree of tile patches: the ground is one mesh per
+ring, so a texture per level drawn by the same mesh's shader needs no new
+geometry, no extra draw calls and no per-patch bookkeeping, and the budget is
+fixed). Level 0 is at the zoom whose texel matches a screen pixel at the
+nearest visible ground (the bottom edge's ray: `fov / drawing-buffer height`
+radians a pixel), capped at the station's deepest imagery zoom
+(`GET /api/terrain/status` `imagery.max_zoom`, 17 at most), each next level a
+zoom coarser with twice the side; each is 1,024 px (4 × 4 tiles), placed
+three-eighths of its side ahead of the camera along the view (behind it is off
+screen), on the tile grid. A level moves a whole tile at a time once the camera
+has gone 3/4 of a tile from its place, keeping what it has drawn and fetching
+only the new row; a small move fetches nothing. No level is made at or under
+the zoom of the ground's own square texture, so seen from high up there are
+fewer levels, or none. The ground's shader picks per pixel the finest level
+that has its tile drawn there (each level's texels start transparent; its edge
+fades over 3 %), so coarser imagery shows while finer tiles load and nothing
+turns blank; it composites finest first and stops once a pixel is covered, so
+most pixels read one texture. Budget: the four levels are 4 M texels
+(the 2,048 px near texture they replace was the same) and at most 64 tiles (its
+8 × 8 too); triangles and draw calls are unchanged, and placing the levels is a
+few lines of arithmetic per frame (the view still draws only on change). Roofs
+take the level over the view centre (`roofImagery`). `data-clip-zooms` on the
+view lists the levels' zooms and `view.imageryZoomAt(x, y)` the zoom drawn at a
+screen point. The finer DEM follows the camera the same way: the view names the
+block (a quarter of the ground's side, on its grid, snapped to 8 cells) under
+the nearest ground it looks at (`view.wantedNearCentre()`, kept while that
+point is well inside the current block), the app fetches that heightmap
+(`GET /api/terrain/heightmap?extent_m=3000`, through its cache) and hands it
+over (`view.setNearTerrain(doc)`); the block is rebuilt with its edge put
+exactly on the coarse grid's edges, so it never cracks. The 3D flight replay
+uses the same clipmap with a live tile source; a standalone replay file draws
+only the tiles it carries, as before.
 
 Markers stand at their real height in 3D: the viewer (the device's GPS
 altitude), the ground station and RRLS (`altitude_m` with `altitude_reference`
@@ -1804,14 +1845,19 @@ Sample `i` (row-major, row 0 north, column 0 west, evenly spaced over
 
 The app asks twice around the same point: `extent_m=12000&size=129` (the whole
 ground, ~94 m between samples) and, when that one is available,
-`extent_m=3000&size=129` (`size=65` on phones) for the inner quarter, the
-square under the camera, at ~23 m (47 m). The station answers each from the
-DEM zoom that matches its spacing (zoom 13 for the inner one where it has it,
-else the nearest coarser zoom). The view (`view.setTerrain(heightmap, status,
-centre, near)`, `window.__gs26_map3d_terrain.near`) draws the inner quarter
-from it, stitched to the outer grid; an older station or a failed request
-leaves the outer grid there, as before. The 3D flight replay asks the same
-pair around its track (`replay_extras.terrain_near`).
+`extent_m=3000&size=129` (`size=65` on phones) for the inner quarter at ~23 m
+(47 m). The station answers each from the DEM zoom that matches its spacing
+(zoom 13 for the finer one where it has it, else the nearest coarser zoom).
+The view (`view.setTerrain(heightmap, status, centre, near)`,
+`window.__gs26_map3d_terrain.near`) draws that block from it, stitched to the
+outer grid. As the camera moves the view asks for the 3 km block under it
+instead (`wantedNearCentre`: a block of the same ground's grid, its centre on a
+grid node, so the request is the same `extent_m=3000` one around that point),
+and the app hands it over with `view.setNearTerrain(doc)` (also kept as
+`window.__gs26_map3d_terrain.near`); a block that does not sit on the grid is
+ignored. An older station or a failed request leaves the outer grid there, as
+before. The 3D flight replay asks the same pair around its track
+(`replay_extras.terrain_near`).
 
 ### 3D buildings: `GET /api/buildings`
 
@@ -1958,12 +2004,16 @@ first: `{plan, xf, texture, attached}`, `xf` mapping local x/z to the texture's
 uv; texels with no tile drawn are half transparent). `opts`: `extent_m`,
 `fetchJson(path)`, `fetchImage(path)` or `fetchTile(z, x, y)`, `bundle:
 {heightmap, nearHeightmap, tiles: {"z/x/y": Blob|bytes|image}, offline}`
-(`nearHeightmap`: the inner quarter of the same square, used when its centre
-and extent match), `maxTriangles` (default 60,000), `maxTextureSize` (default 2,048),
+(`nearHeightmap`: a finer heightmap of a quarter-side block, used when its
+centre and extent match: the centre block, or with a clipmap any block on the
+grid), `clipmap` (an `ImageryClipmap`: the ground's materials draw its levels,
+the near texture is left out and `result.setNear(doc)` /
+`result.nearCentreFor(x, z)` move the finer DEM), `maxTriangles` (default 60,000), `maxTextureSize` (default 2,048),
 `maxTiles` (36 per texture), `maxImageryZoom` (17), `fetchTileBytes(z, x, y)`
 (the encoded tile, null when the station has none: tiles then go through
 `tileCache`, keyed with `cacheVersion`), `previousImagery`. Also exported:
-`TileCache` / `tileCache` / `TILE_CACHE_BYTES`, `FAR_FIELD`, `farRings`,
+`TileCache` / `tileCache` / `TILE_CACHE_BYTES`, `ImageryClipmap` / `CLIPMAP` /
+`clipmapLayout` (where its levels go for a camera), `FAR_FIELD`, `farRings`,
 `drawImagerySource`,
 `groundOffset(positions, heightAt)` (the vertical shift that puts a track's
 lowest point on the ground, at most 300 m), `decodeHeightmap`,
@@ -1971,9 +2021,10 @@ lowest point on the ground, at most 300 m), `decodeHeightmap`,
 grid 30,720 more (its 129 × 129 replace the inner 32 × 32 cells), plus a
 4,608-triangle far field to 300 km following the Earth's curvature (`FAR_FIELD`:
 a middle ring and a horizon ring, each with its own coarse imagery texture of
-at most 36 and 16 tiles and 1,024 px); two imagery textures on the grid (the
-inner quarter around the pad at a finer zoom, the whole grid at a coarser one),
-each at most 36 tiles and 2,048 px (1,024 on phones); the textures load
+at most 36 and 16 tiles and 1,024 px); on the grid the whole square's texture
+(at most 36 tiles and 2,048 px) and either the clipmap's four 1,024 px levels
+(the 3D map, and the replay with a live tile source) or, without one, the inner
+quarter's texture at a finer zoom (at most 64 tiles, 2,048 px); the textures load
 coarsest first and each one's tiles nearest-first, four at a time, after the
 mesh is shown. `opts.previousImagery` (`result.imagerySources()` of the ground
 shown before) is drawn into the new textures first, and `result.ready`
@@ -1998,7 +2049,12 @@ The app's log line for each heightmap gives its zoom, relief, coverage and
 that zoom; the rest came from coarser cached tiles and are smoother).
 
 Tests: `tests/terrain.test.mjs` (the near grid and its seam, the imagery
-slots), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
+slots, the clipmap's layout, whole-tile moves and fetches, the finer DEM block
+moved and stitched), `tests/map-3d-lod-browser.mjs` (an iPhone-sized low tilt:
+the zoom at the bottom of the screen is at least the centre's, which is at least
+the far ground's, in the view's state and in the pixels; without the clipmap
+the order fails; small moves fetch nothing; only the station's zooms are asked
+for; the finer DEM follows the camera without a crack), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
 facade texture, walls, gables and pitched roofs, the roof imagery transform),
 `tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on
 the terrain, the switch, far-out hiding, no on-map attribution),

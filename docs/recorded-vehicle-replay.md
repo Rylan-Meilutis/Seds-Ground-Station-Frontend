@@ -146,7 +146,10 @@ station's buildings around the track (`replay_extras.buildings`, `GET
 map's light (`TERRAIN_LIGHT`) once the terrain is up. Its ground also runs to
 the horizon like the map's (the far rings to 300 km with their coarse imagery);
 a standalone file embeds the rings' tiles after the grid's, while they fit in
-its terrain budget, and draws plain ground where they do not. The note under the scene
+its terrain budget, and draws plain ground where they do not. In the app the
+imagery is also sharpest nearest the camera, like the map's (the same
+`ImageryClipmap`: four camera-centred levels, 1,024 px each, from the live tile
+source); a standalone file draws only the tiles it carries, as before. The note under the scene
 gives the terrain, imagery and buildings attribution. The software renderer
 (no WebGL) draws no buildings.
 

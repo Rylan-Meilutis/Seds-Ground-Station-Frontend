@@ -438,6 +438,300 @@ function paintLayers(layers, opts, state, previous) {
   return run.catch(() => layers.map(() => 0));
 }
 
+// ---------------------------------------------------------------- the clipmap: detail where the camera is
+//
+// The ground's own textures (the DEM square's and the rings') are placed around the ground's
+// centre, so at a low tilt the ground nearest the camera (the bottom of the screen, where one
+// screen pixel covers the least ground) was drawn from the coarse texture while the area around the
+// view centre was sharp. ImageryClipmap adds CLIPMAP.levels nested textures centred on the camera,
+// like a navigation app's 3D view: level 0 at the zoom whose texel matches a screen pixel at the
+// nearest visible ground, each next one a zoom coarser and twice the side, so the imagery's zoom
+// falls with distance from the camera the way a screen pixel's footprint grows. Each is
+// CLIPMAP.texturePx square (4 x 4 tiles at 1,024 px), placed a little ahead of the camera along
+// its view (behind it is off screen) on the tile grid, and moved a whole tile at a time once the
+// camera has gone most of a tile from its place, keeping what is already drawn there. The ground's
+// shader (clipShader) picks per pixel the finest level that has a tile there and falls back to the
+// coarser ones and to the ground's own texture where a level's tiles are not drawn yet (they start
+// transparent), so nothing pops to empty while tiles load. Budget: 4 levels of 1,024 px are the
+// same 4 M texels as the 2,048 px near texture they replace, and at most 64 tiles, the near
+// texture's 8 x 8; the triangle budget is unchanged.
+//
+// Pure layout: clipmapLayout() (tests/terrain.test.mjs); the levels and their tiles: the class.
+export const CLIPMAP = Object.freeze({levels: 4, texturePx: 1024, minZoom: 10, ahead: 0.375, edge: 0.03});
+
+/** Side of one tile at zoom z, metres on the ground at `lat`. */
+export function tileMetres(lat, z) {return 2 * Math.PI * EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180) / 2 ** z;}
+/** [lat, lon] of a world pixel (256 px tiles) at zoom z (worldPixel's inverse). */
+export function gpsOfWorldPixel(px, py, z) {
+  const n = 256 * 2 ** z;
+  return [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI, px / n * 360 - 180];
+}
+/** The coarsest zoom whose texel is no larger than `metresPerPixel` (a screen pixel's footprint), clamped. */
+export function zoomForPixel(lat, metresPerPixel, maxZoom, minZoom = 0) {
+  const z = Math.ceil(Math.log2(tileMetres(lat, 0) / 256 / Math.max(1e-3, metresPerPixel)));
+  return Math.max(minZoom, Math.min(maxZoom, Number.isFinite(z) ? z : maxZoom));
+}
+
+/**
+ * Where the clipmap's levels go for a camera (pure). cam: {eye: [x, y, z], target: [x, y, z],
+ * ground: the ground's height under the eye, fovDeg, heightPx (the drawing buffer's height)}.
+ * The finest zoom is the one for the nearest ground on screen (the bottom edge's ray, or straight
+ * down): `fov / heightPx` radians a pixel at that distance. Level k is that zoom minus k, its
+ * centre (local [x, z]) `ahead` of its side in front of the camera, scaled by how level the view is.
+ * No level at or under `floorZoom` (the ground texture's own zoom): seen from high up there are fewer
+ * levels, or none.
+ */
+export function clipmapLayout(cam, lat, o = {}) {
+  const levels = Math.max(1, o.levels ?? CLIPMAP.levels), px = o.texturePx ?? CLIPMAP.texturePx;
+  const maxZoom = o.maxZoom ?? TERRAIN_DEFAULTS.maxImageryZoom, minZoom = o.minZoom ?? CLIPMAP.minZoom;
+  const [ex, ey, ez] = cam.eye, [tx, ty, tz] = cam.target;
+  const h = Math.max(2, ey - (Number.isFinite(cam.ground) ? cam.ground : 0));
+  const dx = tx - ex, dy = ty - ey, dz = tz - ez, len = Math.hypot(dx, dy, dz) || 1, horiz = Math.hypot(dx, dz);
+  const fov = (cam.fovDeg || 50) * Math.PI / 180, pitch = Math.atan2(-dy, horiz);
+  const bottom = Math.min(Math.PI / 2, pitch + fov / 2);
+  const nearest = bottom > 0.02 ? h / Math.sin(bottom) : h * 50;
+  const fine = zoomForPixel(lat, nearest * fov / Math.max(1, cam.heightPx || 1), maxZoom, Math.min(maxZoom, minZoom + levels - 1));
+  const fwd = horiz > 1e-6 ? [dx / horiz, dz / horiz] : [0, 0], level = horiz / len;
+  const out = [];
+  // Levels no finer than the ground's own texture there (`floorZoom`) would add nothing.
+  const floor = Number.isFinite(o.floorZoom) ? o.floorZoom : -1;
+  for (let k = 0; k < levels && fine - k >= 0 && fine - k > floor; k++) {
+    const z = fine - k, side = px / 256 * tileMetres(lat, z), ahead = side * (o.ahead ?? CLIPMAP.ahead) * level;
+    out.push({z, side, centre: [ex + fwd[0] * ahead, ez + fwd[1] * ahead]});
+  }
+  return {fine, nearest, levels: out};
+}
+
+/**
+ * A level's tile window at zoom z around world pixel (cx, cy): `across` tiles a side, starting at
+ * tile (tx0, ty0). It stays where it is (`prev`, same zoom) until the wanted place is 3/4 of a tile
+ * away, so small moves redraw nothing.
+ */
+export function clipWindow(cx, cy, z, across, prev) {
+  const fx = cx / 256 - across / 2, fy = cy / 256 - across / 2;
+  if (prev && prev.z === z && Math.abs(fx - prev.tx0) < 0.75 && Math.abs(fy - prev.ty0) < 0.75) return prev;
+  return {z, tx0: Math.round(fx), ty0: Math.round(fy)};
+}
+
+/** The plan (imageryPlan's shape: drawImagerySource, planUv and planTransform take it) of a window. */
+export function clipPlan(win, across, px, eyePixel) {
+  const {z, tx0, ty0} = win, x0 = tx0 * 256, y0 = ty0 * 256, x1 = x0 + across * 256, y1 = y0 + across * 256;
+  const [lat, lon] = gpsOfWorldPixel((x0 + x1) / 2, (y0 + y1) / 2, z), max = 2 ** z, tiles = [];
+  for (let tx = tx0; tx < tx0 + across; tx++) for (let ty = ty0; ty < ty0 + across; ty++) if (ty >= 0 && ty < max) tiles.push([z, ((tx % max) + max) % max, ty, tx]);
+  const [ex, ey] = eyePixel || [(x0 + x1) / 2, (y0 + y1) / 2];
+  tiles.sort((a, b) => Math.hypot(a[3] * 256 + 128 - ex, a[2] * 256 + 128 - ey) - Math.hypot(b[3] * 256 + 128 - ex, b[2] * 256 + 128 - ey));
+  return {z, x0, y0, x1, y1, lat, lon, tiles, width: px, height: px, scale: px / (across * 256), tx0, ty0};
+}
+
+/**
+ * The ground shader's clipmap part (MeshLambertMaterial through onBeforeCompile): each level's uv
+ * from the vertex's local x/z (planTransform: u = a x + b z + c), its colour where its texel is
+ * drawn (alpha; un-premultiplied) and inside its square (faded over the last few percent). Levels
+ * are composited finest first and stop once a pixel is covered, so most pixels read one texture;
+ * a level that is off, or a pixel outside it, reads none (the gradients for mipmapping come from
+ * x/z before the branches). The ground's own texture (map) is the base under all of them.
+ */
+export function clipShader(levels) {
+  const pars = [], body = [], e0 = CLIPMAP.edge.toFixed(3), e1 = (1 - CLIPMAP.edge).toFixed(3);
+  for (let i = 0; i < levels; i++) {
+    pars.push(`uniform sampler2D gsClipMap${i};uniform vec3 gsClipU${i};uniform vec3 gsClipV${i};uniform float gsClipOn${i};`);
+    body.push(`if(gsRest>0.002&&gsClipOn${i}>0.5){vec2 uv=vec2(dot(gsClipU${i}.xy,vGsXZ)+gsClipU${i}.z,dot(gsClipV${i}.xy,vGsXZ)+gsClipV${i}.z);`
+      + `if(all(greaterThan(uv,vec2(0.0)))&&all(lessThan(uv,vec2(1.0)))){`
+      + `vec4 t=textureGrad(gsClipMap${i},uv,vec2(dot(gsClipU${i}.xy,gsDx),dot(gsClipV${i}.xy,gsDx)),vec2(dot(gsClipU${i}.xy,gsDy),dot(gsClipV${i}.xy,gsDy)));`
+      + `vec2 e=smoothstep(vec2(0.0),vec2(${e0}),uv)*smoothstep(vec2(1.0),vec2(${e1}),uv);`
+      + `float w=e.x*e.y*smoothstep(0.55,0.95,t.a)*gsRest;gsAcc+=t.rgb/max(t.a,0.001)*w;gsRest-=w;}}`);
+  }
+  return {
+    vertexPars: 'varying vec2 vGsXZ;', vertex: 'vGsXZ=position.xz;',
+    fragmentPars: 'varying vec2 vGsXZ;' + pars.join(''),
+    fragment: 'vec2 gsDx=dFdx(vGsXZ),gsDy=dFdy(vGsXZ);vec3 gsAcc=vec3(0.0);float gsRest=1.0;\n'
+      + '#ifdef USE_MAP\nvec2 gsMx=dFdx(vMapUv),gsMy=dFdy(vMapUv);\n#endif\n' + body.join('')
+      + '\nvec3 gsBase=diffuseColor.rgb;\n#ifdef USE_MAP\nif(gsRest>0.002)gsBase*=textureGrad(map,vMapUv,gsMx,gsMy).rgb;\n#endif\n'
+      + 'diffuseColor.rgb=gsAcc+gsBase*gsRest;',
+  };
+}
+
+/** One transparent texel: a level with nothing drawn yet. */
+function emptyTexture(T) {
+  const t = new T.DataTexture(new Uint8Array(4), 1, 1);t.needsUpdate = true;return t;
+}
+
+export class ImageryClipmap {
+  /**
+   * opts: {levels?, texturePx?, minZoom?, imageryFlushMs?, concurrency?, createCanvas?, onUpdate?}.
+   * configure() gives it the local frame's origin and the tile source (loadTerrain's options:
+   * fetchTileBytes / fetchTile / fetchImage / bundle, tileCache, cacheVersion, maxImageryZoom).
+   */
+  constructor(T, opts = {}) {
+    this.T = T;this.opts = opts;this.count = Math.max(1, Math.min(6, opts.levels ?? CLIPMAP.levels));
+    this.px = opts.texturePx ?? CLIPMAP.texturePx;this.across = Math.max(1, Math.round(this.px / 256));
+    this.empty = emptyTexture(T);this.uniforms = {};this.levels = [];this.source = null;this.origin = null;this.key = '';
+    for (let i = 0; i < this.count; i++) {
+      this.uniforms[`gsClipMap${i}`] = {value: this.empty};this.uniforms[`gsClipU${i}`] = {value: new T.Vector3()};
+      this.uniforms[`gsClipV${i}`] = {value: new T.Vector3()};this.uniforms[`gsClipOn${i}`] = {value: 0};
+    }
+    this.queue = [];this.running = 0;this.flushTimer = null;this.version = 0;this.disposed = false;
+    this.stats = {requested: 0, drawn: 0, replans: 0};
+  }
+  /** The local frame (origin [lat, lon, alt]) and the tile source; a different one starts over. */
+  configure(origin, source = {}) {
+    const key = `${origin?.join(',')}|${source.cacheVersion || ''}|${source.maxImageryZoom || ''}`;
+    this.source = source;
+    if (key === this.key) return;
+    this.key = key;this.origin = origin;
+    for (const l of this.levels) {l.plan = null;l.win = null;l.drawn.clear();l.ctx.clearRect(0, 0, this.px, this.px);l.painted = false;}
+    this.queue = [];this.version++;this.syncUniforms();
+  }
+  makeLevel() {
+    const canvas = makeCanvas(this.opts, this.px, this.px), ctx = canvas?.getContext?.('2d');
+    if (!ctx) return null;
+    const texture = new this.T.CanvasTexture(canvas);texture.colorSpace = this.T.SRGBColorSpace;texture.anisotropy = 4;
+    return {canvas, ctx, texture, plan: null, win: null, drawn: new Set(), painted: false};
+  }
+  scratch() {return this.tmp ||= makeCanvas(this.opts, this.px, this.px);}
+  /** Moves a level to a new plan, keeping what it has drawn where the two overlap. */
+  replan(level, plan) {
+    const old = level.plan, ctx = level.ctx;
+    this.stats.replans++;
+    if (old && level.painted) {
+      const tmp = this.scratch(), t = tmp?.getContext?.('2d');
+      if (t) {
+        t.clearRect(0, 0, this.px, this.px);t.drawImage(level.canvas, 0, 0);ctx.clearRect(0, 0, this.px, this.px);
+        level.painted = drawImagerySource(ctx, plan, {plan: old, canvas: tmp});
+      } else {ctx.clearRect(0, 0, this.px, this.px);level.painted = false;}
+    } else {ctx.clearRect(0, 0, this.px, this.px);level.painted = false;}
+    // Tiles drawn at this zoom and still inside stay drawn; a zoom change draws them all again.
+    const kept = new Set();
+    if (old && old.z === plan.z) for (const k of level.drawn) {const [x, y] = k.split('/').map(Number);if (plan.tiles.some(t => t[3] === x && t[2] === y)) kept.add(k);}
+    level.drawn = kept;level.plan = plan;level.texture.needsUpdate = true;
+  }
+  /**
+   * Places the levels for a camera (see clipmapLayout); cheap when nothing moved. Returns true
+   * when a level moved (its texture or place changed: the buildings' roofs follow).
+   */
+  update(cam) {
+    if (this.disposed || !this.origin || !this.source) return false;
+    const lat = this.origin[0], maxZoom = Math.min(TERRAIN_DEFAULTS.maxImageryZoom, this.source.maxImageryZoom ?? TERRAIN_DEFAULTS.maxImageryZoom);
+    const layout = clipmapLayout(cam, lat, {levels: this.count, texturePx: this.px, maxZoom, minZoom: this.opts.minZoom ?? CLIPMAP.minZoom, floorZoom: this.source.floorZoom});
+    const toGps = ([x, z]) => localToGps(this.origin[0], this.origin[1], x, -z);
+    const eyeGps = toGps([cam.eye[0], cam.eye[2]]);
+    // Same zoom keeps its level (canvas and what is drawn); the others take the levels left over.
+    const free = this.levels.filter(l => !layout.levels.some(w => w.z === l.plan?.z));
+    while (this.levels.length < layout.levels.length) {const l = this.makeLevel();if (!l) break;this.levels.push(l);free.push(l);}
+    let moved = false;const next = [];
+    for (const want of layout.levels) {
+      const level = this.levels.find(l => l.plan?.z === want.z && !next.includes(l)) || free.shift();
+      if (!level) break;
+      const [clat, clon] = toGps(want.centre), [cx, cy] = worldPixel(clat, clon, want.z);
+      const win = clipWindow(cx, cy, want.z, this.across, level.plan?.z === want.z ? level.win : null);
+      if (win !== level.win) {level.win = win;this.replan(level, clipPlan(win, this.across, this.px, worldPixel(eyeGps[0], eyeGps[1], want.z)));moved = true;}
+      next.push(level);
+    }
+    for (const l of this.levels) if (!next.includes(l)) next.push(l);
+    const active = Math.min(this.count, layout.levels.length);
+    if (moved || active !== this.active || next.some((l, i) => l !== this.levels[i])) {this.levels = next;this.active = active;moved = true;this.syncUniforms();this.enqueue();}
+    return moved;
+  }
+  /** The levels in use (fewer than CLIPMAP.levels from high up: none at or under the floor zoom). */
+  live() {return this.levels.slice(0, this.active ?? this.count);}
+  /** The ground texture's zoom: levels no finer than it are not made (see clipmapLayout). */
+  setFloor(z) {if (this.source) this.source.floorZoom = Number.isFinite(z) ? z : undefined;}
+  syncUniforms() {
+    this.levels.forEach((l, i) => {
+      if (i >= this.count) return;
+      const xf = l.plan && this.origin && i < (this.active ?? this.count) ? planTransform(l.plan, this.origin) : null, on = !!xf && (l.painted || l.drawn.size > 0);
+      this.uniforms[`gsClipMap${i}`].value = on ? l.texture : this.empty;this.uniforms[`gsClipOn${i}`].value = on ? 1 : 0;
+      if (xf) {this.uniforms[`gsClipU${i}`].value.set(xf[0], xf[1], xf[2]);this.uniforms[`gsClipV${i}`].value.set(xf[3], xf[4], xf[5]);}
+    });
+  }
+  /** Every level's missing tiles, coarsest level first, each nearest the camera first. */
+  enqueue() {
+    const jobs = [];
+    const live = this.live();
+    for (let i = live.length - 1; i >= 0; i--) {
+      const l = live[i];if (!l.plan) continue;
+      for (const t of l.plan.tiles) if (!l.drawn.has(`${t[3]}/${t[2]}`)) jobs.push({level: l, plan: l.plan, tile: t});
+    }
+    this.queue = jobs;this.pump();
+  }
+  pump() {
+    const max = Math.max(1, this.opts.concurrency ?? TERRAIN_DEFAULTS.concurrency);
+    while (this.running < max && this.queue.length && !this.disposed) {
+      const job = this.queue.shift();
+      if (job.level.plan !== job.plan || job.level.drawn.has(`${job.tile[3]}/${job.tile[2]}`)) continue;
+      this.running++;this.stats.requested++;
+      const version = this.version, load = tileLoader(this.source);
+      load(job.tile[0], job.tile[1], job.tile[2]).then(image => {
+        const l = job.level, p = l.plan, t = job.tile;
+        if (!image) return;
+        // Drawn where the tile is in the level's plan now (it may have moved on by a tile).
+        if (this.disposed || version !== this.version || !p || p.z !== t[0] || t[3] < p.tx0 || t[3] >= p.tx0 + this.across || t[2] < p.ty0 || t[2] >= p.ty0 + this.across) {image.close?.();return;}
+        l.ctx.drawImage(image, (t[3] * 256 - p.x0) * p.scale, (t[2] * 256 - p.y0) * p.scale, 256 * p.scale, 256 * p.scale);image.close?.();
+        const first = !l.painted && l.drawn.size === 0;
+        l.drawn.add(`${t[3]}/${t[2]}`);l.painted = true;this.stats.drawn++;
+        this.schedule(first);
+      }).catch(() => {}).finally(() => {this.running--;this.pump();});
+    }
+  }
+  /** Uploads the drawn levels: the first tile of a level at once, later ones together every imageryFlushMs. */
+  schedule(now) {
+    const flushMs = Number.isFinite(this.opts.imageryFlushMs) ? this.opts.imageryFlushMs : TERRAIN_DEFAULTS.imageryFlushMs;
+    const flush = () => {
+      this.flushTimer = null;if (this.disposed) return;
+      for (const l of this.levels) l.texture.needsUpdate = true;
+      this.syncUniforms();this.opts.onUpdate?.();
+    };
+    if (now || flushMs <= 0) {if (this.flushTimer) {clearTimeout(this.flushTimer);}flush();}
+    else this.flushTimer ||= setTimeout(flush, flushMs);
+  }
+  /**
+   * The imagery zoom drawn at a local point: the finest level with that point's tile drawn (and
+   * not in its faded edge), else null (the ground's own texture there).
+   */
+  zoomAt(x, z) {
+    if (!this.origin) return null;
+    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z);
+    for (const l of this.live()) {
+      const p = l.plan;if (!p) continue;
+      const [px, py] = worldPixel(lat, lon, p.z), u = (px - p.x0) / (p.x1 - p.x0), v = (py - p.y0) / (p.y1 - p.y0);
+      if (u < CLIPMAP.edge || u > 1 - CLIPMAP.edge || v < CLIPMAP.edge || v > 1 - CLIPMAP.edge) continue;
+      if (l.drawn.has(`${Math.floor(px / 256)}/${Math.floor(py / 256)}`)) return p.z;
+    }
+    return null;
+  }
+  /** The level that holds a point (local x/z), finest first, as a buildings imagery slot ({plan, xf, texture, attached}). */
+  slotAt(x, z) {
+    if (!this.origin) return null;
+    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z);
+    const l = this.live().find(l => {
+      if (!l.plan || !(l.painted || l.drawn.size)) return false;
+      const [px, py] = worldPixel(lat, lon, l.plan.z);
+      return px > l.plan.x0 && px < l.plan.x1 && py > l.plan.y0 && py < l.plan.y1;
+    });
+    return l ? {plan: l.plan, xf: planTransform(l.plan, this.origin), texture: l.texture, attached: true} : null;
+  }
+  /** Adds the clipmap to a ground material (the same uniforms everywhere: a moved level needs no recompile). */
+  patch(material) {
+    if (!material || material.userData?.gsClip) return material;
+    const s = clipShader(this.count), uniforms = this.uniforms;
+    material.userData.gsClip = true;
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + s.vertexPars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + s.vertex);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + s.fragmentPars).replace('#include <map_fragment>', s.fragment);
+    };
+    material.customProgramCacheKey = () => `gs26-clip-${this.count}`;
+    material.needsUpdate = true;
+    return material;
+  }
+  info() {return this.live().filter(l => l.plan).map(l => ({z: l.plan.z, tiles: l.plan.tiles.length, drawn: l.drawn.size}));}
+  clear() {this.key = '';this.configure(this.origin, this.source || {});}
+  dispose() {
+    this.disposed = true;clearTimeout(this.flushTimer);this.queue = [];
+    for (const l of this.levels) l.texture.dispose();this.empty.dispose();this.levels = [];
+  }
+}
+
 // ---------------------------------------------------------------- meshes
 
 function farRing(T, heightAt, edgeSquare, centre, material) {
@@ -551,6 +845,49 @@ export function nearGrid(origin, doc, hm, nearExtent, aligned, coarse) {
   return {...fine, size: m, zoom: near.zoom};
 }
 
+/**
+ * The block of the coarse grid a finer heightmap covers: its centre on a grid node (within a
+ * quarter cell), its side `cells` coarse cells, inside the grid. Returns {r0, c0} (top-left cell)
+ * or null. The station centres each heightmap on the point asked for in its own frame, so a block
+ * away from the coarse grid's centre is about a metre off it at its edges; nearBlockGrid snaps it.
+ */
+export function nearBlockAt(hm, near, cells) {
+  if (!hm || !near) return null;
+  const n = hm.size, step = hm.extent_m / (n - 1), rad = Math.PI / 180;
+  if (Math.abs(near.extent_m - cells * step) > 0.5) return null;
+  const east = (near.lon - hm.lon) * rad * EARTH_RADIUS_M * Math.cos(hm.lat * rad), north = (near.lat - hm.lat) * rad * EARTH_RADIUS_M;
+  const fc = (east + hm.extent_m / 2) / step, fr = (hm.extent_m / 2 - north) / step;
+  if (Math.abs(fc - Math.round(fc)) > 0.25 || Math.abs(fr - Math.round(fr)) > 0.25 || cells % 2) return null;
+  const c0 = Math.round(fc) - cells / 2, r0 = Math.round(fr) - cells / 2;
+  return c0 >= 0 && r0 >= 0 && c0 + cells <= n - 1 && r0 + cells <= n - 1 ? {r0, c0} : null;
+}
+
+/**
+ * The finer grid of any block of the coarse one (nearBlockAt), its edge vertices put exactly on
+ * the coarse block's edges (positions and heights interpolated along them), so the two meet
+ * without a crack wherever the block is. Null when it does not fit a block.
+ */
+export function nearBlockGrid(origin, doc, hm, coarse, cells) {
+  const near = doc ? decodeHeightmap(doc) : null;
+  if (!near || near.size < 9) return null;
+  const block = nearBlockAt(hm, near, cells);
+  if (!block) return null;
+  const fine = terrainGrid(origin, near), m = near.size, n = hm.size, P = coarse.positions, F = fine.positions;
+  const node = (r, c) => (r * n + c) * 3;
+  const along = (k, at) => {
+    const s = k * cells / (m - 1), i = Math.min(cells - 1, Math.floor(s)), f = s - i, a = at(i), b = at(i + 1);
+    return [0, 1, 2].map(j => P[a + j] * (1 - f) + P[b + j] * f);
+  };
+  const {r0, c0} = block;
+  for (let k = 0; k < m; k++) {
+    F.set(along(k, i => node(r0, c0 + i)), k * 3);
+    F.set(along(k, i => node(r0 + cells, c0 + i)), ((m - 1) * m + k) * 3);
+    F.set(along(k, i => node(r0 + i, c0)), (k * m) * 3);
+    F.set(along(k, i => node(r0 + i, c0 + cells)), (k * m + m - 1) * 3);
+  }
+  return {...fine, size: m, zoom: near.zoom, block, lat: near.lat, lon: near.lon};
+}
+
 // ---------------------------------------------------------------- loader
 
 function result(T, group, heightAt, source, attribution, state) {
@@ -615,40 +952,87 @@ export async function loadTerrain(T, origin, opts = {}) {
     if (hm) {
       const grid = terrainGrid(pad, hm), n = hm.size;
       const position = new T.Float32BufferAttribute(grid.positions, 3);
-      // Inner quarter (around the pad) gets its own finer imagery texture.
-      const nearCells = Math.max(2, Math.round((n - 1) / 4)), lo = Math.floor((n - 1 - nearCells) / 2), hi = lo + nearCells;
-      const [inner, outer] = gridIndices(n, (r, c) => r >= lo && r < hi && c >= lo && c < hi);
+      // A quarter of the side: the finer DEM's block (and, without a clipmap, the near imagery's).
+      const nearCells = Math.max(2, Math.round((n - 1) / 4)), lo = Math.floor((n - 1 - nearCells) / 2);
       const nearExtent = hm.extent_m * nearCells / (n - 1);
-      // The finer grid of the same square, when the app fetched it (see the header).
-      const fine = nearGrid(pad, opts.bundle?.nearHeightmap, hm, nearExtent, (n - 1 - nearCells) % 2 === 0, grid);
-      const plans = imageryWanted ? [imageryPlan(hm.lat, hm.lon, nearExtent, {...opts, maxTiles: opts.nearMaxTiles ?? opts.maxTiles ?? TERRAIN_DEFAULTS.nearMaxTiles}), imageryPlan(hm.lat, hm.lon, hm.extent_m, opts)] : [null, null];
-      const meshes = [[inner, plans[0], 'terrain-near'], [outer, plans[1], 'terrain-far']].map(([idx, plan, name]) => {
+      // With a clipmap the finer DEM may be any block (the one under the camera: map-3d.js
+      // wantedNearCentre) and the clipmap gives the detail; without, the centre block and the
+      // near texture, as the 3D replay's bundle has them.
+      const clip = imageryWanted ? opts.clipmap || null : null;
+      let fine = clip ? nearBlockGrid(pad, opts.bundle?.nearHeightmap, hm, grid, nearCells) : nearGrid(pad, opts.bundle?.nearHeightmap, hm, nearExtent, (n - 1 - nearCells) % 2 === 0, grid);
+      if (fine && !fine.block) fine.block = {r0: lo, c0: lo};
+      const blockOf = f => f?.block || {r0: lo, c0: lo};
+      const inBlock = b => (r, c) => r >= b.r0 && r < b.r0 + nearCells && c >= b.c0 && c < b.c0 + nearCells;
+      const outer = gridIndices(n, inBlock(blockOf(fine)))[1];
+      const nearPlan = imageryWanted && !clip ? imageryPlan(hm.lat, hm.lon, nearExtent, {...opts, maxTiles: opts.nearMaxTiles ?? opts.maxTiles ?? TERRAIN_DEFAULTS.nearMaxTiles}) : null;
+      const plans = [nearPlan, imageryWanted ? imageryPlan(hm.lat, hm.lon, hm.extent_m, opts) : null];
+      // With a clipmap the near block is drawn with the square's own texture under the clipmap's.
+      const shared = clip ? clip.patch(groundMaterial(T, 0x5f7356)) : null;
+      const nearGeometry = (f, plan) => {
         const g = new T.BufferGeometry();
-        if (fine && name === 'terrain-near') {
-          g.setAttribute('position', new T.Float32BufferAttribute(fine.positions, 3)); g.setIndex(gridIndices(fine.size, () => true)[0]);
-          if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, fine.gps), 2));
+        if (f) {
+          g.setAttribute('position', new T.Float32BufferAttribute(f.positions, 3)); g.setIndex(gridIndices(f.size, () => true)[0]);
+          if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, f.gps), 2));
         } else {
-          g.setAttribute('position', position); g.setIndex(idx);
+          g.setAttribute('position', position); g.setIndex(gridIndices(n, inBlock(blockOf(null)))[0]);
           if (plan) g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, grid.gps), 2));
         }
         g.computeVertexNormals();
-        const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = name;mesh.userData.terrain = true;
+        return g;
+      };
+      const coarseUv = plans[1] ? new T.Float32BufferAttribute(planUv(plans[1], grid.gps), 2) : null;
+      const meshes = [['terrain-near', plans[0] || (clip ? plans[1] : null)], ['terrain-far', plans[1]]].map(([name, plan]) => {
+        let g;
+        if (name === 'terrain-near') g = nearGeometry(fine, plan);
+        else {g = new T.BufferGeometry();g.setAttribute('position', position);g.setIndex(outer);if (coarseUv) g.setAttribute('uv', coarseUv);g.computeVertexNormals();}
+        const mesh = new T.Mesh(g, shared || groundMaterial(T, 0x5f7356));mesh.name = name;mesh.userData.terrain = true;mesh.userData.imageryZoom = plan?.z;
         group.add(mesh); return [mesh, plan];
       });
       const far = addFarRings(T, group, pad, [hm.lat, hm.lon], grid.heightAt, hm.extent_m, opts, imageryWanted);
-      const fineTriangles = fine ? (fine.size - 1) ** 2 * 2 - nearCells * nearCells * 2 : 0;
-      group.userData = {triangles: (n - 1) * (n - 1) * 2 + fineTriangles + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
-        near: fine ? {gridSize: fine.size, extent_m: nearExtent, spacing_m: nearExtent / (fine.size - 1), zoom: fine.zoom} : null,
+      // The middle ring is under the camera too when it is out past the square.
+      if (clip) clip.patch(far[0].mesh.material);
+      const nearInfo = f => f ? {gridSize: f.size, extent_m: nearExtent, spacing_m: nearExtent / (f.size - 1), zoom: f.zoom, block: [f.block.r0, f.block.c0], centre: [f.lat ?? hm.lat, f.lon ?? hm.lon]} : null;
+      const fineTriangles = f => f ? (f.size - 1) ** 2 * 2 - nearCells * nearCells * 2 : 0;
+      group.userData = {triangles: (n - 1) * (n - 1) * 2 + fineTriangles(fine) + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
+        near: nearInfo(fine), nearCells, clipmap: !!clip,
         imageryZooms: plans.filter(Boolean).map(p => p.z), textureSizes: plans.filter(Boolean).map(p => [p.width, p.height]),
         farRadius_m: FAR_RADIUS_M, farImageryZooms: far.map(f => f.plan?.z).filter(Number.isFinite)};
+      for (const f of far) f.mesh.userData.imageryZoom = f.plan?.z;
       state.imagery = plans.map(plan => plan ? {plan, xf: planTransform(plan, pad), texture: null, attached: false} : null).filter(Boolean);
-      const layers = imageryWanted ? [...meshes.map(([mesh, plan]) => plan ? imageryLayer(T, plan, mesh.material, opts, state, state.imagery.find(s => s.plan === plan)) : null),
+      const layers = imageryWanted ? [clip ? null : imageryLayer(T, plans[0], meshes[0][0].material, opts, state, state.imagery.find(s => s.plan === plans[0])),
+        plans[1] ? imageryLayer(T, plans[1], meshes[1][0].material, opts, state, state.imagery.find(s => s.plan === plans[1])) : null,
         ...far.map(f => f.plan ? imageryLayer(T, f.plan, f.mesh.material, opts, state, null) : null)] : [];
       state.layers = layers.filter(Boolean);
       state.ready = imageryWanted ? paintLayers(layers, opts, state, opts.previousImagery) : Promise.resolve([]);
       const attribution = [hm.attribution, imageryWanted ? (opts.imageryAttribution || IMAGERY_ATTRIBUTION) : null].filter(Boolean).join(' · ');
-      const heightAt = fine ? (x, z) => {const s = fine.sampleGrid(x, z); return s.inside ? s.y : grid.heightAt(x, z);} : grid.heightAt;
-      return result(T, group, heightAt, 'dem', attribution, state);
+      const heightAt = (x, z) => {if (fine) {const s = fine.sampleGrid(x, z); if (s.inside) return s.y;} return grid.heightAt(x, z);};
+      const out = result(T, group, heightAt, 'dem', attribution, state);
+      /**
+       * Moves the finer DEM to the block a new near heightmap covers (with a clipmap only): the
+       * near mesh is rebuilt, the coarse mesh's hole follows. Returns whether it was used.
+       */
+      out.setNear = doc => {
+        if (!clip || state.disposed) return false;
+        const next = nearBlockGrid(pad, doc, hm, grid, nearCells);
+        if (!next) return false;
+        const [nearMesh] = meshes[0], [farMesh] = meshes[1];
+        const old = nearMesh.geometry;nearMesh.geometry = nearGeometry(next, plans[1]);old.dispose();
+        farMesh.geometry.setIndex(gridIndices(n, inBlock(next.block))[1]);farMesh.geometry.computeVertexNormals();
+        fine = next;group.userData.near = nearInfo(next);group.userData.triangles = (n - 1) * (n - 1) * 2 + fineTriangles(next) + FAR_RINGS * FAR_SLICES * 2;
+        opts.onUpdate?.();
+        return true;
+      };
+      /**
+       * The near block around a point (local x/z), snapped to `snapCells`: {block: [r0, c0], at: the
+       * point's [row, col] in cells, gps: the block centre's [lat, lon] on the station's grid frame}.
+       */
+      out.nearCentreFor = (x, z, snapCells = 8) => {
+        const fc = (x - grid.centre[0] + hm.extent_m / 2) / grid.step, fr = (z - grid.centre[2] + hm.extent_m / 2) / grid.step;
+        const snap = v => Math.max(0, Math.min(n - 1 - nearCells, Math.round((v - nearCells / 2) / snapCells) * snapCells));
+        const c0 = snap(fc), r0 = snap(fr), east = -hm.extent_m / 2 + (c0 + nearCells / 2) * grid.step, north = hm.extent_m / 2 - (r0 + nearCells / 2) * grid.step;
+        return {block: [r0, c0], at: [fr, fc], gps: localToGps(hm.lat, hm.lon, east, north).map(v => Math.round(v * 1e6) / 1e6)};
+      };
+      return out;
     }
     if (imageryWanted) {
       // No DEM: flat ground at pad altitude with the imagery, if any tile loads. The probe waits
@@ -672,8 +1056,10 @@ export async function loadTerrain(T, origin, opts = {}) {
         const g = new T.BufferGeometry();
         g.setAttribute('position', new T.Float32BufferAttribute(positions, 3)); g.setIndex(gridIndices(n, () => true)[0]);
         g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, coords), 2)); g.computeVertexNormals();
-        const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = 'terrain-flat';mesh.userData.terrain = true;group.add(mesh);
+        const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = 'terrain-flat';mesh.userData.terrain = true;mesh.userData.imageryZoom = plan.z;group.add(mesh);
         const far = addFarRings(T, group, pad, centre, fallbackHeight, flatExtent, opts, true);
+        for (const f of far) f.mesh.userData.imageryZoom = f.plan?.z;
+        if (opts.clipmap) {opts.clipmap.patch(mesh.material);opts.clipmap.patch(far[0].mesh.material);}
         group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, imageryZooms: [plan.z], textureSizes: [[plan.width, plan.height]],
           farRadius_m: FAR_RADIUS_M, farImageryZooms: far.map(f => f.plan?.z).filter(Number.isFinite)};
         state.imagery = [{plan, xf: planTransform(plan, pad), texture: null, attached: false}];
