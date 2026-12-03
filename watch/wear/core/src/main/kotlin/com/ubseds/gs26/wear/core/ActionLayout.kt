@@ -67,6 +67,108 @@ fun actionGridPages(actions: List<PageAction>, perPage: Int = ActionLayout.PER_G
     return pages
 }
 
+// Action tiles (one line, fixed height); same rules as WatchCore ActionTileMetrics.
+
+/**
+ * Sizes of an action button (dp; text in sp at font scale 1). A button shows
+ * only the action's name, on one line: shrunk down to [MINIMUM_SCALE], then
+ * cut short with "…". Rows have a fixed height that one line always fits, so
+ * a long name can never grow a button over its text or its neighbours. A
+ * disabled button carries no reason text: tapping it opens the confirm step,
+ * which shows the reason with Confirm disabled.
+ */
+object ActionTileMetrics {
+    const val COLUMNS = 2
+    /** Between buttons, both ways. */
+    const val SPACING = 4.0
+    /** Every row of the Actions tab's grid, on every screen. */
+    const val ROW_HEIGHT = 25.0
+    /** Every row of the dashboard's and the data cards' buttons (inside a scrolling list or under a card). */
+    const val LIST_ROW_HEIGHT = 44.0
+    /** The name's font size before shrinking. */
+    const val FONT_SIZE = 12.0
+    /** One line's height (set on the text, not left to the theme). */
+    const val LINE_HEIGHT = 15.0
+    /** The name shrinks to at most this (9 sp), then is cut short. */
+    const val MINIMUM_SCALE = 0.75
+    /** Text inset from the button's left and right edges. */
+    const val TEXT_INSET = 4.0
+    /** Text inset from the button's top and bottom. */
+    const val VERTICAL_INSET = 4.0
+    /** The Actions screen's side padding around the grid (inset for the round face). */
+    const val SCREEN_MARGIN = 24.0
+    /** Section title line above the grid (its line height, set on the text). */
+    const val TITLE_HEIGHT = 16.0
+    /**
+     * The Actions tab above the grid: the switch's top padding (22) and
+     * height (24), the screen's top padding (4), the title and the gap under
+     * it (3).
+     */
+    const val TAB_CHROME_TOP = 22.0 + 24 + 4 + TITLE_HEIGHT + 3
+    /** The Actions screen's bottom padding (page dots, round face). */
+    const val TAB_CHROME_BOTTOM = 34.0
+
+    /** Width of one button on a screen [screenWidth] dp wide. */
+    fun tileWidth(screenWidth: Double): Double =
+        maxOf(0.0, (screenWidth - 2 * SCREEN_MARGIN - SPACING * (COLUMNS - 1)) / COLUMNS)
+
+    /** Width the name may take inside the button. */
+    fun textWidth(screenWidth: Double): Double = maxOf(0.0, tileWidth(screenWidth) - 2 * TEXT_INSET)
+
+    /** Height of a grid of [rows] rows of [rowHeight]. */
+    fun gridHeight(rows: Int, rowHeight: Double = ROW_HEIGHT): Double =
+        if (rows <= 0) 0.0 else rows * rowHeight + (rows - 1) * SPACING
+
+    /** One line plus its insets fits the fixed row. */
+    val lineFitsRow: Boolean get() = LINE_HEIGHT + 2 * VERTICAL_INSET <= ROW_HEIGHT
+
+    /**
+     * Estimated width of [text] in the semibold system font at [fontSize]:
+     * per-character advances (em), rounded up (the same table as WatchCore,
+     * a little wide for Roboto). Only used to check the layout; the watch
+     * measures the real text.
+     */
+    fun estimatedWidth(text: String, fontSize: Double = FONT_SIZE): Double {
+        var em = 0.0
+        for (ch in text) {
+            em += when (ch) {
+                'i', 'I', 'l', 'j', '.', ',', ':', ';', '\'', '|', '!', ' ' -> 0.28
+                'f', 't', 'r', 'J', '(', ')', '-', '/' -> 0.40
+                'm', 'w' -> 0.86
+                'M', 'W' -> 0.94
+                else -> when {
+                    ch.isUpperCase() -> 0.68
+                    ch.isDigit() -> 0.62
+                    else -> 0.58
+                }
+            }
+        }
+        return em * fontSize
+    }
+}
+
+/** How one action name is drawn in its button. */
+data class ActionTileText(
+    /** Font scale used (1 = full size, never below [ActionTileMetrics.MINIMUM_SCALE]). */
+    val scale: Double,
+    /** Still too long at the minimum scale: the end is cut with "…". */
+    val truncated: Boolean,
+    /** Width the drawn text takes (never more than the button allows). */
+    val width: Double,
+) {
+    companion object {
+        /** One line, shrunk then cut, inside a button on a [screenWidth] screen. */
+        fun layout(label: String, screenWidth: Double): ActionTileText {
+            val room = ActionTileMetrics.textWidth(screenWidth)
+            val full = ActionTileMetrics.estimatedWidth(label)
+            if (full <= room) return ActionTileText(1.0, false, full)
+            val needed = if (full > 0) room / full else 1.0
+            if (needed >= ActionTileMetrics.MINIMUM_SCALE) return ActionTileText(needed, false, room)
+            return ActionTileText(ActionTileMetrics.MINIMUM_SCALE, true, room)
+        }
+    }
+}
+
 /**
  * What the expanded confirm step shows: the exact command that will be
  * sent, the station's confirmation text and the Confirm button's title.
@@ -187,15 +289,19 @@ interface LocalStore {
  * in the synced settings document), so it works without the phone, survives
  * restarts and no phone push or settings sync can change it. Off is the safe
  * state: every action button is disabled ("Actions off") and [commandGate]
- * refuses every press before anything is sent, on any path. On by default.
+ * refuses every press before anything is sent, on any path. Off on first
+ * launch (nothing stored yet): the user turns it on. A stored choice, on or
+ * off, is kept as it is.
  */
 class ActionsSwitch(private val store: LocalStore) {
-    val enabled: Boolean get() = store.getBoolean(STORAGE_KEY) ?: true
+    val enabled: Boolean get() = store.getBoolean(STORAGE_KEY) ?: DEFAULT_ENABLED
 
     fun set(enabled: Boolean) = store.putBoolean(STORAGE_KEY, enabled)
 
     companion object {
         const val STORAGE_KEY = "gs26_actions_enabled"
+        /** What the switch reads before the user has ever set it. */
+        const val DEFAULT_ENABLED = false
         /** Note on every action button while the switch is off. */
         const val OFF_NOTE = "Actions off"
 

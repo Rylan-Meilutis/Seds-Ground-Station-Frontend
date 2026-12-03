@@ -279,10 +279,13 @@ Off is the safe state: the tab stays with the switch and every action
 button on the watch (Actions tab, dashboard, cards) greyed out with
 "Actions off", Abort included, and `DirectLink.send`, the only way a
 command leaves the watch (the phone relays none), refuses before anything
-is sent (`commandGate`). Off on first launch (nothing stored yet,
-`ActionsSwitch.defaultEnabled`), so a new install sends nothing until the
+is sent (`commandGate`). Off on first launch on both watches (nothing
+stored yet, WatchCore `ActionsSwitch.defaultEnabled`, Wear core
+`ActionsSwitch.DEFAULT_ENABLED`), so a new install sends nothing until the
 user turns actions on; a choice already stored on the watch, on or off, is
-kept. Apple Watch only: the Wear OS switch still starts on.
+kept (including one stored by an earlier build, where the default was on).
+Only the confirmed tap on the switch writes it: no phone push, settings
+sync or settings migration touches the key.
 
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
@@ -292,8 +295,8 @@ kept. Apple Watch only: the Wear OS switch still starts on.
   may do (`actions::with_layout`):
   * the ones the GS lists for the account in `GET /api/watch/actions` can
     be pressed (still subject to the station's policy, as below);
-  * the others are shown disabled with a short reason, sent as the page
-    action's `unavailable`: "Sign in on the phone" (no named account),
+  * the others are shown disabled, with a short reason (shown in the
+    confirm step) sent as the page action's `unavailable`: "Sign in on the phone" (no named account),
     "Checking your permissions" (signed in, list not loaded yet) or "Not
     permitted for your account". Such a button is disabled even for Abort
     (the station would refuse the press) and never goes into the watch
@@ -340,15 +343,21 @@ kept. Apple Watch only: the Wear OS switch still starts on.
   Abort is never disabled by the policy or stale data: the station admits
   a manual Abort under every policy. Only an Abort the account cannot send
   at all (`unavailable`, above) is disabled.
-* Buttons carry only the action's name; no description text on the watch
-  (explanations are in Settings → Actions). Apple Watch: the name is on one
-  line, shrunk to at most 0.6 of its 15 pt size and then cut short with
-  "…", in rows of a fixed 34 pt (WatchCore `ActionTileMetrics`,
+* Buttons carry only the action's name, on one line, in rows of a fixed
+  height, so text never overlaps the next button; no description text on
+  the watch (explanations are in Settings → Actions). Apple Watch: the name
+  is shrunk to at most 0.6 of its 15 pt size and then cut short with "…",
+  in rows of a fixed 34 pt (WatchCore `ActionTileMetrics`,
   `ActionTileText`; `ActionLayoutTests` checks the longest names in the
-  repo's fixtures at 41, 45, 46 and 49 mm), so text never overlaps the next
-  button. A disabled button is dimmed and carries no reason; tapping it
-  opens the confirm step, which shows the reason with Confirm disabled.
-  Wear OS keeps a few-word reason under a disabled button's name.
+  repo's fixtures at 41, 45, 46 and 49 mm). Wear OS: the name is shrunk to
+  at most 0.75 of its 12 sp size (`TextAutoSize`) and then cut short with
+  "…", in Actions-tab rows of a fixed 25 dp (three fit under the switch and
+  the title on a 192 dp round screen) and dashboard and card rows of a
+  fixed 44 dp (Wear core `ActionTileMetrics`, `ActionTileText`;
+  `ActionLayoutTest` checks the same names at 192, 213 and 227 dp). A
+  disabled button is dimmed and carries no reason; tapping it opens the
+  confirm step, which shows the reason with Confirm disabled, and the
+  step's send refuses a disabled action again.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the name and "Sends
   <command>" (the exact GS command name); the Confirm button carries the
@@ -697,7 +706,10 @@ Same tabs, layout format and editors as the Apple Watch, with these Wear
 OS forms:
 
 * The Actions tab is a `VerticalPager` (rotary input or swipe) of 2 x 3
-  grids inset for a round screen; the Actions tab shows no banners.
+  grids inset for a round screen; the Actions tab shows no banners. Each
+  button is the action's name on one line in a fixed 25 dp row (44 dp on
+  the dashboard and cards); a disabled one is dimmed and opens the confirm
+  step with its reason and Confirm disabled.
 * Touch and hold the Dashboard or Data tab (or "Edit dashboard" at the
   Dashboard's end, or Settings → Layout → Dashboard / Edit cards) to open
   its editor; Settings →

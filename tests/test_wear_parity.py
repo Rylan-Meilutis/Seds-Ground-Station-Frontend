@@ -71,6 +71,62 @@ class Actions(unittest.TestCase):
         self.assertIn("VerticalPager", source)
         self.assertIn("fixedRows = ActionLayout.PER_GRID_PAGE / GRID_COLUMNS", source)
 
+    def test_disabled_buttons_open_the_step_but_never_send(self):
+        source = read(APP / "ui/Actions.kt")
+        send = source[source.index("val send: (PageAction) -> Unit"):source.index("Box(modifier)")]
+        self.assertIn("if (!ctx.state(action).enabled) return@send", send)
+        self.assertLess(send.index("if (!ctx.state(action).enabled) return@send"), send.index("ctx.link.direct.send("))
+
+    def test_buttons_are_one_line_in_fixed_rows(self):
+        """Like the Apple Watch: the name only, one line (shrunk, then cut), in
+        rows of fixed height, so text never overlaps; the reason is shown by
+        the confirm step (core ActionTileMetrics, ActionLayoutTest)."""
+        source = read(APP / "ui/Actions.kt")
+        tile = source[source.index("private fun ActionTile("):source.index("/** The expanded step:")]
+        self.assertEqual(tile.count("Text("), 1)
+        self.assertIn("BasicText(\n            action.title,", tile)
+        self.assertIn("maxLines = 1", tile)
+        self.assertIn("TextOverflow.Ellipsis", tile)
+        self.assertIn("ActionTileMetrics.MINIMUM_SCALE", tile)
+        self.assertNotIn("state.note", tile.split("modifier = modifier.semantics")[0])
+        self.assertNotIn("enabled = state.enabled", tile)
+        grid = source[source.index("fun ActionsGrid("):source.index("private fun ActionTile(")]
+        self.assertIn("Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)", grid)
+        self.assertIn("Modifier.weight(1f).height(LIST_ROW_HEIGHT)", grid)
+        self.assertNotIn("heightIn(", source)
+        self.assertIn("private val ROW_HEIGHT = ActionTileMetrics.ROW_HEIGHT.dp", source)
+        core = read(CORE / "ActionLayout.kt")
+        for needle in ["object ActionTileMetrics", "data class ActionTileText", "const val MINIMUM_SCALE = 0.75"]:
+            self.assertIn(needle, core)
+        tests = read(CORE_TESTS / "ActionLayoutTest.kt")
+        self.assertIn('listOf("192 dp" to 192.0, "213 dp" to 213.0, "227 dp" to 227.0)', tests)
+        self.assertIn("fun everyNameIsOneLineInsideItsButtonOnEveryScreen()", tests)
+
+    def test_switch_is_off_until_the_user_turns_it_on(self):
+        core = read(CORE / "ActionLayout.kt")
+        self.assertIn("const val DEFAULT_ENABLED = false", core)
+        self.assertIn("store.getBoolean(STORAGE_KEY) ?: DEFAULT_ENABLED", core)
+        self.assertIn("public static let defaultEnabled = false", read(SWIFT_CORE / "ActionLayout.swift"))
+        tests = read(CORE_TESTS / "ActionsSwitchTest.kt")
+        self.assertIn("fun defaultsOffAndWorksWithoutThePhone()", tests)
+        self.assertIn("fun aStoredChoiceIsKept()", tests)
+        # The tab's context has no default that could turn actions on.
+        self.assertIn("    val actionsEnabled: Boolean,\n", read(APP / "ui/Actions.kt"))
+        # Only the confirmed tap on the switch writes it; nothing turns it on
+        # by itself (no phone push, settings sync or migration knows the key).
+        for path in sorted(APP.rglob("*.kt")):
+            source = read(path)
+            if path.name == "Actions.kt":
+                self.assertEqual(source.count("setActionsEnabled("), 1, path.name)
+            elif path.name != "DirectLink.kt":
+                self.assertNotIn("setActionsEnabled(", source, path.name)
+            self.assertNotIn("STORAGE_KEY", source, path.name)
+            self.assertNotIn("gs26_actions_enabled", source, path.name)
+        for path in sorted(CORE.glob("*.kt")):
+            if path.name != "ActionLayout.kt":
+                self.assertNotIn("gs26_actions_enabled", read(path), path.name)
+                self.assertNotIn("ActionsSwitch(", read(path), path.name)
+
     def test_no_hold_to_confirm_or_separate_confirm_screen_left(self):
         source = read(APP / "ui/Actions.kt") + read(APP / "ui/WatchApp.kt")
         self.assertNotIn("HoldToConfirm", source)

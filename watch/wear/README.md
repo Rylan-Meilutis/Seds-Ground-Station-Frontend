@@ -97,6 +97,14 @@ sends to nodes advertising `gs26_phone`.
 
 ## Behaviour notes
 
+* Actions: the Actions tab opens with the watch's own "Actions on/off"
+  switch (core `ActionsSwitch`, SharedPreferences `gs26_watch_local`). It
+  is off on first launch, so a new install sends no command until the user
+  turns it on there (a deliberate tap and a confirmation); a choice already
+  stored on the watch is kept, and no phone push, settings sync or
+  migration changes it. Each action button is the name on one line in a
+  fixed-height row (core `ActionTileMetrics`); a disabled one is dimmed and
+  its tap opens the confirm step with the reason and Confirm disabled.
 * Snapshots: DataItem `/gs26/snapshot` (`json`, `seq`). The last one and its
   receive time are kept in SharedPreferences, so the app opens with the last
   data and shows "Phone link lost · last data …" after `link_timeout_s`.

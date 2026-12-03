@@ -26,6 +26,63 @@ class ActionLayoutTest {
         assertTrue(actionGridPages(emptyList()).isEmpty())
     }
 
+    /**
+     * Round Wear OS screens (dp) the Actions tab must fit: the
+     * `compass_layout` screens in watch/test-vectors.json.
+     */
+    private val screens = listOf("192 dp" to 192.0, "213 dp" to 213.0, "227 dp" to 227.0)
+
+    /**
+     * The longest action names a station sends, from the repo's fixtures
+     * (the same list as ActionLayoutTests.swift): layout labels from
+     * tests/cold-flow-sequence-placement-browser.mjs and
+     * tests/pinned-control-layout-browser.mjs, and commands from
+     * tests/fixtures/backend-contract/action-policy/get.json, which the watch
+     * shows as the name when the layout gives no label.
+     */
+    private val longNames = listOf(
+        "Legacy custom Cold Flow", "Custom dry valve check", "ToggleAvBayUnderglow",
+        "ContinueFillSequence", "ToggleFlightBuzzer", "Deploy parachute", "Expand parachute",
+    )
+
+    /** Everyday names (docs/api-examples/layout.full.json and the demo station's layout): full size on every screen. */
+    private val shortNames = listOf("Abort", "Arm", "Ignite", "Dump", "Vent", "Nitrogen", "Nitrous", "Fill lines")
+
+    @Test
+    fun everyNameIsOneLineInsideItsButtonOnEveryScreen() {
+        assertTrue("one line plus its insets fits the fixed row", ActionTileMetrics.lineFitsRow)
+        val rows = ActionLayout.PER_GRID_PAGE / ActionTileMetrics.COLUMNS
+        for ((name, size) in screens) {
+            val room = ActionTileMetrics.textWidth(size)
+            assertTrue(name, room > 50)
+            // Two buttons and the gap fit the width.
+            assertTrue(name, 2 * ActionTileMetrics.tileWidth(size) + ActionTileMetrics.SPACING <= size - 2 * ActionTileMetrics.SCREEN_MARGIN + 1e-9)
+            // Three fixed rows fit under the switch and the title, so rows never overlap.
+            val free = size - ActionTileMetrics.TAB_CHROME_TOP - ActionTileMetrics.TAB_CHROME_BOTTOM
+            assertTrue(name, ActionTileMetrics.gridHeight(rows) <= free)
+            // The bottom row's corners stay inside the round face.
+            val bottom = ActionTileMetrics.TAB_CHROME_TOP + ActionTileMetrics.gridHeight(rows) - size / 2
+            val halfChord = Math.sqrt((size / 2) * (size / 2) - bottom * bottom)
+            assertTrue(name, size / 2 - ActionTileMetrics.SCREEN_MARGIN <= halfChord)
+            for (label in longNames + shortNames) {
+                val text = ActionTileText.layout(label, size)
+                val where = "$label on $name"
+                assertTrue(where, text.width <= room + 1e-9)
+                assertTrue(where, text.scale >= ActionTileMetrics.MINIMUM_SCALE)
+                assertTrue(where, text.scale <= 1.0)
+                // Not cut: the shrunk name fits whole.
+                if (!text.truncated) assertTrue(where, ActionTileMetrics.estimatedWidth(label) * text.scale <= room + 1e-9)
+            }
+            for (label in shortNames) assertEquals("$label on $name", 1.0, ActionTileText.layout(label, size).scale, 0.0)
+        }
+        // The widest names are cut on the smallest screen rather than wrapped or shrunk below 9 sp.
+        val small = ActionTileText.layout("Legacy custom Cold Flow", 192.0)
+        assertTrue(small.truncated)
+        assertEquals(ActionTileMetrics.MINIMUM_SCALE, small.scale, 0.0)
+        // The list rows (dashboard, cards) are at least as tall as the grid's.
+        assertTrue(ActionTileMetrics.LIST_ROW_HEIGHT >= ActionTileMetrics.ROW_HEIGHT)
+    }
+
     @Test
     fun confirmTextShowsTheExactCommandAndTheStationsText() {
         val confirm = ActionConfirm("Stop the filter?", "The FC stops its Kalman filter.", "Stop filter")

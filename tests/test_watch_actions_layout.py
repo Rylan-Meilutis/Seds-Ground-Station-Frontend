@@ -181,7 +181,7 @@ class ActionsTabAlwaysThere(unittest.TestCase):
 class ActionsSwitchAndPlainButtons(unittest.TestCase):
     """The watch's own Actions switch heads the Actions tab, is the last gate
     before a command leaves the watch, and the buttons carry no description
-    text (names, plus a short reason only while disabled)."""
+    text (the name only; the confirm step shows why a button is disabled)."""
 
     WEAR = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear"
 
@@ -220,7 +220,8 @@ class ActionsSwitchAndPlainButtons(unittest.TestCase):
         for source in [grid, read(self.WEAR / "ui/Actions.kt")]:
             self.assertNotIn("text.title", source)
             self.assertNotIn("text.message", source)
-        self.assertIn("state.note?.takeIf { !state.enabled }", read(self.WEAR / "ui/Actions.kt"))
+        # The reason is shown by the confirm step, not under the name.
+        self.assertNotIn("state.note?.takeIf { !state.enabled }", read(self.WEAR / "ui/Actions.kt"))
 
     def test_apple_buttons_are_one_line_in_fixed_rows(self):
         """Apple Watch: the name only, one line (shrunk, then cut), in rows of
