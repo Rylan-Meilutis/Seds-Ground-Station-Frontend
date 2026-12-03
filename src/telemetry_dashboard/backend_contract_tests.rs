@@ -832,3 +832,41 @@ fn the_live_and_burn_report_tank_sources_share_one_shape() {
     let text = summary.to_string();
     assert!(text.contains("\"tank_pressure_source\"") && !text.contains("\"tank_source\""));
 }
+
+/// The chamber source has the tank source's shape (GroundStation26
+/// `chamber_source.rs`): the live `chamber_pressure_source` decodes as the
+/// burn report's, with the documented health values.
+#[test]
+fn the_live_and_burn_report_chamber_sources_share_one_shape() {
+    use super::flight::burn_report_view::ChamberSource;
+    let health = [
+        "healthy",
+        "absent",
+        "not_installed",
+        "disabled_at_source",
+        "no_signal",
+        "over_range",
+        "invalid",
+    ];
+    for name in [
+        "integration/htfp-live-status",
+        "integration/htfp-live-reply-chamber",
+    ] {
+        let reply = fixture(name);
+        let live: ChamberSource =
+            serde_json::from_value(reply["chamber_pressure_source"].clone()).unwrap();
+        assert!(
+            ["daq", "htfp", "none"].contains(&live.source.as_str()),
+            "{name}"
+        );
+        assert!(health.contains(&live.daq.as_str()) && health.contains(&live.htfp.as_str()));
+        assert!(reply["chamber_pressure_source"]["chamber_pt_suspect"].is_boolean());
+        assert!(reply["chamber_pressure_source"]["daq_present"].is_boolean());
+    }
+    let summary = fixture("replay-bundle/review/fire-burn-summary");
+    let text = summary.to_string();
+    assert!(
+        text.contains("\"chamber_pressure_source\"")
+            && text.contains("\"chamber_secondary_curve\"")
+    );
+}

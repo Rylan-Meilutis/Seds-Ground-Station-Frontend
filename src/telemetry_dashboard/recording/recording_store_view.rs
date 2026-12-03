@@ -52,7 +52,8 @@ pub(super) struct Manifest {
     pub rows: BTreeMap<String, i64>,
     #[serde(default)]
     pub board_sd: Vec<BoardSdEntry>,
-    /// `tank_pressure_source`: the fire's one tank PT (burn report `tank_pressure_source`).
+    /// `tank_pressure_source` / `chamber_pressure_source`: the fire's one tank
+    /// and chamber PT (as in its burn report).
     #[serde(default)]
     pub details: serde_json::Value,
 }
@@ -60,14 +61,22 @@ pub(super) struct Manifest {
 /// "Tank pressure: Valve Board PT — reason" for a capture whose burn report
 /// chose its tank PT source.
 pub(super) fn tank_source_line(details: &serde_json::Value) -> Option<String> {
-    let source = details.get("tank_pressure_source")?;
-    let used = match source.get("source")?.as_str()? {
-        "valve_board" => "Valve Board PT",
-        "htfp" => "HTFP PT",
-        _ => "none",
-    };
+    pt_source_line(details, "tank_pressure_source", "Tank pressure")
+}
+
+/// "Chamber pressure: DAQ PT — reason" for a capture whose burn report chose
+/// its chamber PT source.
+pub(super) fn chamber_source_line(details: &serde_json::Value) -> Option<String> {
+    pt_source_line(details, "chamber_pressure_source", "Chamber pressure")
+}
+
+fn pt_source_line(details: &serde_json::Value, key: &str, label: &str) -> Option<String> {
+    let source = details.get(key)?;
+    let used = crate::telemetry_dashboard::flight::burn_report_view::pt_source_name(
+        source.get("source")?.as_str()?,
+    );
     let reason = source.get("reason").and_then(|r| r.as_str()).unwrap_or("");
-    Some(format!("Tank pressure: {used} — {reason}"))
+    Some(format!("{label}: {used} — {reason}"))
 }
 
 /// A board SD launch file attached automatically to a launch capture.
@@ -676,6 +685,9 @@ pub(super) fn RecordingStorePanel(
                                 }
                                 if let Some(line) = tank_source_line(&capture.manifest.details) {
                                     div { class: "gs26-tank-source", "{line}" }
+                                }
+                                if let Some(line) = chamber_source_line(&capture.manifest.details) {
+                                    div { class: "gs26-chamber-source", "{line}" }
                                 }
                                 for entry in capture.manifest.board_sd.iter() {
                                     div { key: "{entry.board}-{entry.file}", class: "gs26-board-sd",

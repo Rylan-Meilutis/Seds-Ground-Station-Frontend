@@ -11,7 +11,7 @@
 //! | Here | GroundStation26 `backend/src/` | |
 //! | --- | --- | --- |
 //! | `zip.rs`, `plot.rs` | `flight_review/zip.rs`, `flight_review/plot.rs` | copies |
-//! | `thrust.rs`, `merge.rs`, `phases.rs`, `tank_source.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs`, `tank_source.rs` (the tank-source rule, shared with the live ingest) | copies |
+//! | `thrust.rs`, `merge.rs`, `phases.rs`, `tank_source.rs`, `chamber_source.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs`, `tank_source.rs` (the tank-source rule, shared with the live ingest), `chamber_source.rs` (the HTFP pressure role and the chamber-source rule) | copies |
 //! | `thrust_load.rs` | `thrust_load.rs` (the 1000 kg load with the KG50 unloading) | copy |
 //! | `hybrid.rs` | `apogee_planner/hybrid.rs` up to "committed model files" | copy |
 //! | `burn.rs` | `burn_report.rs`: types, inputs, `compute`, `predict` | port (model from the bundle) |
@@ -24,6 +24,8 @@
 //! every answer equals the station's byte for byte.
 #[allow(dead_code)]
 mod burn;
+#[allow(dead_code)]
+mod chamber_source;
 #[allow(dead_code)]
 mod data;
 #[allow(dead_code)]

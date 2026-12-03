@@ -66,6 +66,22 @@ pub(crate) struct TankSource {
     pub tank_pt_suspect: bool,
 }
 
+/// The fire's one combustion chamber PT (`chamber_pressure_source`, the
+/// station's `chamber_source.rs` rule, the same live and after the fire):
+/// which and why.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ChamberSource {
+    /// `daq`, `htfp` or `none`.
+    pub source: String,
+    pub reason: String,
+    pub daq: String,
+    pub htfp: String,
+    pub secondary: Option<String>,
+    /// A DAQ chamber PT that is not healthy is used: its readings are suspect.
+    pub chamber_pt_suspect: bool,
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub(crate) struct Flag {
@@ -304,6 +320,9 @@ pub(crate) struct Report {
     pub tank_pressure_source: Option<TankSource>,
     /// The other tank PT, shown beside the chosen one (never combined).
     pub tank_secondary_curve: Vec<[f64; 2]>,
+    pub chamber_pressure_source: Option<ChamberSource>,
+    /// The other chamber PT, shown beside the chosen one (never combined).
+    pub chamber_secondary_curve: Vec<[f64; 2]>,
 }
 
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
@@ -384,6 +403,30 @@ pub(crate) fn polyline(curve: &[[f64; 2]], w: f64, h: f64) -> (String, f64, f64)
     (points, t_max, f_max)
 }
 
+/// The station's PT source codes (`tank_pressure_source` /
+/// `chamber_pressure_source` `source` and `secondary`) as names.
+pub(crate) fn pt_source_name(source: &str) -> &str {
+    match source {
+        "valve_board" => "Valve Board PT",
+        "daq" => "DAQ PT",
+        "htfp" => "HTFP PT",
+        "none" => "none",
+        other => other,
+    }
+}
+
+/// "<used> (<reason>); <other> shown as secondary".
+fn source_text(source: &str, reason: &str, secondary: Option<&str>) -> String {
+    match secondary {
+        Some(other) => format!(
+            "{} ({reason}); {} shown as secondary",
+            pt_source_name(source),
+            pt_source_name(other)
+        ),
+        None => format!("{} ({reason})", pt_source_name(source)),
+    }
+}
+
 pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     let s = &r.summary;
     let mut rows = vec![
@@ -429,22 +472,15 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
         ));
     }
     if let Some(t) = &r.tank_pressure_source {
-        let name = |s: &str| match s {
-            "valve_board" => "Valve Board PT",
-            "htfp" => "HTFP PT",
-            _ => "none",
-        };
         rows.push((
             "Tank pressure source".to_owned(),
-            match t.secondary.as_deref() {
-                Some(other) => format!(
-                    "{} ({}); {} shown as secondary",
-                    name(&t.source),
-                    t.reason,
-                    name(other)
-                ),
-                None => format!("{} ({})", name(&t.source), t.reason),
-            },
+            source_text(&t.source, &t.reason, t.secondary.as_deref()),
+        ));
+    }
+    if let Some(c) = &r.chamber_pressure_source {
+        rows.push((
+            "Chamber pressure source".to_owned(),
+            source_text(&c.source, &c.reason, c.secondary.as_deref()),
         ));
     }
     rows.extend(phase_rows(r.phases.as_ref()));
@@ -737,6 +773,36 @@ mod tests {
             "{page}"
         );
         assert!(render(List::default(), None).contains("No burns measured yet."));
+    }
+
+    /// The fire's tank and chamber PT sources: which the station used, why,
+    /// and which it shows as the secondary trace, as it says.
+    #[test]
+    fn tank_and_chamber_pt_sources_are_shown_as_the_station_chose_them() {
+        let mut v = serde_json::to_value(report("final", false)).unwrap();
+        v["tank_pressure_source"] = json!({"source": "valve_board", "reason": "Valve Board PT present and healthy",
+            "valve_board": "healthy", "htfp": "disabled_at_source", "secondary": null, "tank_pt_suspect": false});
+        v["chamber_pressure_source"] = json!({"source": "htfp",
+            "reason": "DAQ chamber PT no signal (no pressure rise in the burn); using the HTFP chamber PT",
+            "daq": "no_signal", "htfp": "healthy", "secondary": "daq", "chamber_pt_suspect": false});
+        v["chamber_secondary_curve"] = json!([[0.0, 1.0], [0.1, 1.2]]);
+        let r: Report = serde_json::from_value(v).unwrap();
+        assert_eq!(r.chamber_secondary_curve.len(), 2);
+        let rows = report_rows(&r);
+        let get = |k: &str| rows.iter().find(|(l, _)| l == k).map(|(_, v)| v.clone());
+        assert_eq!(
+            get("Tank pressure source").as_deref(),
+            Some("Valve Board PT (Valve Board PT present and healthy)")
+        );
+        assert_eq!(
+            get("Chamber pressure source").as_deref(),
+            Some(
+                "HTFP PT (DAQ chamber PT no signal (no pressure rise in the burn); using the HTFP chamber PT); DAQ PT shown as secondary"
+            )
+        );
+        // Older reports carry neither.
+        let rows = report_rows(&report("final", false));
+        assert!(!rows.iter().any(|(k, _)| k.ends_with("pressure source")));
     }
 
     /// The station's burn phases: rows from its fields, its markers drawn on
