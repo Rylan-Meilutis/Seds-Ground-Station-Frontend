@@ -1671,7 +1671,21 @@ not the locate button, and markers that stay put write nothing. The 2D map
 under the 3D view (or off screen) draws nothing at all while it is covered: no
 frame for arriving tiles, the style or source changes; track and overlay changes
 reach it, and it is resized and drawn once, when it shows again. A gradient sky
-and haze fade the far ground into the horizon. Load
+and haze fade the far ground into the horizon. The ground reaches the horizon
+in every view, as in a navigation app's 3D map: past the DEM square, two far
+rings follow the Earth's curvature out to 300 km, each with its own coarse
+imagery from the station's offline tiles (the middle ring, a square four times
+the DEM's side, at about z11; the horizon ring at about z7, at most 36 and 16
+tiles, 1,024 px each). The haze is complete at 80 % of the way to the visible
+horizon from the camera's height (`horizonDistance`), or at the end of the
+ground if that is nearer (`hazeRange`), so the ground runs on under the haze
+and meets the sky's horizon colour over many rows of pixels, never empty sky;
+the camera's clip planes and the sky dome follow the height. Imagery loads
+coarsest first (horizon ring, middle ring, DEM square, near square): the whole
+view has imagery after a few dozen small tiles, then gains detail inward. A
+ground built somewhere new starts from the imagery of the one before it
+(`previousImagery`), and each finer texture from the coarser ones as they
+finish, so nothing turns blank while its own tiles load. Load
 and camera problems (no DEM or buildings from the station and why, imagery
 tiles that do not load, a camera that is not a number or under the ground, a
 lost WebGL context) are written to the app's log (`[3d-map]` lines in
@@ -1908,10 +1922,15 @@ and extent match), `maxTriangles` (default 60,000), `maxTextureSize` (default 2,
 lowest point on the ground, at most 300 m), `decodeHeightmap`,
 `terrariumHeight`. Bounds: a 129 × 129 grid (32,768 triangles), with the near
 grid 30,720 more (its 129 × 129 replace the inner 32 × 32 cells), plus a
-4,608-triangle far-field ring to 150 km following the Earth's curvature; two
-imagery textures (the inner quarter around the pad at a finer zoom, the whole
-grid at a coarser one), each at most 36 tiles and 2,048 px (1,024 on phones);
-tiles load nearest-first, four at a time, after the mesh is shown. The view
+4,608-triangle far field to 300 km following the Earth's curvature (`FAR_FIELD`:
+a middle ring and a horizon ring, each with its own coarse imagery texture of
+at most 36 and 16 tiles and 1,024 px); two imagery textures on the grid (the
+inner quarter around the pad at a finer zoom, the whole grid at a coarser one),
+each at most 36 tiles and 2,048 px (1,024 on phones); the textures load
+coarsest first and each one's tiles nearest-first, four at a time, after the
+mesh is shown. `opts.previousImagery` (`result.imagerySources()` of the ground
+shown before) is drawn into the new textures first, and `result.ready`
+resolves the tiles drawn per texture (near, far, middle ring, horizon ring). The view
 renders only when something changes, at a pixel ratio of at most 1.5. The
 ground is lit by a sky light and a low sun from the south-west, 35° up
 (`TERRAIN_LIGHT` in `terrain.js`, used by `map-3d.js` and the 3D flight

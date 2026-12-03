@@ -7,6 +7,11 @@
 // the plain reference ground. It never throws and never blocks: the mesh is returned as soon as
 // the heightmap is decoded and imagery is drawn into the texture as tiles arrive.
 //
+// Past the DEM square the ground runs on to the horizon (FAR_FIELD): two rings following the Earth's
+// curvature to 300 km, each with its own coarse imagery. Textures load coarsest first, and each
+// starts from what is already drawn (the previous ground's textures, this ground's coarser ones),
+// so no part of the ground turns blank while its own tiles load.
+//
 // Near the centre (the inner quarter, under the camera) a second, finer heightmap of that square
 // (bundle.nearHeightmap, the same request with extent/4) replaces the coarse grid when the app has
 // one: 23 m samples instead of 94 m, from the station's deepest DEM zoom there. Its edge is
@@ -49,7 +54,13 @@ const PROBE_TIMEOUT = Object.freeze({timeout: true});
 export const IMAGERY_ATTRIBUTION = 'Imagery: Esri, Maxar, Earthstar Geographics and the GIS User Community';
 export const DEM_ATTRIBUTION = 'Terrain: Mapzen/Tilezen Terrain Tiles via AWS Open Data (SRTM, USGS 3DEP, GMTED2010, ETOPO1 and others)';
 const GROUND_COLOR = 0x415e55;
-const FAR_RINGS = 24, FAR_SLICES = 96, FAR_RADIUS_M = 150000;
+// The far field: 24 rings of 96 slices out to 300 km (past the horizon from 7 km up), the inner 10
+// from the ground's square to a square four times its side (the middle ring), the rest to 300 km
+// (the horizon ring); each ring has its own coarse imagery texture (at most 36 and 16 tiles, 1,024 px).
+const FAR_RINGS = 24, FAR_SLICES = 96, FAR_RADIUS_M = 300000, FAR_MID_RINGS = 10, FAR_MID_SCALE = 4, FAR_TILES = Object.freeze([36, 16]), FAR_TEXTURE_PX = 1024, FAR_SKIRT = 0.96;
+/** The line-of-sight distance to the horizon from `height` metres up (what the far field must cover). */
+export function horizonCoverage(height) {const h = Math.max(0, Number(height) || 0);return Math.sqrt(h * (2 * EARTH_RADIUS_M + h));}
+export const FAR_FIELD = Object.freeze({radius_m: FAR_RADIUS_M, midScale: FAR_MID_SCALE, rings: FAR_RINGS, slices: FAR_SLICES, tiles: FAR_TILES, texturePx: FAR_TEXTURE_PX});
 
 // ---------------------------------------------------------------- decoding
 
@@ -255,28 +266,69 @@ export function planUv(plan, coords) {
 }
 
 /**
- * Draws a plan's tiles into a canvas texture as they arrive. Resolves the count drawn. The first
- * tile shows at once; later ones are uploaded (the whole texture) and redrawn together at most
- * every imageryFlushMs, not once per tile.
+ * Draws one imagery source (a finished {plan, canvas}, any zoom) into a plan's canvas where they
+ * overlap: both are web-mercator windows, so a coarser one is drawn scaled up (blurry, never empty)
+ * and a finer one scaled down. Returns whether anything was drawn.
  */
-async function paintImagery(T, plan, material, opts, state, slot) {
+export function drawImagerySource(ctx, plan, src) {
+  const sp = src?.plan, canvas = src?.canvas;
+  if (!ctx || !sp || !canvas || !(canvas.width > 0) || !(canvas.height > 0)) return false;
+  const k = 2 ** (plan.z - sp.z); // source world pixels -> this plan's world pixels
+  // The overlap in this plan's world pixels.
+  const x0 = Math.max(plan.x0, sp.x0 * k), y0 = Math.max(plan.y0, sp.y0 * k), x1 = Math.min(plan.x1, sp.x1 * k), y1 = Math.min(plan.y1, sp.y1 * k);
+  if (!(x1 > x0) || !(y1 > y0)) return false;
+  const sx = (x0 / k - sp.x0) * sp.scale, sy = (y0 / k - sp.y0) * sp.scale, sw = (x1 - x0) / k * sp.scale, sh = (y1 - y0) / k * sp.scale;
+  if (!(sw >= 0.5) || !(sh >= 0.5)) return false;
+  try {ctx.drawImage(canvas, sx, sy, sw, sh, (x0 - plan.x0) * plan.scale, (y0 - plan.y0) * plan.scale, (x1 - x0) * plan.scale, (y1 - y0) * plan.scale);}
+  catch {return false;}
+  return true;
+}
+
+/**
+ * One imagery texture: its canvas (half transparent where nothing is drawn yet: the ground's colour,
+ * and "no photo here" for roofs), drawn into the mesh's material once anything is on it. `prefill`
+ * draws other sources (the ground built before this one, this ground's coarser textures) so the
+ * ground shows the lower detail while the plan's own tiles load, never empty.
+ */
+function imageryLayer(T, plan, material, opts, state, slot) {
   const canvas = makeCanvas(opts, plan.width, plan.height);
   const ctx = canvas?.getContext?.('2d');
-  if (!ctx) return 0;
-  // Half transparent: the ground's colour where no tile is drawn, and "no photo here" for roofs.
+  if (!ctx) return null;
   ctx.fillStyle = 'rgba(65, 94, 85, 0.5)'; ctx.fillRect(0, 0, plan.width, plan.height);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 4;
-  const load = tileLoader(opts);
-  let drawn = 0, next = 0, attached = false, flushed = 0, timer = null;
+  const layer = {plan, canvas, ctx, texture, material, slot, drawn: 0, attached: false, prefilled: false, done: false};
+  layer.show = () => {
+    if (state.disposed) return;
+    if (!layer.attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; layer.attached = true; state.textures.push(texture); if (slot) {slot.texture = texture; slot.attached = true;}}
+    texture.needsUpdate = true;
+    opts.onUpdate?.();
+  };
+  layer.prefill = sources => {
+    let any = false;
+    // Coarsest first: a finer source drawn later wins where both cover.
+    for (const src of [...(sources || [])].filter(Boolean).sort((a, b) => a.plan.z - b.plan.z)) if (src !== layer && drawImagerySource(ctx, plan, src)) any = true;
+    if (any) {layer.prefilled = true; layer.show();}
+    return any;
+  };
+  return layer;
+}
+
+/**
+ * Draws a layer's tiles into its texture as they arrive. Resolves the count drawn. The first
+ * tile shows at once; later ones are uploaded (the whole texture) and redrawn together at most
+ * every imageryFlushMs, not once per tile.
+ */
+async function paintImagery(layer, opts, state) {
+  if (!layer) return 0;
+  const {plan, ctx} = layer, load = tileLoader(opts);
+  let next = 0, flushed = 0, timer = null;
   const flushMs = Number.isFinite(opts.imageryFlushMs) ? opts.imageryFlushMs : TERRAIN_DEFAULTS.imageryFlushMs;
   const flush = () => {
     if (timer) {clearTimeout(timer); timer = null;}
-    if (state.disposed || flushed === drawn) return;
-    flushed = drawn;
-    if (!attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; attached = true; if (slot) {slot.texture = texture; slot.attached = true;}}
-    texture.needsUpdate = true;
-    opts.onUpdate?.();
+    if (state.disposed || flushed === layer.drawn) return;
+    flushed = layer.drawn;
+    layer.show();
   };
   const worker = async () => {
     while (next < plan.tiles.length && !state.disposed) {
@@ -285,22 +337,47 @@ async function paintImagery(T, plan, material, opts, state, slot) {
       if (!image || state.disposed) continue;
       ctx.drawImage(image, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + .5, 256 * plan.scale + .5);
       image.close?.();
-      drawn++;
-      if (!attached || flushMs <= 0) flush(); else timer ||= setTimeout(flush, flushMs);
+      layer.drawn++;
+      if (!layer.attached || flushMs <= 0) flush(); else timer ||= setTimeout(flush, flushMs);
       await new Promise(r => setTimeout(r, 0));
     }
   };
   await Promise.all(Array.from({length: Math.max(1, opts.concurrency ?? TERRAIN_DEFAULTS.concurrency)}, worker));
   flush();
-  if (!attached) texture.dispose(); else state.textures.push(texture);
-  return drawn;
+  layer.done = true;
+  if (!layer.attached) layer.texture.dispose();
+  return layer.drawn;
+}
+
+/**
+ * Paints the layers coarsest first (the horizon, the middle ring, the DEM square, the near square):
+ * the whole view has imagery after a few dozen small tiles, then gains detail inward. Every layer
+ * starts from what is already there (the previous ground's textures, `previous`), and each finer
+ * one also from this ground's coarser ones as they finish, so no part of the ground pops to empty.
+ * Resolves the tiles drawn per layer, in the order given.
+ */
+function paintLayers(layers, opts, state, previous) {
+  const live = layers.filter(Boolean);
+  for (const layer of live) layer.prefill(previous);
+  const order = [...live].sort((a, b) => a.plan.z - b.plan.z);
+  const finished = [];
+  const run = (async () => {
+    for (const layer of order) {
+      if (state.disposed) break;
+      if (finished.length) layer.prefill([...finished, ...(previous || [])]);
+      await paintImagery(layer, opts, state);
+      if (layer.drawn > 0) finished.push(layer);
+    }
+    return layers.map(l => l ? l.drawn : 0);
+  })();
+  return run.catch(() => layers.map(() => 0));
 }
 
 // ---------------------------------------------------------------- meshes
 
 function farRing(T, heightAt, edgeSquare, centre, material) {
-  // Inner boundary on the DEM square (or the pad for flat ground), around the ground's centre
-  // (local [x, z]); rings out to FAR_RADIUS_M.
+  // The plain ring (no imagery): inner boundary on the square (or the pad for flat ground), around
+  // the ground's centre (local [x, z]); rings out to FAR_RADIUS_M.
   const half = edgeSquare / 2, positions = [], index = [], [cx, cz] = Array.isArray(centre) ? centre : [0, 0];
   for (let ring = 0; ring <= FAR_RINGS; ring++) for (let s = 0; s < FAR_SLICES; s++) {
     const a = s / FAR_SLICES * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
@@ -320,6 +397,57 @@ function farRing(T, heightAt, edgeSquare, centre, material) {
   const mesh = new T.Mesh(geometry, material);
   mesh.name = 'terrain-far-field'; mesh.userData.referenceGround = true;
   return mesh;
+}
+
+/**
+ * The far field in two imagery rings out to the horizon (FAR_RADIUS_M), each with its own coarser
+ * texture: the middle ring from the ground's square to a square FAR_MID_SCALE times its side, the
+ * horizon ring from there to FAR_RADIUS_M. Vertices are placed on the ground's grid frame (east and
+ * north of `gps`, the ground's centre) and through gpsToLocal like the DEM grid, so the inner edge
+ * meets the grid and the uvs come from the same coordinates. Heights: heightAt (outside the DEM:
+ * its edge height following the Earth's curvature). Returns [{mesh, gps (per vertex), side_m}].
+ */
+export function farRings(T, pad, gps, heightAt, edgeSquare) {
+  const midHalf = Math.min(FAR_RADIUS_M / 2, Math.max(edgeSquare * FAR_MID_SCALE, 20000) / 2);
+  const parts = [[edgeSquare / 2, midHalf, null, FAR_MID_RINGS, 'terrain-far-mid'], [midHalf, null, FAR_RADIUS_M, FAR_RINGS - FAR_MID_RINGS, 'terrain-far-horizon']];
+  return parts.map(([innerHalf, outerHalf, outerRadius, rings, name]) => {
+    const positions = [], coords = [], index = [];
+    for (let ring = 0; ring <= rings; ring++) for (let s = 0; s < FAR_SLICES; s++) {
+      const a = s / FAR_SLICES * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), edge = Math.max(Math.abs(c), Math.abs(sn));
+      // The middle ring's first row tucks a little under the ground's square (a skirt), so the
+      // seam never opens onto the sky where the square's edge has relief between ring vertices.
+      const tuck = name === 'terrain-far-mid' && innerHalf > 0 ? FAR_SKIRT : 1;
+      const inner = innerHalf > 0 ? innerHalf * tuck / edge : 1, outer = outerRadius ?? outerHalf / edge;
+      const r = inner * Math.exp(Math.log(outer / inner) * ring / rings);
+      const [lat, lon] = localToGps(gps[0], gps[1], r * c, r * sn);
+      const p = gpsToLocal([lat, lon, pad[2]], pad) || [r * c, 0, -r * sn];
+      positions.push(p[0], heightAt(p[0], p[2]) - (ring === 0 && name === 'terrain-far-mid' ? 3 : 2), p[2]); coords.push([lat, lon]);
+    }
+    for (let ring = 0; ring < rings; ring++) for (let s = 0; s < FAR_SLICES; s++) {
+      const a = ring * FAR_SLICES + s, b = ring * FAR_SLICES + (s + 1) % FAR_SLICES, c = a + FAR_SLICES, d = b + FAR_SLICES;
+      index.push(a, c, b, b, c, d);
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(index); geometry.computeVertexNormals();
+    const mesh = new T.Mesh(geometry, groundMaterial(T));
+    mesh.name = name; mesh.userData.referenceGround = true; mesh.userData.farRadius = outerRadius ?? outerHalf * Math.SQRT2;
+    return {mesh, gps: coords, side_m: outerRadius ? 2 * outerRadius : 2 * outerHalf};
+  });
+}
+
+/** The far rings with their imagery plans (uvs set), added to `group`; returns the layers' plans. */
+function addFarRings(T, group, pad, gps, heightAt, edgeSquare, opts, imageryWanted) {
+  const rings = farRings(T, pad, gps, heightAt, edgeSquare);
+  const plans = rings.map(({mesh, gps: coords, side_m}, i) => {
+    group.add(mesh);
+    if (!imageryWanted) return null;
+    // Coarse imagery, small textures: a few dozen tiles for the whole field of view.
+    const plan = imageryPlan(gps[0], gps[1], side_m, {...opts, maxTiles: FAR_TILES[i], maxTextureSize: Math.min(FAR_TEXTURE_PX, opts.maxTextureSize ?? FAR_TEXTURE_PX)});
+    mesh.geometry.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, coords), 2));
+    return plan;
+  });
+  return rings.map((r, i) => ({mesh: r.mesh, plan: plans[i]}));
 }
 
 function gridIndices(n, inside) {
@@ -361,7 +489,10 @@ export function nearGrid(origin, doc, hm, nearExtent, aligned, coarse) {
 // ---------------------------------------------------------------- loader
 
 function result(T, group, heightAt, source, attribution, state) {
-  return {group, heightAt, source, attribution, ready: state.ready || Promise.resolve(), probeTimedOut: !!state.probeTimedOut, imagery: state.imagery || [], dispose() {
+  return {group, heightAt, source, attribution, ready: state.ready || Promise.resolve(), probeTimedOut: !!state.probeTimedOut, imagery: state.imagery || [],
+    /** The imagery drawn so far ({plan, canvas}): what the next ground starts from (opts.previousImagery). */
+    imagerySources: () => (state.layers || []).filter(l => l.drawn > 0 || l.prefilled).map(l => ({plan: l.plan, canvas: l.canvas})),
+    dispose() {
     state.disposed = true;
     for (const slot of state.imagery || []) {slot.attached = false; slot.texture = null;}
     group.traverse(o => {o.geometry?.dispose?.(); const m = o.material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose?.();});
@@ -439,13 +570,17 @@ export async function loadTerrain(T, origin, opts = {}) {
         const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = name;mesh.userData.terrain = true;
         group.add(mesh); return [mesh, plan];
       });
-      group.add(farRing(T, grid.heightAt, hm.extent_m, [grid.centre[0], grid.centre[2]], groundMaterial(T)));
+      const far = addFarRings(T, group, pad, [hm.lat, hm.lon], grid.heightAt, hm.extent_m, opts, imageryWanted);
       const fineTriangles = fine ? (fine.size - 1) ** 2 * 2 - nearCells * nearCells * 2 : 0;
       group.userData = {triangles: (n - 1) * (n - 1) * 2 + fineTriangles + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
         near: fine ? {gridSize: fine.size, extent_m: nearExtent, spacing_m: nearExtent / (fine.size - 1), zoom: fine.zoom} : null,
-        imageryZooms: plans.filter(Boolean).map(p => p.z), textureSizes: plans.filter(Boolean).map(p => [p.width, p.height])};
+        imageryZooms: plans.filter(Boolean).map(p => p.z), textureSizes: plans.filter(Boolean).map(p => [p.width, p.height]),
+        farRadius_m: FAR_RADIUS_M, farImageryZooms: far.map(f => f.plan?.z).filter(Number.isFinite)};
       state.imagery = plans.map(plan => plan ? {plan, xf: planTransform(plan, pad), texture: null, attached: false} : null).filter(Boolean);
-      state.ready = Promise.all(meshes.map(([mesh, plan]) => plan ? paintImagery(T, plan, mesh.material, opts, state, state.imagery.find(s => s.plan === plan)) : 0)).catch(() => 0);
+      const layers = imageryWanted ? [...meshes.map(([mesh, plan]) => plan ? imageryLayer(T, plan, mesh.material, opts, state, state.imagery.find(s => s.plan === plan)) : null),
+        ...far.map(f => f.plan ? imageryLayer(T, f.plan, f.mesh.material, opts, state, null) : null)] : [];
+      state.layers = layers.filter(Boolean);
+      state.ready = imageryWanted ? paintLayers(layers, opts, state, opts.previousImagery) : Promise.resolve([]);
       const attribution = [hm.attribution, imageryWanted ? (opts.imageryAttribution || IMAGERY_ATTRIBUTION) : null].filter(Boolean).join(' · ');
       const heightAt = fine ? (x, z) => {const s = fine.sampleGrid(x, z); return s.inside ? s.y : grid.heightAt(x, z);} : grid.heightAt;
       return result(T, group, heightAt, 'dem', attribution, state);
@@ -473,10 +608,13 @@ export async function loadTerrain(T, origin, opts = {}) {
         g.setAttribute('position', new T.Float32BufferAttribute(positions, 3)); g.setIndex(gridIndices(n, () => true)[0]);
         g.setAttribute('uv', new T.Float32BufferAttribute(planUv(plan, coords), 2)); g.computeVertexNormals();
         const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = 'terrain-flat';mesh.userData.terrain = true;group.add(mesh);
-        group.add(farRing(T, fallbackHeight, flatExtent, centreAt, groundMaterial(T)));
-        group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, imageryZooms: [plan.z], textureSizes: [[plan.width, plan.height]]};
+        const far = addFarRings(T, group, pad, centre, fallbackHeight, flatExtent, opts, true);
+        group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, imageryZooms: [plan.z], textureSizes: [[plan.width, plan.height]],
+          farRadius_m: FAR_RADIUS_M, farImageryZooms: far.map(f => f.plan?.z).filter(Number.isFinite)};
         state.imagery = [{plan, xf: planTransform(plan, pad), texture: null, attached: false}];
-        state.ready = paintImagery(T, plan, mesh.material, opts, state, state.imagery[0]).catch(() => 0);
+        const layers = [imageryLayer(T, plan, mesh.material, opts, state, state.imagery[0]), ...far.map(f => imageryLayer(T, f.plan, f.mesh.material, opts, state, null))];
+        state.layers = layers.filter(Boolean);
+        state.ready = paintLayers(layers, opts, state, opts.previousImagery);
         return result(T, group, fallbackHeight, 'flat-imagery', opts.imageryAttribution || IMAGERY_ATTRIBUTION, state);
       }
     }

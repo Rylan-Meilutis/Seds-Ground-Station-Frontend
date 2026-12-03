@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {gpsToLocal} from '../station_ui/rendering/three/replay-scene.js';
 import {terrariumHeight, decodeTerrariumPixels, decodeHeightmap, loadTerrain, terrainGrid, groundOffset, gridSizeFor, imageryPlan, imageryZoom,
-  curvatureDrop, localToGps, TERRAIN_DEFAULTS} from '../station_ui/rendering/three/terrain.js';
+  curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage} from '../station_ui/rendering/three/terrain.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 const near = (a, b, tol = 1e-6, msg = '') => assert(Math.abs(a - b) <= tol, `${msg} ${a} != ${b} (±${tol})`);
@@ -52,7 +52,7 @@ const slope = (east) => pad[2] + 6 + east * 0.01;
 const slopeDoc = syntheticDoc(pad[0], pad[1], 8000, 65, slope);
 const terrain = await loadTerrain(T, pad, {bundle: {heightmap: JSON.stringify(slopeDoc), offline: true}, fetchJson: () => {throw Error('offline bundle must not fetch');}});
 assert.equal(terrain.source, 'dem');
-assert(terrain.group instanceof T.Group && terrain.group.getObjectByName('terrain-near') && terrain.group.getObjectByName('terrain-far-field'));
+assert(terrain.group instanceof T.Group && terrain.group.getObjectByName('terrain-near') && terrain.group.getObjectByName('terrain-far-mid') && terrain.group.getObjectByName('terrain-far-horizon'));
 assert.equal(terrain.attribution, 'Terrain: test', 'bundle terrain without imagery attributes the DEM only');
 near(terrain.heightAt(0, 0), 6, 0.06, 'pad height');
 near(terrain.heightAt(1000, 0) - terrain.heightAt(0, 0), 10, 0.15, 'slope eastward');
@@ -98,17 +98,20 @@ const fakeCanvas = (w, h) => ({width: w, height: h, getContext: () => ({fillRect
 const flat = await loadTerrain(T, pad, {fetchJson: async () => ({available: false}), fetchTile: async () => ({width: 256, height: 256}), createCanvas: fakeCanvas, maxTiles: 4});
 assert.equal(flat.source, 'flat-imagery');
 assert(flat.attribution.includes('Esri'));
-await flat.ready;
-assert(drawn.length >= 1 && drawn.length <= 4, 'imagery tiles drawn within the budget');
+const flatTiles = await flat.ready;
+assert(flatTiles[0] >= 1 && flatTiles[0] <= 4, `imagery tiles drawn within the budget (${flatTiles})`);
+assert(flatTiles.length === 3 && flatTiles[1] > 0 && flatTiles[2] > 0, `the far rings get their own coarse imagery (${flatTiles})`);
+assert(flat.group.getObjectByName('terrain-far-horizon').material.map, 'horizon imagery attached');
 near(flat.heightAt(0, 0), 0, 1e-9, 'flat at pad altitude');
 assert(flat.group.getObjectByName('terrain-flat').material.map, 'imagery attached');
 flat.dispose();
 // Tiles arriving together are uploaded and redrawn together: the first at once, the rest batched.
 let updates = 0;
 const batched = await loadTerrain(T, pad, {fetchJson: async () => ({available: false}), fetchTile: async () => ({width: 256, height: 256}), createCanvas: fakeCanvas, maxTiles: 9, imageryFlushMs: 1000, onUpdate: () => updates++});
-const tiles = await batched.ready;
+const [tiles, ...ringTiles] = await batched.ready;
 assert(tiles >= 4, `tiles drawn: ${tiles}`);
-assert(updates <= 2, `${tiles} tiles, ${updates} redraws (first tile, then one batch)`);
+// Per texture: the first tile at once, then one batch (plus one when a ring starts from a coarser one).
+assert(updates <= 2 * 3 + 2, `${tiles} + ${ringTiles} tiles, ${updates} redraws (first tile, then one batch, per texture)`);
 assert(batched.group.getObjectByName('terrain-flat').material.map, 'imagery attached');
 batched.dispose();
 console.log('PASS fallback chain: DEM -> flat imagery -> generic, never throwing; imagery redraws batched');
@@ -173,4 +176,41 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   t.dispose();
   assert(t.imagery.every(s => !s.attached && !s.texture), 'disposed textures are not offered');
   console.log('PASS imagery slots for the buildings attach as drawn and clear on dispose');
+}
+
+// ---- the far field reaches the horizon, with coarse imagery rings, and nothing pops to empty
+{
+  const hm = syntheticDoc(pad[0], pad[1], 12000, 129, () => 900);
+  const tiles = [];
+  const canvas = (w, h) => ({width: w, height: h, getContext: () => ({fillRect() {}, drawImage() {}, set fillStyle(v) {}})});
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: hm}, fetchTile: async (z, x, y) => {tiles.push(z);return {width: 256, height: 256};}, createCanvas: canvas});
+  const reach = name => {const p = t.group.getObjectByName(name).geometry.getAttribute('position');let r = 0;for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));return r;};
+  assert(reach('terrain-far-horizon') > FAR_FIELD.radius_m * 0.98, `the ground reaches ${reach('terrain-far-horizon')} m`);
+  // The horizon from 7 km up (the farthest a 3D map camera at 250 km distance tilted down sees past the haze) is inside it.
+  assert(horizonCoverage(7000) <= FAR_FIELD.radius_m, 'the far field covers the horizon from 7 km up');
+  assert(reach('terrain-far-mid') >= 12000 * FAR_FIELD.midScale / 2 && reach('terrain-far-mid') < reach('terrain-far-horizon'));
+  // Normals point up (the rings are lit like the ground).
+  for (const name of ['terrain-far-mid', 'terrain-far-horizon']) {const n = t.group.getObjectByName(name).geometry.getAttribute('normal');assert(n.getY(0) > 0.9 && n.getY(n.count - 1) > 0.9, `${name} faces up`);}
+  const drawnPer = await t.ready;
+  assert.equal(drawnPer.length, 4, 'near, far, middle ring, horizon ring');
+  assert(t.group.userData.farImageryZooms.length === 2 && t.group.userData.farImageryZooms.every(z => z < t.group.userData.imageryZooms[1]), `rings use coarser zooms (${t.group.userData.farImageryZooms})`);
+  // Coarsest first: the horizon's tiles are requested before the near square's.
+  assert(tiles.indexOf(Math.min(...tiles)) < tiles.indexOf(Math.max(...tiles)), 'coarse tiles load first');
+  assert(t.group.userData.triangles <= TERRAIN_DEFAULTS.maxTriangles + 32000, 'the rings add no triangles beyond the old far ring');
+  // A new ground starts from the previous ground's imagery: its textures show before any tile arrives.
+  const sources = t.imagerySources();
+  assert(sources.length === 4 && sources.every(s => s.plan && s.canvas));
+  const draws = [];
+  const canvas2 = (w, h) => ({width: w, height: h, getContext: () => ({fillRect() {}, drawImage: (...a) => draws.push(a), set fillStyle(v) {}})});
+  const moved = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0] + 0.02, pad[1], 12000, 129, () => 900)}, fetchTile: () => new Promise(() => {}), createCanvas: canvas2, previousImagery: sources});
+  for (const name of ['terrain-near', 'terrain-far', 'terrain-far-mid', 'terrain-far-horizon']) assert(moved.group.getObjectByName(name).material.map, `${name} shows the previous imagery while its tiles load`);
+  assert(draws.length > 0 && draws.every(a => a.length === 9), 'drawn from the previous canvases (source rectangles)');
+  moved.dispose();t.dispose();
+  // drawImagerySource: a z12 source into a z13 plan doubles; no overlap draws nothing.
+  const calls = [];const ctx = {drawImage: (...a) => calls.push(a)};
+  const src = {plan: {z: 12, x0: 1000, y0: 2000, x1: 1512, y1: 2512, scale: 1}, canvas: {width: 512, height: 512}};
+  assert(drawImagerySource(ctx, {z: 13, x0: 2200, y0: 4200, x1: 2456, y1: 4456, scale: 1}, src));
+  assert.deepEqual(calls[0].slice(1).map(v => Math.round(v)), [100, 100, 128, 128, 0, 0, 256, 256]);
+  assert.equal(drawImagerySource(ctx, {z: 13, x0: 9000, y0: 9000, x1: 9256, y1: 9256, scale: 1}, src), false);
+  console.log('PASS the far field: imagery rings to 300 km, coarse first, the previous ground shown while tiles load');
 }
