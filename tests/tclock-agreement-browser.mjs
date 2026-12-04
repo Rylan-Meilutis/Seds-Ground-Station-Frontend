@@ -7,9 +7,10 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=(process.env.GS_PREVIEW_URL||'http://127.0.0.1:19096').replace(/\/$/,'');
 const shots=process.env.GS_UI_ARTIFACTS;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
-// "T- 00:04.75" / "T+" + "01:18.40" -> signed milliseconds from T-0.
-const signed=(label,body)=>{const m=/^(\d+):(\d{2})\.(\d{2})$/.exec(body.trim());assert(m,`clock digits: ${body}`);
- const ms=(+m[1]*60+ +m[2])*1000+ +m[3]*10;return label.includes('+')?ms:-ms;};
+// "T- 00:04" / "T+" + "01:18" (whole seconds, as the header shows them) ->
+// signed milliseconds from T-0.
+const signed=(label,body)=>{const m=/^(\d+):(\d{2})$/.exec(body.trim());assert(m,`clock digits: ${body}`);
+ const ms=(+m[1]*60+ +m[2])*1000;return label.includes('+')?ms:-ms;};
 try {
  const page=await browser.newPage({viewport:{width:1280,height:860}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -28,12 +29,16 @@ try {
   await page.waitForFunction(()=>document.querySelector('.gs26-launch-clock-value'));await page.waitForTimeout(600);};
  const agree=async(what,speed,samples=8)=>{let worst=0;
   for(let i=0;i<samples;i++){const s=await sample();const diff=Math.abs(s.barMs-s.headerMs);worst=Math.max(worst,diff);
-   // Each side updates on a 100 ms tick: at most a couple of ticks of playback apart.
-   assert(diff<=speed*200+100,`${what}: bar ${s.bar} vs header ${s.label}${s.value} (${diff} ms apart)`);await page.waitForTimeout(170);}
+   // Each side updates on a 100 ms tick and shows whole seconds: at most a
+   // couple of ticks of playback and one second boundary apart.
+   assert(diff<=speed*200+1000,`${what}: bar ${s.bar} vs header ${s.label}${s.value} (${diff} ms apart)`);await page.waitForTimeout(170);}
   console.log(`${what}: worst ${worst} ms apart`);return worst;};
- // Idle before the countdown: no digits on both, label and value apart.
+ // Idle before the countdown: the countdown length on both, label and value apart.
+ // The header draws before the station's first LaunchClock arrives (dashes
+ // until then); wait for the seeded idle clock, not a fixed time.
+ await page.locator('.gs26-launch-clock-value').first().getByText('00:10',{exact:true}).waitFor({timeout:15000});
  let s=await read();
- assert.equal(s.bar,'T- --:--');assert.equal(`${s.label} ${s.value}`,'T- --:--');
+ assert.equal(s.bar,'T- 00:10');assert.equal(`${s.label} ${s.value}`,'T- 00:10');
  // 1x through the countdown and over T-0.
  await seek(133000);
  s=await sample();assert(s.barMs<0&&s.headerMs<0,`counting down: ${JSON.stringify(s)}`);
@@ -59,7 +64,7 @@ try {
  if(shots)await page.screenshot({path:`${shots}/tclock-agreement-paused.png`});
  // A seek while paused: the new position on both, exactly.
  await seek(136000);
- s=await sample();assert.equal(s.bar,'T- 00:04.00');assert.equal(s.headerMs,s.barMs,`paused seek: ${JSON.stringify(s)}`);
+ s=await sample();assert.equal(s.bar,'T- 00:04');assert.equal(s.headerMs,s.barMs,`paused seek: ${JSON.stringify(s)}`);
  // The flight maxima cards fill in from the rows once the clock counts up
  // (a reconnect at a paused position carries them too).
  await seek(200000);

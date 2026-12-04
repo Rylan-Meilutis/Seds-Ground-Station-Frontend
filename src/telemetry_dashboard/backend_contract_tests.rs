@@ -181,6 +181,20 @@ fn flight_state_frames_show_the_network_state_with_its_detail() {
     assert_eq!(view.text(), "Fill · Nitrous fill");
 }
 
+/// An idle station sends the countdown length with its clock, and the header
+/// shows it (`T- 00:10`) instead of dashes.
+#[test]
+fn an_idle_station_clock_shows_its_countdown_length() {
+    let clock: LaunchClockMsg = decode("launch-clock/get-idle");
+    assert_eq!(clock.kind, LaunchClockKind::Idle);
+    assert_eq!(clock.anchor_timestamp_ms, None);
+    assert_eq!(clock.duration_ms, Some(10_000));
+    assert_eq!(
+        dashboard_settings::launch_clock_display(Some(&clock), Some(1_000), None, false),
+        ("T-", "00:10".to_string())
+    );
+}
+
 #[test]
 fn board_recovery_rows_carry_the_fc_reset_and_station_reasons() {
     for name in [

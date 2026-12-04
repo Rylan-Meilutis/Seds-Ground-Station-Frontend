@@ -15,16 +15,17 @@ pub(super) fn launch_clocks(frames: &[WsInMsg]) -> Vec<crate::telemetry_dashboar
 fn the_launch_clock_follows_the_playback_clock_at_any_speed_seek_and_pause() {
     use crate::telemetry_dashboard::LaunchClockKind;
     let station = LocalStation::new(demo::session(0), EPOCH);
-    // Before the countdown: idle, and the bar shows what the header shows idle.
+    // Before the countdown: idle with the countdown length, as a station sends
+    // it, and the bar shows what the header shows idle.
     assert_eq!(
         station
             .request_at("GET", "/api/launch_clock", None, EPOCH)
             .text(),
-        r#"{"anchor_timestamp_ms":null,"duration_ms":null,"kind":"idle"}"#
+        r#"{"anchor_timestamp_ms":null,"duration_ms":10000,"kind":"idle"}"#
     );
     assert_eq!(
         station.tclock_text(station.playback(EPOCH).position),
-        "T- --:--"
+        "T- 00:10"
     );
     // A seek into the countdown: a held sample of the time left, on the bar too.
     let wall = EPOCH + 1_000;
@@ -46,7 +47,7 @@ fn the_launch_clock_follows_the_playback_clock_at_any_speed_seek_and_pause() {
     );
     assert_eq!(
         station.tclock_text(station.playback(wall).position),
-        "T- 00:04.75"
+        "T- 00:04"
     );
     // 10x: one wall second is ten playback seconds, for the header and the bar alike.
     station.set_speed(10.0, false, wall);
@@ -62,7 +63,7 @@ fn the_launch_clock_follows_the_playback_clock_at_any_speed_seek_and_pause() {
     );
     assert_eq!(
         station.tclock_text(station.playback(wall + 1_000).position),
-        "T+ 00:05.25"
+        "T+ 00:05"
     );
     // Every tick while the clock runs carries a sample.
     let tick = launch_clocks(&frames(&station, wall + 1_100));
@@ -77,7 +78,7 @@ fn the_launch_clock_follows_the_playback_clock_at_any_speed_seek_and_pause() {
     assert_eq!(held.duration_ms, Some(6_250));
     assert_eq!(
         station.tclock_text(station.playback(wall + 60_000).position),
-        "T+ 00:06.25"
+        "T+ 00:06"
     );
 }
 
@@ -248,5 +249,17 @@ fn a_bundles_station_positions_place_the_station_markers() {
         demo.request_at("GET", "/api/antenna/status", None, EPOCH)
             .status,
         404
+    );
+}
+
+#[test]
+fn a_recording_without_a_countdown_length_shows_no_digits_while_idle() {
+    // A recording's Launch is T-0: no countdown length to show before it.
+    let station = LocalStation::new(bundle::open("flight.gsreplay", BUNDLE).unwrap(), EPOCH);
+    assert_eq!(station.idle_countdown_ms(), None);
+    assert_eq!(
+        station.tclock_text(i64::MIN / 4),
+        "T- --:--",
+        "idle before the recording's Launch"
     );
 }

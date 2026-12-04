@@ -65,6 +65,8 @@ pub(crate) const COVERED: &[&str] = &[
     // live_activity/tests.rs: the lock-screen readings the station names.
     "layout/live-summary",
     "flight-state/get-fill",
+    // backend_contract_tests.rs `an_idle_station_clock_shows_its_countdown_length`.
+    "launch-clock/get-idle",
     // Flight plans and loss-of-signal prediction: flight_plans.rs and
     // los_prediction.rs `decodes_the_backend_fixtures`.
     "flight-plans/bundle-manifest",

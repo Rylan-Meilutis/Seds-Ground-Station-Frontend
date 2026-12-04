@@ -169,11 +169,20 @@ impl LocalStation {
         }
     }
 
+    /// The countdown length an idle clock carries, as a station's idle
+    /// `LaunchClock` does: none for a recording, whose Launch is T-0.
+    pub(crate) fn idle_countdown_ms(&self) -> Option<i64> {
+        Some(self.countdown_ms()).filter(|ms| *ms > 0)
+    }
+
     /// The T clock at a playback position as the dashboard header shows it.
     pub(crate) fn tclock_text(&self, pos: i64) -> String {
-        use super::super::super::tclock::{idle_clock_text, launch_clock_text};
+        use super::super::super::tclock::{launch_clock_text, no_launch_clock_text};
         match self.tclock_at(pos) {
-            TClock::Idle => idle_clock_text(),
+            TClock::Idle => self
+                .idle_countdown_ms()
+                .map(|length| launch_clock_text(false, length))
+                .unwrap_or_else(no_launch_clock_text),
             TClock::Minus(left) => launch_clock_text(false, left),
             TClock::Plus(elapsed) => launch_clock_text(true, elapsed),
         }
@@ -193,7 +202,7 @@ impl LocalStation {
                 json!({"kind": "t_plus", "anchor_timestamp_ms": null, "duration_ms": elapsed})
             }
             TClock::Idle => {
-                json!({"kind": "idle", "anchor_timestamp_ms": null, "duration_ms": null})
+                json!({"kind": "idle", "anchor_timestamp_ms": null, "duration_ms": self.idle_countdown_ms()})
             }
         }
     }
