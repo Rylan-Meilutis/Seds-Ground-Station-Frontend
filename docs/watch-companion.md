@@ -274,8 +274,8 @@ shows the state: on the Apple Watch it is the top-leading toolbar item of
 the Actions tab, in the row of the time (a layout slot of its own, never an
 overlay); on Wear OS it leads the header row of each Actions screen, before
 the section title. Closed and orange: locked; open and green: unlocked.
-While locked, every action button on the watch (Actions tab, dashboard,
-cards) that could otherwise be pressed is dimmed with a lock badge in front
+While locked, every action button on the watch but Abort (Actions tab,
+dashboard, cards) that could otherwise be pressed is dimmed with a lock badge in front
 of its name ("Actions locked"); a button disabled for another reason keeps
 that reason. Tapping a locked button, or the glyph, asks "Unlock actions?"
 ("Locks again after 60 s or when the app leaves the screen.", Unlock /
@@ -289,13 +289,16 @@ phone push or settings sync can unlock it; the key of the earlier stored
 on/off switch (`gs26_actions_enabled`) is deleted at start. It is never
 changed by the crown or rotary input (they page the grid).
 `DirectLink.send`, the only way a command leaves the watch (the phone
-relays none), refuses while locked before anything is sent (`commandGate`).
+relays none), refuses every command but Abort while locked before anything
+is sent (`commandGate(actionsUnlocked:abort:)`).
 
-**Abort under the lock.** Abort keeps its rules: while locked it is
-disabled like every button (as it was while the earlier switch was off);
-once unlocked it is never disabled by the station's policy or stale data
-and its Confirm is live at once (`confirmArmDelayMs(abort: true) == 0`).
-Tapping a locked Abort asks to unlock and then opens its confirm step.
+**Abort bypasses the lock.** A manual Abort is never delayed: the lock
+never dims or badges Abort and never asks to unlock for it; a tap goes
+straight to its confirm step, whose Confirm is live at once
+(`confirmArmDelayMs(abort: true) == 0`), and `commandGate` lets it through
+locked or not. Abort keeps its other rules: never disabled by the station's
+policy or stale data, disabled only when the account cannot send it at all
+(`unavailable`) or the direct link is not set up.
 
 **Actions screen layout.** Each screen shows the section title (fixed
 13 pt; "n/m" at its end when there are several screens) and up to six
@@ -714,8 +717,8 @@ Tapping a button expands it into Cancel and Confirm with the exact command
 ("Sends Dump") and the station's button text on Confirm (no description
 text). Confirm is inert for 0.5 s so a double tap cannot send, except
 Abort's, which is live at once; Abort is never disabled by the station's
-policy, only while the watch's actions are locked or when the account
-cannot send it at all (`unavailable`). Each
+policy or the watch's Actions lock, only when the account cannot send it
+at all (`unavailable`). Each
 button is the action's name on one line, the rows filling the screen; a disabled
 one is dimmed, and tapping it opens the confirm step with its reason and
 Confirm disabled. Haptics on send

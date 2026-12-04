@@ -4,8 +4,9 @@ import Foundation
 // Wear OS core `ActionsLock.kt` (docs/watch-companion.md "Page actions").
 
 /// The watch's Actions lock. Locked is the safe state and the state on every
-/// launch: every action button is dimmed with a lock badge, and
-/// `commandGate` refuses every press before anything is sent, on any path.
+/// launch: every action button but Abort is dimmed with a lock badge, and
+/// `commandGate` refuses every press but Abort before anything is sent, on
+/// any path. Abort bypasses the lock: a manual Abort is never delayed.
 /// The user unlocks with a deliberate tap and the "Unlock actions?" prompt
 /// (from the lock glyph or a locked button); it locks again by itself
 /// `relockAfterMs` after the unlock, when the app goes to the background, or
@@ -62,9 +63,10 @@ public enum UnlockPrompt {
 
 /// The last check before a command leaves the watch: nil lets it go,
 /// otherwise the refusal to show. The watch sends commands only itself
-/// (`POST /api/command` with its token); the phone relays none.
-public func commandGate(actionsUnlocked: Bool) -> ActionResult? {
-    actionsUnlocked ? nil : ActionResult(.refused, "Not sent: actions are locked on this watch.")
+/// (`POST /api/command` with its token); the phone relays none. Abort
+/// passes whatever the lock: a manual Abort is never delayed.
+public func commandGate(actionsUnlocked: Bool, abort: Bool) -> ActionResult? {
+    actionsUnlocked || abort ? nil : ActionResult(.refused, "Not sent: actions are locked on this watch.")
 }
 
 // MARK: Grid

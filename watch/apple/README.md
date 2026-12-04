@@ -5,9 +5,9 @@ scroll or page vertically: a dashboard (state, T-clock, link, alerts,
 highlighted data and actions), the data cards, an Actions tab with every
 watch action the station offers (six per screen, each button the name on
 one line, each with a Confirm/Cancel step that shows the command; the
-actions are locked on every launch: the lock glyph in the top-leading
-toolbar slot asks "Unlock actions?", and they lock again after 60 s or in
-the background), an
+actions but Abort are locked on every launch: the lock glyph in the
+top-leading toolbar slot asks "Unlock actions?", and they lock again after
+60 s or in the background; Abort bypasses the lock), an
 auto-cycle page, a recovery compass over a cached station map (tiles sent
 by the phone with `transferFile`; as in a maps app: drag to pan, the
 Digital Crown zooms, double tap to zoom in at the finger, a swipe from the

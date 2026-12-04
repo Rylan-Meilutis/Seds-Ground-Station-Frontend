@@ -128,7 +128,9 @@ private val Ok = Color(0xFF66BB6A)
  *
  * While the watch's Actions lock is locked, a button that could otherwise be
  * pressed is dimmed with a lock badge; tapping it asks "Unlock actions?"
- * ([UnlockPanel]) and, once unlocked, opens its confirm step.
+ * ([UnlockPanel]) and, once unlocked, opens its confirm step. Abort bypasses
+ * the lock: never dimmed or badged by it, a tap goes straight to its confirm
+ * step (Confirm live at once), and the send passes `commandGate` locked or not.
  *
  * [fixedRows]: the Actions tab's grid (at most this many rows), filling its
  * area (core `ActionGridLayout`: a lone Abort takes all of it); null lays the
@@ -182,7 +184,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
         interaction++
     }
     // A locked button asks to unlock first; after the unlock it opens its
-    // confirm step as usual (Abort's Confirm is live at once).
+    // confirm step as usual. Abort is never locked: straight to its step.
     val tap: (PageAction) -> Unit = { action -> if (ctx.state(action).locked) unlockFor = action else expand(action) }
     val send: (PageAction) -> Unit = send@{ action ->
         if (!armed || sending || result != null || open?.cmd != action.cmd) return@send
@@ -191,7 +193,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
         sending = true
         Haptics.play(context, Haptics.Kind.CLICK)
         scope.launch {
-            val outcome = ctx.link.direct.send(action.cmd)
+            val outcome = ctx.link.direct.send(action.cmd, action.abort)
             sending = false
             Haptics.play(
                 context,

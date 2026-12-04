@@ -107,7 +107,7 @@ class Actions(unittest.TestCase):
         self.assertIn("@Volatile private var unlockedAtMs: Long? = null", core)
         self.assertIn("const val RELOCK_AFTER_MS = 60_000L", core)
         tests = read(CORE_TESTS / "ActionsLockTest.kt")
-        for name in ["fun startsLockedAndRelocksAfterSixtySeconds()", "fun lockedButtonsShowTheLockAndAbortKeepsItsRules()",
+        for name in ["fun startsLockedAndRelocksAfterSixtySeconds()", "fun lockedButtonsShowTheLockAndAbortBypassesIt()",
                      "fun nothingOverlapsOnAnyScreen()", "fun theLockIsNeverStoredOrSynced()"]:
             self.assertIn(name, tests)
         # The tab's context has no default that could unlock actions.

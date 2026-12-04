@@ -21,7 +21,7 @@ final class DirectLink: ObservableObject {
     @Published private(set) var polling = false
     /// The watch's Actions lock (WatchCore `ActionsLock`): locked on every
     /// launch, held in memory only (never stored or synced). Locked: `send`
-    /// refuses every command (WatchCore `commandGate`); this is the only way
+    /// refuses every command but Abort (WatchCore `commandGate`); this is the only way
     /// a command leaves the watch. Locks again by itself 60 s after the
     /// unlock and when the app goes to the background (RootView).
     @Published private(set) var actionsUnlocked = false
@@ -189,10 +189,11 @@ final class DirectLink: ObservableObject {
 
     /// Sends one page action; `done` runs on the main queue. The caller has
     /// already shown the confirmation; this never retries (a retry could
-    /// send the command twice).
-    func send(_ cmd: String, done: @escaping (ActionResult) -> Void) {
-        // The watch's Actions lock is locked: nothing leaves the watch.
-        if let refused = commandGate(actionsUnlocked: actionsLock.isUnlocked(nowMs: Self.uptimeMs())) {
+    /// send the command twice). `abort`: the action is Abort, which the
+    /// Actions lock never holds back.
+    func send(_ cmd: String, abort: Bool, done: @escaping (ActionResult) -> Void) {
+        // The watch's Actions lock is locked: nothing but Abort leaves the watch.
+        if let refused = commandGate(actionsUnlocked: actionsLock.isUnlocked(nowMs: Self.uptimeMs()), abort: abort) {
             done(refused)
             return
         }
