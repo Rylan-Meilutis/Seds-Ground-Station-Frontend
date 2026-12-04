@@ -4,6 +4,13 @@
 // `position:fixed; inset:0; z-index:9999` style and the normal one, so leaving full screen kept it
 // fixed over the page. The card's look is now in classes; this checks the layout really returns.
 // Demo mode at /preview of the web bundle; no station.
+//
+// The demo's page above the map changes while it starts: about a second after the map shows, the
+// header's "Warnings: ?" becomes "Warnings: 2" with a row of warnings, 30 px taller on a phone,
+// which moves and shortens the map card. Measured before that, "the card is back where it was"
+// failed with nothing wrong in full screen. So the round trip starts once the page has settled
+// (the card's place unchanged for a second), and the card is compared with where it was only while
+// the page pane around it is unchanged; it must always fill its pane.
 import assert from 'node:assert/strict';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = (process.env.GS_PREVIEW_URL || 'http://127.0.0.1:19096').replace(/\/$/, '');
@@ -16,8 +23,19 @@ const card = page => page.evaluate(() => {
   const pr = c.parentElement.getBoundingClientRect();
   return {parent: [pr.x, pr.y, pr.width, pr.height].map(Math.round), id: c.id, position: cs.position, zIndex: cs.zIndex, rect: [r.x, r.y, r.width, r.height].map(Math.round), pressed: b.dataset.mapFullscreen, buttonHit: !!hit && b.contains(hit)};
 });
+/** Waits until the card's place and size have not changed for a second (the demo's header settled). */
+async function settled(page) {
+  let last = '', same = 0;
+  for (let i = 0; i < 300 && same < 10; i++) {
+    const now = JSON.stringify(await card(page).then(c => [c.rect, c.parent]));
+    same = now === last ? same + 1 : 0;last = now;
+    await page.waitForTimeout(100);
+  }
+  assert(same >= 10, 'the page settles');
+}
 async function roundTrip(page, label, tap) {
   const press = () => tap ? page.locator('[data-map-fullscreen]').tap() : page.locator('[data-map-fullscreen]').click();
+  await settled(page);
   const before = await card(page);
   assert.equal(before.position, 'static', `${label}: the card starts in the page`);
   await press();
@@ -32,7 +50,9 @@ async function roundTrip(page, label, tap) {
   const after = await card(page);
   assert.equal(after.position, 'static', `${label}: leaving full screen puts the card back in the page (was ${after.position})`);
   assert.equal(after.zIndex, 'auto', `${label}: no full-screen z-index left`);
-  assert.deepEqual(after.rect, before.rect, `${label}: the card is back where it was`);
+  // Where it was, unless the page around it changed meanwhile (then its pane is the reference).
+  if (after.parent.join() === before.parent.join()) assert.deepEqual(after.rect, before.rect, `${label}: the card is back where it was`);
+  else console.log(`${label}: the page around the map changed during the round trip (pane ${before.parent} -> ${after.parent})`);
   assert.deepEqual(after.rect, after.parent, `${label}: the card fills its page pane again`);
   assert.equal(after.id, 'map-card');
   // Twice in a row works too.
