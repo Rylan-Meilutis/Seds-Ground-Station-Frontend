@@ -609,14 +609,15 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  function redraw(){
   if(disposed||contextLost||!dirty||!container.isConnected||document.hidden)return;
   const w=Math.max(1,container.clientWidth),h=Math.max(1,container.clientHeight);if(w!==width||h!==height){width=w;height=h;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();}
-  const pose=placeCamera();scaleMarkers();
+  const pose=placeCamera();scaleMarkers();let uploads=false;
+  // The clipmap's new tiles go into its textures a few a frame (terrain.js ImageryClipmap.upload).
   if(clipmap&&terrain&&!terrain.fallback){const e=camera.position,moved=clipmap.update({eye:[e.x,e.y,e.z],target:pose.target,ground:heightAt(e.x,e.z),fovDeg:camera.fov,heightPx:h*renderer.getPixelRatio()});
-   if((moved||clipDirty)&&buildings){const slot=clipmap.slotAt(pose.target[0],pose.target[2]),own=terrain.imagery||[];buildings.setImagery(slot?[slot,own.at(-1)].filter(Boolean):own);}clipDirty=false;const zooms=clipmap.info().map(l=>l.z).join(',');if(canvas.dataset.clipZooms!==zooms)canvas.dataset.clipZooms=zooms;}locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
+   if((moved||clipDirty)&&buildings){const slot=clipmap.slotAt(pose.target[0],pose.target[2]),own=terrain.imagery||[];buildings.setImagery(slot?[slot,own.at(-1)].filter(Boolean):own);}clipDirty=false;const zooms=clipmap.info().map(l=>l.z).join(',');if(canvas.dataset.clipZooms!==zooms)canvas.dataset.clipZooms=zooms;uploads=clipmap.upload(renderer);}locator.visible=camera.position.distanceTo(vehicle.group.position)>vehicle.length_m*25;const far=Math.max(4e6,camera.position.y*20);if(camera.far!==far){camera.far=far;camera.updateProjectionMatrix();}
   // Buildings around what the camera looks at, a few tiles more per frame until done.
   const centre={x:pose.target[0],z:pose.target[2]},pending=buildings?buildings.update(centre,camera.position.distanceTo(tmp.set(...pose.target))):false;
   if(buildings)canvas.dataset.buildingsShown=String(buildings.group.visible?buildings.stats.shown:0);
   renderer.render(scene,camera);canvas.dataset.rendered='true';dirty=false;
-  if(pending)request();
+  if(pending||uploads)request();
  }
  function request(){dirty=true;canvas.dataset.rendered='false';controls?.update(view.mode!=='orbit',replayBearing(view.theta));if(!raf)raf=requestAnimationFrame(()=>{raf=0;redraw();});}
  // Follow (the default) and the other tracking cameras keep the rocket in view; the free view

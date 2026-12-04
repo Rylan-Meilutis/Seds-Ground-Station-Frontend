@@ -1736,13 +1736,39 @@ only the new row; a small move fetches nothing. No level is made at or under
 the zoom of the ground's own square texture, so seen from high up there are
 fewer levels, or none. The ground's shader picks per pixel the finest level
 that has its tile drawn there (each level's texels start transparent; its edge
-fades over 3 %), so coarser imagery shows while finer tiles load and nothing
-turns blank; it composites finest first and stops once a pixel is covered, so
-most pixels read one texture. Budget: the four levels are 4 M texels
+fades into the next coarser level over the outer 12 % of its side,
+`CLIPMAP.edge`), so coarser imagery shows while finer tiles load, nothing turns
+blank and no level ends on a hard edge; it composites finest first and stops
+once a pixel is covered, so most pixels read one texture. A level's texture
+wraps: a tile sits at its column and row modulo 4, so a level that moves keeps
+its other tiles where they are, clears only the slots it left and uploads only
+the new tiles, 256 px each, at most four a frame (`CLIPMAP.uploadsPerFrame`;
+clears are never held back, so a slot never shows the tile it had before),
+straight into the GPU texture with mipmaps made once after the frame's last
+copy. Turning the camera used to redraw and re-upload whole 1,024 px canvases
+for every level that moved, in one frame. Phones use 2× anisotropic filtering,
+other devices 4×. Budget: the four levels are 4 M texels
 (the 2,048 px near texture they replace was the same) and at most 64 tiles (its
 8 × 8 too); triangles and draw calls are unchanged, and placing the levels is a
 few lines of arithmetic per frame (the view still draws only on change). Roofs
-take the level over the view centre (`roofImagery`). `data-clip-zooms` on the
+take the level over the view centre (`roofImagery`; a level's slot carries its
+wrap offset, `wrap`).
+
+**One colour, no seams.** The station's imagery comes from different sources at
+different zooms (Esri World Imagery: a dark green satellite mosaic up to about
+z12, paler aerial photos from z13), so the middle ring showed as a band of
+another colour beyond the DEM square, and the square as a pale patch in it,
+meeting on a hard edge. Each ground texture now fades into the next coarser one
+over the outer eighth of its side (`OUTER_BAND`: the DEM square's into the
+middle ring's, that into the horizon's, and without a clipmap the near texture
+into the square's), and each is given a tone (`TONE`): once a texture is drawn
+its colour is read on a 48 × 48 grid, and it is scaled (the ratio of the mean
+luminances, 0.25 to 4) and offset (per channel, linear light) to the mean colour
+of its finer neighbour where both have imagery, the DEM square's texture being
+the reference; the clipmap's levels take the tone of the ground under their
+tiles. The detail's contrast scales evenly and no channel's noise is
+amplified alone. `opts.tone: false` (view and `loadTerrain`) keeps each zoom's
+own colour. `data-clip-zooms` on the
 view lists the levels' zooms and `view.imageryZoomAt(x, y)` the zoom drawn at a
 screen point. The finer DEM follows the camera the same way: the view names the
 block (a quarter of the ground's side, on its grid, snapped to 8 cells) under
@@ -2078,7 +2104,10 @@ the near texture is left out and `result.setNear(doc)` /
 (the encoded tile, null when the station has none: tiles then go through
 `tileCache`, keyed with `cacheVersion`), `previousImagery`. Also exported:
 `TileCache` / `tileCache` / `TILE_CACHE_BYTES`, `ImageryClipmap` / `CLIPMAP` /
-`clipmapLayout` (where its levels go for a camera), `FAR_FIELD`, `farRings`,
+`clipmapLayout` (where its levels go for a camera; `upload(renderer)` copies
+waiting tiles into its textures, called each frame before drawing), `patchGround`
+/ `outerBlend` / `OUTER_BAND` (the ground shader's levels, outer blend and tone),
+`TONE` / `toneGridOf` / `toneOf` / `toneFit` (the tone match), `FAR_FIELD`, `farRings`,
 `drawImagerySource`,
 `groundOffset(positions, heightAt)` (the vertical shift that puts a track's
 lowest point on the ground, at most 300 m), `decodeHeightmap`,
@@ -2137,12 +2166,17 @@ that zoom; the rest came from coarser cached tiles and are smoother).
 Tests: `tests/terrain.test.mjs` (true scale: a 2,000 m synthetic cone at
 60° N is drawn 2,000 m tall with a vertex exactly at its summit and slopes,
 where the station's grid frame puts it; the near grid and its seam, the imagery
-slots, the clipmap's layout, whole-tile moves and fetches, the finer DEM block
+slots, the clipmap's layout, whole-tile moves and fetches, wrapped slots and
+uploads a few a frame, clears first, the tone match, tile requests that never
+answer given up and asked again, the finer DEM block
 moved and stitched), `tests/map-3d-lod-browser.mjs` (an iPhone-sized low tilt:
 the zoom at the bottom of the screen is at least the centre's, which is at least
 the far ground's, in the view's state and in the pixels; without the clipmap
 the order fails; small moves fetch nothing; only the station's zooms are asked
-for; the finer DEM follows the camera without a crack), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
+for; the finer DEM follows the camera without a crack; with Esri's two tones the
+ground changes colour gradually from the bottom of the screen to the horizon,
+no step where the square meets the middle ring, and the far ground has the near
+ground's colour, which it does not without the tone match), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
 facade texture, walls, gables and pitched roofs, the roof imagery transform),
 `tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on
 the terrain, the switch, far-out hiding, no on-map attribution),

@@ -537,7 +537,7 @@ function emptyTexture(T) {const t = new T.DataTexture(new Uint8Array(4), 1, 1); 
 export function buildingsMaterial(T, facades) {
   const empty = emptyTexture(T);
   const uniforms = {facadeMap: {value: facades}, imageryNear: {value: empty}, imageryFar: {value: empty},
-    nearXf: {value: new T.Matrix3()}, farXf: {value: new T.Matrix3()}, imageryOn: {value: new T.Vector2(0, 0)}};
+    nearXf: {value: new T.Matrix3()}, farXf: {value: new T.Matrix3()}, imageryOn: {value: new T.Vector2(0, 0)}, nearWrap: {value: new T.Vector3(0, 0, 0)}};
   const material = new T.MeshLambertMaterial({color: 0xffffff, side: T.DoubleSide});
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -552,6 +552,7 @@ uniform sampler2D imageryFar;
 uniform mat3 nearXf;
 uniform mat3 farXf;
 uniform vec2 imageryOn;
+uniform vec3 nearWrap;
 varying vec3 vTint;
 varying vec2 vLook;
 varying vec2 vFacadeUv;
@@ -565,7 +566,10 @@ vec2 gsNdx = dFdx(gsNearUv), gsNdy = dFdy(gsNearUv), gsFdx = dFdx(gsFarUv), gsFd
 vec2 gsUdx = dFdx(vFacadeUv), gsUdy = dFdy(vFacadeUv);
 vec4 gsPhoto = vec4(0.0);
 if (vLook.y > 0.5) {
-  if (imageryOn.x > 0.5 && gsInside(gsNearUv) > 0.5) gsPhoto = textureGrad(imageryNear, gsNearUv, gsNdx, gsNdy);
+  // A clipmap level's texture wraps, rows top-down (terrain.js ImageryClipmap): read at its offset.
+  if (imageryOn.x > 0.5 && gsInside(gsNearUv) > 0.5) gsPhoto = nearWrap.z > 0.5
+    ? textureGrad(imageryNear, vec2(gsNearUv.x + nearWrap.x, nearWrap.y + 1.0 - gsNearUv.y), vec2(gsNdx.x, -gsNdx.y), vec2(gsNdy.x, -gsNdy.y))
+    : textureGrad(imageryNear, gsNearUv, gsNdx, gsNdy);
   if (gsPhoto.a < 0.75 && imageryOn.y > 0.5 && gsInside(gsFarUv) > 0.5) gsPhoto = textureGrad(imageryFar, gsFarUv, gsFdx, gsFdy);
 }
 vec3 gsColour;
@@ -576,7 +580,7 @@ else {
 }
 diffuseColor.rgb *= gsColour;`);
   };
-  material.customProgramCacheKey = () => 'gs26-buildings-2';
+  material.customProgramCacheKey = () => 'gs26-buildings-3';
   material.userData.uniforms = uniforms;
   material.userData.empty = empty;
   return material;
@@ -631,6 +635,7 @@ export class BuildingsLayer {
       if (s?.attached && s.texture && Array.isArray(s.xf)) {
         if (tex.value !== s.texture) tex.value = s.texture;
         const [a, b, c, d, e, f] = s.xf; xf.value.set(a, b, c, d, e, f, 0, 0, 1); on[i] = 1;
+        if (i === 0) u.nearWrap.value.set(s.wrap?.[0] || 0, s.wrap?.[1] || 0, s.wrap ? 1 : 0);
       } else if (tex.value !== this.material.userData.empty) tex.value = this.material.userData.empty;
     });
     u.imageryOn.value.set(on[0], on[1]);
