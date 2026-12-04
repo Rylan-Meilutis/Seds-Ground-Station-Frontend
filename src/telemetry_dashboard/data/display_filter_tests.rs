@@ -417,9 +417,9 @@ fn row(data_type: &str, sender: &str, at: i64, value: f32) -> TelemetryRow {
 
 #[test]
 fn a_readout_shows_the_filtered_latest_value_only_for_the_row_it_saw() {
-    let _guard = TEST_GUARD
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    // The installed filters and their latest values are global; a reset
+    // of the latest store elsewhere drops those values.
+    let _guard = crate::telemetry_dashboard::latest_telemetry_test_guard();
     let source = "FILTER_TEST_LATEST";
     install_specs_for_tests(&[(source, FilterSpec::ExponentialAverage { alpha: 0.5 })]);
     observe_live_rows(&[row(source, "GB", 1_000, 0.0), row(source, "VB", 1_000, 4.0)]);
@@ -445,9 +445,9 @@ fn a_readout_shows_the_filtered_latest_value_only_for_the_row_it_saw() {
 
 #[test]
 fn a_reseed_restarts_the_filters_from_the_snapshot() {
-    let _guard = TEST_GUARD
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    // The installed filters and their latest values are global; a reset
+    // of the latest store elsewhere drops those values.
+    let _guard = crate::telemetry_dashboard::latest_telemetry_test_guard();
     let source = "FILTER_TEST_RESEED";
     install_specs_for_tests(&[(source, FilterSpec::ExponentialAverage { alpha: 0.5 })]);
     // Out of order in the snapshot: filtered in time order.

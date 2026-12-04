@@ -657,12 +657,10 @@ fn combined_canvas_paths_join_chunk_carry_segments_into_one_stroke() {
 
 #[test]
 fn a_display_filter_change_rebuilds_the_chart_from_its_kept_rows() {
-    use crate::telemetry_dashboard::display_filter::{
-        FilterSpec, TEST_GUARD, install_specs_for_tests,
-    };
-    let _guard = TEST_GUARD
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
+    use crate::telemetry_dashboard::display_filter::{FilterSpec, install_specs_for_tests};
+    // The installed filters and their latest values are global; a reset
+    // of the latest store elsewhere drops those values.
+    let _guard = crate::telemetry_dashboard::latest_telemetry_test_guard();
     let source = "FILTER_TEST_CHART";
     let mut cache = super::ChartsCache::new();
     let key = super::ChartSeriesKey::from_query(source);
