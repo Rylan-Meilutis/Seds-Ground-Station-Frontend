@@ -394,6 +394,23 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   console.log('PASS tone: the coarse mosaic is matched to the photos (mean colour, bounded scale), chains outward, none without overlap');
 }
 
+// ---- a tile's tone is read from a CPU canvas: a GPU canvas's read waits for the GPU's queued frames
+{
+  const reads = [];
+  const canvas = (w2, h2) => {
+    let options = null;
+    return {width: w2, height: h2, getContext: (kind, o) => {options = o;return {clearRect() {}, drawImage() {}, fillRect() {},
+      getImageData: (x, y, w3, h3) => {reads.push(options);return {data: new Uint8Array(w3 * h3 * 4).fill(255)};}};}};
+  };
+  const clip = new ImageryClipmap(T, {createCanvas: canvas, imageryFlushMs: 0});
+  clip.configure([43.0008, -78.789, 180], {fetchTile: async () => ({width: 256, height: 256}), maxImageryZoom: 17});
+  clip.update({eye: [0, 365, 2980], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266});
+  for (let i = 0; i < 50 && (clip.queue.length || clip.running); i++) await new Promise(r => setTimeout(r, 5));
+  assert(reads.length >= 64 && reads.every(o => o?.willReadFrequently === true), `every tile's tone read is from a willReadFrequently canvas (${reads.length})`);
+  clip.dispose();
+  console.log('PASS tone reads: from CPU canvases, never a GPU read-back per tile');
+}
+
 // ---- a tile request that never answers holds no loader: given up, asked for again (the iOS stall)
 {
   const asked = new Map();let hang = true;
