@@ -21,8 +21,8 @@ fn clock_text_counts_down_to_the_demo_ignition() {
     let station = LocalStation::new(demo::session(0), 0);
     assert_eq!(
         station.tclock_text(100_000),
-        "T- 00:10.00",
-        "before the countdown: the countdown length, as the header shows idle"
+        "T- --:--",
+        "before the countdown: no digits, as the header shows idle"
     );
     assert_eq!(station.tclock_text(130_000), "T- 00:10.00");
     assert_eq!(station.tclock_text(135_250), "T- 00:04.75");

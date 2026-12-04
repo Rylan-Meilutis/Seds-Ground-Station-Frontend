@@ -264,11 +264,10 @@ pub(in crate::telemetry_dashboard) fn LaunchClockBadge(
     let display = match (clock.as_ref(), now_ms) {
         (Some(clock), Some(now_ms)) => match clock.kind {
             LaunchClockKind::Idle if tminus_zero_latched => format_launch_clock_delta(0),
-            LaunchClockKind::Idle => format_launch_clock_delta(
-                clock
-                    .duration_ms
-                    .unwrap_or(DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS),
-            ),
+            // No countdown is running: no digits to count from.
+            LaunchClockKind::Idle => {
+                crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
+            }
             LaunchClockKind::TMinus => format_launch_clock_delta(
                 monotonic_tminus_display_ms(clock, Some(now_ms)).unwrap_or(0),
             ),
@@ -297,13 +296,11 @@ pub(in crate::telemetry_dashboard) fn LaunchClockBadge(
                 .unwrap_or_else(|| {
                     crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
                 }),
-            LaunchClockKind::Idle => format_launch_clock_delta(
-                clock
-                    .duration_ms
-                    .unwrap_or(DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS),
-            ),
+            LaunchClockKind::Idle => {
+                crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
+            }
         },
-        (None, _) => format_launch_clock_delta(DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS),
+        (None, _) => crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string(),
     };
 
     let value_color = if display.starts_with("--:--") {
@@ -319,13 +316,12 @@ pub(in crate::telemetry_dashboard) fn LaunchClockBadge(
         style {{"@keyframes gs26-queued-clock {50% {opacity:.35}} .gs26-launch-queued {animation:gs26-queued-clock 1s steps(2,start) infinite} @media(prefers-reduced-motion:reduce){.gs26-launch-queued{animation:none;outline:2px solid #e6b85c}}"}}
         span { class: if *queued.read() {"gs26-launch-clock gs26-launch-queued"}else{"gs26-launch-clock"},
             title:if *queued.read() {"Launch queued for QD acknowledgement and settling"}else{"Launch clock"},
-            span { "({label}:" }
+            span { class: "gs26-launch-clock-label", "{label}" }
             span {
                 class: "gs26-launch-clock-value",
                 style: "color:{value_color};",
                 "{display}"
             }
-            span { ")" }
         }
     }
 }

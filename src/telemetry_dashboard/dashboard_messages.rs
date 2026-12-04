@@ -289,8 +289,6 @@ pub(super) struct LaunchClockMsg {
     pub(super) duration_ms: Option<i64>,
 }
 
-pub(super) const DEFAULT_LAUNCH_COUNTDOWN_DURATION_MS: i64 = tclock::DEFAULT_COUNTDOWN_MS;
-
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RecordingStatusMsg {
     pub(super) mode: String,

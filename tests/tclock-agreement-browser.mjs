@@ -7,7 +7,7 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=(process.env.GS_PREVIEW_URL||'http://127.0.0.1:19096').replace(/\/$/,'');
 const shots=process.env.GS_UI_ARTIFACTS;
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY});
-// "T- 00:04.75" / "(T+:" + "01:18.40" -> signed milliseconds from T-0.
+// "T- 00:04.75" / "T+" + "01:18.40" -> signed milliseconds from T-0.
 const signed=(label,body)=>{const m=/^(\d+):(\d{2})\.(\d{2})$/.exec(body.trim());assert(m,`clock digits: ${body}`);
  const ms=(+m[1]*60+ +m[2])*1000+ +m[3]*10;return label.includes('+')?ms:-ms;};
 try {
@@ -31,9 +31,9 @@ try {
    // Each side updates on a 100 ms tick: at most a couple of ticks of playback apart.
    assert(diff<=speed*200+100,`${what}: bar ${s.bar} vs header ${s.label}${s.value} (${diff} ms apart)`);await page.waitForTimeout(170);}
   console.log(`${what}: worst ${worst} ms apart`);return worst;};
- // Idle before the countdown: the countdown length on both.
- let s=await sample();
- assert.equal(s.bar,'T- 00:10.00');assert.equal(`${s.label}${s.value}`,'(T-:00:10.00');
+ // Idle before the countdown: no digits on both, label and value apart.
+ let s=await read();
+ assert.equal(s.bar,'T- --:--');assert.equal(`${s.label} ${s.value}`,'T- --:--');
  // 1x through the countdown and over T-0.
  await seek(133000);
  s=await sample();assert(s.barMs<0&&s.headerMs<0,`counting down: ${JSON.stringify(s)}`);
