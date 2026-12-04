@@ -91,16 +91,22 @@ try {
    row.innerHTML='<button data-safety-control="true" style="width:120px">Cancel Launch</button><button id="nav-test-plain" style="width:120px">Plain</button>';
    document.querySelector('.gs26-dashboard-shell').appendChild(row);
    const at=e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);};
-   const out={safety:at(row.firstChild)===row.firstChild,plain:at(row.lastChild)?.className};row.remove();return out;
+   // The drawer now reaches the bottom of the screen: a plain control there is under the veil or the drawer.
+   const plain=at(row.lastChild);const out={safety:at(row.firstChild)===row.firstChild,plain:plain?.closest('#gs26-sidebar-navigation')?'drawer':plain?.className};row.remove();return out;
   });
   assert(lifted.safety,'a safety control in another row is tappable over the veil');
-  assert.equal(lifted.plain,'gs26-navigation-backdrop','other controls in that row stay under the veil');
+  assert(['gs26-navigation-backdrop','drawer'].includes(lifted.plain),'other controls in that row stay under the veil or the drawer: '+lifted.plain);
   await page.keyboard.press('Escape');
   // Focus stays on ABORT, where the operator left it.
   await closed(page,false);
   assert(await abort.evaluate(b=>b===document.activeElement||!document.getElementById('gs26-sidebar-navigation').contains(document.activeElement)));
   await open(page);
+  // The drawer reaches the bottom of the screen when its pages need it: then
+  // the page content left uncovered is the strip above it, under the veil.
+  await page.evaluate(()=>{const rail=document.getElementById('gs26-sidebar-navigation').getBoundingClientRect(),b=document.getElementById('nav-test-target');
+   if(b.getBoundingClientRect().top<rail.bottom){const top=Math.max(0,rail.top-36);b.style.cssText=`position:fixed;left:45%;width:40px;top:${top}px;height:28px;z-index:10`;}});
   const target=await page.locator('#nav-test-target').boundingBox();
+  assert(await page.evaluate(([x,y])=>!document.getElementById('gs26-sidebar-navigation').contains(document.elementFromPoint(x,y)),[target.x+target.width/2,target.y+target.height/2]),'the target is outside the open pop-out');
   await page.touchscreen.tap(target.x+target.width/2,target.y+target.height/2);
   await closed(page);
   await nothingActivated(page,'touch on page content');
