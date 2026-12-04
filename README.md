@@ -687,6 +687,14 @@ than on a developer machine. That file holds the medians of the job's own
 an intended change in cost, download the artifact of a few CI runs
 (`gh run download RUN_ID -n perf-smoke -D ci-perf/RUN_ID`) and rebuild it with
 `node scripts/perf/update-ci-baseline.mjs ci-perf`.
+`node scripts/perf/map-bench.mjs --bundle A=DIR,B=DIR [--runs N] [--cpu-throttle N]`
+benchmarks the 2D map alone, for comparing builds (say two MapLibre versions)
+on one machine: per phone (430x932 at 3x) and desktop size it times loading the
+Recovery Map tab, a drag, wheel zooms, eased camera moves and live telemetry,
+and reports MapLibre's main-thread ms per frame, frame intervals, WebGL draws
+per frame, script and task ms per second (medians and p95s), the JS heap and
+the loaded bundle's size. Bundles run interleaved so a busy machine slows each
+alike; it gates nothing.
 `cargo test alloc_budget -- --nocapture` prints the allocation counts of the
 hot telemetry decode and trend paths, which have budgets of their own.
 
