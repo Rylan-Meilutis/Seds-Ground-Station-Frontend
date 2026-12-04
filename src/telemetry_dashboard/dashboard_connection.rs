@@ -608,6 +608,8 @@ pub(super) fn clear_visible_telemetry_history_preserving_bridge() {
 }
 
 pub(super) fn clear_visible_telemetry_history_without_bridge() {
+    #[cfg(test)]
+    let _latest = super::latest_telemetry_shared_test_guard();
     if let Ok(mut bridge) = RESEED_HISTORY_BRIDGE.lock() {
         bridge.clear();
     }

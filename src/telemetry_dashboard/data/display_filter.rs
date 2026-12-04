@@ -423,6 +423,8 @@ pub(in crate::telemetry_dashboard) fn install_layout(layout: &DataTabLayout) {
 /// Re-reads this device's choices (Settings → Client → Data) and applies
 /// them: changed sources redraw from their history, live, without reload.
 pub(in crate::telemetry_dashboard) fn reload_client_choices() {
+    #[cfg(test)]
+    let _latest = super::latest_telemetry_shared_test_guard();
     let Some(Some(layout)) = with_runtime(|runtime| runtime.layout.clone()) else {
         return;
     };
@@ -635,10 +637,6 @@ pub(crate) fn apply_to_trend(data_type: &str, samples: &mut [super::dashboard_hi
         start = end;
     }
 }
-
-/// Serializes tests that install filters (the installed set is global).
-#[cfg(test)]
-pub(crate) static TEST_GUARD: Mutex<()> = Mutex::new(());
 
 /// Installs these filters as if resolved from a layout.
 #[cfg(test)]

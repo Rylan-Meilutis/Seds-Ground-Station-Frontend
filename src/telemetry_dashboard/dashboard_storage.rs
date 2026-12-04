@@ -490,6 +490,8 @@ pub(super) fn clear_frontend_data_caches() {
 }
 
 pub(super) fn clear_map_tile_caches() {
+    #[cfg(test)]
+    let _terrain = crate::telemetry_dashboard::map::terrain_cache::shared_test_guard();
     clear_browser_tile_and_data_caches();
     // The 3D map's heightmap and buildings replies kept in memory.
     crate::telemetry_dashboard::map::terrain_cache::clear_memory();

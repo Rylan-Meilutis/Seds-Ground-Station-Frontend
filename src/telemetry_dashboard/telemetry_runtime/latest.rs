@@ -12,15 +12,33 @@ pub(in crate::telemetry_dashboard) static LATEST_TELEMETRY_BY_TYPE: Lazy<
     Mutex<HashMap<TelemetryTextId, LatestTelemetrySample>>,
 > = Lazy::new(|| Mutex::new(HashMap::new()));
 
-/// Serializes tests that write or read `LATEST_TELEMETRY`/`_BY_TYPE`.
+/// Tests that write `LATEST_TELEMETRY`/`_BY_TYPE` (or the display filters'
+/// latest values) and read them back hold this exclusively.
 /// `reset_latest_telemetry` clears every key, so one test's reset wipes
 /// rows another test running in parallel just inserted. A failed test
 /// poisons nothing: the guard is recovered so others still run.
 #[cfg(test)]
+static LATEST_TELEMETRY_TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[cfg(test)]
 pub(in crate::telemetry_dashboard) fn latest_telemetry_test_guard()
--> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+-> std::sync::RwLockWriteGuard<'static, ()> {
+    LATEST_TELEMETRY_TEST_LOCK
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Taken shared, for their duration, by the app paths that replace the
+/// latest values or the display filters wholesale (a station URL change
+/// clearing the history, a cache restore, a reseed, a filter choice), which
+/// many tests reach without meaning to: they wait for a test holding
+/// [`latest_telemetry_test_guard`] instead of wiping its rows mid-test.
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) fn latest_telemetry_shared_test_guard()
+-> std::sync::RwLockReadGuard<'static, ()> {
+    LATEST_TELEMETRY_TEST_LOCK
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub(in crate::telemetry_dashboard) static TELEMETRY_PACKET_COUNTS_BY_SENDER: Lazy<
@@ -195,6 +213,8 @@ pub(in crate::telemetry_dashboard) fn rebuild_latest_preserving_live(
 }
 
 pub(in crate::telemetry_dashboard) fn reseed_latest_telemetry(rows: &[TelemetryRow]) {
+    #[cfg(test)]
+    let _latest = latest_telemetry_shared_test_guard();
     if let Ok(mut latest) = LATEST_TELEMETRY.lock()
         && let Ok(mut latest_by_type) = LATEST_TELEMETRY_BY_TYPE.lock()
     {

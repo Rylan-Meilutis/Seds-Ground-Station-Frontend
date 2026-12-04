@@ -65,6 +65,8 @@ pub(in crate::telemetry_dashboard) fn persist_cached_telemetry_snapshot_if_due(f
 }
 
 pub(in crate::telemetry_dashboard) fn restore_cached_telemetry_rows_if_needed() -> usize {
+    #[cfg(test)]
+    let _latest = latest_telemetry_shared_test_guard();
     load_graph_history_floor();
     if !data_cache_enabled() {
         persist::_remove(TELEMETRY_CACHE_STORAGE_KEY);

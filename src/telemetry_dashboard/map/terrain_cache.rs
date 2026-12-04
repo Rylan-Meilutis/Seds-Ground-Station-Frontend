@@ -198,6 +198,28 @@ pub(crate) fn clear_memory() {
     }
 }
 
+/// Tests that keep replies and read them back hold this exclusively; "Clear
+/// map tile cache" (which other tests reach by changing the station URL)
+/// takes it shared, so it waits instead of emptying the memory and disk
+/// stores between a test's store and its lookup. Poison-tolerant.
+#[cfg(test)]
+static TEST_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+#[cfg(test)]
+fn test_guard() -> std::sync::RwLockWriteGuard<'static, ()> {
+    TEST_LOCK
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Held by "Clear map tile cache" for its duration (see [`test_guard`]).
+#[cfg(test)]
+pub(crate) fn shared_test_guard() -> std::sync::RwLockReadGuard<'static, ()> {
+    TEST_LOCK
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The web build's persistent copy, in the app's tile store (`window.gs26TerrainReplyCache`).
 #[cfg(target_arch = "wasm32")]
 mod web {
@@ -345,6 +367,7 @@ mod tests {
 
     #[test]
     fn clearing_forgets_the_replies_in_memory() {
+        let _guard = test_guard();
         let base = "http://clear-test.invalid:3000";
         store(base, "v1", "/api/buildings?lat=2", &Value::from(5));
         clear_memory();
@@ -353,6 +376,7 @@ mod tests {
 
     #[test]
     fn replies_are_kept_on_disk_per_station_and_version_and_pruned() {
+        let _guard = test_guard();
         let base = "http://cache-test.invalid:3000";
         let doc = serde_json::json!({"available": true, "values": "AAAA"});
         store(base, "v1", "/api/terrain/heightmap?lat=1", &doc);
