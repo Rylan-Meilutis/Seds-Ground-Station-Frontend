@@ -297,11 +297,16 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
     rsx! {
         style { {CSS} }
         div { class: "gs26-raw", style: "--raw-border:{theme.border};color:{theme.text_primary};",
-            h2 { "Raw streams" }
-            p { class: "note", "Every telemetry stream the station decodes, as received. Read-only: nothing here sends a command." }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                level: 2,
+                title: "Raw streams".to_string(),
+                info: "Every telemetry stream the station decodes, as received. Read-only: nothing here sends a command.".to_string(),
+            }
             section { "data-raw-connection": "",
-                h3 { "External feed (OBS, overlays, scripts)" }
-                p { class: "note", "Authenticate with a stream viewer token (issued by an administrator below) or a signed-in session. Browsers and OBS pass the token in the URL; scripts should send it as a Bearer header." }
+                crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                    title: "External feed (OBS, overlays, scripts)".to_string(),
+                    info: format!("Authenticate with a stream viewer token (issued by an administrator below) or a signed-in session. Browsers and OBS pass the token in the URL; scripts should send it as a Bearer header.\n\nSchema {schema}: rows carry data type, sender, receipt/source/network timestamps, values, fields, units and provenance (live, sim or replay). See GroundStation docs/backend/raw-stream-feed.md."),
+                }
                 div { class: "row",
                     label { "Types (comma list, prefix*)" input { value: "{types}", placeholder: "all", oninput: move |e| types.set(e.value()) } }
                     label { "Senders" input { value: "{senders}", placeholder: "all", oninput: move |e| senders.set(e.value()) } }
@@ -315,7 +320,6 @@ pub(crate) fn RawStreamsTab(theme: ThemeConfig) -> Element {
                         }
                     }
                 }
-                p { class: "note", "Schema {schema}: rows carry data type, sender, receipt/source/network timestamps, values, fields, units and provenance (live, sim or replay). See GroundStation docs/backend/raw-stream-feed.md." }
             }
             if auth::is_admin() {
                 StreamTokenAdmin { theme: theme.clone() }
@@ -372,8 +376,11 @@ fn StreamTokenAdmin(theme: ThemeConfig) -> Element {
     let now = super::current_wallclock_ms();
     rsx! {
         section { "data-stream-token-admin": "",
-            h3 { "Stream viewer tokens" }
-            p { class: "note", "Read-only: a stream viewer token reaches only the raw feed and its catalog. It cannot send commands, open the dashboard or read any other page. The token is shown once." }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Stream viewer tokens".to_string(),
+                info: "Read-only: a stream viewer token reaches only the raw feed and its catalog. It cannot send commands, open the dashboard or read any other page.\n\nThe token is shown once.".to_string(),
+            }
+            p { class: "note", "Read-only · shown once" }
             div { class: "row",
                 label { "Label" input { value: "{label}", maxlength: "64", oninput: move |e| label.set(e.value()) } }
                 label { "Valid (hours)" crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, integer: true, min: "1", max: "8760", value: "{ttl}", oninput: move |raw: String| ttl.set(raw) } }

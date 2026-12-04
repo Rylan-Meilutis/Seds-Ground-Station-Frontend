@@ -85,7 +85,7 @@ pub(in crate::telemetry_dashboard) fn ReplayFileExport(recording: String) -> Ele
     let lifetime = super::super::recording_download::use_export_lifetime();
     rsx! { div {style:"min-width:0;max-width:100%;",
         label {style:"display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;", "Replay file format " select {style:"min-width:0;max-width:100%;box-sizing:border-box;",value:if standalone(){"html"}else{"json"},onchange:move |e|standalone.set(e.value()=="html"),option {value:"html","Offline HTML — opens without an app or server"}option {value:"json","Portable JSON — import into replay"}}}
-        button {style:"max-width:100%;white-space:normal;",disabled:recording.is_empty() || busy(),onclick:move |_| {
+        button {style:"max-width:100%;white-space:normal;margin-top:8px;",disabled:recording.is_empty() || busy(),onclick:move |_| {
             let lifetime=lifetime.clone();
             let owner=match super::super::recording_download::ExportOwner::capture_selected(move||lifetime.load(std::sync::atomic::Ordering::Acquire)){Ok(owner)=>owner,Err(error)=>{status.set(error);return;}};
             let id=recording.clone();let html=standalone();busy.set(true);status.set("Preparing portable replay…".into());
@@ -120,8 +120,7 @@ pub(super) fn OfflineReplayImport() -> Element {
     let mut message = use_signal(String::new);
     let id = use_hook(|| VIEWER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     rsx! { section {style:"padding:12px;border:1px solid #64748b;border-radius:10px;margin-bottom:16px;",
-        h3 {"Import an offline replay"}
-        p {"Open a portable .seds-replay.json file. Samples, units, schema and valve mappings come from that file; no station connection is needed."}
+        crate::telemetry_dashboard::settings::info_modal::InfoHeading {title:"Import an offline replay".to_string(),info:"Open a portable .seds-replay.json file. Samples, units, schema and valve mappings come from that file; no station connection is needed.".to_string()}
         input {r#type:"file",accept:".json,.seds-replay.json",aria_label:"Import offline replay file",onchange:move |event| {
             let Some(file)=event.files().first().cloned() else{return;};
             spawn(async move {

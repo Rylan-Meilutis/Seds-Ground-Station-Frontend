@@ -46,12 +46,9 @@
 
 .gs26-stream-studio{background:var(--gs26-panel-background,#0b1628) !important;color:var(--gs26-app-text,#edf3ff) !important;border-color:var(--gs26-border,#314156) !important}
 
-.gs26-dashboard-card .gs26-card-label{display:block;font-size:13px;font-weight:600;color:var(--gs26-text-secondary,#cbd5e1)}.gs26-dashboard-card .gs26-card-value{margin:8px 0 5px;font-size:28px !important;font-weight:500;line-height:1.2;letter-spacing:-.025em}.gs26-card-freshness{display:block;font-size:11px;line-height:1.4}.gs26-dashboard-card[data-display=state][data-width=normal]{grid-column:span 2}.gs26-dashboard-card[data-display=state] .gs26-card-value{font-size:16px !important;letter-spacing:0}.gs26-dashboard-card[data-display=state]{padding:12px !important}.gs26-custom-dashboard>h3{margin:22px 0 10px;font-size:13px;font-weight:600;color:var(--gs26-text-muted);letter-spacing:.025em}.gs26-custom-dashboard>h3:first-of-type{margin-top:16px}
-@media(max-width:900px){.gs26-dashboard-card[data-display=state][data-width=normal]{grid-column:span 3}}
-@media(max-width:600px){.gs26-dashboard-card[data-display=state][data-width=normal]{grid-column:span 6}.gs26-utility-menu{width:100%}.gs26-utility-menu>div{position:static;box-shadow:none;margin-top:6px;min-width:0}}
+.gs26-dashboard-card .gs26-card-label{display:block;font-size:13px;font-weight:600;color:var(--gs26-text-secondary,#cbd5e1)}.gs26-dashboard-card .gs26-card-value{margin:8px 0 5px;font-size:28px !important;font-weight:500;line-height:1.2;letter-spacing:-.025em}.gs26-card-freshness{display:block;font-size:11px;line-height:1.4}.gs26-dashboard-card[data-display=state] .gs26-card-value{font-size:16px !important;letter-spacing:0}.gs26-dashboard-card[data-display=state]{padding:12px !important}.gs26-custom-dashboard>h3{margin:22px 0 10px;font-size:13px;font-weight:600;color:var(--gs26-text-muted);letter-spacing:.025em}.gs26-custom-dashboard>h3:first-of-type{margin-top:16px}
+@media(max-width:600px){.gs26-utility-menu{width:100%}.gs26-utility-menu>div{position:static;box-shadow:none;margin-top:6px;min-width:0}}
 
-@container(max-width:800px){.gs26-dashboard-card[data-display=state][data-width=normal]{grid-column:span 3}}
-@container(max-width:480px){.gs26-dashboard-card[data-display=state][data-width=normal]{grid-column:span 6}}
 
 /* Alerts keep the text readable instead of squeezing it between action buttons. */
 .gs26-dashboard-shell :is([role=alert],[role=status]) {min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:normal}

@@ -45,8 +45,8 @@ try {
  assert.match(await notice.innerText(),/Primary operating mode: HITL.*read-only/);assert.doesNotMatch(await notice.innerText(),/Local build|Normal/,'main notice must not imply conflicting primary mode');
  assert.equal(await page.getByRole('navigation',{name:'Mission navigation'}).innerText(),tabs,'mode handover retains configured navigation');
  await page.getByRole('link',{name:'Actions',exact:true}).click();
- await page.getByText('Sequence diagnostics',{exact:true}).click();
- assert.match(await page.locator('details').filter({has:page.getByText('Sequence diagnostics',{exact:true})}).innerText(),/RRLS local backend: mode=non-HITL/,'local interlocks retain their real build context');
+ await page.getByRole('button',{name:'About Sequence diagnostics',exact:true}).click();
+ assert.match(await page.getByRole('dialog',{name:'Sequence diagnostics'}).innerText(),/RRLS local backend: mode=non-HITL/,'local interlocks retain their real build context');
  relayMode={...relayMode,synchronized:false};await notice.filter({hasText:'last known; not synchronized'}).waitFor();
  await page.reload();await page.getByRole('link',{name:'Actions',exact:true}).click();await notice.filter({hasText:'last known; not synchronized'}).waitFor();
  relayMode={...relayMode,synchronized:true,effective_mode:'normal'};await notice.filter({hasText:'Primary operating mode: Normal'}).waitFor();

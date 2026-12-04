@@ -159,6 +159,9 @@ pub(in crate::telemetry_dashboard) fn host_line(h: &HostDelta) -> String {
     line
 }
 
+/// What "Read modem statistics" does, behind the section's (i).
+const READ_INFO: &str = "Read modem statistics pauses the radio for about 3 s to read the modem's own counters (ATI7). Only in Startup or Idle; an Abort cancels it at once.";
+
 pub(in crate::telemetry_dashboard) fn outcome_label(read: &ModemRead) -> &'static str {
     match read.outcome.as_str() {
         "read" => "Modem statistics read",
@@ -285,7 +288,13 @@ pub fn RadioLinkStats(ws_connected: bool, theme: ThemeConfig) -> Element {
     rsx! {
         section { class: "gs26-radio-link-stats",
             style: "padding:16px; margin-bottom:12px; border:1px solid {theme.border_soft}; border-radius:12px; min-width:0; color:{theme.text_primary}; background:{theme.panel_background}; overflow-wrap:anywhere;",
-            h3 { style: "margin:0;", "Radio link statistics" }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Radio link statistics".to_string(),
+                info: match state.poll_period_s {
+                    Some(period) => format!("{READ_INFO}\n\nThe station also reads the modem every {period} s while idle."),
+                    None => READ_INFO.to_string(),
+                },
+            }
             if let Some(host) = &state.host_last_5_min {
                 p { style: "margin:8px 0 4px;", "{host_line(host)}" }
             }
@@ -313,8 +322,8 @@ pub fn RadioLinkStats(ws_connected: bool, theme: ThemeConfig) -> Element {
                         pre { style: "white-space:pre-wrap; font-size:0.85rem; margin:4px 0;", "{raw_text(read)}" }
                     }
                 }
-            } else {
-                p { style: "margin:8px 0 4px; color:{theme.text_secondary};", "The modem's own counters have not been read yet." }
+            } else if state.blocked_reason.is_none() {
+                p { class: "gs-empty", style: "margin:8px 0 4px;", "Modem counters not read yet." }
             }
             if state.reads.len() > 1 {
                 details { style: "margin:4px 0;",
@@ -326,16 +335,13 @@ pub fn RadioLinkStats(ws_connected: bool, theme: ThemeConfig) -> Element {
                     }
                 }
             }
-            if let Some(period) = state.poll_period_s {
-                p { style: "margin:4px 0; color:{theme.text_secondary};", "The station also reads the modem every {period} s while idle." }
-            }
-            if let Some(reason) = &state.blocked_reason {
-                p { style: "margin:8px 0 0; color:{theme.text_secondary};", "Modem reads are unavailable: {reason}." }
-            }
             div { style: "display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;",
                 button { r#type: "button", style: "min-height:44px;", disabled: !allowed,
-                    title: "Pauses the radio for about 3 s to read the modem's own counters (ATI7). Only in Startup or Idle; an Abort cancels it at once.",
+                    title: READ_INFO,
                     onclick: request, "Read modem statistics" }
+                if let Some(reason) = &state.blocked_reason {
+                    span { class: "gs-disabled-reason", "Unavailable: {reason}." }
+                }
             }
             if !message.read().is_empty() { p { role: "status", style: "margin:8px 0 0;", "{message}" } }
         }

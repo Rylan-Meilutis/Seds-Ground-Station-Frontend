@@ -200,6 +200,22 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
         }
     }
     let phase_key = shown_phase.map(|phase| phase.key()).unwrap_or("base");
+    // A section's live telemetry cards (data type, sender), for its one
+    // "Waiting for telemetry"; a launch aggregate has its own captions.
+    let section_sources = |section: &str| -> Vec<(String, String)> {
+        if aggregate {
+            return Vec::new();
+        }
+        view.iter()
+            .map(|(index, shown)| (&snapshot[*index], *shown))
+            .filter(|(card, shown)| {
+                *shown
+                    && card.section == section
+                    && !matches!(card.display.as_str(), "camera" | "maxima" | "map")
+            })
+            .map(|(card, _)| (card.data_type.clone(), card.sender.clone()))
+            .collect()
+    };
     rsx! {section {class:"gs26-custom-dashboard","data-phase-profile":phase_key,style:"color:{theme.text_primary};--card-button-bg:{theme.button_background};--card-button-border:{theme.button_border};--card-button-text:{theme.button_text};",
         style { {r#"
             .gs26-custom-dashboard { container-type:inline-size; }
@@ -207,8 +223,12 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
             .gs26-dashboard-card { grid-column:span 4; }
             .gs26-dashboard-card[data-width=wide] { grid-column:span 8; }
             .gs26-dashboard-card[data-width=full] { grid-column:1 / -1; }
+            /* One grid for every section and card kind: three columns, two on
+               tablets and phones, one only where two would not fit. */
             @container(max-width:800px) { .gs26-dashboard-card { grid-column:span 6; } .gs26-dashboard-card[data-width=wide] { grid-column:1 / -1; } }
-            @container(max-width:480px) { .gs26-dashboard-card { grid-column:1 / -1; } }
+            @container(max-width:480px) { .gs26-dashboard-card .gs26-card-value { font-size:22px !important; } }
+            @container(max-width:340px) { .gs26-dashboard-card { grid-column:1 / -1; } }
+            .gs26-section-waiting { margin:-4px 0 8px; }
             .gs26-custom-dashboard button, .gs26-custom-dashboard input, .gs26-custom-dashboard select {
                 font:inherit; font-size:13px; color:var(--card-button-text); background:var(--card-button-bg);
                 border:1px solid var(--card-button-border); border-radius:7px; padding:7px 10px; max-width:100%; box-sizing:border-box;
@@ -234,6 +254,11 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
         }
         for section in sections {
             h3 {"{section}"}
+            {
+                // Live telemetry cards only: a launch aggregate has its own captions.
+                let sources = section_sources(&section);
+                rsx! { SectionWaiting { sources } }
+            }
             div {class:"gs26-card-grid",
                 for (index,card,shown) in view.iter().map(|(index,shown)|(*index,&snapshot[*index],*shown)).filter(|(_,c,shown)|c.section==section && *shown) {
                     div {key:"card-{index}",class:"gs26-dashboard-card","data-card-id":card.id.clone(),"data-width":card.width.clone(),"data-display":card.display.clone(),style:"min-width:0;border:1px solid #475569;border-radius:8px;padding:12px;background:{theme.panel_background_alt};",
@@ -241,7 +266,7 @@ pub(in crate::telemetry_dashboard) fn CustomDashboard(
                             if card.display == "camera" { CameraCard {card:card.clone(),config:cameras.read().clone(),error:camera_error.read().clone()} }
                             else if card.display == "maxima" { MaximaCard {card:card.clone()} }
                             else if card.display == "map" { MiniMapCard {card:card.clone(),dom_id:format!("gs26-mini-map-{}",card.id)} }
-                            else { TelemetryCard {card:display_card(card.clone(),test_fire_mode), aggregate, thrust:test_fire_mode && card.data_type=="LOADCELL_WEIGHT_KG", show_min_max:extrema_policies.read().get(index).copied().unwrap_or(card.display=="trend")} }
+                            else { TelemetryCard {card:display_card(card.clone(),test_fire_mode), aggregate, section_sources:section_sources(&card.section), thrust:test_fire_mode && card.data_type=="LOADCELL_WEIGHT_KG", show_min_max:extrema_policies.read().get(index).copied().unwrap_or(card.display=="trend")} }
                         }
                     }
                 }

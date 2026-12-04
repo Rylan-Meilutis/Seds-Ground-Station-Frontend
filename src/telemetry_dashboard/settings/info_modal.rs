@@ -1,18 +1,7 @@
 //! A small (i) button that opens the long explanation of a setting in a
-//! dialog, so settings and other dense screens stay short.
+//! dialog, so settings and other dense screens stay short. Its style is in
+//! design_system.css (loaded on every page).
 use dioxus::prelude::*;
-
-pub(in crate::telemetry_dashboard) const INFO_CSS: &str = r#"
-button.gs26-info-button.gs26-info-button{display:inline-flex;align-items:center;justify-content:center;width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;margin:0 0 0 6px;border-radius:50%!important;border:1px solid var(--gs-control-border,#405269);background:transparent!important;color:var(--gs26-text-muted,#94a3b8);font:600 14px/1 Georgia,serif!important;font-style:italic!important;cursor:pointer;vertical-align:middle;flex:none}
-button.gs26-info-button.gs26-info-button:hover{color:var(--gs-control-text,#edf3fa)}
-.gs26-info-backdrop{position:fixed;inset:0;z-index:6000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72)}
-.gs26-info-dialog{width:min(520px,100%);max-height:80dvh;overflow:auto;box-sizing:border-box;padding:18px 18px 14px;border-radius:14px;border:1px solid var(--gs-control-border,#405269);background:var(--gs26-panel-background,#0b1220);color:var(--gs26-app-text,#edf3ff);box-shadow:0 20px 48px #000a}
-.gs26-info-dialog h2{margin:0 0 10px;font-size:17px}
-.gs26-info-dialog p{margin:0 0 10px;font-size:14px;line-height:1.5;color:var(--gs26-text-secondary,#cbd5e1)}
-.gs26-info-dialog footer{display:flex;justify-content:flex-end}
-.gs26-info-heading{display:flex;align-items:center;gap:2px;min-width:0;flex-wrap:wrap}
-.gs26-info-heading>h3{margin:0;font-size:15px;line-height:1.3}
-"#;
 
 /// The (i) button and, while open, its dialog. Paragraphs are separated by
 /// blank lines in `body`.
@@ -38,13 +27,23 @@ pub(in crate::telemetry_dashboard) fn InfoButton(title: String, body: String) ->
     }
 }
 
-/// A settings heading with its explanation behind an (i) button, so the
-/// block itself shows only its controls.
+/// A heading with its explanation behind an (i) button, so the block itself
+/// shows only its controls. This is the app's one pattern for explanations:
+/// pages keep at most one short visible line and put the rest here.
+/// `level` picks h2 (page title), h3 (default, section) or h4.
 #[component]
-pub(in crate::telemetry_dashboard) fn InfoHeading(title: String, info: String) -> Element {
+pub(in crate::telemetry_dashboard) fn InfoHeading(
+    title: String,
+    info: String,
+    #[props(default = 3)] level: u8,
+) -> Element {
     rsx! {
         div { class: "gs26-info-heading",
-            h3 { "{title}" }
+            match level {
+                2 => rsx! { h2 { "{title}" } },
+                4 => rsx! { h4 { "{title}" } },
+                _ => rsx! { h3 { "{title}" } },
+            }
             InfoButton { title: title.clone(), body: info }
         }
     }

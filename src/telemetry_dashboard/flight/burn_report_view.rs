@@ -615,9 +615,10 @@ pub(super) fn BurnReportsView(
 ) -> Element {
     rsx! {
         section { class: "gs26-burn-reports", "data-burn-reports": "", style: "display:grid;gap:8px;min-width:0;",
-            h3 { style: "margin:0;", "Burn reports" }
-            p { style: "margin:0;color:{theme.text_muted};font-size:13px;",
-                "Thrust = KG1000 + KG50 unloading, measured after every burn. PROVISIONAL uses the station's telemetry; FINAL adds the DAQ SD launch file." }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Burn reports".to_string(),
+                info: "Thrust = KG1000 + KG50 unloading, measured after every burn.\n\nPROVISIONAL uses the station's telemetry; FINAL adds the DAQ SD launch file.".to_string(),
+            }
             match list {
                 None => rsx! { p { role: "status", "Reading burn reports…" } },
                 Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read burn reports: {super::igt::refusal(&e)}" } },

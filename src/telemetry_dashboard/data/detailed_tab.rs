@@ -297,8 +297,8 @@ pub fn DetailedTab(
         ),
     ];
     if ws_connected {
-        session_rows.push(("Connected for", opt_i64_ms(ws_connected_for_ms)));
-        session_rows.push(("WS idle", opt_i64_ms(ws_idle_ms)));
+        session_rows.push(("Connected for", opt_duration(ws_connected_for_ms)));
+        session_rows.push(("WS idle", opt_duration(ws_idle_ms)));
     }
     session_rows.extend([
         (
@@ -345,8 +345,14 @@ pub fn DetailedTab(
                 &theme,
                 "Board Timing",
                 vec![
-                    ("Fastest board", opt_u64_ms(min_board_age_ms)),
-                    ("Slowest board", opt_u64_ms(max_board_age_ms)),
+                    (
+                        "Fastest board",
+                        opt_duration(min_board_age_ms.map(|v| v as i64)),
+                    ),
+                    (
+                        "Slowest board",
+                        opt_duration(max_board_age_ms.map(|v| v as i64)),
+                    ),
                 ],
             ),
         ),
@@ -439,7 +445,7 @@ pub fn DetailedTab(
                     ),
                     ("Device timezone", device_timezone),
                     ("Clock delta", opt_signed_ms(network_clock_delta_ms)),
-                    ("Server time age", opt_i64_ms(network_time_age_ms)),
+                    ("Server time age", opt_duration(network_time_age_ms)),
                     ("Warnings", warnings_count.to_string()),
                     ("Errors", errors_count.to_string()),
                     ("Notifications", notifications_count.to_string()),
@@ -495,7 +501,7 @@ pub fn DetailedTab(
                     ("Offline nodes", offline_nodes.to_string()),
                     ("Online links", online_links.to_string()),
                     ("Offline links", offline_links.to_string()),
-                    ("Topology age", opt_i64_ms(topology_age_ms)),
+                    ("Topology age", opt_duration(topology_age_ms)),
                 ],
             ),
         ),
@@ -684,16 +690,18 @@ fn opt_signed_ms(value: Option<i64>) -> String {
         .unwrap_or_else(|| "--".to_string())
 }
 
-fn opt_i64_ms(value: Option<i64>) -> String {
-    value
-        .map(|v| format!("{v} ms"))
-        .unwrap_or_else(|| "--".to_string())
-}
-
-fn opt_u64_ms(value: Option<u64>) -> String {
-    value
-        .map(|v| format!("{v} ms"))
-        .unwrap_or_else(|| "--".to_string())
+/// A duration as people read it: "640 ms", "12.4 s", "1 min 26 s", "2 h 5 min".
+fn opt_duration(value: Option<i64>) -> String {
+    let Some(ms) = value else {
+        return "--".to_string();
+    };
+    let ms = ms.max(0);
+    match ms {
+        0..=999 => format!("{ms} ms"),
+        1_000..=59_999 => format!("{:.1} s", ms as f64 / 1000.0),
+        60_000..=3_599_999 => format!("{} min {} s", ms / 60_000, ms % 60_000 / 1000),
+        _ => format!("{} h {} min", ms / 3_600_000, ms % 3_600_000 / 60_000),
+    }
 }
 
 fn opt_timestamp(value: Option<i64>) -> String {
@@ -994,5 +1002,20 @@ mod traffic_tests {
         let idle = traffic_rows(counts, Some(NetworkTopologyStats::default()), 1000, true);
         assert_eq!(idle[0].1, "0.0/s");
         assert_eq!(idle[4].1, "--");
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::opt_duration;
+
+    #[test]
+    fn durations_read_as_time_not_raw_milliseconds() {
+        assert_eq!(opt_duration(None), "--");
+        assert_eq!(opt_duration(Some(640)), "640 ms");
+        assert_eq!(opt_duration(Some(1605)), "1.6 s");
+        assert_eq!(opt_duration(Some(86_197)), "1 min 26 s");
+        assert_eq!(opt_duration(Some(7_500_000)), "2 h 5 min");
+        assert_eq!(opt_duration(Some(-5)), "0 ms");
     }
 }

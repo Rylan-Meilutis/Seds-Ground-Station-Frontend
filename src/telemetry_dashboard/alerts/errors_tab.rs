@@ -38,7 +38,9 @@ pub fn ErrorsTab(
 
     rsx! {
         div { class:"gs26-message-history", style: "padding:4px 0 0 0; color:{theme.text_primary}; height:100%; box-sizing:border-box;",
-            div { style: "display:flex; align-items:center; gap:10px; margin:0 0 8px 0;",
+            // One header row: the title, then Acknowledge and Clear history…
+            // with the same pill style (the clear confirmation wraps below).
+            div { style: "display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 8px 0;",
                 h2 { style: "margin:0; color:{theme.text_primary}; flex:1;", "{translate_text(\"Errors\")}" }
                 button {
                     disabled: !has_errors,
@@ -48,8 +50,6 @@ pub fn ErrorsTab(
                     },
                     "{translate_text(\"Acknowledge\")}"
                 }
-            }
-            div { style: "display:flex; justify-content:flex-end; margin:0 0 8px 0;",
                 ClearHistoryControl { theme: theme.clone(), on_cleared: on_history_cleared }
             }
 
@@ -230,7 +230,7 @@ fn ClearHistoryControl(theme: ThemeConfig, on_cleared: EventHandler<i64>) -> Ele
     rsx! {
         if *confirming.read() {
             div { role: "alertdialog", "aria-label": "Clear alert history",
-                style: "display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; border-radius:var(--gs-radius-lg,14px); margin:0 0 8px 0;",
+                style: "flex-basis:100%; display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid {theme.warning_border}; background:{theme.warning_background}; color:{theme.warning_text}; border-radius:var(--gs-radius-lg,14px); margin:0 0 8px 0;",
                 strong { "Clear error and warning history for every station viewer?" }
                 small { "Resolved conditions and older error and warning events are removed. Active errors and board Abort latches stay. Your name is recorded." }
                 div { style: "display:flex; gap:8px; flex-wrap:wrap;",

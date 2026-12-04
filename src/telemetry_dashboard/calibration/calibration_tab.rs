@@ -836,7 +836,6 @@ pub fn CalibrationTab(
                 }
             "#} }
             style { {include_str!("calibration.css")} }
-            style { {super::info_modal::INFO_CSS} }
             div { class: "gs26-cal-section", style: "{section_style}",
                 div { style: "display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap;",
                     div { style: "min-width:0; flex:1 1 16rem;",
@@ -851,7 +850,6 @@ pub fn CalibrationTab(
                                 },
                             }
                         }
-                        div { style: "margin-top:4px; color:{theme.text_muted}; font-size:13px;", "Select a sensor, capture known loads, review the fit, then save." }
                         div { role:"status", style:"margin-top:6px;color:{theme.text_secondary};font-size:13px;", "{status.read()}" }
                         if let Some(message) = stale_save.read().clone() {
                             div { class: "gs26-calibration-stale", role: "alert",
@@ -879,11 +877,13 @@ pub fn CalibrationTab(
                             button {r#type:"button",style:"{neutral_button_style}",disabled:*sequence_capture_busy.read()||manual_capture_busy()||*calibration_save_busy.read(),
                                 onclick:move |_|confirm_discard.set(true),"Discard unsaved changes"}
                         }
-                        if can_edit {
+                        // Save appears with unsaved changes; a clean calibration
+                        // shows only the Saved chip (no disabled Save beside it).
+                        if can_edit && *dirty.read() {
                             button {
                                 r#type: "button",
                                 style: "{success_button_style}",
-                                disabled: cfg.read().is_none() || !*dirty.read() || *sequence_capture_busy.read() || *calibration_save_busy.read(),
+                                disabled: cfg.read().is_none() || *sequence_capture_busy.read() || *calibration_save_busy.read(),
                                 onclick: {
                                     let mut cfg = cfg;
                                     let mut status = status;
@@ -993,10 +993,9 @@ pub fn CalibrationTab(
                     div { style: "font-size:16px; font-weight:800; color:{theme.text_primary};", "Guided calibration" }
                     super::info_modal::InfoButton {
                         title: "Guided calibration".to_string(),
-                        body: "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit.\n\nNew sequence replaces this sensor's points with the first capture. Continue existing adds points to the current sequence; reusing a mass replaces that point.".to_string(),
+                        body: "Choose the direction that matches the physical setup. Capture at least two known loads, let each reading settle, and save only after reviewing the plotted fit.\n\nLow to high: start unloaded at zero, then add known weights in increasing order.\n\nHigh to low: start with the highest known weight, remove weight between points, and finish unloaded at zero.\n\nNew sequence replaces this sensor's points with the first capture. Continue existing adds points to the current sequence; reusing a mass replaces that point.".to_string(),
                     }
                 }
-                div { style: "margin-top:4px; color:{theme.text_muted}; font-size:13px; line-height:1.45;", "Choose the direction that matches the setup, then capture at least two known loads." }
             }
 
             if can_edit {
@@ -1014,7 +1013,7 @@ pub fn CalibrationTab(
                         }
                     },
                     div { style: "font-weight:800;", "Low to high" }
-                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Start unloaded at zero, then add known weights in increasing order." }
+                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Zero first, then add weight" }
                 }
                 button {
                     r#type: "button",
@@ -1029,7 +1028,7 @@ pub fn CalibrationTab(
                         }
                     },
                     div { style: "font-weight:800;", "High to low" }
-                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Start with the highest known weight, remove weight between points, and finish unloaded at zero." }
+                    div { style: "color:{theme.text_muted}; font-size:12px; font-weight:500; line-height:1.4;", "Heaviest first, end at zero" }
                 }
             }
             }

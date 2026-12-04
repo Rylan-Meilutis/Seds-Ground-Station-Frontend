@@ -281,6 +281,10 @@ async fn saved_get<T: serde::de::DeserializeOwned + 'static>(
     }
     result
 }
+
+/// The 3D replay page's explanation, behind its title's (i).
+const REPLAY_PAGE_INFO: &str = "Replay model changes the illustration only. Recorded values and current view mappings stay the same; imported files use their embedded configuration. 3D shows up to 16 valves and 8 tanks; every named value stays listed below when geometry is unavailable.\n\nCamera: Follow tracks the rocket; pinch, double-tap or scroll zooms and keeps following. Drag, twist, slide two fingers up or down, or right-drag for a free view that stays where you put it; the follow button on the scene returns. With the scene focused, arrow keys orbit, W/A/S/D pan, Q/E move vertically, F follows and R resets.\n\nGround is a curved Earth reference, not recorded terrain.";
+
 #[component]
 pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
     use super::vehicle_replay::{
@@ -688,7 +692,7 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
     let available = frame.data.is_some();
     rsx! {
         div {class:"gs26-vehicle-shell",style:"height:100%;overflow-y:auto;padding:12px;box-sizing:border-box;color:{theme.text_primary};background:{theme.tab_shell_background};",
-            h2 {"3D replay"}
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {level:2,title:"3D replay".to_string(),info:REPLAY_PAGE_INFO.to_string()}
             super::flight_replay_panel::FlightReplayPanel { recording: selected() }
             OfflineReplayImport {}
             label {"Replay model " select {value:"{scene_mode}",onchange:move|e|scene_mode.set(e.value()),
@@ -696,7 +700,6 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                 option {value:"flight","🚀 Illustrative flight vehicle"}
                 option {value:"test_fire","⚙ Illustrative motor on stand"}
             }}
-            p {style:"color:{theme.text_muted};font-size:12px;","Scene selection changes the illustration only. Recorded values and current view mappings remain unchanged; imported files use their embedded configuration. 3D shows up to 16 valves and 8 tanks; all named values remain available below when geometry is unavailable."}
             div {style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;",
                 label {r#for:"replay-recording","Recording"}
                 select {id:"replay-recording",style:"{button}width:min(100%,480px);max-width:100%;",value:"{selected}",onchange:move|event|{playing.set(false);seek_preview.set(None);position.set(0.);selected.set(event.value());},
@@ -706,10 +709,12 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                 button {style:"{button}",onclick:move |_|{playing.set(false);config.restart();recordings.restart();snapshot.restart();buffer.restart();trajectory.restart();},"Reload"}
                 if error.is_some(){button {style:"{button}",onclick:move |_|show_error.set(true),"Details"}}
             }
-            div {style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;",
+            div {class:"gs-btn-row",style:"margin-bottom:8px;",
                 button {style:"{button}",disabled:!available || duration<=0.,onclick:move |_|{if *position.read()>=duration{position.set(0.);}let next=!*playing.read();playing.set(next);},if *playing.read(){"Pause"}else{"Play"}}
                 button {style:"{button}",disabled:saved.is_none(),onclick:move |_|{playing.set(false);position.set(0.);},"Rewind"}
-                ReplayFileExport { recording:selected() }
+            }
+            ReplayFileExport { recording:selected() }
+            div {style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;",
                 label {r#for:"replay-speed","Speed"}
                 select {id:"replay-speed",style:"{button}",value:"{speed}",onchange:move |event|{if let Ok(value)=event.value().parse::<f64>(){speed.set(value.clamp(0.25,4.));}},
                     option {value:"0.25","0.25×"}option {value:"0.5","0.5×"}option {value:"1","1×"}option {value:"2","2×"}option {value:"4","4×"}
@@ -723,17 +728,18 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                 if error.is_some(){span {"Replay unavailable"}}else if !available && !selected.read().is_empty(){span {"Loading saved samples…"}}
             }
             super::los_prediction::ReplayPredictionTools {theme:theme.clone(),viewer_element:format!("gs26-vehicle-model-{viewer_id}"),track:replay_track.clone(),at_ms:absolute,flight_state:phase.clone()}
-            div {role:"group",aria_label:"Replay camera",style:"display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;",
+            div {role:"group",aria_label:"Replay camera",style:"display:grid;gap:6px;margin:8px 0;",
+                div {class:"gs-btn-row",
                 for (action,label) in [("follow","Follow rocket"),("overview","Flight path"),("reset","Reset view"),("zoom-in","Zoom in"),("zoom-out","Zoom out")] {
                     button {style:"{button}",onclick:move |_|js_eval(&format!("document.getElementById('gs26-vehicle-model-{viewer_id}')?.cameraAction?.('{action}');")),"{label}"}
                 }
-                details {style:"flex-basis:100%;",summary {style:"cursor:pointer;min-height:44px;display:flex;align-items:center;","Camera controls"}
-                    div {style:"display:flex;gap:6px;flex-wrap:wrap;",
+                }
+                details {summary {style:"cursor:pointer;min-height:44px;display:flex;align-items:center;","Camera controls"}
+                    div {class:"gs-btn-row",
                         for (action,label) in [("pan-left","Pan left"),("pan-right","Pan right"),("pan-up","Pan up"),("pan-down","Pan down"),("rise","Move higher"),("descend","Move lower")] {
                             button {style:"{button}",onclick:move |_|js_eval(&format!("document.getElementById('gs26-vehicle-model-{viewer_id}')?.cameraAction?.('{action}');")),"{label}"}
                         }
                     }
-                    p {style:"max-width:40rem;font-size:13px;","Follow tracks the rocket; pinch, double-tap or scroll zooms and keeps following. Drag, twist, slide two fingers up or down, or right-drag for a free view that stays where you put it; the follow button on the scene returns. Focus the scene: arrow keys orbit, W/A/S/D pan, Q/E move vertically, F follows and R resets. Ground is a curved Earth reference, not recorded terrain."}
                 }
             }
             div {style:"position:relative;min-height:360px;height:55vh;border:1px solid {theme.border_soft};border-radius:14px;background:{theme.panel_background};overflow:hidden;",

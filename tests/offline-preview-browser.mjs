@@ -130,7 +130,7 @@ try {
  const stationsRecording=JSON.parse(fs.readFileSync(fixture('replay-bundle/flight.manifest.json'),'utf8')).source.recording;
  const recordingPicker=page.locator(`select:has(option[value="${stationsRecording}"])`).first();
  if(await recordingPicker.count())await recordingPicker.selectOption(stationsRecording);
- await page.getByRole('button',{name:'Open flight replay of the selected recording'}).click();
+ await page.getByRole('button',{name:'Replay selected recording',exact:true}).click();
  // The station camera is offered only when the replay has station positions.
  await page.locator('[data-camera="station"]').first().waitFor({state:'attached',timeout:60000});
  // A portable replay file too.

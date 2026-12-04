@@ -76,7 +76,7 @@ otherwise the fixture reports the renderer actually selected by the browser.
 ## Flight replay
 
 **3D replay → Flight replay** plays a flight as flight states rather than positions
-over time: *Open flight replay of the selected recording* loads the whole recording
+over time: *Replay selected recording* loads the whole recording
 (`/replay/export`), and *Follow the live flight* follows the dashboard's own
 telemetry store with the cursor on the newest data (scrub to look back, **Go
 live** to return). The same player opens `.gsreplay` bundles and portable files

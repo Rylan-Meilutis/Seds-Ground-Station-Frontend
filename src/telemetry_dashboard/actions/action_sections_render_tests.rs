@@ -535,7 +535,7 @@ fn gse_sequence_status_appears_once_when_its_controls_span_sections() {
     assert_eq!(html.matches("GSE sequence actions").count(), 2, "{html}");
     for once in [
         "Unlock dry valve self-test",
-        "Sequence diagnostics",
+        "aria-label=\"About Sequence diagnostics\"",
         "aria-label=\"About Dry valve self-test\"",
     ] {
         assert_eq!(html.matches(once).count(), 1, "{once}: {html}");
