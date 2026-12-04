@@ -16,8 +16,7 @@ pub(in crate::telemetry_dashboard::actions) fn PhysicalPanelStatus(
         "Locked"
     };
     rsx! {
-        details {class:"gs26-physical-panel",
-            summary {style:"cursor:pointer;min-height:44px;display:flex;align-items:center;","Physical panel · {key}"}
+        crate::telemetry_dashboard::RememberedDetails { section_id: "gse.physical_panel.{key}", class:"gs26-physical-panel", summary_style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", summary: rsx! {"Physical panel · {key}"},
             div {style:"display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:8px;",
                 for control in controls {
                     {let enabled=control["enabled"].as_bool()==Some(true);

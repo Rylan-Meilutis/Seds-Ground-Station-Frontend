@@ -180,6 +180,8 @@ mod connection_state;
 pub use connection_state::*;
 
 mod persist;
+pub(crate) mod remembered_details;
+pub(crate) use remembered_details::RememberedDetails;
 
 mod dashboard_messages;
 pub use dashboard_messages::*;

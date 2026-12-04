@@ -59,7 +59,7 @@ pub(in crate::telemetry_dashboard) fn SequenceHistoryTab(
         section {class:"gs26-sequence-history-tab", "aria-label":"Sequence history",
             header {class:"gs-section-header",
                 h2 {"Sequence history"}
-                details {class:"gs-info", summary {"About"} p {"Recent observations in this session. This is not a permanent sequence archive."}}
+                crate::telemetry_dashboard::RememberedDetails { section_id: "sequence.history.about", class:"gs-info", summary: rsx! {"About"}, p {"Recent observations in this session. This is not a permanent sequence archive."}}
             }
             if !auth::can_view_data() {
                 p {class:"gs-notice","Sequence history requires permission to view data."}

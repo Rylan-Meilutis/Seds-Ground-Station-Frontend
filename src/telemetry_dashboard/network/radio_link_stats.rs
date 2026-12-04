@@ -317,8 +317,7 @@ pub fn RadioLinkStats(ws_connected: bool, theme: ThemeConfig) -> Element {
                     p { style: "margin:4px 0;", "{damaged_line(d)}" }
                 }
                 if !read.raw.is_empty() {
-                    details { style: "margin:4px 0;",
-                        summary { "Modem answer" }
+                    crate::telemetry_dashboard::RememberedDetails { section_id: "network.radio_link.modem_answer", style: "margin:4px 0;", summary: rsx! { "Modem answer" },
                         pre { style: "white-space:pre-wrap; font-size:0.85rem; margin:4px 0;", "{raw_text(read)}" }
                     }
                 }
@@ -326,8 +325,7 @@ pub fn RadioLinkStats(ws_connected: bool, theme: ThemeConfig) -> Element {
                 p { class: "gs-empty", style: "margin:8px 0 4px;", "Modem counters not read yet." }
             }
             if state.reads.len() > 1 {
-                details { style: "margin:4px 0;",
-                    summary { "Earlier reads" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "network.radio_link.earlier_reads", style: "margin:4px 0;", summary: rsx! { "Earlier reads" },
                     ul { style: "margin:4px 0; padding-left:18px;",
                         for read in state.reads.iter().skip(1).take(10) {
                             li { "{earlier_line(read)}" }

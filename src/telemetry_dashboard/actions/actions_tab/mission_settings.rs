@@ -156,8 +156,7 @@ pub(in crate::telemetry_dashboard) fn MissionSettings(
                                     div { style: "font-size:12px; color:{theme.text_muted};", "{flight_setup_status.read().clone()}" }
                                 }
                             }
-                            details { class: "gs26-profile-values gs26-disclosure", style: "min-width:0;",
-                                summary { "Profile values" }
+                            crate::telemetry_dashboard::RememberedDetails { section_id: "mission.flight_setup.profile_values", class: "gs26-profile-values gs26-disclosure", style: "min-width:0;", summary: rsx! { "Profile values" },
                             div { style: "display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap:8px; min-width:0;",
                                 if let Some(profile) = selected_profile(&cfg) {
                                     {flight_setup_metric("Profile", profile.label.clone(), &theme)}

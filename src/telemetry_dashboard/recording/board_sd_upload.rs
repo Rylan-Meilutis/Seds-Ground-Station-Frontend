@@ -320,8 +320,7 @@ pub(crate) fn BoardSdUpload(on_change: EventHandler<()>) -> Element {
     let max = super::recording_store_view::size_label(current.max_bytes);
     let boards = current.boards.join(", ");
     rsx! {
-        details { id: "board-sd-upload-{input_id}", class: "gs-info gs26-board-sd-upload", "data-board-sd-upload": "",
-            summary { "Upload board SD files (matched to the fire automatically)" }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "recording.board_sd_upload.{input_id}", id: "board-sd-upload-{input_id}", class: "gs-info gs26-board-sd-upload", "data-board-sd-upload": "", summary: rsx! { "Upload board SD files (matched to the fire automatically)" },
             p { "Choose any board's SD files ({boards}): the DAQ launch file (it carries the Valve Board PT), FC files, HTFP launch files. The station matches each file to the fire capture its network-UTC rows overlap, merges it, and recomputes that fire's burn report (thrust, impulse, tank and chamber pressure). No recording needs to be selected. Up to {max} per file." }
             div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
                 label { "Board SD files "

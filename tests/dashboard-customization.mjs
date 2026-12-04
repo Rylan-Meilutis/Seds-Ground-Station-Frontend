@@ -206,7 +206,7 @@ try{
   await zeroHelp.waitFor({state:'detached'});
   await page.getByRole('button',{name:'Back to all Ground Station settings',exact:true}).click();
   await page.getByRole('navigation',{name:'Ground Station settings sections'}).getByRole('button',{name:'Sequences & limits',exact:true}).click();
-  await page.getByText('Nitrogen test settings',{exact:true}).click();
+  await page.getByText('Nitrogen test settings',{exact:true}).evaluate(e=>{if(!e.closest('details').open)e.click();});
   const pressureLimit=page.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true});
   await pressureLimit.waitFor();const originalConfig=structuredClone(gseConfig),beforeCalibration=calibrationRequests.length;
   await pressureLimit.fill('12.5');await pressureLimit.blur();assert.deepEqual(gseConfig,originalConfig,'draft pressure acceptance limit does not publish');

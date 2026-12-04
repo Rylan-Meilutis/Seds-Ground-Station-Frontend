@@ -381,8 +381,7 @@ pub(super) fn LongZeroPanel(
     };
     let control = thermal_control_style(&theme);
     rsx! {
-            details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
-                summary { style:"font-weight:700; cursor:pointer;", "Long zero capture & noise filter" }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "calibration.long_zero_capture", style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;", summary_style: "font-weight:700; cursor:pointer;", summary: rsx! { "Long zero capture & noise filter" },
                 div { style:"display:grid; gap:14px; margin-top:14px;",
                     p { style:"margin:0; color:{theme.text_secondary}; font-size:13px;", "Keep physically unloaded throughout. Readings (V) are retained during warming and cooling; thermal fitting uses only settled two-minute periods. Hold at each temperature until the loadcell has settled." }
                     label { style:"display:flex; align-items:center; gap:8px; font-size:13px;",
@@ -432,8 +431,10 @@ pub(super) fn LongZeroPanel(
                     if report["temperature_time_correlation"].as_f64().is_some_and(|v| v.abs()>0.9) {
                         p { style:"margin:0; font-size:13px; color:{theme.warning_text};", "Temperature closely follows elapsed time. Creep or another time-dependent change could look like temperature drift. Repeat during cooling before relying on this correction." }
                     }
-                    details {
-                        summary { style:"font-size:13px; cursor:pointer;", "Capture quality & saved data" }
+                    crate::telemetry_dashboard::RememberedDetails {
+                        section_id: "calibration.long_zero_capture.quality",
+                        summary_style: "font-size:13px; cursor:pointer;",
+                        summary: rsx! { "Capture quality & saved data" },
                         p { style:"font-size:12px;", {format!("Rejected: {} · Dropped: {}",snapshot["rejected_samples"],snapshot["dropped_samples"])} }
                         p { style:"font-size:12px; overflow-wrap:anywhere;", "CSV: " {snapshot["csv_path"].as_str().unwrap_or("—").to_string()} }
                         p { style:"font-size:12px;", "Error: " {snapshot["error"].as_str().unwrap_or("none").to_string()} }
@@ -528,8 +529,7 @@ pub(super) fn ThermalGeometryPreview(theme: ThemeConfig) -> Element {
         "Time after change (min)",
     ];
     rsx! {
-        details { style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;",
-            summary { style:"font-weight:700; cursor:pointer;", "Steel geometry · thermal lag preview" }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "calibration.thermal_geometry", style:"padding:16px; border:1px solid {theme.border_soft}; border-radius:12px;", summary_style: "font-weight:700; cursor:pointer;", summary: rsx! { "Steel geometry · thermal lag preview" },
             div { style:"display:grid; gap:12px; margin-top:14px;",
                 div { class: "gs26-cal-heading", style:"font-size:13px; color:{theme.text_secondary};",
                     span { "Illustration only · edits stay in this preview." }
@@ -612,8 +612,7 @@ pub(super) fn ManualLinearCalibration(
     };
     let (slope_unit, offset_unit) = if load_cell { ("kg/V", "kg") } else { ("", "") };
     rsx! {
-        details { style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px;",
-            summary { style: "font-weight:700; cursor:pointer;", "Manual slope and offset" }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "calibration.manual_slope_offset", style: "padding:12px; border:1px solid {theme.border_soft}; border-radius:10px;", summary_style: "font-weight:700; cursor:pointer;", summary: rsx! { "Manual slope and offset" },
             div { class: "gs26-cal-heading", style: "margin:8px 0; font-size:12px; color:{theme.text_muted};",
                 span { "Replaces this sensor's fit; points are kept." }
                 super::super::info_modal::InfoButton { title: "Manual slope and offset".to_string(), body: help.to_string() }

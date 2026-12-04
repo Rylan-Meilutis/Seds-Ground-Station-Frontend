@@ -893,7 +893,7 @@ pub fn SettingsPage(
                         div { style: "display:flex;align-items:center;gap:2px;margin-top:8px;font-size:13px;font-weight:600;color:{theme.text_primary};", span { "View" }
                             super::info_modal::InfoButton { title: "Dashboard view".to_string(), body: "Launch aggregate shows each card's capture from the admitted Launch action (30 s or 10 min) instead of the last 60 seconds live. It is available once the station has admitted a Launch action this launch session.\n\nShow picks which state's dashboard is on screen: Automatic follows the station state (when per-state dashboards switch automatically); a state previews that dashboard.\n\nBoth apply to this session only. While either is not the default, the dashboard says so and offers a way back.".to_string() } }
                         super::custom_dashboard::DashboardViewSettings {}
-                        details { summary { style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", "Per-state dashboards" }
+                        crate::telemetry_dashboard::RememberedDetails { section_id: "settings.layout.per_state_dashboards", summary_style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", summary: rsx! { "Per-state dashboards" },
                             super::custom_dashboard::PhaseProfilesEditor {}
                         }
                     }

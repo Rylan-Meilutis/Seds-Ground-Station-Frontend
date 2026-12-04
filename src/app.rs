@@ -468,9 +468,10 @@ fn ConnectionFailedCard(message: String, on_retry: EventHandler<()>) -> Element 
                 style: format!("{} padding:clamp(18px, 4vw, 24px);", shell_card_style(&theme, "100%")),
                 h1 { style: "margin:0 0 10px 0; font-size:22px;", "Failed to Connect" }
                 p { style: "margin:0 0 12px 0; color:{theme.text_muted};", "The Ground Station could not be reached. Check the backend address and your network connection, then retry." }
-                details {
+                crate::telemetry_dashboard::RememberedDetails {
+                    section_id: "connection_failure.details",
                     class: "gs26-connection-failure-details",
-                    summary { "Connection details" }
+                    summary: rsx! { "Connection details" },
                     pre { "{message}" }
                 }
                 div { style: "display:flex; gap:12px; justify-content:flex-end; flex-wrap:wrap;",

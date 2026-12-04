@@ -136,8 +136,8 @@ pub(super) fn StreamStudio(
       }
       div {class:"gs26-studio-actions",button {aria_expanded:audio_desk().to_string(),onclick:move|_|audio_desk.toggle(),if audio_desk(){"Close audio desk"}else{"Open audio desk"}}}
       if audio_desk(){div {style:"height:360px;min-height:300px;",super::media_tool_tab::MediaToolTab {id:"gs26-studio-audio",path:"/studio-audio?embedded=1",title:"Broadcast audio desk",visible:true}}}
-      details {summary {"OBS browser source"}
-        details {class:"gs-info",summary {"Using it in OBS"} p {"Use this address as an OBS Browser Source for the clean programme, without app navigation or playback controls."}}
+      crate::telemetry_dashboard::RememberedDetails { section_id: "studio.obs_source", summary: rsx! {"OBS browser source"},
+        crate::telemetry_dashboard::RememberedDetails { section_id: "studio.obs_source.help", class:"gs-info", summary: rsx! {"Using it in OBS"}, p {"Use this address as an OBS Browser Source for the clean programme, without app navigation or playback controls."}}
         input {r#type:"url",readonly:true,"aria-label":"OBS browser source URL",value:format!("{}{}&clean=1",super::UrlConfig::base_http().trim_end_matches('/'),program_url)}
         CleanFeedLink {url:format!("{}{}&clean=1",super::UrlConfig::base_http().trim_end_matches('/'),program_url)}
       }
@@ -145,9 +145,9 @@ pub(super) fn StreamStudio(
       InterviewEditor {broadcast:broadcast.clone(),streams}
       super::stream_rundown::RundownEditor {broadcast:broadcast.clone()}
       super::recorded_replay_controls::RecordedReplayControls {broadcast:broadcast.clone()}
-      if admin {details {summary {"Stream manager roles"}
+      if admin {crate::telemetry_dashboard::RememberedDetails { section_id: "studio.stream_roles", summary: rsx! {"Stream manager roles"},
        p {class:"gs26-studio-help","Stream master grants broadcast control only — never valve or rocket commands."}
-       details {class:"gs-info",summary {"About stream roles"} p {"Assigning stream master grants broadcast control only, not valve or rocket commands. Stream administrators retain management access."}}
+       crate::telemetry_dashboard::RememberedDetails { section_id: "studio.stream_roles.help", class:"gs-info", summary: rsx! {"About stream roles"}, p {"Assigning stream master grants broadcast control only, not valve or rocket commands. Stream administrators retain management access."}}
        for account in accounts.read().iter() {
          {let username=account.username.clone();let enabled=account.roles.iter().any(|r|r=="stream_master");let administrator=account.roles.iter().any(|r|r=="stream_admin");
           rsx!{label {style:"display:block;padding:8px;",
@@ -278,7 +278,7 @@ pub(super) fn ReplayControls(
                 button {r#type:"button",disabled:*busy.read()||!can_apply,onclick:{let current=current.clone();move |_|{authority.spawn(save_replay(authority,current.clone(),None,busy,message,saved,draft));}},"Return to live"}
             }
             p {role:"status",style:"margin:0;","{message}"}
-            details {summary {"Replay help"} p {"Select up to eight cameras, including cameras hidden from the live program. Replay uses the last 1–20 seconds of the audience timeline and returns to live automatically. Frame and order changes apply only to the replay. Start a new replay to add a camera or change its duration or speed. Voice chat is muted during replay."}}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "studio.replay.help", summary: rsx! {"Replay help"}, p {"Select up to eight cameras, including cameras hidden from the live program. Replay uses the last 1–20 seconds of the audience timeline and returns to live automatically. Frame and order changes apply only to the replay. Start a new replay to add a camera or change its duration or speed. Voice chat is muted during replay."}}
         }
     }
 }
@@ -333,15 +333,15 @@ fn InterviewEditor(
     if !authority.current() {
         return neutral_request_owner::retired_notice();
     }
-    rsx! {details {class:"gs26-interview-editor",summary {"Interview scene"}
-        details {class:"gs-info",summary {"Main and corner feeds"} p {"Choose a camera/participant feed for the main view and another feed for the corner. Share a browser camera from Cameras to add a participant."}}
+    rsx! {crate::telemetry_dashboard::RememberedDetails { section_id: "studio.interview_scene", class:"gs26-interview-editor", summary: rsx! {"Interview scene"},
+        crate::telemetry_dashboard::RememberedDetails { section_id: "studio.interview_scene.feeds_help", class:"gs-info", summary: rsx! {"Main and corner feeds"}, p {"Choose a camera/participant feed for the main view and another feed for the corner. Share a browser camera from Cameras to add a participant."}}
         div {class:"gs26-studio-fields",
             label {"Interview camera / participant" select {value:main(),onchange:move|e|main.set(e.value()),option {value:"","Choose feed"}for s in &streams {option {value:s.id.clone(),"{s.label}"}}}}
             label {"Picture-in-picture camera" select {value:pip(),onchange:move|e|pip.set(e.value()),option {value:"","Choose feed"}for s in &streams {option {value:s.id.clone(),"{s.label}"}}}}
         }
         label {input {r#type:"checkbox",checked:main_audio(),onchange:move|e|main_audio.set(e.checked())}" Include interview-feed audio"}
         label {input {r#type:"checkbox",checked:pip_audio(),onchange:move|e|pip_audio.set(e.checked())}" Include picture-in-picture audio"}
-        details {class:"gs-info",summary {"Audio sources"} p {"Feed audio, commentary and voice chat inclusion are separate choices. Use headphones when monitoring comms."}}
+        crate::telemetry_dashboard::RememberedDetails { section_id: "studio.interview_scene.audio_help", class:"gs-info", summary: rsx! {"Audio sources"}, p {"Feed audio, commentary and voice chat inclusion are separate choices. Use headphones when monitoring comms."}}
         div {class:"gs26-studio-actions",
             button {disabled:busy()||main().is_empty()||pip().is_empty()||main()==pip(),onclick:move|_|{
                 let mut request=base();request.layout="interview".into();request.interview=super::live_stream_tab::InterviewScene{main_stream_id:main(),pip_stream_id:pip(),main_audio:main_audio(),pip_audio:pip_audio()};if !authority.current(){return;}busy.set(true);

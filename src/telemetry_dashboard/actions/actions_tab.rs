@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::auth;
 
@@ -90,14 +90,6 @@ pub fn ActionsTab(
     let mut supply_gesture = use_signal(|| None::<SupplyGesture>);
     // The last refused attempt on a disabled control: (command, line, detail).
     let mut attempt = use_signal(|| None::<(String, String, Option<String>)>);
-    // Operator open/closed choices per storage key (operator + mode), read
-    // from storage once; `section_revision` re-renders after a toggle.
-    let section_choices = use_hook(|| {
-        std::rc::Rc::new(std::cell::RefCell::new(
-            HashMap::<String, sections::Choices>::new(),
-        ))
-    });
-    let mut section_revision = use_signal(|| 0u64);
     // Sections opened because a control was active: kept open for the session.
     let section_latched = use_hook(|| {
         std::rc::Rc::new(std::cell::RefCell::new(
@@ -231,18 +223,21 @@ pub fn ActionsTab(
         .read()
         .constrain_launch_policy(&mut action_policy_snapshot);
     let software_buttons_enabled = action_policy_snapshot.software_buttons_enabled;
-    let operating_mode = sections::OperatingMode::from_effective(
+    // Open/closed choices are the operator's, per mode, read through the
+    // shared remembered-section store every render (so the id always matches
+    // the operator and mode shown). Before the first mode poll answers, the
+    // station's last mode is shown, not Normal's defaults.
+    let operating_mode = sections::display_mode(
+        &super::UrlConfig::base_http(),
         super::station_mode::current_snapshot()["effective_mode"].as_str(),
-        false,
     );
     let operator = auth::current_status().username;
-    let choices_key = sections::storage_key(operator.as_deref(), operating_mode);
-    let _ = section_revision();
-    let choices = section_choices
-        .borrow_mut()
-        .entry(choices_key.clone())
-        .or_insert_with(|| sections::load(operator.as_deref(), operating_mode))
-        .clone();
+    // Sections latched open by activity are per operator and mode too.
+    let latch_scope = format!(
+        "{}|{}",
+        operator.as_deref().unwrap_or_default(),
+        operating_mode.id()
+    );
     let pending_confirmation = super::command_confirmation::pending_command();
     let held_supply = match supply_gesture.read().as_ref() {
         Some(SupplyGesture::Armed { base, .. }) => Some(base.clone()),
@@ -324,7 +319,7 @@ pub fn ActionsTab(
             .map(|(section, default_open)| {
                 let mut summary = summaries.get(&section).copied().unwrap_or_default();
                 summary.attention |= section_alert(section, &operational_status.read());
-                let latch = (choices_key.clone(), section);
+                let latch = (latch_scope.clone(), section);
                 if summary.active() {
                     section_latched.borrow_mut().insert(latch.clone());
                 }
@@ -332,7 +327,7 @@ pub fn ActionsTab(
                 let open = sections::is_open(
                     section,
                     default_open,
-                    sections::explicit(&choices, section),
+                    sections::explicit(operator.as_deref(), operating_mode, section),
                     active,
                 );
                 let rows = by_section
@@ -409,17 +404,8 @@ pub fn ActionsTab(
                                 onclick: {
                                     let section = *section;
                                     let open = *open;
-                                    let key = choices_key.clone();
-                                    let store = section_choices.clone();
                                     let operator = operator.clone();
-                                    move |_| {
-                                        let mut cache = store.borrow_mut();
-                                        let choices = cache.entry(key.clone()).or_default();
-                                        sections::toggle(choices, section, open);
-                                        sections::save(operator.as_deref(), operating_mode, choices);
-                                        drop(cache);
-                                        section_revision += 1;
-                                    }
+                                    move |_| sections::toggle(operator.as_deref(), operating_mode, section, open)
                                 },
                                 span { "aria-hidden": "true", style: "flex:0 0 auto; width:1em;", if *open { "▾" } else { "▸" } }
                                 span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }

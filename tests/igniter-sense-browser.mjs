@@ -48,7 +48,8 @@ try {
  push(rows(4,Date.now()+5000));await panel.getByText('Source clock unavailable · last signal retained',{exact:true}).waitFor();
  senseHistory=rows(5,Date.now()-5000);await page.reload();await open();
  await panel.getByText('ADC: 2048 counts',{exact:true}).waitFor({timeout:15000});
- await panel.getByText('Signal details',{exact:true}).click();await panel.getByText('Recorded or unavailable · no fresh live source',{exact:true}).waitFor();
+ // Remembered open from the first look (remembered sections).
+ await panel.getByText('Signal details',{exact:true}).evaluate(e=>{if(!e.closest('details').open)e.click();});await panel.getByText('Recorded or unavailable · no fresh live source',{exact:true}).waitFor();
  assert(!commands.some(command=>{try{const message=JSON.parse(command);return ['Abort','Launch','IgniterOn','DeployChutes'].includes(message.cmd);}catch{return false;}}),'read-only viewing emitted command');
  assert.deepEqual(errors,[]);
  await page.screenshot({path:process.env.GS_IGNITER_SCREENSHOT||'/tmp/igniter-sense-browser.png',fullPage:true});

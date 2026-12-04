@@ -131,8 +131,7 @@ pub(in crate::telemetry_dashboard) fn IgniterSensePanel(theme: ThemeConfig) -> E
             small {style:"display:block;margin-top:6px;color:{theme.text_muted};",
                 if data.counts=="—" && data.volts=="—" {"Signal unconfirmed"}else{"Last reported signal"}
             }
-            details {style:"margin-top:8px;",
-                summary {style:"cursor:pointer;min-height:44px;display:flex;align-items:center;", "Signal details"}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "boards.igniter_sense.signal_details", style:"margin-top:8px;", summary_style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", summary: rsx! { "Signal details"},
                 div {role:"status","{data.label}"}
                 p {style:"margin:6px 0;color:{theme.text_secondary};","{capability}"}
                 p {style:"font-size:0.85em;color:{theme.text_muted};margin-bottom:0;","Measured signal is separate from the ignition command and continuity. It does not confirm firing."}

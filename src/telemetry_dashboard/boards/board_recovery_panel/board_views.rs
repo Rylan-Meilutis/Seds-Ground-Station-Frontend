@@ -261,7 +261,7 @@ pub(in crate::telemetry_dashboard) fn RecoveryBoardDetails(
     if let Some(text)=display.message.as_ref(){p{style:"margin:0;","{text}"}}
     if let Some((_, description))=super::super::board_recovery_model::targeted_recovery_label(&board_id){p{style:"margin:0;font-size:var(--gs-text-sm);color:var(--gs-text-muted);","{description}"}}
     if let Some(reason)=recover_reason.clone(){p{class:"gs-notice","Recovery unavailable: {reason}"}}
-    details{class:"gs-info",summary{"About these readbacks"}
+    crate::telemetry_dashboard::RememberedDetails { section_id: "boards.recovery.readbacks_help.{board_id}", class:"gs-info", summary: rsx! {"About these readbacks"},
         if av_bay_paused {p{"Automatic status queries to the AV bay are paused while its radio link is degraded. The row shows the last board readback; the board's own status reports still arrive. Query or Recover asks the board directly."}}
         p{"Physical valve position is not verified by GPIO/servo command registers."
             if display.physical_verified {" The server claims physical verification, but these fields alone do not establish valve position."}}

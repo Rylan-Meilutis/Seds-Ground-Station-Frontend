@@ -52,7 +52,7 @@ pub(super) fn reset_section(
             }
             p{style:"margin:0;","Returns every connected board to Idle, unlocks Launch and resets the T-clock."}
             if let Some(reason)=reset_reason.clone(){p{role:"status",class:"gs-notice gs-notice--warn","Unavailable: {reason}"}}
-            details{class:"gs-info",summary{"What Reset does"}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "boards.recovery.reset_help", class:"gs-info", summary: rsx! {"What Reset does"},
                 p{"Boards go to Startup, then Idle. A board missing now keeps Launch locked when it returns, until it is reset too. Outside HITL, qualification and fill status must be redone before Launch."}
                 p{"Outputs: AB supplies and igniter off, stepper asleep; VB pilot off, vent and dump open; queued automation cancelled. Calibration and network power are kept."}
             }

@@ -80,9 +80,12 @@ fn field_style(theme: &ThemeConfig) -> String {
     )
 }
 
+const DAQ_DAC_SECTION: &str = "boards.daq_dac_panel";
+
 #[component]
 pub(in crate::telemetry_dashboard) fn DaqDacPanel(theme: ThemeConfig) -> Element {
-    let expanded = use_signal(|| false);
+    // Shown or hidden as the operator last left it (remembered section).
+    let expanded = use_signal(|| super::remembered_details::load(DAQ_DAC_SECTION).unwrap_or(false));
     let mut status = use_signal(|| None::<DacStatus>);
     let mut status_error = use_signal(|| None::<String>);
     let mut validation = use_signal(|| None::<Validation>);
@@ -180,7 +183,7 @@ pub(in crate::telemetry_dashboard) fn DaqDacPanel(theme: ThemeConfig) -> Element
                 h3 { style: "margin:0; font-size:16px;", "Signal generator / ADC validation" }
                 button { r#type: "button", style: "{button_style(&theme)}",
                     "aria-expanded": if is_open { "true" } else { "false" },
-                    onclick: move |_| { let mut expanded = expanded; let next = !expanded(); expanded.set(next); },
+                    onclick: move |_| { let mut expanded = expanded; let next = !expanded(); expanded.set(next); super::remembered_details::save(DAQ_DAC_SECTION, next); },
                     if is_open { "Hide" } else { "Show" }
                 }
             }

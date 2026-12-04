@@ -112,7 +112,7 @@ fixture+=`let observedPage=null;let observedPhase="settings-setup";try {
  await page.getByRole('button',{name:'Discard and reload',exact:true}).click();
  await calibrationPage.getByText('Draft discarded; current station calibration loaded',{exact:true}).waitFor();
  await openLoadcellSettings();await page.waitForFunction(()=>!document.getElementById('kg50-input').disabled);assert.equal(writes.length,3,'discard is GET-only');
- await back();await sections.getByRole('button',{name:'Sequences & limits',exact:true}).click();await station.getByText('Nitrogen test settings',{exact:true}).click();
+ await back();await sections.getByRole('button',{name:'Sequences & limits',exact:true}).click();await station.getByText('Nitrogen test settings',{exact:true}).evaluate(e=>{if(!e.closest('details').open)e.click();});
  await station.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true}).waitFor();assert.equal(await station.getByLabel('Maximum acceptable empty-tank PT offset (psi, required)',{exact:true}).count(),1);
  await back();await sections.getByRole('button',{name:'Network & clocks',exact:true}).click();await station.getByRole('heading',{name:'Station clocks',exact:true}).waitFor();
  await back();await sections.getByRole('button',{name:'Loadcells',exact:true}).click();

@@ -734,7 +734,7 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                     button {style:"{button}",onclick:move |_|js_eval(&format!("document.getElementById('gs26-vehicle-model-{viewer_id}')?.cameraAction?.('{action}');")),"{label}"}
                 }
                 }
-                details {summary {style:"cursor:pointer;min-height:44px;display:flex;align-items:center;","Camera controls"}
+                crate::telemetry_dashboard::RememberedDetails { section_id: "vehicle.camera_controls", summary_style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", summary: rsx! {"Camera controls"},
                     div {class:"gs-btn-row",
                         for (action,label) in [("pan-left","Pan left"),("pan-right","Pan right"),("pan-up","Pan up"),("pan-down","Pan down"),("rise","Move higher"),("descend","Move lower")] {
                             button {style:"{button}",onclick:move |_|js_eval(&format!("document.getElementById('gs26-vehicle-model-{viewer_id}')?.cameraAction?.('{action}');")),"{label}"}

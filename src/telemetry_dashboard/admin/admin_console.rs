@@ -502,8 +502,7 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
                                         }
                                         p {class:"admin-user-access","{access_summary(&account)}"}
                                     }
-                                    details {class:"admin-editor",
-                                        summary {"Edit {name}"}
+                                    crate::telemetry_dashboard::RememberedDetails { section_id: "admin.users.edit.{name}", class:"admin-editor", summary: rsx! {"Edit {name}"},
                                         fieldset {class:"admin-roles",disabled:is_busy,
                                             legend {"Role"}
                                             label {class:"admin-choice",
@@ -575,8 +574,9 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
                 }
             }
             section {class:"admin-add","aria-labelledby":"admin-add-title",
-                details {
-                    summary {h3 {id:"admin-add-title","Add user"}}
+                crate::telemetry_dashboard::RememberedDetails {
+                    section_id: "admin.users.add",
+                    summary: rsx! {h3 {id:"admin-add-title","Add user"}},
                     div {class:"admin-new",
                         label {class:"admin-field","Username" input {value:username.read().clone(),maxlength:"64",autocomplete:"off",oninput:move |e|username.set(e.value())}}
                         label {class:"admin-field","Temporary password" input {r#type:"password",value:password.read().clone(),minlength:"12",maxlength:"128",autocomplete:"new-password",oninput:move |e|password.set(e.value())}}

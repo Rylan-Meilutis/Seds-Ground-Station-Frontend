@@ -239,7 +239,7 @@ pub fn SequenceProgressView(
                         {let state=if !terminal&&!fresh&&!display_authority&&matches!(step.state,StepState::Current|StepState::Watching){StepState::Unknown}else{step.state};let label=step_label(state);let glyph=step_glyph(state);
                         rsx!{li {key:"{step.id}","data-step-state":label,
                             if terminal && !step.watch.is_empty() {
-                                details {summary {span {"{step.label}"}small {span {class:"gs26-sequence-step-glyph","aria-hidden":"true","{glyph}"} span {class:"gs26-sequence-step-label","{label}"}}}
+                                crate::telemetry_dashboard::RememberedDetails { section_id: "sequence.step.{step.label}", summary: rsx! {span {"{step.label}"}small {span {class:"gs26-sequence-step-glyph","aria-hidden":"true","{glyph}"} span {class:"gs26-sequence-step-label","{label}"}}},
                                     for watch in &step.watch {
                                         div {class:"gs26-sequence-watch",key:"{watch.id}",
                                             span {"{watch.label}"}strong {"{value_label(recorded_value(watch))}" if let Some(unit)=&watch.unit{" {unit}"}}

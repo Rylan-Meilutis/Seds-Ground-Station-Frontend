@@ -383,7 +383,7 @@ pub(in crate::telemetry_dashboard) fn StationModeSettings(
         if changed {if let Some(reason)=reason.as_ref(){p{role:"status",class:"gs-notice gs-notice--warn","{reason}"}}}
         div{style:"display:flex;gap:var(--gs-space-2);flex-wrap:wrap;align-items:center;",
             button{r#type:"button",class:"gs-btn gs-btn--primary",disabled:busy||dialog.is_some()||reason.is_some()||target.is_none(),onclick:move|_|review.clone().prepare(inhibited),"Review mode change"}
-            details{class:"gs-info",summary{"How switching works"}p{"{how} The station checks it is idle at review, at confirm and at the switch. Changing the selection sends nothing."}}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "settings.station_mode.how_switching_works", class:"gs-info", summary: rsx! {"How switching works"},p{"{how} The station checks it is idle at review, at confirm and at the switch. Changing the selection sends nothing."}}
         }
         if !observer::ERROR.read().is_empty(){p{role:"status",class:"gs-notice","Mode observation: {observer::ERROR}"}}
         if !controls.message.read().is_empty(){p{role:"status",class:"gs-notice","{controls.message}"}}

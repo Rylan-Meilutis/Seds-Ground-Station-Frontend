@@ -189,8 +189,9 @@ pub fn SystemClockSettings() -> Element {
                button { disabled:busy(), onclick:move |_| refresh += 1, "Refresh time and permission" }
                if can_set {
                    p { "OS updates immediately. Network time steps to a correction over 1 s while steps are allowed (Startup/Idle); otherwise it slews." }
-                   details {
-                       summary { "About clock synchronization" }
+                   crate::telemetry_dashboard::RememberedDetails {
+                       section_id: "export.clock_sync_help",
+                       summary: rsx! { "About clock synchronization" },
                        p { "A network correction over 1 s steps the network clock at once and starts a new time-base epoch while steps are allowed (Startup/Idle); smaller corrections, and every correction from Armed through Recovery, slew at 20 ppm. Monotonic timers are preserved. NTP settings remain unchanged. A large OS clock change may require signing in again." }
                    }
                    label { input { r#type:"checkbox", checked:confirmed(), onchange:move |e| confirmed.set(e.checked()) } "Change this station’s system clock" }
@@ -301,7 +302,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                 super::super::flight_review_view::RecordingReviewPanel { key: "{id}", theme: theme.clone(), recording: id.clone(), on_close: move |_| reviewing.set(None) }
             }
             super::super::burn_report_view::BurnReportsPanel { theme: theme.clone() }
-            details { class:"gs-info", summary {"What's included"}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "export.whats_included", class:"gs-info", summary: rsx! {"What's included"},
                 div {
                     p { "Available in Test Fire, HITL, Integrated ground test and normal mode. The station records all the time into a rolling store; launches, aborts and every station sequence are also saved as protected event captures. Pick any of them below." }
                     p { class:"gs26-igt-export-note", "Integrated ground test recordings: the full CSV ends with a data_provenance column. simulated marks replayed flight data (SIM_SAMPLE rows, and FC flight states while the FC replayed); real marks board data; ground_station marks station rows. Other recordings keep the usual columns." }
@@ -351,7 +352,7 @@ pub fn RecordingDownloads(theme: ThemeConfig) -> Element {
                     recording_diagnostics_view::RecordedDiagnostics {recording:selected()}
                 }
             } else { p { "Select a recording first, then choose the data to export." } }
-            details { summary { "Legacy CSV / clock settings" } RangeAndClock {} }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "export.legacy_csv", summary: rsx! { "Legacy CSV / clock settings" }, RangeAndClock {} }
             p { role:"status", style:"overflow-wrap:anywhere;", "{status}" }
         }
     }

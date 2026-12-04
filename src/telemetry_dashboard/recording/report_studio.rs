@@ -283,7 +283,7 @@ pub(super) fn ReportStudio(recording: String) -> Element {
                                 rect {x:"{(start()-data.start_ms) as f64/(data.end_ms-data.start_ms) as f64*1000.}",y:"0",width:"{(end()-start()) as f64/(data.end_ms-data.start_ms) as f64*1000.}",height:"100",fill:"#22c55e",opacity:"0.2"}
                             }
                         }
-                        details {summary {"Regression / calibration provenance"} pre {style:"white-space:pre-wrap;", "{channel.regression}"}}
+                        crate::telemetry_dashboard::RememberedDetails { section_id: "report_studio.provenance.{channel.key}", summary: rsx! {"Regression / calibration provenance"}, pre {style:"white-space:pre-wrap;", "{channel.regression}"}}
                     }
                 }
             }
