@@ -693,10 +693,15 @@ export function toneFit(sums) {
 }
 /** The tone that makes `src` (a tone grid) look like `ref` in its tone `refTone`, or null. */
 export function toneOf(ref, src, refTone = NO_TONE) {return ref && src ? toneFit(toneSums(ref, src, refTone)) : null;}
-/** Reads a drawn canvas or image into a tone grid (null where it cannot be read: tests, a tainted image). */
+/**
+ * Reads a drawn canvas or image into a tone grid (null where it cannot be read: tests, a tainted image).
+ * The grid canvas is a CPU one (willReadFrequently): reading back a GPU canvas waits for every
+ * frame the GPU has queued, so with a slow GPU (software WebGL) each tile's read stalled the page
+ * for up to a frame and the imagery took tens of seconds to fill, drawing all the while.
+ */
 function readTone(source, plan, opts, n = TONE.grid) {
   try {
-    const cv = makeCanvas(opts, n, n), ctx = cv?.getContext?.('2d');
+    const cv = makeCanvas(opts, n, n), ctx = cv?.getContext?.('2d', {willReadFrequently: true});
     if (!ctx?.getImageData) return null;
     ctx.clearRect(0, 0, n, n);ctx.drawImage(source, 0, 0, n, n);
     return toneGridOf(plan, n, ctx.getImageData(0, 0, n, n).data);
