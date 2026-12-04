@@ -236,7 +236,7 @@ try{
   assert.equal(await page.locator('#ground-checklist-panel').count(),0,'checklist stays collapsed');
   assert.equal(await page.locator('.gs26-status-shell, .gs26-navigation-rail').count(),0,'viewer is dedicated with no dashboard status');
   assert.equal(await page.getByText('GroundStation disconnected. Reconnecting automatically; displayed data may be stale.',{exact:true}).count(),0,'viewer has no mission warnings');
-  await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
+  await page.getByTestId('stream-surface-leave').click();
   await choose();await page.getByRole('button',{name:'Dashboard',exact:true}).click();
 
   assert.equal(await page.getByRole('heading',{name:'Dashboard',exact:true}).count(),0,'no duplicate dashboard heading');
@@ -254,7 +254,7 @@ try{
   await page.getByText('Live program restored',{exact:true}).waitFor();assert.equal(broadcastState.replay,null);
 
   assert.equal(await page.locator('.gs26-status-shell').count(),0,'operator is dedicated with no dashboard status');
-  await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
+  await page.getByTestId('stream-surface-leave').click();
   // Pins, card details and new cards live in Settings → Layout.
   await pinCards(page,['50 kg loadcell']);
   await page.locator('[aria-label="Pinned telemetry"]').getByText('50 kg loadcell',{exact:true}).waitFor();
@@ -308,7 +308,7 @@ try{
   await page.frameLocator('#gs26-media').getByText('Media tool fixture').waitFor({state:'visible'});
   assert.equal(await page.evaluate(()=>document.querySelector('#gs26-media').contentWindow.instanceMarker),43,'operator camera management reuses the active source document');
   await page.getByRole('button',{name:'Back to stream controls',exact:true}).click();
-  await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
+  await page.getByTestId('stream-surface-leave').click();
 
   await choose();await page.getByRole('button',{name:'Dashboard',exact:true}).click();
   // Pages are turned off in Settings → Layout → Arrange pages.
@@ -594,10 +594,10 @@ try{
   await choose();await page.getByRole('button',{name:'Stream Manager',exact:true}).click();
   await page.getByRole('heading',{name:'Broadcast studio'}).waitFor();
   await page.reload();await page.getByRole('heading',{name:'Broadcast studio'}).waitFor();
-  await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
+  await page.getByTestId('stream-surface-leave').click();
   await page.getByRole('navigation',{name:'Information categories'}).waitFor();
   await choose();await page.getByRole('button',{name:'Mission Live',exact:true}).click();
-  await page.getByRole('button',{name:'Exit stream mode',exact:true}).click();
+  await page.getByTestId('stream-surface-leave').click();
   await page.getByRole('navigation',{name:'Information categories'}).waitFor();
   // A stale remembered primary session must not overwrite live RRLS identity.
   session.station_name='RRLS';session.station_role='rrls';
@@ -612,7 +612,7 @@ try{
   await page.getByText('Waiting for the delayed broadcast program…',{exact:true}).waitFor();
   assert.equal(await page.getByRole('navigation',{name:'Mission navigation'}).count(),0,'viewer role mounts no mission navigation');
   assert.equal(await page.locator('.gs26-status-shell,.gs26-program-editor').count(),0,'viewer has no mission status or operator controls');
-  assert.equal(await page.getByRole('button',{name:'Exit stream mode',exact:true}).count(),0,'viewer role cannot return to mission controls');
+  assert.equal(await page.getByTestId('stream-surface-leave').count(),0,'viewer role cannot return to mission controls');
   assert.deepEqual(errors,[]);
   console.log('PASS: no dashboard model, persistent/resizable camera cards, offline recovery, stream manager permissions, card editing, live pins, per-user persistence, hidden tabs, iframe session handoff/lifetime, desktop and mobile tab picker, shared checklist tab (tested separately), stream-only Mission Live, selected-loadcell fill in Loadcell and DAQ, all 55 command buttons, recovery confirmation acceptance and cancellation, phase-independent Dashboard and pins, sidebar pin settings, shared warning clearing and error preservation');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -98,8 +98,8 @@ try{
  const page=await context.newPage();page.setDefaultTimeout(30000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const nav=page.locator('nav[aria-label="Mission navigation"]');
  async function openTab(label){
-  // Mission Live opens in stream mode, which hides the navigation.
-  const exit=page.getByRole('button',{name:'Exit stream mode'});
+  // Mission Live is full screen; its Back button returns to the navigation.
+  const exit=page.getByTestId('stream-surface-leave');
   if(await exit.count()&&await exit.first().isVisible())await exit.first().click();
   const link=nav.locator(`a[aria-label="${label}"], a[title="${label}"]`).or(nav.locator('a').filter({hasText:new RegExp(`^\\s*${label}\\s*$`)})).first();
   await link.waitFor({state:'attached'});

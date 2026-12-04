@@ -35,7 +35,13 @@ programme's video area with the station mode's
 artwork and valve panel; the programme bar (clock, phase, stats, sound) stays
 below it. A camera that plays takes the area back. A station that serves no
 diagram of its own keeps the programme's artwork and valve panel. Streamer
-mode and stream viewers see the programme only. Logged-in users with command permission can open **Checklist** beside the tab selector from any tab. Checkmarks are saved per user and station and do not bypass interlocks.
+mode and stream viewers see the programme only.
+
+Mission Live and Stream Manager fill the screen without the dashboard header.
+They are pages, not a mode: **‹ Back to …** (top left) returns to the page you
+opened them from, where the navigation is. Only the **Streamer** setting
+(Settings → Layout) is a mode that stays on across pages and restarts; it
+shows **Exit stream mode** instead. Stream viewers have neither. Logged-in users with command permission can open **Checklist** beside the tab selector from any tab. Checkmarks are saved per user and station and do not bypass interlocks.
 
 **Stream Manager** is available to users with stream-management access
 (`stream_master`, `stream_admin`, or the existing `StreamControl` grant, subject
