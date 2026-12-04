@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +38,10 @@ import androidx.wear.compose.material.Switch
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.ToggleChip
 import com.ubseds.gs26.wear.PhoneLink
+import com.ubseds.gs26.wear.core.AccountSyncState
 import com.ubseds.gs26.wear.core.DirectLinkRow
+import com.ubseds.gs26.wear.core.StatusIcon
+import com.ubseds.gs26.wear.core.StatusTone
 import com.ubseds.gs26.wear.core.CatalogItem
 import com.ubseds.gs26.wear.core.MapCredit
 import com.ubseds.gs26.wear.core.MapManifest
@@ -127,10 +131,23 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
     ) {
         item { ListHeader { Text("Watch settings") } }
         item {
+            // Text, glyph and colour from one state (core `AccountSyncState`):
+            // an account sync error is never shown as synced.
+            val sync = AccountSyncState.of(state.snapshot?.account?.sync, state.syncing)
+            val glyph = when (sync.icon) {
+                StatusIcon.DONE -> "✓ "
+                StatusIcon.PROBLEM -> "⚠ "
+                StatusIcon.BUSY, StatusIcon.PHONE -> ""
+            }
             Text(
-                if (state.syncing) "Syncing with phone…" else "Synced",
+                glyph + sync.line.text,
                 fontSize = 11.sp,
-                color = if (state.syncing) Amber else Dim,
+                color = when (sync.line.tone) {
+                    StatusTone.OK -> Color(0xFF66BB6A)
+                    StatusTone.WARN -> Amber
+                    StatusTone.ALERT -> AlertRed
+                    StatusTone.WAITING -> Dim
+                },
             )
         }
 

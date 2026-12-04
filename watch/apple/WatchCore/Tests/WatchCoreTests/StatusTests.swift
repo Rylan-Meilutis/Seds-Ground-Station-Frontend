@@ -126,4 +126,24 @@ final class StatusTests: XCTestCase {
         }
         XCTAssertTrue(alertRows(nil).isEmpty)
     }
+
+    /// Settings' account-sync row: an error shows a warning in the alert
+    /// tone, never the check mark; only "synced" is done.
+    func testAccountSyncRowNeverShowsAnErrorAsDone() {
+        XCTAssertEqual(AccountSyncState.of(sync: "error", syncing: false), .error)
+        XCTAssertEqual(AccountSyncState.error.line, StatusLine("Account sync error", .alert))
+        XCTAssertEqual(AccountSyncState.error.icon, .problem)
+        XCTAssertEqual(AccountSyncState.of(sync: "synced", syncing: false).icon, .done)
+        XCTAssertEqual(AccountSyncState.of(sync: "pending", syncing: false), .saving)
+        XCTAssertEqual(AccountSyncState.of(sync: "local_only", syncing: false), .phoneOnly)
+        XCTAssertEqual(AccountSyncState.of(sync: nil, syncing: false), .phoneOnly)
+        // A local edit waiting for the phone wins over the account state.
+        XCTAssertEqual(AccountSyncState.of(sync: "error", syncing: true), .syncing)
+        for state in AccountSyncState.allCases {
+            // Done only when synced; a problem icon only with a problem tone.
+            XCTAssertEqual(state.icon == .done, state == .synced, state.rawValue)
+            XCTAssertEqual(state.icon == .problem, state.line.tone == .alert || state.line.tone == .warn, state.rawValue)
+            XCTAssertEqual(state.line.tone == .ok, state.icon == .done, state.rawValue)
+        }
+    }
 }

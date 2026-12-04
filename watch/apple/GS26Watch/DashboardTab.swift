@@ -106,7 +106,10 @@ struct StatusCard: View {
                 StatusLineView(line: station, systemImage: "antenna.radiowaves.left.and.right")
             }
             if let direct = status.direct {
-                StatusLineView(line: direct, systemImage: "wifi.exclamationmark")
+                // The warning glyph only for a problem; "Contacting GS
+                // directly…" is waiting, not an error.
+                StatusLineView(line: direct,
+                               systemImage: direct.tone == .alert || direct.tone == .warn ? "wifi.exclamationmark" : "wifi")
             }
             if status.openPhoneApp && status.phone.text != ConnectionStatus.openPhoneAppText {
                 Text(ConnectionStatus.openPhoneAppText)

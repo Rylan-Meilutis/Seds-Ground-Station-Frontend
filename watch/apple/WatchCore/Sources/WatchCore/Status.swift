@@ -18,6 +18,59 @@ public struct StatusLine: Equatable {
     }
 }
 
+/// Settings' account-sync row. Each state has its own text, tone and icon,
+/// so an error never looks done: `synced` is the only state with a check
+/// mark, `error` shows a warning (WatchCore `AccountSyncState`, the same as
+/// Wear OS core `AccountSyncState`).
+public enum AccountSyncState: String, Equatable, CaseIterable {
+    /// A local edit waits for the phone's echo.
+    case syncing
+    /// The phone saved the settings to the account.
+    case synced
+    /// The phone is saving them to the account.
+    case saving
+    /// The phone could not save them to the account.
+    case error
+    /// Not signed in: kept on the phone only.
+    case phoneOnly
+
+    /// From the snapshot's `account.sync` and the watch's own pending edit.
+    public static func of(sync: String?, syncing: Bool) -> AccountSyncState {
+        if syncing { return .syncing }
+        switch sync ?? "" {
+        case "synced": return .synced
+        case "pending": return .saving
+        case "error": return .error
+        default: return .phoneOnly
+        }
+    }
+
+    public var line: StatusLine {
+        switch self {
+        case .syncing: return StatusLine("Syncing with phone…", .waiting)
+        case .synced: return StatusLine("Synced to account", .ok)
+        case .saving: return StatusLine("Saving to account…", .waiting)
+        case .error: return StatusLine("Account sync error", .alert)
+        case .phoneOnly: return StatusLine("Saved on phone", .waiting)
+        }
+    }
+
+    /// The row's icon says the same as its text.
+    public var icon: StatusIcon {
+        switch self {
+        case .syncing, .saving: return .busy
+        case .synced: return .done
+        case .error: return .problem
+        case .phoneOnly: return .phone
+        }
+    }
+}
+
+/// What a status row's icon shows; each watch draws its own glyph for it.
+public enum StatusIcon: String, Equatable {
+    case done, busy, problem, phone
+}
+
 /// The direct link's state for the status lines.
 public struct DirectInfo: Equatable {
     /// The phone provisioned an address and a watch token.

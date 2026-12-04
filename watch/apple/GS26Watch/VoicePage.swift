@@ -2,7 +2,10 @@ import SwiftUI
 import WatchCore
 
 /// Voice chat page: channel and connection, a big push-to-talk button, who
-/// is talking, Join/Leave. The Digital Crown sets the playback volume.
+/// is talking, Join/Leave. The Digital Crown sets the playback volume, shown
+/// next to the channel name with a speaker glyph ("Volume 80 %" to
+/// VoiceOver) once joined; before that there is nothing to hear, so no
+/// number stands unexplained beside the title.
 struct VoicePage: View {
     @EnvironmentObject private var link: PhoneLink
     @EnvironmentObject private var voice: VoiceSession
@@ -16,7 +19,13 @@ struct VoicePage: View {
             HStack {
                 Text(voice.channelName).font(.caption.weight(.semibold))
                 Spacer()
-                Text("\(voice.volumePct)%").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                if voice.joined {
+                    Label("\(voice.volumePct)%", systemImage: voice.volumePct == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Volume \(voice.volumePct) percent")
+                        .accessibilityHint("Turn the Digital Crown to change it")
+                }
             }
             Text(statusText)
                 .font(.caption2)

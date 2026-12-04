@@ -85,4 +85,22 @@ class StatusVectorsTest {
         }
         assertTrue(alertRows(null).isEmpty())
     }
+
+    /** Settings' account-sync row: an error shows a warning in the alert tone, never the check mark (StatusTests.swift checks the same). */
+    @Test
+    fun accountSyncRowNeverShowsAnErrorAsDone() {
+        assertEquals(AccountSyncState.ERROR, AccountSyncState.of("error", false))
+        assertEquals(StatusLine("Account sync error", StatusTone.ALERT), AccountSyncState.ERROR.line)
+        assertEquals(StatusIcon.PROBLEM, AccountSyncState.ERROR.icon)
+        assertEquals(StatusIcon.DONE, AccountSyncState.of("synced", false).icon)
+        assertEquals(AccountSyncState.SAVING, AccountSyncState.of("pending", false))
+        assertEquals(AccountSyncState.PHONE_ONLY, AccountSyncState.of("local_only", false))
+        assertEquals(AccountSyncState.PHONE_ONLY, AccountSyncState.of(null, false))
+        assertEquals(AccountSyncState.SYNCING, AccountSyncState.of("error", true))
+        for (state in AccountSyncState.entries) {
+            assertEquals(state.name, state == AccountSyncState.SYNCED, state.icon == StatusIcon.DONE)
+            assertEquals(state.name, state.line.tone == StatusTone.ALERT || state.line.tone == StatusTone.WARN, state.icon == StatusIcon.PROBLEM)
+            assertEquals(state.name, state.icon == StatusIcon.DONE, state.line.tone == StatusTone.OK)
+        }
+    }
 }

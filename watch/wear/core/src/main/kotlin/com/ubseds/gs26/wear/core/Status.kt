@@ -8,6 +8,38 @@ enum class StatusTone { OK, WAITING, WARN, ALERT }
 
 data class StatusLine(val text: String, val tone: StatusTone)
 
+/**
+ * Settings' account-sync row. Each state has its own text, tone and icon, so
+ * an error never looks done: [SYNCED] is the only state with a check mark,
+ * [ERROR] shows a warning (the same as WatchCore `AccountSyncState`).
+ */
+enum class AccountSyncState(val line: StatusLine, val icon: StatusIcon) {
+    /** A local edit waits for the phone's echo. */
+    SYNCING(StatusLine("Syncing with phone…", StatusTone.WAITING), StatusIcon.BUSY),
+    /** The phone saved the settings to the account. */
+    SYNCED(StatusLine("Synced to account", StatusTone.OK), StatusIcon.DONE),
+    /** The phone is saving them to the account. */
+    SAVING(StatusLine("Saving to account…", StatusTone.WAITING), StatusIcon.BUSY),
+    /** The phone could not save them to the account. */
+    ERROR(StatusLine("Account sync error", StatusTone.ALERT), StatusIcon.PROBLEM),
+    /** Not signed in: kept on the phone only. */
+    PHONE_ONLY(StatusLine("Saved on phone", StatusTone.WAITING), StatusIcon.PHONE);
+
+    companion object {
+        /** From the snapshot's `account.sync` and the watch's own pending edit. */
+        fun of(sync: String?, syncing: Boolean): AccountSyncState = when {
+            syncing -> SYNCING
+            sync == "synced" -> SYNCED
+            sync == "pending" -> SAVING
+            sync == "error" -> ERROR
+            else -> PHONE_ONLY
+        }
+    }
+}
+
+/** What a status row's icon shows; each watch draws its own glyph for it. */
+enum class StatusIcon { DONE, BUSY, PROBLEM, PHONE }
+
 /** The direct link's state for the status lines. */
 data class DirectInfo(val configured: Boolean, val polling: Boolean, val error: String?) {
     companion object {
