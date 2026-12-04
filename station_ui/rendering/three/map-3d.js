@@ -1374,12 +1374,15 @@ export class Map3dView {
       const box = labelBox('marker', m.label);
       items.push({el: d, kind: 'marker', data: m, x: p[0], y: p[1], cy: p[1] - box.h * 0.7, dy: d.__gs26Lift, ...box, priority: rank.get(m) ?? 5});
     });
-    // The rocket glyph and the viewer's dot are never covered.
+    // The rocket glyph, the viewer's dot and the viewer's height under it are never covered.
     const rocket = this.rocketPosition(), rAt = rocket && screen(...rocket.position);
     const user = this.userPosition(), uAt = user && screen(...user);
+    const uh = uAt && this.userHeight(), userText = uh ? aboveGroundText(uh.aboveGround) : '';
     const obstacles = this.labelObstacles ||= [];obstacles.length = 0;
     if (rAt) obstacles.push({x: rAt[0], y: rAt[1], w: 30, h: 34});
     if (uAt) obstacles.push({x: uAt[0], y: uAt[1], w: 22, h: 22});
+    // The height text: 18 px under the dot's centre, 11 px bold (about 6.5 px a character).
+    if (uAt && userText) obstacles.push({x: uAt[0], y: uAt[1] + 26, w: userText.length * 6.5 + 12, h: 18});
     declutterLabels(items, obstacles);
     for (const it of items) {
       const d = it.el;
@@ -1412,7 +1415,7 @@ export class Map3dView {
       }
       setStyle(this.userHeadingEl, 'display', fan == null ? 'none' : '');if (fan != null) setStyle(this.userHeadingEl, 'transform', `rotate(${fan.toFixed(1)}deg)`);
       setData(this.userEl, 'heading', fan == null ? '' : fan.toFixed(1));
-      const uh = this.userHeight(), text = uh ? aboveGroundText(uh.aboveGround) : '';
+      const text = userText;
       if (this.userHeightEl.textContent !== text) {this.userHeightEl.textContent = text;this.userHeightEl.style.display = text ? 'block' : 'none';}
     } else setStyle(this.userEl, 'display', 'none');
   }
