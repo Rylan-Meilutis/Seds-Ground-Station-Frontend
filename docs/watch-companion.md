@@ -270,10 +270,10 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 **Actions lock.** The watch's actions are locked on every launch
 (WatchCore `ActionsLock.swift`, Wear core `ActionsLock.kt`). A lock glyph
-shows the state: on the Apple Watch it is the top-leading toolbar item of
-the Actions tab, in the row of the time (a layout slot of its own, never an
-overlay); on Wear OS it leads the header row of each Actions screen, before
-the section title. Closed and orange: locked; open and green: unlocked.
+shows the state at the start of each Actions screen's title row, before
+the section title (Apple Watch and Wear OS alike; never an overlay, never a
+toolbar row of its own: the Apple Watch Actions tab has no navigation bar,
+so the title row is the first row under the time). Closed and orange: locked; open and green: unlocked.
 While locked, every action button on the watch but Abort (Actions tab,
 dashboard, cards) that could otherwise be pressed is dimmed with a lock badge in front
 of its name ("Actions locked"); a button disabled for another reason keeps
@@ -300,19 +300,40 @@ locked or not. Abort keeps its other rules: never disabled by the station's
 policy or stale data, disabled only when the account cannot send it at all
 (`unavailable`) or the direct link is not set up.
 
-**Actions screen layout.** Each screen shows the section title (fixed
-13 pt; "n/m" at its end when there are several screens) and up to six
-buttons filling the rest (`ActionGridLayout`): a lone action (Abort on the
-Safety screen) takes the whole area; otherwise two columns of equal rows,
-never below one line's row. Beside the Apple Watch's vertical page
-indicator the content keeps 21 pt from the trailing edge (6 pt leading); all
-text has fixed point sizes, so no Dynamic Type size moves anything.
-`ActionsTabLayout` models the screen (time, glyph, title, counter, buttons,
-both page indicators) and the tests fail on any overlap: Apple Watch 40, 41,
-42, 44, 45, 46 and 49 mm (`ActionsLockTests`), Wear OS 192, 213 and 227 dp
-round faces, where the header row is limited to the face's width at its
-height and the buttons end where their corners still lie inside the face
-(`ActionsLockTest`).
+**Actions screen layout.** Each screen shows the title row (the lock glyph,
+the section title at a fixed 13 pt, "n/m" at its end when there are several
+screens; 22 pt high on the Apple Watch, right under the time) and the
+buttons filling the rest, down to just above the page dots
+(`ActionGridLayout`). Grids per screen, no cut names: each section gets the
+first grid of 2 x 3, 2 x 2, full-width 1 x 3, full-width 1 x 2
+(`ActionGridShape.ladder` / `LADDER`) whose rows hold at least one line and
+in whose buttons every one of the section's names fits whole at the fixed
+font size, wrapped at spaces onto the lines its row holds (at most three;
+`ActionGridArea`, from the watch's own screen size). So the flight
+computer's "Reinit Barometer" is two lines in a 2 x 3 grid on 46 and 49 mm,
+three full-width buttons per screen on 41-45 mm and two on 40 mm (Wear OS:
+2 x 3 on 213 and 227 dp, 2 x 2 on 192 dp). Only a name no grid fits whole
+(a command name with no space, shown when the layout has no label) shrinks
+(to 0.6 / 0.75 of its size at most), and only past that is it cut short.
+Every screen of a section has the same rows; a short last screen leaves
+its cells empty. A screen with one button (Abort on the Safety screen) gets
+one full-width button as tall as a row of a two-row grid, centred: large,
+not the whole screen. Beside the Apple Watch's vertical page indicator the
+content keeps 21 pt from the trailing edge (6 pt leading), and the grid is
+chosen for that narrower width on every screen; all text has fixed point
+sizes, so no Dynamic Type size moves anything. On the Apple Watch the title
+row starts at `AppleWatchChrome.top` (below the time) and the buttons end
+at `AppleWatchChrome.bottom` (4 pt above the page dots), read from the safe
+area and the screen bounds. `ActionsTabLayout` models the screen (time,
+glyph, title, counter, buttons, both page indicators) and the tests fail on
+any overlap, a lock glyph outside the title row, a grid that stops short of
+the page dots, a lone Abort that is not a two-row grid's row, or a cut
+name: Apple Watch 40, 41, 42, 44, 45, 46 and 49 mm (`ActionsLockTests`,
+`ActionLayoutTests`), Wear OS 192, 213 and 227 dp round faces, where the
+header row is limited to the face's width at its height and the buttons end
+just above the page dots or, where the face closes in first (all three
+sizes today), where their corners still lie inside the face
+(`ActionsLockTest`, `ActionLayoutTest`).
 
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
@@ -370,17 +391,21 @@ height and the buttons end where their corners still lie inside the face
   Abort is never disabled by the policy or stale data: the station admits
   a manual Abort under every policy. Only an Abort the account cannot send
   at all (`unavailable`, above) is disabled.
-* Buttons carry only the action's name, on one line, in rows of a fixed
-  height, so text never overlaps the next button; no description text on
-  the watch (explanations are in Settings → Actions). Apple Watch: the name
-  is shrunk to at most 0.6 of its 15 pt size and then cut short with "…",
-  in rows of a fixed 34 pt (WatchCore `ActionTileMetrics`,
-  `ActionTileText`; `ActionLayoutTests` checks the longest names in the
-  repo's fixtures at 41, 45, 46 and 49 mm). Wear OS: the name is shrunk to
-  at most 0.75 of its 12 sp size (`TextAutoSize`) and then cut short with
-  "…", in Actions-tab rows of a fixed 25 dp (three fit under the switch and
-  the title on a 192 dp round screen) and dashboard and card rows of a
-  fixed 44 dp (Wear core `ActionTileMetrics`, `ActionTileText`;
+* Buttons carry only the action's name, whole at a fixed font size, in rows
+  that never grow with their text, so text never overlaps the next button;
+  no description text on the watch (explanations are in Settings →
+  Actions). On the Actions tab the name wraps at spaces onto the lines its
+  row holds and the grid is chosen so every name fits whole (above); on the
+  dashboard and cards it is one line. Apple Watch: 15 pt, rows at least
+  34 pt; a name too long for every grid shrinks to at most 0.6 of its size
+  and then is cut short with "…" (WatchCore `ActionTileMetrics`,
+  `ActionTileText`, `ActionGridArea`; `ActionLayoutTests` checks the
+  longest names in the repo's fixtures and the station's layouts at 40-49
+  mm: none is cut, and every label a station lays out is whole at 15 pt).
+  Wear OS: 12 sp, Actions-tab rows at least 25 dp, dashboard and card rows a
+  fixed 44 dp; a name too long for every grid shrinks to at most 0.75 of
+  its size (`TextAutoSize`) and then is cut short with "…" (Wear core
+  `ActionTileMetrics`, `ActionTileText`, `ActionGridArea`;
   `ActionLayoutTest` checks the same names at 192, 213 and 227 dp). A
   disabled button is dimmed and carries no reason; tapping it opens the
   confirm step, which shows the reason with Confirm disabled, and the
@@ -707,11 +732,12 @@ or paging vertically:
 | Settings | always last |
 
 The Actions tab is a vertical pager (`.verticalPage`, Digital Crown or
-swipe) of screens with at most six buttons in a 2 x 3 grid that fills a
-41-49 mm screen without scrolling; a new section starts a new screen,
-titled with the section ("Fill system 2/3"). WatchCore `actionGridPages`
-(Wear core `ActionLayout.kt`, unit-tested with the same vectors as
-`ActionLayoutTests.swift`).
+swipe) of screens with at most six buttons (2 x 3; fewer, larger ones for a
+section whose names do not all fit whole: see "Actions screen layout")
+that fill the screen without scrolling; a new section starts a new screen,
+titled with the section ("Fill system 2/3"). WatchCore
+`actionGridPages(_:area:)` (Wear core `ActionLayout.kt`, unit-tested with
+the same vectors as `ActionLayoutTests.swift`).
 
 Tapping a button expands it into Cancel and Confirm with the exact command
 ("Sends Dump") and the station's button text on Confirm (no description
@@ -719,7 +745,7 @@ text). Confirm is inert for 0.5 s so a double tap cannot send, except
 Abort's, which is live at once; Abort is never disabled by the station's
 policy or the watch's Actions lock, only when the account cannot send it
 at all (`unavailable`). Each
-button is the action's name on one line, the rows filling the screen; a disabled
+button is the action's whole name, the rows filling the screen; a disabled
 one is dimmed, and tapping it opens the confirm step with its reason and
 Confirm disabled. Haptics on send
 and on the station's answer; the step closes by itself after 6 s (a shown
@@ -730,11 +756,13 @@ result after 4 s) and when its screen leaves.
 Same tabs, layout format and editors as the Apple Watch, with these Wear
 OS forms:
 
-* The Actions tab is a `VerticalPager` (rotary input or swipe) of 2 x 3
-  grids inset for a round screen; the Actions tab shows no banners. Each
-  button is the action's name on one line in a fixed 25 dp row (44 dp on
-  the dashboard and cards); a disabled one is dimmed and opens the confirm
-  step with its reason and Confirm disabled.
+* The Actions tab is a `VerticalPager` (rotary input or swipe) of grids
+  inset for a round screen (2 x 3 where the section's names fit whole,
+  else 2 x 2, 1 x 3 or 1 x 2, as on the Apple Watch); the Actions tab shows
+  no banners. Each button is the action's whole name (wrapped onto the
+  lines its row holds; one line in the fixed 44 dp rows of the dashboard
+  and cards); a disabled one is dimmed and opens the confirm step with its
+  reason and Confirm disabled.
 * Touch and hold the Dashboard or Data tab (or "Edit dashboard" at the
   Dashboard's end, or Settings → Layout → Dashboard / Edit cards) to open
   its editor; Settings →

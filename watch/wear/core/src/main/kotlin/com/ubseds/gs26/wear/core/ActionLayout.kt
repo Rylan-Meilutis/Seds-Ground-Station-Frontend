@@ -7,7 +7,11 @@ package com.ubseds.gs26.wear.core
 // unit tests use the same vectors as ActionLayoutTests.swift.
 
 object ActionLayout {
-    /** Buttons on one Actions-tab screen: a 2 x 3 grid that fits a small round screen without scrolling. */
+    /**
+     * The most buttons on one Actions-tab screen: a 2 x 3 grid. A section
+     * whose names do not all fit whole in that grid on this watch gets fewer,
+     * larger buttons per screen ([ActionGridArea.shape]).
+     */
     const val PER_GRID_PAGE = 6
 
     /** The expanded confirm step closes by itself after this long without a tap. */
@@ -30,11 +34,13 @@ data class ActionGridPage(
     val id: Int,
     /** Section label shared by every action on the page; null when the phone sent no sections. */
     val section: String?,
-    /** At most [ActionLayout.PER_GRID_PAGE], in the phone's order. */
+    /** At most [shape]'s capacity, in the phone's order. */
     val actions: List<PageAction>,
     /** 1-based part of a section that spans several pages, and how many. */
     val part: Int,
     val parts: Int,
+    /** The grid of this screen (the same for every screen of a section). */
+    val shape: ActionGridShape = ActionGridShape.SIX_UP,
 ) {
     /** "Fill system", "Fill system 2/3"; "Actions" without sections. */
     val title: String
@@ -51,6 +57,23 @@ data class ActionGridPage(
  */
 fun actionGridPages(actions: List<PageAction>, perPage: Int = ActionLayout.PER_GRID_PAGE): List<ActionGridPage> {
     if (perPage <= 0) return emptyList()
+    return actionGridPages(actions) { ActionGridShape.SIX_UP to perPage }
+}
+
+/**
+ * The Actions tab's screens on a watch whose button area is [area]: each
+ * section gets the grid with the most buttons per screen in which every one
+ * of its names fits whole at the fixed font size ([ActionGridArea]), and
+ * screens of that many.
+ */
+fun actionGridPages(actions: List<PageAction>, area: ActionGridArea): List<ActionGridPage> =
+    actionGridPages(actions) { section ->
+        val shape = area.shape(section.map { it.title })
+        shape to shape.capacity
+    }
+
+/** [grid] gives a section's grid and how many of its actions go on a screen. */
+private fun actionGridPages(actions: List<PageAction>, grid: (List<PageAction>) -> Pair<ActionGridShape, Int>): List<ActionGridPage> {
     val groups = mutableListOf<Pair<String?, MutableList<PageAction>>>()
     for (action in actions) {
         val last = groups.lastOrNull()
@@ -59,23 +82,27 @@ fun actionGridPages(actions: List<PageAction>, perPage: Int = ActionLayout.PER_G
     }
     val pages = mutableListOf<ActionGridPage>()
     for ((section, list) in groups) {
-        val chunks = list.chunked(perPage)
+        val (shape, perPage) = grid(list)
+        val chunks = list.chunked(maxOf(1, perPage))
         chunks.forEachIndexed { index, chunk ->
-            pages += ActionGridPage(pages.size, section, chunk, index + 1, chunks.size)
+            pages += ActionGridPage(pages.size, section, chunk, index + 1, chunks.size, shape)
         }
     }
     return pages
 }
 
-// Action tiles (one line, fixed height); same rules as WatchCore ActionTileMetrics.
+// Action tiles (whole names, fixed font size); same rules as WatchCore ActionTileMetrics.
 
 /**
  * Sizes of an action button (dp; text in sp at font scale 1). A button shows
- * only the action's name, on one line: shrunk down to [MINIMUM_SCALE], then
- * cut short with "…". Rows have a fixed height that one line always fits, so
- * a long name can never grow a button over its text or its neighbours. A
- * disabled button carries no reason text: tapping it opens the confirm step,
- * which shows the reason with Confirm disabled.
+ * only the action's name at a fixed font size, wrapped at spaces onto as many
+ * lines as its row holds ([lines], at most [MAX_LINES]); the Actions tab
+ * picks its grid so that every name fits whole ([ActionGridArea]). Only a
+ * name too long for any grid shrinks (down to [MINIMUM_SCALE]), and only
+ * past that is it cut short with "…". Rows never grow with their text, so a
+ * long name can never push a button over its neighbours. A disabled button
+ * carries no reason text: tapping it opens the confirm step, which shows the
+ * reason with Confirm disabled.
  */
 object ActionTileMetrics {
     const val COLUMNS = 2
@@ -89,8 +116,10 @@ object ActionTileMetrics {
     const val FONT_SIZE = 12.0
     /** One line's height (set on the text, not left to the theme). */
     const val LINE_HEIGHT = 15.0
-    /** The name shrinks to at most this (9 sp), then is cut short. */
+    /** A name too long for every grid shrinks to at most this (9 sp), then is cut short. */
     const val MINIMUM_SCALE = 0.75
+    /** The most lines a name wraps onto inside its button. */
+    const val MAX_LINES = 3
     /** Text inset from the button's left and right edges. */
     const val TEXT_INSET = 4.0
     /** Text inset from the button's top and bottom. */
@@ -101,12 +130,12 @@ object ActionTileMetrics {
     const val TITLE_HEIGHT = 16.0
     /** The Actions screen's top padding: clear of the time at the top of the face. */
     const val TAB_TOP_PADDING = 26.0
-    /** The header row: the lock glyph and the section title, side by side. */
+    /** The header row: the lock glyph and the section title, side by side (nothing above it but the time). */
     const val HEADER_HEIGHT = 22.0
     /** The Actions tab above the grid: the top padding, the header row and the gap under it (3). */
     const val TAB_CHROME_TOP = TAB_TOP_PADDING + HEADER_HEIGHT + 3
-    /** The Actions screen's bottom padding (page dots, round face). */
-    const val TAB_CHROME_BOTTOM = 34.0
+    /** The Actions screen's bottom padding: just above the page dots (round face). */
+    const val TAB_CHROME_BOTTOM = 22.0
 
     /** Width of one button on a screen [screenWidth] dp wide. */
     fun tileWidth(screenWidth: Double): Double =
@@ -121,6 +150,33 @@ object ActionTileMetrics {
 
     /** One line plus its insets fits the fixed row. */
     val lineFitsRow: Boolean get() = LINE_HEIGHT + 2 * VERTICAL_INSET <= ROW_HEIGHT
+
+    /** Lines of a name a button row [rowHeight] tall holds (1 to [MAX_LINES]). */
+    fun lines(rowHeight: Double): Int =
+        kotlin.math.floor((rowHeight - 2 * VERTICAL_INSET) / LINE_HEIGHT).toInt().coerceIn(1, MAX_LINES)
+
+    /**
+     * Lines [text] takes wrapped at its spaces into [width] at [fontSize];
+     * null when a single word is wider than [width] (it would be broken).
+     */
+    fun wrappedLines(text: String, width: Double, fontSize: Double = FONT_SIZE): Int? {
+        val space = estimatedWidth(" ", fontSize)
+        var lines = 1
+        var line = 0.0
+        for (word in text.split(' ').filter { it.isNotEmpty() }) {
+            val w = estimatedWidth(word, fontSize)
+            if (w > width + 1e-9) return null
+            if (line == 0.0) {
+                line = w
+            } else if (line + space + w <= width + 1e-9) {
+                line += space + w
+            } else {
+                lines++
+                line = w
+            }
+        }
+        return lines
+    }
 
     /**
      * Estimated width of [text] in the semibold system font at [fontSize]:
@@ -157,15 +213,26 @@ data class ActionTileText(
     val width: Double,
 ) {
     companion object {
-        /** One line, shrunk then cut, inside a button on a [screenWidth] screen. */
-        fun layout(label: String, screenWidth: Double): ActionTileText {
-            val room = ActionTileMetrics.textWidth(screenWidth)
-            val full = ActionTileMetrics.estimatedWidth(label)
-            if (full <= room) return ActionTileText(1.0, false, full)
-            val needed = if (full > 0) room / full else 1.0
-            if (needed >= ActionTileMetrics.MINIMUM_SCALE) return ActionTileText(needed, false, room)
-            return ActionTileText(ActionTileMetrics.MINIMUM_SCALE, true, room)
+        /**
+         * The name wrapped onto at most [lines] lines [room] wide: whole at the
+         * fixed font size when it fits, else shrunk (to [ActionTileMetrics.MINIMUM_SCALE]
+         * at most) until it does, else cut short.
+         */
+        fun layout(label: String, room: Double, lines: Int): ActionTileText {
+            val m = ActionTileMetrics
+            val full = m.estimatedWidth(label)
+            var scale = 1.0
+            while (scale >= m.MINIMUM_SCALE - 1e-9) {
+                val n = m.wrappedLines(label, room, m.FONT_SIZE * scale)
+                if (n != null && n <= lines) return ActionTileText(scale, false, minOf(room, full * scale))
+                scale -= 0.05
+            }
+            return ActionTileText(m.MINIMUM_SCALE, true, room)
         }
+
+        /** One line in a two-column button on a [screenWidth] screen. */
+        fun layout(label: String, screenWidth: Double): ActionTileText =
+            layout(label, ActionTileMetrics.textWidth(screenWidth), 1)
     }
 }
 

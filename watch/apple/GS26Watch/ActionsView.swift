@@ -2,17 +2,18 @@ import SwiftUI
 import WatchKit
 import WatchCore
 
-/// Action buttons with a confirm step, used by the Actions tab (up to six
-/// per screen, filling it), the dashboard's highlighted actions and an
-/// items card's buttons.
+/// Action buttons with a confirm step, used by the Actions tab (the
+/// section's grid, filling the screen), the dashboard's highlighted actions
+/// and an items card's buttons.
 ///
 /// Tapping a button expands it into Confirm and Cancel with the exact
 /// command that will be sent and the station's confirmation text. Only
 /// Confirm sends; it is inert for half a second (so an accidental double
 /// tap cannot send) except for Abort. The step closes by itself after a
 /// few seconds without a tap, and when the grid leaves the screen. A button
-/// shows only the action's name, on one line in a fixed-height row (WatchCore
-/// `ActionTileMetrics`); a disabled one is dimmed, and tapping it opens the
+/// shows only the action's name, whole at a fixed font size in a row that
+/// never grows with it (WatchCore `ActionTileMetrics`); a disabled one is
+/// dimmed, and tapping it opens the
 /// same step with the reason and Confirm disabled. Abort is never disabled
 /// (the station admits a manual Abort under every policy) unless this
 /// account cannot send it at all (`unavailable`: not signed in, no
@@ -28,10 +29,11 @@ import WatchCore
 /// Logic: WatchCore `actionButton`, `ConfirmText`, `actionOutcome`.
 struct ActionsGrid: View {
     let actions: [PageAction]
-    /// At most this many rows of a grid that fills the available height
-    /// (Actions tab, WatchCore `ActionGridLayout`: a lone Abort takes all of
-    /// it); nil sizes the rows to their content (cards inside a scroll view).
-    var fixedRows: Int? = nil
+    /// The Actions tab's grid for this screen, filling the available height
+    /// (WatchCore `ActionGridLayout`: a lone Abort is one large full-width
+    /// button, centred); nil sizes the rows to their content (cards inside
+    /// a scroll view).
+    var shape: ActionGridShape? = nil
     /// The grid is on screen; leaving it closes an open confirm step.
     var active: Bool = true
 
@@ -57,12 +59,12 @@ struct ActionsGrid: View {
                     ConfirmPanel(action: action,
                                  state: buttonState(action, fresh: fresh),
                                  armed: armed, sending: sending, result: result,
-                                 scrolls: fixedRows != nil,
+                                 scrolls: shape != nil,
                                  confirm: { send(action) },
                                  cancel: collapse)
                         .transition(.scale(scale: 0.85).combined(with: .opacity))
-                } else if fixedRows != nil {
-                    fixedGrid(fresh: fresh)
+                } else if let shape {
+                    fixedGrid(shape, fresh: fresh)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
                               spacing: Self.spacing) {
@@ -95,13 +97,14 @@ struct ActionsGrid: View {
         }
     }
 
-    /// The buttons fill the area (WatchCore `ActionGridLayout`): a lone
-    /// Abort takes all of it; otherwise two columns of rows that are all the
-    /// same height, never below one line's row, so a long name can never push
-    /// a row into the next; empty cells keep the layout steady.
-    private func fixedGrid(fresh: Bool) -> some View {
+    /// The buttons fill the area in the section's grid (WatchCore
+    /// `ActionGridLayout`): rows all the same height, never below one line's
+    /// row, so a name can never push a row into the next; empty cells keep
+    /// the layout steady. A lone button (Abort) is full width and as tall as
+    /// a row of a two-row grid, centred: large, not the whole screen.
+    private func fixedGrid(_ shape: ActionGridShape, fresh: Bool) -> some View {
         GeometryReader { geo in
-            let grid = ActionGridLayout.of(count: actions.count, height: Double(geo.size.height))
+            let grid = ActionGridLayout.of(shape: shape, count: actions.count, height: Double(geo.size.height))
             VStack(spacing: Self.spacing) {
                 ForEach(0..<grid.rows, id: \.self) { row in
                     HStack(spacing: Self.spacing) {
@@ -109,7 +112,9 @@ struct ActionsGrid: View {
                             let index = row * grid.columns + column
                             if index < actions.count {
                                 let action = actions[index]
-                                ActionTile(action: action, state: buttonState(action, fresh: fresh)) { tap(action, fresh: fresh) }
+                                ActionTile(action: action, state: buttonState(action, fresh: fresh), lines: grid.lines) {
+                                    tap(action, fresh: fresh)
+                                }
                             } else {
                                 Color.clear
                             }
@@ -118,6 +123,7 @@ struct ActionsGrid: View {
                     .frame(height: CGFloat(grid.rowHeight))
                 }
             }
+            .padding(.top, CGFloat(grid.top))
             .frame(maxWidth: .infinity, alignment: .top)
         }
     }
@@ -184,7 +190,9 @@ struct ActionsGrid: View {
     }
 }
 
-/// One button: the action's name only, on one line (shrunk, then cut short
+/// One button: the action's name only, whole at the fixed font size on up
+/// to `lines` lines (wrapped at spaces; the Actions tab's grid is chosen so
+/// it fits; only a name too long for every grid shrinks, then is cut short
 /// with "…"), in a row of fixed height; no reason or description text, so
 /// nothing can overlap. A disabled button is dimmed and still opens the
 /// confirm step, which shows the reason with Confirm disabled; a locked one
@@ -193,6 +201,8 @@ struct ActionsGrid: View {
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
+    /// Lines the name may take (1 in the dashboard's and the cards' rows).
+    var lines: Int = 1
     let tap: () -> Void
 
     var body: some View {
@@ -205,7 +215,8 @@ struct ActionTile: View {
                 }
                 Text(action.label)
                     .font(.system(size: CGFloat(ActionTileMetrics.fontSize), weight: .semibold))
-                    .lineLimit(1)
+                    .lineLimit(lines)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(CGFloat(ActionTileMetrics.minimumScale))
                     .truncationMode(.tail)
                     .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))

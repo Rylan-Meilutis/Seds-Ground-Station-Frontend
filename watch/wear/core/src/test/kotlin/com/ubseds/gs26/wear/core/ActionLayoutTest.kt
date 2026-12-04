@@ -1,6 +1,7 @@
 package com.ubseds.gs26.wear.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,42 +46,98 @@ class ActionLayoutTest {
         "ContinueFillSequence", "ToggleFlightBuzzer", "Deploy parachute", "Expand parachute",
     )
 
+    /** Command names with no space: the only names that may shrink (never cut). */
+    private val commandNames = setOf("ToggleAvBayUnderglow", "ContinueFillSequence", "ToggleFlightBuzzer")
+
+    /** Labels of the station's own layouts (GroundStation26 backend/layout JSON files), the longest ones and the flight computer's. */
+    private val stationNames = listOf(
+        "Ground station control", "Reinit threshold 50", "Abort threshold 250", "Start DB Last 2 Min",
+        "Consecutive Samples", "Revoke Monitor Alt", "Reinit Barometer", "Monitor Altitude", "Reset Launch LED",
+        "AV Bay Underglow", "Evaluation Relax", "Launch Btn -> GS", "Deploy Parachute", "Expand Parachute",
+        "Validate Measms", "Reinit Sensors", "Flight Buzzer", "Igniter Seq", "Disable IMU", "Enable IMU",
+        "State +1", "State -1", "Postinit",
+    )
+
+    /** The flight computer's section (the screen with "Reinit Barometer"). */
+    private val flightComputer = listOf(
+        "Reinit Sensors", "Reinit Barometer", "Enable IMU", "Disable IMU", "Deploy Parachute",
+        "Expand Parachute", "Flight Buzzer", "AV Bay Underglow", "State +1", "State -1",
+    )
+
     /** Everyday names (docs/api-examples/layout.full.json and the demo station's layout): full size on every screen. */
     private val shortNames = listOf("Abort", "Arm", "Ignite", "Dump", "Vent", "Nitrogen", "Nitrous", "Fill lines")
 
+    /**
+     * No cut names: on every face, every name gets a grid in which it is
+     * whole, at the fixed font size for every label a station lays out; only
+     * a command name with no space may shrink, never below the minimum
+     * scale, and none is cut short.
+     */
     @Test
-    fun everyNameIsOneLineInsideItsButtonOnEveryScreen() {
+    fun everyNameIsWholeInsideItsButtonOnEveryScreen() {
         assertTrue("one line plus its insets fits the fixed row", ActionTileMetrics.lineFitsRow)
-        val rows = ActionLayout.PER_GRID_PAGE / ActionTileMetrics.COLUMNS
         for ((name, size) in screens) {
-            val room = ActionTileMetrics.textWidth(size)
-            assertTrue(name, room > 50)
-            // Two buttons and the gap fit the width.
-            assertTrue(name, 2 * ActionTileMetrics.tileWidth(size) + ActionTileMetrics.SPACING <= size - 2 * ActionTileMetrics.SCREEN_MARGIN + 1e-9)
-            // Three fixed rows fit under the switch and the title, so rows never overlap.
-            val free = size - ActionTileMetrics.TAB_CHROME_TOP - ActionTileMetrics.TAB_CHROME_BOTTOM
-            assertTrue(name, ActionTileMetrics.gridHeight(rows) <= free)
-            // The bottom row's corners stay inside the round face.
-            val bottom = ActionTileMetrics.TAB_CHROME_TOP + ActionTileMetrics.gridHeight(rows) - size / 2
-            val halfChord = Math.sqrt((size / 2) * (size / 2) - bottom * bottom)
-            assertTrue(name, size / 2 - ActionTileMetrics.SCREEN_MARGIN <= halfChord)
-            for (label in longNames + shortNames) {
-                val text = ActionTileText.layout(label, size)
+            val area = ActionsTabLayout.area(size)
+            assertTrue(name, area.usable(ActionGridShape.SIX_UP))
+            for (label in longNames + stationNames + shortNames) {
+                val shape = area.shape(listOf(label))
+                val text = ActionTileText.layout(label, area.textWidth(shape), ActionTileMetrics.lines(area.rowHeight(shape)))
                 val where = "$label on $name"
-                assertTrue(where, text.width <= room + 1e-9)
+                assertTrue(where, area.usable(shape))
+                assertFalse(where, text.truncated)
                 assertTrue(where, text.scale >= ActionTileMetrics.MINIMUM_SCALE)
-                assertTrue(where, text.scale <= 1.0)
-                // Not cut: the shrunk name fits whole.
-                if (!text.truncated) assertTrue(where, ActionTileMetrics.estimatedWidth(label) * text.scale <= room + 1e-9)
+                assertTrue(where, text.width <= area.textWidth(shape) + 1e-9)
+                if (label !in commandNames) {
+                    assertEquals(where, 1.0, text.scale, 0.0)
+                    assertTrue(where, area.fits(listOf(label), shape))
+                }
             }
-            for (label in shortNames) assertEquals("$label on $name", 1.0, ActionTileText.layout(label, size).scale, 0.0)
+            // Everyday names: six to a screen.
+            assertEquals(name, ActionGridShape.SIX_UP, area.shape(shortNames))
         }
-        // The widest names are cut on the smallest screen rather than wrapped or shrunk below 9 sp.
-        val small = ActionTileText.layout("Legacy custom Cold Flow", 192.0)
-        assertTrue(small.truncated)
-        assertEquals(ActionTileMetrics.MINIMUM_SCALE, small.scale, 0.0)
         // The list rows (dashboard, cards) are at least as tall as the grid's.
         assertTrue(ActionTileMetrics.LIST_ROW_HEIGHT >= ActionTileMetrics.ROW_HEIGHT)
+    }
+
+    /**
+     * The flight computer's screen: six only where "Reinit Barometer" and the
+     * rest fit whole, fewer and larger buttons on the smallest face, never a
+     * cut name.
+     */
+    @Test
+    fun flightComputerScreensShowEveryNameWhole() {
+        val actions = flightComputer.map { PageAction(cmd = it, label = it, section = "Flight computer") }
+        val expected = mapOf(192.0 to ActionGridShape(2, 2), 213.0 to ActionGridShape.SIX_UP, 227.0 to ActionGridShape.SIX_UP)
+        for ((name, size) in screens) {
+            val area = ActionsTabLayout.area(size)
+            val pages = actionGridPages(actions, area)
+            val shape = pages[0].shape
+            assertEquals(name, expected[size], shape)
+            assertTrue(name, pages.all { it.shape == shape && it.actions.size <= shape.capacity })
+            assertEquals(name, (actions.size + shape.capacity - 1) / shape.capacity, pages.size)
+            assertEquals(name, flightComputer, pages.flatMap { it.actions }.map { it.cmd })
+            assertTrue(name, area.fits(flightComputer, shape))
+        }
+        // The old single-line 2 x 3 grid could not show it whole on the smallest face.
+        assertTrue(ActionTileText.layout("Reinit Barometer", 192.0).scale < 1.0)
+        // A lone Abort keeps its own screen; sections never share one.
+        val safety = listOf(PageAction(cmd = "Abort", label = "Abort", abort = true, section = "Safety / Abort"))
+        val pages = actionGridPages(safety + actions, ActionsTabLayout.area(192.0))
+        assertEquals(listOf("Abort"), pages[0].actions.map { it.cmd })
+        assertEquals("Flight computer", pages[1].section)
+    }
+
+    /** A name no grid shows whole goes to the last grid with tall enough rows. */
+    @Test
+    fun aNameNoGridFitsGetsTheLargestButtons() {
+        val area = ActionGridArea(150.0, 130.0)
+        assertEquals(ActionGridShape.SIX_UP, area.shape(listOf("Abort", "Dump")))
+        assertEquals(ActionGridShape(1, 2), area.shape(listOf("Supercalifragilisticexpialidocious")))
+        assertEquals(2, ActionTileMetrics.wrappedLines("Reinit Barometer", 70.0))
+        assertNull(ActionTileMetrics.wrappedLines("Supercalifragilisticexpialidocious", 70.0))
+        assertEquals(1, ActionTileMetrics.lines(25.0))
+        assertEquals(2, ActionTileMetrics.lines(38.0))
+        assertEquals(ActionTileMetrics.MAX_LINES, ActionTileMetrics.lines(200.0))
     }
 
     @Test

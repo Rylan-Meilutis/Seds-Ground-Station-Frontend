@@ -4,8 +4,9 @@ import Foundation
 // dashboard highlights, items-page buttons). Presentation only: the station
 // decides what is offered and whether a press is admitted.
 
-/// Buttons on one Actions-tab page: a 2 x 3 grid that fits a 41 mm screen
-/// without scrolling.
+/// The most buttons on one Actions-tab screen: a 2 x 3 grid. A section
+/// whose names do not all fit whole in that grid on this watch gets fewer,
+/// larger buttons per screen (`ActionGridArea.shape(for:)`).
 public let actionsPerGridPage = 6
 
 /// One screen of the Actions tab.
@@ -15,18 +16,22 @@ public struct ActionGridPage: Equatable, Identifiable {
     /// Section label shared by every action on the page; nil when the phone
     /// sent no sections.
     public var section: String?
-    /// At most `actionsPerGridPage`, in the phone's order.
+    /// At most `shape.capacity`, in the phone's order.
     public var actions: [PageAction]
     /// 1-based part of a section that spans several pages, and how many.
     public var part: Int
     public var parts: Int
+    /// The grid of this screen (the same for every screen of a section).
+    public var shape: ActionGridShape
 
-    public init(id: Int, section: String?, actions: [PageAction], part: Int, parts: Int) {
+    public init(id: Int, section: String?, actions: [PageAction], part: Int, parts: Int,
+                shape: ActionGridShape = .sixUp) {
         self.id = id
         self.section = section
         self.actions = actions
         self.part = part
         self.parts = parts
+        self.shape = shape
     }
 
     /// "Fill system", "Fill system 2/3"; "Actions" without sections.
@@ -41,6 +46,23 @@ public struct ActionGridPage: Equatable, Identifiable {
 /// on pages of at most `perPage`; a new section starts a new page.
 public func actionGridPages(_ actions: [PageAction], perPage: Int = actionsPerGridPage) -> [ActionGridPage] {
     guard perPage > 0 else { return [] }
+    return actionGridPages(actions) { _ in (ActionGridShape.sixUp, perPage) }
+}
+
+/// The Actions tab's screens on a watch whose button area is `area`: each
+/// section gets the grid with the most buttons per screen in which every
+/// one of its names fits whole at the fixed font size (`ActionGridArea`),
+/// and screens of that many.
+public func actionGridPages(_ actions: [PageAction], area: ActionGridArea) -> [ActionGridPage] {
+    actionGridPages(actions) {
+        let shape = area.shape(for: $0.map(\.label))
+        return (shape, shape.capacity)
+    }
+}
+
+/// `grid` gives a section's grid and how many of its actions go on a screen.
+private func actionGridPages(_ actions: [PageAction],
+                             grid: ([PageAction]) -> (ActionGridShape, Int)) -> [ActionGridPage] {
     var groups: [(section: String?, actions: [PageAction])] = []
     for action in actions {
         if let last = groups.last, last.section == action.section {
@@ -51,23 +73,28 @@ public func actionGridPages(_ actions: [PageAction], perPage: Int = actionsPerGr
     }
     var pages: [ActionGridPage] = []
     for group in groups {
+        let (shape, count) = grid(group.actions)
+        let perPage = max(1, count)
         let chunks = stride(from: 0, to: group.actions.count, by: perPage).map {
             Array(group.actions[$0..<min($0 + perPage, group.actions.count)])
         }
         for (index, chunk) in chunks.enumerated() {
             pages.append(ActionGridPage(id: pages.count, section: group.section, actions: chunk,
-                                        part: index + 1, parts: chunks.count))
+                                        part: index + 1, parts: chunks.count, shape: shape))
         }
     }
     return pages
 }
 
-// MARK: Action tiles (one line, fixed height)
+// MARK: Action tiles (whole names, fixed font size)
 
 /// Sizes of an action button (points). A button shows only the action's
-/// name, on one line: shrunk down to `minimumScale`, then cut short with
-/// "…". Rows have a fixed height that one line always fits, so a long name
-/// can never grow a button over its text or its neighbours. A disabled
+/// name at a fixed font size, wrapped at spaces onto as many lines as its
+/// row holds (`lines(rowHeight:)`, at most `maxLines`); the Actions tab
+/// picks its grid so that every name fits whole (`ActionGridArea`). Only a
+/// name too long for any grid shrinks (down to `minimumScale`), and only
+/// past that is it cut short with "…". Rows never grow with their text, so
+/// a long name can never push a button over its neighbours. A disabled
 /// button carries no reason text: tapping it opens the confirm step, which
 /// shows the reason with Confirm disabled.
 public enum ActionTileMetrics {
@@ -78,8 +105,11 @@ public enum ActionTileMetrics {
     public static let rowHeight = 34.0
     /// The name's font size before shrinking.
     public static let fontSize = 15.0
-    /// The name shrinks to at most this (9 pt), then is cut short.
+    /// A name too long for every grid shrinks to at most this (9 pt), then
+    /// is cut short.
     public static let minimumScale = 0.6
+    /// The most lines a name wraps onto inside its button.
+    public static let maxLines = 3
     /// Text inset from the button's left and right edges.
     public static let textInset = 5.0
     /// Text inset from the button's top and bottom.
@@ -89,10 +119,10 @@ public enum ActionTileMetrics {
     /// Side margin assumed around the grid: at least what watchOS keeps
     /// free on 41-49 mm screens, so the estimate errs towards narrow.
     public static let screenMargin = 9.0
-    /// The section title line (16 pt, fixed font size) and the gap under it
-    /// (3 pt). The lock glyph is in the toolbar row with the time, above the
-    /// content (`AppleWatchChrome`).
-    public static let titleHeight = 16.0
+    /// The title row: the lock glyph (a `titleHeight` square at its start),
+    /// the section title (fixed font size) and the "n/m" counter; then the
+    /// gap under it (3 pt). Nothing sits above it but the time.
+    public static let titleHeight = 22.0
     public static let tabChromeHeight = titleHeight + 3
 
     /// Width of one button on a screen `screenWidth` points wide, on a
@@ -118,6 +148,32 @@ public enum ActionTileMetrics {
     /// One line plus its insets fits the fixed row.
     public static var lineFitsRow: Bool {
         lineHeight + 2 * verticalInset <= rowHeight
+    }
+
+    /// Lines of a name a button row `rowHeight` tall holds (1 to `maxLines`).
+    public static func lines(rowHeight: Double) -> Int {
+        min(maxLines, max(1, Int(((rowHeight - 2 * verticalInset) / lineHeight).rounded(.down))))
+    }
+
+    /// Lines `text` takes wrapped at its spaces into `width` at `fontSize`;
+    /// nil when a single word is wider than `width` (it would be broken).
+    public static func wrappedLines(_ text: String, width: Double, fontSize: Double = ActionTileMetrics.fontSize) -> Int? {
+        let space = estimatedWidth(" ", fontSize: fontSize)
+        var lines = 1
+        var line = 0.0
+        for word in text.split(separator: " ", omittingEmptySubsequences: true) {
+            let w = estimatedWidth(String(word), fontSize: fontSize)
+            guard w <= width + 1e-9 else { return nil }
+            if line == 0 {
+                line = w
+            } else if line + space + w <= width + 1e-9 {
+                line += space + w
+            } else {
+                lines += 1
+                line = w
+            }
+        }
+        return lines
     }
 
     /// Estimated width of `text` in the semibold system font at `fontSize`:
@@ -154,16 +210,25 @@ public struct ActionTileText: Equatable {
     /// Width the drawn text takes (never more than the button allows).
     public var width: Double
 
-    /// One line, shrunk then cut, inside a button on a `screenWidth` screen.
-    public static func layout(_ label: String, screenWidth: Double) -> ActionTileText {
-        let room = ActionTileMetrics.textWidth(screenWidth: screenWidth)
-        let full = ActionTileMetrics.estimatedWidth(label)
-        guard full > room else { return ActionTileText(scale: 1, truncated: false, width: full) }
-        let needed = full > 0 ? room / full : 1
-        if needed >= ActionTileMetrics.minimumScale {
-            return ActionTileText(scale: needed, truncated: false, width: room)
+    /// The name wrapped onto at most `lines` lines `room` wide: whole at
+    /// the fixed font size when it fits, else shrunk (to `minimumScale` at
+    /// most) until it does, else cut short.
+    public static func layout(_ label: String, room: Double, lines: Int) -> ActionTileText {
+        let m = ActionTileMetrics.self
+        let full = m.estimatedWidth(label)
+        var scale = 1.0
+        while scale >= m.minimumScale - 1e-9 {
+            if let n = m.wrappedLines(label, width: room, fontSize: m.fontSize * scale), n <= lines {
+                return ActionTileText(scale: scale, truncated: false, width: min(room, full * scale))
+            }
+            scale -= 0.05
         }
-        return ActionTileText(scale: ActionTileMetrics.minimumScale, truncated: true, width: room)
+        return ActionTileText(scale: m.minimumScale, truncated: true, width: room)
+    }
+
+    /// One line in a two-column button on a `screenWidth` screen.
+    public static func layout(_ label: String, screenWidth: Double) -> ActionTileText {
+        layout(label, room: ActionTileMetrics.textWidth(screenWidth: screenWidth), lines: 1)
     }
 }
 

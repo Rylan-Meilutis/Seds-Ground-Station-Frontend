@@ -1,6 +1,5 @@
 package com.ubseds.gs26.wear.core
 
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -72,30 +71,90 @@ class ActionsLock {
 fun commandGate(actionsUnlocked: Boolean, abort: Boolean): ActionResult? =
     if (actionsUnlocked || abort) null else ActionResult(ActionOutcome.REFUSED, "Not sent: actions are locked on this watch.")
 
+/** The grid of one Actions screen: [columns] x [rows] buttons. */
+data class ActionGridShape(val columns: Int, val rows: Int) {
+    val capacity: Int get() = columns * rows
+
+    companion object {
+        /** 2 x 3, the most per screen. */
+        val SIX_UP = ActionGridShape(2, 3)
+        /** The grids a section may get, most buttons first: 2 x 3, 2 x 2, then full-width buttons 1 x 3 and 1 x 2. */
+        val LADDER = listOf(SIX_UP, ActionGridShape(2, 2), ActionGridShape(1, 3), ActionGridShape(1, 2))
+    }
+}
+
 /**
- * How the buttons of one Actions screen fill the content area: a lone action
- * (Abort on the Safety screen) takes the whole area; otherwise two columns
- * and as many rows as needed (at most three), every row the same height,
- * sized to the area and never below [ActionTileMetrics.ROW_HEIGHT].
+ * The area the buttons of an Actions screen fill on one watch (below the
+ * header row, down to just above the page dots or where the round face
+ * closes in), and the grid each section gets there. Rule (no cut names): a
+ * section gets the first grid of [ActionGridShape.LADDER] whose rows are at
+ * least one line's row ([ActionTileMetrics.ROW_HEIGHT]) and in whose buttons
+ * every one of its names fits whole at the fixed font size, wrapped at spaces
+ * onto the lines the row holds. A section no grid fits whole gets the last
+ * grid that has rows tall enough (its longest names shrink there).
  */
-data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Double) {
+data class ActionGridArea(val width: Double, val height: Double) {
+    /** Every row of [shape] here. */
+    fun rowHeight(shape: ActionGridShape): Double {
+        val rows = maxOf(1, shape.rows)
+        return (height - ActionTileMetrics.SPACING * (rows - 1)) / rows
+    }
+
+    /** Width a name may take inside a button of [shape]. */
+    fun textWidth(shape: ActionGridShape): Double {
+        val cols = maxOf(1, shape.columns)
+        return max(0.0, (width - ActionTileMetrics.SPACING * (cols - 1)) / cols - 2 * ActionTileMetrics.TEXT_INSET)
+    }
+
+    /** Rows of [shape] hold at least one line. */
+    fun usable(shape: ActionGridShape): Boolean = rowHeight(shape) >= ActionTileMetrics.ROW_HEIGHT - 1e-9
+
+    /** Every one of [labels] fits whole, at the fixed font size, in a button of [shape]. */
+    fun fits(labels: List<String>, shape: ActionGridShape): Boolean {
+        if (!usable(shape)) return false
+        val lines = ActionTileMetrics.lines(rowHeight(shape))
+        val room = textWidth(shape)
+        return labels.all { label -> ActionTileMetrics.wrappedLines(label, room)?.let { it <= lines } ?: false }
+    }
+
+    /** The grid a section with these names gets (see the class). */
+    fun shape(labels: List<String>): ActionGridShape {
+        val ladder = ActionGridShape.LADDER
+        return ladder.firstOrNull { fits(labels, it) } ?: ladder.lastOrNull { usable(it) } ?: ladder.last()
+    }
+}
+
+/**
+ * How the buttons of one Actions screen lie in its area: the section's grid,
+ * every row the same height (the area split evenly, never below
+ * [ActionTileMetrics.ROW_HEIGHT]), so screens of one section match and a short
+ * last screen leaves its cells empty. A screen with a single button (Abort on
+ * the Safety screen) gets one full-width button as tall as a row of a two-row
+ * grid, centred in the area: large, not the whole screen.
+ */
+data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Double, val top: Double = 0.0) {
+    /** Lines of a name each button holds. */
+    val lines: Int get() = ActionTileMetrics.lines(rowHeight)
+
     /** The buttons' rectangles in an area starting at ([x], [y]), [width] wide, in reading order. */
     fun tiles(x: Double, y: Double, width: Double, count: Int): List<LayoutRect> {
         val spacing = ActionTileMetrics.SPACING
         val w = max(0.0, (width - spacing * (columns - 1)) / columns)
         return (0 until min(count, columns * rows)).map { i ->
-            LayoutRect(x + (i % columns) * (w + spacing), y + (i / columns) * (rowHeight + spacing), w, rowHeight)
+            LayoutRect(x + (i % columns) * (w + spacing), y + top + (i / columns) * (rowHeight + spacing), w, rowHeight)
         }
     }
 
     companion object {
-        fun of(count: Int, height: Double, minRow: Double = ActionTileMetrics.ROW_HEIGHT): ActionGridLayout {
-            val maxRows = ActionLayout.PER_GRID_PAGE / ActionTileMetrics.COLUMNS
-            if (count <= 0) return ActionGridLayout(ActionTileMetrics.COLUMNS, 0, minRow)
-            val columns = if (count == 1) 1 else ActionTileMetrics.COLUMNS
-            val rows = min(ceil(count / columns.toDouble()).toInt(), maxRows)
+        fun of(shape: ActionGridShape, count: Int, height: Double, minRow: Double = ActionTileMetrics.ROW_HEIGHT): ActionGridLayout {
+            if (count <= 0) return ActionGridLayout(shape.columns, 0, minRow)
+            if (count == 1) {
+                val row = max(minRow, (height - ActionTileMetrics.SPACING) / 2)
+                return ActionGridLayout(1, 1, row, max(0.0, (height - row) / 2))
+            }
+            val rows = maxOf(1, shape.rows)
             val fill = (height - ActionTileMetrics.SPACING * (rows - 1)) / rows
-            return ActionGridLayout(columns, rows, max(minRow, fill))
+            return ActionGridLayout(maxOf(1, shape.columns), rows, max(minRow, fill))
         }
     }
 }
@@ -103,17 +162,22 @@ data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Doub
 /**
  * Where everything on a Wear OS Actions screen goes (dp), to check that
  * nothing overlaps: the time at the top, the header row (lock glyph and
- * section title, centred), the buttons, the horizontal page dots at the
- * bottom. The screen composable uses the same numbers
- * ([ActionTileMetrics.TAB_TOP_PADDING], [ActionTileMetrics.HEADER_HEIGHT],
- * [ActionTileMetrics.SCREEN_MARGIN], [headerRoom], [gridBottom]).
+ * section title, centred: the lock never takes a row of its own), the
+ * buttons, the horizontal page dots at the bottom. The screen composable
+ * uses the same numbers ([ActionTileMetrics.TAB_TOP_PADDING],
+ * [ActionTileMetrics.HEADER_HEIGHT], [ActionTileMetrics.SCREEN_MARGIN],
+ * [headerRoom], [gridBottom], [area]).
  */
 data class ActionsTabLayout(
     val time: LayoutRect,
     val lock: LayoutRect,
     val title: LayoutRect,
+    /** The buttons' area (under the header row, down to [gridBottom]). */
+    val grid: LayoutRect,
     val tiles: List<LayoutRect>,
     val pageDots: LayoutRect,
+    /** Lines of a name each button holds. */
+    val lines: Int,
 ) {
     /** Every part by name. */
     fun parts(): List<Pair<String, LayoutRect>> =
@@ -155,10 +219,10 @@ data class ActionsTabLayout(
         }
 
         /**
-         * Bottom of the button area on a round screen [size] dp across: above
-         * the page dots ([ActionTileMetrics.TAB_CHROME_BOTTOM]) and no lower
-         * than where the grid's bottom corners still lie inside the face (on
-         * larger faces the circle closes in before the dots).
+         * Bottom of the button area on a round screen [size] dp across: just
+         * above the page dots ([ActionTileMetrics.TAB_CHROME_BOTTOM]) and no
+         * lower than where the grid's bottom corners still lie inside the face
+         * (on most faces the circle closes in before the dots).
          */
         fun gridBottom(size: Double): Double {
             val r = size / 2
@@ -167,8 +231,15 @@ data class ActionsTabLayout(
             return min(size - ActionTileMetrics.TAB_CHROME_BOTTOM, corner)
         }
 
-        /** A round screen [size] dp across, [count] buttons, a title [titleWidth] dp wide when drawn whole. */
-        fun wear(size: Double, count: Int, titleWidth: Double): ActionsTabLayout {
+        /** The buttons' area on a round screen [size] dp across, which decides each section's grid. */
+        fun area(size: Double): ActionGridArea =
+            ActionGridArea(size - 2 * ActionTileMetrics.SCREEN_MARGIN, gridBottom(size) - ActionTileMetrics.TAB_CHROME_TOP)
+
+        /**
+         * A round screen [size] dp across, [count] buttons in a [shape] grid,
+         * a title [titleWidth] dp wide when drawn whole.
+         */
+        fun wear(size: Double, count: Int, titleWidth: Double, shape: ActionGridShape = ActionGridShape.SIX_UP): ActionsTabLayout {
             val m = ActionTileMetrics
             val headerY = m.TAB_TOP_PADDING
             val room = headerRoom(size)
@@ -176,17 +247,18 @@ data class ActionsTabLayout(
             val left = (size - (LOCK_SIZE + LOCK_GAP + shownTitle)) / 2
             val lock = LayoutRect(left, headerY, LOCK_SIZE, m.HEADER_HEIGHT)
             val title = LayoutRect(left + LOCK_SIZE + LOCK_GAP, headerY, shownTitle, m.HEADER_HEIGHT)
-            val gridTop = m.TAB_CHROME_TOP
-            val gridHeight = gridBottom(size) - gridTop
-            val grid = ActionGridLayout.of(count, gridHeight)
+            val area = area(size)
+            val gridRect = LayoutRect(m.SCREEN_MARGIN, m.TAB_CHROME_TOP, area.width, area.height)
+            val grid = ActionGridLayout.of(shape, count, area.height)
             return ActionsTabLayout(
                 time = LayoutRect(size / 2 - TIME_WIDTH / 2, 0.0, TIME_WIDTH, TIME_HEIGHT),
                 lock = lock,
                 title = title,
-                tiles = grid.tiles(m.SCREEN_MARGIN, gridTop, size - 2 * m.SCREEN_MARGIN, count),
+                grid = gridRect,
+                tiles = grid.tiles(m.SCREEN_MARGIN, m.TAB_CHROME_TOP, area.width, count),
                 pageDots = LayoutRect(size / 2 - DOTS_WIDTH / 2, size - DOTS_BOTTOM - DOTS_HEIGHT, DOTS_WIDTH, DOTS_HEIGHT),
+                lines = grid.lines,
             )
         }
-
     }
 }

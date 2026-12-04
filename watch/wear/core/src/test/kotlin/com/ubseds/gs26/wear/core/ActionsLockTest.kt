@@ -90,41 +90,78 @@ class ActionsLockTest {
     }
 
     @Test
-    fun aLoneAbortFillsTheAreaAndSixFitInRows() {
-        val one = ActionGridLayout.of(1, 107.0)
-        assertEquals(1, one.columns)
-        assertEquals(1, one.rows)
-        assertEquals(107.0, one.rowHeight, 1e-9)
-        val six = ActionGridLayout.of(6, 107.0)
+    fun aLoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid() {
+        // A lone button: full width, as tall as a row of a two-row grid, centred.
+        assertEquals(ActionGridLayout(1, 1, 51.5, 27.75), ActionGridLayout.of(ActionGridShape.SIX_UP, 1, 107.0))
+        val six = ActionGridLayout.of(ActionGridShape.SIX_UP, 6, 107.0)
         assertEquals(2, six.columns)
         assertEquals(3, six.rows)
         assertEquals((107.0 - 2 * ActionTileMetrics.SPACING) / 3, six.rowHeight, 1e-9)
-        // Never below the one-line row, never more than three rows.
-        assertEquals(ActionTileMetrics.ROW_HEIGHT, ActionGridLayout.of(6, 10.0).rowHeight, 1e-9)
-        assertEquals(3, ActionGridLayout.of(9, 107.0).rows)
-        assertEquals(0, ActionGridLayout.of(0, 107.0).rows)
+        // A short screen keeps its section's rows (empty cells, same button size).
+        assertEquals(six, ActionGridLayout.of(ActionGridShape.SIX_UP, 2, 107.0))
+        assertEquals(51.5, ActionGridLayout.of(ActionGridShape(2, 2), 3, 107.0).rowHeight, 1e-9)
+        // Never below the one-line row.
+        assertEquals(ActionTileMetrics.ROW_HEIGHT, ActionGridLayout.of(ActionGridShape.SIX_UP, 6, 10.0).rowHeight, 1e-9)
+        assertEquals(0, ActionGridLayout.of(ActionGridShape.SIX_UP, 0, 107.0).rows)
+        assertEquals(listOf(6, 4, 3, 2), ActionGridShape.LADDER.map { it.capacity })
     }
 
     /** Round Wear OS screens (dp): the `compass_layout` sizes in watch/test-vectors.json. */
     private val screens = listOf(192.0, 213.0, 227.0)
 
+    /**
+     * Nothing overlaps on any face, in every grid a section can get, with one
+     * button to a full screen: the lock glyph is in the header row with the
+     * title (no row of its own), the buttons reach down to just above the
+     * page dots (or where the face closes in), and a lone Abort is large but
+     * not the whole area.
+     */
     @Test
     fun nothingOverlapsOnAnyScreen() {
         for (size in screens) {
             val face = CompassScreen(size, size, round = true, safeTop = 0.0, safeBottom = 0.0)
-            for (count in 1..6) {
+            val area = ActionsTabLayout.area(size)
+            for (shape in ActionGridShape.LADDER.filter { area.usable(it) }) for (count in 1..shape.capacity) {
                 // A long section title (cut to its room) and a short one.
                 for (titleWidth in listOf(400.0, 40.0)) {
-                    val layout = ActionsTabLayout.wear(size, count, titleWidth)
-                    val where = "$size dp, $count buttons, title $titleWidth"
+                    val layout = ActionsTabLayout.wear(size, count, titleWidth, shape)
+                    val where = "$size dp, ${shape.columns}x${shape.rows}, $count buttons, title $titleWidth"
                     assertEquals(where, emptyList<Pair<String, String>>(), layout.overlaps())
                     assertEquals(where, count, layout.tiles.size)
                     // The header and every button lie inside the round face.
                     for ((name, r) in layout.parts().filter { it.first != "time" && it.first != "page dots" }) {
                         assertTrue("$name on $where", face.contains(r))
                     }
-                    for (r in layout.tiles) assertTrue(where, r.height >= ActionTileMetrics.ROW_HEIGHT)
+                    // The lock glyph shares the header row with the title, right before it.
+                    assertEquals(where, layout.title.y, layout.lock.y, 0.0)
+                    assertEquals(where, layout.title.height, layout.lock.height, 0.0)
+                    assertTrue(where, layout.lock.maxX <= layout.title.x)
+                    assertEquals(where, ActionTileMetrics.TAB_TOP_PADDING, layout.lock.y, 0.0)
                     assertTrue(where, layout.title.width > 0)
+                    // The buttons' area: under the header, down to just above the
+                    // page dots or the lowest row whose corners stay on the face.
+                    assertEquals(where, ActionTileMetrics.TAB_CHROME_TOP, layout.grid.y, 1e-9)
+                    assertEquals(where, ActionsTabLayout.gridBottom(size), layout.grid.maxY, 1e-9)
+                    assertTrue(where, layout.pageDots.y - layout.grid.maxY >= 4 - 1e-9)
+                    val r = size / 2
+                    val half = r - ActionTileMetrics.SCREEN_MARGIN
+                    val faceBottom = r + Math.sqrt(r * r - half * half)
+                    assertTrue(where, layout.pageDots.y - layout.grid.maxY <= 4 + 1e-9 || layout.grid.maxY >= faceBottom - 1e-9)
+                    for (t in layout.tiles) {
+                        assertTrue(where, t.height >= ActionTileMetrics.ROW_HEIGHT - 1e-9)
+                        assertTrue(where, t.y >= layout.grid.y - 1e-9 && t.maxY <= layout.grid.maxY + 1e-9)
+                    }
+                    if (count == shape.capacity && count > 1) assertEquals(where, layout.grid.maxY, layout.tiles.last().maxY, 1e-9)
+                    if (count == 1) {
+                        // A lone Abort: full width, as tall as a row of a two-row grid, centred.
+                        val abort = layout.tiles[0]
+                        assertEquals(where, layout.grid.width, abort.width, 1e-9)
+                        assertEquals(where, (layout.grid.height - ActionTileMetrics.SPACING) / 2, abort.height, 1e-9)
+                        assertEquals(where, layout.grid.y + layout.grid.height / 2, abort.y + abort.height / 2, 1e-9)
+                        assertTrue(where, abort.height < layout.grid.height * 0.6)
+                        assertTrue(where, abort.height >= area.rowHeight(ActionGridShape.SIX_UP) - 1e-9)
+                        assertTrue(where, abort.height >= 45)
+                    }
                 }
             }
         }
