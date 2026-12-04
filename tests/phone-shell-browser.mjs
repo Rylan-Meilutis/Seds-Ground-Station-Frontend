@@ -4,8 +4,9 @@
 // - the navigation drawer uses the screen height: every page in it can be
 //   reached, and a list taller than the drawer shows it scrolls;
 // - the header's Status / State rows and the clocks never overlap, every
-//   label is apart from its value, and an idle launch clock shows no digits
-//   (`T- --:--`, no parentheses);
+//   label is apart from its value, and an idle station's launch clock shows
+//   the countdown length it sends (`T- 00:10`, no parentheses), in the
+//   clock's own colour and weight, never dimmed;
 // - Mission Live is a page, not a mode: its Back button names where it goes
 //   and returns to the navigation.
 //
@@ -19,13 +20,19 @@ if(boundary<0)throw new Error('Mission Live fixture boundary changed');
 let fixture=source.slice(0,boundary);
 fixture=fixture.replace("process.env.PLAYWRIGHT_MODULE||'playwright'",JSON.stringify(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright')));
 fixture=fixture.replace("newContext({viewport:{width:1280,height:900}})","newContext({viewport:{width:430,height:932},isMobile:true,hasTouch:true})");
+// An idle station's clock, as GroundStation26 sends it (the contract fixture).
+const idleClock=fs.readFileSync('tests/fixtures/backend-contract/launch-clock/get-idle.json','utf8');
+const route=" if(pathname==='/api/diagrams')";
+if(!fixture.includes(route))throw new Error('Mission Live fixture route changed');
+fixture=fixture.replace(route," if(pathname==='/api/launch_clock'){res.setHeader('Content-Type','application/json');res.end("+JSON.stringify(idleClock)+");return;}\n"+route);
 fixture+=String.raw`
  const overlap=(a,b)=>a&&b&&a.left<b.right-0.5&&b.left<a.right-0.5&&a.top<b.bottom-0.5&&b.top<a.bottom-0.5;
  await page.goto(origin+'/dashboard');
  await page.locator('.gs26-status-shell .gs26-status-phase-label').waitFor();
- await page.locator('.gs26-launch-clock-value').waitFor();
+ // The clock seeds from GET /api/launch_clock after the header first draws.
+ await page.locator('.gs26-launch-clock-value').getByText('00:10',{exact:true}).waitFor({timeout:15000});
 
- // 1. Header: no overlaps, labels apart from values, idle clock without digits.
+ // 1. Header: no overlaps, labels apart from values, the idle clock's countdown length.
  const header=await page.evaluate(()=>{
   const box=sel=>{const e=document.querySelector(sel);if(!e||!e.getClientRects().length)return null;const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
   const gap=(a,b)=>{const x=document.querySelector(a),y=document.querySelector(b);return y.getBoundingClientRect().left-x.getBoundingClientRect().right;};
@@ -35,13 +42,17 @@ fixture+=String.raw`
    clockGap:gap('.gs26-launch-clock-label','.gs26-launch-clock-value'),
    state:[document.querySelector('.gs26-status-flight .gs26-status-label').textContent,document.querySelector('.gs26-status-phase-label').textContent],
    clockText:document.querySelector('.gs26-launch-clock').innerText.replace(/\s+/g,' ').trim(),
-   clock:[document.querySelector('.gs26-launch-clock-label').textContent,document.querySelector('.gs26-launch-clock-value').textContent]};});
+   clock:[document.querySelector('.gs26-launch-clock-label').textContent,document.querySelector('.gs26-launch-clock-value').textContent],
+   clockStyle:['.gs26-launch-clock','.gs26-launch-clock-label','.gs26-launch-clock-value'].map(s=>{const c=getComputedStyle(document.querySelector(s));return {color:c.color,weight:c.fontWeight,opacity:c.opacity};})};});
  const parts={row:header.row,flight:header.flight,network:header.network,launch:header.launch};
  for(const [a,ba] of Object.entries(parts))for(const [b,bb] of Object.entries(parts))if(a<b)assert(!overlap(ba,bb),'header '+a+' and '+b+' do not overlap '+JSON.stringify(header));
  assert(header.row.bottom<=header.flight.top+0.5,'the State row is below the Status row '+JSON.stringify(header));
  for(const k of ['statusGap','stateGap','clockGap'])assert(header[k]>=4,k+': label and value are apart ('+header[k]+' px)');
  assert(header.state[0]==='State:'&&header.state[1].trim().length>0,'State label then its value '+JSON.stringify(header.state));
- assert.deepEqual(header.clock,['T-','--:--'],'an idle (or unknown) launch clock shows no countdown digits');
+ assert.deepEqual(header.clock,['T-','00:10'],'an idle station shows the countdown length it sends');
+ const [shell,label,value]=header.clockStyle;
+ assert.deepEqual([label.color,label.weight],[shell.color,shell.weight],'the T- label is not dimmed '+JSON.stringify(header.clockStyle));
+ assert(value.color!=='rgb(148, 163, 184)'&&value.opacity==='1'&&label.opacity==='1','the digits are not greyed '+JSON.stringify(header.clockStyle));
  assert(!/[()]/.test(header.clockText),'no parentheses around the clock: '+header.clockText);
  if(shots)await page.screenshot({path:path.join(shots,'phone-header.png')});
 
@@ -75,6 +86,6 @@ fixture+=String.raw`
  assert.equal(await page.locator('.gs26-desktop-tab-title').first().innerText(),'Dashboard');
  assert.deepEqual(errors,[]);
  await context.close();
- console.log('PASS phone shell at 430x932: drawer reaches every page and shows it scrolls, header rows apart with spaced labels and an idle T- --:--, Mission Live Back returns to the navigation');
+ console.log('PASS phone shell at 430x932: drawer reaches every page and shows it scrolls, header rows apart with spaced labels and an idle T- 00:10, Mission Live Back returns to the navigation');
 }finally{clearInterval(pump);await browser.close();await new Promise(r=>server.close(r));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.stack);process.exitCode=1;}

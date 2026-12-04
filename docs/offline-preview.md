@@ -115,8 +115,11 @@ The dashboard's station is chosen once, when its connection starts
   (`anchor_timestamp_ms: null`, `duration_ms` = time left or elapsed), one
   per 100 ms tick while it runs, which the header shows without advancing
   them on the wall clock; so it follows playback at any speed, after a seek
-  and stops when paused. Before the countdown both show no digits
-  (`T- --:--`); the bar shows the position into the session beside it.
+  and stops when paused. Both show whole seconds (`T- 00:04`, `T+ 01:18`,
+  `H:MM:SS` from an hour). Before the countdown the demo station's idle
+  clock carries its countdown length and both show it (`T- 00:10`); a
+  recording, whose Launch is T-0, has none and both show `T- --:--`. The
+  bar shows the position into the session beside it.
   `tests/tclock-agreement-browser.mjs` checks the two agree at 1x, 10x,
   after a seek and paused.
 - Rows are stamped with the wall-clock time they are pushed, so the live

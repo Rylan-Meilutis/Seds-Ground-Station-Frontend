@@ -139,6 +139,55 @@ pub(in crate::telemetry_dashboard) fn reset_tminus_display_latch() {
     LAUNCH_TMINUS_ZERO_LATCHED.store(false, Ordering::Relaxed);
 }
 
+/// The header launch clock's label and digits (`T-` `00:10`). An idle clock
+/// shows the countdown length the station sends with it; dashes (`T- --:--`)
+/// only when the station has sent no clock yet, or an idle clock without a
+/// length. Counting down and from T-0 it shows the live time.
+pub(in crate::telemetry_dashboard) fn launch_clock_display(
+    clock: Option<&LaunchClockMsg>,
+    now_ms: Option<i64>,
+    fallback_tplus_anchor_ms: Option<i64>,
+    tminus_zero_latched: bool,
+) -> (&'static str, String) {
+    let unknown = || crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string();
+    let Some(clock) = clock else {
+        return ("T-", unknown());
+    };
+    let body = match clock.kind {
+        LaunchClockKind::Idle if tminus_zero_latched => format_launch_clock_delta(0),
+        LaunchClockKind::Idle => clock
+            .duration_ms
+            .map(format_launch_clock_delta)
+            .unwrap_or_else(unknown),
+        LaunchClockKind::TMinus => match now_ms {
+            Some(now_ms) => format_launch_clock_delta(
+                monotonic_tminus_display_ms(clock, Some(now_ms)).unwrap_or(0),
+            ),
+            None if tminus_zero_latched => format_launch_clock_delta(0),
+            None => clock
+                .duration_ms
+                .and_then(|_| monotonic_tminus_display_ms(clock, None))
+                .map(format_launch_clock_delta)
+                .unwrap_or_else(unknown),
+        },
+        LaunchClockKind::TPlus => match now_ms {
+            Some(now_ms) => format_launch_clock_delta(
+                launch_clock_tplus_elapsed_ms(clock, Some(now_ms), fallback_tplus_anchor_ms)
+                    .unwrap_or(0),
+            ),
+            None => launch_clock_tplus_elapsed_ms(clock, None, None)
+                .map(format_launch_clock_delta)
+                .unwrap_or_else(unknown),
+        },
+    };
+    let label = if clock.kind == LaunchClockKind::TPlus {
+        "T+"
+    } else {
+        "T-"
+    };
+    (label, body)
+}
+
 #[cfg(test)]
 mod launch_clock_tests;
 
@@ -256,60 +305,17 @@ pub(in crate::telemetry_dashboard) fn LaunchClockBadge(
         .copied()
         .map(compensated_network_time_ms);
 
-    let label = match clock.as_ref().map(|clock| clock.kind) {
-        Some(LaunchClockKind::TPlus) => "T+",
-        _ => "T-",
-    };
     let tminus_zero_latched = LAUNCH_TMINUS_ZERO_LATCHED.load(Ordering::Relaxed);
-    let display = match (clock.as_ref(), now_ms) {
-        (Some(clock), Some(now_ms)) => match clock.kind {
-            LaunchClockKind::Idle if tminus_zero_latched => format_launch_clock_delta(0),
-            // No countdown is running: no digits to count from.
-            LaunchClockKind::Idle => {
-                crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
-            }
-            LaunchClockKind::TMinus => format_launch_clock_delta(
-                monotonic_tminus_display_ms(clock, Some(now_ms)).unwrap_or(0),
-            ),
-            LaunchClockKind::TPlus => format_launch_clock_delta(
-                launch_clock_tplus_elapsed_ms(
-                    clock,
-                    Some(now_ms),
-                    *fallback_tplus_anchor_ms.read(),
-                )
-                .unwrap_or(0),
-            ),
-        },
-        (Some(clock), None) => match clock.kind {
-            LaunchClockKind::Idle | LaunchClockKind::TMinus if tminus_zero_latched => {
-                format_launch_clock_delta(0)
-            }
-            LaunchClockKind::TMinus => clock
-                .duration_ms
-                .and_then(|_| monotonic_tminus_display_ms(clock, None))
-                .map(format_launch_clock_delta)
-                .unwrap_or_else(|| {
-                    crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
-                }),
-            LaunchClockKind::TPlus => launch_clock_tplus_elapsed_ms(clock, None, None)
-                .map(format_launch_clock_delta)
-                .unwrap_or_else(|| {
-                    crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
-                }),
-            LaunchClockKind::Idle => {
-                crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string()
-            }
-        },
-        (None, _) => crate::telemetry_dashboard::tclock::TCLOCK_UNKNOWN_BODY.to_string(),
-    };
-
-    let value_color = if display.starts_with("--:--") {
-        "#94a3b8"
-    } else {
-        match clock.as_ref().map(|clock| clock.kind) {
-            Some(LaunchClockKind::TPlus) => "#38bdf8",
-            _ => "#2dd4bf",
-        }
+    let (label, display) = launch_clock_display(
+        clock.as_ref(),
+        now_ms,
+        *fallback_tplus_anchor_ms.read(),
+        tminus_zero_latched,
+    );
+    // One colour in every state, dashes included: the clock never looks disabled.
+    let value_color = match clock.as_ref().map(|clock| clock.kind) {
+        Some(LaunchClockKind::TPlus) => "#38bdf8",
+        _ => "#2dd4bf",
     };
 
     rsx! {

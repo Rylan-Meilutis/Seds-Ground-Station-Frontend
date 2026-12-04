@@ -324,12 +324,13 @@ Schema:
 
 Semantics:
 
-- `idle` means no backend-started launch clock is active.
+- `idle` means no backend-started launch clock is active. `duration_ms` is the countdown length the next Launch runs (fixture `launch-clock/get-idle`), shown in the header as `T- 00:10`.
 - `t_minus` means countdown is active; remaining time is `duration_ms - (network_now_ms - anchor_timestamp_ms)`, clamped at zero.
 - `t_plus` means launch has crossed T0; elapsed time is `network_now_ms - anchor_timestamp_ms`.
 - Once `t_minus` starts, the backend must not reset or re-anchor it from repeated launch commands, stale flight-state packets, or reconnect/reseed flow.
 - Once `t_plus` starts, the backend must not reset it to idle, restart `t_minus`, or re-anchor `t_plus`.
-- Frontends should display `T- 00:00.00` after countdown completion until a backend `t_plus` update arrives.
+- Frontends should display `T- 00:00` after countdown completion until a backend `t_plus` update arrives.
+- The header shows `T-`/`T+` and whole seconds (`T- 00:10`, `T+ 01:18`, `H:MM:SS` from an hour), in one colour and weight in every state. It shows dashes (`T- --:--`) only when the station has sent no clock, or an idle clock without a countdown length.
 - A held sample has `anchor_timestamp_ms: null` and `duration_ms` set: for `t_minus` the time left, for `t_plus` the time elapsed. Frontends show it as sent and do not advance it on their own clock; the sender sends a new sample whenever it changes. The local station (demo mode, replays) sends its playback clock this way, one sample per tick, so the clock follows playback speed, seeks and pauses.
 
 ### `GET /api/gps`
