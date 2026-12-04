@@ -1,4 +1,11 @@
-type SummaryCardValues = (String, Option<String>, Option<String>, String, &'static str);
+/// label, min, max, (value, stale last-value note), colour.
+type SummaryCardValues = (
+    String,
+    Option<String>,
+    Option<String>,
+    (String, Option<String>),
+    &'static str,
+);
 use super::layout::{
     BooleanLabels, ChartSeriesSpec, DataChartGroup, DataChartScaleMode, DataSubtabSpec,
     DataSummaryItem, DataTabLayout, DataTabSpec, ThemeConfig, ValueFormatKind, ValueFormatter,

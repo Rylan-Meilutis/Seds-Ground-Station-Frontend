@@ -5,6 +5,9 @@ use super::*;
 pub(super) fn SummaryCard(
     label: String,
     value: String,
+    /// A stale reading's last value ("last 898.94 psig, 17 min ago").
+    #[props(default)]
+    note: Option<String>,
     min: Option<String>,
     max: Option<String>,
     color: &'static str,
@@ -23,6 +26,9 @@ pub(super) fn SummaryCard(
         div { style: "padding:10px; border-radius:12px; background:{theme.panel_background_alt}; border:1px solid {theme.border}; width:100%; min-width:0; box-sizing:border-box;",
             div { style: "font-size:12px; color:{color}; line-height:1.15; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{label}" }
             div { style: "font-size:18px; color:{theme.text_primary}; line-height:1.1; min-width:0; overflow-wrap:anywhere; word-break:break-word;", super::super::over_range::ValueText { text: value } }
+            if let Some(note) = note {
+                div { class: "gs26-summary-stale-note", style: "font-size:11px; color:#fbbf24; margin-top:2px; line-height:1.2; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{note}" }
+            }
             if let Some(t) = mm {
                 div { style: "font-size:11px; color:{theme.text_muted}; margin-top:4px; line-height:1.2; min-width:0; overflow-wrap:anywhere; word-break:break-word;", "{t}" }
             }

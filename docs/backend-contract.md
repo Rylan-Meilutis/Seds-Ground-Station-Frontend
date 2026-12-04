@@ -248,10 +248,25 @@ Browser: `localStorage` of the origin. Native: `storage.json` and
 | UI preferences | theme, language, tabs, units, chart options, personal dashboard, watch settings (`watch_settings_v1`), proximity prefs | yes | Watch settings also sync via `/api/account/client-settings/watch` |
 
 Nothing persisted locally grants command authority. After a disconnect the UI
-keeps showing the last values with a stale/disconnected banner, reconnects
+keeps the last values with a stale/disconnected banner, reconnects
 automatically, and replaces history with a fresh `/api/recent` seed.
 [offline-preview.md](offline-preview.md) describes the disconnected native
 preview.
+
+#### Sensor readouts
+
+Stale readings and status labels follow one rule
+(`src/telemetry_dashboard/data/sensor_freshness.rs`) covers every live sensor
+readout: dashboard cards and pinned telemetry, Data readouts, live-diagram
+readings and the watch items. A reading older than its stale limit (10 s;
+a diagram's `stale_ms`, a watch item's own limit) shows "No data" as its
+value, never the old number; the last value follows only as small text
+("last 898.94 psig, 17 min ago"). The age is the time since the UI received
+the row (rows from `/api/recent` age from their timestamp). When the layout's
+`channel_statuses` names a status channel for the reading and the status row
+received with it (at most 500 ms earlier) has a labelled value, the label
+(e.g. "No sensor") is shown instead of the number. GroundStation26
+`/api/watch/status` applies the same stale rule.
 
 ---
 
@@ -429,7 +444,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command. For the commands with built-in confirmation text, `ResetFlightState`, `ResetTClock` and `IgtExit`, the app's own text is shown instead and the layout's is ignored (`command_confirmation.rs`); the watch does the opposite and prefers the layout's text (`watch_companion/protocol.rs`). `IgtEnter` and `IgtLivePyro` never use this dialog: they go through their own ticketed confirmation); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
+| GET | `/api/layout` | → `LayoutConfig` ([detail](backend-api.md#get-apilayout), examples [full](api-examples/layout.full.json) / [minimal](api-examples/layout.minimal.json)); optional vehicle bindings `gps:{data_types[], lat_index, lon_index, alt_index}`, `watch_items:[{id, channels:[{data_type, sender_id?, index}]}]`, `live_summary:[{label, unit, decimals, channels:[{data_type, sender_id?, index}]}]` (the lock-screen live status readings, at most 4; [live-activity.md](live-activity.md)), `channel_statuses:[{data_type, sender_id?, index, status:{data_type, sender_id?, index}, labels:{"<integer>": "<text>"}}]` (a status channel that stands in for a reading: a status row received with the reading, at most 500 ms before it, whose value is a key of `labels` shows that label, e.g. "No sensor", instead of the number on dashboard cards and Data readouts; [sensor readouts](#sensor-readouts)), `actions_tab.controls:[{cmd, label}]`, `actions_tab.fill_target_fluids:[{id, label}]` (section 6.1); `actions_tab.actions[].confirm:{title, message, button}` (optional: the UI asks for confirmation with that text before sending the command. For the commands with built-in confirmation text, `ResetFlightState`, `ResetTClock` and `IgtExit`, the app's own text is shown instead and the layout's is ignored (`command_confirmation.rs`); the watch does the opposite and prefers the layout's text (`watch_companion/protocol.rs`). `IgtEnter` and `IgtLivePyro` never use this dialog: they go through their own ticketed confirmation); `live_diagram` (the live-diagram view for the served mode, from the layout's `live_diagrams` map; absent from older stations: the tab falls back to the mode flags) | dashboard, mode switch, vehicle export, live diagrams | view_data | cached layout or error banner |
 | GET | `/api/diagrams` | → `{diagrams:[topology], errors:[{file, error}]}`: one view per station mode (`flight`, `test_fire`, `ground_test`) and `network`; an older station or bundle may serve `fill`, `av_bay`, `stand` (still shown). Bindings may name `{"status": "link:<id>"}` (an entry of the topology's `link_health`) and edges may be `spi`; a reading may carry `priority` (its rank among the key values of the phone summary, lowest first; [live-diagrams.md](live-diagrams.md#size-on-screen)) | System overview tab, id `live-diagrams` ([live-diagrams.md](live-diagrams.md)); Mission Live's no-camera view, only when at least one valid topology is served | view_data | H (bundled copies; Mission Live keeps the programme's valve panel) |
 | GET | `/api/definitions/version` | → `{layout, diagrams}`: 16-hex content hashes of what `/api/layout` and `/api/diagrams` serve now (`Cache-Control: no-store`); contract fixture `definitions/version` | Polled every 10 s while the page shows; the System overview re-reads `/api/diagrams` and the dashboard re-reads `/api/layout` only when its hash changed ([live-diagrams.md](live-diagrams.md#changes-on-the-station)) | view_data | L (404: not polled again until the app reloads; changes then show after Reload) |
 | GET | `/api/vehicle_visualization` | → `VehicleVisualizationConfig` ([detail](backend-api.md#get-apivehicle_visualization), [example](api-examples/vehicle-visualization.json)) | Vehicle tab, replay export | view_data | H |
@@ -1217,6 +1232,7 @@ for another vehicle should only need to supply different data on these routes.
 | Calibration channels, fit modes, labels, and the board each sensor is read from | `/api/calibration_config` (`sensors[].sender_id`; without it a load cell is read from `DAQ`, any other sensor from any sender) |
 | GPS fix data types and the latitude/longitude/altitude indices (map, vehicle view, replay track and terrain, watch rocket target) | `/api/layout` `gps` (without it `GPS_DATA`, `GPS`, `ROCKET_GPS` at 0/1/2) |
 | Watch item telemetry channels | `/api/layout` `watch_items` by item id (an item not listed keeps its built-in channels); GroundStation26 `/api/watch/status` reads the same list |
+| Reading status labels ("No sensor") and the status channel behind them | `/api/layout` `channel_statuses` (none built in: without it every reading shows its number) |
 | Lock-screen live status readings (iOS Live Activity, Android ongoing notification): labels, units, decimals, channels | `/api/layout` `live_summary` (no built-in list: without it the status shows state, T-clock and abort only); contract fixture `layout/live-summary` |
 | Names of controls that are not layout buttons (the HITL interlock toggles) | `/api/layout` `actions_tab.controls[].label` (built-in text without it) |
 | Fill-target fluids edited and their names | `/api/layout` `actions_tab.fill_target_fluids` (ids are `/api/fill_targets` keys; without it nitrogen and nitrous) |

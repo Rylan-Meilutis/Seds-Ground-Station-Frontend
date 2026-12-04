@@ -176,7 +176,19 @@ pub(super) fn summary_item_has_value(item: &DataSummaryItem) -> bool {
         != super::super::over_range::Reading::Missing
 }
 
-pub(super) fn summary_item_value(item: &DataSummaryItem) -> String {
+/// A summary item's value and, when stale, its last-value note (the shared
+/// sensor rule, `sensor_freshness`).
+pub(super) fn summary_item_value(item: &DataSummaryItem) -> (String, Option<String>) {
+    let shown = super::super::sensor_freshness::apply_latest(
+        &item.data_type,
+        item.sender_id.as_deref(),
+        item.index,
+        summary_item_text(item),
+    );
+    (shown.main, shown.note)
+}
+
+fn summary_item_text(item: &DataSummaryItem) -> String {
     let reading = super::super::display_filter::display_reading(
         &item.data_type,
         item.sender_id.as_deref(),

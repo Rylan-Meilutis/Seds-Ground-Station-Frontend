@@ -270,7 +270,21 @@ fn item_value(def: &registry::ItemDef, input: &Inputs<'_>, rocket: Option<&Targe
             };
             let (value, unit) = quantity.display(raw, metric);
             let age = input.now_ms.saturating_sub(received).max(0);
-            let stale = age > stale_after_ms;
+            let stale = crate::telemetry_dashboard::sensor_freshness::is_stale(age, stale_after_ms);
+            if stale {
+                // The shared sensor rule: no data, never the old number
+                // (GroundStation `watch.rs` sends the same).
+                return ItemValue {
+                    label: def.label,
+                    text: crate::telemetry_dashboard::sensor_freshness::NO_DATA_TEXT.into(),
+                    value: None,
+                    unit: "",
+                    age_ms: Some(age),
+                    stale,
+                    level: Level::Warn,
+                    clock: None,
+                };
+            }
             ItemValue {
                 label: def.label,
                 text: fmt_number(
@@ -559,7 +573,10 @@ mod tests {
         let text = |id: &str| s.items[id].text.clone();
         assert_eq!(text("altitude"), "1234");
         assert_eq!(text("velocity"), "-6.2");
-        assert_eq!(text("tank_pressure"), "812");
+        // Past its stale limit: no data, never the old number.
+        assert_eq!(text("tank_pressure"), "No data");
+        assert_eq!(s.items["tank_pressure"].value, None);
+        assert_eq!(s.items["tank_pressure"].age_ms, Some(50_000));
         assert!(s.items["tank_pressure"].stale && s.items["tank_pressure"].level == Level::Warn);
         assert_eq!(text("t_clock"), "T+ 01:23");
         assert_eq!(text("flight_state"), "In flight · Descent");
@@ -635,7 +652,8 @@ mod tests {
             ("ASCENT_STATE", 4) => Some((900.0, 90_000)),
             ("DESCENT_STATE", 2) => Some((1000.0, 99_000)),
             ("BAROMETER_DATA", 0) => Some((f64::NAN, 99_900)),
-            ("OX_TANK_PRESSURE", 0) => Some((-0.2, 50_000)),
+            ("OX_TANK_PRESSURE", 0) => Some((-0.2, 95_000)),
+            ("COMBUSTION_CHAMBER_PRESSURE", 0) => Some((412.0, 50_000)),
             _ => None,
         };
         let mut settings = WatchSettings::default();
@@ -648,7 +666,18 @@ mod tests {
         let tank = &s.items["tank_pressure"];
         assert_eq!(
             (tank.text.as_str(), tank.stale, tank.level),
-            ("0", true, Level::Warn)
+            ("0", false, Level::Normal)
+        );
+        // Stale: no data, never the old number.
+        let chamber = &s.items["chamber_pressure"];
+        assert_eq!(
+            (
+                chamber.text.as_str(),
+                chamber.value,
+                chamber.stale,
+                chamber.level
+            ),
+            ("No data", None, true, Level::Warn)
         );
         assert_eq!(s.items["velocity"].level, Level::Unknown);
         assert_eq!(s.items["boards"].text, "5/6");
