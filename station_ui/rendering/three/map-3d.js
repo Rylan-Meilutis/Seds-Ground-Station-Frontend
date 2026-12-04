@@ -501,8 +501,8 @@ export class Map3dView {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, opts.maxPixelRatio || 1.5));
     // The tile cache's budget: smaller on phones (a desktop or the Pi keeps the larger one).
     tileCache.resize(opts.tileCacheBytes || (opts.lowPower ? TILE_CACHE_BYTES.lowPower : TILE_CACHE_BYTES.full));
-    // Imagery detail under the camera (the same texel budget on phones and elsewhere).
-    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
+    // Imagery detail under the camera (the same texel budget on phones and elsewhere; less anisotropic filtering on phones).
+    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, anisotropy: opts.lowPower ? 2 : 4, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     this.scene = new T.Scene();this.scene.background = new T.Color(SKY_HORIZON);this.scene.fog = new T.Fog(SKY_HORIZON, 60000, 160000);
@@ -510,7 +510,7 @@ export class Map3dView {
     // A lost GPU context (iOS frees them under memory pressure) is logged and redrawn when it returns.
     const canvas = this.renderer.domElement;
     canvas.addEventListener('webglcontextlost', e => {e.preventDefault();this.contextLost = true;host.dataset.webglContext = 'lost';report3d('webgl-context-lost', 'the 3D map lost its WebGL context; redrawing when it returns');});
-    canvas.addEventListener('webglcontextrestored', () => {this.contextLost = false;host.dataset.webglContext = 'restored';report3d('webgl-context-restored', 'the 3D map got its WebGL context back');this.terrainKey = '';this.rebuild();});
+    canvas.addEventListener('webglcontextrestored', () => {this.contextLost = false;host.dataset.webglContext = 'restored';report3d('webgl-context-restored', 'the 3D map got its WebGL context back');this.terrainKey = '';this.clipmap?.clear();this.rebuild();});
     // The ground's relief reads from a low sun (TERRAIN_LIGHT): flat ground is as bright as before,
     // slopes facing the sun or away from it three times as far apart.
     this.scene.add(new T.HemisphereLight(0xffffff, TERRAIN_LIGHT.ground, TERRAIN_LIGHT.sky));const sun = new T.DirectionalLight(0xffffff, TERRAIN_LIGHT.sun);sun.position.set(...TERRAIN_LIGHT.direction);this.scene.add(sun);
@@ -815,7 +815,7 @@ export class Map3dView {
     return {
       fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
       fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
-      cacheVersion: stationDataVersion(this.status),
+      cacheVersion: stationDataVersion(this.status), tone: this.opts.tone,
       fetchImage: this.opts.fetchImage,
       bundle: this.opts.tiles ? {tiles: this.opts.tiles} : undefined,
       // Only zooms the station has: its deepest imagery zoom (the clipmap asks for no finer tile).
@@ -1304,7 +1304,8 @@ export class Map3dView {
     this.updateControls();
     this.checkCamera();
     this.placeCamera();
-    this.updateClipmap(w, h);
+    // New imagery tiles go into the clipmap's textures a few a frame (the rest next frame).
+    this.updateClipmap(w, h);if (this.clipmap?.upload(this.renderer)) again = true;
     // The sky dome stays around the camera; the haze fades the far ground into its horizon.
     this.sky.position.copy(this.camera.position);
     const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;

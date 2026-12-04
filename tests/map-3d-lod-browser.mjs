@@ -13,6 +13,11 @@
 //   coarse grid's).
 // - Moving the camera a few metres fetches nothing; the levels move a whole tile at a time.
 // - Only zooms the station has: with a station whose imagery stops at z15 no z16 or z17 tile is asked for.
+// - One colour and no seam across zooms: with Esri's two tones (z12 and coarser a dark green
+//   mosaic, z13 and finer pale photos, the means measured on the owner's screenshots) the ground
+//   from the bottom of the screen to the horizon changes colour gradually (no step between rows
+//   where the DEM square's imagery meets the middle ring's) and the far ground has the near
+//   ground's colour; without the tone match (tone: false) it does not.
 //
 // Synthetic DEM and tiles (no station).
 import fs from 'node:fs';
@@ -38,9 +43,11 @@ const browser = await chromium.launch({headless: true, executablePath: process.e
   args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-webgl']});
 const failures = [];
 const check = (ok, what) => {if (!ok) failures.push(what);console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);};
-let tilePngs = null;
+let tilePngs = null, tonePngs = null;
+// sRGB means of Esri's imagery measured on an iOS screenshot of the map: z11 far, z13 and finer near.
+const TONES = {coarse: [64, 77, 37], fine: [118, 119, 106]};
 
-async function openView({clipmap = true, maxZoom = 17} = {}) {
+async function openView({clipmap = true, maxZoom = 17, tones = false, tone = false} = {}) {
   const ctx = await browser.newContext({viewport: {width: 390, height: 844}, deviceScaleFactor: 3, isMobile: true, hasTouch: true});
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('pageerror:', e.message));
@@ -49,7 +56,7 @@ async function openView({clipmap = true, maxZoom = 17} = {}) {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/tiles/')) {
       const z = Number(url.pathname.split('/')[2]);page.tiles.push(url.pathname);
-      await route.fulfill({contentType: 'image/png', body: tilePngs[Math.max(11, Math.min(17, z))]});return;
+      await route.fulfill({contentType: 'image/png', body: tones ? tonePngs[z <= 12 ? 0 : 1] : tilePngs[Math.max(11, Math.min(17, z))]});return;
     }
     if (url.pathname.startsWith('/three/')) {const f = three + url.pathname.slice(6);return fs.existsSync(f) ? route.fulfill({contentType: 'text/javascript', body: fs.readFileSync(f)}) : route.fulfill({status: 404});}
     await route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0"><div id="gs26-map-3d" style="position:absolute;inset:0"></div></body>'});
@@ -60,14 +67,21 @@ async function openView({clipmap = true, maxZoom = 17} = {}) {
       const cv = document.createElement('canvas');cv.width = cv.height = 256;const g = cv.getContext('2d');g.fillStyle = `rgb(${c})`;g.fillRect(0, 0, 256, 256);
       return [z, cv.toDataURL('image/png').split(',')[1]];
     }), ZOOM_COLOURS)).map(([z, b]) => [z, Buffer.from(b, 'base64')]));
+    // Each tone with a little texture (seeded speckle), so the colour is a mean like a photo's.
+    tonePngs = (await page.evaluate(t => [t.coarse, t.fine].map((c, k) => {
+      const cv = document.createElement('canvas');cv.width = cv.height = 256;const g = cv.getContext('2d');g.fillStyle = `rgb(${c})`;g.fillRect(0, 0, 256, 256);
+      let s = 7 + k;const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 400; i++) {const d = (rnd() - 0.5) * 30;g.fillStyle = `rgb(${c.map(v => Math.max(0, Math.min(255, v + d)))})`;g.fillRect(rnd() * 256, rnd() * 256, 6, 6);}
+      return cv.toDataURL('image/png').split(',')[1];
+    }), TONES)).map(b => Buffer.from(b, 'base64'));
   }
-  await page.evaluate(async ({PAD, ORIGIN, hm, clipmap, maxZoom}) => {
+  await page.evaluate(async ({PAD, ORIGIN, hm, clipmap, maxZoom, tone}) => {
     const m = await import('/three/map-3d.js');
-    const view = m.setMapViewMode(document.getElementById('gs26-map-3d'), '3d', {lowPower: true, clipmap, fetchImage: async p => {const r = await fetch(ORIGIN + p);return r.ok ? createImageBitmap(await r.blob()) : null;}});
+    const view = m.setMapViewMode(document.getElementById('gs26-map-3d'), '3d', {lowPower: true, clipmap, tone, fetchImage: async p => {const r = await fetch(ORIGIN + p);return r.ok ? createImageBitmap(await r.blob()) : null;}});
     window.__view = view;
     view.setOrigin([PAD[0], PAD[1], null]);
     view.setTerrain(hm, {imagery: {max_zoom: maxZoom, available: true}}, PAD);
-  }, {PAD, ORIGIN, hm: heightmap(PAD[0], PAD[1]), clipmap, maxZoom});
+  }, {PAD, ORIGIN, hm: heightmap(PAD[0], PAD[1]), clipmap, maxZoom, tone});
   await page.waitForFunction(() => window.__view.host.dataset.terrainSource === 'dem' && window.__view.host.dataset.imageryReady === 'true', null, {timeout: 30000});
   return page;
 }
@@ -76,7 +90,7 @@ async function settle(page, setup) {
   await page.evaluate(src => {const v = window.__view;v.setFollowMode('idle');(0, eval)(src)(v);v.render();}, setup.toString());
   for (let i = 0; i < 80; i++) {
     await page.waitForTimeout(150);
-    const busy = await page.evaluate(() => {const v = window.__view, c = v.clipmap;v.render();return c ? c.queue.length + c.running : 0;});
+    const busy = await page.evaluate(() => {const v = window.__view, c = v.clipmap;v.render();return c ? c.queue.length + c.running + c.pending() : 0;});
     if (!busy && i > 3) break;
   }
   await page.waitForTimeout(400);
@@ -150,6 +164,36 @@ try {
     const f = await facts(page), deepest = Math.max(...page.tiles.map(t => Number(t.split('/')[2])));
     check(deepest <= 15 && f.bottom?.zoom === 15, `a station with imagery to z15: nothing finer asked for (deepest z${deepest}), z${f.bottom?.zoom} at the bottom`);
     await page.context().close();
+  }
+  // ---- 4. One colour and no seam across zooms (the default view: the square's edge is on screen).
+  {
+    const rows = async tone => {
+      const page = await openView({tones: true, tone});
+      await settle(page, v => {v.target.set(0, v.heightAt(0, 0), 0);v.phi = 1.05;v.distance = 6000;v.bearing = 0;});
+      // Mean colour of 6 px bands of the middle half of the canvas, bottom to the horizon (ground only).
+      const out = await page.evaluate(() => {
+        const v = window.__view;v.render();
+        const gl = v.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, px = new Uint8Array(W * H * 4);gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const cssPerPx = v.host.clientHeight / H, bands = [];
+        for (let y = 0; y + 6 <= H; y += 6) {
+          if (!v.imageryZoomAt(v.host.clientWidth / 2, (H - 1 - y - 6) * cssPerPx)) break;
+          const m = [0, 0, 0];let n = 0;
+          for (let yy = y; yy < y + 6; yy++) for (let x = Math.round(W * 0.25); x < W * 0.75; x++) {const i = (yy * W + x) * 4;m[0] += px[i];m[1] += px[i + 1];m[2] += px[i + 2];n++;}
+          bands.push(m.map(c => c / n));
+        }
+        return bands;
+      });
+      await page.context().close();
+      const step = Math.max(...out.slice(1).map((b, i) => Math.max(...b.map((c, k) => Math.abs(c - out[i][k])))));
+      const far = out.slice(-3), near = out.slice(0, 3), mean = a => [0, 1, 2].map(k => a.reduce((s, b) => s + b[k], 0) / a.length);
+      const apart = Math.max(...mean(far).map((c, k) => Math.abs(c - mean(near)[k])));
+      return {bands: out.length, step, apart};
+    };
+    const on = await rows(true), off = await rows(false);
+    console.log(JSON.stringify({on, off}));
+    check(on.bands > 20 && on.step < 12, `no seam: the ground's colour changes by at most ${on.step.toFixed(1)} between 6 px rows (${on.bands} rows to the horizon; the hard edge was 37)`);
+    check(on.apart < 25, `one colour: the far ground (z11 imagery) is within ${on.apart.toFixed(1)} of the near ground's (z13 and finer)`);
+    check(off.apart > 2 * on.apart && off.apart > 25, `without the tone match the far ground stands apart (${off.apart.toFixed(1)}): the check tells them apart`);
   }
   if (failures.length) throw Error(`${failures.length} check(s) failed:\n${failures.join('\n')}`);
   console.log('PASS the finest imagery is nearest the camera at a low tilt (state and pixels), the finer DEM follows the camera without a crack, small moves fetch nothing, only the station\'s zooms are asked for');

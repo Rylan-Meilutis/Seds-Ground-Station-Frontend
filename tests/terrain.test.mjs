@@ -6,7 +6,8 @@ import * as T from '../station_ui/rendering/three/three.module.js';
 import {gpsToLocal} from '../station_ui/rendering/three/replay-scene.js';
 import {terrariumHeight, decodeTerrariumPixels, decodeHeightmap, loadTerrain, terrainGrid, groundOffset, gridSizeFor, imageryPlan, imageryZoom,
   curvatureDrop, localToGps, TERRAIN_DEFAULTS, FAR_FIELD, farRings, drawImagerySource, horizonCoverage, TileCache, TILE_CACHE_BYTES,
-  CLIPMAP, ImageryClipmap, clipmapLayout, clipWindow, clipPlan, zoomForPixel, tileMetres, gpsOfWorldPixel, worldPixel, nearBlockAt, clipShader} from '../station_ui/rendering/three/terrain.js';
+  CLIPMAP, ImageryClipmap, clipmapLayout, clipWindow, clipPlan, zoomForPixel, tileMetres, gpsOfWorldPixel, worldPixel, nearBlockAt, clipShader,
+  toneGridOf, toneOf, toneFit, toneSums, NO_TONE, TONE, OUTER_BAND} from '../station_ui/rendering/three/terrain.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 const near = (a, b, tol = 1e-6, msg = '') => assert(Math.abs(a - b) <= tol, `${msg} ${a} != ${b} (±${tol})`);
@@ -303,6 +304,12 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   // The shader composites finest first (it wins), weights by the drawn alpha, fades the edge and skips covered pixels.
   const sh = clipShader(4);
   assert(sh.fragment.indexOf('gsClipMap0') < sh.fragment.indexOf('gsClipMap3') && /smoothstep\(0\.55,0\.95,t\.a\)\*gsRest/.test(sh.fragment) && /if\(gsRest>0\.002&&gsClipOn0>0\.5\)/.test(sh.fragment) && sh.vertex === 'vGsXZ=position.xz;', 'finest first, stopping once covered');
+  // Each level is read through its wrap offset (rows top-down) in its tone; the outer blend fades
+  // the ground texture into the next coarser one over its outer band, in that one's tone.
+  assert(/gsClipO0\.x,gsClipO0\.y\+1\.0-uv\.y/.test(sh.fragment) && /gsClipT0\.w\+gsClipT0\.xyz/.test(sh.fragment) && !sh.fragmentPars.includes('gsOutMap'), 'wrapped, toned levels; no outer blend unless asked');
+  const so = clipShader(0, true);
+  assert(so.fragmentPars.includes('uniform sampler2D gsOutMap') && /smoothstep\(vec2\(0\.0\),vec2\(gsOutBand\),vMapUv\)/.test(so.fragment) && /gsOutT\.w\+gsOutT\.xyz,gsM,k/.test(so.fragment) && /gsTone\.w\+gsTone\.xyz/.test(so.fragment), 'outer blend over the band, each texture in its tone');
+  assert(OUTER_BAND > 0.05 && OUTER_BAND < 0.25 && CLIPMAP.edge >= 0.1, 'blends over a band, not a hairline');
   // The class: levels drawn from the tile source, a small move draws nothing, zoomAt says which zoom is drawn.
   const asked = [], drawn = [];
   const canvas = (w2, h2) => ({width: w2, height: h2, getContext: () => ({clearRect() {}, drawImage(img) {if (img?.tile) drawn.push(img.tile);}})});
@@ -325,12 +332,66 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   for (let i = 0; i < 50 && (clip.queue.length || clip.running); i++) await new Promise(r => setTimeout(r, 5));
   const more = asked.slice(64);
   assert(more.length > 0 && more.length <= 8 && more.every(k => /^1[67]\//.test(k)), `a one-tile move fetches the new row only (${more})`);
+  // Uploads: a tile goes into its slot (column and row mod 4) of the level's texture, a few a frame;
+  // the slots a move frees are cleared first and in the same frame; mipmaps after the last copy.
+  const copies = [];
+  const gl = {copyTextureToTexture: (src, dst, region, at) => copies.push({tile: src.image?.tile || 'blank', dst, x: at.x, y: at.y, mips: dst.mipmapsAutoUpdate})};
+  const pendingBefore = clip.pending();
+  assert(pendingBefore >= 64, `tiles wait for upload (${pendingBefore} copies and clears)`);
+  assert.equal(clip.upload(gl, 4), true, 'more left after one frame');
+  assert.equal(copies.filter(c => c.tile !== 'blank').length, 4, 'four tiles a frame');
+  for (let i = 0; i < 40 && clip.upload(gl, 4); i++);
+  assert.equal(clip.pending(), 0);
+  const z17 = clip.levels.find(l => l.plan.z === 17), last = new Map();
+  for (const c of copies.filter(c => c.dst === z17.texture)) last.set(`${c.x},${c.y}`, c.tile);
+  for (const [, key] of z17.slots) {
+    const [tx, ty] = key.split('/').map(Number), at = `${(tx % 4 + 4) % 4 * 256},${(ty % 4 + 4) % 4 * 256}`;
+    assert.equal(last.get(at)?.split('/').slice(1).join('/'), `${(tx % 2 ** 17 + 2 ** 17) % 2 ** 17}/${ty}`, `tile ${key} is in its slot (${at})`);
+  }
+  const byTexture = new Map();for (const c of copies) {const list = byTexture.get(c.dst) || [];list.push(c);byTexture.set(c.dst, list);}
+  assert([...byTexture.values()].every(list => list.some(c => c.mips)), 'mipmaps made after copies');
+  // Another move: the freed row is cleared in the next frame, before any new tile.
+  copies.length = 0;
+  clip.update({...cam, eye: [0, 365, 2980 - 520], target: [0, 0, -520]});
+  clip.upload(gl, 0);
+  assert(copies.length > 0 && copies.every(c => c.tile === 'blank'), `a move clears the freed slots at once, even with no tile budget (${copies.length})`);
   // Uniforms: level i's texture and transform, on once drawn.
   assert.equal(clip.uniforms.gsClipOn0.value, 1);assert(clip.uniforms.gsClipU0.value.x !== 0);
-  const m = clip.patch(new T.MeshLambertMaterial());assert(m.userData.gsClip && m.customProgramCacheKey() === 'gs26-clip-4');
+  const m = clip.patch(new T.MeshLambertMaterial());assert(m.userData.gsClip && m.customProgramCacheKey() === 'gs26-ground-4-0');
   const slot = clip.slotAt(0, 2400);assert(slot && slot.attached && slot.xf.length === 6 && slot.plan.z === 17);
   clip.dispose();
-  console.log('PASS the clipmap: zoom per screen pixel, levels nested ahead of the camera, whole-tile moves, coarse first, only changed tiles fetched');
+  console.log('PASS the clipmap: zoom per screen pixel, levels nested ahead of the camera, whole-tile moves, coarse first, only changed tiles fetched, wrapped uploads a few a frame');
+}
+
+// ---- tone: one colour across zooms (Esri's z11 mosaic vs its z13 photos)
+{
+  const grid = (plan, n, colour, holes = () => false) => {
+    const rgba = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n; i++) {rgba.set(colour(i), i * 4);rgba[i * 4 + 3] = holes(i) ? 128 : 255;}
+    return toneGridOf(plan, n, rgba);
+  };
+  // The square (z13, 4 x 4 tiles) inside the middle ring's window (z11, 4 x 4 tiles around it).
+  const square = {z: 13, x0: 1000 * 256, y0: 2000 * 256, x1: 1004 * 256, y1: 2004 * 256};
+  const ring = {z: 11, x0: 249 * 256, y0: 499 * 256, x1: 253 * 256, y1: 503 * 256};
+  const fine = grid(square, 16, () => [118, 119, 106]), coarse = grid(ring, 16, i => i % 2 ? [70, 83, 41] : [58, 71, 33], i => i % 7 === 0);
+  const t = toneOf(fine, coarse);
+  assert(t && t[3] > 2 && t[3] < 4, `the dark mosaic is lifted (scale ${t?.[3]})`);
+  // Applied to the mosaic's mean (linear light), the tone gives the photos' mean.
+  const lin = v => {const c = v / 255;return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;};
+  const s = toneSums(fine, coarse), n = s[6], srcMean = [3, 4, 5].map(c => s[c] / n);
+  [118, 119, 106].forEach((v, c) => near(srcMean[c] * t[3] + t[c], lin(v), 1e-3, `channel ${c} matches`));
+  assert(n > 0 && n < 16 * 16, 'only cells drawn in both (and inside the square) count');
+  // The same colour needs nothing; no overlap or too little gives no tone; the scale is bounded.
+  const same = toneOf(fine, grid(ring, 16, () => [118, 119, 106]));
+  assert(same && Math.abs(same[3] - 1) < 1e-6 && same.slice(0, 3).every(v => Math.abs(v) < 1e-6), 'one colour: no change');
+  assert.equal(toneOf(fine, grid({z: 11, x0: 0, y0: 0, x1: 1024, y1: 1024}, 16, () => [1, 2, 3])), null, 'no overlap');
+  assert.equal(toneFit([1, 1, 1, 1, 1, 1, TONE.minCells - 1]), null, 'too few cells');
+  assert.equal(toneOf(fine, grid(ring, 16, () => [1, 1, 1]))[3], TONE.max, 'scale bounded');
+  // A chain: the reference's own tone carries on (the horizon matches the ring as the ring is shown).
+  const t2 = toneOf(coarse, grid({z: 7, x0: 15 * 256, y0: 31 * 256, x1: 16 * 256, y1: 32 * 256}, 16, () => [64, 77, 37]), t);
+  assert(t2 && Math.abs(t2[3] - t[3]) / t[3] < 0.2, `the horizon takes about the ring's tone (${t2?.[3]} vs ${t[3]})`);
+  assert.deepEqual(NO_TONE, [0, 0, 0, 1]);
+  console.log('PASS tone: the coarse mosaic is matched to the photos (mean colour, bounded scale), chains outward, none without overlap');
 }
 
 // ---- a tile request that never answers holds no loader: given up, asked for again (the iOS stall)

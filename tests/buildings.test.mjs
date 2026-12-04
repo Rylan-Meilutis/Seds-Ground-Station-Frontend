@@ -228,7 +228,9 @@ const u = layer.material.userData.uniforms, slot = {xf: [1, 0, 0.5, 0, 1, 0.5], 
 layer.setImagery([slot]);assert.equal(u.imageryOn.value.x, 0);
 slot.texture = new T.Texture();slot.attached = true;layer.update(centre, 1500);
 assert.equal(u.imageryOn.value.x, 1);assert.equal(u.imageryNear.value, slot.texture);assert.equal(u.nearXf.value.elements[6], 0.5, 'column-major: the u offset');
-assert.equal(layer.stats.imagery, 1);
+assert.equal(layer.stats.imagery, 1);assert.equal(u.nearWrap.value.z, 0, 'a ground texture: read as is');
+// A clipmap level's texture wraps (rows top-down): the roof reads it at the level's offset.
+layer.setImagery([{...slot, wrap: [0.25, 0.75]}]);assert.deepEqual(u.nearWrap.value.toArray(), [0.25, 0.75, 1]);
 layer.setImagery(null);assert.equal(u.imageryOn.value.x, 0);
 const builtNear = layer.stats.built;
 layer.update(centre, 1e6);assert.equal(layer.group.visible, false, 'hidden when zoomed far out');

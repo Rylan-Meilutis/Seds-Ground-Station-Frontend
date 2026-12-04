@@ -396,6 +396,7 @@ function imageryLayer(T, plan, material, opts, state, slot) {
     if (state.disposed) return;
     if (!layer.attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; layer.attached = true; state.textures.push(texture); if (slot) {slot.texture = texture; slot.attached = true;}}
     texture.needsUpdate = true;
+    state.onShow?.(layer);
     opts.onUpdate?.();
   };
   layer.prefill = sources => {
@@ -456,7 +457,7 @@ async function paintImagery(layer, opts, state) {
  * one also from this ground's coarser ones as they finish, so no part of the ground pops to empty.
  * Resolves the tiles drawn per layer, in the order given.
  */
-function paintLayers(layers, opts, state, previous) {
+function paintLayers(layers, opts, state, previous, onDone) {
   const live = layers.filter(Boolean);
   for (const layer of live) layer.prefill(previous);
   const order = [...live].sort((a, b) => a.plan.z - b.plan.z);
@@ -467,6 +468,7 @@ function paintLayers(layers, opts, state, previous) {
       if (finished.length) layer.prefill([...finished, ...(previous || [])]);
       await paintImagery(layer, opts, state);
       if (layer.drawn > 0) finished.push(layer);
+      if (!state.disposed) onDone?.(layer);
     }
     return layers.map(l => l ? l.drawn : 0);
   })();
@@ -484,15 +486,17 @@ function paintLayers(layers, opts, state, previous) {
 // falls with distance from the camera the way a screen pixel's footprint grows. Each is
 // CLIPMAP.texturePx square (4 x 4 tiles at 1,024 px), placed a little ahead of the camera along
 // its view (behind it is off screen) on the tile grid, and moved a whole tile at a time once the
-// camera has gone most of a tile from its place, keeping what is already drawn there. The ground's
-// shader (clipShader) picks per pixel the finest level that has a tile there and falls back to the
-// coarser ones and to the ground's own texture where a level's tiles are not drawn yet (they start
-// transparent), so nothing pops to empty while tiles load. Budget: 4 levels of 1,024 px are the
-// same 4 M texels as the 2,048 px near texture they replace, and at most 64 tiles, the near
-// texture's 8 x 8; the triangle budget is unchanged.
+// camera has gone most of a tile from its place, keeping what is already drawn there (the textures
+// wrap, so a move uploads only the new tiles: see ImageryClipmap). The ground's shader (clipShader)
+// picks per pixel the finest level that has a tile there, fading each level into the next coarser
+// one over the outer CLIPMAP.edge of its window, and falls back to the coarser ones and to the
+// ground's own texture where a level's tiles are not drawn yet (they start transparent), so
+// nothing pops to empty while tiles load and no level ends on a hard edge. Budget: 4 levels of
+// 1,024 px are the same 4 M texels as the 2,048 px near texture they replace, and at most 64 tiles,
+// the near texture's 8 x 8; the triangle budget is unchanged.
 //
 // Pure layout: clipmapLayout() (tests/terrain.test.mjs); the levels and their tiles: the class.
-export const CLIPMAP = Object.freeze({levels: 4, texturePx: 1024, minZoom: 10, ahead: 0.375, edge: 0.03});
+export const CLIPMAP = Object.freeze({levels: 4, texturePx: 1024, minZoom: 10, ahead: 0.375, edge: 0.12, uploadsPerFrame: 4});
 
 /** Side of one tile at zoom z, metres on the ground at `lat`. */
 export function tileMetres(lat, z) {return 2 * Math.PI * EARTH_RADIUS_M * Math.cos(lat * Math.PI / 180) / 2 ** z;}
@@ -559,29 +563,41 @@ export function clipPlan(win, across, px, eyePixel) {
 }
 
 /**
- * The ground shader's clipmap part (MeshLambertMaterial through onBeforeCompile): each level's uv
- * from the vertex's local x/z (planTransform: u = a x + b z + c), its colour where its texel is
- * drawn (alpha; un-premultiplied) and inside its square (faded over the last few percent). Levels
- * are composited finest first and stop once a pixel is covered, so most pixels read one texture;
- * a level that is off, or a pixel outside it, reads none (the gradients for mipmapping come from
- * x/z before the branches). The ground's own texture (map) is the base under all of them.
+ * The ground shader's imagery part (MeshLambertMaterial through onBeforeCompile).
+ *
+ * Clipmap levels: each level's window uv from the vertex's local x/z (planTransform: u = a x + b z
+ * + c), its colour where its texel is drawn (alpha; un-premultiplied) and inside its window (faded
+ * over the outer CLIPMAP.edge of it, so a finer level blends into the coarser one under it instead
+ * of ending on an edge), in the ground's tone (TONE: rgb * w + xyz). A level's texture wraps (a tile sits at its
+ * column and row modulo the window's side, see ImageryClipmap): the texel is read at the window uv
+ * plus the level's offset (gsClipO), rows top-down. Levels are composited finest first and stop
+ * once a pixel is covered, so most pixels read one texture (the gradients for mipmapping come
+ * from x/z before the branches). The ground's own texture (map) is the base under all of them.
+ *
+ * `outer`: the next coarser ground texture (gsOutMap, by its own x/z transform) is
+ * blended in over the outer gsOutBand of this texture's square (each in its own tone, gsTone and gsOutT), so the DEM square's imagery fades
+ * into the middle ring's (and that into the horizon's) instead of ending on a hard edge.
  */
-export function clipShader(levels) {
+export function clipShader(levels, outer = false) {
   const pars = [], body = [], e0 = CLIPMAP.edge.toFixed(3), e1 = (1 - CLIPMAP.edge).toFixed(3);
   for (let i = 0; i < levels; i++) {
-    pars.push(`uniform sampler2D gsClipMap${i};uniform vec3 gsClipU${i};uniform vec3 gsClipV${i};uniform float gsClipOn${i};`);
+    pars.push(`uniform sampler2D gsClipMap${i};uniform vec3 gsClipU${i};uniform vec3 gsClipV${i};uniform vec2 gsClipO${i};uniform vec4 gsClipT${i};uniform float gsClipOn${i};`);
     body.push(`if(gsRest>0.002&&gsClipOn${i}>0.5){vec2 uv=vec2(dot(gsClipU${i}.xy,vGsXZ)+gsClipU${i}.z,dot(gsClipV${i}.xy,vGsXZ)+gsClipV${i}.z);`
       + `if(all(greaterThan(uv,vec2(0.0)))&&all(lessThan(uv,vec2(1.0)))){`
-      + `vec4 t=textureGrad(gsClipMap${i},uv,vec2(dot(gsClipU${i}.xy,gsDx),dot(gsClipV${i}.xy,gsDx)),vec2(dot(gsClipU${i}.xy,gsDy),dot(gsClipV${i}.xy,gsDy)));`
+      + `vec4 t=textureGrad(gsClipMap${i},vec2(uv.x+gsClipO${i}.x,gsClipO${i}.y+1.0-uv.y),vec2(dot(gsClipU${i}.xy,gsDx),-dot(gsClipV${i}.xy,gsDx)),vec2(dot(gsClipU${i}.xy,gsDy),-dot(gsClipV${i}.xy,gsDy)));`
       + `vec2 e=smoothstep(vec2(0.0),vec2(${e0}),uv)*smoothstep(vec2(1.0),vec2(${e1}),uv);`
-      + `float w=e.x*e.y*smoothstep(0.55,0.95,t.a)*gsRest;gsAcc+=t.rgb/max(t.a,0.001)*w;gsRest-=w;}}`);
+      + `float w=e.x*e.y*smoothstep(0.55,0.95,t.a)*gsRest;gsAcc+=max(t.rgb/max(t.a,0.001)*gsClipT${i}.w+gsClipT${i}.xyz,0.0)*w;gsRest-=w;}}`);
   }
+  if (outer) pars.push('uniform sampler2D gsOutMap;uniform vec3 gsOutU;uniform vec3 gsOutV;uniform vec4 gsOutT;uniform float gsOutOn;uniform float gsOutBand;');
+  const blend = outer ? 'if(gsOutOn>0.5){vec2 q=smoothstep(vec2(0.0),vec2(gsOutBand),vMapUv)*smoothstep(vec2(1.0),vec2(1.0-gsOutBand),vMapUv);float k=q.x*q.y;'
+    + 'if(k<0.999){vec2 ou=vec2(dot(gsOutU.xy,vGsXZ)+gsOutU.z,dot(gsOutV.xy,vGsXZ)+gsOutV.z);'
+    + 'gsM=mix(textureGrad(gsOutMap,ou,vec2(dot(gsOutU.xy,gsDx),dot(gsOutV.xy,gsDx)),vec2(dot(gsOutU.xy,gsDy),dot(gsOutV.xy,gsDy))).rgb*gsOutT.w+gsOutT.xyz,gsM,k);}}' : '';
   return {
     vertexPars: 'varying vec2 vGsXZ;', vertex: 'vGsXZ=position.xz;',
-    fragmentPars: 'varying vec2 vGsXZ;' + pars.join(''),
+    fragmentPars: 'varying vec2 vGsXZ;uniform vec4 gsTone;' + pars.join(''),
     fragment: 'vec2 gsDx=dFdx(vGsXZ),gsDy=dFdy(vGsXZ);vec3 gsAcc=vec3(0.0);float gsRest=1.0;\n'
       + '#ifdef USE_MAP\nvec2 gsMx=dFdx(vMapUv),gsMy=dFdy(vMapUv);\n#endif\n' + body.join('')
-      + '\nvec3 gsBase=diffuseColor.rgb;\n#ifdef USE_MAP\nif(gsRest>0.002)gsBase*=textureGrad(map,vMapUv,gsMx,gsMy).rgb;\n#endif\n'
+      + '\nvec3 gsBase=diffuseColor.rgb;\n#ifdef USE_MAP\nif(gsRest>0.002){vec3 gsM=textureGrad(map,vMapUv,gsMx,gsMy).rgb*gsTone.w+gsTone.xyz;' + blend + 'gsBase*=max(gsM,0.0);}\n#endif\n'
       + 'diffuseColor.rgb=gsAcc+gsBase*gsRest;',
   };
 }
@@ -591,9 +607,153 @@ function emptyTexture(T) {
   const t = new T.DataTexture(new Uint8Array(4), 1, 1);t.needsUpdate = true;return t;
 }
 
+/**
+ * Patches a ground material (its imagery in its tone, material.userData.gsTone) with the clipmap's levels (`levels`, their shared `uniforms`: a moved
+ * level needs no recompile) and/or an outer blend (outerBlend()). Returns the material.
+ */
+export function patchGround(T, material, {levels = 0, uniforms = null, outer = null} = {}) {
+  if (!material || material.userData?.gsGround) return material;
+  // The material's own tone (TONE), set by linkGround.
+  const tone = material.userData.gsTone = {value: new T.Vector4(0, 0, 0, 1)};
+  const s = clipShader(levels, !!outer), all = {...(uniforms || {}), ...(outer?.uniforms || {}), gsTone: tone};
+  material.userData.gsGround = true;if (levels) material.userData.gsClip = true;if (outer) material.userData.gsOuter = outer;
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, all);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + s.vertexPars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + s.vertex);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + s.fragmentPars).replace('#include <map_fragment>', s.fragment);
+  };
+  material.customProgramCacheKey = () => `gs26-ground-${levels}-${outer ? 1 : 0}`;
+  material.needsUpdate = true;
+  return material;
+}
+
+/** Width of the band (a fraction of a ground texture's side) over which it fades into the next coarser one. */
+export const OUTER_BAND = 0.125;
+/** The uniforms of an outer blend (clipShader `outer`); off until setOuter gives it a texture. */
+export function outerBlend(T) {
+  const empty = emptyTexture(T);
+  return {empty, uniforms: {gsOutMap: {value: empty}, gsOutU: {value: new T.Vector3()}, gsOutV: {value: new T.Vector3()},
+    gsOutT: {value: new T.Vector4(0, 0, 0, 1)}, gsOutOn: {value: 0}, gsOutBand: {value: OUTER_BAND}}};
+}
+/** Points an outer blend at a ground layer ({plan, texture, attached}) in its tone ([r, g, b offset, scale]). */
+export function setOuter(blend, layer, origin, tone = NO_TONE) {
+  if (!blend) return;
+  const u = blend.uniforms, xf = layer?.attached ? planTransform(layer.plan, origin) : null;
+  u.gsOutOn.value = xf ? 1 : 0;u.gsOutMap.value = xf ? layer.texture : blend.empty;
+  if (xf) {u.gsOutU.value.set(xf[0], xf[1], xf[2]);u.gsOutV.value.set(xf[3], xf[4], xf[5]);}
+  u.gsOutT.value.set(tone[0], tone[1], tone[2], tone[3]);
+}
+
+// ---------------------------------------------------------------- tone: one colour across zooms
+//
+// A station's imagery comes from different sources at different zooms (Esri World Imagery: a dark
+// green satellite mosaic up to about z12, paler aerial photos from z13: on one station's screens
+// the z11 mosaic averaged sRGB (64, 77, 37) where the z13 photos averaged (118, 119, 106)), so a coarser
+// texture showed as a patch of another colour beside a finer one. Each ground texture's colour is
+// read on a coarse grid once it is drawn (toneGridOf) and given a tone, [r, g, b offset, scale] in
+// linear light (rgb * scale + offset), that gives it its finer neighbour's mean colour where both
+// have imagery, the DEM square's texture being the reference: the middle ring matches the square,
+// the horizon the middle ring, a clipmap level the ground under it. The scale is the ratio of the
+// two mean luminances (TONE.min..max) and the offset makes up the rest per channel, so the mean
+// colour moves and the detail's contrast scales evenly, with no channel's noise amplified alone.
+export const TONE = Object.freeze({grid: 48, minCells: 6, min: 0.25, max: 4});
+export const NO_TONE = Object.freeze([0, 0, 0, 1]);
+const srgbLinear = v => {const c = v / 255;return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;};
+/** A texture's colour on an n x n grid ({z, x0, y0, x1, y1} window; rgba n*n*4, top row first): linear RGB where fully drawn. */
+export function toneGridOf(plan, n, rgba) {
+  const rgb = new Float32Array(n * n * 3), ok = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) if (rgba[i * 4 + 3] >= 250) {ok[i] = 1;for (let c = 0; c < 3; c++) rgb[i * 3 + c] = srgbLinear(rgba[i * 4 + c]);}
+  return {z: plan.z, x0: plan.x0, y0: plan.y0, x1: plan.x1, y1: plan.y1, n, rgb, ok};
+}
+/** The grid cell at a zoom-0 world pixel, or -1 (outside, or not drawn there). */
+export function toneCell(g, wx, wy) {
+  const k = 2 ** g.z, c = Math.floor((wx * k - g.x0) / (g.x1 - g.x0) * g.n), r = Math.floor((wy * k - g.y0) / (g.y1 - g.y0) * g.n);
+  if (!(c >= 0 && c < g.n && r >= 0 && r < g.n)) return -1;
+  const i = r * g.n + c;return g.ok[i] ? i : -1;
+}
+/** Sums [ref r, g, b, src r, g, b, cells] over `src`'s drawn cells where `ref` (in its tone) is drawn too. */
+export function toneSums(ref, src, refTone = NO_TONE, out = [0, 0, 0, 0, 0, 0, 0]) {
+  const k = 2 ** src.z, n = src.n;
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const i = r * n + c;if (!src.ok[i]) continue;
+    const j = toneCell(ref, (src.x0 + (c + 0.5) / n * (src.x1 - src.x0)) / k, (src.y0 + (r + 0.5) / n * (src.y1 - src.y0)) / k);
+    if (j < 0) continue;
+    for (let ch = 0; ch < 3; ch++) {out[ch] += ref.rgb[j * 3 + ch] * refTone[3] + refTone[ch];out[ch + 3] += src.rgb[i * 3 + ch];}
+    out[6]++;
+  }
+  return out;
+}
+const luminance = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+/** The tone ([r, g, b offset, scale]) giving toneSums' source the reference's mean colour, or null with too little overlap. */
+export function toneFit(sums) {
+  const n = sums[6];if (!(n >= TONE.minCells)) return null;
+  const ref = [0, 1, 2].map(c => sums[c] / n), src = [3, 4, 5].map(c => sums[c] / n);
+  const k = Math.max(TONE.min, Math.min(TONE.max, luminance(...ref) / Math.max(1e-6, luminance(...src))));
+  return [ref[0] - src[0] * k, ref[1] - src[1] * k, ref[2] - src[2] * k, k];
+}
+/** The tone that makes `src` (a tone grid) look like `ref` in its tone `refTone`, or null. */
+export function toneOf(ref, src, refTone = NO_TONE) {return ref && src ? toneFit(toneSums(ref, src, refTone)) : null;}
+/** Reads a drawn canvas or image into a tone grid (null where it cannot be read: tests, a tainted image). */
+function readTone(source, plan, opts, n = TONE.grid) {
+  try {
+    const cv = makeCanvas(opts, n, n), ctx = cv?.getContext?.('2d');
+    if (!ctx?.getImageData) return null;
+    ctx.clearRect(0, 0, n, n);ctx.drawImage(source, 0, 0, n, n);
+    return toneGridOf(plan, n, ctx.getImageData(0, 0, n, n).data);
+  } catch {return null;}
+}
+
+/**
+ * Ties a ground's textures together, finest to coarsest (`chain`: [{layer, blend}], the layer's
+ * material blending into the next one's texture over its outer band; `ref` the DEM square's
+ * layer): tones (TONE) once each texture is drawn, and the blends' textures as they attach.
+ * Returns {sync(), sources()}: sync() after a layer shows or finishes (true when a tone changed:
+ * redraw); sources() the tone grids with their tones for the clipmap ([{grid, tone}], finest first).
+ */
+function linkGround(chain, ref, origin, opts) {
+  const live = chain.filter(c => c.layer), toneFor = new Map();
+  const sync = () => {
+    const before = JSON.stringify([...toneFor.values()]);
+    // opts.tone === false: each texture keeps its own colour (tests/map-3d-lod-browser.mjs tells zooms by colour).
+    if (opts.tone !== false) for (const c of live) if (c.layer.done && c.layer.drawn > 0 && !c.layer.tone) c.layer.tone = readTone(c.layer.canvas, c.layer.plan, opts);
+    const at = live.findIndex(c => c.layer === ref);
+    toneFor.clear();
+    if (at >= 0) {
+      toneFor.set(ref, NO_TONE);
+      // Outward from the reference, then inward: each matches its neighbour on the reference's side
+      // (and keeps that neighbour's tone while either has not been read).
+      for (const [from, step] of [[at + 1, 1], [at - 1, -1]]) for (let i = from; i >= 0 && i < live.length; i += step) {
+        const near = live[i - step].layer, t = toneFor.get(near), l = live[i].layer;
+        toneFor.set(l, toneOf(near.tone, l.tone, t) || t);
+      }
+    }
+    live.forEach((c, i) => {
+      const t = toneFor.get(c.layer) || NO_TONE, next = live[i + 1]?.layer;
+      c.layer.material?.userData?.gsTone?.value.set(t[0], t[1], t[2], t[3]);
+      if (c.blend) setOuter(c.blend, next, origin, toneFor.get(next) || t);
+    });
+    return JSON.stringify([...toneFor.values()]) !== before;
+  };
+  const sources = () => {
+    const at = live.findIndex(c => c.layer === ref);
+    return at < 0 ? [] : live.slice(at).filter(c => c.layer.tone).map(c => ({grid: c.layer.tone, tone: toneFor.get(c.layer) || NO_TONE}));
+  };
+  return {sync, sources};
+}
+
+/**
+ * The clipmap's levels (ImageryClipmap): each a GPU texture of CLIPMAP.texturePx a side holding
+ * `across` x `across` tiles that wraps. A tile sits at (column mod across, row mod across), so when
+ * the window moves by a tile the tiles still inside stay where they are and only the new row or
+ * column is uploaded (and the slots it frees cleared), a 256 px square each, never the whole
+ * texture. Uploads happen in upload(renderer), called each frame before drawing, at most
+ * CLIPMAP.uploadsPerFrame tiles a frame (clears are not limited: a cleared slot must never show
+ * the tile that was there before), so turning the camera does not stall a frame on texture copies.
+ * Each tile's colour is read as it arrives and the level takes the tone of the ground under it (setTone).
+ */
 export class ImageryClipmap {
   /**
-   * opts: {levels?, texturePx?, minZoom?, imageryFlushMs?, concurrency?, createCanvas?, onUpdate?}.
+   * opts: {levels?, texturePx?, minZoom?, imageryFlushMs?, concurrency?, anisotropy?, createCanvas?, onUpdate?}.
    * configure() gives it the local frame's origin and the tile source (loadTerrain's options:
    * fetchTileBytes / fetchTile / fetchImage / bundle, tileCache, cacheVersion, maxImageryZoom).
    */
@@ -603,10 +763,11 @@ export class ImageryClipmap {
     this.empty = emptyTexture(T);this.uniforms = {};this.levels = [];this.source = null;this.origin = null;this.key = '';
     for (let i = 0; i < this.count; i++) {
       this.uniforms[`gsClipMap${i}`] = {value: this.empty};this.uniforms[`gsClipU${i}`] = {value: new T.Vector3()};
-      this.uniforms[`gsClipV${i}`] = {value: new T.Vector3()};this.uniforms[`gsClipOn${i}`] = {value: 0};
+      this.uniforms[`gsClipV${i}`] = {value: new T.Vector3()};this.uniforms[`gsClipO${i}`] = {value: new T.Vector2()};
+      this.uniforms[`gsClipT${i}`] = {value: new T.Vector4(0, 0, 0, 1)};this.uniforms[`gsClipOn${i}`] = {value: 0};
     }
-    this.queue = [];this.running = 0;this.flushTimer = null;this.version = 0;this.disposed = false;
-    this.stats = {requested: 0, drawn: 0, replans: 0};
+    this.queue = [];this.running = 0;this.flushTimer = null;this.version = 0;this.disposed = false;this.tone = null;
+    this.stats = {requested: 0, drawn: 0, replans: 0, uploads: 0, clears: 0};
   }
   /** The local frame (origin [lat, lon, alt]) and the tile source; a different one starts over. */
   configure(origin, source = {}) {
@@ -614,31 +775,43 @@ export class ImageryClipmap {
     this.source = source;
     if (key === this.key) return;
     this.key = key;this.origin = origin;
-    for (const l of this.levels) {l.plan = null;l.win = null;l.drawn.clear();l.missing?.clear();l.ctx.clearRect(0, 0, this.px, this.px);l.painted = false;}
+    for (const l of this.levels) this.reset(l);
     this.queue = [];this.version++;this.syncUniforms();
   }
-  makeLevel() {
-    const canvas = makeCanvas(this.opts, this.px, this.px), ctx = canvas?.getContext?.('2d');
-    if (!ctx) return null;
-    const texture = new this.T.CanvasTexture(canvas);texture.colorSpace = this.T.SRGBColorSpace;texture.anisotropy = 4;
-    return {canvas, ctx, texture, plan: null, win: null, drawn: new Set(), missing: new Set(), painted: false};
+  /** A slot's next upload: a tile image, or null to clear it (an image waiting there is let go). */
+  setOp(l, slot, image) {const old = l.ops.get(slot);if (old && old !== image) old.close?.();l.ops.set(slot, image);}
+  /** A level emptied: nothing drawn, its texture all transparent again. */
+  reset(l) {
+    for (const image of l.ops.values()) image?.close?.();
+    l.plan = null;l.win = null;l.drawn.clear();l.missing.clear();l.slots.clear();l.ops.clear();l.tones.clear();l.painted = false;
+    l.texture.needsUpdate = true;
   }
-  scratch() {return this.tmp ||= makeCanvas(this.opts, this.px, this.px);}
-  /** Moves a level to a new plan, keeping what it has drawn where the two overlap. */
+  makeLevel() {
+    const T = this.T;
+    this.zeros ||= new Uint8Array(this.px * this.px * 4);
+    const texture = new T.DataTexture(this.zeros, this.px, this.px);
+    texture.colorSpace = T.SRGBColorSpace;texture.wrapS = texture.wrapT = T.RepeatWrapping;
+    texture.magFilter = T.LinearFilter;texture.minFilter = T.LinearMipmapLinearFilter;texture.generateMipmaps = true;
+    texture.anisotropy = this.opts.anisotropy ?? 4;texture.needsUpdate = true;
+    // slots: slot index -> the tile ("x/y") in it (or about to be); ops: slot -> image to upload, or null to clear.
+    // tones: tile -> its 8 x 8 tone grid (toneGridOf).
+    return {texture, plan: null, win: null, drawn: new Set(), missing: new Set(), slots: new Map(), ops: new Map(), tones: new Map(), painted: false};
+  }
+  slotOf(tx, ty) {const a = this.across;return ((ty % a) + a) % a * a + ((tx % a) + a) % a;}
+  /** Moves a level to a new plan: tiles still inside stay in their slots, the slots of the others are cleared. */
   replan(level, plan) {
-    const old = level.plan, ctx = level.ctx;
+    const old = level.plan;
     this.stats.replans++;
-    if (old && level.painted) {
-      const tmp = this.scratch(), t = tmp?.getContext?.('2d');
-      if (t) {
-        t.clearRect(0, 0, this.px, this.px);t.drawImage(level.canvas, 0, 0);ctx.clearRect(0, 0, this.px, this.px);
-        level.painted = drawImagerySource(ctx, plan, {plan: old, canvas: tmp});
-      } else {ctx.clearRect(0, 0, this.px, this.px);level.painted = false;}
-    } else {ctx.clearRect(0, 0, this.px, this.px);level.painted = false;}
-    // Tiles drawn at this zoom and still inside stay drawn; a zoom change draws them all again.
-    const kept = new Set();
-    if (old && old.z === plan.z) for (const k of level.drawn) {const [x, y] = k.split('/').map(Number);if (plan.tiles.some(t => t[3] === x && t[2] === y)) kept.add(k);}
-    level.drawn = kept;if (!old || old.z !== plan.z) level.missing = new Set();level.plan = plan;level.texture.needsUpdate = true;
+    const inside = new Set(plan.tiles.map(t => `${t[3]}/${t[2]}`));
+    if (!old || old.z !== plan.z) {
+      // Another zoom: every slot is cleared (a pending upload is dropped).
+      for (let s = 0; s < this.across * this.across; s++) this.setOp(level, s, null);
+      level.slots.clear();level.drawn.clear();level.missing.clear();level.tones.clear();level.painted = false;
+    } else {
+      for (const [s, k] of level.slots) if (!inside.has(k)) {level.slots.delete(s);this.setOp(level, s, null);}
+      for (const k of [...level.drawn]) if (!inside.has(k)) {level.drawn.delete(k);level.tones.delete(k);}
+    }
+    level.plan = plan;
   }
   /**
    * Places the levels for a camera (see clipmapLayout); cheap when nothing moved. Returns true
@@ -650,9 +823,9 @@ export class ImageryClipmap {
     const layout = clipmapLayout(cam, lat, {levels: this.count, texturePx: this.px, maxZoom, minZoom: this.opts.minZoom ?? CLIPMAP.minZoom, floorZoom: this.source.floorZoom});
     const toGps = ([x, z]) => localToGps(this.origin[0], this.origin[1], x, -z);
     const eyeGps = toGps([cam.eye[0], cam.eye[2]]);
-    // Same zoom keeps its level (canvas and what is drawn); the others take the levels left over.
+    // Same zoom keeps its level (texture and what is drawn); the others take the levels left over.
     const free = this.levels.filter(l => !layout.levels.some(w => w.z === l.plan?.z));
-    while (this.levels.length < layout.levels.length) {const l = this.makeLevel();if (!l) break;this.levels.push(l);free.push(l);}
+    while (this.levels.length < layout.levels.length) {const l = this.makeLevel();this.levels.push(l);free.push(l);}
     let moved = false;const next = [];
     for (const want of layout.levels) {
       const level = this.levels.find(l => l.plan?.z === want.z && !next.includes(l)) || free.shift();
@@ -671,12 +844,31 @@ export class ImageryClipmap {
   live() {return this.levels.slice(0, this.active ?? this.count);}
   /** The ground texture's zoom: levels no finer than it are not made (see clipmapLayout). */
   setFloor(z) {if (this.source) this.source.floorZoom = Number.isFinite(z) ? z : undefined;}
+  /**
+   * The ground's tone grids the levels match (linkGround().sources, or a function returning them:
+   * [{grid, tone}], finest first); the levels' tones follow at once.
+   */
+  setTone(sources) {this.tone = sources || null;this.syncUniforms();}
+  /** A level's tone: its tiles' colours against the finest ground drawn under each (TONE). */
+  levelTone(l) {
+    const sources = typeof this.tone === 'function' ? this.tone() : this.tone, s = [0, 0, 0, 0, 0, 0, 0];
+    if (sources?.length) for (const g of l.tones.values()) for (const {grid, tone} of sources) {
+      const before = s[6];toneSums(grid, g, tone, s);
+      if (s[6] > before) break;
+    }
+    return toneFit(s) || NO_TONE;
+  }
   syncUniforms() {
+    const a = this.across;
     this.levels.forEach((l, i) => {
       if (i >= this.count) return;
       const xf = l.plan && this.origin && i < (this.active ?? this.count) ? planTransform(l.plan, this.origin) : null, on = !!xf && (l.painted || l.drawn.size > 0);
       this.uniforms[`gsClipMap${i}`].value = on ? l.texture : this.empty;this.uniforms[`gsClipOn${i}`].value = on ? 1 : 0;
-      if (xf) {this.uniforms[`gsClipU${i}`].value.set(xf[0], xf[1], xf[2]);this.uniforms[`gsClipV${i}`].value.set(xf[3], xf[4], xf[5]);}
+      if (xf) {
+        this.uniforms[`gsClipU${i}`].value.set(xf[0], xf[1], xf[2]);this.uniforms[`gsClipV${i}`].value.set(xf[3], xf[4], xf[5]);
+        this.uniforms[`gsClipO${i}`].value.set((((l.plan.tx0 % a) + a) % a) / a, (((l.plan.ty0 % a) + a) % a) / a);
+      }
+      const t = this.levelTone(l);this.uniforms[`gsClipT${i}`].value.set(t[0], t[1], t[2], t[3]);
     });
   }
   /** Every level's missing tiles, coarsest level first, each nearest the camera first. */
@@ -685,7 +877,7 @@ export class ImageryClipmap {
     const live = this.live();
     for (let i = live.length - 1; i >= 0; i--) {
       const l = live[i];if (!l.plan) continue;
-      for (const t of l.plan.tiles) if (!l.drawn.has(`${t[3]}/${t[2]}`) && !l.missing?.has(`${t[3]}/${t[2]}`)) jobs.push({level: l, plan: l.plan, tile: t});
+      for (const t of l.plan.tiles) if (!l.drawn.has(`${t[3]}/${t[2]}`) && !l.missing.has(`${t[3]}/${t[2]}`)) jobs.push({level: l, plan: l.plan, tile: t});
     }
     this.queue = jobs;this.pump();
   }
@@ -697,15 +889,17 @@ export class ImageryClipmap {
       this.running++;this.stats.requested++;
       const version = this.version, load = tileLoader(this.source);
       load(job.tile[0], job.tile[1], job.tile[2]).then(image => {
-        const l = job.level, p = l.plan, t = job.tile;
+        const l = job.level, p = l.plan, t = job.tile, key = `${t[3]}/${t[2]}`;
         // The station has no such tile: not asked for again while the level keeps it.
-        if (!image) {job.level.missing?.add(`${job.tile[3]}/${job.tile[2]}`);return;}
+        if (!image) {l.missing.add(key);return;}
         this.retryMs = 0;
-        // Drawn where the tile is in the level's plan now (it may have moved on by a tile).
+        // Put where the tile is in the level's plan now (it may have moved on by a tile).
         if (this.disposed || version !== this.version || !p || p.z !== t[0] || t[3] < p.tx0 || t[3] >= p.tx0 + this.across || t[2] < p.ty0 || t[2] >= p.ty0 + this.across) {image.close?.();return;}
-        l.ctx.drawImage(image, (t[3] * 256 - p.x0) * p.scale, (t[2] * 256 - p.y0) * p.scale, 256 * p.scale, 256 * p.scale);image.close?.();
-        const first = !l.painted && l.drawn.size === 0;
-        l.drawn.add(`${t[3]}/${t[2]}`);l.painted = true;this.stats.drawn++;
+        const first = !l.painted && l.drawn.size === 0, slot = this.slotOf(t[3], t[2]);
+        this.setOp(l, slot, image);l.slots.set(slot, key);
+        l.drawn.add(key);l.painted = true;this.stats.drawn++;
+        const tone = this.source.tone === false ? null : readTone(image, {z: p.z, x0: t[3] * 256, y0: t[2] * 256, x1: t[3] * 256 + 256, y1: t[2] * 256 + 256}, this.opts, 8);
+        if (tone) l.tones.set(key, tone);
         this.schedule(first);
       }).catch(() => {
         // Failed or timed out: asked for again a little later (while the level still wants it).
@@ -718,62 +912,97 @@ export class ImageryClipmap {
       }).finally(() => {this.running--;this.pump();});
     }
   }
-  /** Uploads the drawn levels: the first tile of a level at once, later ones together every imageryFlushMs. */
+  /** Tiles that arrived are shown together: at once for a level's first, else every imageryFlushMs. */
   schedule(now) {
     const flushMs = Number.isFinite(this.opts.imageryFlushMs) ? this.opts.imageryFlushMs : TERRAIN_DEFAULTS.imageryFlushMs;
     const flush = () => {
       this.flushTimer = null;if (this.disposed) return;
-      for (const l of this.levels) l.texture.needsUpdate = true;
       this.syncUniforms();this.opts.onUpdate?.();
     };
     if (now || flushMs <= 0) {if (this.flushTimer) {clearTimeout(this.flushTimer);}flush();}
     else this.flushTimer ||= setTimeout(flush, flushMs);
   }
+  /** Tiles and clears waiting for upload(). */
+  pending() {let n = 0;for (const l of this.levels) n += l.ops.size;return n;}
   /**
-   * The imagery zoom drawn at a local point: the finest level with that point's tile drawn (and
-   * not in its faded edge), else null (the ground's own texture there).
+   * Copies waiting tiles into the levels' textures (and clears freed slots) with `renderer`
+   * (three's WebGLRenderer): every clear, at most `budget` tiles. Each texture's mipmaps are made
+   * once, after its last copy. Returns true when tiles are still waiting (draw another frame).
+   */
+  upload(renderer, budget = CLIPMAP.uploadsPerFrame) {
+    if (this.disposed || !renderer?.copyTextureToTexture) return false;
+    const T = this.T, a = this.across, pos = this.uploadAt ||= new T.Vector2();
+    this.blank ||= new T.DataTexture(new Uint8Array(256 * 256 * 4), 256, 256);
+    let left = budget, changed = false;
+    for (const l of this.levels) {
+      const jobs = [];
+      for (const [slot, image] of l.ops) {if (image && left <= 0) continue;if (image) left--;jobs.push([slot, image]);}
+      jobs.forEach(([slot, image], i) => {
+        l.ops.delete(slot);
+        pos.set(slot % a * 256, Math.floor(slot / a) * 256);
+        // Mipmaps after the last copy into this texture only.
+        l.texture.mipmapsAutoUpdate = i === jobs.length - 1;
+        try {
+          const src = image ? this.tileTexture(image) : this.blank;
+          if (src) renderer.copyTextureToTexture(src, l.texture, null, pos);
+        } catch {/* a lost context: the restore starts the clipmap over */}
+        if (image) {image.close?.();this.stats.uploads++;} else this.stats.clears++;
+        changed = true;
+      });
+      l.texture.mipmapsAutoUpdate = true;
+    }
+    if (changed) this.opts.onUploaded?.();
+    return this.pending() > 0;
+  }
+  /** A tile image as a copy source: 256 px as it is, any other size drawn to 256 px first. */
+  tileTexture(image) {
+    const T = this.T;
+    if (image.width === 256 && image.height === 256) return new T.Texture(image);
+    const cv = (this.resize ||= makeCanvas(this.opts, 256, 256)), ctx = cv?.getContext?.('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, 256, 256);ctx.drawImage(image, 0, 0, 256, 256);
+    return new T.Texture(cv);
+  }
+  /**
+   * The imagery zoom drawn at a local point: the finest level with that point's tile drawn that
+   * gives at least half the colour there (its faded edge: clipShader's weight), else null (the
+   * ground's own texture there).
    */
   zoomAt(x, z) {
     if (!this.origin) return null;
-    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z);
+    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z), e = CLIPMAP.edge;
+    const fade = t => {const k = Math.max(0, Math.min(1, Math.min(t, 1 - t) / e));return k * k * (3 - 2 * k);};
     for (const l of this.live()) {
       const p = l.plan;if (!p) continue;
       const [px, py] = worldPixel(lat, lon, p.z), u = (px - p.x0) / (p.x1 - p.x0), v = (py - p.y0) / (p.y1 - p.y0);
-      if (u < CLIPMAP.edge || u > 1 - CLIPMAP.edge || v < CLIPMAP.edge || v > 1 - CLIPMAP.edge) continue;
+      if (fade(u) * fade(v) < 0.5) continue;
       if (l.drawn.has(`${Math.floor(px / 256)}/${Math.floor(py / 256)}`)) return p.z;
     }
     return null;
   }
-  /** The level that holds a point (local x/z), finest first, as a buildings imagery slot ({plan, xf, texture, attached}). */
+  /**
+   * The level that holds a point (local x/z), finest first, as a buildings imagery slot ({plan, xf,
+   * texture, attached, wrap: the level's [u, v] offset; its texture's rows run top-down}).
+   */
   slotAt(x, z) {
     if (!this.origin) return null;
-    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z);
+    const [lat, lon] = localToGps(this.origin[0], this.origin[1], x, -z), a = this.across;
     const l = this.live().find(l => {
       if (!l.plan || !(l.painted || l.drawn.size)) return false;
       const [px, py] = worldPixel(lat, lon, l.plan.z);
       return px > l.plan.x0 && px < l.plan.x1 && py > l.plan.y0 && py < l.plan.y1;
     });
-    return l ? {plan: l.plan, xf: planTransform(l.plan, this.origin), texture: l.texture, attached: true} : null;
+    return l ? {plan: l.plan, xf: planTransform(l.plan, this.origin), texture: l.texture, attached: true,
+      wrap: [(((l.plan.tx0 % a) + a) % a) / a, (((l.plan.ty0 % a) + a) % a) / a]} : null;
   }
-  /** Adds the clipmap to a ground material (the same uniforms everywhere: a moved level needs no recompile). */
-  patch(material) {
-    if (!material || material.userData?.gsClip) return material;
-    const s = clipShader(this.count), uniforms = this.uniforms;
-    material.userData.gsClip = true;
-    material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + s.vertexPars).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + s.vertex);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + s.fragmentPars).replace('#include <map_fragment>', s.fragment);
-    };
-    material.customProgramCacheKey = () => `gs26-clip-${this.count}`;
-    material.needsUpdate = true;
-    return material;
-  }
+  /** Adds the clipmap (and an outer blend, outerBlend()) to a ground material. */
+  patch(material, outer = null) {return patchGround(this.T, material, {levels: this.count, uniforms: this.uniforms, outer});}
   info() {return this.live().filter(l => l.plan).map(l => ({z: l.plan.z, tiles: l.plan.tiles.length, drawn: l.drawn.size}));}
   clear() {this.key = '';this.configure(this.origin, this.source || {});}
   dispose() {
     this.disposed = true;clearTimeout(this.flushTimer);clearTimeout(this.retryTimer);this.queue = [];
-    for (const l of this.levels) l.texture.dispose();this.empty.dispose();this.levels = [];
+    for (const l of this.levels) {l.texture.dispose();for (const image of l.ops.values()) image?.close?.();}
+    this.empty.dispose();this.blank?.dispose();this.levels = [];
   }
 }
 
@@ -1011,8 +1240,12 @@ export async function loadTerrain(T, origin, opts = {}) {
       const outer = gridIndices(n, inBlock(blockOf(fine)))[1];
       const nearPlan = imageryWanted && !clip ? imageryPlan(hm.lat, hm.lon, nearExtent, {...opts, maxTiles: opts.nearMaxTiles ?? opts.maxTiles ?? TERRAIN_DEFAULTS.nearMaxTiles}) : null;
       const plans = [nearPlan, imageryWanted ? imageryPlan(hm.lat, hm.lon, hm.extent_m, opts) : null];
+      // Each ground texture fades into the next coarser one over its outer band (outerBlend): the
+      // near texture's (without a clipmap), the square's and the middle ring's.
+      const blends = imageryWanted ? [clip ? null : outerBlend(T), outerBlend(T), outerBlend(T)] : [];
+      state.textures.push(...blends.filter(Boolean).map(b => b.empty));
       // With a clipmap the near block is drawn with the square's own texture under the clipmap's.
-      const shared = clip ? clip.patch(groundMaterial(T, 0x5f7356)) : null;
+      const shared = clip ? clip.patch(groundMaterial(T, 0x5f7356), blends[1]) : null;
       const nearGeometry = (f, plan) => {
         const g = new T.BufferGeometry();
         if (f) {
@@ -1030,12 +1263,15 @@ export async function loadTerrain(T, origin, opts = {}) {
         let g;
         if (name === 'terrain-near') g = nearGeometry(fine, plan);
         else {g = new T.BufferGeometry();g.setAttribute('position', position);g.setIndex(outer);if (coarseUv) g.setAttribute('uv', coarseUv);g.computeVertexNormals();}
-        const mesh = new T.Mesh(g, shared || groundMaterial(T, 0x5f7356));mesh.name = name;mesh.userData.terrain = true;mesh.userData.imageryZoom = plan?.z;
+        const blend = blends[name === 'terrain-near' ? 0 : 1], material = shared || (blend ? patchGround(T, groundMaterial(T, 0x5f7356), {outer: blend}) : groundMaterial(T, 0x5f7356));
+        const mesh = new T.Mesh(g, material);mesh.name = name;mesh.userData.terrain = true;mesh.userData.imageryZoom = plan?.z;
         group.add(mesh); return [mesh, plan];
       });
       const far = addFarRings(T, group, pad, [hm.lat, hm.lon], grid.heightAt, hm.extent_m, opts, imageryWanted);
       // The middle ring is under the camera too when it is out past the square.
-      if (clip) clip.patch(far[0].mesh.material);
+      if (clip) clip.patch(far[0].mesh.material, blends[2]);else if (blends[2]) patchGround(T, far[0].mesh.material, {outer: blends[2]});
+      // The horizon ring takes its tone too.
+      if (imageryWanted) patchGround(T, far[1].mesh.material);
       const nearInfo = f => f ? {gridSize: f.size, extent_m: nearExtent, spacing_m: nearExtent / (f.size - 1), zoom: f.zoom, block: [f.block.r0, f.block.c0], centre: [f.lat ?? hm.lat, f.lon ?? hm.lon]} : null;
       const fineTriangles = f => f ? (f.size - 1) ** 2 * 2 - nearCells * nearCells * 2 : 0;
       group.userData = {triangles: (n - 1) * (n - 1) * 2 + fineTriangles(fine) + FAR_RINGS * FAR_SLICES * 2, gridSize: n, extent_m: hm.extent_m, zoom: hm.zoom,
@@ -1048,7 +1284,11 @@ export async function loadTerrain(T, origin, opts = {}) {
         plans[1] ? imageryLayer(T, plans[1], meshes[1][0].material, opts, state, state.imagery.find(s => s.plan === plans[1])) : null,
         ...far.map(f => f.plan ? imageryLayer(T, f.plan, f.mesh.material, opts, state, null) : null)] : [];
       state.layers = layers.filter(Boolean);
-      state.ready = imageryWanted ? paintLayers(layers, opts, state, opts.previousImagery) : Promise.resolve([]);
+      // One tone across the textures (the square's), each fading into the next (TONE, linkGround).
+      const link = imageryWanted ? linkGround(layers.map((layer, i) => ({layer, blend: blends[i] || null})), layers[1], pad, opts) : null;
+      state.onShow = () => link?.sync();
+      // The clipmap's levels match this ground once it paints (a ground built and dropped never does).
+      state.ready = imageryWanted ? paintLayers(layers, opts, state, opts.previousImagery, () => {if (link.sync()) {clip?.setTone(link.sources);opts.onUpdate?.();}}) : Promise.resolve([]);
       const attribution = [hm.attribution, imageryWanted ? (opts.imageryAttribution || IMAGERY_ATTRIBUTION) : null].filter(Boolean).join(' · ');
       const heightAt = (x, z) => {if (fine) {const s = fine.sampleGrid(x, z); if (s.inside) return s.y;} return grid.heightAt(x, z);};
       const out = result(T, group, heightAt, 'dem', attribution, state);
@@ -1104,13 +1344,18 @@ export async function loadTerrain(T, origin, opts = {}) {
         const mesh = new T.Mesh(g, groundMaterial(T, 0x5f7356));mesh.name = 'terrain-flat';mesh.userData.terrain = true;mesh.userData.imageryZoom = plan.z;group.add(mesh);
         const far = addFarRings(T, group, pad, centre, fallbackHeight, flatExtent, opts, true);
         for (const f of far) f.mesh.userData.imageryZoom = f.plan?.z;
-        if (opts.clipmap) {opts.clipmap.patch(mesh.material);opts.clipmap.patch(far[0].mesh.material);}
+        const blends = [outerBlend(T), outerBlend(T)];state.textures.push(...blends.map(b => b.empty));
+        if (opts.clipmap) {opts.clipmap.patch(mesh.material, blends[0]);opts.clipmap.patch(far[0].mesh.material, blends[1]);}
+        else {patchGround(T, mesh.material, {outer: blends[0]});patchGround(T, far[0].mesh.material, {outer: blends[1]});}
+        patchGround(T, far[1].mesh.material);
         group.userData = {triangles: (n - 1) * (n - 1) * 2 + FAR_RINGS * FAR_SLICES * 2, imageryZooms: [plan.z], textureSizes: [[plan.width, plan.height]],
           farRadius_m: FAR_RADIUS_M, farImageryZooms: far.map(f => f.plan?.z).filter(Number.isFinite)};
         state.imagery = [{plan, xf: planTransform(plan, pad), texture: null, attached: false}];
         const layers = [imageryLayer(T, plan, mesh.material, opts, state, state.imagery[0]), ...far.map(f => imageryLayer(T, f.plan, f.mesh.material, opts, state, null))];
         state.layers = layers.filter(Boolean);
-        state.ready = paintLayers(layers, opts, state, opts.previousImagery);
+        const link = linkGround(layers.map((layer, i) => ({layer, blend: blends[i] || null})), layers[0], pad, opts);
+        state.onShow = () => link.sync();
+        state.ready = paintLayers(layers, opts, state, opts.previousImagery, () => {if (link.sync()) {opts.clipmap?.setTone(link.sources);opts.onUpdate?.();}});
         return result(T, group, fallbackHeight, 'flat-imagery', opts.imageryAttribution || IMAGERY_ATTRIBUTION, state);
       }
     }
