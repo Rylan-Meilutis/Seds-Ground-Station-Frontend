@@ -255,7 +255,7 @@ public struct PageAction: Decodable, Equatable, Identifiable {
     public init(cmd: String, label: String, abort: Bool, section: String? = nil, confirm: ActionConfirm? = nil,
                 unavailable: String? = nil) {
         self.cmd = cmd
-        self.label = label
+        self.label = actionDisplayLabel(cmd: cmd, label: label)
         self.abort = abort
         self.section = section
         self.confirm = confirm
@@ -267,12 +267,57 @@ public struct PageAction: Decodable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cmd = try c.decode(String.self, forKey: .cmd)
-        label = c.soft(.label, cmd)
+        label = actionDisplayLabel(cmd: cmd, label: c.soft(.label, ""))
         abort = c.soft(.abort, cmd == "Abort")
         section = c.softOptional(.section)
         confirm = c.softOptional(.confirm)
         unavailable = c.softOptional(.unavailable)
     }
+}
+
+/// The name an action shows: the station's label, else (no label, or one
+/// that is just the command name) the command name made readable
+/// (`humanizedCommand`), never the raw identifier. Same rule as the phone
+/// (`display_label`) and Wear OS (`watch/test-vectors.json` `action_label`).
+public func actionDisplayLabel(cmd: String, label: String) -> String {
+    let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty && trimmed != cmd { return trimmed }
+    let readable = humanizedCommand(cmd)
+    return readable.isEmpty ? cmd : readable
+}
+
+/// `ContinueFillSequence` -> `Continue fill`, `ReinitIMU` -> `Reinit IMU`:
+/// words split at case changes (an acronym stays one word), `_` and `-`;
+/// the first word capitalised, later ones lower case unless all capitals; a
+/// trailing "Sequence" dropped when two or more words remain. A name that
+/// already has spaces is returned trimmed.
+public func humanizedCommand(_ cmd: String) -> String {
+    let cmd = cmd.trimmingCharacters(in: .whitespacesAndNewlines)
+    if cmd.contains(where: { $0.isWhitespace }) { return cmd }
+    let chars = Array(cmd)
+    var words: [String] = []
+    var cur = ""
+    for (i, ch) in chars.enumerated() {
+        if ch == "_" || ch == "-" {
+            if !cur.isEmpty { words.append(cur); cur = "" }
+            continue
+        }
+        if ch.isUppercase, let prev = cur.last {
+            let nextLower = i + 1 < chars.count && chars[i + 1].isLowercase
+            if prev.isLowercase || prev.isNumber || (prev.isUppercase && nextLower) {
+                words.append(cur)
+                cur = ""
+            }
+        }
+        cur.append(ch)
+    }
+    if !cur.isEmpty { words.append(cur) }
+    if words.count >= 3, words.last?.lowercased() == "sequence" { words.removeLast() }
+    return words.enumerated().map { i, w in
+        let acronym = w.contains(where: { $0.isLetter }) && !w.contains(where: { $0.isLowercase })
+        if i == 0 { return w.prefix(1).uppercased() + w.dropFirst() }
+        return acronym ? w : w.lowercased()
+    }.joined(separator: " ")
 }
 
 /// The station's enable state for one page action.

@@ -5548,5 +5548,26 @@
     "expect_dropped_without_banner": []
    }
   ]
- }
+ },
+ "_comment_action_label": "Action button names (Rust watch_companion/actions.rs display_label, Swift actionDisplayLabel, Kotlin actionDisplayLabel): the station's label, else (empty or equal to the command name) the command name made readable: words split at case changes (an acronym stays one word), _ and -; first word capitalised, later words lower case unless all capitals; a trailing Sequence dropped when two or more words remain.",
+ "action_label": [
+  {"cmd": "ContinueFillSequence", "label": "", "text": "Continue fill"},
+  {"cmd": "ContinueFillSequence", "label": "ContinueFillSequence", "text": "Continue fill"},
+  {"cmd": "ContinueFillSequence", "label": "Continue fill", "text": "Continue fill"},
+  {"cmd": "Dump", "label": "Dump valve", "text": "Dump valve"},
+  {"cmd": "Dump", "label": "", "text": "Dump"},
+  {"cmd": "Dump", "label": "  Dump valve ", "text": "Dump valve"},
+  {"cmd": "ReinitIMU", "label": "", "text": "Reinit IMU"},
+  {"cmd": "IMUReset", "label": "", "text": "IMU reset"},
+  {"cmd": "NitrogenClose", "label": "", "text": "Nitrogen close"},
+  {"cmd": "IgniterSequence", "label": "", "text": "Igniter sequence"},
+  {"cmd": "AutoColdFlowSequence", "label": "", "text": "Auto cold flow"},
+  {"cmd": "ToggleAvBayUnderglow", "label": "   ", "text": "Toggle av bay underglow"},
+  {"cmd": "ResetTClock", "label": "", "text": "Reset T clock"},
+  {"cmd": "FcSdRetry", "label": "", "text": "Fc sd retry"},
+  {"cmd": "Kalman_stop", "label": "", "text": "Kalman stop"},
+  {"cmd": "toggle-buzzer", "label": "", "text": "Toggle buzzer"},
+  {"cmd": "Reinit2Sensors", "label": "", "text": "Reinit2 sensors"},
+  {"cmd": "Abort", "label": "", "text": "Abort"}
+ ]
 }

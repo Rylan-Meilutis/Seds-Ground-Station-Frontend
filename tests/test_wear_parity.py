@@ -170,6 +170,31 @@ class Actions(unittest.TestCase):
         self.assertNotIn("ActionConfirmScreen", source)
 
 
+class ActionLabels(unittest.TestCase):
+    def test_a_missing_label_is_never_a_raw_identifier(self):
+        """The phone and both watches show the station's label, else the
+        command name made readable ("ContinueFillSequence" -> "Continue fill"),
+        checked against the shared `action_label` vectors on all three."""
+        import json
+        vectors = json.loads(read(ROOT / "watch/test-vectors.json"))
+        cases = {(c["cmd"], c["label"]): c["text"] for c in vectors["action_label"]}
+        self.assertEqual(cases[("ContinueFillSequence", "")], "Continue fill")
+        self.assertEqual(cases[("ContinueFillSequence", "ContinueFillSequence")], "Continue fill")
+        swift = read(SWIFT_CORE / "Protocol.swift")
+        self.assertIn("public func actionDisplayLabel(cmd: String, label: String) -> String", swift)
+        self.assertIn('label = actionDisplayLabel(cmd: cmd, label: c.soft(.label, ""))', swift)
+        kotlin = read(CORE / "Protocol.kt")
+        self.assertIn("fun actionDisplayLabel(cmd: String, label: String): String", kotlin)
+        self.assertIn("val title: String get() = actionDisplayLabel(cmd, label)", kotlin)
+        rust = read(ROOT / "src/telemetry_dashboard/watch_companion/actions.rs")
+        self.assertIn("pub fn display_label(cmd: &str, label: &str) -> String", rust)
+        self.assertIn("a.label = display_label(&a.cmd, &a.label);", rust)
+        self.assertIn('vectors["action_label"]', rust)
+        self.assertIn("action_label", read(CORE_TESTS / "ActionLabelVectorsTest.kt"))
+        self.assertIn("testActionLabelVectors",
+                      read(ROOT / "watch/apple/WatchCore/Tests/WatchCoreTests/ActionLayoutTests.swift"))
+
+
 class Editor(unittest.TestCase):
     def test_editor_has_no_checkboxes_or_order_numbers(self):
         source = read(APP / "ui/LayoutEditor.kt")

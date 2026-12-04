@@ -152,11 +152,7 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
         }
         actions.push(CatalogAction {
             cmd: entry.cmd.clone(),
-            label: if entry.label.trim().is_empty() {
-                entry.cmd.clone()
-            } else {
-                entry.label.clone()
-            },
+            label: display_label(&entry.cmd, &entry.label),
             section: entry
                 .section
                 .and_then(|s| serde_json::to_value(s).ok())
@@ -229,14 +225,14 @@ pub static NO_ACTIONS: ActionCatalog = ActionCatalog {
 
 impl ActionCatalog {
     /// Entries the watch may carry: the GS list minus Launch/pyro without an
-    /// explicit watch-safe mark. Labels fall back to the command name.
+    /// explicit watch-safe mark. A missing label (or one that is just the
+    /// command name) becomes the readable form of the command name
+    /// ([`display_label`]), never the raw identifier.
     pub fn sanitized(mut self) -> Self {
         self.actions
             .retain(|a| super::settings::command_name_valid(&a.cmd) && allowed_class(a));
         for a in &mut self.actions {
-            if a.label.trim().is_empty() {
-                a.label = a.cmd.clone();
-            }
+            a.label = display_label(&a.cmd, &a.label);
         }
         self
     }
@@ -377,9 +373,114 @@ pub fn states(
         .collect()
 }
 
+/// The name an action shows: the station's label, else (no label, or one
+/// that is just the command name) the command name made readable
+/// ([`humanize_command`]). The watches apply the same rule
+/// (`watch/test-vectors.json` `action_label`), so a station that leaves a
+/// label out never puts a raw identifier on a button.
+pub fn display_label(cmd: &str, label: &str) -> String {
+    let label = label.trim();
+    if !label.is_empty() && label != cmd {
+        return label.to_string();
+    }
+    let readable = humanize_command(cmd);
+    if readable.is_empty() {
+        cmd.to_string()
+    } else {
+        readable
+    }
+}
+
+/// `ContinueFillSequence` -> `Continue fill`, `ReinitIMU` -> `Reinit IMU`:
+/// words split at case changes (an acronym stays one word), `_` and `-`;
+/// the first word capitalised, later ones lower case unless all capitals; a
+/// trailing "Sequence" dropped when two or more words remain. A name that
+/// already has spaces is returned trimmed.
+pub fn humanize_command(cmd: &str) -> String {
+    let cmd = cmd.trim();
+    if cmd.contains(char::is_whitespace) {
+        return cmd.to_string();
+    }
+    let chars: Vec<char> = cmd.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch == '_' || ch == '-' {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        let prev = cur.chars().last().filter(|_| ch.is_uppercase());
+        let next_lower = chars.get(i + 1).is_some_and(|c| c.is_lowercase());
+        if prev.is_some_and(|p| {
+            p.is_lowercase() || p.is_ascii_digit() || (p.is_uppercase() && next_lower)
+        }) {
+            words.push(std::mem::take(&mut cur));
+        }
+        cur.push(ch);
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    if words.len() >= 3
+        && words
+            .last()
+            .is_some_and(|w| w.eq_ignore_ascii_case("sequence"))
+    {
+        words.pop();
+    }
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let acronym = w.chars().any(char::is_alphabetic) && !w.chars().any(char::is_lowercase);
+            if i == 0 {
+                let mut c = w.chars();
+                c.next()
+                    .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                    .unwrap_or_default()
+            } else if acronym {
+                w.clone()
+            } else {
+                w.to_lowercase()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Same `action_label` vectors as the Swift and Kotlin watch cores.
+    #[test]
+    fn display_labels_match_the_watch_vectors() {
+        let raw = include_str!("../../../watch/test-vectors.json");
+        let vectors: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let cases = vectors["action_label"].as_array().unwrap();
+        assert!(cases.len() >= 10);
+        for c in cases {
+            let (cmd, label, text) = (
+                c["cmd"].as_str().unwrap(),
+                c["label"].as_str().unwrap(),
+                c["text"].as_str().unwrap(),
+            );
+            assert_eq!(display_label(cmd, label), text, "{cmd} / {label:?}");
+        }
+        // The station's catalog without a label: never the raw identifier.
+        let catalog = ActionCatalog {
+            actions: vec![CatalogAction {
+                cmd: "ContinueFillSequence".into(),
+                section: Some("sequences".into()),
+                ..CatalogAction::default()
+            }],
+            ..ActionCatalog::default()
+        }
+        .sanitized();
+        assert_eq!(catalog.actions[0].label, "Continue fill");
+    }
     use crate::telemetry_dashboard::ActionControl;
     use crate::telemetry_dashboard::watch_companion::protocol::resolved_pages;
 

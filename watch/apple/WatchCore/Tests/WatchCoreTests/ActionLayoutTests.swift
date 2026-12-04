@@ -254,6 +254,31 @@ final class ActionLayoutTests: XCTestCase {
         XCTAssertEqual(ActionGridArea(width: 150, height: 100).shape, .fourUp)
     }
 
+    /// Same `action_label` vectors as the phone (`display_label`) and Wear
+    /// OS: a missing label, or one that is just the command name, becomes the
+    /// readable command name ("ContinueFillSequence" -> "Continue fill").
+    func testActionLabelVectors() throws {
+        struct Case: Decodable { let cmd: String; let label: String; let text: String }
+        struct Vectors: Decodable { let action_label: [Case] }
+        let packageDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
+        let cases = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url)).action_label
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases {
+            XCTAssertEqual(actionDisplayLabel(cmd: c.cmd, label: c.label), c.text, "\(c.cmd) / \(c.label)")
+            XCTAssertEqual(PageAction(cmd: c.cmd, label: c.label, abort: false).label, c.text, c.cmd)
+        }
+        // From the wire: no label, or the raw command as the label.
+        let json = #"{"v":1,"pages":[{"id":"actions","kind":"actions","title":"Actions","items":[],"actions":[{"cmd":"ContinueFillSequence"},{"cmd":"ContinueFillSequence","label":"ContinueFillSequence"}]}]}"#
+        let snap = try XCTUnwrap(Snapshot.parse(json))
+        XCTAssertEqual(snap.pages[0].actions.map(\.label), ["Continue fill", "Continue fill"])
+        // A hidden action the station no longer offers is listed readably too.
+        var settings = WatchSettings()
+        settings.setActionHidden("ContinueFillSequence", true)
+        XCTAssertEqual(actionsSettingsRows(settings: settings, catalog: [], published: []).map(\.label), ["Continue fill"])
+    }
+
     func testDataCardsKeepTheirSlotsAmongOtherPages() {
         var settings = WatchSettings()
         settings.pages = ["dashboard", "flight", "propulsion", "actions", "health", "compass"].map {
