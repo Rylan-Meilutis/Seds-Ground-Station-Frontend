@@ -1667,7 +1667,10 @@ tilt for the next switch. Only the locate button (or `R` in 3D) moves the view.
 
 The 3D ground follows the view: when the view centre (the viewer while
 following) is more than about a third of the ground square from the ground
-built so far, the view asks for ground there (`wantedTerrainCentre`) and the
+built so far, or the nearest ground on screen (the bottom edge's ray: at a low
+tilt the camera is up to its distance behind the view centre) is within a tenth
+of the square's side of its edge, the view asks for ground covering both
+(`wantedTerrainCentre`, `nearestGroundAhead`) and the
 app fetches the heightmap and buildings around that point; a view that asks
 for the ground it already has fetches nothing, and a repeated heightmap reply
 (the same area and heights) keeps the ground built. The scene is placed

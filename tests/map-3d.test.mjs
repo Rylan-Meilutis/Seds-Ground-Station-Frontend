@@ -259,6 +259,11 @@ console.log('PASS 3D log rate limit, sky gradient and haze');
   assert.deepEqual(chooseTerrainCentre([1000, 0], cur, [old], 12000, snap), [1, 1], 'near the current ground: keep it');
   assert.deepEqual(chooseTerrainCentre([8000, 500], cur, [cur, old], 12000, snap), [2, 2], 'near a ground built before: that one');
   assert.deepEqual(chooseTerrainCentre([20000, 0], cur, [old], 12000, snap), ['snapped', 20000, 0], 'elsewhere: a snapped new centre');
+  // A low tilt: the view's centre on the current ground but the nearest ground on screen (where the
+  // camera is, 6 km behind it) off its edge: a new ground between the two, so the bottom of the
+  // screen is DEM and imagery, not the far ring.
+  assert.deepEqual(chooseTerrainCentre([[0, -2000], [0, 5500]], cur, [], 12000, snap), ['snapped', 0, 1750], 'the nearest ground pulls the ground towards the camera');
+  assert.deepEqual(chooseTerrainCentre([[0, -2000], [0, 1500]], cur, [], 12000, snap), [1, 1], 'both well inside: keep it');
   console.log('PASS cache keys follow the station data version; revisits ask for the ground built before');
 }
 
