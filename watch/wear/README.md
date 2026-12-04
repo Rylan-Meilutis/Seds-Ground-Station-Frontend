@@ -40,8 +40,10 @@ vectors.
 
 * JDK 17 or newer (Gradle 9.9 with the Android Gradle plugin 9.5, whose
   built-in Kotlin replaces the `org.jetbrains.kotlin.android` plugin)
-* Android SDK with `platforms;android-36` and `build-tools;36.0.0`
-  (`ANDROID_HOME` set, or `sdk.dir` in an untracked `local.properties`)
+* Android SDK with `platforms;android-37.2` and `build-tools;36.0.0`
+  (`ANDROID_HOME` set, or `sdk.dir` in an untracked `local.properties`). The
+  app compiles against API 37.2 (Compose UI 1.13 needs at least 37.1; Wear
+  Compose 1.7, Lifecycle 2.11 and Core 1.19 need 37) and still targets API 36.
 
 ## Build and test
 
