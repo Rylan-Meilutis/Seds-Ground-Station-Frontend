@@ -169,8 +169,9 @@ pub(crate) const COVERED: &[&str] = &[
     "credits/station",
     // definitions_version.rs `the_reply_matches_the_station_contract`.
     "definitions/version",
-    // HTFP live ingest (an external board's contract, not the UI's):
-    // `htfp_live_ingest_fixtures_keep_their_shape` below.
+    // HTFP live ingest (an external board's contract): the shapes in
+    // `htfp_live_ingest_fixtures_keep_their_shape` below; the status the UI's
+    // stream card reads in data/live_ingest_status.rs.
     "integration/htfp-live-reply-busy",
     "integration/htfp-live-reply-chamber",
     "integration/htfp-live-reply-clock-skew",
@@ -257,6 +258,9 @@ fn htfp_live_ingest_fixtures_keep_their_shape() {
     assert!(status["totals"]["accepted"].is_u64());
     assert!(status["pressure_role"].is_string());
     assert!(status["chamber_pressure_source"]["source"].is_string());
+    // Decoded by the UI's card: live_ingest_status.rs
+    // `the_station_status_fixture_decodes_into_the_card`.
+    assert!(status["chamber_stand_in"].is_boolean());
     // The HTFP PT as the chamber PT.
     let request = fixture("integration/htfp-live-request-chamber");
     assert_eq!(request["pressure_role"], "chamber");

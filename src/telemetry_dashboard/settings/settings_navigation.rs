@@ -171,6 +171,20 @@ pub(super) fn open_calibration() {
     let request = (*CALIBRATION_REQUEST.peek()).saturating_add(1);
     *CALIBRATION_REQUEST.write() = request;
 }
+/// Bumped to show Data Export (the Recordings panel) from Settings.
+pub(in crate::telemetry_dashboard) static BOARD_DATA_TOKENS_REQUEST: GlobalSignal<u64> =
+    Signal::global(|| 0);
+/// Set with a request; the board SD upload panel takes it when it mounts (or
+/// at once when it is already shown), opens and scrolls to its upload tokens.
+pub(in crate::telemetry_dashboard) static BOARD_DATA_TOKENS_PENDING: GlobalSignal<bool> =
+    Signal::global(|| false);
+/// Opens Data Export > Recordings at the board data upload tokens (from the
+/// administration settings).
+pub(in crate::telemetry_dashboard) fn open_board_data_tokens() {
+    *BOARD_DATA_TOKENS_PENDING.write() = true;
+    let request = (*BOARD_DATA_TOKENS_REQUEST.peek()).saturating_add(1);
+    *BOARD_DATA_TOKENS_REQUEST.write() = request;
+}
 /// Path shown to accounts that cannot open the admin-only pairing section.
 pub(super) const STATION_PAIRING_PATH: &str =
     "Settings \u{2192} Ground Station \u{2192} Station pairing";

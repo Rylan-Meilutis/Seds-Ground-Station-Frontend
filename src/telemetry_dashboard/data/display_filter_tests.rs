@@ -60,6 +60,7 @@ fn subtab(id: &str, data_type: &str, display_filter: Option<DataDisplayFilter>) 
         channel_formatters: None,
         show_min_max: None,
         display_filter,
+        live_ingest_status: None,
     }
 }
 

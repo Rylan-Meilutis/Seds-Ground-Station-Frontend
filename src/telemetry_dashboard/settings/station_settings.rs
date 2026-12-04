@@ -193,7 +193,7 @@ fn StationSettingsBody(
             // The administration categories: the controls themselves, in the
             // same card as every other category (no console, no extra screen).
             StationSection::Users=>rsx! {
-                if can("users_and_permissions") {AdminCard {super::admin_console::UsersAndPermissions {}}}
+                if can("users_and_permissions") {AdminCard {super::admin_console::UsersAndPermissions {} super::admin_console::BoardDataTokensLink {}}}
             },
             StationSection::Pairing=>rsx! {
                 if can("station_pairing") {AdminCard {super::station_pairing_admin::StationPairingAdmin {}}}

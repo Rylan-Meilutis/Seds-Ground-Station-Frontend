@@ -324,6 +324,20 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             );
         }
     });
+    let mut applied_tokens_request = use_signal(|| 0_u64);
+    use_effect(move || {
+        let request = *settings_navigation::BOARD_DATA_TOKENS_REQUEST.read();
+        if request != 0 && request != *applied_tokens_request.peek() {
+            applied_tokens_request.set(request);
+            let mut overlay = show_settings_overlay;
+            overlay.set(false);
+            open_dashboard_tool(
+                MainTab::DataExport,
+                active_main_tab,
+                dashboard_customization,
+            );
+        }
+    });
     let mut applied_pairing_request = use_signal(|| 0_u64);
     use_effect(move || {
         let request = *settings_navigation::STATION_PAIRING_REQUEST.read();

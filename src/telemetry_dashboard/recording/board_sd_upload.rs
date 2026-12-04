@@ -149,6 +149,31 @@ pub(crate) fn capture_label(c: &CaptureRef) -> String {
     format!("{} ({}, from {when}; {fit})", c.label, c.event_type)
 }
 
+/// A token this close to its expiry is marked (warn tone).
+pub(crate) const TOKEN_EXPIRY_WARN_MS: i64 = 7 * 24 * 3_600_000;
+
+/// How a token's expiry reads in the list: `ok`, `soon` (within 7 days) or
+/// `expired`, and the text.
+pub(crate) fn token_expiry(expires_at_ms: i64, now_ms: i64) -> (&'static str, String) {
+    let left = expires_at_ms - now_ms;
+    let when = super::recording_store_view::utc_label(expires_at_ms);
+    if left <= 0 {
+        ("expired", format!("expired {when}"))
+    } else if left <= TOKEN_EXPIRY_WARN_MS {
+        // Rounded to the nearest unit: 2 d 23 h reads "3 d".
+        let span = if left >= 86_400_000 {
+            format!("{} d", (left + 43_200_000) / 86_400_000)
+        } else if left >= 3_600_000 {
+            format!("{} h", (left + 1_800_000) / 3_600_000)
+        } else {
+            format!("{} min", ((left + 30_000) / 60_000).max(1))
+        };
+        ("soon", format!("expires in {span} ({when})"))
+    } else {
+        ("ok", format!("expires {when}"))
+    }
+}
+
 /// The capture choices a waiting file or result offers (saved captures only).
 fn choices(candidates: &[CaptureRef]) -> Vec<(String, String)> {
     candidates
@@ -167,6 +192,16 @@ pub(crate) fn BoardSdUpload(on_change: EventHandler<()>) -> Element {
     let mut status = use_signal(String::new);
     let mut chosen = use_signal(std::collections::BTreeMap::<String, String>::new);
     let mut refresh = use_signal(|| 0u32);
+    // Sent here from the administration settings: open and show the tokens.
+    use_effect(move || {
+        if !*crate::telemetry_dashboard::settings_navigation::BOARD_DATA_TOKENS_PENDING.read() {
+            return;
+        }
+        *crate::telemetry_dashboard::settings_navigation::BOARD_DATA_TOKENS_PENDING.write() = false;
+        dioxus::document::eval(&format!(
+            "const d=document.getElementById('board-sd-upload-{input_id}');if(d){{d.open=true;requestAnimationFrame(()=>(d.querySelector('[data-upload-token-admin]')||d).scrollIntoView({{block:'start',behavior:'smooth'}}));}}"
+        ));
+    });
     use_effect(move || {
         let _ = refresh();
         authority.spawn(async move {
@@ -273,7 +308,7 @@ pub(crate) fn BoardSdUpload(on_change: EventHandler<()>) -> Element {
     let max = super::recording_store_view::size_label(current.max_bytes);
     let boards = current.boards.join(", ");
     rsx! {
-        details { class: "gs-info gs26-board-sd-upload", "data-board-sd-upload": "",
+        details { id: "board-sd-upload-{input_id}", class: "gs-info gs26-board-sd-upload", "data-board-sd-upload": "",
             summary { "Upload board SD files (matched to the fire automatically)" }
             p { "Choose any board's SD files ({boards}): the DAQ launch file (it carries the Valve Board PT), FC files, HTFP launch files. The station matches each file to the fire capture its network-UTC rows overlap, merges it, and recomputes that fire's burn report (thrust, impulse, tank and chamber pressure). No recording needs to be selected. Up to {max} per file." }
             div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
@@ -361,7 +396,7 @@ fn UploadTokenAdmin() -> Element {
     rsx! {
         section { "data-upload-token-admin": "", style: "margin-top:8px;",
             h4 { "Board data upload tokens" }
-            p { "For an unattended board client (the HTFP UI uploads its launch file by itself). A token holds only the permission upload_board_data: it can upload board SD files and read their match, nothing else. It is shown once." }
+            p { "For an unattended board client such as the HTFP UI, which streams its live data and uploads its launch file by itself. A token holds only the permission upload_board_data: it can upload board SD files and read their match, and stream HTFP live ingest batches and read that stream's status; nothing else (no viewing, no commands). It is shown once." }
             div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
                 label { "Label " input { value: "{label}", maxlength: "80", oninput: move |e| label.set(e.value()) } }
                 label { "Valid (hours) " crate::telemetry_dashboard::settings::form_controls::NumberWithUnit { quiet: true, integer: true, min: "1", max: "8760", value: "{ttl}", oninput: move |raw: String| ttl.set(raw) } }
@@ -389,20 +424,28 @@ fn UploadTokenAdmin() -> Element {
             } else {
                 ul { "aria-label": "Board data upload tokens",
                     for t in tokens.read().iter() {
-                        li { key: "{t.id}",
-                            "{t.label} · by {t.issuer} · "
-                            {if t.expires_at_ms <= now { "expired".to_string() } else { format!("expires {}", super::recording_store_view::utc_label(t.expires_at_ms)) }}
-                            " "
-                            button { r#type: "button", onclick: { let id = t.id.clone(); move |_| {
-                                let path = format!("{TOKENS_PATH}/{id}/revoke");
-                                authority.spawn(async move {
-                                    match authority.post::<_, serde_json::Value>(&path, &serde_json::json!({})).await {
-                                        Ok(_) => message.set("Upload token revoked.".into()),
-                                        Err(error) => message.set(format!("Could not revoke: {error}")),
+                        {
+                            let (expiry, expiry_text) = token_expiry(t.expires_at_ms, now);
+                            rsx! {
+                                li { key: "{t.id}", "data-token-expiry": expiry, style: "margin:4px 0;line-height:2;",
+                                    span { "{t.label} · by {t.issuer} · " }
+                                    match expiry {
+                                        "expired" => rsx! { span { class: "gs-badge gs-badge--danger", style: "vertical-align:middle;", "Expired" } " {expiry_text}" },
+                                        "soon" => rsx! { span { class: "gs-badge gs-badge--warn", style: "vertical-align:middle;", "Expires soon" } " {expiry_text}" },
+                                        _ => rsx! { span { "{expiry_text}" } },
                                     }
-                                    refresh += 1;
-                                });
-                            } }, "Revoke" }
+                                    button { r#type: "button", onclick: { let id = t.id.clone(); move |_| {
+                                        let path = format!("{TOKENS_PATH}/{id}/revoke");
+                                        authority.spawn(async move {
+                                            match authority.post::<_, serde_json::Value>(&path, &serde_json::json!({})).await {
+                                                Ok(_) => message.set("Upload token revoked.".into()),
+                                                Err(error) => message.set(format!("Could not revoke: {error}")),
+                                            }
+                                            refresh += 1;
+                                        });
+                                    } }, "Revoke" }
+                                }
+                            }
                         }
                     }
                 }
@@ -414,6 +457,25 @@ fn UploadTokenAdmin() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokens_near_or_past_expiry_are_marked() {
+        let now = 1_767_225_600_000;
+        let day = 86_400_000;
+        assert_eq!(token_expiry(now + 30 * day, now).0, "ok");
+        let (kind, text) = token_expiry(now + 3 * day - 60_000, now);
+        assert_eq!(kind, "soon");
+        assert!(text.starts_with("expires in 3 d"), "{text}");
+        assert_eq!(token_expiry(now + 7 * day, now).0, "soon");
+        assert!(
+            token_expiry(now + 80 * 60_000, now)
+                .1
+                .starts_with("expires in 1 h")
+        );
+        let (kind, text) = token_expiry(now - 1, now);
+        assert_eq!(kind, "expired");
+        assert!(text.starts_with("expired "), "{text}");
+    }
 
     #[test]
     fn result_lines_say_where_each_file_went() {
