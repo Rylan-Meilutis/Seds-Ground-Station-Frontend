@@ -12,6 +12,17 @@ pub(in crate::telemetry_dashboard) static LATEST_TELEMETRY_BY_TYPE: Lazy<
     Mutex<HashMap<TelemetryTextId, LatestTelemetrySample>>,
 > = Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Serializes tests that write or read `LATEST_TELEMETRY`/`_BY_TYPE`.
+/// `reset_latest_telemetry` clears every key, so one test's reset wipes
+/// rows another test running in parallel just inserted. A failed test
+/// poisons nothing: the guard is recovered so others still run.
+#[cfg(test)]
+pub(in crate::telemetry_dashboard) fn latest_telemetry_test_guard()
+-> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 pub(in crate::telemetry_dashboard) static TELEMETRY_PACKET_COUNTS_BY_SENDER: Lazy<
     Mutex<HashMap<TelemetryTextId, u64>>,
 > = Lazy::new(|| Mutex::new(HashMap::new()));

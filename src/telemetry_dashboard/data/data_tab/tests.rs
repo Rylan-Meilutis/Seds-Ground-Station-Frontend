@@ -153,9 +153,9 @@ fn summary_only_subtab_has_graph_source_from_inferred_series() {
 }
 
 #[test]
-#[ignore = "uses shared latest-telemetry globals and is flaky under parallel cargo test"]
 fn sender_scoped_chart_group_counts_as_live_telemetry() {
     let _guard = DATA_TAB_TEST_GUARD.lock().unwrap();
+    let _latest = crate::telemetry_dashboard::latest_telemetry_test_guard();
     reset_latest_telemetry(&[]);
     reset_latest_telemetry(&[TelemetryRow {
         over_range: 0,
