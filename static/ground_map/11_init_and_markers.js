@@ -1,3 +1,24 @@
+/**
+ * A drag or a long press on the map pans or zooms it; it never starts a text selection or drags
+ * the canvas or a marker image (WKWebView selects and highlights the whole map otherwise). Only
+ * inside the map (the map stage, the 2D map, the 3D view): text elsewhere stays selectable. The
+ * CSS side is MAP_CHROME_CSS (user-select, touch callout, tap highlight).
+ */
+const MAP_NO_SELECT_SELECTOR = ".gs26-map-stage, #ground-map, #gs26-map-3d";
+function mapNoSelectTarget(target) {
+    const el = target && (target.nodeType === 1 ? target : target.parentElement);
+    return !!(el && typeof el.closest === "function" && el.closest(MAP_NO_SELECT_SELECTOR));
+}
+function installMapNoSelectOnce() {
+    if (window.__gs26MapNoSelect || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+    window.__gs26MapNoSelect = true;
+    for (const type of ["selectstart", "dragstart"]) {
+        document.addEventListener(type, event => {
+            if (mapNoSelectTarget(event.target)) event.preventDefault();
+        }, true);
+    }
+}
+
 function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, assetTitle) {
     logMapRuntimeBoundary("initGroundMap:start", {
         tilesUrl, zoom, maxNativeZoom,
@@ -6,6 +27,7 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
     mapInitTrace = [];
     pushMapTrace("initGroundMap:start");
     installMapRuntimeGuardsOnce();
+    installMapNoSelectOnce();
     logMapRuntimeBoundary("initGroundMap:after-runtime-guards");
     pushMapTrace("initGroundMap:runtime-guards");
     ensureMarkerStylesOnce();

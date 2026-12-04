@@ -1593,6 +1593,13 @@ the 2D map gets them from MapLibre's own handlers, the 3D view from `map-3d.js`:
 | Right-drag, Ctrl-drag, Shift-drag | Sideways turns the map (0.8° a pixel), up and down tilts it. |
 | Arrow keys / Shift+arrows | Pan / turn and tilt; `+`/`-` zoom; `R` refits (3D). |
 
+The map is not text: a drag, a long press or a tap on it (2D or 3D, its
+markers, badges, chips and buttons) pans, zooms or presses, and never selects or
+highlights it, in WKWebView too (`user-select`, `-webkit-touch-callout` and
+`-webkit-tap-highlight-color` off over the map stage, and `selectstart` /
+`dragstart` cancelled inside it); text elsewhere in the app stays selectable
+(`tests/map-no-select-browser.mjs`, Chromium and WebKit).
+
 In 3D a two-finger gesture is one thing first, decided from the fingers' first
 ~10 px of motion: a pinch, a twist, a tilt or a slide, so a pinch never turns or
 tilts by accident. Panning, turning and tilting end following; zooming (a pinch,

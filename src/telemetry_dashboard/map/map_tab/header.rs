@@ -25,6 +25,14 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
       border:0; border-radius:0; box-shadow:none;
       background:var(--gs26-map-fullscreen-bg, #030712);
     }
+    /* The map is not text: a drag or a long press on it (2D, 3D, its markers, chips and
+       buttons) pans or zooms, never selects or highlights it (WKWebView too), and no tap
+       flashes a highlight. selectstart/dragstart are also cancelled there
+       (static/ground_map/11_init_and_markers.js installMapNoSelectOnce). */
+    .gs26-map-stage, .gs26-map-stage * {
+      user-select:none; -webkit-user-select:none;
+      -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+    }
     .gs26-map-stage #ground-map .maplibregl-ctrl-top-right {
       top: var(--gs26-map-ctrl-top, 0px);
     }
@@ -157,6 +165,23 @@ pub(super) fn map_canvas(theme: &ThemeConfig) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_map_is_not_selectable() {
+        let rule = MAP_CHROME_CSS
+            .split(".gs26-map-stage, .gs26-map-stage * {")
+            .nth(1)
+            .and_then(|rest| rest.split('}').next())
+            .expect("the map stage's no-select rule");
+        for property in [
+            "user-select:none",
+            "-webkit-user-select:none",
+            "-webkit-touch-callout:none",
+            "-webkit-tap-highlight-color:transparent",
+        ] {
+            assert!(rule.contains(property), "{property}");
+        }
+    }
 
     #[test]
     fn control_stack_starts_below_the_view_buttons() {

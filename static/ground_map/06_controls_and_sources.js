@@ -4,6 +4,11 @@ function ensureMarkerStylesOnce() {
     const style = document.createElement("style");
     style.id = "gs26-marker-styles";
     style.textContent = `
+    /* The map is not text: no selection, callout or tap highlight (installMapNoSelectOnce). */
+    #ground-map, #ground-map * {
+      user-select: none; -webkit-user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    }
     #ground-map .maplibregl-ctrl-group,
     #ground-map .gs26-map-zoom-controls {
       background: var(--gs26-panel-background, #142033);
