@@ -297,11 +297,16 @@ export function stationDataVersion(status) {
  * side (`snap(focus)`), so nearby views share it.
  */
 export function chooseTerrainCentre(focus, current, recent, extent, snap) {
-  const within = c => c && Math.hypot(focus[0] - c.at[0], focus[1] - c.at[1]) < extent * 0.3;
+  // Several points (the view's centre and the nearest ground on screen): each must be well inside
+  // the square (40% of its side from its centre), and a new centre goes between them.
+  const points = Array.isArray(focus[0]) ? focus : [focus], reach = extent * (points.length > 1 ? 0.4 : 0.3);
+  const mid = [points.reduce((a, p) => a + p[0], 0) / points.length, points.reduce((a, p) => a + p[1], 0) / points.length];
+  const far = c => Math.max(...points.map(p => Math.hypot(p[0] - c.at[0], p[1] - c.at[1])));
+  const within = c => c && far(c) < reach;
   if (within(current)) return current.gps;
   let best = null;
-  for (const c of recent || []) if (within(c) && (!best || Math.hypot(focus[0] - c.at[0], focus[1] - c.at[1]) < Math.hypot(focus[0] - best.at[0], focus[1] - best.at[1]))) best = c;
-  return best ? best.gps : snap(focus);
+  for (const c of recent || []) if (within(c) && (!best || far(c) < far(best))) best = c;
+  return best ? best.gps : snap(mid);
 }
 const RECENT_GROUNDS = 12;
 
@@ -589,8 +594,12 @@ export class Map3dView {
   /** Where the ground should be centred: the view's centre once it is well away from the ground built so far. */
   wantedTerrainCentre() {
     if (!this.origin) return null;
-    const u = this.follow !== 'idle' ? this.userPosition() : null, focus = u ? [u[0], u[2]] : [this.target.x, this.target.z];
-    if (!focus.every(Number.isFinite)) return null;
+    const u = this.follow !== 'idle' ? this.userPosition() : null, centre = u ? [u[0], u[2]] : [this.target.x, this.target.z];
+    if (!centre.every(Number.isFinite)) return null;
+    // The ground nearest the camera too: at a low tilt the camera is up to its distance (6 km)
+    // behind the view's centre, and the bottom of the screen must be the DEM square (its relief,
+    // imagery and finer DEM), not the far ring beyond it.
+    const near = this.camera ? this.nearestGroundAhead() : null, focus = near ? [centre, near] : centre;
     const current = this.terrainCentre || [this.origin[0], this.origin[1]];
     const extent = Number(this.heightmap?.extent_m) || this.opts.extent_m || TERRAIN_DEFAULTS.extent_m;
     const place = gps => {const l = this.local(gps[0], gps[1], this.origin[2]) || [0, 0, 0];return {gps, at: [l[0], l[2]]};};
@@ -847,6 +856,19 @@ export class Map3dView {
       if (fc >= c0 + margin && fc <= c0 + cells - margin && fr >= r0 + margin && fr <= r0 + cells - margin) return current.centre;
     }
     return want.gps;
+  }
+  /**
+   * Local [x, z] of the nearest ground on screen (where the bottom edge's ray meets the ground,
+   * or under the camera looking straight down), or null without a camera.
+   */
+  nearestGroundAhead() {
+    this.placeCamera();
+    const eye = this.camera.position, height = Math.max(2, eye.y - this.heightAt(eye.x, eye.z));
+    const dx = this.target.x - eye.x, dz = this.target.z - eye.z, hd = Math.hypot(dx, dz);
+    if (!(hd > 1)) return [eye.x, eye.z];
+    const pitch = Math.atan2(eye.y - this.target.y, hd), bottom = pitch + rad(this.camera.fov) / 2;
+    const ahead = bottom >= Math.PI / 2 ? 0 : Math.min(hd, height / Math.tan(Math.max(0.02, bottom)));
+    return [eye.x + dx / hd * ahead, eye.z + dz / hd * ahead];
   }
   /** The station's finer heightmap of a block of the ground (GET /api/terrain/heightmap, extent / 4) around `centre`. */
   setNearTerrain(doc) {
