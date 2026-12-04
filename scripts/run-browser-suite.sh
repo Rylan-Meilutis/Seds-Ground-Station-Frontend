@@ -20,7 +20,9 @@
 # and exits 77. Here every input is provided, so that is a failure too.
 #
 # Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs) and
-# CHROME_BINARY (a Chrome/Chromium executable) are required.
+# CHROME_BINARY (a Chrome/Chromium executable) are required. With
+# CARGO_TARGET_DIR set (a target directory shared by worktrees) the bundles are
+# built and looked for there.
 set -uo pipefail
 
 ui=$(cd "$(dirname "$0")/.." && pwd)
@@ -63,7 +65,8 @@ bg() { setsid "$@" </dev/null & pids+=($!); }
 bg_log() { local log=$1; shift; setsid "$@" </dev/null >"$log" 2>&1 & pids+=($!); }
 
 cd "$ui"
-dx_out="$ui/target/dx"
+# dx builds under cargo's target directory (CARGO_TARGET_DIR when set: a shared one).
+dx_out="${CARGO_TARGET_DIR:-$ui/target}/dx"
 release="$dx_out/groundstation_frontend/release/web/public"
 previews=(paired_settings_preview station_positions_preview antenna_preview network_health_preview sd_health_preview)
 if [ "$build" = 1 ]; then

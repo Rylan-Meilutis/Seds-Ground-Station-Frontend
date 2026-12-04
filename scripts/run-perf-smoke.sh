@@ -26,7 +26,8 @@
 #   node scripts/perf/update-ci-baseline.mjs ci-perf
 #
 # Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs) and
-# CHROME_BINARY (a Chrome/Chromium executable) are required. Loopback only;
+# CHROME_BINARY (a Chrome/Chromium executable) are required. With
+# CARGO_TARGET_DIR set the bundle is built and looked for there. Loopback only;
 # no station, radio or hardware is contacted.
 set -euo pipefail
 ui=$(cd "$(dirname "$0")/.." && pwd)
