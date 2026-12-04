@@ -81,7 +81,7 @@ dioxus = { version = "0.7.10", default-features = false, features = ["desktop", 
 dioxus-signals = "0.7.10"
 dioxus-desktop = "0.7.10"
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "blocking", "rustls", "stream"] }
 rustls = "0.23.48"
 rustls-platform-verifier = "0.7.1"
