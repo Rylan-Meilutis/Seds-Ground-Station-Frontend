@@ -70,7 +70,7 @@ class DirectLink private constructor(context: Context) {
     /**
      * The watch's Actions lock (core `ActionsLock`): locked on every launch,
      * held in memory only (never stored or synced). Locked: [send] refuses
-     * every command (core `commandGate`); this is the only way a command
+     * every command but Abort (core `commandGate`); this is the only way a command
      * leaves the watch. Locks again by itself 60 s after the unlock and when
      * the app leaves the screen ([lockActions] from `MainActivity.onStop`).
      */
@@ -149,10 +149,13 @@ class DirectLink private constructor(context: Context) {
         }
     }
 
-    /** Sends one page action after the on-watch confirmation; never retried. */
-    suspend fun send(cmd: String): ActionResult {
-        // The watch's Actions lock is locked: nothing leaves the watch.
-        commandGate(actionsLock.isUnlocked(SystemClock.elapsedRealtime()))?.let { return it }
+    /**
+     * Sends one page action after the on-watch confirmation; never retried.
+     * [abort]: the action is Abort, which the Actions lock never holds back.
+     */
+    suspend fun send(cmd: String, abort: Boolean): ActionResult {
+        // The watch's Actions lock is locked: nothing but Abort leaves the watch.
+        commandGate(actionsLock.isUnlocked(SystemClock.elapsedRealtime()), abort)?.let { return it }
         val p = _state.value.provision
         val token = p?.token
         if (p == null || !p.configured || token == null) {

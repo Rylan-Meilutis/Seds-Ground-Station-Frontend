@@ -246,11 +246,16 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
 
     def test_lock_is_the_last_gate_on_the_only_command_path(self):
         swift = read(APP / "DirectLink.swift")
-        send = swift[swift.index("func send(_ cmd: String"):]
+        send = swift[swift.index("func send(_ cmd: String, abort: Bool"):]
         self.assertLess(send.index("commandGate(actionsUnlocked:"), send.index("URLRequest("))
+        self.assertIn("abort: abort)", send[:send.index("URLRequest(")])
         kotlin = read(self.WEAR / "DirectLink.kt")
-        send = kotlin[kotlin.index("suspend fun send(cmd: String)"):]
+        send = kotlin[kotlin.index("suspend fun send(cmd: String, abort: Boolean)"):]
         self.assertLess(send.index("commandGate("), send.index("request(\"POST\""))
+        self.assertIn(", abort)?.let { return it }", send[:send.index("request(\"POST\"")])
+        # The press says whether it is Abort (the PageAction's own flag).
+        self.assertIn("link.direct.send(action.cmd, abort: action.abort)", read(APP / "ActionsView.swift"))
+        self.assertIn("ctx.link.direct.send(action.cmd, action.abort)", read(self.WEAR / "ui/Actions.kt"))
         # Never stored as a setting, never in the synced settings document.
         for settings in [read(CORE / "Settings.swift"),
                          read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/Settings.kt"),
@@ -267,17 +272,25 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn("unlockFor = action", tap)
         self.assertIn("expand(action)", grid[grid.index(".unlockActionsPrompt("):grid.index("private func fixedGrid")])
 
-    def test_abort_keeps_its_rules_under_the_lock(self):
-        """Abort is disabled while locked (as it was while actions were off),
-        and once unlocked keeps every rule: never disabled by the policy or
-        stale data, Confirm live at once (never delayed)."""
-        for path in [CORE / "Direct.swift", ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/Direct.kt"]:
+    def test_abort_bypasses_the_lock(self):
+        """Abort bypasses the Actions lock (a manual Abort is never delayed):
+        never dimmed, badged or asking to unlock, and commandGate lets it
+        through locked or not; every other command is still refused while
+        locked. Abort keeps its other rules: never disabled by the policy or
+        stale data, Confirm live at once."""
+        kotlin_core = ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core"
+        for path in [CORE / "Direct.swift", kotlin_core / "Direct.kt"]:
             source = read(path)
             self.assertIn("if abort { return ActionButtonState(enabled: true" if path.suffix == ".swift"
                           else "if (abort) return ActionButtonState(true, state?.reason, confirm)", source)
+            self.assertIn("!actionsUnlocked && !abort && open.enabled", source)
+        self.assertIn("actionsUnlocked || abort ? nil :", read(CORE / "ActionsLock.swift"))
+        self.assertIn("if (actionsUnlocked || abort) null else", read(kotlin_core / "ActionsLock.kt"))
         self.assertIn("ActionsLockTests.swift", [p.name for p in CORE_TESTS.iterdir()])
         tests = read(CORE_TESTS / "ActionsLockTests.swift")
-        self.assertIn("testLockedButtonsShowTheLockAndAbortKeepsItsRules", tests)
+        self.assertIn("testLockedButtonsShowTheLockAndAbortBypassesIt", tests)
+        self.assertIn("XCTAssertNil(commandGate(actionsUnlocked: false, abort: true))", tests)
+        self.assertIn("XCTAssertEqual(commandGate(actionsUnlocked: false, abort: false)?.outcome, .refused)", tests)
         self.assertIn("testActionsScreenHasNoOverlapOnAnyWatch", tests)
 
     def test_buttons_carry_no_description_text(self):

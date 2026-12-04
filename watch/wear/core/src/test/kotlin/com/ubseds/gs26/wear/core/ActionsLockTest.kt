@@ -2,6 +2,7 @@ package com.ubseds.gs26.wear.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,13 +12,15 @@ class ActionsLockTest {
     @Test
     fun startsLockedAndRelocksAfterSixtySeconds() {
         val lock = ActionsLock()
-        // Every launch: locked, nothing can be sent.
+        // Every launch: locked, nothing but Abort can be sent.
         assertFalse(lock.isUnlocked(0))
         assertNull(lock.relocksInMs(0))
-        assertEquals(ActionOutcome.REFUSED, commandGate(lock.isUnlocked(0))?.outcome)
+        assertEquals(ActionOutcome.REFUSED, commandGate(lock.isUnlocked(0), abort = false)?.outcome)
+        assertNull(commandGate(lock.isUnlocked(0), abort = true))
         lock.unlock(1_000)
         assertTrue(lock.isUnlocked(1_000))
-        assertNull(commandGate(lock.isUnlocked(1_000)))
+        assertNull(commandGate(lock.isUnlocked(1_000), abort = false))
+        assertNull(commandGate(lock.isUnlocked(1_000), abort = true))
         assertEquals(60_000L, lock.relocksInMs(1_000))
         assertTrue(lock.isUnlocked(60_999))
         // 60 s after the unlock it is locked again by itself.
@@ -34,18 +37,26 @@ class ActionsLockTest {
         lock.unlock(0)
         lock.lock()
         assertFalse(lock.isUnlocked(1))
-        assertEquals(ActionOutcome.REFUSED, commandGate(false)?.outcome)
+        assertEquals(ActionOutcome.REFUSED, commandGate(false, abort = false)?.outcome)
+        assertNull(commandGate(false, abort = true))
         assertEquals("Unlock actions?", ActionsLock.UNLOCK_TITLE)
     }
 
     @Test
-    fun lockedButtonsShowTheLockAndAbortKeepsItsRules() {
+    fun lockedButtonsShowTheLockAndAbortBypassesIt() {
+        // Locked: every button but Abort is disabled with the lock badge, whatever the link says.
+        val b = actionButton(false, ActionState(true), fresh = true, token = true, actionsUnlocked = false)
+        assertFalse(b.enabled)
+        assertTrue(b.locked)
+        assertEquals(ActionsLock.LOCKED_NOTE, b.note)
+        // Abort bypasses the lock: never dimmed, badged or asking to unlock,
+        // even with the policy against it and stale data; Confirm live at once.
+        val lockedAbort = actionButton(true, ActionState(false, "Fill in progress."), fresh = false, token = true, actionsUnlocked = false)
+        assertTrue(lockedAbort.enabled)
+        assertFalse(lockedAbort.locked)
+        assertNotEquals(ActionsLock.LOCKED_NOTE, lockedAbort.note)
+        assertEquals(ConfirmStyle.TAP, lockedAbort.confirm)
         for (abort in listOf(true, false)) {
-            // Locked: disabled with the lock badge, whatever the link says.
-            val b = actionButton(abort, ActionState(true), fresh = true, token = true, actionsUnlocked = false)
-            assertFalse(b.enabled)
-            assertTrue(b.locked)
-            assertEquals(ActionsLock.LOCKED_NOTE, b.note)
             // Unlocked: exactly the rules without the lock.
             val open = actionButton(abort, ActionState(true), fresh = true, token = true, actionsUnlocked = true)
             assertTrue(open.enabled)

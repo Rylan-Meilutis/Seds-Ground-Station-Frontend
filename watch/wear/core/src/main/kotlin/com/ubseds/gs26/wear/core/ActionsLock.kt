@@ -10,8 +10,9 @@ import kotlin.math.sqrt
 
 /**
  * The watch's Actions lock. Locked is the safe state and the state on every
- * launch: every action button is dimmed with a lock badge, and [commandGate]
- * refuses every press before anything is sent, on any path. The user unlocks
+ * launch: every action button but Abort is dimmed with a lock badge, and
+ * [commandGate] refuses every press but Abort before anything is sent, on any
+ * path. Abort bypasses the lock: a manual Abort is never delayed. The user unlocks
  * with a deliberate tap and the "Unlock actions?" prompt (from the lock glyph
  * or a locked button); it locks again by itself [RELOCK_AFTER_MS] after the
  * unlock, when the app leaves the screen, or with a tap on the glyph. Held in
@@ -65,10 +66,11 @@ class ActionsLock {
 /**
  * The last check before a command leaves the watch: null lets it go,
  * otherwise the refusal to show. The watch sends commands only itself
- * (`POST /api/command` with its token); the phone relays none.
+ * (`POST /api/command` with its token); the phone relays none. Abort passes
+ * whatever the lock: a manual Abort is never delayed.
  */
-fun commandGate(actionsUnlocked: Boolean): ActionResult? =
-    if (actionsUnlocked) null else ActionResult(ActionOutcome.REFUSED, "Not sent: actions are locked on this watch.")
+fun commandGate(actionsUnlocked: Boolean, abort: Boolean): ActionResult? =
+    if (actionsUnlocked || abort) null else ActionResult(ActionOutcome.REFUSED, "Not sent: actions are locked on this watch.")
 
 /**
  * How the buttons of one Actions screen fill the content area: a lone action

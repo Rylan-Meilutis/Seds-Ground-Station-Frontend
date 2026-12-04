@@ -8,13 +8,15 @@ import XCTest
 final class ActionsLockTests: XCTestCase {
     func testStartsLockedAndRelocksAfterSixtySeconds() {
         let lock = ActionsLock()
-        // Every launch: locked, nothing can be sent.
+        // Every launch: locked, nothing but Abort can be sent.
         XCTAssertFalse(lock.isUnlocked(nowMs: 0))
         XCTAssertNil(lock.relocksInMs(nowMs: 0))
-        XCTAssertEqual(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 0))?.outcome, .refused)
+        XCTAssertEqual(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 0), abort: false)?.outcome, .refused)
+        XCTAssertNil(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 0), abort: true))
         lock.unlock(nowMs: 1_000)
         XCTAssertTrue(lock.isUnlocked(nowMs: 1_000))
-        XCTAssertNil(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 1_000)))
+        XCTAssertNil(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 1_000), abort: false))
+        XCTAssertNil(commandGate(actionsUnlocked: lock.isUnlocked(nowMs: 1_000), abort: true))
         XCTAssertEqual(lock.relocksInMs(nowMs: 1_000), 60_000)
         XCTAssertTrue(lock.isUnlocked(nowMs: 60_999))
         // 60 s after the unlock it is locked again by itself.
@@ -30,18 +32,27 @@ final class ActionsLockTests: XCTestCase {
         lock.unlock(nowMs: 0)
         lock.lock()
         XCTAssertFalse(lock.isUnlocked(nowMs: 1))
-        XCTAssertEqual(commandGate(actionsUnlocked: false)?.outcome, .refused)
+        XCTAssertEqual(commandGate(actionsUnlocked: false, abort: false)?.outcome, .refused)
+        XCTAssertNil(commandGate(actionsUnlocked: false, abort: true))
         XCTAssertEqual(UnlockPrompt.title, "Unlock actions?")
     }
 
-    func testLockedButtonsShowTheLockAndAbortKeepsItsRules() {
+    func testLockedButtonsShowTheLockAndAbortBypassesIt() {
+        // Locked: every button but Abort is disabled with the lock badge, whatever the link says.
+        let b = actionButton(abort: false, state: ActionState(enabled: true), fresh: true, token: true,
+                             actionsUnlocked: false)
+        XCTAssertFalse(b.enabled)
+        XCTAssertTrue(b.locked)
+        XCTAssertEqual(b.note, actionsLockedNote)
+        // Abort bypasses the lock: never dimmed, badged or asking to unlock,
+        // even with the policy against it and stale data; Confirm live at once.
+        let lockedAbort = actionButton(abort: true, state: ActionState(enabled: false, reason: "Fill in progress."),
+                                       fresh: false, token: true, actionsUnlocked: false)
+        XCTAssertTrue(lockedAbort.enabled)
+        XCTAssertFalse(lockedAbort.locked)
+        XCTAssertNotEqual(lockedAbort.note, actionsLockedNote)
+        XCTAssertEqual(lockedAbort.confirm, .tap)
         for abort in [true, false] {
-            // Locked: disabled with the lock badge, whatever the link says.
-            let b = actionButton(abort: abort, state: ActionState(enabled: true), fresh: true, token: true,
-                                 actionsUnlocked: false)
-            XCTAssertFalse(b.enabled)
-            XCTAssertTrue(b.locked)
-            XCTAssertEqual(b.note, actionsLockedNote)
             // Unlocked: exactly the rules without the lock.
             let open = actionButton(abort: abort, state: ActionState(enabled: true), fresh: true, token: true,
                                     actionsUnlocked: true)

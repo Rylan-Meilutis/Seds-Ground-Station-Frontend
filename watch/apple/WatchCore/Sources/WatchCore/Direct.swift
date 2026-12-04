@@ -219,9 +219,11 @@ public struct ActionButtonState: Equatable {
 }
 
 /// How a page action button looks. While the watch's Actions lock is locked
-/// (`actionsUnlocked` false) every button is disabled, Abort included: one
-/// that could be pressed once unlocked shows the lock (`locked`, note
+/// (`actionsUnlocked` false) every button but Abort is disabled: one that
+/// could be pressed once unlocked shows the lock (`locked`, note
 /// `actionsLockedNote`); one disabled for another reason keeps that reason.
+/// Abort bypasses the lock (never dimmed, badged or asking to unlock): a
+/// manual Abort is never delayed.
 /// An action this account cannot send (`unavailable`: not signed in, no
 /// permission) is disabled with that reason, Abort included (the station
 /// would refuse the press). Otherwise Abort is never disabled by the policy
@@ -230,8 +232,8 @@ public struct ActionButtonState: Equatable {
 public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
                          unavailable: String? = nil, actionsUnlocked: Bool = true) -> ActionButtonState {
     let open = unlockedButton(abort: abort, state: state, fresh: fresh, token: token, unavailable: unavailable)
-    // The watch's own lock: nothing can be pressed until it is unlocked.
-    if !actionsUnlocked && open.enabled {
+    // The watch's own lock: nothing but Abort can be pressed until it is unlocked.
+    if !actionsUnlocked && !abort && open.enabled {
         return ActionButtonState(enabled: false, note: actionsLockedNote, confirm: open.confirm, locked: true)
     }
     return open

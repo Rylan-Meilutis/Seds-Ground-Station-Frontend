@@ -144,10 +144,11 @@ data class ActionButtonState(val enabled: Boolean, val note: String?, val confir
 
 /**
  * How a page action button looks. While the watch's Actions lock is locked
- * ([actionsUnlocked] false) every button is disabled, Abort included: one
- * that could be pressed once unlocked shows the lock ([ActionButtonState.locked],
+ * ([actionsUnlocked] false) every button but Abort is disabled: one that
+ * could be pressed once unlocked shows the lock ([ActionButtonState.locked],
  * note [ActionsLock.LOCKED_NOTE]); one disabled for another reason keeps
- * that reason. An action this account cannot send ([unavailable]: not
+ * that reason. Abort bypasses the lock (never dimmed, badged or asking to
+ * unlock): a manual Abort is never delayed. An action this account cannot send ([unavailable]: not
  * signed in, no permission) is disabled with that reason, Abort included
  * (the station would refuse the press). Otherwise Abort is never disabled by
  * the policy or stale data (the station admits a manual Abort under every
@@ -163,8 +164,8 @@ fun actionButton(
     actionsUnlocked: Boolean = true,
 ): ActionButtonState {
     val open = unlockedButton(abort, state, fresh, token, unavailable)
-    // The watch's own lock: nothing can be pressed until it is unlocked.
-    if (!actionsUnlocked && open.enabled) return ActionButtonState(false, ActionsLock.LOCKED_NOTE, open.confirm, locked = true)
+    // The watch's own lock: nothing but Abort can be pressed until it is unlocked.
+    if (!actionsUnlocked && !abort && open.enabled) return ActionButtonState(false, ActionsLock.LOCKED_NOTE, open.confirm, locked = true)
     return open
 }
 

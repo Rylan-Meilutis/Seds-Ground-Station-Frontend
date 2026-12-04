@@ -19,7 +19,9 @@ import WatchCore
 /// permission), which disables any button with that reason. While the
 /// watch's Actions lock is locked, a button that could otherwise be pressed
 /// is dimmed with a lock badge; tapping it asks "Unlock actions?" and, once
-/// unlocked, opens its confirm step (Abort's Confirm live at once). The press goes
+/// unlocked, opens its confirm step. Abort bypasses the lock: never dimmed
+/// or badged by it, a tap goes straight to its confirm step (Confirm live at
+/// once), and the send passes `commandGate` locked or not. The press goes
 /// to the station's ordinary POST /api/command with the watch token (never
 /// retried), with a haptic on send and on the result (accepted, refused
 /// with the station's reason, or outcome unknown).
@@ -125,7 +127,7 @@ struct ActionsGrid: View {
                      unavailable: action.unavailable, actionsUnlocked: link.direct.actionsUnlocked)
     }
 
-    /// A locked button asks to unlock first; any other opens its step.
+    /// A locked button asks to unlock first; any other (Abort always) opens its step.
     private func tap(_ action: PageAction, fresh: Bool) {
         if buttonState(action, fresh: fresh).locked {
             unlockFor = action
@@ -167,7 +169,7 @@ struct ActionsGrid: View {
         guard buttonState(action, fresh: link.dataIsFresh(nowMs: currentTimeMs())).enabled else { return }
         sending = true
         WKInterfaceDevice.current().play(.click)
-        link.direct.send(action.cmd) { outcome in
+        link.direct.send(action.cmd, abort: action.abort) { outcome in
             sending = false
             switch outcome.outcome {
             case .accepted: WKInterfaceDevice.current().play(.success)

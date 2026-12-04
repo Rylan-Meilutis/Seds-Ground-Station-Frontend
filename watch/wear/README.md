@@ -103,8 +103,9 @@ sends to nodes advertising `gs26_phone`.
   locked button (dimmed, with a lock badge), asks "Unlock actions?". It
   locks again 60 s after the unlock, when the activity stops, or with a tap
   on the glyph; no phone push, settings sync or migration changes it. Abort
-  keeps its rules (disabled while locked; once unlocked never disabled by
-  the policy, Confirm live at once). The buttons fill the screen (core
+  bypasses the lock (never dimmed or asking to unlock; `commandGate` lets it
+  through) and keeps its rules (never disabled by the policy, Confirm live
+  at once). The buttons fill the screen (core
   `ActionGridLayout`; a lone Abort takes all of it) and nothing overlaps
   (core `ActionsTabLayout`, `ActionsLockTest`); a disabled one is dimmed and
   its tap opens the confirm step with the reason and Confirm disabled.
