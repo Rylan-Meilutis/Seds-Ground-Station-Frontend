@@ -263,6 +263,8 @@ const CONTROL_CSS = `
 .gs26-map3d-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
 .gs26-map3d-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
 .gs26-map3d-marker{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+.gs26-map3d-label{position:absolute;transform:translate(-50%,-120%);padding:1px 5px;border-radius:5px;background:#0f172acc;white-space:nowrap;font-size:11px;pointer-events:none}
+.gs26-map3d-station::after,.gs26-map3d-label::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:var(--gs26-lead,0px);margin-left:-1px;background:#f8fafccc;box-shadow:0 0 2px #0f172a}
 .gs26-map3d-station{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;padding:3px 7px 3px 5px;border-radius:2px;font:700 12px/1.1 system-ui,sans-serif;color:#f8fafc;white-space:nowrap;pointer-events:none}
 `;
 function ensureControlStyles() {
@@ -400,6 +402,44 @@ export function setStyle(el, prop, value) {const w = written(el), k = 's:' + pro
 export function setText(el, text) {const w = written(el);if (w.text === text) return false;w.text = text;el.textContent = text;return true;}
 export function setData(el, key, value) {if (el.dataset[key] === value) return false;el.dataset[key] = value;return true;}
 function disposeTree(o) {o?.traverse?.(n => {n.geometry?.dispose?.(); for (const m of [].concat(n.material || [])) {m.map?.dispose?.(); m.dispose?.();}});}
+
+/** Which label wins a place first (lower first): the pad, then the ground station, then the RRLS. */
+export const STATION_PRIORITY = Object.freeze({pad: 1, gs: 2, rrls: 3});
+/** A label's size on screen (px) from its text, as its CSS draws it (no layout read). */
+export function labelBox(kind, text, glyph = false) {
+  const n = String(text ?? '').length;
+  return kind === 'station' ? {w: Math.ceil(n * 7.6 + 16 + (glyph ? 19 : 0)), h: 22} : {w: Math.ceil(n * 6.2 + 16), h: 17};
+}
+/** The lifts a label tries, in px: in place, then stacked one, two and three rows up. */
+const LABEL_LIFTS = Object.freeze([0, 1, 2, 3]);
+/**
+ * Screen-space label decluttering (cheap: at most a few dozen labels, four places each). items:
+ * [{x, cy (the label's centre at its point), w, h, priority (lower placed first; 0 never hides),
+ * dy? (its last lift, tried first so labels do not jump)}]; obstacles: [{x, y, w, h}] (the rocket,
+ * the viewer) no label may cover. Each item gets dy (0 or negative: lifted up with a leader line)
+ * and hidden (no place free). Returns items.
+ */
+export function declutterLabels(items, obstacles = []) {
+  const placed = [];
+  const free = (x0, y0, x1, y1) => {
+    for (const b of placed) if (x0 < b[2] && b[0] < x1 && y0 < b[3] && b[1] < y1) return false;
+    for (const o of obstacles) if (x0 < o.x + o.w / 2 && o.x - o.w / 2 < x1 && y0 < o.y + o.h / 2 && o.y - o.h / 2 < y1) return false;
+    return true;
+  };
+  items.sort((a, b) => a.priority - b.priority || a.cy - b.cy);
+  for (const it of items) {
+    const step = it.h + 3, prev = Number.isFinite(it.dy) ? Math.round(-it.dy / step) : 0;
+    it.hidden = true;
+    for (const k of [prev, ...LABEL_LIFTS.filter(l => l !== prev)]) {
+      if (!LABEL_LIFTS.includes(k)) continue;
+      const cy = it.cy - k * step, x0 = it.x - it.w / 2, y0 = cy - it.h / 2;
+      if (free(x0, y0, x0 + it.w, y0 + it.h)) {it.dy = k ? -k * step : 0;it.hidden = false;placed.push([x0, y0, x0 + it.w, y0 + it.h]);break;}
+    }
+    if (it.hidden && it.priority === 0) {it.dy = 0;it.hidden = false;}
+    if (it.hidden) it.dy = 0;
+  }
+  return items;
+}
 
 /**
  * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
@@ -1280,41 +1320,69 @@ export class Map3dView {
     }
   }
 
+  /**
+   * The labels on screen: the stations' badges and the markers' labels, decluttered (declutterLabels:
+   * by priority, a label that would overlap one placed before it, the rocket or the viewer stacks
+   * up over its point with a thin leader line, or hides). Positions and sizes are computed, not
+   * measured: a frame reads no layout and writes only what changed.
+   */
   renderLabels(w, h) {
-    const all = [...(this.markers || []), ...(this.overlayMarkers || []), ...(this.stationMarkers || [])].slice(0, MAX_LABELS);
-    while (this.labels.length < all.length) {const d = document.createElement('div');d.style.cssText = 'position:absolute;transform:translate(-50%,-120%);padding:1px 5px;border-radius:5px;background:#0f172acc;white-space:nowrap;font-size:11px';this.labelLayer.append(d);this.labels.push(d);}
-    this.labels.forEach((d, i) => {
-      const m = all[i];if (!m) {setStyle(d, 'display', 'none');return;}
-      const p = m.position.clone();if (m.stand) p.add(m.stand.position);p.project(this.camera);
-      if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) {setStyle(d, 'display', 'none');return;}
-      setStyle(d, 'display', 'block');setText(d, m.label);setStyle(d, 'borderLeft', `3px solid ${m.color}`);
-      setStyle(d, 'left', `${((p.x + 1) / 2 * w).toFixed(1)}px`);setStyle(d, 'top', `${((1 - p.y) / 2 * h).toFixed(1)}px`);
-    });
-    const screen = v => {const p = (v.isVector3 ? v.clone() : new T.Vector3(v[0], v[1], v[2])).project(this.camera);return p.z > 1 || Math.abs(p.x) > 1.2 || Math.abs(p.y) > 1.2 ? null : [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];};
+    const v3 = this.tmpV ||= new T.Vector3();
+    const screen = (x, y, z) => {v3.set(x, y, z).project(this.camera);return v3.z > 1 || Math.abs(v3.x) > 1.2 || Math.abs(v3.y) > 1.2 ? null : [(v3.x + 1) / 2 * w, (1 - v3.y) / 2 * h];};
+    const at = m => m.stand ? screen(m.position.x + m.stand.position.x, m.position.y + m.stand.position.y, m.position.z + m.stand.position.z) : screen(m.position.x, m.position.y, m.position.z);
+    const items = this.labelItems ||= [];items.length = 0;
+    // Station badges: centred over their point.
     const stations = this.stationLabelData || [];
     while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
     this.stationLabels.forEach((d, i) => {
-      const s = stations[i], at = s && screen(s.stand ? s.position.clone().add(s.stand.position) : s.position);if (!at) {setStyle(d, 'display', 'none');return;}
-      setStyle(d, 'display', 'flex');
-      const key = `${s.role}|${s.label}`;if (d.dataset.key !== key) {d.dataset.key = key;d.innerHTML = stationGlyphSvg(s.role) + '<span></span>';d.lastChild.textContent = s.label;}
-      setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
-      setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
-      setStyle(d, 'left', `${at[0].toFixed(1)}px`);setStyle(d, 'top', `${at[1].toFixed(1)}px`);
+      const s = stations[i], p = s && at(s);if (!p) {setStyle(d, 'display', 'none');return;}
+      items.push({el: d, kind: 'station', data: s, x: p[0], y: p[1], cy: p[1], dy: d.__gs26Lift, ...labelBox('station', s.label, !!STATION_GLYPHS[s.role]), priority: STATION_PRIORITY[s.role] ?? 4});
     });
+    // Track, overlay and plain station labels: just above their point.
+    const all = (this.allMarkers ||= []);all.length = 0;
+    // The flight's own labels (apogee) come before the stations, the overlays' after them.
+    const rank = this.labelRank ||= new Map();rank.clear();
+    for (const [list, priority] of [[this.markers, 0.5], [this.stationMarkers, STATION_PRIORITY.pad], [this.overlayMarkers, 4.5]]) for (const m of list || []) if (all.length < MAX_LABELS) {all.push(m);rank.set(m, priority);}
+    while (this.labels.length < all.length) {const d = document.createElement('div');d.className = 'gs26-map3d-label';this.labelLayer.append(d);this.labels.push(d);}
+    this.labels.forEach((d, i) => {
+      const m = all[i], p = m && at(m);if (!p || Math.abs(p[0] / w * 2 - 1) > 1.1 || Math.abs(p[1] / h * 2 - 1) > 1.1) {setStyle(d, 'display', 'none');return;}
+      const box = labelBox('marker', m.label);
+      items.push({el: d, kind: 'marker', data: m, x: p[0], y: p[1], cy: p[1] - box.h * 0.7, dy: d.__gs26Lift, ...box, priority: rank.get(m) ?? 5});
+    });
+    // The rocket glyph and the viewer's dot are never covered.
+    const rocket = this.rocketPosition(), rAt = rocket && screen(...rocket.position);
+    const user = this.userPosition(), uAt = user && screen(...user);
+    const obstacles = this.labelObstacles ||= [];obstacles.length = 0;
+    if (rAt) obstacles.push({x: rAt[0], y: rAt[1], w: 30, h: 34});
+    if (uAt) obstacles.push({x: uAt[0], y: uAt[1], w: 22, h: 22});
+    declutterLabels(items, obstacles);
+    for (const it of items) {
+      const d = it.el;
+      if (it.hidden) {setStyle(d, 'display', 'none');continue;}
+      if (it.kind === 'station') {
+        const s = it.data;setStyle(d, 'display', 'flex');
+        const key = `${s.role}|${s.label}`;if (d.dataset.key !== key) {d.dataset.key = key;d.innerHTML = stationGlyphSvg(s.role) + '<span></span>';d.lastChild.textContent = s.label;}
+        setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
+        setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
+      } else {setStyle(d, 'display', 'block');setText(d, it.data.label);setStyle(d, 'borderLeft', `3px solid ${it.data.color}`);}
+      setStyle(d, 'left', `${it.x.toFixed(1)}px`);setStyle(d, 'top', `${(it.y + it.dy).toFixed(1)}px`);
+      // A lifted label keeps a leader line down to its point (a badge: to where it would sit).
+      const lift = Math.round(-it.dy), lead = lift > 0 ? Math.round(it.kind === 'station' ? lift - it.h : lift + it.h * 0.2) : 0;
+      d.__gs26Lift = it.dy;setData(d, 'lift', String(lift));
+      if (written(d).lead !== lead) {written(d).lead = lead;d.style.setProperty('--gs26-lead', `${lead}px`);}
+    }
     // The rocket glyph points along its last movement on screen (upright when it has not moved).
-    const rocket = this.rocketPosition(), rAt = rocket && screen(rocket.position);
     if (rAt) {
       let angle = 0;
-      if (rocket.movement) {const a = screen(rocket.movement[0]), b = screen(rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
+      if (rocket.movement) {const a = screen(...rocket.movement[0]), b = screen(...rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
       setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));
     } else setStyle(this.rocketEl, 'display', 'none');
     // The viewer: the dot, and the heading fan turned to the heading as seen from the camera.
-    const user = this.userPosition(), uAt = user && screen(user);
     if (uAt) {
       setStyle(this.userEl, 'display', 'block');setStyle(this.userEl, 'transform', `translate(${(uAt[0] - 32).toFixed(1)}px,${(uAt[1] - 32).toFixed(1)}px)`);
       let fan = null;
       if (Number.isFinite(this.heading)) {
-        const d = 60, ahead = screen([user[0] + d * Math.sin(rad(this.heading)), user[1], user[2] - d * Math.cos(rad(this.heading))]);
+        const d = 60, ahead = screen(user[0] + d * Math.sin(rad(this.heading)), user[1], user[2] - d * Math.cos(rad(this.heading)));
         fan = ahead ? deg(Math.atan2(ahead[0] - uAt[0], uAt[1] - ahead[1])) : null;
       }
       setStyle(this.userHeadingEl, 'display', fan == null ? 'none' : '');if (fan != null) setStyle(this.userHeadingEl, 'transform', `rotate(${fan.toFixed(1)}deg)`);

@@ -8,7 +8,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
-  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg} from '../station_ui/rendering/three/map-3d.js';
+  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -295,3 +295,29 @@ console.log('PASS change-only DOM writes and repeated heightmap replies');
   assert.ok(Math.abs(Math.asin(unit(L.direction)[1]) * 180 / Math.PI - 35) < 1e-9, 'the sun is 35 degrees up');
 }
 console.log('PASS terrain light: same flat brightness, readable slopes');
+
+// ---- 3D label decluttering: vehicle (obstacle) > pad > GS > RRLS > overlays; stack up or hide
+{
+  const overlap = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.cy + a.dy - (b.cy + b.dy)) * 2 < a.h + b.h;
+  const station = (role, x, cy, label = role.toUpperCase()) => ({role, x, cy, ...labelBox('station', label, true), priority: STATION_PRIORITY[role]});
+  // The owner's default view: GS and Pad a few pixels apart.
+  const pad = station('pad', 195, 318, 'Pad'), gs = station('gs', 186, 312, 'GS');
+  declutterLabels([gs, pad]);
+  assert.equal(pad.dy, 0, 'the pad keeps its place');
+  assert(gs.dy < 0 && !gs.hidden && !overlap(gs, pad), `the GS badge stacks above the pad's (lift ${-gs.dy} px)`);
+  // Its last lift is tried first (no jumping between frames), and a free label stays put.
+  const again = [station('gs', 186, 312, 'GS'), station('pad', 195, 318, 'Pad')];again[0].dy = gs.dy;declutterLabels(again);
+  assert.equal(again.find(i => i.role === 'gs').dy, gs.dy);
+  const alone = station('rrls', 360, 336, 'RRLS');declutterLabels([alone]);assert.equal(alone.dy, 0);
+  // Nothing covers the rocket: a label on it lifts clear.
+  const onRocket = station('rrls', 100, 100, 'RRLS');declutterLabels([onRocket], [{x: 100, y: 100, w: 30, h: 34}]);
+  assert(onRocket.dy <= -25 && !onRocket.hidden);
+  // A crowd: priority order holds; what has no place hides (lowest first), the pad never loses to an overlay.
+  const crowd = [{x: 50, cy: 50, w: 60, h: 17, priority: 4.5}, ...Array.from({length: 5}, (_, i) => ({x: 50, cy: 50 + i, w: 60, h: 17, priority: 5})), station('pad', 50, 52, 'Pad')];
+  declutterLabels(crowd);
+  assert.equal(crowd[0].priority, STATION_PRIORITY.pad, 'sorted by priority');assert.equal(crowd[0].dy, 0);
+  assert(crowd.filter(i => !i.hidden).length === 4 && crowd.filter(i => i.hidden).every(i => i.priority === 5), 'four rows fit; the rest hide');
+  for (const a of crowd) for (const b of crowd) if (a !== b && !a.hidden && !b.hidden) assert(!overlap(a, b), 'no two shown labels overlap');
+  assert(STATION_PRIORITY.pad < STATION_PRIORITY.gs && STATION_PRIORITY.gs < STATION_PRIORITY.rrls);
+  console.log('PASS 3D labels declutter: pad > GS > RRLS > overlays, stacked with a leader or hidden, the rocket never covered');
+}

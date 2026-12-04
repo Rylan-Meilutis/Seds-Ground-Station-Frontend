@@ -275,6 +275,21 @@ try {
     check(heights.gsOff && Math.abs(heights.gsOff.y - heights.gsOff.ground) < 0.01, `buildings off: the GS stands on the ground (${heights.gsOff?.y.toFixed(1)} vs ${heights.gsOff?.ground.toFixed(1)})`);
     check(heights.rrls && Math.abs(heights.rrls.y - Math.max(heights.rrls.ground, heights.rrls.roof ?? -Infinity)) < 0.01, 'RRLS stands on the ground (or a roof there)');
     check(heights.pad && Math.abs(heights.pad.y - Math.max(heights.pad.ground, heights.pad.roof ?? -Infinity)) < 0.01, 'the pad stands on the ground (or a roof there)');
+    // The owner's default view (iPhone, 05/07): the GS a few hundred metres behind the pad. Their
+    // badges do not overlap: the GS's stacks above with a leader line.
+    const badges = await page.evaluate(async ({PAD}) => {
+      const v = window.__view, saved = window.__gs26_pending_stations;
+      window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false}, {role: 'gs', lat: PAD[0] + 0.0025, lon: PAD[1] - 0.0004, live: false}];
+      window.dispatchEvent(new CustomEvent('gs26-map-stations'));
+      v.setFollowMode('idle');const l = v.local(PAD[0], PAD[1], v.origin[2]);v.target.set(l[0], v.heightAt(l[0], l[2]), l[2]);v.bearing = 0;v.phi = 1.42;v.distance = 6000;v.render();
+      const rect = role => {const d = v.host.querySelector(`.gs26-map3d-station[data-station="${role}"]`);const r = d.getBoundingClientRect();return {x0: r.left, x1: r.right, y0: r.top, y1: r.bottom, shown: d.style.display !== 'none', lift: Number(d.dataset.lift), lead: d.style.getPropertyValue('--gs26-lead'), svg: !!d.querySelector('svg path')};};
+      const out = {pad: rect('pad'), gs: rect('gs')};
+      window.__gs26_pending_stations = saved;window.dispatchEvent(new CustomEvent('gs26-map-stations'));
+      return out;
+    }, {PAD});
+    const apart = (a, b) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+    check(badges.pad.shown && badges.gs.shown && apart(badges.pad, badges.gs), `GS and Pad badges do not overlap at a low tilt (GS lifted ${badges.gs.lift} px, leader ${badges.gs.lead})`);
+    check(badges.gs.lift > 0 && parseFloat(badges.gs.lead) > 0 && badges.gs.y1 <= badges.pad.y0 && badges.gs.svg && badges.pad.svg, 'the GS badge stacks over the pad\'s with a leader line; both show their glyphs');
     check(Math.abs(heights.userAbove - 80) <= 2 && heights.userDrop && /80 m above ground/.test(heights.userLabel || ''), `the viewer's ellipsoid altitude converts: ${heights.userAbove} m above ground ("${heights.userLabel}")`);
     await page.evaluate(() => {window.__gs26_user_alt = null;const v = window.__view;v.readPositions();v.rebuildGuide();v.render();});
     const clamped = await page.evaluate(() => ({alt: window.__view.host.dataset.userAltitude, drop: !!window.__view.world.getObjectByName('drop-user')}));
