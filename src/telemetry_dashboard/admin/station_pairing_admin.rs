@@ -1,5 +1,6 @@
 //! Pair the primary GroundStation and the RRLS from the UI, over their radio link.
-//! Both admins compare a six-digit code; nothing is saved until both confirm.
+//! The primary shows a one-time code; the RRLS's administrator enters it.
+//! The code authenticates the key exchange, so nothing needs comparing.
 use super::neutral_request_owner;
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -12,11 +13,13 @@ struct Peer {
 }
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 struct Exchange {
+    /// `show_code` (primary), `joining` (RRLS), `saved` or `failed`.
     phase: String,
+    /// The one-time code: primary only, administrators only.
     code: Option<String>,
     expires_in_ms: u64,
-    local_confirmed: bool,
-    peer_confirmed: bool,
+    /// Primary only: RRLS tries the code still allows.
+    attempts_left: Option<u8>,
     peer_url: Option<String>,
     message: String,
 }
@@ -55,7 +58,7 @@ fn window_open(status: &Status) -> bool {
     status
         .exchange
         .as_ref()
-        .is_some_and(|e| matches!(e.phase.as_str(), "waiting" | "compare" | "awaiting_peer"))
+        .is_some_and(|e| matches!(e.phase.as_str(), "show_code" | "joining"))
 }
 /// The headline state and its explanation, in plain terms.
 fn summary(status: &Status) -> (String, String) {
@@ -149,6 +152,22 @@ fn send(
 fn start_body() -> serde_json::Value {
     serde_json::json!({})
 }
+/// The RRLS sends the code as typed; the station reads it case-insensitively.
+fn join_body(code: &str) -> serde_json::Value {
+    serde_json::json!({"code": code.trim()})
+}
+/// "4 min 35 s" / "35 s".
+fn remaining(ms: u64) -> String {
+    let s = ms / 1000;
+    if s >= 60 {
+        format!("{} min {} s", s / 60, s % 60)
+    } else {
+        format!("{s} s")
+    }
+}
+fn tries(left: u8) -> String {
+    format!("{left} {} left", if left == 1 { "try" } else { "tries" })
+}
 
 #[component]
 pub(crate) fn StationPairingAdmin() -> Element {
@@ -184,8 +203,10 @@ pub(crate) fn StationPairingAdmin() -> Element {
     };
     let (headline, detail) = summary(&current);
     let open = window_open(&current);
+    let rrls = current.role == "rrls";
     let peer_name = other(&current.role);
     let exchange = current.exchange.clone();
+    let can_pair = current.can_manage && !current.paired && current.error.is_none() && !open;
     rsx! {
         section {class:"station-positions-admin station-pairing-admin","aria-label":"Station pairing",id:"gs26-station-pairing",
             onmounted:move |event| async move {
@@ -200,41 +221,46 @@ pub(crate) fn StationPairingAdmin() -> Element {
                 div {role:"status",class:"station-pairing-exchange",
                     p {"{e.message}"}
                     if let Some(code_text) = e.code.as_ref() {
-                        p {class:"station-pairing-code","aria-label":"Verification code","{code_text}"}
+                        p {class:"station-pairing-code","aria-label":"Pairing code","{code_text}"}
                         p {class:"station-location-hint",
-                            "Check that the {peer_name} shows exactly this code. "
-                            if e.peer_confirmed {"The other station has confirmed. "}
+                            "Read this code to the RRLS operator. Their administrator enters it under Station pairing on the RRLS. "
+                            "Valid for {remaining(e.expires_in_ms)}"
+                            if let Some(left) = e.attempts_left {", {tries(left)}"}
+                            "."
                         }
+                    } else if open && e.phase == "show_code" {
+                        p {class:"station-location-hint","A pairing code is shown to administrators. Valid for {remaining(e.expires_in_ms)}."}
                     }
-                    if open {p {class:"station-location-hint","Window closes in {e.expires_in_ms / 1000} s."}}
                 }
             }
             if current.can_manage {
-                if !current.paired && current.error.is_none() && !open {
-                    if current.radio_available {
+                if can_pair {
+                    if !current.radio_available {
+                        p {class:"station-location-hint","Pairing from the UI needs the GroundStation–RRLS radio role on this station."}
+                    } else if rrls {
+                        label {"Code from the primary"
+                            input {"aria-label":"Code from the primary",placeholder:"XXXX-XXXX",autocomplete:"off",autocapitalize:"characters",spellcheck:"false",maxlength:"11",
+                                value:code.read().clone(),disabled:*busy.read(),oninput:move|e|code.set(e.value())}}
+                        div {class:"station-location-actions",
+                            button {disabled:*busy.read() || code.read().trim().is_empty(),onclick:move |_|{
+                                let typed = code.read().clone();
+                                // The code is single use; do not keep it on the page.
+                                code.set(String::new());
+                                post("/api/station/pairing/join",join_body(&typed),"Using the code with the primary.");
+                            },"Pair"}
+                        }
+                        p {class:"station-location-hint","On the primary GroundStation, an administrator selects Show a pairing code under Station pairing. Enter that code here within five minutes. The stations talk over the radio, so this RRLS must hear the primary."}
+                    } else {
                         div {class:"station-location-actions",
                             button {disabled:*busy.read(),onclick:move |_|{
-                                code.set(String::new());
-                                post("/api/station/pairing/start",start_body(),"Pairing window open.");
-                            },"Start pairing with the {peer_name}"}
+                                post("/api/station/pairing/start",start_body(),"Pairing code shown.");
+                            },"Show a pairing code"}
                         }
-                        p {class:"station-location-hint","Start pairing on both stations within five minutes. They talk over the radio, so the RRLS must hear the primary."}
-                    } else {
-                        p {class:"station-location-hint","Pairing from the UI needs the GroundStation–RRLS radio role on this station."}
+                        p {class:"station-location-hint","The {peer_name}'s administrator enters the code on the {peer_name} within five minutes. The stations talk over the radio, so the RRLS must hear the primary."}
                     }
                 }
                 if open {
-                    if exchange.as_ref().is_some_and(|e|e.code.is_some() && !e.local_confirmed) {
-                        label {"Type the code you compared"
-                            input {inputmode:"numeric",autocomplete:"off",maxlength:"7",value:code.read().clone(),disabled:*busy.read(),oninput:move|e|code.set(e.value())}}
-                    }
                     div {class:"station-location-actions",
-                        if exchange.as_ref().is_some_and(|e|e.code.is_some() && !e.local_confirmed) {
-                            button {disabled:*busy.read(),onclick:move |_|{
-                                let typed=code.read().clone();
-                                post("/api/station/pairing/confirm",serde_json::json!({"code":typed}),"Code confirmed on this station.");
-                            },"Codes match: confirm"}
-                        }
                         button {disabled:*busy.read(),onclick:move |_|post("/api/station/pairing/cancel",serde_json::json!({}),"Pairing cancelled; nothing was saved on this station."),"Cancel"}
                     }
                 }
@@ -260,12 +286,21 @@ pub(crate) fn StationPairingAdmin() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend_contract::decode;
     fn parse(json: &str) -> Status {
         serde_json::from_str(json).unwrap()
     }
     #[test]
-    fn starting_pairing_sends_no_address() {
+    fn starting_pairing_sends_no_address_and_joining_sends_only_the_code() {
         assert_eq!(super::start_body(), serde_json::json!({}));
+        assert_eq!(
+            super::join_body(" 7k3m-9qxa "),
+            serde_json::json!({"code": "7k3m-9qxa"})
+        );
+        assert_eq!(remaining(275_000), "4 min 35 s");
+        assert_eq!(remaining(35_400), "35 s");
+        assert_eq!(tries(1), "1 try left");
+        assert_eq!(tries(3), "3 tries left");
     }
     #[test]
     fn states_are_named_plainly_and_broken_pairing_is_not_paired() {
@@ -280,22 +315,45 @@ mod tests {
         let (head, detail) = summary(&broken);
         assert!(head.starts_with("Not paired"));
         assert!(detail.contains("run unpaired"));
-        let paired = parse(
-            r#"{"role":"primary","paired":true,"source":"ui","error":null,"peers":[{"id":"rrls","role":"rrls","urls":["http://rrls.local:3000"]}],"fingerprint":"AB12-CD34-EF56","restart_required":true,"can_manage":true,"radio_available":true,"unpair_available":true,"exchange":{"phase":"saved","code":"123 456","expires_in_ms":1000,"local_confirmed":true,"peer_confirmed":true,"peer_url":"http://rrls.local:3000","message":"Paired."},"primary_link":null}"#,
+        assert_eq!(other("primary"), "RRLS");
+        assert_eq!(other("rrls"), "primary GroundStation");
+    }
+    /// The station's real pairing statuses (contract fixtures).
+    #[test]
+    fn backend_pairing_statuses_decode_and_read_plainly() {
+        let shown: Status = decode("station-pairing/primary-show-code");
+        assert!(window_open(&shown));
+        let e = shown.exchange.as_ref().unwrap();
+        assert_eq!(e.phase, "show_code");
+        assert_eq!(e.code.as_deref(), Some("7K3M-9QXA"));
+        assert_eq!(e.attempts_left, Some(3));
+        let viewer: Status = decode("station-pairing/primary-show-code-viewer");
+        assert!(!viewer.can_manage);
+        assert_eq!(viewer.exchange.as_ref().unwrap().code, None, "admins only");
+        let failed_try: Status = decode("station-pairing/primary-attempt-failed");
+        assert!(window_open(&failed_try));
+        assert_eq!(failed_try.exchange.unwrap().attempts_left, Some(2));
+        let joining: Status = decode("station-pairing/rrls-joining");
+        assert_eq!(joining.role, "rrls");
+        assert!(window_open(&joining));
+        assert_eq!(joining.exchange.as_ref().unwrap().code, None);
+        let rrls_failed: Status = decode("station-pairing/rrls-failed");
+        assert!(!window_open(&rrls_failed), "the code can be entered again");
+        assert!(
+            rrls_failed
+                .exchange
+                .unwrap()
+                .message
+                .contains("did not match")
         );
-        let (head, detail) = summary(&paired);
+        let unpaired: Status = decode("station-pairing/primary-unpaired");
+        assert_eq!(summary(&unpaired).0, "Not paired");
+        let saved: Status = decode("station-pairing/primary-saved");
+        assert!(!window_open(&saved));
+        let (head, detail) = summary(&saved);
         assert_eq!(head, "Paired");
         assert!(detail.contains("RRLS at http://rrls.local:3000"));
-        assert!(detail.contains("AB12-CD34-EF56"));
+        assert!(detail.contains(saved.fingerprint.as_deref().unwrap()));
         assert!(detail.contains("Restart"));
-        assert!(
-            !window_open(&paired),
-            "a saved exchange no longer offers confirm or cancel"
-        );
-        let comparing = parse(
-            r#"{"role":"rrls","paired":false,"source":null,"error":null,"peers":[],"fingerprint":null,"restart_required":false,"can_manage":true,"radio_available":true,"unpair_available":false,"exchange":{"phase":"compare","code":"123 456","expires_in_ms":250000,"local_confirmed":false,"peer_confirmed":false,"peer_url":"https://gs.local","message":"Compare"},"primary_link":null}"#,
-        );
-        assert!(window_open(&comparing));
-        assert_eq!(other(&comparing.role), "primary GroundStation");
     }
 }

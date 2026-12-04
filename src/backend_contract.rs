@@ -145,6 +145,15 @@ pub(crate) const COVERED: &[&str] = &[
     "station-parameters/put-invalid",
     "station-parameters/put-saved",
     "station-mode/status",
+    // Settings > Ground Station > Station pairing
+    // (admin/station_pairing_admin.rs).
+    "station-pairing/primary-attempt-failed",
+    "station-pairing/primary-saved",
+    "station-pairing/primary-show-code",
+    "station-pairing/primary-show-code-viewer",
+    "station-pairing/primary-unpaired",
+    "station-pairing/rrls-failed",
+    "station-pairing/rrls-joining",
     "station-modes/confirm-accepted",
     "station-modes/prepare-in-process",
     "station-modes/prepare-restart",
