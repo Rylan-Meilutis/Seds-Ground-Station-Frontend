@@ -46,19 +46,19 @@ const callWith = (stream, posted) => ({ stream: { getAudioTracks: () => [stream]
 // Chromium uses the system one when the microphone reports it running.
 {
   const webkit = page({ systemNoise: false });
-  assert.equal(webkit.elements['noise-status'].textContent, 'Noise suppression: on (built-in) when you join');
+  assert.equal(webkit.elements['noise-status'].textContent, '(built-in)');
   assert.equal(webkit.elements['noise-suppression'].disabled, false, 'native WebKit apps keep the control');
   const posted = [];
   assert.equal(webkit.api.applyNoise(callWith(track({ echoCancellation: true }), posted)), 'built-in');
   assert.deepEqual(posted, [{ type: 'noise', enabled: true }]);
-  assert.equal(webkit.elements['noise-status'].textContent, 'Noise suppression: on (built-in)');
+  assert.equal(webkit.elements['noise-status'].textContent, 'On (built-in)');
   webkit.elements['noise-suppression'].checked = false;
   assert.equal(webkit.api.applyNoise(callWith(track({}), posted)), 'off');
   assert.deepEqual(posted.at(-1), { type: 'noise', enabled: false });
-  assert.equal(webkit.elements['noise-status'].textContent, 'Noise suppression: off');
+  assert.equal(webkit.elements['noise-status'].textContent, 'Off');
 
   const chromium = page({ systemNoise: true });
-  assert.equal(chromium.elements['noise-status'].textContent, 'Noise suppression: on (system) when you join');
+  assert.equal(chromium.elements['noise-status'].textContent, '(system)');
   const sent = [];
   assert.equal(chromium.api.applyNoise(callWith(track({ noiseSuppression: true }), sent)), 'system');
   assert.deepEqual(sent, [{ type: 'noise', enabled: false }], 'no double suppression');
@@ -67,7 +67,7 @@ const callWith = (stream, posted) => ({ stream: { getAudioTracks: () => [stream]
   // Turned off but the device keeps it on: say so.
   chromium.elements['noise-suppression'].checked = false;
   assert.equal(chromium.api.applyNoise(callWith(track({ noiseSuppression: true }), sent)), 'system-forced');
-  assert.match(chromium.elements['noise-status'].textContent, /^Noise suppression: on \(system; this device keeps it on\)$/);
+  assert.match(chromium.elements['noise-status'].textContent, /^On \(system; this device keeps it on\)$/);
 }
 // Nothing available: "browser" only in a browser, never inside an app.
 {

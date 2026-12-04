@@ -22,17 +22,18 @@ function noiseMode(enabled,track){
 }
 function noiseLabel(mode){
   switch(mode){
-    case 'off':return 'Noise suppression: off';
-    case 'system':return 'Noise suppression: on (system)';
-    case 'built-in':return 'Noise suppression: on (built-in)';
-    case 'system-forced':return 'Noise suppression: on (system; this device keeps it on)';
+    case 'off':return 'Off';
+    case 'system':return 'On (system)';
+    case 'built-in':return 'On (built-in)';
+    case 'system-forced':return 'On (system; this device keeps it on)';
     default:return `Noise suppression is unavailable ${inNativeApp()?'in this app':'in this browser'}.`;
   }
 }
-// Before joining: what will run once the microphone opens.
+// Before joining: which suppressor runs once the microphone opens. The
+// checkbox beside it already says on or off; this only names the kind.
 function showNoisePlan(){
   const enabled=$('noise-suppression').checked;
-  $('noise-status').textContent=!noiseSupported?noiseLabel('unavailable'):enabled?`${noiseLabel(systemNoiseSupported?'system':'built-in')} when you join`:noiseLabel('off');
+  $('noise-status').textContent=!noiseSupported?noiseLabel('unavailable'):enabled?(systemNoiseSupported?'(system)':'(built-in)'):'';
 }
 // In a call: read what the microphone reports and switch the built-in
 // suppressor on only when the system one is not running.
@@ -392,10 +393,14 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)release();}
 window.addEventListener('pagehide',()=>leave());
 updateControls();
 
+// The (i) buttons open their explanation dialog.
+document.addEventListener('click',event=>{const info=event.target.closest('[data-info]');if(info)$(info.dataset.info)?.showModal();});
 // An embedded tool shares the dashboard session; no credentials are persisted.
 if (new URLSearchParams(location.search).get('embedded') === '1' && parent !== window) {
   document.body.dataset.embedded='true';
   $('login').style.display = 'none';
+  // The sign-in section would stay as an empty bar.
+  $('login').closest('section').hidden = true;
   document.querySelector('nav').style.display = 'none';
   notice('Waiting for the dashboard session…');
   let receivedSession = false;
@@ -414,7 +419,7 @@ if (new URLSearchParams(location.search).get('embedded') === '1' && parent !== w
     if (!receivedSession || token !== event.data.token) {
       receivedSession = true;
       leave(); token = event.data.token;
-      notice(!token ? 'Sign in from the dashboard to join voice chat.' : voiceUnavailableReason() || 'Dashboard session connected. Choose Join voice to enable your microphone.');
+      notice(!token ? 'Sign in from the dashboard to join voice chat.' : voiceUnavailableReason() || 'Ready. Choose Join voice.');
       updateControls();
     }
   });

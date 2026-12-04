@@ -17,9 +17,17 @@
   video { width: 100%; aspect-ratio: 16 / 9; background: black; }
   article h3 { margin-top: 0; } #message { min-height: 1.5em; color: #ffcb80; }
   li { margin: 12px 0; } li button { margin-left: 16px; }
+  html:has(body[data-embedded=true]) h1{display:none}
+  #publisher>label{margin-top:12px} #publish-rename{margin-top:8px}
+/* The dashboard's (i) pattern (design_system.css): explanations sit behind a
+   heading's (i) in a dialog; same-row buttons share one height and width. */
+.info-heading{display:flex;align-items:center;gap:6px;min-width:0}.info-heading>:is(h2,h3){margin:0}
+button.gs26-info-button{display:inline-grid;place-items:center;flex:none;width:28px;min-width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;border:1px solid var(--gs26-button-border,#405269);background:transparent;color:var(--gs26-text-muted,#94a3b8);font:italic 600 14px/1 Georgia,serif}
+dialog.gs26-info-dialog{width:min(520px,calc(100% - 32px));max-height:80dvh;box-sizing:border-box;padding:18px 18px 14px;border-radius:14px;border:1px solid var(--gs26-border,#405269);background:var(--gs26-panel-background,#0b1220);color:var(--gs26-app-text,#edf3ff)}dialog.gs26-info-dialog::backdrop{background:rgba(2,6,23,.72)}dialog.gs26-info-dialog h2{margin:0 0 10px;font-size:17px}dialog.gs26-info-dialog p{margin:0 0 10px;font-size:14px}dialog.gs26-info-dialog form{display:flex;justify-content:flex-end;margin:0}
+.btn-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:8px;margin:8px 0;min-width:0}.btn-row>button{width:100%;margin:0}
 </style>
-<a href="/dashboard">← Dashboard</a>
- · <a href="/radio">Voice chat · push to talk</a>
+<nav><a href="/dashboard">← Dashboard</a>
+ · <a href="/radio">Voice chat · push to talk</a></nav>
 <h1>Video & stage models</h1>
 <form id="login">
   <label>Username<input id="username" autocomplete="username" required></label>
@@ -28,18 +36,17 @@
 </form>
 <p id="message" role="status" aria-live="polite"></p>
 <section id="publisher">
-<h2>Use your camera as a stream source</h2>
-<p>Your camera becomes available to the Ground Station and may be recorded or selected for the audience broadcast. It stays on when you switch dashboard tabs. Stop sharing to release it.</p>
+<div class="info-heading"><h2>Use your camera as a stream source</h2><button type="button" class="gs26-info-button" data-info="publish-info" aria-haspopup="dialog" aria-label="About Use your camera as a stream source">i</button></div>
+<dialog id="publish-info" class="gs26-info-dialog" aria-label="Use your camera as a stream source"><h2>Use your camera as a stream source</h2><p>Your camera becomes available to the Ground Station and may be recorded or selected for the audience broadcast.</p><p>It stays on when you switch dashboard tabs. Stop sharing to release it.</p><form method="dialog"><button>Close</button></form></dialog>
 <label>Camera name<input id="publish-name" maxlength="80" value="My camera" placeholder="Pad, GroundStation or interview"></label>
 <button id="publish-rename" disabled>Save camera name</button>
 <label>Camera<select id="publish-device"><option value="">Automatic (rear camera)</option></select></label>
-<button id="publish-viewfinder" disabled>Open viewfinder</button><button id="publish-flip" disabled>Switch front / rear</button>
+<div class="btn-row"><button id="publish-viewfinder" disabled>Open viewfinder</button><button id="publish-flip" disabled>Switch front / rear</button><button id="publish-devices" disabled>Refresh cameras</button></div>
 <label id="publish-zoom-control" hidden>Zoom<input id="publish-zoom" type="range" min="1" max="1" step="0.1" value="1"><output id="publish-zoom-value">1×</output></label>
 <p id="publish-access" role="status">Connecting to your dashboard session…</p>
-<button id="publish-devices" disabled>Refresh cameras</button>
 <label style="display:flex;align-items:center;gap:10px;min-height:44px"><input id="publish-audio" type="checkbox" checked style="width:22px;height:22px"> Include microphone audio</label>
 <label>Microphone<select id="publish-microphone"><option value="">System default microphone</option></select></label>
-<button id="publish-start" disabled>Start sharing camera</button><button id="publish-stop" disabled>Stop sharing</button>
+<div class="btn-row"><button id="publish-start" disabled>Start sharing camera</button><button id="publish-stop" disabled>Stop sharing</button></div>
 <p id="publish-status" role="status">Camera off</p>
 <video id="publish-preview" autoplay playsinline muted hidden></video>
 </section>
@@ -48,8 +55,8 @@
 <p>Cameras send nothing until started here; a station restart turns them all off.</p>
 <p id="video-status">Connecting to video receiver…</p>
 <div id="cameras"></div>
-<h2 id="recordings-heading">Camera recordings</h2>
-<p>Original encoded camera video, saved on the Ground Station in approximately one-minute MP4 segments. The current segment becomes available after it stops updating. Recording times in filenames use the station's local time. Operator or stream-manager access is required.</p>
+<div class="info-heading"><h2 id="recordings-heading">Camera recordings</h2><button type="button" class="gs26-info-button" data-info="recordings-info" aria-haspopup="dialog" aria-label="About Camera recordings">i</button></div>
+<dialog id="recordings-info" class="gs26-info-dialog" aria-label="Camera recordings"><h2>Camera recordings</h2><p>Original encoded camera video, saved on the Ground Station in approximately one-minute MP4 segments. The current segment becomes available after it stops updating.</p><p>Recording times in filenames use the station's local time. Operator or stream-manager access is required.</p><form method="dialog"><button>Close</button></form></dialog>
 <button id="recordings-refresh">Refresh recordings</button>
 <p id="recordings-status" role="status"></p>
 <video id="recording-player" controls playsinline hidden></video>
@@ -68,6 +75,7 @@
 <script src="/assets/stay-awake.js"></script><script>
 'use strict';
 const $ = id => document.getElementById(id);
+document.addEventListener('click', event => { const info = event.target.closest('[data-info]'); if (info) $(info.dataset.info)?.showModal(); });
 const embedded = new URLSearchParams(location.search).get('embedded') === '1' && parent !== window;
 let token = '', generation = 0, pageActive = true;
 let recordingOffset = 0;
@@ -420,7 +428,8 @@ $('publish-start').onclick = async () => {
 };
 if (embedded) {
   $('login').style.display = 'none';
-  document.querySelectorAll('body > a').forEach(link => { link.hidden = true; });
+  document.body.dataset.embedded = 'true';
+  document.querySelector('body > nav').hidden = true;
   notice('Waiting for the dashboard session…');
   let receivedSession = false;
   window.addEventListener('message', event => {
