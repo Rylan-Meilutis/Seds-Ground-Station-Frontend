@@ -130,17 +130,27 @@
  .gs26-switcher{gap:8px}
  .sw-monitors{gap:6px}
  .sw-monitor{padding:4px;border-radius:8px}
- .sw-monitor figcaption{flex-wrap:wrap;gap:4px}
+ /* Tag and Listen on the first row (the same height on both monitors, so
+    the screens line up), the scene name on its own row: up to two lines,
+    never under the button. */
+ .sw-monitor figcaption{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:32px auto;gap:2px 4px}
+ .sw-monitor figcaption .sw-tag{grid-row:1;grid-column:1;justify-self:start}
+ .sw-monitor figcaption .sw-listen{grid-row:1;grid-column:3}
  .sw-tag{font-size:10px;padding:2px 5px}
- .sw-monitor-name{font-size:12px}
- .gs26-switcher{padding-bottom:84px}
- /* Cut and Fade stay in reach while scrolling the scenes and sources. */
- .sw-take{position:fixed;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:50;padding:6px;gap:6px;box-shadow:0 -4px 18px #000a}
- .sw-duration{flex:1 1 100px}
- .sw-take .sw-cut,.sw-take .sw-fade{min-height:48px;font-size:14px}
+ .sw-monitor-name{grid-row:2;grid-column:1 / -1;font-size:12px;line-height:1.25;min-height:2.5em;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+ /* Cut and Fade stay in reach while scrolling the scenes and sources: one
+    60 px row; the page reserves that space at its end (live_stream_tab.rs). */
+ .sw-take{position:fixed;left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));z-index:50;padding:6px;gap:6px;flex-wrap:nowrap;box-shadow:0 -4px 18px #000a}
+ .sw-take .sw-cut,.sw-take .sw-fade{flex:1 1 0;min-width:0;min-height:48px;font-size:14px}
+ .gs26-switcher .sw-duration{flex:1.4 1 0;min-width:0;flex-direction:row;align-items:center;gap:6px}
+ .gs26-switcher .sw-duration>span{display:none}
+ .gs26-switcher .sw-duration input[type=range]{flex:1 1 auto;width:auto;min-width:0}
+ .gs26-switcher .sw-duration output{flex:none}
  .sw-keys{display:none}
  .sw-scenes{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
  .sw-scene{flex:0 0 140px;scroll-snap-align:start}
+ .sw-scene-name{align-items:flex-start}
+ .sw-scene-name span:first-of-type{white-space:normal;overflow-wrap:anywhere;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
  .sw-source-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  .sw-slot-fields input{width:70px}
 }

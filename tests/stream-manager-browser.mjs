@@ -137,11 +137,26 @@ fixture+=String.raw`try{
 
  // Tablet and phone: compact, no horizontal page scroll.
  await manager.getByRole('tab',{name:'Scene & sources'}).click();
- for(const [width,height,name] of [[834,1112,'tablet'],[390,844,'phone']]){
+ for(const [width,height,name] of [[834,1112,'tablet'],[390,844,'phone'],[430,932,'phone']]){
   await page.setViewportSize({width,height});await page.waitForTimeout(400);
   assert(await page.evaluate(()=>document.querySelector('.gs26-switcher').scrollWidth<=document.querySelector('.gs26-switcher').clientWidth+1),'stream manager fits '+width);
   const cut=await manager.getByRole('button',{name:'Cut',exact:true}).boundingBox();assert(cut.width>=44&&cut.height>=44,'touch-sized Cut at '+width);
-  if(name==='phone'){const bar=await manager.getByRole('group',{name:'Take to Program'}).boundingBox();assert(bar.y+bar.height<=height+1&&bar.y>height/2,'Cut/Fade stay at the bottom of the phone screen');}
+  if(name==='phone'){const bar=await manager.getByRole('group',{name:'Take to Program'}).boundingBox();assert(bar.y+bar.height<=height+1&&bar.y>height/2,'Cut/Fade stay at the bottom of the phone screen');
+   // iPhone audit: nothing under Listen, whole scene names, the take bar never hides the end of the page.
+   const layout=await page.evaluate(()=>{const box=e=>e.getBoundingClientRect(),hit=(a,b)=>a.left<b.right-0.5&&b.left<a.right-0.5&&a.top<b.bottom-0.5&&b.top<a.bottom-0.5;
+    const caps=[...document.querySelectorAll('.sw-monitor figcaption')].map(c=>[...c.children].map(box));
+    const capOverlap=caps.some(list=>list.some((a,i)=>list.some((b,j)=>i<j&&hit(a,b))));
+    const names=[...document.querySelectorAll('.sw-monitor-name,.sw-scene-name span:first-of-type')].filter(e=>e.textContent.length<=40).map(e=>[e.textContent,e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1]);
+    const screens=[...document.querySelectorAll('.sw-monitor .sw-screen')].map(e=>Math.round(box(e).top));
+    const shell=document.querySelector('.gs26-program-shell');shell.scrollTop=shell.scrollHeight;
+    const take=box(document.querySelector('.sw-take'));const workspace=shell.querySelector('.gs26-program-workspace'),last=box([...workspace.children].filter(e=>e.tagName!=='STYLE').pop());
+    return {capOverlap,names,screens,takeHeight:take.height,lastBottom:last.bottom,takeTop:take.top};});
+   assert(!layout.capOverlap,'monitor captions: tag, name and Listen apart '+JSON.stringify(layout));
+   for(const [text,whole] of layout.names)assert(whole,'"'+text+'" shows in full');
+   assert.equal(new Set(layout.screens).size,1,'Preview and Program screens line up '+JSON.stringify(layout.screens));
+   assert(layout.takeHeight<=72,'one compact take row ('+layout.takeHeight+' px)');
+   assert(layout.lastBottom<=layout.takeTop-4,'scrolled to the end, the page\'s last section is clear of the take bar '+JSON.stringify(layout));
+   await page.evaluate(()=>{document.querySelector('.gs26-program-shell').scrollTop=0;});}
   if(shots){await manager.evaluate(e=>e.scrollIntoView({block:'start'}));await page.waitForTimeout(300);await page.screenshot({path:path.join(shots,'stream-manager-'+name+'.png')});}
  }
  // Tap-to-place works on the phone too.
