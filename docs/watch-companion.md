@@ -373,7 +373,15 @@ sizes today), where their corners still lie inside the face
   first), the layout's order within a section (`ActionCatalog::arranged`).
   Each carries its section label and its confirmation text: the layout's
   `confirm`, else the phone's own copy for the commands it confirms itself
-  (`command_confirmation::copy`).
+  (`command_confirmation::copy`). Its name is the station's label
+  (GroundStation26 labels the commands its layout does not list, e.g.
+  `ContinueFillSequence` is "Continue fill"); should a label ever be
+  missing, or be just the command name, the phone (`display_label`, also
+  for its own Settings → Watch list and layout editor) and both watches
+  (`actionDisplayLabel`) show the command name made readable instead:
+  words split at case changes, `_` and `-`, a trailing "Sequence" dropped
+  (`ContinueFillSequence` → "Continue fill", `ReinitIMU` → "Reinit IMU";
+  `watch/test-vectors.json` `action_label`), never a raw identifier.
 * The dashboard highlights at most six; an items page carries at most two
   (enforced in the editor, in `sanitize` and on the watch). Both carry
   only actions the account may send.

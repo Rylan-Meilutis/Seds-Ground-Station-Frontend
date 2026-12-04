@@ -344,5 +344,5 @@ fun actionsSettingsRows(settings: WatchSettings, catalog: List<Page>, published:
         .ifEmpty { published.firstOrNull { it.kind == PageKind.ACTIONS }?.actions.orEmpty() }
     val rows = source.map { ActionSettingsRow(it.cmd, it.title, it.unavailable, settings.actionHidden(it.cmd)) }
     return rows + settings.hiddenActions.filter { cmd -> rows.none { it.cmd == cmd } }
-        .map { ActionSettingsRow(it, it, "Not offered now", hidden = true) }
+        .map { ActionSettingsRow(it, actionDisplayLabel(it, ""), "Not offered now", hidden = true) }
 }

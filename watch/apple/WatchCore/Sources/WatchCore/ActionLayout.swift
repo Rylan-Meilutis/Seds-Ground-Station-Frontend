@@ -352,7 +352,8 @@ public func actionsSettingsRows(settings: WatchSettings, catalog: [Page], publis
         ActionSettingsRow(cmd: $0.cmd, label: $0.label, unavailable: $0.unavailable, hidden: settings.actionHidden($0.cmd))
     }
     for cmd in settings.hiddenActions where !rows.contains(where: { $0.cmd == cmd }) {
-        rows.append(ActionSettingsRow(cmd: cmd, label: cmd, unavailable: "Not offered now", hidden: true))
+        rows.append(ActionSettingsRow(cmd: cmd, label: actionDisplayLabel(cmd: cmd, label: ""), unavailable: "Not offered now",
+                                      hidden: true))
     }
     return rows
 }

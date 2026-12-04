@@ -166,7 +166,59 @@ data class PageAction(
      */
     val unavailable: String? = null,
 ) {
-    val title: String get() = label.ifBlank { cmd }
+    /** The name the watch shows: the label, else the command name made readable ([actionDisplayLabel]). */
+    val title: String get() = actionDisplayLabel(cmd, label)
+}
+
+/**
+ * The name an action shows: the station's label, else (no label, or one that
+ * is just the command name) the command name made readable
+ * ([humanizedCommand]), never the raw identifier. Same rule as the phone
+ * (`display_label`) and the Apple Watch (`watch/test-vectors.json` `action_label`).
+ */
+fun actionDisplayLabel(cmd: String, label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isNotEmpty() && trimmed != cmd) return trimmed
+    return humanizedCommand(cmd).ifEmpty { cmd }
+}
+
+/**
+ * `ContinueFillSequence` -> `Continue fill`, `ReinitIMU` -> `Reinit IMU`:
+ * words split at case changes (an acronym stays one word), `_` and `-`; the
+ * first word capitalised, later ones lower case unless all capitals; a
+ * trailing "Sequence" dropped when two or more words remain. A name that
+ * already has spaces is returned trimmed.
+ */
+fun humanizedCommand(raw: String): String {
+    val cmd = raw.trim()
+    if (cmd.any { it.isWhitespace() }) return cmd
+    val words = mutableListOf<String>()
+    val cur = StringBuilder()
+    for ((i, ch) in cmd.withIndex()) {
+        if (ch == '_' || ch == '-') {
+            if (cur.isNotEmpty()) { words += cur.toString(); cur.clear() }
+            continue
+        }
+        if (ch.isUpperCase() && cur.isNotEmpty()) {
+            val prev = cur.last()
+            val nextLower = cmd.getOrNull(i + 1)?.isLowerCase() == true
+            if (prev.isLowerCase() || prev.isDigit() || (prev.isUpperCase() && nextLower)) {
+                words += cur.toString()
+                cur.clear()
+            }
+        }
+        cur.append(ch)
+    }
+    if (cur.isNotEmpty()) words += cur.toString()
+    if (words.size >= 3 && words.last().equals("sequence", ignoreCase = true)) words.removeAt(words.size - 1)
+    return words.mapIndexed { i, w ->
+        val acronym = w.any { it.isLetter() } && w.none { it.isLowerCase() }
+        when {
+            i == 0 -> w.replaceFirstChar { it.uppercaseChar() }
+            acronym -> w
+            else -> w.lowercase()
+        }
+    }.joinToString(" ")
 }
 
 /** The station's enable state for one page action. */
