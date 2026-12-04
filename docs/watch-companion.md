@@ -304,31 +304,41 @@ policy or stale data, disabled only when the account cannot send it at all
 the section title at a fixed 13 pt, "n/m" at its end when there are several
 screens; 22 pt high on the Apple Watch, right under the time) and the
 buttons filling the rest, down to just above the page dots
-(`ActionGridLayout`). Grids per screen, no cut names: each section gets the
-first grid of 2 x 3, 2 x 2, full-width 1 x 3, full-width 1 x 2
-(`ActionGridShape.ladder` / `LADDER`) whose rows hold at least one line and
-in whose buttons every one of the section's names fits whole at the fixed
-font size, wrapped at spaces onto the lines its row holds (at most three;
-`ActionGridArea`, from the watch's own screen size). So the flight
-computer's "Reinit Barometer" is two lines in a 2 x 3 grid on 46 and 49 mm,
-three full-width buttons per screen on 41-45 mm and two on 40 mm (Wear OS:
-2 x 3 on 213 and 227 dp, 2 x 2 on 192 dp). Only a name no grid fits whole
-(a command name with no space, shown when the layout has no label) shrinks
-(to 0.6 / 0.75 of its size at most), and only past that is it cut short.
-Every screen of a section has the same rows; a short last screen leaves
-its cells empty. A screen with one button (Abort on the Safety screen) gets
-one full-width button as tall as a row of a two-row grid, centred: large,
-not the whole screen. Beside the Apple Watch's vertical page indicator the
-content keeps 21 pt from the trailing edge (6 pt leading), and the grid is
-chosen for that narrower width on every screen; all text has fixed point
-sizes, so no Dynamic Type size moves anything. On the Apple Watch the title
-row starts at `AppleWatchChrome.top` (below the time) and the buttons end
-at `AppleWatchChrome.bottom` (4 pt above the page dots), read from the safe
-area and the screen bounds. `ActionsTabLayout` models the screen (time,
-glyph, title, counter, buttons, both page indicators) and the tests fail on
-any overlap, a lock glyph outside the title row, a grid that stops short of
-the page dots, a lone Abort that is not a two-row grid's row, or a cut
-name: Apple Watch 40, 41, 42, 44, 45, 46 and 49 mm (`ActionsLockTests`,
+(`ActionGridLayout`). One grid per watch, the same on every screen of
+every section (never a mix of one- and two-column screens): the first of
+2 x 3 and 2 x 2 (`ActionGridShape.ladder` / `LADDER`) whose rows hold a
+name on two lines (`ActionGridArea.shape`, `wrapLines`), chosen from the
+watch's own screen size, never from the names. Apple Watch: 2 x 3 on 45,
+46 and 49 mm, 2 x 2 on 40-44 mm; Wear OS: 2 x 3 on 213 and 227 dp, 2 x 2
+on 192 dp. So the flight computer's eleven actions take two screens on
+46 mm, and "Reinit Barometer" is two lines at full size there. Names wrap
+at spaces onto the lines the row holds (up to three); a name that still
+does not fit (a single word wider than the button, such as "Turbocharge",
+or a name that needs a third line in a two-line row) shrinks slightly, to
+the largest size at which it fits (`ActionTileText`, at most to 0.6 / 0.75
+of its size), and the view sets that size itself, so a word shrinks rather
+than breaking between letters. No name is cut short. A short last screen
+keeps the two columns and has fewer, taller rows that still reach down to
+the page dots (the buttons grow; no empty space under them). A screen with
+one button (Abort on the Safety screen) gets one full-width button as tall
+as a row of a two-row grid, centred: large, not the whole screen. Beside
+the Apple Watch's vertical page indicator the content keeps 21 pt from the
+trailing edge (6 pt leading), and the grid is chosen for that narrower
+width on every screen; all text has fixed point sizes (Wear OS: sizes in
+dp), so no Dynamic Type or font size setting moves anything. On the Apple
+Watch the tab ignores the safe area and lays out from the screen's edges:
+the title row starts at `AppleWatchChrome.screenTop` (42 pt, below the
+time) and the buttons end at `AppleWatchChrome.screenBottom` (26 pt up, 4 pt
+above the page dots). Inside the root pager SwiftUI reports a far larger
+safe area (about 53 pt top and 36 pt bottom on the 46 mm watchOS 26/27
+simulator); sized from it, as 514c3e9 did, the button area was 118 pt
+instead of 155 pt, 2 x 3 rows held one line, and sections fell back to
+1 x 3. `ActionsTabLayout` models the screen (time, glyph, title, counter,
+buttons, both page indicators) and the tests fail on any overlap, a lock
+glyph outside the title row, a grid that stops short of the page dots (a
+short screen too), a grid other than the watch's, a lone Abort that is not
+a two-row grid's row, or a cut name: Apple Watch 40, 41, 42, 44, 45, 46 and
+49 mm, plus the 46 mm simulator's insets (`ActionsLockTests`,
 `ActionLayoutTests`), Wear OS 192, 213 and 227 dp round faces, where the
 header row is limited to the face's width at its height and the buttons end
 just above the page dots or, where the face closes in first (all three
@@ -395,21 +405,22 @@ sizes today), where their corners still lie inside the face
   that never grow with their text, so text never overlaps the next button;
   no description text on the watch (explanations are in Settings →
   Actions). On the Actions tab the name wraps at spaces onto the lines its
-  row holds and the grid is chosen so every name fits whole (above); on the
-  dashboard and cards it is one line. Apple Watch: 15 pt, rows at least
-  34 pt; a name too long for every grid shrinks to at most 0.6 of its size
-  and then is cut short with "…" (WatchCore `ActionTileMetrics`,
-  `ActionTileText`, `ActionGridArea`; `ActionLayoutTests` checks the
-  longest names in the repo's fixtures and the station's layouts at 40-49
-  mm: none is cut, and every label a station lays out is whole at 15 pt).
-  Wear OS: 12 sp, Actions-tab rows at least 25 dp, dashboard and card rows a
-  fixed 44 dp; a name too long for every grid shrinks to at most 0.75 of
-  its size (`TextAutoSize`) and then is cut short with "…" (Wear core
+  row holds (above); on the dashboard and cards it is one line. Apple
+  Watch: 15 pt (lines of 18 pt), rows at least 34 pt; a name that does not
+  fit shrinks to at most 0.6 of its size (WatchCore `ActionTileMetrics`,
+  `ActionTileText`, `ActionGridArea`; `ActionLayoutTests` checks every name
+  the station sends at 40-49 mm: none is cut, on 46 and 49 mm none is below
+  0.8 of its size, and only a single word wider than the button or a name
+  that needs a third line shrinks at all). Wear OS: 12 dp text, Actions-tab
+  rows at least 25 dp, dashboard and card rows a fixed 44 dp; a name that
+  does not fit shrinks to at most 0.75 of its size (Wear core
   `ActionTileMetrics`, `ActionTileText`, `ActionGridArea`;
   `ActionLayoutTest` checks the same names at 192, 213 and 227 dp). A
-  disabled button is dimmed and carries no reason; tapping it opens the
-  confirm step, which shows the reason with Confirm disabled, and the
-  step's send refuses a disabled action again.
+  locked button's lock badge goes in front of its name only where it costs
+  the name no size (`ActionTileText.tile`); the dimming and the title row's
+  glyph say "locked" either way. A disabled button is dimmed and carries no
+  reason; tapping it opens the confirm step, which shows the reason with
+  Confirm disabled, and the step's send refuses a disabled action again.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the name and "Sends
   <command>" (the exact GS command name); the Confirm button carries the
@@ -757,8 +768,8 @@ Same tabs, layout format and editors as the Apple Watch, with these Wear
 OS forms:
 
 * The Actions tab is a `VerticalPager` (rotary input or swipe) of grids
-  inset for a round screen (2 x 3 where the section's names fit whole,
-  else 2 x 2, 1 x 3 or 1 x 2, as on the Apple Watch); the Actions tab shows
+  inset for a round screen (one two-column grid per face, 2 x 3 where its
+  rows hold two lines, else 2 x 2, as on the Apple Watch); the Actions tab shows
   no banners. Each button is the action's whole name (wrapped onto the
   lines its row holds; one line in the fixed 44 dp rows of the dashboard
   and cards); a disabled one is dimmed and opens the confirm step with its

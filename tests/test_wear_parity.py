@@ -79,46 +79,56 @@ class Actions(unittest.TestCase):
         self.assertLess(send.index("if (!ctx.state(action).enabled) return@send"), send.index("ctx.link.direct.send("))
 
     def test_buttons_show_whole_names_in_fixed_rows(self):
-        """Like the Apple Watch: the name only, whole at the fixed font size on
-        the lines its row holds (only a name too long for every grid shrinks,
-        then is cut), in rows of fixed height, so text never overlaps; the
-        reason is shown by the confirm step (core ActionTileMetrics,
-        ActionGridArea, ActionLayoutTest)."""
+        """Like the Apple Watch: the name only, whole, wrapped at spaces on the
+        lines its row holds, at the size core ActionTileText gives (smaller
+        only for a name that does not fit otherwise), in rows of fixed height,
+        so text never overlaps; text in dp so the system font size changes
+        nothing; the reason is shown by the confirm step (core
+        ActionTileMetrics, ActionGridArea, ActionLayoutTest). One two-column
+        grid per face, the same on every screen."""
         source = read(APP / "ui/Actions.kt")
         tile = source[source.index("private fun ActionTile("):source.index("/** The expanded step:")]
         self.assertEqual(tile.count("Text("), 1)
         self.assertIn("BasicText(\n                action.title,", tile)
         self.assertIn("maxLines = lines", tile)
         self.assertIn("lines: Int = 1", tile)
-        self.assertIn("TextOverflow.Ellipsis", tile)
         self.assertIn("ActionTileMetrics.MINIMUM_SCALE", tile)
+        self.assertIn("size.dp.toSp()", tile)
+        self.assertIn("state.locked && (fit?.badge ?: true)", tile)
+        self.assertNotIn("FONT_SIZE.sp", tile)
         self.assertNotIn("state.note", tile.split("modifier = modifier.semantics")[0])
         self.assertNotIn("enabled = state.enabled", tile)
         grid = source[source.index("fun ActionsGrid("):source.index("private fun ActionTile(")]
         self.assertIn("ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())", grid)
         self.assertIn("padding(top = grid.top.dp)", grid)
-        self.assertIn("grid.lines) { tap(action) }", grid)
+        self.assertIn("ActionTileText.tile(action.title, room, grid.lines, state.locked)", grid)
+        self.assertIn("grid.lines, text) { tap(action) }", grid)
         self.assertIn("Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp)", grid)
         self.assertIn("Modifier.weight(1f).height(LIST_ROW_HEIGHT)", grid)
         self.assertNotIn("heightIn(", source)
         core = read(CORE / "ActionLayout.kt")
-        for needle in ["object ActionTileMetrics", "data class ActionTileText", "const val MINIMUM_SCALE = 0.75"]:
+        for needle in ["object ActionTileMetrics", "data class ActionTileText", "const val MINIMUM_SCALE = 0.75",
+                       "fun tile(label: String, room: Double, lines: Int, locked: Boolean)", "val shape = area.shape"]:
             self.assertIn(needle, core)
         tests = read(CORE_TESTS / "ActionLayoutTest.kt")
         self.assertIn('listOf("192 dp" to 192.0, "213 dp" to 213.0, "227 dp" to 227.0)', tests)
-        for name in ["fun everyNameIsWholeInsideItsButtonOnEveryScreen()", "fun flightComputerScreensShowEveryNameWhole()",
-                     "assertFalse(where, text.truncated)"]:
+        for name in ["fun everyNameIsWholeInsideItsButtonOnEveryScreen()", "fun everyScreenOfAWatchHasTheSameTwoColumnGrid()",
+                     "fun aShortLastScreenGrowsItsRows()", "assertFalse(where, text.truncated)"]:
             self.assertIn(name, tests)
-        # The same grid ladder and lone-Abort rule as WatchCore.
+        # The same one-grid rule and lone-Abort rule as WatchCore.
         lock = read(CORE / "ActionsLock.kt")
-        self.assertIn("val LADDER = listOf(SIX_UP, ActionGridShape(2, 2), ActionGridShape(1, 3), ActionGridShape(1, 2))", lock)
+        self.assertIn("val LADDER = listOf(SIX_UP, FOUR_UP)", lock)
+        self.assertIn("public static let ladder = [ActionGridShape.sixUp, ActionGridShape.fourUp]",
+                      read(SWIFT_CORE / "ActionsLock.swift"))
+        self.assertIn("const val WRAP_LINES = 2", lock)
         self.assertIn("val row = max(minRow, (height - ActionTileMetrics.SPACING) / 2)", lock)
+        self.assertIn("val rows = min(maxOf(1, shape.rows), (count + columns - 1) / columns)", lock)
         self.assertIn("const val MAX_LINES = 3", core)
         self.assertIn("public static let maxLines = 3", read(SWIFT_CORE / "ActionLayout.swift"))
         lock_tests = read(CORE_TESTS / "ActionsLockTest.kt")
         for needle in ["assertEquals(where, layout.title.y, layout.lock.y, 0.0)",
                        "assertTrue(where, abort.height < layout.grid.height * 0.6)",
-                       "fun aLoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid()"]:
+                       "fun aLoneAbortIsLargeButNotTheWholeAreaAndShortScreensGrow()"]:
             self.assertIn(needle, lock_tests)
 
     def test_lock_is_locked_on_every_launch_and_never_stored(self):

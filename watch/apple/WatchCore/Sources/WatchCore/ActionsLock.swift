@@ -85,23 +85,30 @@ public struct ActionGridShape: Equatable {
 
     /// 2 x 3, the most per screen.
     public static let sixUp = ActionGridShape(columns: 2, rows: 3)
-    /// The grids a section may get, most buttons first: 2 x 3, 2 x 2, then
-    /// full-width buttons 1 x 3 and 1 x 2.
-    public static let ladder = [ActionGridShape.sixUp, ActionGridShape(columns: 2, rows: 2), ActionGridShape(columns: 1, rows: 3),
-                                ActionGridShape(columns: 1, rows: 2)]
+    /// 2 x 2, for watches whose 2 x 3 rows are too short for two lines.
+    public static let fourUp = ActionGridShape(columns: 2, rows: 2)
+    /// The grids a watch may use, most buttons first. Always two columns:
+    /// every Actions screen of one watch has the same grid
+    /// (`ActionGridArea.shape`), so no screen mixes one- and two-column
+    /// layouts.
+    public static let ladder = [ActionGridShape.sixUp, ActionGridShape.fourUp]
 }
 
 /// The area the buttons of an Actions screen fill on one watch (below the
-/// title row, down to just above the page dots), and the grid each section
-/// gets there. Rule (no cut names): a section gets the first grid of
-/// `ActionGridShape.ladder` whose rows are at least one line's row
-/// (`ActionTileMetrics.rowHeight`) and in whose buttons every one of its
-/// names fits whole at the fixed font size, wrapped at spaces onto the
-/// lines the row holds. A section no grid fits whole gets the last grid
-/// that has rows tall enough (its longest names shrink there).
+/// title row, down to just above the page dots), and the one grid every
+/// Actions screen of that watch uses. Rule: the first grid of
+/// `ActionGridShape.ladder` whose rows hold a name on `wrapLines` lines
+/// (`wraps`), so names wrap at spaces instead of shrinking; a watch too
+/// small for that gets the last grid with rows of at least one line. The
+/// grid depends on the watch only, never on the names: a name that needs
+/// more lines than its row holds, or a single word wider than its button,
+/// shrinks slightly instead (`text(_:shape:locked:)`), and nothing is cut.
 public struct ActionGridArea: Equatable {
+    /// Lines a button must hold for the watch to get that grid.
+    public static let wrapLines = 2
+
     /// The grid's width (beside the vertical page indicator: the narrower
-    /// case, so a section's grid does not depend on the number of screens).
+    /// case, so the grid does not depend on the number of screens).
     public var width: Double
     public var height: Double
 
@@ -110,7 +117,7 @@ public struct ActionGridArea: Equatable {
         self.height = height
     }
 
-    /// Every row of `shape` here.
+    /// Every row of `shape` here, all screens full.
     public func rowHeight(_ shape: ActionGridShape) -> Double {
         let rows = Double(max(1, shape.rows))
         return (height - ActionTileMetrics.spacing * (rows - 1)) / rows
@@ -122,35 +129,51 @@ public struct ActionGridArea: Equatable {
         return max(0, (width - ActionTileMetrics.spacing * (cols - 1)) / cols - 2 * ActionTileMetrics.textInset)
     }
 
+    /// Lines of a name each button of `shape` holds (all screens full).
+    public func lines(_ shape: ActionGridShape) -> Int {
+        ActionTileMetrics.lines(rowHeight: rowHeight(shape))
+    }
+
     /// Rows of `shape` hold at least one line.
     public func usable(_ shape: ActionGridShape) -> Bool {
         rowHeight(shape) >= ActionTileMetrics.rowHeight - 1e-9
     }
 
+    /// Rows of `shape` hold a name on `wrapLines` lines.
+    public func wraps(_ shape: ActionGridShape) -> Bool {
+        rowHeight(shape) >= ActionTileMetrics.rowHeight(lines: Self.wrapLines) - 1e-9
+    }
+
+    /// The grid of every Actions screen on this watch (see the type).
+    public var shape: ActionGridShape {
+        let ladder = ActionGridShape.ladder
+        return ladder.first(where: { wraps($0) }) ?? ladder.last(where: { usable($0) }) ?? ladder[ladder.count - 1]
+    }
+
     /// Every one of `labels` fits whole, at the fixed font size, in a button of `shape`.
     public func fits(_ labels: [String], _ shape: ActionGridShape) -> Bool {
         guard usable(shape) else { return false }
-        let lines = ActionTileMetrics.lines(rowHeight: rowHeight(shape))
+        let lines = self.lines(shape)
         let room = textWidth(shape)
         return labels.allSatisfy { label in
             ActionTileMetrics.wrappedLines(label, width: room).map { $0 <= lines } ?? false
         }
     }
 
-    /// The grid a section with these names gets (see the type).
-    public func shape(for labels: [String]) -> ActionGridShape {
-        let ladder = ActionGridShape.ladder
-        if let whole = ladder.first(where: { fits(labels, $0) }) { return whole }
-        return ladder.last(where: { usable($0) }) ?? ladder[ladder.count - 1]
+    /// How `label` is drawn in a full screen's button of `shape`.
+    public func text(_ label: String, shape: ActionGridShape, locked: Bool = false) -> ActionTileText {
+        ActionTileText.tile(label, room: textWidth(shape), lines: lines(shape), locked: locked)
     }
 }
 
-/// How the buttons of one Actions screen lie in its area: the section's
-/// grid, every row the same height (the area split evenly, never below
-/// `ActionTileMetrics.rowHeight`), so screens of one section match and a
-/// short last screen leaves its cells empty. A screen with a single button
-/// (Abort on the Safety screen) gets one full-width button as tall as a row
-/// of a two-row grid, centred in the area: large, not the whole screen.
+/// How the buttons of one Actions screen lie in its area: the watch's grid
+/// (two columns), every row the same height, the area split evenly between
+/// the rows the screen uses (never below `ActionTileMetrics.rowHeight`). A
+/// full screen has the grid's rows; a short last screen has fewer, taller
+/// rows that still reach down to just above the page dots (the buttons
+/// grow, no empty space under them). A screen with a single button (Abort
+/// on the Safety screen) gets one full-width button as tall as a row of a
+/// two-row grid, centred in the area: large, not the whole screen.
 public struct ActionGridLayout: Equatable {
     public var columns: Int
     public var rows: Int
@@ -175,9 +198,10 @@ public struct ActionGridLayout: Equatable {
             let row = max(minRow, (height - ActionTileMetrics.spacing) / 2)
             return ActionGridLayout(columns: 1, rows: 1, rowHeight: row, top: max(0, (height - row) / 2))
         }
-        let rows = max(1, shape.rows)
+        let columns = max(1, shape.columns)
+        let rows = min(max(1, shape.rows), (count + columns - 1) / columns)
         let fill = (height - ActionTileMetrics.spacing * Double(rows - 1)) / Double(rows)
-        return ActionGridLayout(columns: max(1, shape.columns), rows: rows, rowHeight: max(minRow, fill))
+        return ActionGridLayout(columns: columns, rows: rows, rowHeight: max(minRow, fill))
     }
 
     /// The buttons' rectangles in an area starting at (`x`, `y`), `width`
@@ -190,20 +214,41 @@ public struct ActionGridLayout: Equatable {
                        width: w, height: rowHeight)
         }
     }
+
+    /// Width a name may take in one of these buttons, `width` the area's.
+    public func textWidth(width: Double) -> Double {
+        let cols = Double(max(1, columns))
+        return max(0, (width - ActionTileMetrics.spacing * (cols - 1)) / cols - 2 * ActionTileMetrics.textInset)
+    }
 }
 
 // MARK: System chrome
 
 /// The Apple Watch's own chrome that page content keeps clear of (points).
 /// Measured on the simulator: the time reaches about 41 pt down, the root
-/// pager's page dots about 25 pt up, a little more than the safe area
-/// SwiftUI reports (31-35 pt top, 16-19 pt bottom on 41-49 mm). A vertical
-/// page `TabView`'s indicator sits 13-19 pt in from the trailing edge.
+/// pager's page dots about 25 pt up. A vertical page `TabView`'s indicator
+/// sits 13-19 pt in from the trailing edge.
+///
+/// The safe area SwiftUI reports inside a page of the root pager is not that
+/// chrome: on the watchOS 26/27 simulators it is about 53 pt at the top and
+/// 36 pt at the bottom of a 46 mm screen, 30 pt more than the time and the
+/// dots take (and other releases report 31-35 / 16-19 pt). The Actions tab
+/// therefore lays out from the screen's edges (`screenTop`,
+/// `screenBottom`, inside `.ignoresSafeArea()`), never from the safe area:
+/// sized from the reported insets its button area was 118 pt instead of
+/// 155 pt on 46 mm, 2 x 3 rows held one line, and sections fell back to
+/// one-column grids.
 public enum AppleWatchChrome {
-    /// Content top: below the time (and the toolbar row it shares).
-    public static func top(safeInset: Double) -> Double { max(safeInset + 7, 42) }
-    /// Content bottom inset: above the root pager's page dots.
-    public static func bottom(safeInset: Double) -> Double { max(safeInset + 8, 26) }
+    /// Content top from the screen's top edge: below the time.
+    public static let screenTop = 42.0
+    /// Content bottom inset from the screen's bottom edge: above the root
+    /// pager's page dots.
+    public static let screenBottom = 26.0
+    /// Content top on a page that reads the safe area (the map): below the
+    /// time even where the inset is smaller.
+    public static func top(safeInset: Double) -> Double { max(safeInset + 7, screenTop) }
+    /// Content bottom inset on such a page: above the root pager's page dots.
+    public static func bottom(safeInset: Double) -> Double { max(safeInset + 8, screenBottom) }
     /// Trailing inset of content beside a vertical page indicator, and the
     /// (smaller) leading inset that then keeps the buttons wide enough.
     public static let verticalDotsInset = 21.0
@@ -271,14 +316,16 @@ public struct ActionsTabLayout {
         return out
     }
 
-    /// Top of the title row and bottom of the buttons' area on `screen` (its
-    /// safe insets as SwiftUI reports them): under the time, above the page dots.
+    /// Top of the title row and bottom of the buttons' area on `screen`:
+    /// under the time, above the page dots, from the screen's edges. The
+    /// safe insets SwiftUI reports are not used (`AppleWatchChrome`), so
+    /// this is the same whatever they are.
     public static func bounds(screen: CompassScreen) -> (top: Double, bottom: Double) {
-        (AppleWatchChrome.top(safeInset: screen.safeTop), screen.height - AppleWatchChrome.bottom(safeInset: screen.safeBottom))
+        (AppleWatchChrome.screenTop, screen.height - AppleWatchChrome.screenBottom)
     }
 
     /// The buttons' area on `screen`, beside the vertical page indicator
-    /// (the narrower case), which decides each section's grid.
+    /// (the narrower case), which decides the watch's grid.
     public static func area(screen: CompassScreen) -> ActionGridArea {
         let (top, bottom) = bounds(screen: screen)
         let width = screen.width - AppleWatchChrome.pagedLeadingInset - AppleWatchChrome.verticalDotsInset
@@ -286,7 +333,7 @@ public struct ActionsTabLayout {
     }
 
     /// One screen with `count` buttons in a `shape` grid of `screens` on
-    /// `screen` (its safe insets as SwiftUI reports them).
+    /// `screen`.
     public static func apple(screen: CompassScreen, count: Int, screens: Int,
                              shape: ActionGridShape = .sixUp) -> ActionsTabLayout {
         let m = ActionTileMetrics.self

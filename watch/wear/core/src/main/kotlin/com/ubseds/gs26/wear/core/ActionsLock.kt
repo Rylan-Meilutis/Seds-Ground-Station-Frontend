@@ -78,23 +78,30 @@ data class ActionGridShape(val columns: Int, val rows: Int) {
     companion object {
         /** 2 x 3, the most per screen. */
         val SIX_UP = ActionGridShape(2, 3)
-        /** The grids a section may get, most buttons first: 2 x 3, 2 x 2, then full-width buttons 1 x 3 and 1 x 2. */
-        val LADDER = listOf(SIX_UP, ActionGridShape(2, 2), ActionGridShape(1, 3), ActionGridShape(1, 2))
+        /** 2 x 2, for faces whose 2 x 3 rows are too short for two lines. */
+        val FOUR_UP = ActionGridShape(2, 2)
+        /**
+         * The grids a face may use, most buttons first. Always two columns:
+         * every Actions screen of one watch has the same grid
+         * ([ActionGridArea.shape]), so no screen mixes one- and two-column layouts.
+         */
+        val LADDER = listOf(SIX_UP, FOUR_UP)
     }
 }
 
 /**
  * The area the buttons of an Actions screen fill on one watch (below the
  * header row, down to just above the page dots or where the round face
- * closes in), and the grid each section gets there. Rule (no cut names): a
- * section gets the first grid of [ActionGridShape.LADDER] whose rows are at
- * least one line's row ([ActionTileMetrics.ROW_HEIGHT]) and in whose buttons
- * every one of its names fits whole at the fixed font size, wrapped at spaces
- * onto the lines the row holds. A section no grid fits whole gets the last
- * grid that has rows tall enough (its longest names shrink there).
+ * closes in), and the one grid every Actions screen of that watch uses.
+ * Rule: the first grid of [ActionGridShape.LADDER] whose rows hold a name on
+ * [WRAP_LINES] lines ([wraps]), so names wrap at spaces instead of
+ * shrinking; a face too small for that gets the last grid with rows of at
+ * least one line. The grid depends on the face only, never on the names: a
+ * name that needs more lines than its row holds, or a single word wider
+ * than its button, shrinks slightly instead ([text]), and nothing is cut.
  */
 data class ActionGridArea(val width: Double, val height: Double) {
-    /** Every row of [shape] here. */
+    /** Every row of [shape] here, all screens full. */
     fun rowHeight(shape: ActionGridShape): Double {
         val rows = maxOf(1, shape.rows)
         return (height - ActionTileMetrics.SPACING * (rows - 1)) / rows
@@ -106,30 +113,48 @@ data class ActionGridArea(val width: Double, val height: Double) {
         return max(0.0, (width - ActionTileMetrics.SPACING * (cols - 1)) / cols - 2 * ActionTileMetrics.TEXT_INSET)
     }
 
+    /** Lines of a name each button of [shape] holds (all screens full). */
+    fun lines(shape: ActionGridShape): Int = ActionTileMetrics.lines(rowHeight(shape))
+
     /** Rows of [shape] hold at least one line. */
     fun usable(shape: ActionGridShape): Boolean = rowHeight(shape) >= ActionTileMetrics.ROW_HEIGHT - 1e-9
+
+    /** Rows of [shape] hold a name on [WRAP_LINES] lines. */
+    fun wraps(shape: ActionGridShape): Boolean = rowHeight(shape) >= ActionTileMetrics.rowHeight(WRAP_LINES) - 1e-9
+
+    /** The grid of every Actions screen on this watch (see the class). */
+    val shape: ActionGridShape
+        get() {
+            val ladder = ActionGridShape.LADDER
+            return ladder.firstOrNull { wraps(it) } ?: ladder.lastOrNull { usable(it) } ?: ladder.last()
+        }
 
     /** Every one of [labels] fits whole, at the fixed font size, in a button of [shape]. */
     fun fits(labels: List<String>, shape: ActionGridShape): Boolean {
         if (!usable(shape)) return false
-        val lines = ActionTileMetrics.lines(rowHeight(shape))
+        val lines = lines(shape)
         val room = textWidth(shape)
         return labels.all { label -> ActionTileMetrics.wrappedLines(label, room)?.let { it <= lines } ?: false }
     }
 
-    /** The grid a section with these names gets (see the class). */
-    fun shape(labels: List<String>): ActionGridShape {
-        val ladder = ActionGridShape.LADDER
-        return ladder.firstOrNull { fits(labels, it) } ?: ladder.lastOrNull { usable(it) } ?: ladder.last()
+    /** How [label] is drawn in a full screen's button of [shape]. */
+    fun text(label: String, shape: ActionGridShape, locked: Boolean = false): ActionTileText =
+        ActionTileText.tile(label, textWidth(shape), lines(shape), locked)
+
+    companion object {
+        /** Lines a button must hold for the face to get that grid. */
+        const val WRAP_LINES = 2
     }
 }
 
 /**
- * How the buttons of one Actions screen lie in its area: the section's grid,
- * every row the same height (the area split evenly, never below
- * [ActionTileMetrics.ROW_HEIGHT]), so screens of one section match and a short
- * last screen leaves its cells empty. A screen with a single button (Abort on
- * the Safety screen) gets one full-width button as tall as a row of a two-row
+ * How the buttons of one Actions screen lie in its area: the watch's grid
+ * (two columns), every row the same height, the area split evenly between
+ * the rows the screen uses (never below [ActionTileMetrics.ROW_HEIGHT]). A
+ * full screen has the grid's rows; a short last screen has fewer, taller
+ * rows that still reach down to the bottom of the area (the buttons grow,
+ * no empty space under them). A screen with a single button (Abort on the
+ * Safety screen) gets one full-width button as tall as a row of a two-row
  * grid, centred in the area: large, not the whole screen.
  */
 data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Double, val top: Double = 0.0) {
@@ -145,6 +170,12 @@ data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Doub
         }
     }
 
+    /** Width a name may take in one of these buttons, [width] the area's. */
+    fun textWidth(width: Double): Double {
+        val cols = maxOf(1, columns)
+        return max(0.0, (width - ActionTileMetrics.SPACING * (cols - 1)) / cols - 2 * ActionTileMetrics.TEXT_INSET)
+    }
+
     companion object {
         fun of(shape: ActionGridShape, count: Int, height: Double, minRow: Double = ActionTileMetrics.ROW_HEIGHT): ActionGridLayout {
             if (count <= 0) return ActionGridLayout(shape.columns, 0, minRow)
@@ -152,9 +183,10 @@ data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Doub
                 val row = max(minRow, (height - ActionTileMetrics.SPACING) / 2)
                 return ActionGridLayout(1, 1, row, max(0.0, (height - row) / 2))
             }
-            val rows = maxOf(1, shape.rows)
+            val columns = maxOf(1, shape.columns)
+            val rows = min(maxOf(1, shape.rows), (count + columns - 1) / columns)
             val fill = (height - ActionTileMetrics.SPACING * (rows - 1)) / rows
-            return ActionGridLayout(maxOf(1, shape.columns), rows, max(minRow, fill))
+            return ActionGridLayout(columns, rows, max(minRow, fill))
         }
     }
 }
@@ -231,7 +263,7 @@ data class ActionsTabLayout(
             return min(size - ActionTileMetrics.TAB_CHROME_BOTTOM, corner)
         }
 
-        /** The buttons' area on a round screen [size] dp across, which decides each section's grid. */
+        /** The buttons' area on a round screen [size] dp across, which decides the watch's grid. */
         fun area(size: Double): ActionGridArea =
             ActionGridArea(size - 2 * ActionTileMetrics.SCREEN_MARGIN, gridBottom(size) - ActionTileMetrics.TAB_CHROME_TOP)
 

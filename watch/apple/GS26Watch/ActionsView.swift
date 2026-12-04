@@ -11,7 +11,8 @@ import WatchCore
 /// Confirm sends; it is inert for half a second (so an accidental double
 /// tap cannot send) except for Abort. The step closes by itself after a
 /// few seconds without a tap, and when the grid leaves the screen. A button
-/// shows only the action's name, whole at a fixed font size in a row that
+/// shows only the action's name, whole, wrapped at spaces, at a fixed font
+/// size (slightly smaller only when it still does not fit) in a row that
 /// never grows with it (WatchCore `ActionTileMetrics`); a disabled one is
 /// dimmed, and tapping it opens the
 /// same step with the reason and Confirm disabled. Abort is never disabled
@@ -30,9 +31,9 @@ import WatchCore
 struct ActionsGrid: View {
     let actions: [PageAction]
     /// The Actions tab's grid for this screen, filling the available height
-    /// (WatchCore `ActionGridLayout`: a lone Abort is one large full-width
-    /// button, centred); nil sizes the rows to their content (cards inside
-    /// a scroll view).
+    /// (WatchCore `ActionGridLayout`: a short last screen has fewer, taller
+    /// rows; a lone Abort is one large full-width button, centred); nil
+    /// gives fixed rows (cards inside a scroll view).
     var shape: ActionGridShape? = nil
     /// The grid is on screen; leaving it closes an open confirm step.
     var active: Bool = true
@@ -97,14 +98,18 @@ struct ActionsGrid: View {
         }
     }
 
-    /// The buttons fill the area in the section's grid (WatchCore
+    /// The buttons fill the area in the watch's grid (WatchCore
     /// `ActionGridLayout`): rows all the same height, never below one line's
-    /// row, so a name can never push a row into the next; empty cells keep
-    /// the layout steady. A lone button (Abort) is full width and as tall as
-    /// a row of a two-row grid, centred: large, not the whole screen.
+    /// row, so a name can never push a row into the next. A short last
+    /// screen has fewer, taller rows that still reach the bottom of the area
+    /// (an odd button leaves its neighbour's cell empty). A lone button
+    /// (Abort) is full width and as tall as a row of a two-row grid, centred:
+    /// large, not the whole screen. Each name's font size comes from WatchCore
+    /// `ActionTileText` for the button's real width and lines.
     private func fixedGrid(_ shape: ActionGridShape, fresh: Bool) -> some View {
         GeometryReader { geo in
             let grid = ActionGridLayout.of(shape: shape, count: actions.count, height: Double(geo.size.height))
+            let width = Double(geo.size.width)
             VStack(spacing: Self.spacing) {
                 ForEach(0..<grid.rows, id: \.self) { row in
                     HStack(spacing: Self.spacing) {
@@ -112,7 +117,11 @@ struct ActionsGrid: View {
                             let index = row * grid.columns + column
                             if index < actions.count {
                                 let action = actions[index]
-                                ActionTile(action: action, state: buttonState(action, fresh: fresh), lines: grid.lines) {
+                                let state = buttonState(action, fresh: fresh)
+                                let text = ActionTileText.tile(action.label, room: grid.textWidth(width: width),
+                                                               lines: grid.lines, locked: state.locked)
+                                ActionTile(action: action, state: state, lines: grid.lines, scale: text.scale,
+                                           badge: text.badge) {
                                     tap(action, fresh: fresh)
                                 }
                             } else {
@@ -190,35 +199,45 @@ struct ActionsGrid: View {
     }
 }
 
-/// One button: the action's name only, whole at the fixed font size on up
-/// to `lines` lines (wrapped at spaces; the Actions tab's grid is chosen so
-/// it fits; only a name too long for every grid shrinks, then is cut short
-/// with "…"), in a row of fixed height; no reason or description text, so
-/// nothing can overlap. A disabled button is dimmed and still opens the
-/// confirm step, which shows the reason with Confirm disabled; a locked one
-/// carries a lock badge in front of the name (in the row, never over it) and
-/// asks to unlock. Sizes: WatchCore `ActionTileMetrics`.
+/// One button: the action's name only, whole on up to `lines` lines
+/// (wrapped at spaces) at the fixed font size times `scale` (WatchCore
+/// `ActionTileText`: below 1 only for a name that does not fit otherwise),
+/// in a row of fixed height; no reason or description text, so nothing can
+/// overlap. The size is set, not left to `minimumScaleFactor`, so a long
+/// word shrinks rather than breaking between letters; the small safety
+/// factor only covers a text measure a little off the estimate. A disabled
+/// button is dimmed and still opens the confirm step, which shows the
+/// reason with Confirm disabled; a locked one carries a lock badge in front
+/// of the name (in the row, never over it; left out on the Actions tab
+/// where it would make the name smaller) and asks to unlock. Sizes:
+/// WatchCore `ActionTileMetrics`.
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
     /// Lines the name may take (1 in the dashboard's and the cards' rows).
     var lines: Int = 1
+    /// Font scale from WatchCore `ActionTileText` (1 = the fixed size); nil
+    /// outside the Actions tab (one-line rows that shrink to fit).
+    var scale: Double? = nil
+    /// Whether a locked button shows its lock badge (Actions tab: only where
+    /// it costs the name no size, WatchCore `ActionTileText.tile`).
+    var badge = true
     let tap: () -> Void
 
     var body: some View {
         Button(action: tap) {
             HStack(spacing: 3) {
-                if state.locked {
+                if state.locked && badge {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.8))
                 }
                 Text(action.label)
-                    .font(.system(size: CGFloat(ActionTileMetrics.fontSize), weight: .semibold))
+                    .font(.system(size: CGFloat(ActionTileMetrics.fontSize * (scale ?? 1)), weight: .semibold))
                     .lineLimit(lines)
                     .multilineTextAlignment(.center)
-                    .minimumScaleFactor(CGFloat(ActionTileMetrics.minimumScale))
-                    .truncationMode(.tail)
+                    .minimumScaleFactor(CGFloat(scale.map { max(ActionTileMetrics.minimumScale / $0, 0.85) }
+                        ?? ActionTileMetrics.minimumScale))
                     .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))
             }
             .padding(.horizontal, CGFloat(ActionTileMetrics.textInset))

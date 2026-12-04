@@ -91,7 +91,7 @@ final class ActionsLockTests: XCTestCase {
         }
     }
 
-    func testALoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid() {
+    func testALoneAbortIsLargeButNotTheWholeAreaAndShortScreensGrow() {
         // A lone button: full width, as tall as a row of a two-row grid, centred.
         let one = ActionGridLayout.of(shape: .sixUp, count: 1, height: 128)
         XCTAssertEqual(one, ActionGridLayout(columns: 1, rows: 1, rowHeight: 62, top: 33))
@@ -99,19 +99,28 @@ final class ActionsLockTests: XCTestCase {
         XCTAssertEqual(six.columns, 2)
         XCTAssertEqual(six.rows, 3)
         XCTAssertEqual(six.rowHeight, (128 - 2 * ActionTileMetrics.spacing) / 3, accuracy: 1e-9)
-        // A short screen keeps its section's rows (empty cells, same button size).
-        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 2, height: 128), six)
-        let four = ActionGridShape(columns: 2, rows: 2)
-        XCTAssertEqual(ActionGridLayout.of(shape: four, count: 3, height: 128).rowHeight, 62, accuracy: 1e-9)
+        // A short last screen keeps the two columns and has fewer, taller
+        // rows that still fill the area: no empty space under the buttons.
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 2, height: 128),
+                       ActionGridLayout(columns: 2, rows: 1, rowHeight: 128))
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 3, height: 128),
+                       ActionGridLayout(columns: 2, rows: 2, rowHeight: 62))
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 4, height: 128).rows, 2)
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 5, height: 128), six)
+        XCTAssertEqual(ActionGridLayout.of(shape: .fourUp, count: 3, height: 128).rowHeight, 62, accuracy: 1e-9)
         // Never below the one-line row.
         XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 6, height: 10).rowHeight, ActionTileMetrics.rowHeight)
         XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 0, height: 128).rows, 0)
-        XCTAssertEqual(ActionGridShape.ladder.map(\.capacity), [6, 4, 3, 2])
+        // Always two columns.
+        XCTAssertEqual(ActionGridShape.ladder, [.sixUp, .fourUp])
+        XCTAssertTrue(ActionGridShape.ladder.allSatisfy { $0.columns == 2 })
     }
 
-    /// Apple Watch screens (points) and the safe insets SwiftUI reports:
+    /// Apple Watch screens (points) and safe insets SwiftUI has reported:
     /// the `compass_layout` sizes (41, 45, 46, 49 mm) plus 42 mm (Series 10)
-    /// and the 40 / 44 mm watches that run watchOS 10.
+    /// and the 40 / 44 mm watches that run watchOS 10. The last row is the
+    /// 46 mm simulator of the 514c3e9 check, whose root pager reported
+    /// 53 / 36 pt: the Actions tab must not depend on them.
     static let screens: [(name: String, width: Double, height: Double, safeTop: Double, safeBottom: Double)] = [
         ("40 mm", 162, 197, 28, 14),
         ("41 mm", 176, 215, 31, 16),
@@ -120,22 +129,56 @@ final class ActionsLockTests: XCTestCase {
         ("45 mm", 198, 242, 34, 18),
         ("46 mm", 208, 248, 35, 18),
         ("49 mm", 205, 251, 35, 19),
+        ("46 mm sim", 208, 248, 53, 36),
     ]
 
+    /// The grid each watch gets: 2 x 3 where its rows hold two lines of a
+    /// name, else 2 x 2; the same on every screen.
+    static let expectedGrid: [String: ActionGridShape] = [
+        "40 mm": .fourUp, "41 mm": .fourUp, "42 mm": .fourUp, "44 mm": .fourUp,
+        "45 mm": .sixUp, "46 mm": .sixUp, "49 mm": .sixUp, "46 mm sim": .sixUp,
+    ]
+
+    /// The 514c3e9 check on the 46 mm simulator: the area came from the
+    /// reported safe area (53 / 36 pt), 118 pt tall, so 2 x 3 rows held one
+    /// line and the flight computer fell back to 1 x 3. From the screen's
+    /// edges the area is 155 pt, the same whatever the insets, and 2 x 3
+    /// rows hold two lines.
+    func testTheActionsAreaComesFromTheScreenNotTheSafeArea() {
+        let sim = CompassScreen(width: 208, height: 248, round: false, safeTop: 53, safeBottom: 36)
+        let plain = CompassScreen(width: 208, height: 248, round: false, safeTop: 35, safeBottom: 18)
+        let none = CompassScreen(width: 208, height: 248, round: false, safeTop: 0, safeBottom: 0)
+        let area = ActionsTabLayout.area(screen: sim)
+        XCTAssertEqual(area, ActionsTabLayout.area(screen: plain))
+        XCTAssertEqual(area, ActionsTabLayout.area(screen: none))
+        XCTAssertEqual(area.height, 248 - AppleWatchChrome.screenTop - AppleWatchChrome.screenBottom
+                       - ActionTileMetrics.tabChromeHeight, accuracy: 1e-9)
+        XCTAssertEqual(area.height, 155, accuracy: 1e-9)
+        XCTAssertEqual(area.shape, .sixUp)
+        XCTAssertEqual(area.lines(.sixUp), 2)
+        // What the old rule made of the reported insets: one line per 2 x 3 row.
+        let old = ActionGridArea(width: area.width, height: 248 - (53 + 7) - (36 + 8) - ActionTileMetrics.tabChromeHeight)
+        XCTAssertEqual(old.height, 119, accuracy: 1e-9)
+        XCTAssertEqual(old.lines(.sixUp), 1)
+        XCTAssertFalse(old.wraps(.sixUp))
+    }
+
     /// The lock glyph, the title, the counter, the buttons, the time and
-    /// both page indicators never overlap, on every watch, in every grid a
-    /// section can get, with one button to a full screen, on a lone screen
-    /// or beside the vertical page indicator. The lock glyph is in the title
-    /// row (no row of its own), the buttons reach down to just above the page
-    /// dots, and a lone Abort is large but not the whole area. Text has fixed
-    /// point sizes, so this holds at every Dynamic Type size.
+    /// both page indicators never overlap, on every watch, in either grid,
+    /// with one button to a full screen, on a lone screen or beside the
+    /// vertical page indicator. The lock glyph is in the title row (no row of
+    /// its own), the buttons reach down to just above the page dots (a short
+    /// screen too), and a lone Abort is large but not the whole area. Text
+    /// has fixed point sizes, so this holds at every Dynamic Type size.
     func testActionsScreenHasNoOverlapOnAnyWatch() {
         for s in Self.screens {
             let screen = CompassScreen(width: s.width, height: s.height, round: false, safeTop: s.safeTop,
                                        safeBottom: s.safeBottom)
-            let top = AppleWatchChrome.top(safeInset: s.safeTop)
-            let bottom = s.height - AppleWatchChrome.bottom(safeInset: s.safeBottom)
+            let top = AppleWatchChrome.screenTop
+            let bottom = s.height - AppleWatchChrome.screenBottom
             let area = ActionsTabLayout.area(screen: screen)
+            XCTAssertEqual(area.shape, Self.expectedGrid[s.name], s.name)
+            XCTAssertTrue(area.wraps(area.shape), s.name)
             for shape in ActionGridShape.ladder where area.usable(shape) {
                 for count in 1...shape.capacity {
                     for screens in [1, 9] {
@@ -161,9 +204,12 @@ final class ActionsLockTests: XCTestCase {
                             XCTAssertGreaterThanOrEqual(tile.y, layout.grid.y - 1e-9, at)
                             XCTAssertLessThanOrEqual(tile.maxY, layout.grid.maxY + 1e-9, at)
                         }
-                        if count == shape.capacity, count > 1 {
-                            // A full screen fills the area to its bottom.
+                        if count > 1 {
+                            // Full or short, the buttons fill the area to its
+                            // bottom (a short screen's rows grow) in two columns.
                             XCTAssertEqual(layout.tiles.last?.maxY ?? 0, layout.grid.maxY, accuracy: 1e-9, at)
+                            XCTAssertEqual(layout.tiles[0].width, layout.tiles[1].width, accuracy: 1e-9, at)
+                            XCTAssertLessThan(layout.tiles[0].width, layout.grid.width / 2, at)
                         }
                         if count == 1 {
                             // A lone Abort: full width, as tall as a row of a
@@ -188,7 +234,8 @@ final class ActionsLockTests: XCTestCase {
     /// The map page's text stays below the time and above the page dots, and
     /// on 41-49 mm the name, the distance and the one status line all fit.
     func testMapTextClearsTheClockAndThePageDots() {
-        for s in Self.screens {
+        // The map page reads the safe area as other releases report it.
+        for s in Self.screens where s.name != "46 mm sim" {
             let top = AppleWatchChrome.top(safeInset: s.safeTop)
             let bottom = AppleWatchChrome.bottom(safeInset: s.safeBottom)
             // What the page read before: zero insets inside `.ignoresSafeArea()`.

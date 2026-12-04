@@ -90,27 +90,36 @@ class ActionsLockTest {
     }
 
     @Test
-    fun aLoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid() {
+    fun aLoneAbortIsLargeButNotTheWholeAreaAndShortScreensGrow() {
         // A lone button: full width, as tall as a row of a two-row grid, centred.
         assertEquals(ActionGridLayout(1, 1, 51.5, 27.75), ActionGridLayout.of(ActionGridShape.SIX_UP, 1, 107.0))
         val six = ActionGridLayout.of(ActionGridShape.SIX_UP, 6, 107.0)
         assertEquals(2, six.columns)
         assertEquals(3, six.rows)
         assertEquals((107.0 - 2 * ActionTileMetrics.SPACING) / 3, six.rowHeight, 1e-9)
-        // A short screen keeps its section's rows (empty cells, same button size).
-        assertEquals(six, ActionGridLayout.of(ActionGridShape.SIX_UP, 2, 107.0))
-        assertEquals(51.5, ActionGridLayout.of(ActionGridShape(2, 2), 3, 107.0).rowHeight, 1e-9)
+        // A short last screen keeps the two columns and has fewer, taller rows
+        // that still fill the area: no empty space under the buttons.
+        assertEquals(ActionGridLayout(2, 1, 107.0), ActionGridLayout.of(ActionGridShape.SIX_UP, 2, 107.0))
+        assertEquals(ActionGridLayout(2, 2, 51.5), ActionGridLayout.of(ActionGridShape.SIX_UP, 3, 107.0))
+        assertEquals(2, ActionGridLayout.of(ActionGridShape.SIX_UP, 4, 107.0).rows)
+        assertEquals(six, ActionGridLayout.of(ActionGridShape.SIX_UP, 5, 107.0))
+        assertEquals(51.5, ActionGridLayout.of(ActionGridShape.FOUR_UP, 3, 107.0).rowHeight, 1e-9)
         // Never below the one-line row.
         assertEquals(ActionTileMetrics.ROW_HEIGHT, ActionGridLayout.of(ActionGridShape.SIX_UP, 6, 10.0).rowHeight, 1e-9)
         assertEquals(0, ActionGridLayout.of(ActionGridShape.SIX_UP, 0, 107.0).rows)
-        assertEquals(listOf(6, 4, 3, 2), ActionGridShape.LADDER.map { it.capacity })
+        // Always two columns.
+        assertEquals(listOf(ActionGridShape.SIX_UP, ActionGridShape.FOUR_UP), ActionGridShape.LADDER)
+        assertTrue(ActionGridShape.LADDER.all { it.columns == 2 })
     }
 
     /** Round Wear OS screens (dp): the `compass_layout` sizes in watch/test-vectors.json. */
     private val screens = listOf(192.0, 213.0, 227.0)
 
+    /** The grid each face gets: 2 x 3 where its rows hold two lines of a name, else 2 x 2; the same on every screen. */
+    private val expectedGrid = mapOf(192.0 to ActionGridShape.FOUR_UP, 213.0 to ActionGridShape.SIX_UP, 227.0 to ActionGridShape.SIX_UP)
+
     /**
-     * Nothing overlaps on any face, in every grid a section can get, with one
+     * Nothing overlaps on any face, in either grid, short screens too, with one
      * button to a full screen: the lock glyph is in the header row with the
      * title (no row of its own), the buttons reach down to just above the
      * page dots (or where the face closes in), and a lone Abort is large but
@@ -121,6 +130,8 @@ class ActionsLockTest {
         for (size in screens) {
             val face = CompassScreen(size, size, round = true, safeTop = 0.0, safeBottom = 0.0)
             val area = ActionsTabLayout.area(size)
+            assertEquals("$size dp", expectedGrid[size], area.shape)
+            assertTrue("$size dp", area.wraps(area.shape))
             for (shape in ActionGridShape.LADDER.filter { area.usable(it) }) for (count in 1..shape.capacity) {
                 // A long section title (cut to its room) and a short one.
                 for (titleWidth in listOf(400.0, 40.0)) {
@@ -151,7 +162,12 @@ class ActionsLockTest {
                         assertTrue(where, t.height >= ActionTileMetrics.ROW_HEIGHT - 1e-9)
                         assertTrue(where, t.y >= layout.grid.y - 1e-9 && t.maxY <= layout.grid.maxY + 1e-9)
                     }
-                    if (count == shape.capacity && count > 1) assertEquals(where, layout.grid.maxY, layout.tiles.last().maxY, 1e-9)
+                    if (count > 1) {
+                        // Full or short, the buttons fill the area to its bottom in two columns.
+                        assertEquals(where, layout.grid.maxY, layout.tiles.last().maxY, 1e-9)
+                        assertEquals(where, layout.tiles[0].width, layout.tiles[1].width, 1e-9)
+                        assertTrue(where, layout.tiles[0].width < layout.grid.width / 2)
+                    }
                     if (count == 1) {
                         // A lone Abort: full width, as tall as a row of a two-row grid, centred.
                         val abort = layout.tiles[0]
