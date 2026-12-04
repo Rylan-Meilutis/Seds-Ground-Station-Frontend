@@ -157,6 +157,26 @@ source identities, receive/source timestamps, decoded values and payload bytes,
 without graph downsampling or extra calibration. Browser downloads buffer the
 CSV; use the native client for large captures. This does not fetch board SD files.
 
+Board SD files (DAQ, flight computer, HTFP) are uploaded in **Data Export ›
+Recordings › Upload board SD files**; the station matches each to its fire.
+Administrators issue and revoke **board data upload tokens** there (also linked
+from **Settings › Ground Station › Users and permissions**). A token holds only
+`upload_board_data`: an unattended client such as the HTFP UI uploads its SD
+files and streams HTFP live ingest with it, and can read its matches and its
+stream status, nothing else. The list marks tokens that expire within 7 days
+(Expires soon, warn tone) and expired ones.
+
+**HTFP stream status.** Data › Loadcell › HTFP shows a status card above the
+HTFP values, placed by the station layout (a data subtab's
+`live_ingest_status`). It polls `GET /api/ingest/live/HTFP` once a second while
+the subtab is open and the page is on screen: Streaming, **Stale** (no batch
+for more than 2 s, warn), or **Never connected**; the last batch age, clock
+skew (warn outside the station's silent window, 5 s late or 0.25 s ahead),
+pressure role, whether the 50 kg cell is absent, refused batches (warn) and
+sample totals, the tank and chamber pressure source in use with the station's
+reason, the temporary stand-in of the HTFP chamber PT for the silent DAQ
+chamber channel (warn), and the stream id (one per HTFP boot).
+
 Fill start/pause/cancel, nitrogen-test, and valve self-test macros remain in
 **Actions**, even for older/custom layouts, with existing safety interlocks and
 permissions. CSV viewing does not grant permission to operate valves.

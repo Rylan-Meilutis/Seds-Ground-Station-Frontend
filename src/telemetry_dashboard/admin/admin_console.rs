@@ -642,6 +642,25 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
     }
 }
 
+/// The way to the board data upload tokens (Data Export > Recordings) from
+/// Users and permissions. Needs no request, so it stays when the accounts
+/// panel retires after a reconnect.
+#[component]
+pub(in crate::telemetry_dashboard) fn BoardDataTokensLink() -> Element {
+    if !crate::auth::is_admin() {
+        return rsx! {};
+    }
+    rsx! {
+        // Upload tokens are accounts too (upload_board_data only), issued
+        // and revoked with the board SD uploads they serve.
+        section {class:"admin-users","aria-labelledby":"admin-tokens-title","data-admin-upload-tokens":"",style:"margin-top:12px;",
+            div {class:"admin-users-head",h3 {id:"admin-tokens-title","Board data upload tokens"}}
+            p {class:"admin-hint","Tokens for unattended board clients such as the HTFP UI: they upload board SD files and stream HTFP live data, nothing else. Issue, review and revoke them in Data Export › Recordings."}
+            button {r#type:"button",class:"admin-primary",onclick:move |_|super::settings_navigation::open_board_data_tokens(),"Open board data upload tokens"}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

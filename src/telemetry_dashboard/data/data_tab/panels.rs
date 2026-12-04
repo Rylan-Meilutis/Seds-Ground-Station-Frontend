@@ -68,7 +68,16 @@ pub(super) fn DataLivePanel(
         .as_ref()
         .map(chart_key_for_source)
         .unwrap_or_else(|| current_tab_id.clone());
+    // The station layout places an external board's live ingest status card.
+    let live_ingest_status = selected_subtab_ref.and_then(|s| s.live_ingest_status.clone());
     rsx! {
+        if let Some(board) = live_ingest_status {
+            // Remounted after a reconnect: its request owner retires with the
+            // old connection and a fresh one keeps polling.
+            for view_key in [crate::telemetry_dashboard::station_mode_observer::connection_view_key()] {
+                crate::telemetry_dashboard::data::live_ingest_status::LiveIngestStatusCard { key: "{board}-{view_key}", board: board.clone() }
+            }
+        }
         DataSummarySection {
             theme: theme.clone(),
             summary_items: summary_items.clone(),

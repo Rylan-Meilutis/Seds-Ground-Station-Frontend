@@ -280,6 +280,7 @@ impl Overview {
                 channel_formatters: None,
                 show_min_max: None,
                 display_filter: None,
+                live_ingest_status: None,
             }]),
         })
     }
