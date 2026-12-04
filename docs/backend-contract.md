@@ -1748,6 +1748,14 @@ tile out of range) the marker is on the ground. A station's GPS altitude
 (`altitude_m` from `GET /api/antenna/status`) places nothing and is not shown:
 an antenna on a roof with a receiver's 5-15 m vertical error read as "42 m above
 ground", which is the GPS, not the station, being in the air.
+Each station has its own icon, the same in 2D (the MapLibre badge and the
+raster fallback's) and 3D (the badge and the model on the ground): the ground
+station is a dish on a small building, the pad a launch tower with its rocket,
+the RRLS a relay mast with radio waves (`STATION_GLYPHS` in `map-3d.js`,
+`GS26_STATION_GLYPHS` in `static/ground_map/`, original 24 px stroke drawings;
+the badge stays solid teal for a live position and dashed amber for a saved
+one). A station role the app has no icon for shows its name alone. The watch
+maps draw stations as coloured dots, not icons.
 The viewer (the device's GPS altitude) and the live rocket stand at their real
 height in 3D, each converted to the terrain's datum (orthometric, EGM96: the
 DEM's) by `station_ui/rendering/three/terrain.js`. Ellipsoid heights (Android, the

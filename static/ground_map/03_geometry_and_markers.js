@@ -372,26 +372,49 @@ function rocketCourseDeg(points, minM = 5) {
     return NaN;
 }
 
-// Live station GPS: solid badge. Saved fallback: dashed amber outline.
-function createStationIconImage(label, live) {
-    return createMarkerCanvas(64, (ctx, size) => {
-        ctx.clearRect(0, 0, size, size);
-        const x = 4, y = size * 0.5 - 13, w = size - 8, h = 26;
-        ctx.fillStyle = live ? "#0f766e" : "rgba(15, 23, 42, 0.88)";
-        ctx.strokeStyle = live ? "#f8fafc" : "#fbbf24";
-        ctx.lineWidth = 2;
-        if (!live && typeof ctx.setLineDash === "function") ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.rect(x, y, w, h);
-        ctx.fill();
-        ctx.stroke();
-        if (typeof ctx.setLineDash === "function") ctx.setLineDash([]);
-        ctx.fillStyle = "#f8fafc";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.font = "bold 14px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
-        ctx.fillText(label, size * 0.5, size * 0.5 + 1);
-    });
+// Live station GPS: solid badge. Saved fallback: dashed amber outline. The role's glyph
+// (GS26_STATION_GLYPHS) before its name, as on the 3D map's badges.
+const STATION_ICON_SIZE = [80, 32];
+function createStationIconImage(label, live, role) {
+    const [width, height] = STATION_ICON_SIZE;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = "bold 14px system-ui, -apple-system, BlinkMacSystemFont, sans-serif";
+    const glyph = GS26_STATION_GLYPHS[role] && typeof Path2D === "function" ? GS26_STATION_GLYPHS[role] : "";
+    const text = Math.ceil(ctx.measureText(label).width || label.length * 8), inner = text + (glyph ? 20 : 0) + 12;
+    const w = Math.min(width - 4, Math.max(40, inner)), h = 26, x = (width - w) / 2, y = (height - h) / 2;
+    ctx.fillStyle = live ? "#0f766e" : "rgba(15, 23, 42, 0.88)";
+    ctx.strokeStyle = live ? "#f8fafc" : "#fbbf24";
+    ctx.lineWidth = 2;
+    if (!live && typeof ctx.setLineDash === "function") ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.stroke();
+    if (typeof ctx.setLineDash === "function") ctx.setLineDash([]);
+    let tx = width * 0.5;
+    if (glyph) {
+        // 16 px glyph, stroked like the 3D badge's SVG.
+        const gx = x + (w - (16 + 4 + text)) / 2;
+        ctx.save();
+        ctx.translate(gx, height * 0.5 - 8);
+        ctx.scale(16 / 24, 16 / 24);
+        ctx.strokeStyle = "#f8fafc";
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.stroke(new Path2D(glyph));
+        ctx.restore();
+        tx = gx + 20 + text / 2;
+    }
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, tx, height * 0.5 + 1);
+    return ctx.getImageData(0, 0, width, height);
 }
 
 function ensureMapMarkerImages() {
@@ -400,7 +423,7 @@ function ensureMapMarkerImages() {
         for (const live of [true, false]) {
             const id = stationIconImageId(role, live);
             if (!groundMap.hasImage(id)) {
-                groundMap.addImage(id, createStationIconImage(STATION_LABELS[role], live), {pixelRatio: 1});
+                groundMap.addImage(id, createStationIconImage(STATION_LABELS[role], live, role), {pixelRatio: 1});
             }
         }
     }

@@ -161,6 +161,17 @@ function rememberRasterFallbackView() {
 function createRasterFallbackMarker(parent, label, color, left, top, station) {
     const marker = document.createElement("div");
     marker.textContent = label;
+    if (station && GS26_STATION_GLYPHS[station.role] && typeof document.createElementNS === "function" && typeof marker.prepend === "function") {
+        // The role's glyph before its name, as on the MapLibre badge and the 3D map.
+        const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+        for (const [k, v] of Object.entries({viewBox: "0 0 24 24", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"})) svg.setAttribute(k, v);
+        path.setAttribute("d", GS26_STATION_GLYPHS[station.role]);
+        svg.appendChild(path);
+        marker.prepend(svg);
+        marker.style.display = "flex";
+        marker.style.alignItems = "center";
+        marker.style.gap = "4px";
+    }
     if (station) {
         marker.style.padding = "2px 6px";
         marker.style.background = station.live ? "#0f766e" : "rgba(15, 23, 42, 0.88)";
