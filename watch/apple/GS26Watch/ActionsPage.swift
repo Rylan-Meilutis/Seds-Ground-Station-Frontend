@@ -29,12 +29,15 @@ import WatchCore
 /// Text has fixed point sizes, so no Dynamic Type size moves anything.
 /// Logic: WatchCore `actionGridPages(_:area:)`, `ActionGridLayout`,
 /// `ActionsLock`.
+///
+/// DEBUG builds: `GS26_DEBUG_SUB=<n>` in the launch environment opens the
+/// n-th screen (0-based) when the tab first appears (`DebugLaunch`).
 struct ActionsPage: View {
     let page: Page
     /// This tab is on screen.
     let visible: Bool
 
-    @State private var selection = 0
+    @State private var selection = DebugLaunch.actionsScreen ?? 0
 
     var body: some View {
         // The whole screen: the title row starts below the time and the

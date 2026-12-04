@@ -1589,7 +1589,9 @@ behaves like `ios_deploy` (no launch) and the Wear actions like
 launches what it installs, like `ios_sim_deploy`. The Apple Watch actions install
 only the watch app unless `with_ios` is given. Each action
 builds first; add `existing` to reuse the last build and `debug` for a debug
-build.
+build. A debug Apple Watch build opens a given tab and Actions screen at
+launch from `GS26_DEBUG_TAB` / `GS26_DEBUG_SUB` (simulator audits; `watch/apple/README.md`
+"Debug launch hook"); release builds have no such hook.
 
 Each action (and each `--target watchos*|wearos*` build) first checks its
 tools and stops before any build work if one is missing, printing the install

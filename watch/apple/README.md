@@ -85,6 +85,37 @@ The app icon is `GS26Watch/Assets.xcassets/AppIcon.appiconset`: one
 `python3 scripts/generate_watch_icons.py`, which also writes the Wear OS
 launcher foregrounds. Rerun it after changing `assets/icon_1024x1024.png`.
 
+## Debug launch hook
+
+DEBUG builds read two launch environment variables, so a simulator audit
+can open any tab, and any screen of the Actions tab, without tapping
+(`GS26Watch/DebugLaunch.swift`; Xcode 27 on the Mac has no Simulator.app).
+Release builds compile neither the reads nor the hook.
+
+* `GS26_DEBUG_TAB`: `dashboard`, `data`, `settings`, `search`, a page id
+  (`actions`, `compass`, ...) or a page kind (`actions`, `compass` or `map`,
+  `voice`, `cycle`). Opened once, as soon as that tab exists (page tabs arrive
+  with the phone's first snapshot); RootView.
+* `GS26_DEBUG_SUB`: the Actions tab's screen to open first, 0-based;
+  ActionsPage.
+
+With `simctl`, prefix them with `SIMCTL_CHILD_`:
+
+```sh
+# Actions tab, fifth screen (0-based 4)
+SIMCTL_CHILD_GS26_DEBUG_TAB=actions SIMCTL_CHILD_GS26_DEBUG_SUB=4 \
+  xcrun simctl launch --terminate-running-process booted com.UBSEDS.GS26.watchkitapp
+xcrun simctl io booted screenshot actions-4.png
+# Settings, then the map
+SIMCTL_CHILD_GS26_DEBUG_TAB=settings \
+  xcrun simctl launch --terminate-running-process booted com.UBSEDS.GS26.watchkitapp
+SIMCTL_CHILD_GS26_DEBUG_TAB=map \
+  xcrun simctl launch --terminate-running-process booted com.UBSEDS.GS26.watchkitapp
+```
+
+In Xcode: Product › Scheme › Edit Scheme › Run › Arguments › Environment
+Variables.
+
 ## Tests
 
 The core logic is a plain Swift package and runs on macOS or Linux:
