@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 import WatchCore
 
 /// Recovery compass: arrow to the selected target, distance, bearing and
@@ -65,6 +66,16 @@ struct CompassPage: View {
     /// Rotate control: where the finger was last, nil before it moves.
     @State private var turnFrom: CGPoint?
     @FocusState private var crownFocused: Bool
+    /// The view's tiles (`MapBackground`). Fetched when the view changes and
+    /// also while it stands still: without a watch fix the map is centred on
+    /// a target that never moves (the saved ground station), so a fetch
+    /// skipped while the page was off screen (the pager lays out its
+    /// neighbours) or before the direct link was set up, or a tile the
+    /// station did not serve yet, would otherwise never be asked for again.
+    @State private var viewTiles: [String] = []
+    /// While the map is on screen, missing view tiles are asked for again
+    /// this often (each tile at most once a minute, `fetchMissingTiles`).
+    private static let tileRetrySeconds: UInt64 = 10
 
     /// The map buttons; `CompassLayout` keeps the text clear of them.
     private static let controls = CompassControls(size: 28, step: 34, leftMargin: 6, rightMargin: 6)
@@ -161,6 +172,32 @@ struct CompassPage: View {
             crownFocused = visible
             if !visible { endDrag() }
         }
+        // The view's tiles also when nothing moves (no watch GPS): on
+        // screen, then every few seconds while some are missing.
+        .task(id: visible) {
+            while visible && !Task.isCancelled {
+                let keys = viewTiles.isEmpty ? pendingTiles(nowMs: currentTimeMs()) : viewTiles
+                if !keys.isEmpty { link.fetchMissingTiles(keys) }
+                try? await Task.sleep(nanoseconds: Self.tileRetrySeconds * 1_000_000_000)
+            }
+        }
+    }
+
+    /// The tiles a map centred like this page's would need, for a page that
+    /// draws no map yet (no tile cached and a working compass): centred on
+    /// the watch, or without a fix on the selected target (the saved ground
+    /// station), at the fitted zoom, the whole screen.
+    private func pendingTiles(nowMs: Int64) -> [String] {
+        guard link.settings?.map.enabled ?? true else { return [] }
+        let user = userPosition(nowMs: nowMs)
+        let targets = link.compassDisplays(reading: reading(user), nowMs: nowMs)
+        guard let target = targets.first(where: { $0.id == selectedId }) ?? targets.first,
+              let center = camera.viewCenter(user: followPoint(selected: target.id, user: user))
+        else { return [] }
+        let zoom = camera.viewZoom(fit: fittedZoom(distanceM: target.distanceM, user: user), range: zoomRange)
+        let bounds = WKInterfaceDevice.current().screenBounds
+        return MapTiles.visibleTiles(lat: center.lat, lon: center.lon, zoom: zoom, width: Double(bounds.width),
+                                     height: Double(bounds.height)).tiles.map(\.tile.key)
     }
 
     /// Crown range for the selected target's fitted zoom now.
@@ -295,7 +332,10 @@ struct CompassPage: View {
                                     centerOffsetY: centerOffsetY, userFromPhone: user?.source == .phone),
                 markers: markers,
                 size: size,
-                onVisible: { keys in if visible { link.fetchMissingTiles(keys) } }
+                onVisible: { keys in
+                    viewTiles = keys
+                    if visible { link.fetchMissingTiles(keys) }
+                }
             )
             // One finger on the map, as in a maps app: a drag pans it and
             // stops following, a drag from the left or right edge changes
@@ -443,10 +483,10 @@ struct CompassPage: View {
             MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
                               cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center)
         }
-        // On the map: one hint that needs the user, else (nothing to draw
-        // here) the tile hint, as the one short status line.
+        // On the map, one short line: why the map is black first (no tiles
+        // for the view), else a hint that needs the user.
         let icons = onMap ? CompassLayout.icons(tileHint: nil, compass: location.headingAvailable) : []
-        let hint = onMap ? (mapHint(t, user: user) ?? tileHint.map { MapHint($0, true) }) : nil
+        let hint = onMap ? (tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user)) : nil
         let wanted = onMap
             ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
                                      status: status != nil || !icons.isEmpty)

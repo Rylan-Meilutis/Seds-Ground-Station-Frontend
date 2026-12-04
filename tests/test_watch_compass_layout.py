@@ -147,11 +147,34 @@ class CompassLayoutUse(unittest.TestCase):
                       read(WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core/CompassLayoutVectorsTest.kt"))
 
     def test_no_black_map_without_a_line_saying_why(self):
-        # The tile hint is the one status line when the map has nothing to draw.
+        # When no tile covers the view, the tile hint is the one status line,
+        # ahead of "Waiting for watch GPS" (the map is black for want of tiles).
         page = read(APPLE / "GS26Watch/CompassPage.swift")
-        self.assertIn("mapHint(t, user: user) ?? tileHint.map { MapHint($0, true) }", page)
+        self.assertIn("tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user)", page)
         wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
-        self.assertIn("val hint = userHint ?: tileHint?.let { it to Amber }", wear)
+        self.assertIn("val hint = tileHint?.let { it to Amber } ?: userHint", wear)
+
+    def test_view_tiles_never_wait_for_a_watch_gps_fix(self):
+        """Without a watch fix the map is centred on the selected target (the
+        saved ground station), and its tiles are asked for while the page is on
+        screen, every few seconds while missing, not only when the view moves;
+        a page with no map yet asks for the tiles a map there would need."""
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        self.assertIn("user?.position ?? targetPosition(id, user: user)", page)
+        task = page[page.index(".task(id: visible) {"):]
+        task = task[:task.index("\n    }\n")]
+        self.assertIn("viewTiles.isEmpty ? pendingTiles(nowMs: currentTimeMs()) : viewTiles", task)
+        self.assertIn("link.fetchMissingTiles(keys)", task)
+        self.assertIn("viewTiles = keys", page)
+        pending = page[page.index("private func pendingTiles(nowMs: Int64)"):]
+        pending = pending[:pending.index("\n    }\n")]
+        self.assertIn("followPoint(selected: target.id, user: user)", pending)
+        self.assertNotIn("location.", pending)
+        wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
+        self.assertIn("val mapCenter = camera.viewCenter(userPos ?: selectedPos)", wear)
+        self.assertIn("val keys = viewTiles.ifEmpty { fallbackTiles }", wear)
+        self.assertIn("delay(MAP_TILE_RETRY_MS)", wear)
+        self.assertIn("viewTiles = keys", wear)
 
     def test_watch_fetches_missing_tiles_whenever_the_direct_link_is_set_up(self):
         link = read(APPLE / "GS26Watch/PhoneLink.swift")

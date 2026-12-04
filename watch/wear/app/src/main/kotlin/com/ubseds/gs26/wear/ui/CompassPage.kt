@@ -83,6 +83,8 @@ import com.ubseds.gs26.wear.core.ScreenOffset
 import com.ubseds.gs26.wear.core.TwoFingerStep
 import com.ubseds.gs26.wear.hasHeadingSensor
 import kotlin.math.floor
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 
 /**
  * Recovery compass. The watch's own GPS and rotation-vector sensor run only
@@ -168,6 +170,13 @@ fun CompassPage(
     }
     var selectedId by rememberSaveable { mutableStateOf(targets.first().id) }
     var camera by rememberSaveable(stateSaver = CameraSaver) { mutableStateOf(MapCamera()) }
+    // The view's tiles (MapLayer). They are fetched when the view changes,
+    // and also while it stands still: without a watch fix the map is centred
+    // on a target that never moves (the saved ground station), so a fetch
+    // skipped while the page was off screen (the pager composes its
+    // neighbours) or before the direct link was set up, or a tile the
+    // station did not serve yet, would otherwise never be asked for again.
+    var viewTiles by remember { mutableStateOf(emptyList<String>()) }
     val selected = targets.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
     fun step(by: Int) {
         selectedId = targets[(selected + by).mod(targets.size)].id
@@ -202,6 +211,25 @@ fun CompassPage(
     val zoom = camera.viewZoom(fitZoom, zoomRange)
     val rotation = camera.rotationDeg(headingTrue)
     val showMap = MapCamera.showsMap(settings.map.enabled, mapCenter != null, cachedKeys.isNotEmpty(), compassWorks)
+    // A page that draws no map yet (no tile cached and a working compass)
+    // still asks for the tiles a map here would need, so the map can appear.
+    val density = LocalDensity.current
+    val screen = LocalConfiguration.current
+    val pendingTiles = if (!showMap && settings.map.enabled && mapCenter != null) {
+        val w = with(density) { screen.screenWidthDp.dp.toPx() }.toDouble()
+        val h = with(density) { screen.screenHeightDp.dp.toPx() }.toDouble()
+        MapTiles.visibleTiles(mapCenter.lat, mapCenter.lon, zoom, w, h).tiles.map { it.tile.key }
+    } else {
+        emptyList()
+    }
+    val fallbackTiles by rememberUpdatedState(pendingTiles)
+    LaunchedEffect(visible) {
+        while (visible) {
+            val keys = viewTiles.ifEmpty { fallbackTiles }
+            if (keys.isNotEmpty()) link.fetchMissingTiles(keys)
+            delay(MAP_TILE_RETRY_MS)
+        }
+    }
     val haptics = LocalView.current
     fun zoomBy(levels: Double) {
         val offset = MapCamera.clampedOffset(camera.zoomOffset + levels, fitZoom, zoomRange)
@@ -296,7 +324,10 @@ fun CompassPage(
                     bearingTrueDeg = view.bearingTrueDeg, headingTrueDeg = headingTrue, userFromPhone = fromPhone,
                 ),
                 markers = markers,
-                onVisible = { keys -> if (visible) link.fetchMissingTiles(keys) },
+                onVisible = { keys ->
+                    viewTiles = keys
+                    if (visible) link.fetchMissingTiles(keys)
+                },
             )
         }
         val allow: @Composable () -> Unit = {
@@ -309,8 +340,8 @@ fun CompassPage(
             }
         }
         if (showMap) {
-            // One hint that needs the user, else (the map has nothing to draw
-            // here) the tile hint, in one short line; no compass is an icon.
+            // One short line: why the map is black first (no tiles for the
+            // view), else a hint that needs the user; no compass is an icon.
             val userHint = when {
                 !permitted && !fromPhone -> null
                 fromPhone -> "Phone GPS · no watch fix" to Amber
@@ -322,7 +353,7 @@ fun CompassPage(
             val tileHint = mapCenter?.let {
                 MapTiles.tileHint(settings.map.enabled, manifest, cachedKeys, MapTiles.covers(cachedKeys, it.lat, it.lon, zoom), it)
             }
-            val hint = userHint ?: tileHint?.let { it to Amber }
+            val hint = tileHint?.let { it to Amber } ?: userHint
             MapText(
                 view, targets.size, banners.firstOrNull(), hint,
                 icons = CompassLayout.icons(null, headingAvailable),
@@ -490,6 +521,9 @@ private const val DOTS_DP = 20.0
 
 /** The opt-in page buttons under the map, dp. */
 private const val FOOTER_DP = 60f
+
+/** While the map is on screen, missing view tiles are asked for again this often (each at most once a minute). */
+private const val MAP_TILE_RETRY_MS = 10_000L
 
 /** Without the map: the arrow round the rim and the text in the middle. */
 @Composable

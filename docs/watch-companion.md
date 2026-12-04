@@ -1174,9 +1174,10 @@ settings) but never got a tile.
   platforms): the target name (a › when there are more targets) and one
   link banner (the first of DEMO, the station, the phone link, the direct
   link; the other pages stack them all) above the buttons; below them the
-  distance once it is known, and at most one short status line: a hint that
-  needs the user (phone GPS, waiting for GPS, look around, calibrate), else,
-  when no tile covers the view, the tile hint ("No map tiles yet", …), else
+  distance once it is known, and at most one short status line: when no
+  tile covers the view, the tile hint ("No map tiles yet", "Map tiles: 3 of
+  40 received", …: why the map is black comes first), else a hint that
+  needs the user (phone GPS, waiting for GPS, look around, calibrate), else
   "Stale · saved position" / "Predicted" (with the small struck-through
   no-compass icon), else the bearing · fix-age line (`bearing_line`
   vectors): "152° SE true · fix 1s" ("mag" for magnetic north). While the
@@ -1222,7 +1223,15 @@ settings) but never got a tile.
   current view from `GET /tiles/{z}/{x}/{y}.jpg` with its watch token
   (allowed read-only for watch tokens by the GS scope, GroundStation26
   `docs/backend/watch-direct.md`), at most six at a time, a tile the
-  station lacks not again for a minute. They go into the same cache as the
+  station lacks not again for a minute. The view's tiles are asked for when
+  the view changes and, while the map page is on screen, again every 10 s
+  while some are missing, so a still view gets its tiles too: without a
+  watch fix the map is centred on the selected target (the saved ground
+  station), which never moves, and a fetch skipped while the page was off
+  screen (the pager lays out its neighbours) or before the direct link was
+  set up used to be the last one. A page that draws no map yet (nothing
+  cached and a working compass) asks for the tiles a map centred there would
+  need. Nothing about which tiles are fetched depends on a watch GPS fix. They go into the same cache as the
   phone's (least recently used first out). The Apple Watch logs each one
   (Console: subsystem `com.ubseds.gs26.watch`, category `tiles`, "direct
   tile z/x/y: N bytes" or "none"), next to the manifest and tile-report
