@@ -40,6 +40,7 @@ use boards::{
 use calibration::calibration_tab;
 pub(crate) use data::display_filter;
 pub(crate) use data::over_range;
+pub(crate) use data::sensor_freshness;
 use data::{custom_dashboard, data_groups, detailed_tab, raw_streams_tab};
 pub use data::{data_chart, data_tab};
 use firmware::{dac_sim_patch, firmware_sim_panel, firmware_update_tab};

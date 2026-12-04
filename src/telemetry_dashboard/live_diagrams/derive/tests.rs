@@ -201,7 +201,8 @@ fn stale_data_greys_out_with_its_age_and_never_animates() {
     let state = derive(&topology, &fake);
     assert_eq!(state.edges["n2_branch"].flow, Flow::Unknown);
     let pt = &state.readings["tank_pt"];
-    assert!(pt.stale && pt.text.starts_with("200 psi"), "{pt:?}");
+    // The shared sensor rule: no data, the last value only after it.
+    assert!(pt.stale && pt.text == "No data · last 200 psi", "{pt:?}");
     assert_eq!(format_age(pt.age_ms.unwrap()), "12 s");
     // Never reported: unknown valves and a missing reading.
     let state = derive(&topology, &Fake::default());

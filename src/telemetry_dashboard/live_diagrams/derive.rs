@@ -604,14 +604,7 @@ pub(crate) fn derive(topology: &Topology, inputs: &dyn Inputs) -> DiagramState {
 }
 
 pub(crate) fn format_age(age_ms: i64) -> String {
-    let s = age_ms.max(0) / 1000;
-    if s < 60 {
-        format!("{s} s")
-    } else if s < 3600 {
-        format!("{} min", s / 60)
-    } else {
-        format!("{} h", s / 3600)
-    }
+    crate::telemetry_dashboard::sensor_freshness::format_age(age_ms)
 }
 
 pub(crate) fn reading_state(
@@ -647,7 +640,7 @@ pub(crate) fn reading_state(
     if let Value::OverRange(state) = value {
         // Never a number and never a stale number; no unit, no warn limits.
         return ReadingState {
-            text: state.text().into(),
+            text: stale_text(state.text().into(), resolved.stale),
             stale: resolved.stale,
             missing: false,
             warn: false,
@@ -686,18 +679,35 @@ pub(crate) fn reading_state(
             || reading.warn_below.is_some_and(|limit| v <= limit)
     });
     ReadingState {
-        text: if resolved.assumed {
-            format!("≈ {text}")
-        } else {
-            text
-        },
+        text: stale_text(
+            if resolved.assumed {
+                format!("≈ {text}")
+            } else {
+                text
+            },
+            resolved.stale,
+        ),
+        // A stale reading is no data: never shown as a warning.
+        warn: warn && !resolved.stale,
         stale: resolved.stale,
         missing: false,
-        warn,
         assumed: resolved.assumed,
         age_ms: resolved.age_ms,
         over_range: false,
         lost: false,
+    }
+}
+
+/// The shared sensor rule (`sensor_freshness`): a stale reading is "No
+/// data", its last value secondary; the age follows (`shown.rs`).
+fn stale_text(text: String, stale: bool) -> String {
+    if stale {
+        format!(
+            "{} · last {text}",
+            crate::telemetry_dashboard::sensor_freshness::NO_DATA_TEXT
+        )
+    } else {
+        text
     }
 }
 

@@ -7,8 +7,8 @@
 //! Nothing here is fetched: the layout already carries it.
 
 use super::layout::{
-    ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, StandIn,
-    WatchItemBinding,
+    ChannelStatusBinding, ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig,
+    LiveSummaryItem, StandIn, WatchItemBinding,
 };
 use std::sync::{PoisonError, RwLock};
 
@@ -23,6 +23,7 @@ struct Bindings {
     watch_items: Vec<WatchItemBinding>,
     live_summary: Vec<LiveSummaryItem>,
     stand_ins: Vec<StandIn>,
+    channel_statuses: Vec<ChannelStatusBinding>,
 }
 
 static BINDINGS: RwLock<Bindings> = RwLock::new(Bindings {
@@ -31,6 +32,7 @@ static BINDINGS: RwLock<Bindings> = RwLock::new(Bindings {
     watch_items: Vec::new(),
     live_summary: Vec::new(),
     stand_ins: Vec::new(),
+    channel_statuses: Vec::new(),
 });
 
 /// Adopts `layout`'s bindings (each absent one reverts to built-in).
@@ -41,6 +43,7 @@ pub(crate) fn configure(layout: &LayoutConfig) {
     bindings.watch_items = layout.watch_items.clone();
     bindings.live_summary = layout.live_summary.clone();
     bindings.stand_ins = layout.stand_ins.clone();
+    bindings.channel_statuses = layout.channel_statuses.clone();
 }
 
 /// The layout's stand-ins (channel shown from another board's while silent).
@@ -50,7 +53,10 @@ pub(crate) fn stand_ins() -> Vec<StandIn> {
 
 #[cfg(test)]
 pub(crate) fn set_stand_ins_for_test(stand_ins: Vec<StandIn>) {
-    BINDINGS.write().unwrap_or_else(PoisonError::into_inner).stand_ins = stand_ins;
+    BINDINGS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .stand_ins = stand_ins;
 }
 
 fn read<T>(f: impl FnOnce(&Bindings) -> T) -> T {
@@ -171,6 +177,34 @@ pub(crate) fn watch_channels(id: &str) -> Option<Vec<Channel>> {
 
 /// The lock-screen live status readings the station named (none when its
 /// layout names none: the app has no built-in list).
+/// The layout's status channel for a reading, if it names one
+/// (`super::super::sensor_freshness`).
+pub(crate) fn channel_status_for(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<ChannelStatusBinding> {
+    read(|b| channel_status_in(&b.channel_statuses, data_type, sender_id, index))
+}
+
+fn channel_status_in(
+    statuses: &[ChannelStatusBinding],
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<ChannelStatusBinding> {
+    statuses
+        .iter()
+        .find(|s| {
+            s.data_type == data_type
+                && s.index == index
+                && s.sender_id
+                    .as_deref()
+                    .is_none_or(|sender| sender_id.is_none_or(|own| own == sender))
+        })
+        .cloned()
+}
+
 pub(crate) fn live_summary() -> Vec<LiveSummaryItem> {
     read(|b| b.live_summary.clone())
 }
@@ -261,6 +295,28 @@ mod tests {
         // `layout::vehicle_binding_tests` checks they equal the built-in text);
         // the flight layout names none, so the built-in text stays.
         assert!(layout.actions_tab.controls.is_empty());
+        // The DAQ chamber pressure has the station's "No sensor" status.
+        let chamber = channel_status_in(
+            &layout.channel_statuses,
+            "COMBUSTION_CHAMBER_PRESSURE",
+            Some("DAQ"),
+            0,
+        )
+        .expect("chamber status binding");
+        assert_eq!(chamber.status.data_type, "COMBUSTION_CHAMBER_SENSOR_STATUS");
+        assert_eq!(
+            chamber.labels.get("1").map(String::as_str),
+            Some("No sensor")
+        );
+        assert!(
+            channel_status_in(
+                &layout.channel_statuses,
+                "COMBUSTION_CHAMBER_PRESSURE",
+                Some("HTFP"),
+                0
+            )
+            .is_none()
+        );
         // The lock-screen readings are the station's choice, with labels and units.
         assert!(!layout.live_summary.is_empty() && layout.live_summary.len() <= 4);
         assert!(

@@ -67,7 +67,9 @@ try {
    assert.match(after,/Max[^\n]*441|Max[\s\S]*441/,'history extrema cannot roll back');
    // A snapshot may preserve an old value but cannot renew its original age.
    await page.waitForTimeout(Math.max(0,t1+10500-Date.now()));
-   assert.match(await card.innerText(),/Stale/i,'quiet original observation stays visibly stale');
+   // The shared sensor rule: a stale reading is "No data", its value only as a note.
+   assert.equal(await card.locator('.gs26-card-value').innerText(),'No data','quiet original observation stays visibly stale');
+   assert.match(await card.innerText(),/last 441\.00 kg, 1\d s ago/,'the last value stays as a note with its original age');
    assert(responses.at(-1).every(r=>r.timestamp_ms===t0&&r.source_timestamp_ms===t0&&r.received_timestamp_ms===t0));
   }
   assert.deepEqual(errors,[]);assert.deepEqual(commands,[]);

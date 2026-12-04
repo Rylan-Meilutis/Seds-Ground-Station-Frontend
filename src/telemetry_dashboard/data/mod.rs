@@ -14,3 +14,4 @@ pub(crate) mod live_ingest_status;
 pub(crate) mod over_range;
 pub(super) mod positions_card;
 pub(super) mod raw_streams_tab;
+pub(crate) mod sensor_freshness;

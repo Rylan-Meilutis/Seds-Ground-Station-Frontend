@@ -167,14 +167,33 @@ pub(super) fn TelemetryCard(
     // (telemetry_runtime::stand_in): label it with the row's real sender.
     let (src_type, src_sender, src_index) = (
         card.data_type.clone(),
-        row.as_ref().map_or_else(|| card.sender.clone(), |r| r.sender_id.clone()),
+        row.as_ref()
+            .map_or_else(|| card.sender.clone(), |r| r.sender_id.clone()),
         card.index,
     );
-    let age = row.as_ref().map(|r| {
+    let received = row.as_ref().map(super::super::telemetry_row_received_ms);
+    let age = received.map(|received| {
         super::super::current_wallclock_ms()
-            .saturating_sub(r.received_timestamp_ms)
+            .saturating_sub(received)
             .max(0)
     });
+    use super::super::sensor_freshness as freshness;
+    // The shared sensor rule: a station status label ("No sensor") stands
+    // in for the number, and a stale reading is "No data".
+    let status_label = if aggregate {
+        None
+    } else {
+        received.and_then(|received| {
+            freshness::status_label(
+                &src_type,
+                (!src_sender.is_empty()).then_some(src_sender.as_str()),
+                src_index,
+                received,
+            )
+        })
+    };
+    let stale =
+        !aggregate && age.is_some_and(|age| freshness::is_stale(age, freshness::SENSOR_STALE_MS));
     // A live over-range channel shows OVR, never a number (the value is null).
     let over_range = if aggregate {
         None
@@ -227,6 +246,15 @@ pub(super) fn TelemetryCard(
         })
         .unwrap_or_else(|| "—".into());
     let text = over_range.map_or(text, |state| state.text().to_string());
+    let text = status_label.clone().unwrap_or(text);
+    let shown = freshness::shown(
+        &text,
+        if aggregate { None } else { age },
+        freshness::SENSOR_STALE_MS,
+    );
+    let text = shown.main.clone();
+    // A number to draw (bar, gauge, unit): a fresh reading only.
+    let drawn = value.filter(|_| !stale && status_label.is_none());
     // Reserve a stable numeric slot so changing digits do not move adjacent pins.
     // Keep full precision; unusually long values remain horizontally scrollable.
     let compact_number = value
@@ -239,12 +267,37 @@ pub(super) fn TelemetryCard(
         })
         .unwrap_or_else(|| "—".into());
     let compact_number = over_range.map_or(compact_number, |state| state.text().to_string());
+    let compact_number = if stale || status_label.is_some() {
+        text.clone()
+    } else {
+        compact_number
+    };
     let compact_details = match over_range {
         Some(state) => pinned_details(&card, None, age).replacen("No sample", state.title(), 1),
         None => pinned_details(&card, value, age),
     };
-    let compact_stale = age.is_none_or(|age| age > 10000);
-    let fraction = value
+    let compact_stale = age.is_none() || stale;
+    let freshness_text = match (age, shown.note.as_deref()) {
+        (Some(_), Some(note)) if stale => format!(
+            "{note}{}",
+            if src_sender.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", src_sender)
+            }
+        ),
+        (Some(ms), _) => format!(
+            "{}s ago{}",
+            ms / 1000,
+            if src_sender.is_empty() {
+                String::new()
+            } else {
+                format!(" · {}", src_sender)
+            }
+        ),
+        (None, _) => "Waiting for telemetry".to_string(),
+    };
+    let fraction = drawn
         .map(|v| ((v - card.min) / (card.max - card.min)).clamp(0.0, 1.0))
         .unwrap_or(0.0);
     let geometry = if card.display == "trend" {
@@ -282,11 +335,11 @@ pub(super) fn TelemetryCard(
         div {class:"gs26-card-value",style:if compact {"font-size:13px;display:inline-flex;flex-wrap:nowrap;align-items:baseline;gap:4px;min-width:0;max-width:100%;"} else {"font-size:24px;font-variant-numeric:tabular-nums;"},
             if compact {
                 span {class:"gs26-pinned-number",style:if card.display == "state" {"flex:0 1 auto;min-width:0;max-inline-size:18ch;overflow-x:auto;white-space:nowrap;font-variant-numeric:tabular-nums;"} else {"flex:0 0 10ch;inline-size:10ch;min-inline-size:10ch;max-inline-size:10ch;overflow-x:auto;white-space:nowrap;font-variant-numeric:tabular-nums;"},super::super::over_range::ValueText {text:compact_number.clone()}}
-                if card.display != "state" && value.is_some() {span {class:"gs26-pinned-unit",style:"flex:0 0 auto;white-space:nowrap;","{card.unit}"}}
+                if card.display != "state" && drawn.is_some() {span {class:"gs26-pinned-unit",style:"flex:0 0 auto;white-space:nowrap;","{card.unit}"}}
             } else {super::super::over_range::ValueText {text:text.clone()}}
         }
-        if !compact && value.is_some() && card.display=="bar" {progress {value:fraction as f64,max:1,style:"width:100%;height:20px;"}}
-        if !compact && value.is_some() && card.display=="gauge" {div {role:"img","aria-label":text.clone(),style:"width:70px;height:70px;border-radius:50%;background:conic-gradient(#38bdf8 {fraction*360.0}deg,#334155 0);",div {style:"position:relative;top:12px;left:12px;width:46px;height:46px;border-radius:50%;background:#0f172a;"}}}
+        if !compact && drawn.is_some() && card.display=="bar" {progress {value:fraction as f64,max:1,style:"width:100%;height:20px;"}}
+        if !compact && drawn.is_some() && card.display=="gauge" {div {role:"img","aria-label":text.clone(),style:"width:70px;height:70px;border-radius:50%;background:conic-gradient(#38bdf8 {fraction*360.0}deg,#334155 0);",div {style:"position:relative;top:12px;left:12px;width:46px;height:46px;border-radius:50%;background:#0f172a;"}}}
         if !compact && has_trend && card.display=="trend" {svg {view_box:"0 0 260 60",style:"width:100%;height:60px;",role:"img","aria-label":format!("{} {} history",card.label,if aggregate {"launch"}else{"live 60 second"}),path {d:geometry.path,fill:"none",stroke:"#38bdf8",stroke_width:"2"}
             for (index,(x,y)) in geometry.isolated.iter().enumerate() {circle {key:"point-{index}",cx:"{x}",cy:"{y}",r:"2",fill:"#38bdf8"}}
         }}
@@ -299,8 +352,8 @@ pub(super) fn TelemetryCard(
             }
         } else if compact {
             if compact_stale {span {class:"gs26-pinned-stale",style:"color:#fbbf24;flex:0 0 auto;font-size:10px;",aria_label:if age.is_some(){"Stale telemetry"}else{"No telemetry"},"●"}}
-        } else if age.is_some() || !sources_waiting(&section_sources) {small {class:"gs26-card-freshness",style:format!("color:{};",if age.is_none_or(|a|a>10000){"#fbbf24"}else{"#94a3b8"}),
-            if let Some(ms)=age {if ms>10000 {"Stale · "} "{ms/1000}s ago" if !src_sender.is_empty() {" · {src_sender}"}}else{"Waiting for telemetry"}
+        } else if age.is_some() || !sources_waiting(&section_sources) {small {class:"gs26-card-freshness","data-stale":stale.to_string(),style:format!("color:{};",if age.is_none() || stale {"#fbbf24"}else{"#94a3b8"}),
+            "{freshness_text}"
         }}
     }}
 }
@@ -344,4 +397,3 @@ pub(in crate::telemetry_dashboard) fn HeaderPinSettings() -> Element {
         }
     }}
 }
-

@@ -545,6 +545,12 @@ Snapshot (phone → watch), abridged:
  "phone_fix":{"lat":32.9871,"lon":-106.9712,"age_ms":1500}}
 ```
 
+* A telemetry item older than its stale limit (10 s; 30 s for GPS and the
+  AV battery) has `"text":"No data"`, no `value`, an empty `unit`,
+  `stale: true` and its `age_ms`: the shared sensor rule
+  (backend-contract.md "Sensor readouts"), never the old number. The
+  station's direct status sends the same.
+
 * `phone_fix` is the phone's own GPS position (never a manual position;
   absent without a fix in the last 2 min), for the watch's compass map
   while the watch has no fix of its own (see "Map background"). A direct

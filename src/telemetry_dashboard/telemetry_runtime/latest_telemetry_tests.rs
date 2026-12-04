@@ -779,10 +779,14 @@ fn offscreen_chart_store_profile_smoke() {
 
 #[test]
 fn a_layout_stand_in_fills_a_silent_channel_with_the_source_and_its_sender() {
-    use crate::telemetry_dashboard::layout::{StandIn, WatchChannel};
     use crate::telemetry_dashboard::flight::vehicle_bindings::set_stand_ins_for_test;
+    use crate::telemetry_dashboard::layout::{StandIn, WatchChannel};
     let _latest = super::latest_telemetry_test_guard();
-    let ch = |t: &str, s: &str, i: usize| WatchChannel { data_type: t.into(), sender_id: Some(s.into()), index: i };
+    let ch = |t: &str, s: &str, i: usize| WatchChannel {
+        data_type: t.into(),
+        sender_id: Some(s.into()),
+        index: i,
+    };
     set_stand_ins_for_test(vec![StandIn {
         channel: ch("SI_TEST_CHAMBER", "DAQ", 0),
         source: ch("SI_TEST_LIVE", "HTFP", 4),
@@ -790,19 +794,43 @@ fn a_layout_stand_in_fills_a_silent_channel_with_the_source_and_its_sender() {
     }]);
     let now = crate::telemetry_dashboard::clock::current_wallclock_ms();
     // DAQ silent, HTFP streaming: the DAQ channel shows the HTFP value, sender HTFP.
-    reset_latest_telemetry(&[indexed_test_row(now, "SI_TEST_LIVE", "HTFP", vec![Some(3.8), None, Some(3.8), None, Some(14.7)])]);
+    reset_latest_telemetry(&[indexed_test_row(
+        now,
+        "SI_TEST_LIVE",
+        "HTFP",
+        vec![Some(3.8), None, Some(3.8), None, Some(14.7)],
+    )]);
     let row = latest_telemetry_row("SI_TEST_CHAMBER", Some("DAQ")).expect("stood in");
-    assert_eq!((row.sender_id.as_str(), row.values.first().copied().flatten()), ("HTFP", Some(14.7)));
-    assert_eq!(super::latest_telemetry_value_direct("SI_TEST_CHAMBER", Some("DAQ"), 0), Some(14.7));
+    assert_eq!(
+        (
+            row.sender_id.as_str(),
+            row.values.first().copied().flatten()
+        ),
+        ("HTFP", Some(14.7))
+    );
+    assert_eq!(
+        super::latest_telemetry_value_direct("SI_TEST_CHAMBER", Some("DAQ"), 0),
+        Some(14.7)
+    );
     // A live DAQ value wins.
     reset_latest_telemetry(&[
-        indexed_test_row(now, "SI_TEST_LIVE", "HTFP", vec![None, None, None, None, Some(14.7)]),
+        indexed_test_row(
+            now,
+            "SI_TEST_LIVE",
+            "HTFP",
+            vec![None, None, None, None, Some(14.7)],
+        ),
         indexed_test_row(now, "SI_TEST_CHAMBER", "DAQ", vec![Some(15.0)]),
     ]);
     let row = latest_telemetry_row("SI_TEST_CHAMBER", Some("DAQ")).unwrap();
     assert_eq!((row.sender_id.as_str(), row.values[0]), ("DAQ", Some(15.0)));
     // A stale source stands in for nothing.
-    reset_latest_telemetry(&[indexed_test_row(now - 60_000, "SI_TEST_LIVE", "HTFP", vec![None, None, None, None, Some(14.7)])]);
+    reset_latest_telemetry(&[indexed_test_row(
+        now - 60_000,
+        "SI_TEST_LIVE",
+        "HTFP",
+        vec![None, None, None, None, Some(14.7)],
+    )]);
     assert!(latest_telemetry_row("SI_TEST_CHAMBER", Some("DAQ")).is_none());
     set_stand_ins_for_test(Vec::new());
     reset_latest_telemetry(&[]);

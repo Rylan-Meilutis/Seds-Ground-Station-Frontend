@@ -494,7 +494,11 @@ const STAND_IN_AFTER_MS: i64 = 2_000;
 /// The layout stand-in active now for `index` of (`data_type`, `sender_id`):
 /// the channel has had no finite value for `after_ms` and the source has one
 /// that is fresher. Returns the source (data type, sender, index).
-fn active_stand_in(data_type: &str, sender_id: Option<&str>, index: usize) -> Option<(String, String, usize)> {
+fn active_stand_in(
+    data_type: &str,
+    sender_id: Option<&str>,
+    index: usize,
+) -> Option<(String, String, usize)> {
     let stand_ins = crate::telemetry_dashboard::flight::vehicle_bindings::stand_ins();
     let now = crate::telemetry_dashboard::clock::current_wallclock_ms();
     for s in stand_ins.iter().filter(|s| {
@@ -509,16 +513,27 @@ fn active_stand_in(data_type: &str, sender_id: Option<&str>, index: usize) -> Op
         let own = latest_telemetry_row_raw(data_type, s.channel.sender_id.as_deref().or(sender_id));
         let own_live = own.as_ref().is_some_and(|r| {
             now.saturating_sub(r.received_timestamp_ms) <= after
-                && r.values.get(index).copied().flatten().is_some_and(f32::is_finite)
+                && r.values
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .is_some_and(f32::is_finite)
         });
         if own_live {
             return None;
         }
-        let Some(src) = latest_telemetry_row_raw(&s.source.data_type, s.source.sender_id.as_deref()) else {
+        let Some(src) =
+            latest_telemetry_row_raw(&s.source.data_type, s.source.sender_id.as_deref())
+        else {
             continue;
         };
         let fresh = now.saturating_sub(src.received_timestamp_ms) <= after;
-        let finite = src.values.get(s.source.index).copied().flatten().is_some_and(f32::is_finite);
+        let finite = src
+            .values
+            .get(s.source.index)
+            .copied()
+            .flatten()
+            .is_some_and(f32::is_finite);
         if fresh && finite {
             return Some((src.data_type.clone(), src.sender_id.clone(), s.source.index));
         }
@@ -542,14 +557,20 @@ pub(crate) fn latest_telemetry_row(
         .map(|s| s.channel.index)
         .collect();
     for index in indices {
-        if let Some((src_type, src_sender, src_index)) = active_stand_in(data_type, sender_id, index) {
+        if let Some((src_type, src_sender, src_index)) =
+            active_stand_in(data_type, sender_id, index)
+        {
             let src = latest_telemetry_row_raw(&src_type, Some(&src_sender))?;
             let mut values = row.as_ref().map(|r| r.values.clone()).unwrap_or_default();
             if values.len() <= index {
                 values.resize(index + 1, None);
             }
             for (i, v) in values.iter_mut().enumerate() {
-                *v = if i == index { src.values.get(src_index).copied().flatten() } else { None };
+                *v = if i == index {
+                    src.values.get(src_index).copied().flatten()
+                } else {
+                    None
+                };
             }
             return Some(TelemetryRow {
                 over_range: 0,
@@ -568,10 +589,7 @@ pub(crate) fn latest_telemetry_row(
     row
 }
 
-fn latest_telemetry_row_raw(
-    data_type: &str,
-    sender_id: Option<&str>,
-) -> Option<TelemetryRow> {
+fn latest_telemetry_row_raw(data_type: &str, sender_id: Option<&str>) -> Option<TelemetryRow> {
     let data_type_id = intern_telemetry_text(data_type);
     match sender_id {
         Some(sender_id) => {

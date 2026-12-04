@@ -203,12 +203,13 @@ pub(super) fn DataSummarySection(
         return rsx! {
             div {
                 style: "{grid_style}",
-                for (label, min, max, value, color) in summary_cards {
+                for (label, min, max, (value, note), color) in summary_cards {
                     SummaryCard {
                         label: label,
                         min: min,
                         max: max,
                         value: value,
+                        note: note,
                         color: color,
                         theme: theme.clone(),
                     }
@@ -254,6 +255,20 @@ pub(super) fn DataSummarySection(
                     channel_formatters.as_ref().and_then(|list| list.get(i)),
                 )
             };
+            let shown = match effective_source.as_ref() {
+                Some(source) => super::super::sensor_freshness::apply_row(
+                    &row,
+                    &source.data_type,
+                    source.sender_id.as_deref(),
+                    i,
+                    value,
+                ),
+                None => super::super::sensor_freshness::shown(
+                    &value,
+                    None,
+                    super::super::sensor_freshness::SENSOR_STALE_MS,
+                ),
+            };
             (
                 label.clone(),
                 min_max.map(|(min, _)| {
@@ -268,7 +283,7 @@ pub(super) fn DataSummarySection(
                         channel_formatters.as_ref().and_then(|list| list.get(i)),
                     )
                 }),
-                value,
+                (shown.main, shown.note),
                 summary_color(i),
             )
         })
@@ -276,12 +291,13 @@ pub(super) fn DataSummarySection(
     rsx! {
         div {
             style: "{grid_style}",
-            for (label, min, max, value, color) in row_cards {
+            for (label, min, max, (value, note), color) in row_cards {
                     SummaryCard {
                         label: label,
                         min: min,
                         max: max,
                         value: value,
+                        note: note,
                         color: color,
                         theme: theme.clone(),
                     }

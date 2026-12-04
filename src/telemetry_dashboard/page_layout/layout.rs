@@ -54,6 +54,10 @@ pub struct LayoutConfig {
     /// `source`'s, with the source's sender (`telemetry_runtime::stand_in`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stand_ins: Vec<StandIn>,
+    /// Status channels that stand in for a reading ("No sensor"); see
+    /// `super::super::sensor_freshness`. Omitted: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channel_statuses: Vec<ChannelStatusBinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +66,21 @@ pub struct StandIn {
     pub source: WatchChannel,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_ms: Option<u64>,
+}
+
+/// A reading and the status channel whose labelled values replace it
+/// (GroundStation `layout.rs` `ChannelStatusBinding`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChannelStatusBinding {
+    pub data_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_id: Option<String>,
+    #[serde(default)]
+    pub index: usize,
+    pub status: WatchChannel,
+    /// Status value as an integer in text (`"1"`) to the label shown.
+    #[serde(default)]
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 /// One lock-screen reading: the newest finite value of `channels`, shown as
