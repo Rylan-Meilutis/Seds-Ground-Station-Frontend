@@ -67,9 +67,10 @@ class Actions(unittest.TestCase):
         for needle in ["Haptics.Kind.CLICK", "Haptics.Kind.SUCCESS", "Haptics.Kind.FAILURE", "Haptics.Kind.RETRY",
                        "ActionLayout.CONFIRM_TIMEOUT_MS", "ActionLayout.RESULT_SHOW_MS"]:
             self.assertIn(needle, source)
-        # Six per screen, paged vertically, never scrolling.
+        # The section's grid per screen (at most six), paged vertically, never scrolling.
         self.assertIn("VerticalPager", source)
-        self.assertIn("fixedRows = ActionLayout.PER_GRID_PAGE / GRID_COLUMNS", source)
+        self.assertIn("actionGridPages(page.actions, ActionsTabLayout.area(size))", source)
+        self.assertIn("shape = screen.shape,", source)
 
     def test_disabled_buttons_open_the_step_but_never_send(self):
         source = read(APP / "ui/Actions.kt")
@@ -77,21 +78,26 @@ class Actions(unittest.TestCase):
         self.assertIn("if (!ctx.state(action).enabled) return@send", send)
         self.assertLess(send.index("if (!ctx.state(action).enabled) return@send"), send.index("ctx.link.direct.send("))
 
-    def test_buttons_are_one_line_in_fixed_rows(self):
-        """Like the Apple Watch: the name only, one line (shrunk, then cut), in
-        rows of fixed height, so text never overlaps; the reason is shown by
-        the confirm step (core ActionTileMetrics, ActionLayoutTest)."""
+    def test_buttons_show_whole_names_in_fixed_rows(self):
+        """Like the Apple Watch: the name only, whole at the fixed font size on
+        the lines its row holds (only a name too long for every grid shrinks,
+        then is cut), in rows of fixed height, so text never overlaps; the
+        reason is shown by the confirm step (core ActionTileMetrics,
+        ActionGridArea, ActionLayoutTest)."""
         source = read(APP / "ui/Actions.kt")
         tile = source[source.index("private fun ActionTile("):source.index("/** The expanded step:")]
         self.assertEqual(tile.count("Text("), 1)
         self.assertIn("BasicText(\n                action.title,", tile)
-        self.assertIn("maxLines = 1", tile)
+        self.assertIn("maxLines = lines", tile)
+        self.assertIn("lines: Int = 1", tile)
         self.assertIn("TextOverflow.Ellipsis", tile)
         self.assertIn("ActionTileMetrics.MINIMUM_SCALE", tile)
         self.assertNotIn("state.note", tile.split("modifier = modifier.semantics")[0])
         self.assertNotIn("enabled = state.enabled", tile)
         grid = source[source.index("fun ActionsGrid("):source.index("private fun ActionTile(")]
-        self.assertIn("ActionGridLayout.of(actions.size, maxHeight.value.toDouble())", grid)
+        self.assertIn("ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())", grid)
+        self.assertIn("padding(top = grid.top.dp)", grid)
+        self.assertIn("grid.lines) { tap(action) }", grid)
         self.assertIn("Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp)", grid)
         self.assertIn("Modifier.weight(1f).height(LIST_ROW_HEIGHT)", grid)
         self.assertNotIn("heightIn(", source)
@@ -100,7 +106,20 @@ class Actions(unittest.TestCase):
             self.assertIn(needle, core)
         tests = read(CORE_TESTS / "ActionLayoutTest.kt")
         self.assertIn('listOf("192 dp" to 192.0, "213 dp" to 213.0, "227 dp" to 227.0)', tests)
-        self.assertIn("fun everyNameIsOneLineInsideItsButtonOnEveryScreen()", tests)
+        for name in ["fun everyNameIsWholeInsideItsButtonOnEveryScreen()", "fun flightComputerScreensShowEveryNameWhole()",
+                     "assertFalse(where, text.truncated)"]:
+            self.assertIn(name, tests)
+        # The same grid ladder and lone-Abort rule as WatchCore.
+        lock = read(CORE / "ActionsLock.kt")
+        self.assertIn("val LADDER = listOf(SIX_UP, ActionGridShape(2, 2), ActionGridShape(1, 3), ActionGridShape(1, 2))", lock)
+        self.assertIn("val row = max(minRow, (height - ActionTileMetrics.SPACING) / 2)", lock)
+        self.assertIn("const val MAX_LINES = 3", core)
+        self.assertIn("public static let maxLines = 3", read(SWIFT_CORE / "ActionLayout.swift"))
+        lock_tests = read(CORE_TESTS / "ActionsLockTest.kt")
+        for needle in ["assertEquals(where, layout.title.y, layout.lock.y, 0.0)",
+                       "assertTrue(where, abort.height < layout.grid.height * 0.6)",
+                       "fun aLoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid()"]:
+            self.assertIn(needle, lock_tests)
 
     def test_lock_is_locked_on_every_launch_and_never_stored(self):
         core = read(CORE / "ActionsLock.kt")

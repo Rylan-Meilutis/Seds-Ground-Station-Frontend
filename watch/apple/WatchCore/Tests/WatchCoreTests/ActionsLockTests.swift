@@ -91,17 +91,22 @@ final class ActionsLockTests: XCTestCase {
         }
     }
 
-    func testALoneAbortFillsTheAreaAndSixFitInRows() {
-        let one = ActionGridLayout.of(count: 1, height: 128)
-        XCTAssertEqual(one, ActionGridLayout(columns: 1, rows: 1, rowHeight: 128))
-        let six = ActionGridLayout.of(count: 6, height: 128)
+    func testALoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid() {
+        // A lone button: full width, as tall as a row of a two-row grid, centred.
+        let one = ActionGridLayout.of(shape: .sixUp, count: 1, height: 128)
+        XCTAssertEqual(one, ActionGridLayout(columns: 1, rows: 1, rowHeight: 62, top: 33))
+        let six = ActionGridLayout.of(shape: .sixUp, count: 6, height: 128)
         XCTAssertEqual(six.columns, 2)
         XCTAssertEqual(six.rows, 3)
         XCTAssertEqual(six.rowHeight, (128 - 2 * ActionTileMetrics.spacing) / 3, accuracy: 1e-9)
-        // Never below the one-line row, never more than three rows.
-        XCTAssertEqual(ActionGridLayout.of(count: 6, height: 10).rowHeight, ActionTileMetrics.rowHeight)
-        XCTAssertEqual(ActionGridLayout.of(count: 9, height: 128).rows, 3)
-        XCTAssertEqual(ActionGridLayout.of(count: 0, height: 128).rows, 0)
+        // A short screen keeps its section's rows (empty cells, same button size).
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 2, height: 128), six)
+        let four = ActionGridShape(columns: 2, rows: 2)
+        XCTAssertEqual(ActionGridLayout.of(shape: four, count: 3, height: 128).rowHeight, 62, accuracy: 1e-9)
+        // Never below the one-line row.
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 6, height: 10).rowHeight, ActionTileMetrics.rowHeight)
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 0, height: 128).rows, 0)
+        XCTAssertEqual(ActionGridShape.ladder.map(\.capacity), [6, 4, 3, 2])
     }
 
     /// Apple Watch screens (points) and the safe insets SwiftUI reports:
@@ -118,32 +123,65 @@ final class ActionsLockTests: XCTestCase {
     ]
 
     /// The lock glyph, the title, the counter, the buttons, the time and
-    /// both page indicators never overlap, on every watch, with one to six
-    /// buttons, on a lone screen or beside the vertical page indicator. Text
-    /// has fixed point sizes, so this holds at every Dynamic Type size.
+    /// both page indicators never overlap, on every watch, in every grid a
+    /// section can get, with one button to a full screen, on a lone screen
+    /// or beside the vertical page indicator. The lock glyph is in the title
+    /// row (no row of its own), the buttons reach down to just above the page
+    /// dots, and a lone Abort is large but not the whole area. Text has fixed
+    /// point sizes, so this holds at every Dynamic Type size.
     func testActionsScreenHasNoOverlapOnAnyWatch() {
         for s in Self.screens {
             let screen = CompassScreen(width: s.width, height: s.height, round: false, safeTop: s.safeTop,
                                        safeBottom: s.safeBottom)
-            for count in 1...actionsPerGridPage {
-                for screens in [1, 9] {
-                    let layout = ActionsTabLayout.apple(screen: screen, count: count, screens: screens)
-                    let at = "\(s.name), \(count) buttons, \(screens) screens"
-                    XCTAssertEqual(layout.overlaps, [], at)
-                    XCTAssertEqual(layout.tiles.count, count, at)
-                    for part in layout.parts where part.name != "time" {
-                        XCTAssertTrue(screen.contains(part.rect), "\(part.name) on \(at)")
+            let top = AppleWatchChrome.top(safeInset: s.safeTop)
+            let bottom = s.height - AppleWatchChrome.bottom(safeInset: s.safeBottom)
+            let area = ActionsTabLayout.area(screen: screen)
+            for shape in ActionGridShape.ladder where area.usable(shape) {
+                for count in 1...shape.capacity {
+                    for screens in [1, 9] {
+                        let layout = ActionsTabLayout.apple(screen: screen, count: count, screens: screens, shape: shape)
+                        let at = "\(s.name), \(shape.columns)x\(shape.rows), \(count) buttons, \(screens) screens"
+                        XCTAssertEqual(layout.overlaps, [], at)
+                        XCTAssertEqual(layout.tiles.count, count, at)
+                        for part in layout.parts where part.name != "time" {
+                            XCTAssertTrue(screen.contains(part.rect), "\(part.name) on \(at)")
+                        }
+                        // The lock glyph is at the start of the title row, the first row under the time.
+                        XCTAssertEqual(layout.lock.y, layout.title.y, at)
+                        XCTAssertEqual(layout.lock.height, layout.title.height, at)
+                        XCTAssertLessThanOrEqual(layout.lock.maxX, layout.title.x, at)
+                        XCTAssertEqual(layout.title.y, top, at)
+                        XCTAssertGreaterThan(layout.title.width, 40, at)
+                        // The buttons' area runs from under the title row to just above the page dots.
+                        XCTAssertEqual(layout.grid.y, top + ActionTileMetrics.tabChromeHeight, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.grid.maxY, bottom, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.pageDots.y - layout.grid.maxY, 4, accuracy: 1e-9, at)
+                        for tile in layout.tiles {
+                            XCTAssertGreaterThanOrEqual(tile.height, ActionTileMetrics.rowHeight - 1e-9, at)
+                            XCTAssertGreaterThanOrEqual(tile.y, layout.grid.y - 1e-9, at)
+                            XCTAssertLessThanOrEqual(tile.maxY, layout.grid.maxY + 1e-9, at)
+                        }
+                        if count == shape.capacity, count > 1 {
+                            // A full screen fills the area to its bottom.
+                            XCTAssertEqual(layout.tiles.last?.maxY ?? 0, layout.grid.maxY, accuracy: 1e-9, at)
+                        }
+                        if count == 1 {
+                            // A lone Abort: full width, as tall as a row of a
+                            // two-row grid (half the area less the gap), centred.
+                            let abort = layout.tiles[0]
+                            XCTAssertEqual(abort.width, layout.grid.width, accuracy: 1e-9, at)
+                            XCTAssertEqual(abort.height, (layout.grid.height - ActionTileMetrics.spacing) / 2,
+                                           accuracy: 1e-9, at)
+                            XCTAssertEqual(abort.midY, layout.grid.midY, accuracy: 1e-9, at)
+                            XCTAssertLessThan(abort.height, layout.grid.height * 0.6, at)
+                            XCTAssertGreaterThanOrEqual(abort.height, area.rowHeight(.sixUp) - 1e-9, at)
+                        }
                     }
-                    for tile in layout.tiles {
-                        XCTAssertGreaterThanOrEqual(tile.height, ActionTileMetrics.rowHeight, at)
-                        XCTAssertGreaterThanOrEqual(tile.y, AppleWatchChrome.top(safeInset: s.safeTop), at)
-                    }
-                    XCTAssertGreaterThan(layout.title.width, 40, at)
                 }
             }
-            // A lone Abort fills the content area.
-            let abort = ActionsTabLayout.apple(screen: screen, count: 1, screens: 1).tiles[0]
-            XCTAssertGreaterThan(abort.height, 100, s.name)
+            // A lone Abort is large (taller than any 2 x 3 button, at least 50 pt).
+            let abort = ActionsTabLayout.apple(screen: screen, count: 1, screens: 9).tiles[0]
+            XCTAssertGreaterThanOrEqual(abort.height, 50, s.name)
         }
     }
 

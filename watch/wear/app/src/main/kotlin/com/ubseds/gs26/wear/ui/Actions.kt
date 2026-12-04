@@ -68,6 +68,7 @@ import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
 import com.ubseds.gs26.wear.core.ActionTileMetrics
 import com.ubseds.gs26.wear.core.ActionGridLayout
+import com.ubseds.gs26.wear.core.ActionGridShape
 import com.ubseds.gs26.wear.core.ActionsLock
 import com.ubseds.gs26.wear.core.ActionsTabLayout
 import com.ubseds.gs26.wear.core.ConfirmText
@@ -107,9 +108,9 @@ private val PanelGrey = Color(0xFF1E2327)
 private val Ok = Color(0xFF66BB6A)
 
 /**
- * Action buttons with a confirm step, used by the Actions tab (a fixed 2 x 3
- * grid per screen), the dashboard's highlighted actions and a data card's
- * buttons; the same behaviour as the Apple Watch (`ActionsGrid`).
+ * Action buttons with a confirm step, used by the Actions tab (the section's
+ * grid, filling the screen), the dashboard's highlighted actions and a data
+ * card's buttons; the same behaviour as the Apple Watch (`ActionsGrid`).
  *
  * Tapping a button expands it into Cancel and Confirm with the exact
  * command that will be sent and the station's confirmation text. Only
@@ -117,7 +118,8 @@ private val Ok = Color(0xFF66BB6A)
  * cannot send) except for Abort, whose Confirm is live at once. The step
  * closes by itself after 6 s without a tap (a shown result after 4 s) and
  * when the grid leaves the screen. A button shows only the action's name,
- * on one line in a fixed-height row (core `ActionTileMetrics`); a disabled
+ * whole at a fixed font size in a row that never grows with it (core
+ * `ActionTileMetrics`); a disabled
  * one is dimmed, and tapping it opens the same step with the reason and
  * Confirm disabled. Abort is never disabled unless this account cannot send
  * it at all (`unavailable`: not signed in, no permission), which disables
@@ -132,13 +134,13 @@ private val Ok = Color(0xFF66BB6A)
  * the lock: never dimmed or badged by it, a tap goes straight to its confirm
  * step (Confirm live at once), and the send passes `commandGate` locked or not.
  *
- * [fixedRows]: the Actions tab's grid (at most this many rows), filling its
- * area (core `ActionGridLayout`: a lone Abort takes all of it); null lays the
- * buttons out in rows of [LIST_ROW_HEIGHT] (dashboard and cards, inside a
- * scrolling list).
+ * [shape]: the Actions tab's grid for this screen, filling its area (core
+ * `ActionGridLayout`: a lone Abort is one large full-width button, centred,
+ * not the whole screen); null lays the buttons out in rows of
+ * [LIST_ROW_HEIGHT] (dashboard and cards, inside a scrolling list).
  */
 @Composable
-fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fixedRows: Int? = null, modifier: Modifier = Modifier) {
+fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, shape: ActionGridShape? = null, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<PageAction?>(null) }
@@ -215,7 +217,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
         val locked = unlockFor
         if (locked != null) {
             UnlockPanel(
-                fill = fixedRows != null,
+                fill = shape != null,
                 unlock = {
                     unlockFor = null
                     ctx.link.direct.unlockActions()
@@ -230,23 +232,24 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
                 armed = armed,
                 sending = sending,
                 result = result,
-                fill = fixedRows != null,
+                fill = shape != null,
                 confirm = { send(pending) },
                 cancel = collapse,
             )
-        } else if (fixedRows != null) {
-            // The buttons fill the area (core `ActionGridLayout`): a lone
-            // Abort takes all of it; rows are all the same height, never
-            // below one line's row, so a long name never pushes into the next.
+        } else if (shape != null) {
+            // The buttons fill the area in the section's grid (core
+            // `ActionGridLayout`): rows all the same height, never below one
+            // line's row, so a name never pushes into the next; a lone Abort
+            // is full width, as tall as a row of a two-row grid, centred.
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val grid = ActionGridLayout.of(actions.size, maxHeight.value.toDouble())
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                val grid = ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())
+                Column(Modifier.fillMaxWidth().padding(top = grid.top.dp), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                     for (row in 0 until grid.rows) {
                         Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                             for (column in 0 until grid.columns) {
                                 val action = actions.getOrNull(row * grid.columns + column)
                                 if (action != null) {
-                                    ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight()) { tap(action) }
+                                    ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight(), grid.lines) { tap(action) }
                                 } else {
                                     Spacer(Modifier.weight(1f))
                                 }
@@ -271,15 +274,17 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
 }
 
 /**
- * One button: the action's name only, on one line (shrunk to at most
- * [ActionTileMetrics.MINIMUM_SCALE], then cut short with "…"), in a row of
+ * One button: the action's name only, whole at the fixed font size on up to
+ * [lines] lines (wrapped at spaces; the Actions tab's grid is chosen so it
+ * fits; only a name too long for every grid shrinks, to at most
+ * [ActionTileMetrics.MINIMUM_SCALE], then is cut short with "…"), in a row of
  * fixed height; no reason or description text, so nothing can overlap. A
  * disabled button is dimmed and still opens the confirm step, which shows
  * the reason with Confirm disabled; a locked one carries a lock badge in
  * front of the name (in the row, never over it) and asks to unlock.
  */
 @Composable
-private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, tap: () -> Unit) {
+private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, lines: Int = 1, tap: () -> Unit) {
     val tint = if (action.abort) AbortRed else TileBlue
     Button(
         onClick = tap,
@@ -316,7 +321,7 @@ private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: M
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                 ),
-                maxLines = 1,
+                maxLines = lines,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(
                     minFontSize = (ActionTileMetrics.FONT_SIZE * ActionTileMetrics.MINIMUM_SCALE).sp,
@@ -415,8 +420,12 @@ private fun ResultText(result: ActionResult) {
  * cannot send (not signed in, no permission), or that the station disables
  * now, is shown dimmed; tapping it shows the reason in the confirm step
  * (Confirm disabled). Each screen has a header row (the lock glyph and the
- * section title) and up to six buttons filling the rest (a lone Abort takes
- * it all); more actions, or the next section, are on the next screen
+ * section title; the lock never takes a row of its own) and the buttons
+ * filling the rest. Each section gets the grid with the most buttons per
+ * screen (2 x 3, 2 x 2, then full-width 1 x 3, 1 x 2) in which every one of
+ * its names fits whole at the fixed font size on this face (core
+ * `ActionGridArea`); a lone Abort is one large full-width button, not the
+ * whole screen. More actions, or the next section, are on the next screen
  * (vertical pager: rotary input or swipe). Nothing is drawn over anything
  * else (core `ActionsTabLayout`). Logic: core `actionGridPages`,
  * `ActionGridLayout`.
@@ -517,7 +526,8 @@ private fun LockButton(unlocked: Boolean, tap: () -> Unit) {
 
 @Composable
 private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean, glyph: () -> Unit) {
-    val screens = actionGridPages(page.actions)
+    val size = LocalConfiguration.current.screenWidthDp.toDouble()
+    val screens = actionGridPages(page.actions, ActionsTabLayout.area(size))
     if (screens.isEmpty()) {
         // Nothing to list yet; why is in Settings › Actions.
         return Message("No actions · see Settings")
@@ -555,7 +565,8 @@ private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean, glyph
 /**
  * One screen, inset to fit a round face (core `ActionsTabLayout.wear`): the
  * header row (lock glyph, then the section title and its position, cut short
- * to the face's width at that height), then the buttons filling the rest.
+ * to the face's width at that height), then the section's grid filling the
+ * rest, down to just above the page dots or where the face closes in.
  */
 @Composable
 private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean, glyph: () -> Unit) {
@@ -590,7 +601,7 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
             screen.actions,
             ctx,
             active = active,
-            fixedRows = ActionLayout.PER_GRID_PAGE / GRID_COLUMNS,
+            shape = screen.shape,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
     }
