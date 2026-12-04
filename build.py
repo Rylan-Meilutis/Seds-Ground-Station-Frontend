@@ -2722,6 +2722,29 @@ def _configure_android_gradle_properties(project_dir: Path) -> None:
     gradle_props.write_text(next_raw, encoding="utf-8")
 
 
+# Kotlin Gradle plugin for the phone app (the Dioxus template pins 2.0.20).
+# Kotlin reads library metadata at most one minor version ahead, and Play
+# services location 21.4.0 is built with Kotlin 2.3, which 2.0.20 rejects
+# ("Module was compiled with an incompatible version of Kotlin"). 2.2 reads
+# it; the Wear OS app's 2.5 would need the Android Gradle plugin 8.8.2 or
+# newer, and the template's is 8.7.0.
+ANDROID_KOTLIN_GRADLE_PLUGIN = "2.2.21"
+
+
+def _configure_android_root_gradle(project_dir: Path) -> None:
+    root_gradle = project_dir / "build.gradle.kts"
+    if not root_gradle.exists():
+        return
+    raw = root_gradle.read_text(encoding="utf-8")
+    pinned = re.sub(
+        r'classpath\("org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^"]+"\)',
+        f'classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:{ANDROID_KOTLIN_GRADLE_PLUGIN}")',
+        raw,
+    )
+    if pinned != raw:
+        root_gradle.write_text(pinned, encoding="utf-8")
+
+
 def _patch_generated_android_sources(project_dir: Path) -> None:
     rust_webview = (
             project_dir
@@ -2936,6 +2959,7 @@ def patch_generated_android_project(frontend_dir: Path, debug_mode: bool) -> Pat
     _merge_tree(overlay_root / "kotlin", app_src_main / "kotlin")
     _ensure_android_icon_compat(frontend_dir, app_src_main)
     _configure_android_app_gradle(frontend_dir, project_dir)
+    _configure_android_root_gradle(project_dir)
     _configure_android_gradle_properties(project_dir)
     _configure_android_signing(frontend_dir, project_dir)
     _patch_generated_android_sources(project_dir)
