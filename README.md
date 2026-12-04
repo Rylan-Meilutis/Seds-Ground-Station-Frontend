@@ -838,9 +838,20 @@ install Rust tools, compile the UI, sign packages or select a platform. Frontend
 Cargo builds and backend-only GroundStation Cargo builds call the same stager.
 Python 3.10 or newer is required; `GS_PYTHON` can select its executable for Cargo.
 
-MapLibre remains pinned to **4.7.1**, the last 4.x. 5.24.1 was tried: the live 2D
-map's perf smoke drew 60% more WebGL calls per second (4067 vs 2566) and spent
-50% more script time, over budget; 6.x ships only an ES module and needs WebGL2.
+MapLibre is pinned to **5.24.1**, the last 5.x (6.x ships only an ES module and
+needs WebGL2). Out of the box 5.x drew 60% more WebGL calls per second on the
+live 2D map (3914 vs 2468 in the perf smoke): it writes each tile's clipping mask
+twice, a pass with borders for the globe's subdivided meshes and one without,
+and under the flat projection both are the same quad. The 2D map skips the
+first pass while the projection is not subdivided
+(`skipRedundantClippingMaskPass`), which brings it back to 4.7.1's count (2495
+vs 2471). 5.x also draws at once (`redraw`) when its container is resized, so a
+2D map paused under the 3D view or off screen holds that call as it holds
+`triggerRepaint`. Chrome's `ScriptDuration` reads higher on 5.x because 4.x drew
+its frames inside promise callbacks, which that metric leaves out; task time
+and MapLibre's own ms per frame are the comparable numbers
+(`scripts/perf/map-bench.mjs`). The globe is not used: the map keeps the
+default Mercator projection.
 Its CSS/JS SHA256 pins were verified against
 the official npm package after checking the package's published SHA512 integrity.
 Existing source files and cached files are checked against those same pins.

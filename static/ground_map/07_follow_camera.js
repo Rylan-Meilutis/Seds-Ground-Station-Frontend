@@ -352,9 +352,10 @@ function setGroundMapRuntimeActive(active) {
 
 // A map that is off screen or under the 3D view draws nothing at all. MapLibre
 // asks for every frame through triggerRepaint (tiles arriving, fades, the style
-// loading, a source changing), so while paused the map's own triggerRepaint only
-// notes that a frame is due; on resume the map is resized to its container and
-// drawn once with everything that arrived meanwhile.
+// loading, a source changing), and MapLibre 5 also draws at once through redraw
+// when its container is resized; so while paused both only note that a frame is
+// due. On resume the map is resized to its container and drawn once with
+// everything that arrived meanwhile.
 function setGroundMapPaintPaused(map, paused) {
     if (!map || typeof map.triggerRepaint !== "function") return;
     const isPaused = Object.prototype.hasOwnProperty.call(map, "triggerRepaint");
@@ -365,10 +366,12 @@ function setGroundMapPaintPaused(map, paused) {
             this.__gs26RepaintDue = true;
             return this;
         };
+        if (typeof map.redraw === "function") map.redraw = map.triggerRepaint;
         return;
     }
     if (!isPaused) return;
     delete map.triggerRepaint;
+    if (Object.prototype.hasOwnProperty.call(map, "redraw")) delete map.redraw;
     map.__gs26RepaintDue = false;
     try {
         map.resize();

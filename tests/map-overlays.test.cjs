@@ -168,20 +168,25 @@ test('a map under the 3D view is not redrawn for the track or overlays until it 
 
 test('a covered map paints nothing, whatever asks it to, and draws once when it shows',()=>{
  // MapLibre asks for every frame through triggerRepaint: tiles arriving, fades,
- // the style loading. Under the 3D view none of those may draw (the perf
- // smoke's map-3d windows on CI counted them).
+ // the style loading; MapLibre 5 draws at once through redraw when its container
+ // is resized. Under the 3D view none of those may draw (the perf smoke's map-3d
+ // windows on CI counted them).
  const c=runtime();
- const calls={paint:0,resize:0};
- class FakeMap{triggerRepaint(){calls.paint++;return this;}resize(){calls.resize++;return this;}getSource(){return null;}getStyle(){return {layers:[]};}}
+ const calls={paint:0,resize:0,redraw:0};
+ class FakeMap{triggerRepaint(){calls.paint++;return this;}redraw(){calls.redraw++;return this;}resize(){calls.resize++;return this;}getSource(){return null;}getStyle(){return {layers:[]};}}
  c.__map=new FakeMap();
  vm.runInContext('groundMap=__map;mapRuntimeRequested=true',c);
  c.window.setGroundMapCovered(true);
  for(let i=0;i<5;i++)c.__map.triggerRepaint();
+ c.__map.redraw();
  assert.equal(calls.paint,0,'tile arrivals and fades draw nothing while covered');
+ assert.equal(calls.redraw,0,'a container resize draws nothing while covered');
  assert.equal(c.__map.__gs26RepaintDue,true,'the frame is remembered');
  c.window.setGroundMapCovered(false);
  assert.equal(calls.resize,1,'resized to its container when it shows');
  assert.equal(calls.paint,1,'one frame with everything that arrived');
  c.__map.triggerRepaint();
  assert.equal(calls.paint,2,'painting as usual afterwards');
+ c.__map.redraw();
+ assert.equal(calls.redraw,1,'redraw draws again once shown');
 });

@@ -67,7 +67,7 @@ try {
    if(linkReported)setGroundMapStationLink(stationUp,'http://warm.localhost');else window.__gs26_station_key='http://warm.localhost';
    currentTilesUrl=TILES;ensureMapProtocolOnce();mapInitStartedAtMs=Date.now();
    // MapLibre draws 256 px raster tiles one zoom level up: z12 tiles at zoom 11.
-   groundMap=new maplibregl.Map({container:'ground-map',center:[LON,LAT],zoom:11,minZoom:10,preserveDrawingBuffer:true,style:makeMapStyle(currentTilesUrl,12)});
+   groundMap=new maplibregl.Map({container:'ground-map',center:[LON,LAT],zoom:11,minZoom:10,canvasContextAttributes:{preserveDrawingBuffer:true},style:makeMapStyle(currentTilesUrl,12)});
    window.errors=[];groundMap.on('error',e=>errors.push(e.error.message));
    setGroundMapPrefetchContext(TILES,null,LAT,LON,null,null);
    return precacheAreaDone(precacheAreaAnchors().key);

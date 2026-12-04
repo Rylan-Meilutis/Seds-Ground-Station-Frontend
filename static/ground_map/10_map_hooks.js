@@ -46,11 +46,32 @@ function holdFollowDuringGesture() {
         const transform = groundMap.transform;
         const next = getMapLibre().LngLat.convert(center);
         if (!transform || (Math.abs(transform.center.lng - next.lng) < 1e-9 && Math.abs(transform.center.lat - next.lat) < 1e-9)) return true;
-        transform.center = next;
+        // MapLibre 5's transform has setCenter (its center is read-only).
+        if (typeof transform.setCenter === "function") transform.setCenter(next);
+        else transform.center = next;
         return true;
     } catch (e) {
         return false;
     }
+}
+
+/**
+ * MapLibre 5 writes each tile's clipping mask twice per source switch: once with the tile's
+ * border, once without, for the globe's subdivided meshes. Under the flat (Mercator) projection
+ * the two meshes are the same quad, so the first pass is redrawn by the second and only costs
+ * draw calls (twice the 4.x mask draws, most of a frame's calls here). It is skipped while the
+ * projection is not subdivided; MapLibre 4 has no such pass and is left alone.
+ */
+function skipRedundantClippingMaskPass(map) {
+    const painter = map && map.painter;
+    if (!painter || typeof painter._renderTileMasks !== "function" || painter.__gs26MaskPassSkipped) return;
+    const renderTileMasks = painter._renderTileMasks;
+    painter._renderTileMasks = function (stencilRefs, tileIDs, renderToTexture, useBorders) {
+        const projection = this.style && this.style.projection;
+        if (useBorders === true && projection && projection.useSubdivision === false) return;
+        return renderTileMasks.call(this, stencilRefs, tileIDs, renderToTexture, useBorders);
+    };
+    painter.__gs26MaskPassSkipped = true;
 }
 
 /** A finger or button left the map: following and heading-up catch up (after any zoom easing ends). */

@@ -4733,7 +4733,7 @@ def _dx_bundle_env(frontend_dir: Path) -> dict[str, str]:
         env["DIOXUS_WASM_BINDGEN_PATH"] = str(wasm_bindgen)
 
     # Keep the JS map vendor fetch pinned for both cargo builds and dx bundles.
-    env.setdefault("MAPLIBRE_GL_VERSION", os.environ.get("MAPLIBRE_GL_VERSION", "4.7.1"))
+    env.setdefault("MAPLIBRE_GL_VERSION", os.environ.get("MAPLIBRE_GL_VERSION", "5.24.1"))
 
     return env
 
