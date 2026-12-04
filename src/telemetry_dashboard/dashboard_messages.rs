@@ -383,49 +383,54 @@ pub(super) fn compensated_network_time_ms(sync: NetworkTimeSync) -> i64 {
     sync.network_ms.saturating_add(elapsed_ms)
 }
 
+/// A wall-clock time of day as every page shows it, to the second:
+/// `15:09:49` (24-hour) or `03:09:49 PM` (12-hour).
+pub(crate) fn format_clock_time(h24: u32, minute: u32, second: u32, clock_24h: bool) -> String {
+    if clock_24h {
+        return format!("{h24:02}:{minute:02}:{second:02}");
+    }
+    let (h, am_pm) = match h24 {
+        0 => (12, "AM"),
+        1..=11 => (h24, "AM"),
+        12 => (12, "PM"),
+        _ => (h24 - 12, "PM"),
+    };
+    format!("{h:02}:{minute:02}:{second:02} {am_pm}")
+}
+
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn format_timestamp_ms_clock(ms_epoch: i64) -> String {
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms_epoch as f64));
-    let h24 = d.get_hours();
-    let m = d.get_minutes();
-    let s = d.get_seconds();
-    let cs = (d.get_milliseconds() / 10).clamp(0, 99);
-    if *PREFERRED_CLOCK_24H.read() {
-        format!("{h24:02}:{m:02}:{s:02}:{cs:02}")
-    } else {
-        let (h, am_pm) = match h24 {
-            0 => (12, "AM"),
-            1..=11 => (h24, "AM"),
-            12 => (12, "PM"),
-            _ => (h24 - 12, "PM"),
-        };
-        format!("{h:02}:{m:02}:{s:02}:{cs:02} {am_pm}")
+    if d.get_time().is_nan() {
+        return "--:--:--".to_string();
     }
+    format_clock_time(
+        d.get_hours(),
+        d.get_minutes(),
+        d.get_seconds(),
+        *PREFERRED_CLOCK_24H.read(),
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn format_timestamp_ms_clock(ms_epoch: i64) -> String {
-    use chrono::{Local, TimeZone};
+    use chrono::{Local, TimeZone, Timelike};
     let Some(dt) = Local.timestamp_millis_opt(ms_epoch).single() else {
-        return "--:--:--:--".to_string();
+        return "--:--:--".to_string();
     };
-    let cs = dt.timestamp_subsec_millis() / 10;
-    if *PREFERRED_CLOCK_24H.read() {
-        format!("{}:{cs:02}", dt.format("%H:%M:%S"))
-    } else {
-        format!("{}:{cs:02} {}", dt.format("%I:%M:%S"), dt.format("%p"))
-    }
+    format_clock_time(
+        dt.hour(),
+        dt.minute(),
+        dt.second(),
+        *PREFERRED_CLOCK_24H.read(),
+    )
 }
 
 /// Formats the network-synchronized wall clock for dashboard display, to the
-/// second. Hundredths are reserved for the launch clock.
+/// second like every other time of day. Hundredths are reserved for the
+/// launch clock.
 pub(super) fn format_network_time(ms_epoch: i64) -> String {
-    let full = format_timestamp_ms_clock(ms_epoch);
-    // "HH:MM:SS:cc[ AM]" -> "HH:MM:SS[ AM]"
-    match full.get(8..11) {
-        Some(centis) if centis.starts_with(':') => format!("{}{}", &full[..8], &full[11..]),
-        _ => full,
-    }
+    format_timestamp_ms_clock(ms_epoch)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -741,6 +746,30 @@ impl BoardAbortSnapshot {
 
 #[cfg(test)]
 mod board_abort_message_tests;
+
+#[cfg(test)]
+mod clock_time_format_tests {
+    use super::format_clock_time;
+
+    #[test]
+    fn times_of_day_read_hours_minutes_seconds_without_hundredths() {
+        // The audit's malformed "03:37:42:20 AM" and "03:09:49:09 PM".
+        assert_eq!(format_clock_time(3, 37, 42, false), "03:37:42 AM");
+        assert_eq!(format_clock_time(15, 9, 49, false), "03:09:49 PM");
+        assert_eq!(format_clock_time(15, 9, 49, true), "15:09:49");
+        assert_eq!(format_clock_time(0, 0, 0, false), "12:00:00 AM");
+        assert_eq!(format_clock_time(12, 0, 5, false), "12:00:05 PM");
+        assert_eq!(format_clock_time(23, 59, 59, false), "11:59:59 PM");
+        assert_eq!(format_clock_time(0, 0, 0, true), "00:00:00");
+        for h in 0..24 {
+            for clock_24h in [false, true] {
+                let text = format_clock_time(h, 1, 2, clock_24h);
+                assert_eq!(text.matches(':').count(), 2, "{text}: H:M:S only");
+                assert_eq!(text.ends_with('M'), !clock_24h, "{text}");
+            }
+        }
+    }
+}
 
 #[cfg(test)]
 mod cosmetic_requested_decode_tests {
