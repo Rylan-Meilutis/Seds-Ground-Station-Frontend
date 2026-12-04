@@ -826,6 +826,67 @@ fn board_sd_upload_replies_decode_with_the_upload_panel_types() {
     let tokens: Vec<UploadToken> = decode("board-sd/upload-tokens");
     assert_eq!(tokens.len(), 1);
     assert_eq!(tokens[0].label, "HTFP UI");
+    assert!(tokens[0].paired.is_none(), "issued by hand");
+}
+
+/// Pair extra hardware (GroundStation26 docs/integration/device-pairing.md):
+/// the panel's kinds, code and states, the paired devices list, and the
+/// device's claim and refusals (the HTFP UI's side, checked for shape).
+#[test]
+fn device_pairing_decodes_with_the_panel_types() {
+    use super::recording::board_sd_upload::UploadToken;
+    use super::settings::device_pairing::{CodeStatus, CreatedCode, DeviceKind};
+    let kinds: Vec<DeviceKind> = decode("pairing/device-kinds");
+    let htfp = kinds
+        .iter()
+        .find(|k| k.kind == "HTFP")
+        .expect("the HTFP kind");
+    assert_eq!(htfp.permissions, vec!["upload_board_data".to_string()]);
+    assert!(!htfp.label.is_empty() && !htfp.description.is_empty());
+    assert!(htfp.instructions.contains("HTFP UI"));
+    let created: CreatedCode = decode("pairing/device-code-created");
+    assert_eq!(created.code.len(), 9);
+    assert_eq!(created.code.as_bytes()[4], b'-');
+    assert_eq!(created.kind, "HTFP");
+    assert!(created.expires_in_ms > 0 && created.ttl_hours == 8760);
+    assert_eq!(created.instructions, htfp.instructions);
+    let waiting: CodeStatus = decode("pairing/device-code-waiting");
+    assert_eq!(waiting.state, "waiting");
+    assert_eq!(waiting.id, created.id);
+    assert!(waiting.device_name.is_none());
+    let claimed: CodeStatus = decode("pairing/device-code-claimed");
+    assert_eq!(claimed.state, "claimed");
+    assert_eq!(claimed.device_name.as_deref(), Some("HTFP test stand"));
+    assert!(claimed.claimed_at_ms.is_some() && claimed.token_id.is_some());
+    let cancelled: CodeStatus = decode("pairing/device-code-cancelled");
+    assert_eq!(cancelled.state, "cancelled");
+    assert!(cancelled.reason.is_some());
+    let paired: Vec<UploadToken> = decode("pairing/paired-upload-tokens");
+    assert_eq!(paired.len(), 1);
+    let device = paired[0].paired.clone().expect("a paired token");
+    assert_eq!(device.kind, "HTFP");
+    assert_eq!(device.device_name, "HTFP test stand");
+    assert_eq!(paired[0].label, "HTFP: HTFP test stand");
+    assert_eq!(Some(paired[0].id.clone()), claimed.token_id);
+    // The device's side.
+    let request = fixture("pairing/claim-request");
+    for field in ["code", "kind", "device_name", "device_id"] {
+        assert!(request[field].is_string(), "{field}");
+    }
+    let ok = fixture("pairing/claim-ok");
+    assert!(ok["token"].as_str().unwrap().starts_with("gsu1."));
+    assert_eq!(ok["token_id"], paired[0].id.as_str());
+    assert_eq!(ok["kind"], "HTFP");
+    assert!(ok["station_id"].is_string() && ok["station_name"].is_string());
+    assert!(ok["http_port"].is_u64() && ok["expires_at_ms"].is_i64());
+    assert!(ok["https_port"].is_null() || ok["https_port"].is_u64());
+    assert!(ok["tls_cert_sha256"].is_null() || ok["tls_cert_sha256"].is_string());
+    let invalid = fixture("pairing/claim-invalid");
+    assert_eq!(invalid["status"], "error");
+    assert_eq!(invalid["code"], "pairing_code_invalid");
+    let limited = fixture("pairing/claim-rate-limited");
+    assert_eq!(limited["code"], "rate_limited");
+    assert!(limited["retry_after_ms"].is_u64());
 }
 
 /// Live and the burn report carry one tank-source shape (GroundStation26

@@ -85,6 +85,18 @@ pub(crate) struct UploadToken {
     pub created_ms: i64,
     pub expires_at_ms: i64,
     pub permissions: Vec<String>,
+    /// The device a token issued by pairing belongs to (Settings › Ground
+    /// Station › Pairing › Pair extra hardware); None for one issued by hand.
+    pub paired: Option<PairedDevice>,
+}
+
+/// GroundStation26 docs/integration/device-pairing.md.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct PairedDevice {
+    pub kind: String,
+    pub device_name: String,
+    pub device_id: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -374,8 +386,53 @@ pub(crate) fn BoardSdUpload(on_change: EventHandler<()>) -> Element {
     }
 }
 
+/// Board data upload tokens: who issued each, its expiry mark and Revoke.
+/// Shared by the token administration below and the paired devices list
+/// (settings/device_pairing.rs).
 #[component]
-fn UploadTokenAdmin() -> Element {
+pub(crate) fn UploadTokenList(
+    tokens: Vec<UploadToken>,
+    aria_label: String,
+    empty: String,
+    /// After a revoke: Ok, or the error to show. The owner reloads the list.
+    on_revoked: EventHandler<Result<(), String>>,
+) -> Element {
+    let authority = neutral_request_owner::use_factory();
+    let now = crate::telemetry_dashboard::current_wallclock_ms();
+    rsx! {
+        if tokens.is_empty() {
+            p { "{empty}" }
+        } else {
+            ul { "aria-label": "{aria_label}",
+                for t in tokens.iter() {
+                    {
+                        let (expiry, expiry_text) = token_expiry(t.expires_at_ms, now);
+                        rsx! {
+                            li { key: "{t.id}", "data-token-expiry": expiry, "data-token-paired": t.paired.is_some(), style: "margin:4px 0;line-height:2;",
+                                span { "{t.label} · by {t.issuer} · " }
+                                match expiry {
+                                    "expired" => rsx! { span { class: "gs-badge gs-badge--danger", style: "vertical-align:middle;", "Expired" } " {expiry_text}" },
+                                    "soon" => rsx! { span { class: "gs-badge gs-badge--warn", style: "vertical-align:middle;", "Expires soon" } " {expiry_text}" },
+                                    _ => rsx! { span { "{expiry_text}" } },
+                                }
+                                button { r#type: "button", "aria-label": "Revoke {t.label}", onclick: { let id = t.id.clone(); move |_| {
+                                    let path = format!("{TOKENS_PATH}/{id}/revoke");
+                                    authority.spawn(async move {
+                                        let result = authority.post::<_, serde_json::Value>(&path, &serde_json::json!({})).await;
+                                        on_revoked.call(result.map(|_| ()));
+                                    });
+                                } }, "Revoke" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub(crate) fn UploadTokenAdmin() -> Element {
     let authority = neutral_request_owner::use_factory();
     let mut tokens = use_signal(Vec::<UploadToken>::new);
     let mut issued = use_signal(|| None::<IssuedUploadToken>);
@@ -392,7 +449,6 @@ fn UploadTokenAdmin() -> Element {
             }
         });
     });
-    let now = crate::telemetry_dashboard::current_wallclock_ms();
     rsx! {
         section { "data-upload-token-admin": "", style: "margin-top:8px;",
             h4 { "Board data upload tokens" }
@@ -419,36 +475,14 @@ fn UploadTokenAdmin() -> Element {
                 }
             }
             if !message.read().is_empty() { p { role: "status", "{message}" } }
-            if tokens.read().is_empty() {
-                p { "No upload tokens." }
-            } else {
-                ul { "aria-label": "Board data upload tokens",
-                    for t in tokens.read().iter() {
-                        {
-                            let (expiry, expiry_text) = token_expiry(t.expires_at_ms, now);
-                            rsx! {
-                                li { key: "{t.id}", "data-token-expiry": expiry, style: "margin:4px 0;line-height:2;",
-                                    span { "{t.label} · by {t.issuer} · " }
-                                    match expiry {
-                                        "expired" => rsx! { span { class: "gs-badge gs-badge--danger", style: "vertical-align:middle;", "Expired" } " {expiry_text}" },
-                                        "soon" => rsx! { span { class: "gs-badge gs-badge--warn", style: "vertical-align:middle;", "Expires soon" } " {expiry_text}" },
-                                        _ => rsx! { span { "{expiry_text}" } },
-                                    }
-                                    button { r#type: "button", onclick: { let id = t.id.clone(); move |_| {
-                                        let path = format!("{TOKENS_PATH}/{id}/revoke");
-                                        authority.spawn(async move {
-                                            match authority.post::<_, serde_json::Value>(&path, &serde_json::json!({})).await {
-                                                Ok(_) => message.set("Upload token revoked.".into()),
-                                                Err(error) => message.set(format!("Could not revoke: {error}")),
-                                            }
-                                            refresh += 1;
-                                        });
-                                    } }, "Revoke" }
-                                }
-                            }
-                        }
+            UploadTokenList { tokens: tokens.read().clone(), aria_label: "Board data upload tokens", empty: "No upload tokens.",
+                on_revoked: move |result: Result<(), String>| {
+                    match result {
+                        Ok(()) => message.set("Upload token revoked.".into()),
+                        Err(error) => message.set(format!("Could not revoke: {error}")),
                     }
-                }
+                    refresh += 1;
+                },
             }
         }
     }

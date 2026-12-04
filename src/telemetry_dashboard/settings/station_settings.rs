@@ -197,6 +197,8 @@ fn StationSettingsBody(
             },
             StationSection::Pairing=>rsx! {
                 if can("station_pairing") {AdminCard {super::station_pairing_admin::StationPairingAdmin {}}}
+                // Extra hardware (the HTFP UI first): a code shown here, entered on the device.
+                if can("device_pairing") {AdminCard {super::device_pairing::DevicePairingAdmin {theme:theme.clone()}}}
             },
             StationSection::Locations=>rsx! {
                 if can("station_locations") {AdminCard {super::station_positions_admin::StationPositionsAdmin {}}}

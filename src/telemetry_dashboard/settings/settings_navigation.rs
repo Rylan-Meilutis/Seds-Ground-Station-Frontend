@@ -83,7 +83,7 @@ impl StationSection {
             Self::Safety => "Proximity lock and safety rules",
             Self::Mode => "Operating mode and simulation",
             Self::Users => "Accounts, roles, permissions, passwords",
-            Self::Pairing => "Pair with the RRLS or primary, unpair",
+            Self::Pairing => "RRLS or primary, extra hardware",
             Self::Locations => "Stations, pad, FC launch site, rocket",
             Self::SequenceAccess => "Who may run each sequence",
             Self::PhysicalPanel => "Panel button assignments, press test",
