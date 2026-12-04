@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -67,6 +68,7 @@ import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
 import com.ubseds.gs26.wear.core.ActionTileMetrics
+import com.ubseds.gs26.wear.core.ActionTileText
 import com.ubseds.gs26.wear.core.ActionGridLayout
 import com.ubseds.gs26.wear.core.ActionGridShape
 import com.ubseds.gs26.wear.core.ActionsLock
@@ -135,8 +137,9 @@ private val Ok = Color(0xFF66BB6A)
  * step (Confirm live at once), and the send passes `commandGate` locked or not.
  *
  * [shape]: the Actions tab's grid for this screen, filling its area (core
- * `ActionGridLayout`: a lone Abort is one large full-width button, centred,
- * not the whole screen); null lays the buttons out in rows of
+ * `ActionGridLayout`: a short last screen has fewer, taller rows; a lone
+ * Abort is one large full-width button, centred, not the whole screen); null
+ * lays the buttons out in rows of
  * [LIST_ROW_HEIGHT] (dashboard and cards, inside a scrolling list).
  */
 @Composable
@@ -237,19 +240,25 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
                 cancel = collapse,
             )
         } else if (shape != null) {
-            // The buttons fill the area in the section's grid (core
+            // The buttons fill the area in the watch's grid (core
             // `ActionGridLayout`): rows all the same height, never below one
-            // line's row, so a name never pushes into the next; a lone Abort
-            // is full width, as tall as a row of a two-row grid, centred.
+            // line's row, so a name never pushes into the next; a short last
+            // screen has fewer, taller rows down to the bottom of the area; a
+            // lone Abort is full width, as tall as a row of a two-row grid,
+            // centred. Each name's size comes from core `ActionTileText` for
+            // the button's real width and lines.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val grid = ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())
+                val room = grid.textWidth(maxWidth.value.toDouble())
                 Column(Modifier.fillMaxWidth().padding(top = grid.top.dp), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                     for (row in 0 until grid.rows) {
                         Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                             for (column in 0 until grid.columns) {
                                 val action = actions.getOrNull(row * grid.columns + column)
                                 if (action != null) {
-                                    ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight(), grid.lines) { tap(action) }
+                                    val state = ctx.state(action)
+                                    val text = ActionTileText.tile(action.title, room, grid.lines, state.locked)
+                                    ActionTile(action, state, Modifier.weight(1f).fillMaxHeight(), grid.lines, text) { tap(action) }
                                 } else {
                                     Spacer(Modifier.weight(1f))
                                 }
@@ -274,17 +283,32 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
 }
 
 /**
- * One button: the action's name only, whole at the fixed font size on up to
- * [lines] lines (wrapped at spaces; the Actions tab's grid is chosen so it
- * fits; only a name too long for every grid shrinks, to at most
- * [ActionTileMetrics.MINIMUM_SCALE], then is cut short with "…"), in a row of
- * fixed height; no reason or description text, so nothing can overlap. A
- * disabled button is dimmed and still opens the confirm step, which shows
- * the reason with Confirm disabled; a locked one carries a lock badge in
- * front of the name (in the row, never over it) and asks to unlock.
+ * One button: the action's name only, whole on up to [lines] lines (wrapped
+ * at spaces) at the size core `ActionTileText` gives ([fit]: the fixed size,
+ * smaller only for a name that does not fit otherwise; null outside the
+ * Actions tab, where one-line rows shrink to fit), in a row of fixed height;
+ * no reason or description text, so nothing can overlap. Text sizes are in
+ * dp, so the system font size changes nothing (as fixed point sizes on the
+ * Apple Watch), and a long word shrinks rather than breaking between
+ * letters. A disabled button is dimmed and still opens the confirm step,
+ * which shows the reason with Confirm disabled; a locked one carries a lock
+ * badge in front of the name (in the row, never over it; left out on the
+ * Actions tab where it would make the name smaller) and asks to unlock.
  */
 @Composable
-private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, lines: Int = 1, tap: () -> Unit) {
+private fun ActionTile(
+    action: PageAction,
+    state: ActionButtonState,
+    modifier: Modifier,
+    lines: Int = 1,
+    fit: ActionTileText? = null,
+    tap: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val size = ActionTileMetrics.FONT_SIZE * (fit?.scale ?: 1.0)
+    val fontSize = with(density) { size.dp.toSp() }
+    val minFontSize = with(density) { (size * if (fit != null) 0.9 else ActionTileMetrics.MINIMUM_SCALE).dp.toSp() }
+    val lineHeight = with(density) { (ActionTileMetrics.LINE_HEIGHT * (fit?.scale ?: 1.0)).dp.toSp() }
     val tint = if (action.abort) AbortRed else TileBlue
     Button(
         onClick = tap,
@@ -307,7 +331,7 @@ private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: M
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (state.locked) {
+            if (state.locked && (fit?.badge ?: true)) {
                 LockGlyph(locked = true, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(LOCK_BADGE))
                 Spacer(Modifier.size(3.dp))
             }
@@ -316,18 +340,16 @@ private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: M
                 Modifier.weight(1f, fill = false),
                 style = TextStyle(
                     color = if (state.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                    fontSize = ActionTileMetrics.FONT_SIZE.sp,
-                    lineHeight = ActionTileMetrics.LINE_HEIGHT.sp,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
                 ),
                 maxLines = lines,
                 overflow = TextOverflow.Ellipsis,
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = (ActionTileMetrics.FONT_SIZE * ActionTileMetrics.MINIMUM_SCALE).sp,
-                    maxFontSize = ActionTileMetrics.FONT_SIZE.sp,
-                    stepSize = 0.25.sp,
-                ),
+                // Only a safety margin for a text measure a little off the
+                // core's estimate: the size itself comes from `fit`.
+                autoSize = TextAutoSize.StepBased(minFontSize = minFontSize, maxFontSize = fontSize, stepSize = 0.25.sp),
             )
         }
     }
@@ -421,11 +443,11 @@ private fun ResultText(result: ActionResult) {
  * now, is shown dimmed; tapping it shows the reason in the confirm step
  * (Confirm disabled). Each screen has a header row (the lock glyph and the
  * section title; the lock never takes a row of its own) and the buttons
- * filling the rest. Each section gets the grid with the most buttons per
- * screen (2 x 3, 2 x 2, then full-width 1 x 3, 1 x 2) in which every one of
- * its names fits whole at the fixed font size on this face (core
- * `ActionGridArea`); a lone Abort is one large full-width button, not the
- * whole screen. More actions, or the next section, are on the next screen
+ * filling the rest. Every screen on one face has the same two-column grid:
+ * 2 x 3 where its rows hold two lines of a name (213 and 227 dp), else 2 x 2
+ * (core `ActionGridArea`); names wrap at spaces, and only one that still
+ * does not fit shrinks slightly. A short last screen has fewer, taller rows;
+ * a lone Abort is one large full-width button, not the whole screen. More actions, or the next section, are on the next screen
  * (vertical pager: rotary input or swipe). Nothing is drawn over anything
  * else (core `ActionsTabLayout`). Logic: core `actionGridPages`,
  * `ActionGridLayout`.
@@ -580,6 +602,7 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val density = LocalDensity.current
         Row(
             Modifier.height(ActionTileMetrics.HEADER_HEIGHT.dp).widthIn(max = ActionsTabLayout.headerRoom(size).dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -588,8 +611,9 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
             Spacer(Modifier.width(ActionsTabLayout.LOCK_GAP.dp))
             Text(
                 if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
-                fontSize = 11.sp,
-                lineHeight = ActionTileMetrics.TITLE_HEIGHT.sp,
+                // In dp: the system font size never pushes the title into the grid.
+                fontSize = with(density) { 11.dp.toSp() },
+                lineHeight = with(density) { ActionTileMetrics.TITLE_HEIGHT.dp.toSp() },
                 fontWeight = FontWeight.SemiBold,
                 color = Dim,
                 maxLines = 1,

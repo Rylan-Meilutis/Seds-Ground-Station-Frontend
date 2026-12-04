@@ -108,10 +108,12 @@ sends to nodes advertising `gs26_phone`.
   bypasses the lock (never dimmed or asking to unlock; `commandGate` lets it
   through) and keeps its rules (never disabled by the policy, Confirm live
   at once). The buttons fill the screen below the header row (core
-  `ActionGridLayout`): each section gets the grid with the most buttons
-  per screen (2 x 3, 2 x 2, 1 x 3, 1 x 2) in which all its names fit whole
-  at the fixed font size (core `ActionGridArea`), and a lone Abort is one
-  large full-width button, not the whole screen; nothing overlaps
+  `ActionGridLayout`): one two-column grid per face on every screen (2 x 3
+  where its rows hold two lines of a name, 2 x 2 on 192 dp; core
+  `ActionGridArea`), names wrapped at spaces and shrunk slightly only when
+  they still do not fit, a short last screen with fewer, taller rows, and a
+  lone Abort as one large full-width button, not the whole screen; text
+  sizes in dp, so the system font size moves nothing; nothing overlaps
   (core `ActionsTabLayout`, `ActionsLockTest`); a disabled one is dimmed and
   its tap opens the confirm step with the reason and Confirm disabled.
 * Snapshots: DataItem `/gs26/snapshot` (`json`, `seq`). The last one and its

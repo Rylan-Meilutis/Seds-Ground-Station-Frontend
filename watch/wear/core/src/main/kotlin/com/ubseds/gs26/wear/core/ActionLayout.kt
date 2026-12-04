@@ -1,5 +1,7 @@
 package com.ubseds.gs26.wear.core
 
+import kotlin.math.max
+
 // Layout and confirm-step logic of the watch's action buttons (Actions tab,
 // dashboard highlights, data-card buttons) and the layout editor's list
 // helpers. Presentation only: the station decides what is offered and
@@ -8,9 +10,9 @@ package com.ubseds.gs26.wear.core
 
 object ActionLayout {
     /**
-     * The most buttons on one Actions-tab screen: a 2 x 3 grid. A section
-     * whose names do not all fit whole in that grid on this watch gets fewer,
-     * larger buttons per screen ([ActionGridArea.shape]).
+     * The most buttons on one Actions-tab screen: a 2 x 3 grid. A face whose
+     * 2 x 3 rows cannot hold two lines of a name uses 2 x 2 on every screen
+     * ([ActionGridArea.shape]).
      */
     const val PER_GRID_PAGE = 6
 
@@ -39,7 +41,7 @@ data class ActionGridPage(
     /** 1-based part of a section that spans several pages, and how many. */
     val part: Int,
     val parts: Int,
-    /** The grid of this screen (the same for every screen of a section). */
+    /** The grid of this screen (the same for every screen on one watch). */
     val shape: ActionGridShape = ActionGridShape.SIX_UP,
 ) {
     /** "Fill system", "Fill system 2/3"; "Actions" without sections. */
@@ -61,16 +63,14 @@ fun actionGridPages(actions: List<PageAction>, perPage: Int = ActionLayout.PER_G
 }
 
 /**
- * The Actions tab's screens on a watch whose button area is [area]: each
- * section gets the grid with the most buttons per screen in which every one
- * of its names fits whole at the fixed font size ([ActionGridArea]), and
- * screens of that many.
+ * The Actions tab's screens on a watch whose button area is [area]: every
+ * screen of every section in the watch's one grid ([ActionGridArea.shape]),
+ * screens of that many. The names never pick the grid.
  */
-fun actionGridPages(actions: List<PageAction>, area: ActionGridArea): List<ActionGridPage> =
-    actionGridPages(actions) { section ->
-        val shape = area.shape(section.map { it.title })
-        shape to shape.capacity
-    }
+fun actionGridPages(actions: List<PageAction>, area: ActionGridArea): List<ActionGridPage> {
+    val shape = area.shape
+    return actionGridPages(actions) { shape to shape.capacity }
+}
 
 /** [grid] gives a section's grid and how many of its actions go on a screen. */
 private fun actionGridPages(actions: List<PageAction>, grid: (List<PageAction>) -> Pair<ActionGridShape, Int>): List<ActionGridPage> {
@@ -94,15 +94,17 @@ private fun actionGridPages(actions: List<PageAction>, grid: (List<PageAction>) 
 // Action tiles (whole names, fixed font size); same rules as WatchCore ActionTileMetrics.
 
 /**
- * Sizes of an action button (dp; text in sp at font scale 1). A button shows
- * only the action's name at a fixed font size, wrapped at spaces onto as many
- * lines as its row holds ([lines], at most [MAX_LINES]); the Actions tab
- * picks its grid so that every name fits whole ([ActionGridArea]). Only a
- * name too long for any grid shrinks (down to [MINIMUM_SCALE]), and only
- * past that is it cut short with "…". Rows never grow with their text, so a
- * long name can never push a button over its neighbours. A disabled button
- * carries no reason text: tapping it opens the confirm step, which shows the
- * reason with Confirm disabled.
+ * Sizes of an action button (dp; the text is set in dp too, so the system
+ * font size never changes the layout). A button shows only the action's
+ * name at a fixed font size, wrapped at spaces onto as many lines as its row
+ * holds ([lines], at most [MAX_LINES]); the watch's grid has rows of at
+ * least two lines where the face allows it ([ActionGridArea]). A name that
+ * still does not fit (a single word wider than the button, or more lines
+ * than the row holds) shrinks slightly, to the size at which it fits
+ * ([ActionTileText], never below [MINIMUM_SCALE]); a name is never cut short.
+ * Rows never grow with their text, so a long name can never push a button
+ * over its neighbours. A disabled button carries no reason text: tapping it
+ * opens the confirm step, which shows the reason with Confirm disabled.
  */
 object ActionTileMetrics {
     const val COLUMNS = 2
@@ -116,8 +118,15 @@ object ActionTileMetrics {
     const val FONT_SIZE = 12.0
     /** One line's height (set on the text, not left to the theme). */
     const val LINE_HEIGHT = 15.0
-    /** A name too long for every grid shrinks to at most this (9 sp), then is cut short. */
+    /** A name that does not fit shrinks to at most this (9 dp). */
     const val MINIMUM_SCALE = 0.75
+    /**
+     * The lock badge in front of a locked button's name, with its gap. A
+     * locked Actions-tab button shows it only where it costs the name no font
+     * size ([ActionTileText.tile]); the dimming and the header's lock glyph
+     * say "locked" either way.
+     */
+    const val LOCK_BADGE_WIDTH = 12.0
     /** The most lines a name wraps onto inside its button. */
     const val MAX_LINES = 3
     /** Text inset from the button's left and right edges. */
@@ -150,6 +159,9 @@ object ActionTileMetrics {
 
     /** One line plus its insets fits the fixed row. */
     val lineFitsRow: Boolean get() = LINE_HEIGHT + 2 * VERTICAL_INSET <= ROW_HEIGHT
+
+    /** A button row that holds [lines] lines of a name. */
+    fun rowHeight(lines: Int): Double = maxOf(1, lines) * LINE_HEIGHT + 2 * VERTICAL_INSET
 
     /** Lines of a name a button row [rowHeight] tall holds (1 to [MAX_LINES]). */
     fun lines(rowHeight: Double): Int =
@@ -207,16 +219,18 @@ object ActionTileMetrics {
 data class ActionTileText(
     /** Font scale used (1 = full size, never below [ActionTileMetrics.MINIMUM_SCALE]). */
     val scale: Double,
-    /** Still too long at the minimum scale: the end is cut with "…". */
+    /** Still too long at the minimum scale (no station name is): drawn at that size. */
     val truncated: Boolean,
     /** Width the drawn text takes (never more than the button allows). */
     val width: Double,
+    /** A locked button shows the lock badge in front of the name. */
+    val badge: Boolean = false,
 ) {
     companion object {
         /**
          * The name wrapped onto at most [lines] lines [room] wide: whole at the
-         * fixed font size when it fits, else shrunk (to [ActionTileMetrics.MINIMUM_SCALE]
-         * at most) until it does, else cut short.
+         * fixed font size when it fits, else shrunk in small steps (to
+         * [ActionTileMetrics.MINIMUM_SCALE] at most) until it does.
          */
         fun layout(label: String, room: Double, lines: Int): ActionTileText {
             val m = ActionTileMetrics
@@ -228,6 +242,18 @@ data class ActionTileText(
                 scale -= 0.05
             }
             return ActionTileText(m.MINIMUM_SCALE, true, room)
+        }
+
+        /**
+         * A button's name and lock badge: the badge goes in front of the name
+         * only while [locked] and only where the name keeps its size beside
+         * it (else the name keeps the room and the badge is left out).
+         */
+        fun tile(label: String, room: Double, lines: Int, locked: Boolean): ActionTileText {
+            val plain = layout(label, room, lines)
+            if (!locked) return plain
+            val badged = layout(label, max(0.0, room - ActionTileMetrics.LOCK_BADGE_WIDTH), lines)
+            return if (!badged.truncated && badged.scale >= plain.scale - 1e-9) badged.copy(badge = true) else plain
         }
 
         /** One line in a two-column button on a [screenWidth] screen. */

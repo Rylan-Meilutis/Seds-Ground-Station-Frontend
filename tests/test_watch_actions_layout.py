@@ -65,37 +65,59 @@ class Tabs(unittest.TestCase):
 
 
 class ActionsTab(unittest.TestCase):
-    def test_grid_per_section_without_scrolling_paged_by_section(self):
-        """At most six per screen; each section gets the grid with the most
-        buttons in which all its names fit whole on this watch (2 x 3, 2 x 2,
-        1 x 3, 1 x 2: WatchCore ActionGridArea), the screen's area measured
-        from the real screen and safe area."""
+    def test_one_two_column_grid_per_watch_without_scrolling(self):
+        """At most six per screen; every screen of a watch has the same
+        two-column grid (2 x 3 where its rows hold two lines of a name, else
+        2 x 2: WatchCore ActionGridArea.shape), chosen from the screen, never
+        from the names, so no screen mixes one- and two-column layouts. The
+        area comes from the screen's edges, not the safe area SwiftUI reports
+        inside the root pager (which shrank it to 1 x 3 on the 46 mm sim)."""
         core = read(CORE / "ActionLayout.swift")
         self.assertIn("public let actionsPerGridPage = 6", core)
         self.assertIn("public func actionGridPages(_ actions: [PageAction], area: ActionGridArea)", core)
+        pages = core[core.index("public func actionGridPages(_ actions: [PageAction], area:"):]
+        self.assertIn("let shape = area.shape\n", pages[:300])
+        self.assertNotIn("shape(for:", core)
         lock = read(CORE / "ActionsLock.swift")
         self.assertIn("public struct ActionGridShape", lock)
         self.assertIn("public struct ActionGridArea", lock)
-        ladder = lock[lock.index("public static let ladder"):lock.index("public struct ActionGridArea")]
-        self.assertLess(ladder.index("sixUp"), ladder.index("columns: 2, rows: 2"))
-        self.assertLess(ladder.index("columns: 2, rows: 2"), ladder.index("columns: 1, rows: 3"))
-        self.assertLess(ladder.index("columns: 1, rows: 3"), ladder.index("columns: 1, rows: 2"))
+        self.assertIn("public static let ladder = [ActionGridShape.sixUp, ActionGridShape.fourUp]", lock)
+        self.assertNotIn("shape(for labels", lock)
+        self.assertIn("public static let wrapLines = 2", lock)
+        # The Actions tab's bounds ignore the reported safe area.
+        bounds = lock[lock.index("public static func bounds(screen: CompassScreen)"):]
+        bounds = bounds[:bounds.index("}")]
+        self.assertIn("AppleWatchChrome.screenTop", bounds)
+        self.assertIn("AppleWatchChrome.screenBottom", bounds)
+        self.assertNotIn("safeTop", bounds)
         page = read(APP / "ActionsPage.swift")
         self.assertIn("actionGridPages(page.actions, area: ActionsTabLayout.area(screen: screen))", page)
         self.assertIn("WKInterfaceDevice.current().screenBounds", page)
         self.assertIn(".tabViewStyle(.verticalPage)", page)
+        self.assertGreaterEqual(page.count(".ignoresSafeArea()"), 3)
+        self.assertNotIn("geo.safeAreaInsets", page)
         self.assertIn("ActionsGrid(actions: screen.actions, shape: screen.shape, active: active)", page)
         grid = read(APP / "ActionsView.swift")
         fixed = grid[grid.index("private func fixedGrid"):grid.index("private func buttonState")]
         self.assertIn("GeometryReader", fixed)
         self.assertNotIn("ScrollView", fixed)
-        # The buttons fill the area in the section's grid; a lone Abort is
-        # centred (`grid.top`), not the whole area.
+        # The buttons fill the area in the watch's grid; a short last screen
+        # has fewer, taller rows; a lone Abort is centred (`grid.top`).
         self.assertIn("ActionGridLayout.of(shape: shape, count: actions.count, height:", fixed)
         self.assertIn(".padding(.top, CGFloat(grid.top))", fixed)
+        self.assertIn("ActionTileText.tile(action.label, room: grid.textWidth(width: width)", fixed)
         layout = lock[lock.index("public struct ActionGridLayout"):lock.index("// MARK: System chrome")]
         self.assertIn("if count == 1 {", layout)
         self.assertIn("(height - ActionTileMetrics.spacing) / 2", layout)
+        self.assertIn("(count + columns - 1) / columns", layout)
+        tests = read(CORE_TESTS / "ActionsLockTests.swift")
+        self.assertIn("testTheActionsAreaComesFromTheScreenNotTheSafeArea", tests)
+        self.assertIn('("46 mm sim", 208, 248, 53, 36)', tests)
+        layout_tests = read(CORE_TESTS / "ActionLayoutTests.swift")
+        self.assertIn("testEveryScreenOfAWatchHasTheSameTwoColumnGrid", layout_tests)
+        self.assertIn('XCTAssertEqual(pages.filter { $0.section == "Flight computer" }.map(\\.actions.count), [6, 5])',
+                      layout_tests)
+        self.assertIn("testAShortLastScreenGrowsItsRows", layout_tests)
 
     def test_confirm_step_is_the_only_sender(self):
         grid = read(APP / "ActionsView.swift")
@@ -239,6 +261,7 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn(".padding(.top, chrome.top)", screen)
         self.assertIn(".padding(.bottom, chrome.bottom)", screen)
         self.assertIn("ActionsTabLayout.bounds(screen: screen)", body)
+        self.assertIn(".ignoresSafeArea()", body)
         button = page[page.index("struct ActionsLockButton"):page.index("struct UnlockActionsSheet")]
         self.assertIn(".unlockActionsPrompt(isPresented: $asking) { link.direct.unlockActions() }", button)
         self.assertIn("link.direct.lockActions()", button)
@@ -263,7 +286,7 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         for needle in ["XCTAssertEqual(layout.lock.y, layout.title.y, at)",
                        "XCTAssertEqual(layout.grid.maxY, bottom, accuracy: 1e-9, at)",
                        "XCTAssertLessThan(abort.height, layout.grid.height * 0.6, at)",
-                       "testALoneAbortIsLargeButNotTheWholeAreaAndRowsMatchTheGrid"]:
+                       "testALoneAbortIsLargeButNotTheWholeAreaAndShortScreensGrow"]:
             self.assertIn(needle, tests)
 
     def test_relocks_after_a_minute_and_in_the_background(self):
@@ -344,19 +367,23 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertNotIn("state.note?.takeIf { !state.enabled }", read(self.WEAR / "ui/Actions.kt"))
 
     def test_apple_buttons_show_whole_names_in_fixed_rows(self):
-        """Apple Watch: the name only, whole at the fixed font size on the
-        lines its row holds (the grid is chosen so it fits; only a name too
-        long for every grid shrinks, then is cut), in rows of fixed height, so
-        text never overlaps; the reason is shown by the confirm step (WatchCore
-        ActionTileMetrics, ActionGridArea, ActionLayoutTests)."""
+        """Apple Watch: the name only, whole, wrapped at spaces on the lines its
+        row holds, at the size WatchCore ActionTileText gives (the fixed size,
+        smaller only for a single word wider than the button or a name that
+        needs more lines than the row holds; never cut), in rows of fixed
+        height, so text never overlaps; the reason is shown by the confirm
+        step (WatchCore ActionTileMetrics, ActionGridArea, ActionLayoutTests).
+        The lock badge goes in front of a name only where it costs it no size."""
         grid = read(APP / "ActionsView.swift")
         tile = grid[grid.index("struct ActionTile: View"):grid.index("struct ConfirmPanel")]
         self.assertEqual(tile.count("Text("), 1)
         self.assertIn("Text(action.label)", tile)
         self.assertIn(".lineLimit(lines)", tile)
         self.assertIn("var lines: Int = 1", tile)
+        self.assertIn("ActionTileMetrics.fontSize * (scale ?? 1)", tile)
         self.assertIn("ActionTileMetrics.minimumScale", tile)
-        self.assertIn("lines: grid.lines", grid)
+        self.assertIn("if state.locked && badge {", tile)
+        self.assertIn("lines: grid.lines, scale: text.scale", grid)
         self.assertNotIn("Text(note)", tile)
         self.assertNotIn(".disabled(", tile)
         fixed = grid[grid.index("private func fixedGrid"):grid.index("private func buttonState")]
@@ -364,13 +391,16 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn(".frame(height: CGFloat(grid.rowHeight))", fixed)
         self.assertIn("CGFloat(ActionTileMetrics.rowHeight)", grid)
         self.assertNotIn("minHeight: 44", grid)
+        core = read(CORE / "ActionLayout.swift")
+        self.assertIn("public static func tile(_ label: String, room: Double, lines: Int, locked: Bool)", core)
+        self.assertIn("public static let lineHeight = fontSize * 1.2", core)
         lock_tests = read(CORE_TESTS / "ActionsLockTests.swift")
         for screen in ['("40 mm", 162', '("41 mm", 176', '("42 mm", 187', '("44 mm", 184', '("45 mm", 198',
                        '("46 mm", 208', '("49 mm", 205']:
             self.assertIn(screen, lock_tests)
         tests = read(CORE_TESTS / "ActionLayoutTests.swift")
-        for name in ["testEveryNameIsWholeInsideItsButtonOnEveryScreen", "testFlightComputerScreensShowEveryNameWhole",
-                     "XCTAssertFalse(text.truncated, where_)", '"Reinit Barometer"']:
+        for name in ["testEveryNameIsWholeInsideItsButtonOnEveryScreen", "testANameTooLongForAnyButtonIsFlaggedNotCut",
+                     "XCTAssertFalse(text.truncated, where_)", '"Reinit Barometer"', '"Kalman: start (HITL)"']:
             self.assertIn(name, tests)
 
     def test_locked_on_every_launch_and_never_stored(self):

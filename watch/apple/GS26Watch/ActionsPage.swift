@@ -9,21 +9,26 @@ import WatchCore
 /// disables now, is shown dimmed; tapping it shows the reason in the
 /// confirm step (Confirm disabled). Each screen has the title row (the lock
 /// glyph, the section title, "n/m" when there are several screens) and the
-/// buttons filling the rest down to just above the page dots. Each section
-/// gets the grid with the most buttons per screen (2 x 3, 2 x 2, then
-/// full-width 1 x 3, 1 x 2) in which every one of its names fits whole at
-/// the fixed font size on this watch (WatchCore `ActionGridArea`); a lone
-/// Abort is one large full-width button, not the whole screen. More
-/// actions, or the next section, are on the next screen (vertical paging,
-/// Digital Crown or swipe). Each button has the confirm step of
-/// `ActionsGrid`.
+/// buttons filling the rest down to just above the page dots. Every screen
+/// on one watch has the same two-column grid: 2 x 3 where its rows hold two
+/// lines of a name (45-49 mm), else 2 x 2 (WatchCore `ActionGridArea`);
+/// names wrap at spaces, and only one that still does not fit shrinks
+/// slightly. A short last screen has fewer, taller rows down to the page
+/// dots; a lone Abort is one large full-width button, not the whole
+/// screen. More actions, or the next section, are on the next screen
+/// (vertical paging, Digital Crown or swipe). Each button has the confirm
+/// step of `ActionsGrid`.
 ///
 /// No navigation bar or toolbar: the lock glyph is at the start of the title
 /// row, the first row under the time, so no row is spent on it alone and it
 /// never covers or is covered by the content (WatchCore
-/// `ActionsTabLayout.apple`, `ActionsLockTests`). Text has fixed point sizes,
-/// so no Dynamic Type size moves anything. Logic: WatchCore
-/// `actionGridPages(_:area:)`, `ActionGridLayout`, `ActionsLock`.
+/// `ActionsTabLayout.apple`, `ActionsLockTests`). The tab ignores the safe
+/// area and lays out from the screen's edges (`AppleWatchChrome.screenTop`,
+/// `screenBottom`): inside the root pager SwiftUI reports a safe area far
+/// larger than the time and the page dots take, which shrank the grid.
+/// Text has fixed point sizes, so no Dynamic Type size moves anything.
+/// Logic: WatchCore `actionGridPages(_:area:)`, `ActionGridLayout`,
+/// `ActionsLock`.
 struct ActionsPage: View {
     let page: Page
     /// This tab is on screen.
@@ -32,24 +37,23 @@ struct ActionsPage: View {
     @State private var selection = 0
 
     var body: some View {
-        // The safe area as the root pager gives it; the title row starts
-        // below the time and the buttons end above the page dots even where
-        // those reach past it (WatchCore `AppleWatchChrome`).
-        GeometryReader { geo in
-            let insets = geo.safeAreaInsets
+        // The whole screen: the title row starts below the time and the
+        // buttons end above the page dots, measured from the screen's edges
+        // (WatchCore `AppleWatchChrome`), never from the safe area.
+        GeometryReader { _ in
             let bounds = WKInterfaceDevice.current().screenBounds
             let screen = CompassScreen(width: Double(bounds.width), height: Double(bounds.height), round: false,
-                                       safeTop: Double(insets.top), safeBottom: Double(insets.bottom))
+                                       safeTop: 0, safeBottom: 0)
             let edges = ActionsTabLayout.bounds(screen: screen)
-            let chrome = EdgeInsets(top: CGFloat(max(0, edges.top - Double(insets.top))), leading: 0,
-                                    bottom: CGFloat(max(0, screen.height - edges.bottom - Double(insets.bottom))),
-                                    trailing: 0)
+            let chrome = EdgeInsets(top: CGFloat(edges.top), leading: 0,
+                                    bottom: CGFloat(screen.height - edges.bottom), trailing: 0)
             let screens = actionGridPages(page.actions, area: ActionsTabLayout.area(screen: screen))
             content(screens, chrome: chrome)
                 .onChange(of: screens.count) {
                     if selection >= screens.count { selection = 0 }
                 }
         }
+        .ignoresSafeArea()
     }
 
     @ViewBuilder
@@ -74,6 +78,7 @@ struct ActionsPage: View {
                 }
             }
             .tabViewStyle(.verticalPage)
+            .ignoresSafeArea()
         }
     }
 }
@@ -145,11 +150,12 @@ extension View {
 }
 
 /// One screen: the title row (the lock glyph, the section title, "n/m" at
-/// its end when there are several screens), then the section's grid filling
+/// its end when there are several screens), then the watch's grid filling
 /// the rest down to just above the page dots (WatchCore
-/// `ActionsTabLayout.apple`). `chrome` keeps it below the time and above the
-/// page dots where they reach past the safe area. Beside the vertical page
-/// indicator the content keeps `AppleWatchChrome` insets.
+/// `ActionsTabLayout.apple`). `chrome` is measured from the screen's edges
+/// (the tab ignores the safe area): below the time, above the page dots.
+/// Beside the vertical page indicator the content keeps `AppleWatchChrome`
+/// insets.
 struct ActionScreen: View {
     let screen: ActionGridPage
     let count: Int
@@ -184,5 +190,9 @@ struct ActionScreen: View {
         // Below the time, above the root pager's dots.
         .padding(.top, chrome.top)
         .padding(.bottom, chrome.bottom)
+        // A vertical page TabView may hand its pages the safe area again:
+        // the screen's own edges hold here too.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
     }
 }

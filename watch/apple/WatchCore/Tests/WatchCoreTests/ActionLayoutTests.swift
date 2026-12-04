@@ -107,104 +107,151 @@ final class ActionLayoutTests: XCTestCase {
         XCTAssertEqual(settings.pages[2].items, [])  // unchanged (was the catalog default)
     }
 
-    /// The longest action names a station sends, from the repo's fixtures:
-    /// layout labels from tests/cold-flow-sequence-placement-browser.mjs and
-    /// tests/pinned-control-layout-browser.mjs, and commands from
-    /// tests/fixtures/backend-contract/action-policy/get.json, which the
-    /// watch shows as the name when the layout gives no label.
-    static let longNames = ["Legacy custom Cold Flow", "Custom dry valve check", "ToggleAvBayUnderglow",
-                            "ContinueFillSequence", "ToggleFlightBuzzer", "Deploy parachute", "Expand parachute"]
-    /// Command names with no space: the only names that may shrink (never cut).
-    static let commandNames: Set<String> = ["ToggleAvBayUnderglow", "ContinueFillSequence", "ToggleFlightBuzzer"]
-    /// Labels of the station's own layouts (GroundStation26
-    /// backend/layout/*.json), the longest ones and the flight computer's.
-    static let stationNames = ["Ground station control", "Reinit threshold 50", "Abort threshold 250",
-                               "Start DB Last 2 Min", "Consecutive Samples", "Revoke Monitor Alt", "Reinit Barometer",
-                               "Monitor Altitude", "Reset Launch LED", "AV Bay Underglow", "Evaluation Relax",
-                               "Launch Btn -> GS", "Deploy Parachute", "Expand Parachute", "Validate Measms",
-                               "Reinit Sensors", "Flight Buzzer", "Igniter Seq", "Disable IMU", "Enable IMU",
-                               "State +1", "State -1", "Postinit"]
-    /// The flight computer's section (the screen with "Reinit Barometer").
-    static let flightComputer = ["Reinit Sensors", "Reinit Barometer", "Enable IMU", "Disable IMU", "Deploy Parachute",
-                                 "Expand Parachute", "Flight Buzzer", "AV Bay Underglow", "State +1", "State -1"]
-    /// Everyday names (docs/api-examples/layout.full.json and the demo
-    /// station's layout): these show at full size on every screen.
-    static let shortNames = ["Abort", "Arm", "Ignite", "Dump", "Vent", "Nitrogen", "Nitrous", "Fill lines"]
+    /// The names a station sends to the watch, by Actions-tab section (the
+    /// GroundStation26 layouts and `layout/normalize.rs`, watch-eligible
+    /// sections only), in the station's order.
+    static let sections: [(section: String, names: [String])] = [
+        ("Safety / Abort", ["Abort"]),
+        ("Sequences & launch", ["Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge",
+                                "Valve self-test", "Reset T-clock", "Continue fill"]),
+        ("Fill system", ["Fill Lines", "Dump", "Pilot", "Vent", "Nitrogen", "Nitrous"]),
+        ("Flight computer", flightComputer),
+        ("AV bay", ["AV Bay Underglow", "Flight Buzzer"]),
+        ("Recovery / reset", ["Reset flight state to Idle"]),
+        ("Ground test", ["Dry-run", "Exit ground test"]),
+    ]
+    /// The flight computer's section as the HITL station serves it.
+    static let flightComputer = ["Postinit", "State +1", "State -1", "Reinit Sensors", "Reinit Barometer", "Reinit IMU",
+                                 "Disable IMU", "Kalman: stop", "Kalman: reset", "Kalman: start (HITL)", "Retry FC SD"]
+    /// Other names from the repo's fixtures and layouts
+    /// (tests/cold-flow-sequence-placement-browser.mjs,
+    /// docs/api-examples/layout.full.json, the demo station).
+    static let otherNames = ["Custom dry valve check", "Deploy parachute", "Expand parachute", "Arm", "Ignite",
+                             "Fill lines", "Enable IMU"]
+    /// Single words wider than a 2 x 3 button on 46 mm: the only names that
+    /// shrink there at all, besides the few that need a third line.
+    static let longWords: Set<String> = ["Turbocharge"]
+
+    private static var allNames: [String] { sections.flatMap { $0.names } + otherNames }
 
     private func screen(_ s: (name: String, width: Double, height: Double, safeTop: Double, safeBottom: Double))
         -> CompassScreen {
         CompassScreen(width: s.width, height: s.height, round: false, safeTop: s.safeTop, safeBottom: s.safeBottom)
     }
 
-    /// No cut names: on every watch (40-49 mm), every name gets a grid in
-    /// which it is whole, at the fixed font size for every label a station
-    /// lays out; only a command name with no space may shrink, never below
-    /// `minimumScale`, and none is cut short.
+    private func actions(_ sections: [(section: String, names: [String])]) -> [PageAction] {
+        sections.flatMap { section in
+            section.names.map { PageAction(cmd: $0, label: $0, abort: $0 == "Abort", section: section.section) }
+        }
+    }
+
+    /// One grid per watch, the same on every screen of every section (no
+    /// mix of one- and two-column screens): 2 x 3 on 45-49 mm, whose rows
+    /// hold two lines of a name, 2 x 2 on the smaller watches. On 46 mm the
+    /// flight computer's eleven actions take two screens, not four.
+    func testEveryScreenOfAWatchHasTheSameTwoColumnGrid() {
+        let all = actions(Self.sections)
+        for s in ActionsLockTests.screens {
+            let area = ActionsTabLayout.area(screen: screen(s))
+            let shape = area.shape
+            XCTAssertEqual(shape, ActionsLockTests.expectedGrid[s.name], s.name)
+            XCTAssertEqual(shape.columns, 2, s.name)
+            XCTAssertGreaterThanOrEqual(area.lines(shape), ActionGridArea.wrapLines, s.name)
+            let pages = actionGridPages(all, area: area)
+            XCTAssertTrue(pages.allSatisfy { $0.shape == shape && $0.actions.count <= shape.capacity }, s.name)
+            XCTAssertEqual(pages.flatMap(\.actions).map(\.cmd), all.map(\.cmd), s.name)
+            let fc = pages.filter { $0.section == "Flight computer" }
+            XCTAssertEqual(fc.count, (Self.flightComputer.count + shape.capacity - 1) / shape.capacity, s.name)
+            // Sections never share a screen; a lone Abort keeps its own.
+            XCTAssertEqual(pages[0].actions.map(\.cmd), ["Abort"], s.name)
+            XCTAssertEqual(Set(pages.map(\.section)).count, Self.sections.count, s.name)
+        }
+        let area46 = ActionsTabLayout.area(screen: screen(ActionsLockTests.screens[5]))
+        let pages = actionGridPages(all, area: area46)
+        XCTAssertEqual(pages.filter { $0.section == "Flight computer" }.map(\.actions.count), [6, 5])
+        XCTAssertEqual(pages.filter { $0.section == "Sequences & launch" }.map(\.actions.count), [6, 2])
+        XCTAssertEqual(pages.count, 9)
+        // The names never pick the grid.
+        XCTAssertEqual(actionGridPages(actions([("X", ["Supercalifragilisticexpialidocious", "A"])]), area: area46)[0].shape,
+                       .sixUp)
+    }
+
+    /// No cut names: on every watch every station name is whole. Names
+    /// wrap at spaces onto the row's lines; one that still does not fit (a
+    /// single word wider than the button, or a third line in a two-line row)
+    /// shrinks, never below `minimumScale`. On 46 mm only a few shrink at
+    /// all, and only slightly; "Reinit Barometer" is two lines at full size.
     func testEveryNameIsWholeInsideItsButtonOnEveryScreen() {
         XCTAssertTrue(ActionTileMetrics.lineFitsRow, "one line plus its insets fits the fixed row")
         for s in ActionsLockTests.screens {
             let area = ActionsTabLayout.area(screen: screen(s))
-            XCTAssertTrue(area.usable(ActionGridShape(columns: 2, rows: 2)), s.name)
-            for name in Self.longNames + Self.stationNames + Self.shortNames {
-                let shape = area.shape(for: [name])
-                let lines = ActionTileMetrics.lines(rowHeight: area.rowHeight(shape))
-                let text = ActionTileText.layout(name, room: area.textWidth(shape), lines: lines)
-                let where_ = "\(name) on \(s.name)"
-                XCTAssertTrue(area.usable(shape), where_)
-                XCTAssertFalse(text.truncated, where_)
-                XCTAssertGreaterThanOrEqual(text.scale, ActionTileMetrics.minimumScale, where_)
-                XCTAssertLessThanOrEqual(text.width, area.textWidth(shape) + 1e-9, where_)
-                if !Self.commandNames.contains(name) {
-                    XCTAssertEqual(text.scale, 1, where_)
-                    XCTAssertTrue(area.fits([name], shape), where_)
+            for name in Self.allNames {
+                for locked in [false, true] {
+                    let text = area.text(name, shape: area.shape, locked: locked)
+                    let where_ = "\(name) on \(s.name)\(locked ? ", locked" : "")"
+                    XCTAssertFalse(text.truncated, where_)
+                    XCTAssertGreaterThanOrEqual(text.scale, ActionTileMetrics.minimumScale - 1e-9, where_)
+                    XCTAssertLessThanOrEqual(text.width, area.textWidth(area.shape) + 1e-9, where_)
+                    // The badge never costs the name size.
+                    XCTAssertEqual(text.scale, area.text(name, shape: area.shape).scale, accuracy: 1e-9, where_)
+                    if !locked { XCTAssertFalse(text.badge, where_) }
                 }
             }
-            // Everyday names: six to a screen wherever a 2 x 3 grid has one-line rows.
-            let everyday = area.shape(for: Self.shortNames)
-            XCTAssertEqual(everyday, area.usable(.sixUp) ? .sixUp : ActionGridShape(columns: 1, rows: 2), s.name)
         }
-    }
-
-    /// The flight computer's screen: six only where "Reinit Barometer" and
-    /// the rest fit whole (two lines on 46 and 49 mm), fewer and larger
-    /// buttons on the smaller watches, never a cut name.
-    func testFlightComputerScreensShowEveryNameWhole() {
-        let actions = Self.flightComputer.map { PageAction(cmd: $0, label: $0, abort: false, section: "Flight computer") }
-        let expected: [String: (columns: Int, rows: Int)] = [
-            "40 mm": (1, 2), "41 mm": (1, 3), "42 mm": (1, 3), "44 mm": (1, 3), "45 mm": (1, 3),
-            "46 mm": (2, 3), "49 mm": (2, 3),
-        ]
-        for s in ActionsLockTests.screens {
+        for s in ActionsLockTests.screens where ["46 mm", "49 mm"].contains(s.name) {
             let area = ActionsTabLayout.area(screen: screen(s))
-            let pages = actionGridPages(actions, area: area)
-            let shape = pages[0].shape
-            XCTAssertEqual(shape.columns, expected[s.name]?.columns, s.name)
-            XCTAssertEqual(shape.rows, expected[s.name]?.rows, s.name)
-            XCTAssertTrue(pages.allSatisfy { $0.shape == shape && $0.actions.count <= shape.capacity }, s.name)
-            XCTAssertEqual(pages.count, (actions.count + shape.capacity - 1) / shape.capacity, s.name)
-            XCTAssertEqual(pages.flatMap(\.actions).map(\.cmd), Self.flightComputer, s.name)
-            XCTAssertTrue(area.fits(Self.flightComputer, shape), s.name)
+            for name in Self.sections.flatMap { $0.names } {
+                let text = area.text(name, shape: area.shape)
+                XCTAssertGreaterThanOrEqual(text.scale, 0.8 - 1e-9, "\(name) on \(s.name)")
+                if text.scale < 1 {
+                    // A long single word, or a name that needs a third line.
+                    let wordTooWide = name.split(separator: " ").contains {
+                        ActionTileMetrics.estimatedWidth(String($0)) > area.textWidth(area.shape)
+                    }
+                    XCTAssertTrue(wordTooWide || ActionTileMetrics.wrappedLines(name, width: area.textWidth(area.shape))
+                        .map { $0 > area.lines(area.shape) } ?? true, "\(name) on \(s.name)")
+                }
+            }
+            XCTAssertEqual(area.text("Reinit Barometer", shape: area.shape).scale, 1, s.name)
+            XCTAssertEqual(ActionTileMetrics.wrappedLines("Reinit Barometer", width: area.textWidth(area.shape)), 2)
+            XCTAssertLessThan(area.text("Turbocharge", shape: area.shape).scale, 1, s.name)
+            for name in Self.longWords { XCTAssertLessThan(area.text(name, shape: area.shape).scale, 1, s.name) }
         }
-        // The old single-line 2 x 3 grid could not show it whole on 46 mm.
-        XCTAssertLessThan(ActionTileText.layout("Reinit Barometer", screenWidth: 208).scale, 1)
-        // A lone Abort keeps its own screen; sections never share one.
-        let safety = [PageAction(cmd: "Abort", label: "Abort", abort: true, section: "Safety / Abort")]
-        let pages = actionGridPages(safety + actions, area: ActionsTabLayout.area(screen: screen(ActionsLockTests.screens[5])))
-        XCTAssertEqual(pages[0].actions.map(\.cmd), ["Abort"])
-        XCTAssertEqual(pages[0].shape, .sixUp)
-        XCTAssertEqual(pages[1].section, "Flight computer")
     }
 
-    /// A name no grid shows whole goes to the last grid with tall enough rows.
-    func testANameNoGridFitsGetsTheLargestButtons() {
-        let area = ActionGridArea(width: 150, height: 130)
-        XCTAssertEqual(area.shape(for: ["Abort", "Dump"]), .sixUp)
-        XCTAssertEqual(area.shape(for: ["Supercalifragilisticexpialidocious"]), ActionGridShape(columns: 1, rows: 2))
+    /// A short last screen: fewer, taller rows down to the page dots, and a
+    /// name gets the lines its taller row holds (no shrinking there).
+    func testAShortLastScreenGrowsItsRows() {
+        let area = ActionsTabLayout.area(screen: screen(ActionsLockTests.screens[5]))
+        let two = ActionGridLayout.of(shape: area.shape, count: 2, height: area.height)
+        XCTAssertEqual(two.rows, 1)
+        XCTAssertEqual(two.rowHeight, area.height, accuracy: 1e-9)
+        XCTAssertEqual(two.lines, ActionTileMetrics.maxLines)
+        let text = ActionTileText.tile("Exit ground test", room: two.textWidth(width: area.width), lines: two.lines,
+                                       locked: true)
+        XCTAssertEqual(text.scale, 1)
+        XCTAssertTrue(text.badge)
+        let four = ActionGridLayout.of(shape: area.shape, count: 4, height: area.height)
+        XCTAssertEqual(four.rows, 2)
+        XCTAssertEqual(four.rowHeight * 2 + ActionTileMetrics.spacing, area.height, accuracy: 1e-9)
+    }
+
+    /// A name no button holds whole at `minimumScale` is flagged, never cut
+    /// by the model; the grid does not change for it.
+    func testANameTooLongForAnyButtonIsFlaggedNotCut() {
+        let area = ActionGridArea(width: 150, height: 150)
+        XCTAssertEqual(area.shape, .sixUp)
+        let text = area.text("Supercalifragilisticexpialidocious", shape: area.shape)
+        XCTAssertTrue(text.truncated)
+        XCTAssertEqual(text.scale, ActionTileMetrics.minimumScale)
         XCTAssertEqual(ActionTileMetrics.wrappedLines("Reinit Barometer", width: 80), 2)
         XCTAssertNil(ActionTileMetrics.wrappedLines("Supercalifragilisticexpialidocious", width: 80))
         XCTAssertEqual(ActionTileMetrics.lines(rowHeight: 34), 1)
         XCTAssertEqual(ActionTileMetrics.lines(rowHeight: 49), 2)
         XCTAssertEqual(ActionTileMetrics.lines(rowHeight: 200), ActionTileMetrics.maxLines)
+        XCTAssertEqual(ActionTileMetrics.rowHeight(lines: 2), 2 * ActionTileMetrics.lineHeight + 8, accuracy: 1e-9)
+        // Too small for two-line 2 x 3 rows: 2 x 2.
+        XCTAssertEqual(ActionGridArea(width: 150, height: 100).shape, .fourUp)
     }
 
     func testDataCardsKeepTheirSlotsAmongOtherPages() {
