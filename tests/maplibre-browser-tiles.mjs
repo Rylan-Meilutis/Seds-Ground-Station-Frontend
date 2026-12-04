@@ -40,7 +40,7 @@ try {
   await page.addScriptTag({content:(d=>fs.readdirSync(d).sort().map(f=>fs.readFileSync(d+'/'+f,'utf8')).join(''))(ui+'/static/ground_map')});
   await page.evaluate(()=>{
    currentTilesUrl='http://recovery.test/tiles/{z}/{x}/{y}.jpg';ensureMapProtocolOnce();
-   groundMap=new maplibregl.Map({container:'ground-map',center:[-80,43],zoom:5,minZoom:5,preserveDrawingBuffer:true,style:makeMapStyle(currentTilesUrl,8)});
+   groundMap=new maplibregl.Map({container:'ground-map',center:[-80,43],zoom:5,minZoom:5,canvasContextAttributes:{preserveDrawingBuffer:true},style:makeMapStyle(currentTilesUrl,8)});
    window.errors=[];groundMap.on('error',e=>errors.push(e.error.message));
   });
   await page.waitForTimeout(1500);

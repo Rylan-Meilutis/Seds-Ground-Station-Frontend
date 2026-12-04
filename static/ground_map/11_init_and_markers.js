@@ -213,6 +213,7 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
             refreshExpiredTiles: false,
         });
         logMapRuntimeBoundary("initGroundMap:maplibre-ctor:post-new");
+        skipRedundantClippingMaskPass(groundMap);
         // Built under the 3D view or off screen: it draws once it shows.
         if (!mapRuntimeActive) setGroundMapPaintPaused(groundMap, true);
         pushMapTrace("initGroundMap:maplibre-ctor:done");

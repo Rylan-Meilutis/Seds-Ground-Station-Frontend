@@ -21,13 +21,13 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-DEFAULT_VERSION = "4.7.1"
+DEFAULT_VERSION = "5.24.1"
 DEFAULT_BASE_URL = "https://unpkg.com"
-# Verified against the official npm4.7.1 tarball after SHA512 integrity checking.
+# Verified against the official npm 5.24.1 tarball after SHA512 integrity checking.
 # These pins also validate existing source/cache files, not just downloads.
 PINNED_SHA256 = {
-    "maplibre-gl.css": "576b085fdd9487a65a19215328c1e086c07ce5bf6da09b666b3806d3d008dae9",
-    "maplibre-gl.js": "be9633c4d870e26fb37f1cfe5c5a77181667114003ea16207ac7850d8da8add1",
+    "maplibre-gl.css": "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732",
+    "maplibre-gl.js": "a9c9e2aa36d4d5b63b131f27c1272f1a28883eeecc0eddd1e0dbfae4033bc7c9",
 }
 ASSETS = {"maplibre-gl.css": 1024 * 1024, "maplibre-gl.js": 8 * 1024 * 1024}
 RECEIPT = ".maplibre-gl-assets.json"
