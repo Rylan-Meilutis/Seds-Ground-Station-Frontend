@@ -23,7 +23,7 @@ final class CompassLayoutTests: XCTestCase {
     struct Block: Decodable { let lines: [String]; let longest: [String: StatusTests.AnyJSON]; let screens: [Screen] }
     struct Vectors: Decodable { let compass_layout: Block }
 
-    static func load() throws -> Block {
+    static func loadVectors() throws -> Block {
         let packageDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
@@ -31,7 +31,7 @@ final class CompassLayoutTests: XCTestCase {
     }
 
     func testNoTextOverlapsAButtonAtEveryWatchSize() throws {
-        let block = try Self.load()
+        let block = try Self.loadVectors()
         XCTAssertTrue(["apple_41mm", "apple_45mm", "apple_46mm"].allSatisfy { n in block.screens.contains { $0.name == n } })
         XCTAssertEqual(block.lines, CompassLine.allCases.map(\.rawValue))
         for v in block.screens {
