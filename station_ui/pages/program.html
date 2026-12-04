@@ -32,7 +32,15 @@ body.transparent,body.transparent #viewport,body.transparent #graphic-stage{back
 <script>
 'use strict';
 window.GS26StayAwake?.setActive('programme',true);
-const stage=document.querySelector('#stage'),status=document.querySelector('#status'),banner=document.querySelector('#banner');
+const stage=document.querySelector('#stage'),statusNode=document.querySelector('#status'),banner=document.querySelector('#banner');
+// The page redraws ten times a second. Writes that would not change anything
+// are skipped: an unchanged text or attribute set again still invalidates
+// style and layout (and an SVG's whole drawing in WebKit) on every tick.
+const status={get textContent(){return statusNode.textContent;},set textContent(text){setText(statusNode,text);}};
+function setText(node,text){if(node&&node.textContent!==text)node.textContent=text;}
+function setAttr(node,name,value){if(node&&node.getAttribute(name)!==value)node.setAttribute(name,value);}
+function setData(node,name,value){if(node&&node.dataset[name]!==value)node.dataset[name]=value;}
+function setStyle(node,props){if(node)for(const key in props)if(node.style[key]!==props[key])node.style[key]=props[key];}
 const ticket=new URLSearchParams(location.search).get('ticket'),players=new Map();
 let state,clockOffset=0,lastPoll=0,displayed='',stopped=false,lastVideoError='',bufferMarginMs=2500,pollTimer,pollAbort,pollEpoch=0;
 const supportsMse=typeof Hls!=='undefined'&&Hls.isSupported();
@@ -65,32 +73,30 @@ function graphicDisplay(videoReady,tile=null){
  const onGround=telemetry?.test_fire_mode===true||['Startup','Idle','Fill','Armed'].includes(phase);
  const svg=inset.querySelector('svg');
  const artwork=window.gsProgramArt.artwork(telemetry);
- svg.dataset.artwork=artwork.kind;svg.setAttribute('aria-label',artwork.description);
- document.querySelector('#flight-vehicle').style.display=artwork.kind==='flight'?'':'none';
- document.querySelector('#test-fire-stand').style.display=artwork.kind==='test_fire'?'':'none';
- document.querySelector('#vehicle-mode-unknown').style.display=artwork.kind==='unknown'?'':'none';
+ setData(svg,'artwork',artwork.kind);setAttr(svg,'aria-label',artwork.description);
+ setStyle(document.querySelector('#flight-vehicle'),{display:artwork.kind==='flight'?'':'none'});
+ setStyle(document.querySelector('#test-fire-stand'),{display:artwork.kind==='test_fire'?'':'none'});
+ setStyle(document.querySelector('#vehicle-mode-unknown'),{display:artwork.kind==='unknown'?'':'none'});
  let equipment=svg.querySelector('#ground-equipment');
  if(!equipment){
   equipment=document.createElementNS('http://www.w3.org/2000/svg','g');equipment.id='ground-equipment';
   equipment.innerHTML='<g fill="#d9e3ea" stroke="#7e96a8" stroke-width="2"><rect x="-100" y="100" width="24" height="55" rx="10"/><rect x="-66" y="82" width="28" height="73" rx="12"/><rect x="-91" y="160" width="58" height="12" rx="2"/></g><path d="M-88 155V165H-52V155M-52 155V165H40M81 160V45H94V160M81 65H94M81 90H94M81 115H94M81 140H94M81 70H61" fill="none" stroke="#7e96a8" stroke-width="3"/><g fill="#9eb0bf" font-size="12" text-anchor="middle"><text x="-88" y="132">?</text><text x="-52" y="125">?</text><text x="-70" y="76" font-size="8">Level unknown</text></g><path d="M-108 176H100" stroke="#7e96a8" stroke-width="3"/>';
   svg.insertBefore(equipment,svg.firstChild);
  }
- equipment.setAttribute('aria-label','Fill equipment illustration; tank levels unknown');
- equipment.style.display=onGround?'':'none';
- svg.setAttribute('viewBox',onGround?'-110 0 215 180':'0 0 100 180');
+ setAttr(equipment,'aria-label','Fill equipment illustration; tank levels unknown');
+ setStyle(equipment,{display:onGround?'':'none'});
+ setAttr(svg,'viewBox',onGround?'-110 0 215 180':'0 0 100 180');
  
- inset.setAttribute('aria-label',artwork.label+(onGround?' and fill equipment':'')+'; illustration only');
+ setAttr(inset,'aria-label',artwork.label+(onGround?' and fill equipment':'')+'; illustration only');
  const selected=!state?.broadcast.replay&&(state?.broadcast.layout==='model'||!!tile);
  const flat=selected||!videoReady;
  const show=selected||flat;
  window.gsProgramArt.layout(holder,inset,document.querySelector('#program-bar'),flat,telemetry?.sequence_visuals||null,onGround||phase==='Unknown');
- Object.assign(holder.style,tile||{left:'0',top:'0',width:'100%',height:'100%',zIndex:''});
- holder.style.right='auto';holder.style.bottom='auto';
- holder.style.display=flat?'flex':'none';
+ setStyle(holder,{...(tile||{left:'0',top:'0',width:'100%',height:'100%',zIndex:''}),right:'auto',bottom:'auto',display:flat?'flex':'none'});
  holder.querySelector('gs-vehicle-viewer')?.remove();
- document.querySelector('#rocket-phase').textContent=artwork.label+' · '+shown;
- document.querySelector('#flame').style.display=vehicle==='Ascent'?'':'none';
- document.querySelector('#chute').style.display=['Descent','Reefing','ParachuteDeploy','Landed','Recovery'].includes(vehicle)?'':'none';
+ setText(document.querySelector('#rocket-phase'),artwork.label+' · '+shown);
+ setStyle(document.querySelector('#flame'),{display:vehicle==='Ascent'?'':'none'});
+ setStyle(document.querySelector('#chute'),{display:['Descent','Reefing','ParachuteDeploy','Landed','Recovery'].includes(vehicle)?'':'none'});
 }
 let transitionFrame=null,transitionStarted=0;
 let transitionMs=450;
@@ -188,12 +194,14 @@ async function poll(){
 // is (on change, else every 2 s); while the parent covers it (`covered`), the
 // page leaves the fallback artwork undrawn and keeps only the bar.
 const embedded=window.parent!==window&&!cleanFeed,viewportBox=document.querySelector('#viewport');
-let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0;
+let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0,viewportHeight=0;
+// Measured when it changes, not read back after every tick's writes (a forced layout ten times a second).
+if(embedded){viewportHeight=Math.round(viewportBox.getBoundingClientRect().height);new ResizeObserver(entries=>{for(const entry of entries)viewportHeight=Math.round(entry.contentRect.height);}).observe(viewportBox);}
 if(embedded)addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='gs26-program-covered')coveredByParent=e.data.covered===true;});
 function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent),tile);}
 function render(){
  noCamera=false;renderScene();if(!embedded||stopped)return;
- const height=Math.round(viewportBox.getBoundingClientRect().height),key=noCamera+'|'+height+'|'+coveredByParent;
+ const height=viewportHeight,key=noCamera+'|'+height+'|'+coveredByParent;
  if(key===lastFallback&&performance.now()-lastFallbackAt<2000)return;lastFallback=key;lastFallbackAt=performance.now();
  window.parent.postMessage({type:'gs26-program-fallback',fallback:noCamera,viewport_height:height,covered:coveredByParent},'*');
 }

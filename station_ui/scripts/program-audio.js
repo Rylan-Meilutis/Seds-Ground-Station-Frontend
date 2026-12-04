@@ -4,7 +4,11 @@ const controls=document.querySelector('#stream-sound');
 const button=document.createElement('button');button.textContent='Unmute stream';button.setAttribute('aria-pressed','false');
 const volume=document.createElement('input');volume.type='range';volume.min='0';volume.max='100';volume.value='100';volume.setAttribute('aria-label','Stream volume');
 const label=document.createElement('span');label.id='audio-status';label.setAttribute('role','status');
-const cleanFeed=new URLSearchParams(location.search).get('clean')==='1';
+const query=new URLSearchParams(location.search),cleanFeed=query.get('clean')==='1';
+// A muted monitor (the Stream Manager's Preview and Program monitors, a
+// single-source browser source) plays no programme sound: it neither opens an
+// audio context nor polls the station's audio ten times a second.
+const monitor=query.get('monitor')==='1'||query.has('scene')||query.has('source');
 if(!cleanFeed)controls.append(button,volume,label);
 let context,gain,listening=false,stopped=false,cursor=0,generation=null,requestGeneration=0,program=null,lastState=0,busy=false,wantSound=true,pollTimer,pollAbort,lifecycle=0;
 const speakers=new Map(),sources=new Set();
@@ -85,6 +89,6 @@ async function poll(){
 }
 // Start sound with the program wherever autoplay is allowed. Otherwise one stream
 // unmute gesture enables both camera sound and comms, without joining the call.
-enable();poll();
-window.addEventListener('pagehide',()=>{stopped=true;lifecycle++;clearTimeout(pollTimer);pollAbort?.abort();listening=false;reset();program=null;lastState=0;if(context){context.onstatechange=null;context.close().catch(()=>{});}context=null;gain=null;busy=false;settings();});
-window.addEventListener('pageshow',()=>{if(!stopped)return;stopped=false;lifecycle++;if(wantSound)enable();poll();});
+if(!monitor){enable();poll();}
+if(!monitor)window.addEventListener('pagehide',()=>{stopped=true;lifecycle++;clearTimeout(pollTimer);pollAbort?.abort();listening=false;reset();program=null;lastState=0;if(context){context.onstatechange=null;context.close().catch(()=>{});}context=null;gain=null;busy=false;settings();});
+if(!monitor)window.addEventListener('pageshow',()=>{if(!stopped)return;stopped=false;lifecycle++;if(wantSound)enable();poll();});
