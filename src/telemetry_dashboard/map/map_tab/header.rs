@@ -25,13 +25,17 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
       border:0; border-radius:0; box-shadow:none;
       background:var(--gs26-map-fullscreen-bg, #030712);
     }
-    /* The map is not text: a drag or a long press on it (2D, 3D, its markers, chips and
-       buttons) pans or zooms, never selects or highlights it (WKWebView too), and no tap
-       flashes a highlight. selectstart/dragstart are also cancelled there
+    /* The map is not text: a drag or a long press on the map card (2D, 3D, its markers,
+       chips, buttons and the panels over it) pans or zooms, never selects or highlights it
+       (WKWebView too), and no tap flashes a highlight; a field in it can still be typed in
+       and selected. selectstart/dragstart are also cancelled on the map itself
        (static/ground_map/11_init_and_markers.js installMapNoSelectOnce). */
-    .gs26-map-stage, .gs26-map-stage * {
+    .gs26-map-card, .gs26-map-card * {
       user-select:none; -webkit-user-select:none;
       -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+    }
+    .gs26-map-card input, .gs26-map-card textarea, .gs26-map-card [contenteditable="true"] {
+      user-select:text; -webkit-user-select:text;
     }
     .gs26-map-stage #ground-map .maplibregl-ctrl-top-right {
       top: var(--gs26-map-ctrl-top, 0px);
@@ -169,10 +173,10 @@ mod tests {
     #[test]
     fn the_map_is_not_selectable() {
         let rule = MAP_CHROME_CSS
-            .split(".gs26-map-stage, .gs26-map-stage * {")
+            .split(".gs26-map-card, .gs26-map-card * {")
             .nth(1)
             .and_then(|rest| rest.split('}').next())
-            .expect("the map stage's no-select rule");
+            .expect("the map card's no-select rule");
         for property in [
             "user-select:none",
             "-webkit-user-select:none",
@@ -181,6 +185,9 @@ mod tests {
         ] {
             assert!(rule.contains(property), "{property}");
         }
+        // Fields in the card stay editable and selectable.
+        assert!(MAP_CHROME_CSS.contains(".gs26-map-card input, .gs26-map-card textarea"));
+        assert!(MAP_CHROME_CSS.contains("user-select:text; -webkit-user-select:text;"));
     }
 
     #[test]
