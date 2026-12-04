@@ -580,6 +580,7 @@ fn source_name(source: Source) -> &'static str {
         Source::DaqSd => "daq_sd",
         Source::GsTelemetry => "gs_telemetry",
         Source::HtfpSd => "htfp_sd",
+        Source::HtfpLive => "htfp_live",
     }
 }
 

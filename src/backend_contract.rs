@@ -178,6 +178,7 @@ pub(crate) const COVERED: &[&str] = &[
     "integration/htfp-live-reply-off",
     "integration/htfp-live-reply-ok",
     "integration/htfp-live-reply-role-contradiction",
+    "integration/htfp-live-reply-stream-conflict",
     "integration/htfp-live-request",
     "integration/htfp-live-request-chamber",
     "integration/htfp-live-request-off",
@@ -283,4 +284,11 @@ fn htfp_live_ingest_fixtures_keep_their_shape() {
         fixture("integration/htfp-live-reply-role-contradiction")["code"],
         "pressure_role"
     );
+    // A second HTFP client while the first streams: refused, retry later.
+    let conflict = fixture("integration/htfp-live-reply-stream-conflict");
+    assert_eq!(conflict["status"], "error");
+    assert_eq!(conflict["code"], "stream_conflict");
+    assert_eq!(conflict["retry_after_ms"], 2000);
+    assert!(conflict["last_accepted_utc_ms"].is_null());
+    assert!(conflict["launch_clock"]["kind"].is_string());
 }
