@@ -577,7 +577,15 @@ Snapshot (phone → watch), abridged:
   down from `ms` (clamped at 0) or `T+ MM:SS` counting up, from the receive
   instant. From one hour the clock is `H:MM:SS` and from one day `D:HH:MM:SS`
   (`T+ 1:02:03:04`), the same text as the phone and station (`tclock_format`
-  in `watch/test-vectors.json`).
+  in `watch/test-vectors.json`). An `idle` clock's `ms` is the countdown
+  length the next Launch runs (GroundStation26 sends it with its idle
+  launch clock, `duration_ms`): the watch shows it standing still, `T- 00:10`,
+  like the phone's header (`launch_clock_display`). Dashes, `T- --:--`, only
+  when no launch clock has arrived (the item's text) or an idle clock has no
+  length (`ms` 0). The same on both paths: the phone's snapshot
+  (`publisher.rs` `clock_from`, `snapshot.rs` `clock_text`) and the
+  station's direct status (GroundStation26 `watch.rs` `launch_clock`), and
+  on the Wear OS status tile.
 * Ages (`age_ms`) are at send time; the watch adds time since it received the
   snapshot. A target is stale when `stale` is true or its current age exceeds
   `settings.compass.stale_after_s`.

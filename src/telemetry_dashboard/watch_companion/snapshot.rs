@@ -153,12 +153,17 @@ fn fmt_number(value: f64, precision: usize) -> String {
     }
 }
 
+/// The T-clock item's text, in whole seconds like the header
+/// (`launch_clock_display`): `T- 00:10` idle (the countdown length the
+/// station sends with its idle clock), `T- mm:ss` counting down, `T+ mm:ss`
+/// from T-0; `T- --:--` for an idle clock without a length.
 pub fn clock_text(clock: &Clock) -> String {
     let magnitude = clock.ms.max(0).unsigned_abs();
     match clock.kind {
         "tminus" => crate::telemetry_dashboard::tclock::format_tclock(true, magnitude, 0),
         "tplus" => crate::telemetry_dashboard::tclock::format_tclock(false, magnitude, 0),
-        _ => "Idle".into(),
+        _ if clock.ms > 0 => crate::telemetry_dashboard::tclock::format_tclock(true, magnitude, 0),
+        _ => crate::telemetry_dashboard::tclock::no_launch_clock_text(),
     }
 }
 
@@ -197,7 +202,11 @@ fn item_value(def: &registry::ItemDef, input: &Inputs<'_>, rocket: Option<&Targe
                 clock: Some(clock.clone()),
                 ..unknown(def.label)
             },
-            None => unknown(def.label),
+            // No launch clock from the station yet: dashes, as the header.
+            None => ItemValue {
+                text: crate::telemetry_dashboard::tclock::no_launch_clock_text(),
+                ..unknown(def.label)
+            },
         },
         Source::StationLink => {
             let level = match input.station.link {
@@ -915,12 +924,20 @@ mod tests {
             }),
             "T+ 106751991167:07:12:55"
         );
+        // Idle: the station's countdown length; dashes only without one.
+        assert_eq!(
+            clock_text(&Clock {
+                kind: "idle",
+                ms: 10_000
+            }),
+            "T- 00:10"
+        );
         assert_eq!(
             clock_text(&Clock {
                 kind: "idle",
                 ms: 0
             }),
-            "Idle"
+            "T- --:--"
         );
     }
 }

@@ -84,7 +84,8 @@ class StatusTileService : TileService() {
             when (clock?.kind) {
                 "tminus" -> tclock(true, state.receivedAtMs + clock.ms, Format.clock(clock, clockItem.text, elapsed))
                 "tplus" -> tclock(false, state.receivedAtMs - clock.ms, Format.clock(clock, clockItem.text, elapsed))
-                else -> text(clockItem?.text ?: "--", 20f, WHITE)
+                // Idle: the countdown length ("T- 00:10"), dashes without one.
+                else -> text(Format.clock(clock, clockItem?.text ?: Format.TCLOCK_UNKNOWN, elapsed), 20f, WHITE)
             },
         )
         column.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
