@@ -480,7 +480,9 @@ export class Map3dView {
     this.theta = thetaOfBearing(0); this.phi = 1.05; this.distance = 6000; this.target = new T.Vector3();
     this.labels = []; this.stationLabels = []; this.follow = 'idle'; this.heading = null; this.user = null; this.liveRocket = null;
     const host = document.createElement('div');host.className = 'gs26-map3d';
-    host.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:#0f172a;touch-action:none;user-select:none';
+    // Not text: a drag or long press never selects or highlights the map (WKWebView included).
+    host.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:#0f172a;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent';
+    for (const type of ['selectstart', 'dragstart']) host.addEventListener(type, e => e.preventDefault());
     host.tabIndex = 0;host.setAttribute('role', 'application');host.setAttribute('aria-label', '3D map: terrain, flight track coloured by phase, predictions, stations, the rocket and you. Drag to move the map, pinch or scroll to zoom, twist two fingers to turn, slide two fingers up or down to tilt, double-tap to zoom in, tap with two fingers to zoom out. Right-drag or Ctrl-drag turns and tilts. Arrow keys move, Shift+arrows turn and tilt.');
     container.append(host);this.host = host;
     try {
