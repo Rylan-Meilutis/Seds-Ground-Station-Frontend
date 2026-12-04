@@ -6,7 +6,7 @@
 //        [--tolerance F] [--gate-time] [--trace] [--timers] [--mutations]
 //        [--cpu-throttle N]
 //
-// Drives the release web bundle (default target/dx/.../release/web/public)
+// Drives the release web bundle (default target/dx/.../release/web/public, under CARGO_TARGET_DIR when set)
 // against a synthetic station (scripts/perf/station.mjs) and measures each
 // scenario in windows:
 //   live    telemetry streaming at --rate rows/s (default 400, 50 ms batches)
@@ -45,7 +45,9 @@ const ui = path.resolve(here, '../..');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : fallback; };
 const flag = name => args.includes('--' + name);
-const bundle = path.resolve(opt('bundle', process.env.GS_UI_BUNDLE || path.join(ui, 'target/dx/groundstation_frontend/release/web/public')));
+// dx builds under cargo's target directory (CARGO_TARGET_DIR when set: a shared one).
+const targetDir = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : path.join(ui, 'target');
+const bundle = path.resolve(opt('bundle', process.env.GS_UI_BUNDLE || path.join(targetDir, 'dx/groundstation_frontend/release/web/public')));
 const seconds = Number(opt('seconds', 5));
 const runs = Number(opt('runs', 1));
 const rate = Number(opt('rate', 400));
