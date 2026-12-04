@@ -1675,7 +1675,12 @@ at the track's first fix, else the station's launch site (the terrain status
 check point), else the saved pad, else the viewer; never at 0,0. Plain ground
 is drawn at once while the real ground loads, and with no DEM the flat imagery
 ground goes up after at most 2.5 s even when the first imagery tile has not
-arrived. Imagery tiles are drawn into the ground as they arrive and redrawn
+arrived. A tile request that has not answered after 20 s (a WKWebView request
+the native side never completes, a stalled link) is given up and asked again
+later (3 s, doubling while the station keeps failing, at most a minute; a
+ground texture asks three times), so it never holds one of the four loaders
+and the camera's levels keep filling; the 2D map's own tile fetch gives up
+after 15 s. Imagery tiles are drawn into the ground as they arrive and redrawn
 together (the first at once, then at most every 250 ms), not one GPU upload
 and frame per tile. The view draws only on change (a move, a new fix, a tile
 batch) and writes the page only for what changed: an orbit turns the compass,

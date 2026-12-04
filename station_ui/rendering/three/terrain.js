@@ -40,6 +40,9 @@ export const TERRAIN_DEFAULTS = Object.freeze({
   concurrency: 4,
   probeTimeoutMs: 2500, // no DEM: how long the first imagery tile may take before the flat ground goes up
   imageryFlushMs: 250,  // tiles arriving within this are uploaded to the GPU and drawn together
+  tileTimeoutMs: 20000, // a tile that has not arrived by then is given up and asked for again later
+  tileRetryMs: 3000,    // the wait before a tile that failed or timed out is asked for again
+  tileRetries: 3,       // times a ground texture asks again for one tile
 });
 /**
  * The ground's light (the 3D map's and the 3D flight replay's scene lights; the buildings are lit
@@ -276,23 +279,38 @@ async function decodeTileBytes(bytes) {
 }
 
 /**
- * Resolves one imagery tile from the bundle or the station; null when unavailable. With
+ * Resolves one imagery tile from the bundle or the station; null when the station has none. With
  * `fetchTileBytes(z, x, y)` (the encoded tile, null when the station has none) tiles go through
  * the tile cache (`opts.tileCache`, default the shared one, keyed with `opts.cacheVersion`).
+ * A request that fails or has not answered after `tileTimeoutMs` rejects (TileRetry): it holds no
+ * loader, and the caller asks again later. On the iOS simulator a tile request that never
+ * answered held every loader, so the camera's levels and the new ground's textures never filled:
+ * the nearest ground stayed the blurry far ring and a stale square of coarser imagery showed.
  */
+export class TileRetry extends Error {}
 function tileLoader(opts) {
   const tiles = opts.bundle?.tiles, cache = opts.tileCache || tileCache;
-  return async (z, x, y) => {
-    try {
-      if (tiles) {
-        const key = `${z}/${x}/${y}`, value = tiles instanceof Map ? tiles.get(key) : tiles[key];
-        if (value) return await bundleImage(value);
-        if (!(opts.fetchImage || opts.fetchTile || opts.fetchTileBytes) || opts.bundle?.offline) return null;
-      }
-      if (opts.fetchTileBytes) return await decodeTileBytes(await cache.load(TileCache.key('imagery', opts.cacheVersion, z, x, y), () => opts.fetchTileBytes(z, x, y)));
-      if (opts.fetchTile) return await opts.fetchTile(z, x, y);
-      return opts.fetchImage ? await opts.fetchImage(`/tiles/${z}/${x}/${y}.jpg`) : null;
-    } catch {return null;}
+  const ms = Number.isFinite(opts.tileTimeoutMs) ? opts.tileTimeoutMs : TERRAIN_DEFAULTS.tileTimeoutMs;
+  const fetchOne = async (z, x, y) => {
+    if (tiles) {
+      const key = `${z}/${x}/${y}`, value = tiles instanceof Map ? tiles.get(key) : tiles[key];
+      if (value) return await bundleImage(value).catch(() => null);
+      if (!(opts.fetchImage || opts.fetchTile || opts.fetchTileBytes) || opts.bundle?.offline) return null;
+    }
+    if (opts.fetchTileBytes) return await decodeTileBytes(await cache.load(TileCache.key('imagery', opts.cacheVersion, z, x, y), () => opts.fetchTileBytes(z, x, y)));
+    if (opts.fetchTile) return await opts.fetchTile(z, x, y);
+    return opts.fetchImage ? await opts.fetchImage(`/tiles/${z}/${x}/${y}.jpg`) : null;
+  };
+  return (z, x, y) => {
+    let timer = null;
+    const work = fetchOne(z, x, y);
+    const late = new Promise((_, reject) => {timer = setTimeout(() => reject(new TileRetry(`tile ${z}/${x}/${y} timed out`)), ms);});
+    return Promise.race([work, late]).then(image => {clearTimeout(timer);return image;}, error => {
+      clearTimeout(timer);
+      // A tile that arrives after it was given up is let go.
+      work.then(image => image?.close?.(), () => {});
+      throw error instanceof TileRetry ? error : new TileRetry(String(error?.message || error));
+    });
   };
 }
 
@@ -406,10 +424,16 @@ async function paintImagery(layer, opts, state) {
     flushed = layer.drawn;
     layer.show();
   };
+  // A tile that failed or timed out goes to the back of the list, asked for again a little later.
+  const queue = plan.tiles.map(t => ({t, tries: 0}));
+  const maxTries = Number.isFinite(opts.tileRetries) ? opts.tileRetries : TERRAIN_DEFAULTS.tileRetries;
+  const retryMs = Number.isFinite(opts.tileRetryMs) ? opts.tileRetryMs : TERRAIN_DEFAULTS.tileRetryMs;
   const worker = async () => {
-    while (next < plan.tiles.length && !state.disposed) {
-      const [z, x, y] = plan.tiles[next++];
-      const image = await load(z, x, y);
+    while (next < queue.length && !state.disposed) {
+      const job = queue[next++], [z, x, y] = job.t;
+      if (job.tries) await new Promise(r => setTimeout(r, retryMs));
+      let image = null;
+      try {image = await load(z, x, y);} catch {if (++job.tries < maxTries) queue.push(job);continue;}
       if (!image || state.disposed) continue;
       ctx.drawImage(image, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + .5, 256 * plan.scale + .5);
       image.close?.();
@@ -590,14 +614,14 @@ export class ImageryClipmap {
     this.source = source;
     if (key === this.key) return;
     this.key = key;this.origin = origin;
-    for (const l of this.levels) {l.plan = null;l.win = null;l.drawn.clear();l.ctx.clearRect(0, 0, this.px, this.px);l.painted = false;}
+    for (const l of this.levels) {l.plan = null;l.win = null;l.drawn.clear();l.missing?.clear();l.ctx.clearRect(0, 0, this.px, this.px);l.painted = false;}
     this.queue = [];this.version++;this.syncUniforms();
   }
   makeLevel() {
     const canvas = makeCanvas(this.opts, this.px, this.px), ctx = canvas?.getContext?.('2d');
     if (!ctx) return null;
     const texture = new this.T.CanvasTexture(canvas);texture.colorSpace = this.T.SRGBColorSpace;texture.anisotropy = 4;
-    return {canvas, ctx, texture, plan: null, win: null, drawn: new Set(), painted: false};
+    return {canvas, ctx, texture, plan: null, win: null, drawn: new Set(), missing: new Set(), painted: false};
   }
   scratch() {return this.tmp ||= makeCanvas(this.opts, this.px, this.px);}
   /** Moves a level to a new plan, keeping what it has drawn where the two overlap. */
@@ -614,7 +638,7 @@ export class ImageryClipmap {
     // Tiles drawn at this zoom and still inside stay drawn; a zoom change draws them all again.
     const kept = new Set();
     if (old && old.z === plan.z) for (const k of level.drawn) {const [x, y] = k.split('/').map(Number);if (plan.tiles.some(t => t[3] === x && t[2] === y)) kept.add(k);}
-    level.drawn = kept;level.plan = plan;level.texture.needsUpdate = true;
+    level.drawn = kept;if (!old || old.z !== plan.z) level.missing = new Set();level.plan = plan;level.texture.needsUpdate = true;
   }
   /**
    * Places the levels for a camera (see clipmapLayout); cheap when nothing moved. Returns true
@@ -661,7 +685,7 @@ export class ImageryClipmap {
     const live = this.live();
     for (let i = live.length - 1; i >= 0; i--) {
       const l = live[i];if (!l.plan) continue;
-      for (const t of l.plan.tiles) if (!l.drawn.has(`${t[3]}/${t[2]}`)) jobs.push({level: l, plan: l.plan, tile: t});
+      for (const t of l.plan.tiles) if (!l.drawn.has(`${t[3]}/${t[2]}`) && !l.missing?.has(`${t[3]}/${t[2]}`)) jobs.push({level: l, plan: l.plan, tile: t});
     }
     this.queue = jobs;this.pump();
   }
@@ -674,14 +698,24 @@ export class ImageryClipmap {
       const version = this.version, load = tileLoader(this.source);
       load(job.tile[0], job.tile[1], job.tile[2]).then(image => {
         const l = job.level, p = l.plan, t = job.tile;
-        if (!image) return;
+        // The station has no such tile: not asked for again while the level keeps it.
+        if (!image) {job.level.missing?.add(`${job.tile[3]}/${job.tile[2]}`);return;}
+        this.retryMs = 0;
         // Drawn where the tile is in the level's plan now (it may have moved on by a tile).
         if (this.disposed || version !== this.version || !p || p.z !== t[0] || t[3] < p.tx0 || t[3] >= p.tx0 + this.across || t[2] < p.ty0 || t[2] >= p.ty0 + this.across) {image.close?.();return;}
         l.ctx.drawImage(image, (t[3] * 256 - p.x0) * p.scale, (t[2] * 256 - p.y0) * p.scale, 256 * p.scale, 256 * p.scale);image.close?.();
         const first = !l.painted && l.drawn.size === 0;
         l.drawn.add(`${t[3]}/${t[2]}`);l.painted = true;this.stats.drawn++;
         this.schedule(first);
-      }).catch(() => {}).finally(() => {this.running--;this.pump();});
+      }).catch(() => {
+        // Failed or timed out: asked for again a little later (while the level still wants it).
+        if (this.disposed || version !== this.version) return;
+        // Backing off while the station keeps failing (a minute at most); a drawn tile resets it.
+        const base = Number.isFinite(this.opts.tileRetryMs) ? this.opts.tileRetryMs : TERRAIN_DEFAULTS.tileRetryMs;
+        this.retryMs = Math.min(60000, this.retryMs ? this.retryMs * 2 : base);
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => {this.retryTimer = null;if (!this.disposed) this.enqueue();}, this.retryMs);
+      }).finally(() => {this.running--;this.pump();});
     }
   }
   /** Uploads the drawn levels: the first tile of a level at once, later ones together every imageryFlushMs. */
@@ -738,7 +772,7 @@ export class ImageryClipmap {
   info() {return this.live().filter(l => l.plan).map(l => ({z: l.plan.z, tiles: l.plan.tiles.length, drawn: l.drawn.size}));}
   clear() {this.key = '';this.configure(this.origin, this.source || {});}
   dispose() {
-    this.disposed = true;clearTimeout(this.flushTimer);this.queue = [];
+    this.disposed = true;clearTimeout(this.flushTimer);clearTimeout(this.retryTimer);this.queue = [];
     for (const l of this.levels) l.texture.dispose();this.empty.dispose();this.levels = [];
   }
 }
@@ -1053,7 +1087,7 @@ export async function loadTerrain(T, origin, opts = {}) {
       const flatExtent = Math.min(extent, 8000), plan = imageryPlan(centre[0], centre[1], flatExtent, opts);
       const timeoutMs = Number.isFinite(opts.probeTimeoutMs) ? opts.probeTimeoutMs : TERRAIN_DEFAULTS.probeTimeoutMs;
       let timer = null;
-      const probe = await Promise.race([tileLoader(opts)(...plan.tiles[0]), new Promise(r => {timer = setTimeout(() => r(PROBE_TIMEOUT), timeoutMs);})]);
+      const probe = await Promise.race([tileLoader(opts)(...plan.tiles[0]).catch(() => null), new Promise(r => {timer = setTimeout(() => r(PROBE_TIMEOUT), timeoutMs);})]);
       clearTimeout(timer);
       if (probe === PROBE_TIMEOUT) state.probeTimedOut = true;
       if (probe && makeCanvas(opts, 1, 1)) {
