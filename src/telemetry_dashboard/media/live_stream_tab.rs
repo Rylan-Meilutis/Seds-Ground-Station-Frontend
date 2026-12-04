@@ -296,6 +296,10 @@ pub(crate) fn LiveStreamTab(
             .gs26-program-workspace[data-manager=true] > .gs26-program-editor {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start;padding:0;}
 
             @media(max-width:500px) { .gs26-program-stage { flex-basis:560px; min-height:560px; } }
+            /* The phone's fixed Cut/Fade bar (stream_switcher.css): the last
+               controls scroll clear of it. A spacer, not padding: the
+               workspace's content overflows its box into the shell's scroll. */
+            @media(max-width:640px) { .gs26-program-workspace[data-manager=true]::after { content:""; flex:none; height:calc(72px + env(safe-area-inset-bottom)); } }
         "#} }
         div { class:"gs26-program-shell", "data-program-only":program_only.to_string(), style:"color:{theme.text_primary};background:{theme.tab_shell_background};",
             if manager_mode && !program_only {

@@ -14,6 +14,11 @@ the station checks stream-manager access on every request.
   **Fade** it to Program. The fade duration (100 ms–5 s) is the slider beside
   them. After a take, Program and Preview swap. Double-clicking a scene fades
   it straight to Program. Preview is yours alone; Program is shared.
+- **On a phone** Cut, Fade and the fade time stay in one bar at the bottom of
+  the screen (the page scrolls clear of it); the monitors show their scene
+  names on a row of their own and scene tiles wrap long names. The
+  monitors are muted: only **Listen** on Program plays the programme's
+  sound.
 - **Hotkeys** (outside text fields): `1`–`9` load scenes 1–9 into Preview,
   `Enter` or `C` cuts, `Space` or `T` fades.
 - **Tally.** Red is Program, green is Preview, on the monitors, the scene
