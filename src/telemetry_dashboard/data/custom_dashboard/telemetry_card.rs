@@ -136,6 +136,20 @@ pub(super) fn SectionWaiting(sources: Vec<(String, String)>) -> Element {
     }
 }
 
+/// DAQ load-cell channels the HTFP live stream (`HTFP_LIVE`, sender `HTFP`)
+/// also carries, with their index there (kg1000, kg50). When the DAQ channel
+/// has no fresh value the card shows the HTFP's, labelled HTFP.
+pub(super) fn htfp_stand_in(data_type: &str, sender: &str) -> Option<usize> {
+    match (data_type, sender) {
+        ("LOADCELL_WEIGHT_KG", "DAQ") => Some(0),
+        ("LOADCELL_50_WEIGHT_KG", "DAQ") => Some(1),
+        _ => None,
+    }
+}
+
+/// The card's own channel counts as live this long after its last value.
+const STAND_IN_AFTER_MS: i64 = 2_000;
+
 #[component]
 pub(super) fn TelemetryCard(
     card: Card,
@@ -163,6 +177,25 @@ pub(super) fn TelemetryCard(
             Some(&card.sender)
         },
     );
+    // The DAQ channel silent: the HTFP's value for the same cell, if live.
+    let now_ms = super::super::current_wallclock_ms();
+    let own_live = row.as_ref().is_some_and(|r| {
+        now_ms.saturating_sub(r.received_timestamp_ms) <= STAND_IN_AFTER_MS
+            && r.values.get(card.index).copied().flatten().is_some_and(f32::is_finite)
+    });
+    let stand_in = if own_live {
+        None
+    } else {
+        htfp_stand_in(&card.data_type, &card.sender).and_then(|index| {
+            let r = super::super::display_filter::display_latest_row("HTFP_LIVE", Some("HTFP"))?;
+            r.values.get(index).copied().flatten().filter(|v| v.is_finite())?;
+            Some((r, index))
+        })
+    };
+    let (src_type, src_sender, src_index, row) = match stand_in {
+        Some((r, index)) => ("HTFP_LIVE".to_string(), "HTFP".to_string(), index, Some(r)),
+        None => (card.data_type.clone(), card.sender.clone(), card.index, row),
+    };
     let age = row.as_ref().map(|r| {
         super::super::current_wallclock_ms()
             .saturating_sub(r.received_timestamp_ms)
@@ -172,21 +205,21 @@ pub(super) fn TelemetryCard(
     let over_range = if aggregate {
         None
     } else {
-        row.as_ref().and_then(|r| r.over_range_at(card.index))
+        row.as_ref().and_then(|r| r.over_range_at(src_index))
     };
     let live_value = row
         .as_ref()
-        .and_then(|r| r.values.get(card.index).copied().flatten())
+        .and_then(|r| r.values.get(src_index).copied().flatten())
         .filter(|v| v.is_finite())
         .map(|v| if thrust { v * 9.80665 } else { v });
     let _ = *super::super::FRONTEND_DATA_CLEAR_EPOCH.read();
     let mut samples = if !compact && (aggregate || card.display == "trend") {
-        super::super::dashboard_trend_samples(&card.data_type, &card.sender, card.index, aggregate)
+        super::super::dashboard_trend_samples(&src_type, &src_sender, src_index, aggregate)
     } else {
         Vec::new()
     };
     if !aggregate {
-        super::super::display_filter::apply_to_trend(&card.data_type, &mut samples);
+        super::super::display_filter::apply_to_trend(&src_type, &mut samples);
     }
     if thrust {
         for sample in &mut samples {
@@ -251,13 +284,13 @@ pub(super) fn TelemetryCard(
             capture.map(|stats| (stats.min, stats.max))
         } else {
             super::super::telemetry_channel_minmax(
-                &card.data_type,
-                if card.sender.is_empty() {
+                &src_type,
+                if src_sender.is_empty() {
                     None
                 } else {
-                    Some(&card.sender)
+                    Some(&src_sender)
                 },
-                card.index,
+                src_index,
             )
             .map(|(min, max)| {
                 if thrust {
@@ -293,7 +326,7 @@ pub(super) fn TelemetryCard(
         } else if compact {
             if compact_stale {span {class:"gs26-pinned-stale",style:"color:#fbbf24;flex:0 0 auto;font-size:10px;",aria_label:if age.is_some(){"Stale telemetry"}else{"No telemetry"},"●"}}
         } else if age.is_some() || !sources_waiting(&section_sources) {small {class:"gs26-card-freshness",style:format!("color:{};",if age.is_none_or(|a|a>10000){"#fbbf24"}else{"#94a3b8"}),
-            if let Some(ms)=age {if ms>10000 {"Stale · "} "{ms/1000}s ago" if !card.sender.is_empty() {" · {card.sender}"}}else{"Waiting for telemetry"}
+            if let Some(ms)=age {if ms>10000 {"Stale · "} "{ms/1000}s ago" if !src_sender.is_empty() {" · {src_sender}"}}else{"Waiting for telemetry"}
         }}
     }}
 }
@@ -336,4 +369,15 @@ pub(in crate::telemetry_dashboard) fn HeaderPinSettings() -> Element {
             }
         }
     }}
+}
+
+#[cfg(test)]
+mod stand_in_tests {
+    #[test]
+    fn htfp_stands_in_for_the_daq_load_cells_only() {
+        assert_eq!(super::htfp_stand_in("LOADCELL_WEIGHT_KG", "DAQ"), Some(0));
+        assert_eq!(super::htfp_stand_in("LOADCELL_50_WEIGHT_KG", "DAQ"), Some(1));
+        assert_eq!(super::htfp_stand_in("LOADCELL_WEIGHT_KG", "HTFP"), None);
+        assert_eq!(super::htfp_stand_in("OX_TANK_PRESSURE", "VB"), None);
+    }
 }
