@@ -304,8 +304,7 @@ pub(in crate::telemetry_dashboard::actions) fn InfoNote(
     paragraphs: Vec<String>,
 ) -> Element {
     rsx! {
-        details { class: "gs-info",
-            summary { "{summary}" }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "gse.settings.info.{summary}", class: "gs-info", summary: rsx! { "{summary}" },
             div { for paragraph in paragraphs { p { style: "margin:0 0 6px;", "{paragraph}" } } }
         }
     }

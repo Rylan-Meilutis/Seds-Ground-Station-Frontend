@@ -351,8 +351,7 @@ pub(in crate::telemetry_dashboard) fn DevicePairingAdmin(theme: ThemeConfig) -> 
                     }
                     refresh += 1;
                 }}
-            details {class:"device-pairing-advanced",
-                summary {"Advanced: issue an upload token by hand"}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "settings.pairing.manual_token", class:"device-pairing-advanced", summary: rsx! {"Advanced: issue an upload token by hand"},
                 p {class:"station-location-hint","For a client that cannot pair: issue a token here and copy it into the client yourself."}
                 UploadTokenAdmin {}
             }

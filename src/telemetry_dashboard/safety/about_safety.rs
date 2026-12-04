@@ -100,11 +100,10 @@ pub(super) fn AboutSafetyView(catalog: Catalog) -> Element {
                     h4 {style:"margin:0;","{section.title}"}
                     p {style:"margin:0;color:var(--gs-text-muted);font-size:var(--gs-text-sm);","{section.summary}"}
                     for rule in section.rules.iter() {
-                        details {class:"gs-info",key:"{rule.id}","data-safety-rule":"{rule.id}","data-applies":if rule.applies_in_this_build{"true"}else{"false"},
-                            summary {
+                        crate::telemetry_dashboard::RememberedDetails { section_id: "safety.about.rule.{rule.id}", class:"gs-info",key:"{rule.id}","data-safety-rule":"{rule.id}","data-applies":if rule.applies_in_this_build{"true"}else{"false"}, summary: rsx! {
                                 strong {style:"color:var(--gs26-app-text,inherit);","{rule.title}"}
                                 if !rule.applies_in_this_build { span {class:"gs-badge",style:"margin-left:8px;","Not in this build"} }
-                            }
+                            },
                             div {style:"display:grid;gap:6px;padding:6px 0 4px;",
                                 p {style:"margin:0;color:var(--gs26-text-secondary,inherit);","{rule.summary}"}
                                 for (index, detail) in rule.details.iter().enumerate() { p {key:"{index}",style:"margin:0;","{detail}"} }

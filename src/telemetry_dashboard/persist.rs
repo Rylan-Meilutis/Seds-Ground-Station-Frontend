@@ -72,11 +72,26 @@ mod scratch {
     }
 }
 
+/// Counts the changes that swap or wipe stored values in bulk (the scratch
+/// overlay starting or ending, a prefix removal, a reset), so in-memory
+/// mirrors of stored values know to read them again.
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+fn bump_generation() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 pub(crate) fn begin_scratch() {
     scratch::begin();
+    bump_generation();
 }
 pub(crate) fn end_scratch() {
     scratch::end();
+    bump_generation();
 }
 
 /// Reads a persisted string value from browser storage or the native JSON store.
@@ -150,6 +165,7 @@ pub fn _remove(key: &str) {
 
 /// Removes all persisted keys that share the provided prefix.
 pub fn remove_prefix(prefix: &str) {
+    bump_generation();
     if scratch::remove_prefix(prefix) {
         return;
     }
@@ -182,6 +198,7 @@ pub fn remove_prefix(prefix: &str) {
 
 /// Removes all persisted app keys from the current storage backend.
 pub fn clear_all() {
+    bump_generation();
     if scratch::clear() {
         return;
     }

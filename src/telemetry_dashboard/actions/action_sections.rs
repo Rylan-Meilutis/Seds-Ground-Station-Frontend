@@ -3,11 +3,12 @@
 //! catalogs); this module only decides, per operating mode, which sections
 //! lead, which start open, and remembers each operator's own open/closed
 //! choices. Presentation only: it never enables, gates or sends a command.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub use super::layout::ActionSection;
 
 impl ActionSection {
+    #[cfg(test)]
     pub const ALL: [Self; 9] = [
         Self::Safety,
         Self::GroundTest,
@@ -284,65 +285,116 @@ impl SectionSummary {
     }
 }
 
-/// The operator's explicit open/closed choices for one mode.
-pub type Choices = BTreeMap<String, bool>;
-
-const STORAGE_PREFIX: &str = "gs26_actions_sections_v1";
-
-pub fn storage_key(user: Option<&str>, mode: OperatingMode) -> String {
+/// The Actions sections' open/closed choices use the app's one remembered
+/// section mechanism (`remembered_details`), keyed per operator and per mode:
+/// the sections, their order and their defaults differ by mode, and each
+/// operator keeps their own layout. The id is
+/// `actions.user_<operator>.mode_<mode>.<section>`; a station without
+/// accounts (no username) uses `anonymous`.
+pub fn section_id(user: Option<&str>, mode: OperatingMode, section: ActionSection) -> String {
     let user = user
         .map(str::trim)
         .filter(|user| !user.is_empty())
         .unwrap_or("anonymous");
-    format!("{STORAGE_PREFIX}_user_{user}_mode_{}", mode.id())
+    format!("actions.user_{user}.mode_{}.{}", mode.id(), section.id())
 }
 
-/// Unreadable or malformed storage falls back to the mode defaults.
-pub fn decode(raw: Option<&str>) -> Choices {
-    raw.and_then(|raw| serde_json::from_str::<Choices>(raw).ok())
-        .map(|mut choices| {
-            choices.retain(|id, _| {
-                ActionSection::ALL
-                    .iter()
-                    .any(|s| s.collapsible() && s.id() == id)
-            });
-            choices
-        })
-        .unwrap_or_default()
-}
-
-pub fn encode(choices: &Choices) -> String {
-    serde_json::to_string(choices).unwrap_or_else(|_| "{}".into())
-}
-
-pub fn explicit(choices: &Choices, section: ActionSection) -> Option<bool> {
-    section
-        .collapsible()
-        .then(|| choices.get(section.id()).copied())
-        .flatten()
+/// The operator's explicit choice for a section in a mode. Safety has none:
+/// no stored value can collapse it.
+pub fn explicit(user: Option<&str>, mode: OperatingMode, section: ActionSection) -> Option<bool> {
+    if !section.collapsible() {
+        return None;
+    }
+    super::remembered_details::choice(&section_id(user, mode, section))
 }
 
 /// A header click: flips what the operator currently sees and records it.
-pub fn toggle(choices: &mut Choices, section: ActionSection, currently_open: bool) {
+pub fn toggle(
+    user: Option<&str>,
+    mode: OperatingMode,
+    section: ActionSection,
+    currently_open: bool,
+) {
     if section.collapsible() {
-        choices.insert(section.id().to_string(), !currently_open);
+        super::remembered_details::save(&section_id(user, mode, section), !currently_open);
     }
 }
 
-pub fn load(user: Option<&str>, mode: OperatingMode) -> Choices {
-    // Storage access never fails the page: a missing, blocked or corrupt
-    // store reads as "no choices" and the mode defaults apply.
-    let key = storage_key(user, mode);
-    let raw = std::panic::catch_unwind(|| super::persist::get_string(&key))
-        .ok()
-        .flatten();
-    decode(raw.as_deref())
+/// The last operating mode a station reported, kept so that after a relaunch
+/// (or a reconnect) the Actions page shows that mode's sections and the
+/// operator's choices for it straight away, instead of Normal's until the
+/// first mode poll answers. A choice made in that window is recorded for the
+/// mode the page shows. Presentation only.
+const LAST_MODE_PREFIX: &str = "gs26_actions_last_mode_v1.";
+
+fn last_mode_key(station: &str) -> String {
+    super::remembered_details::storage_key(station).replacen(
+        super::remembered_details::STORAGE_PREFIX,
+        LAST_MODE_PREFIX,
+        1,
+    )
 }
 
-pub fn save(user: Option<&str>, mode: OperatingMode, choices: &Choices) {
-    let key = storage_key(user, mode);
-    let raw = encode(choices);
-    let _ = std::panic::catch_unwind(|| super::persist::set_string(&key, &raw));
+fn mode_from_id(id: &str) -> Option<OperatingMode> {
+    [
+        OperatingMode::Normal,
+        OperatingMode::Hitl,
+        OperatingMode::TestFire,
+        OperatingMode::Testing,
+        OperatingMode::IntegratedGroundTest,
+    ]
+    .into_iter()
+    .find(|mode| mode.id() == id)
+}
+
+thread_local! {
+    /// (persist generation, station, mode) last read or written.
+    static LAST_MODE: std::cell::RefCell<Option<(u64, String, Option<OperatingMode>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn remembered_mode(station: &str) -> Option<OperatingMode> {
+    let generation = super::persist::generation();
+    if let Some(mode) = LAST_MODE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .filter(|(g, s, _)| *g == generation && s == station)
+            .map(|(_, _, mode)| *mode)
+    }) {
+        return mode;
+    }
+    let key = last_mode_key(station);
+    let mode = std::panic::catch_unwind(|| super::persist::get_string(&key))
+        .ok()
+        .flatten()
+        .as_deref()
+        .and_then(mode_from_id);
+    LAST_MODE.with(|slot| *slot.borrow_mut() = Some((generation, station.to_owned(), mode)));
+    mode
+}
+
+fn remember_mode(station: &str, mode: OperatingMode) {
+    if remembered_mode(station) == Some(mode) {
+        return;
+    }
+    let key = last_mode_key(station);
+    let _ = std::panic::catch_unwind(|| super::persist::set_string(&key, mode.id()));
+    let generation = super::persist::generation();
+    LAST_MODE.with(|slot| *slot.borrow_mut() = Some((generation, station.to_owned(), Some(mode))));
+}
+
+/// The mode the Actions page arranges and remembers its sections for: the
+/// station's effective mode once known (and recorded as the station's last
+/// mode), else the station's last recorded mode, else Normal.
+pub fn display_mode(station: &str, effective_mode: Option<&str>) -> OperatingMode {
+    match effective_mode {
+        Some(effective) => {
+            let mode = OperatingMode::from_effective(Some(effective), false);
+            remember_mode(station, mode);
+            mode
+        }
+        None => remembered_mode(station).unwrap_or(OperatingMode::Normal),
+    }
 }
 
 #[cfg(test)]
@@ -564,12 +616,21 @@ mod tests {
 
     #[test]
     fn safety_is_never_collapsed_even_by_a_stored_choice() {
-        let mut choices = Choices::new();
-        choices.insert("safety".into(), false);
+        let user = Some("safety-test");
         assert!(is_open(ActionSection::Safety, false, Some(false), false));
-        assert_eq!(explicit(&choices, ActionSection::Safety), None);
-        toggle(&mut choices, ActionSection::Safety, true);
-        assert_eq!(decode(Some(&encode(&choices))).get("safety"), None);
+        super::super::remembered_details::save(
+            &section_id(user, OperatingMode::Normal, ActionSection::Safety),
+            false,
+        );
+        assert_eq!(
+            explicit(user, OperatingMode::Normal, ActionSection::Safety),
+            None
+        );
+        toggle(user, OperatingMode::Normal, ActionSection::Safety, true);
+        assert_eq!(
+            explicit(user, OperatingMode::Normal, ActionSection::Safety),
+            None
+        );
         assert!(!ActionSection::Safety.collapsible());
         assert!(
             ActionSection::ALL
@@ -615,46 +676,85 @@ mod tests {
     }
 
     #[test]
-    fn choices_persist_per_operator_and_mode_and_corrupt_storage_falls_back() {
+    fn choices_persist_per_operator_and_mode() {
+        use ActionSection::{AvBay, FillSystem, FlightComputer};
         assert_ne!(
-            storage_key(Some("alice"), OperatingMode::Hitl),
-            storage_key(Some("bob"), OperatingMode::Hitl)
+            section_id(Some("alice"), OperatingMode::Hitl, FillSystem),
+            section_id(Some("bob"), OperatingMode::Hitl, FillSystem)
         );
         assert_ne!(
-            storage_key(Some("alice"), OperatingMode::Hitl),
-            storage_key(Some("alice"), OperatingMode::TestFire)
+            section_id(Some("alice"), OperatingMode::Hitl, FillSystem),
+            section_id(Some("alice"), OperatingMode::TestFire, FillSystem)
         );
         assert_eq!(
-            storage_key(None, OperatingMode::Normal),
-            storage_key(Some("  "), OperatingMode::Normal)
+            section_id(None, OperatingMode::Normal, FillSystem),
+            section_id(Some("  "), OperatingMode::Normal, FillSystem)
         );
-        let mut choices = Choices::new();
+        // The same inputs give the same id every render.
+        assert_eq!(
+            section_id(Some("carol"), OperatingMode::TestFire, AvBay),
+            "actions.user_carol.mode_test_fire.av_bay"
+        );
+        let (user, mode) = (Some("persist-test"), OperatingMode::TestFire);
         let open = is_open(
-            ActionSection::FlightComputer,
+            FlightComputer,
             false,
-            explicit(&choices, ActionSection::FlightComputer),
+            explicit(user, mode, FlightComputer),
             false,
         );
-        toggle(&mut choices, ActionSection::FlightComputer, open);
-        toggle(&mut choices, ActionSection::FillSystem, true);
-        let restored = decode(Some(&encode(&choices)));
-        assert_eq!(restored, choices);
+        toggle(user, mode, FlightComputer, open);
+        toggle(user, mode, FillSystem, true);
+        assert_eq!(explicit(user, mode, FlightComputer), Some(true));
+        assert_eq!(explicit(user, mode, FillSystem), Some(false));
+        assert_eq!(explicit(user, mode, AvBay), None);
+        // Another mode and another operator keep their own.
+        assert_eq!(explicit(user, OperatingMode::Hitl, FillSystem), None);
+        assert_eq!(explicit(Some("other"), mode, FillSystem), None);
+        // A corrupt stored value reads as no choice (the default).
+        crate::telemetry_dashboard::persist::set_string(
+            &super::super::remembered_details::storage_key(&section_id(user, mode, AvBay)),
+            "not a choice",
+        );
+        crate::telemetry_dashboard::persist::remove_prefix("unrelated-prefix-to-refresh-cache");
+        assert_eq!(explicit(user, mode, AvBay), None);
+    }
+
+    #[test]
+    fn signing_in_after_the_first_render_reads_the_operators_choices() {
+        use ActionSection::FillSystem;
+        let mode = OperatingMode::Hitl;
+        toggle(Some("dave"), mode, FillSystem, true);
+        // First render: the session is not known yet, the anonymous id is
+        // read and shows the default.
+        assert_eq!(explicit(None, mode, FillSystem), None);
+        // The next render, with the operator known, shows their choice.
+        assert_eq!(explicit(Some("dave"), mode, FillSystem), Some(false));
+    }
+
+    #[test]
+    fn an_unknown_mode_uses_the_stations_last_mode() {
+        use ActionSection::FillSystem;
+        let station = "http://display-mode-test.invalid:3000";
+        // Never seen: Normal.
+        assert_eq!(display_mode(station, None), OperatingMode::Normal);
+        // The station reports test fire; the operator collapses Fill system.
+        let mode = display_mode(station, Some("test_fire"));
+        assert_eq!(mode, OperatingMode::TestFire);
+        toggle(Some("erin"), mode, FillSystem, true);
+        // Relaunch: before the first mode poll answers, the page shows test
+        // fire again, with the operator's choice, not Normal's defaults.
+        LAST_MODE.with(|slot| *slot.borrow_mut() = None);
+        let before_poll = display_mode(station, None);
+        assert_eq!(before_poll, OperatingMode::TestFire);
+        assert_eq!(explicit(Some("erin"), before_poll, FillSystem), Some(false));
+        // A mode change is recorded; another station is not affected.
+        assert_eq!(display_mode(station, Some("hitl")), OperatingMode::Hitl);
+        LAST_MODE.with(|slot| *slot.borrow_mut() = None);
+        assert_eq!(display_mode(station, None), OperatingMode::Hitl);
         assert_eq!(
-            explicit(&restored, ActionSection::FlightComputer),
-            Some(true)
+            display_mode("http://other-station.invalid", None),
+            OperatingMode::Normal
         );
-        assert_eq!(explicit(&restored, ActionSection::FillSystem), Some(false));
-        assert_eq!(explicit(&restored, ActionSection::AvBay), None);
-        for corrupt in [
-            None,
-            Some(""),
-            Some("not json"),
-            Some("[1,2]"),
-            Some("{\"fill_system\":\"yes\"}"),
-        ] {
-            assert!(decode(corrupt).is_empty(), "{corrupt:?}");
-        }
-        assert!(decode(Some("{\"unknown_section\":true}")).is_empty());
     }
 
     #[test]

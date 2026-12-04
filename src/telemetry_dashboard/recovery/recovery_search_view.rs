@@ -516,13 +516,17 @@ async fn operator_put(
     super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &body, owner).await
 }
 
+const RECOVERY_SEARCH_SECTION: &str = "recovery.search";
+
 #[component]
 pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) -> Element {
     let factory = super::station_settings_request::use_factory();
     let status = STATUS.read().clone();
     let device = DEVICE.read().clone();
     let local_on = *LOCAL_ON.read();
-    let mut open = use_signal(|| false);
+    // Opened or closed as the operator last left it (remembered section).
+    let mut open =
+        use_signal(|| super::remembered_details::load(RECOVERY_SEARCH_SECTION).unwrap_or(false));
     let mut confirm_share = use_signal(|| false);
     let mut confirm_clear = use_signal(|| false);
     let mut delete_mine = use_signal(|| false);
@@ -564,7 +568,11 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
             div { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0;",
                 button { r#type: "button", style: "background:none;border:none;color:inherit;font:inherit;font-weight:800;cursor:pointer;padding:0;",
                     "aria-expanded": if expanded { "true" } else { "false" },
-                    onclick: move |_| open.set(!open()),
+                    onclick: move |_| {
+                        let next = !open();
+                        open.set(next);
+                        super::remembered_details::save(RECOVERY_SEARCH_SECTION, next);
+                    },
                     "Recovery search"
                 }
                 if active {

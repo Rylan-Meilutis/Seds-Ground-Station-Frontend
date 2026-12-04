@@ -201,11 +201,16 @@ fn actions_tab_groups_every_control_into_mode_ordered_collapsible_sections() {
     // The operator collapsed Fill system and Testing earlier: their choice
     // stands, the headers still signal the running retraction and the prompt,
     // and Safety/Abort cannot be collapsed by any stored value.
-    let mut choices = sections::Choices::new();
-    choices.insert("fill_system".into(), false);
-    choices.insert("testing".into(), false);
-    choices.insert("safety".into(), false);
-    sections::save(None, sections::OperatingMode::Normal, &choices);
+    for (section, open) in [
+        (ActionSection::FillSystem, false),
+        (ActionSection::Testing, false),
+        (ActionSection::Safety, false),
+    ] {
+        super::super::remembered_details::save(
+            &sections::section_id(None, sections::OperatingMode::Normal, section),
+            open,
+        );
+    }
     let html = render();
     let shown = sections_in(&html);
     let block = |id: &str| shown.iter().find(|(s, _)| s == id).unwrap().1.clone();
@@ -390,9 +395,14 @@ fn the_radio_test_is_listed_under_testing_with_its_variant_time_left_and_stop() 
             ..Default::default()
         },
     });
-    let mut choices = sections::Choices::new();
-    choices.insert("testing".into(), true);
-    sections::save(None, sections::OperatingMode::Normal, &choices);
+    super::super::remembered_details::save(
+        &sections::section_id(
+            None,
+            sections::OperatingMode::Normal,
+            ActionSection::Testing,
+        ),
+        true,
+    );
     // Ready to start: the variant choice and Start, counted enabled.
     let html = render_radio_test(Some(
         serde_json::json!({"role":"primary","available":true,"may_start":true,"may_stop":true,

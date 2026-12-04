@@ -365,7 +365,7 @@ pub fn AntennaAiming(
             }
             if let Some(r)=current.rssi.filter(|_|backend_fresh){div {class:"aim-summary",span {{format!("Signal {:.1} {} · {}",r.value,r.unit,r.source)}} if let Some((_,value))=best_rssi.read().as_ref(){span {"Best {value:.1}"}} button {onclick:move |_|best_rssi.set(None),"Reset signal peak"}}}
             if !sensor.error.is_empty(){p {role:"status","{sensor.error}"}}
-            details {summary {"Alignment & sensor settings"}
+            super::RememberedDetails { section_id: "antenna.alignment_settings", summary: rsx! {"Alignment & sensor settings"},
                 p {"Point the back of the device toward the target. Only a north-referenced compass is used. Trim against a known direction or the received signal peak; radio strength is shown only when provided."}
                 div {class:"aim-options",
                     label {"Heading trim (°)" crate::telemetry_dashboard::settings::number_field::NumberWithUnit { optional: true, step: "0.5", value: heading_trim.read().clone(), oninput: move |raw: String| heading_trim.set(raw) }}

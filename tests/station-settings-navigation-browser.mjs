@@ -110,7 +110,7 @@ fixture+=`try {
   // Profile values is a disclosure row that opens.
   const values=station(page).locator('.gs26-profile-values');
   const summary=values.locator('summary');assert((await summary.boundingBox()).height>=44,'a full-height row');
-  await summary.click();assert.equal(await values.getAttribute('open'),'');
+  await summary.click();assert.equal(await values.evaluate(e=>e.open),true);
   // The station's parameter list renders inside the same page.
   await station(page).locator('[data-station-parameters-group="Fill system supply"]').waitFor();
   await back(page).click();

@@ -102,8 +102,10 @@ pub(in crate::telemetry_dashboard) fn GseConfiguration(
             if super::super::settings_access::can("plumbing_drive") {
                 super::super::plumbing_drive::PlumbingDriveSelector { theme: theme.clone() }
             }
-                    details {
-                    summary {style:"cursor:pointer;color:{theme.text_muted};font-size:13px;","Nitrogen test settings"}
+                    crate::telemetry_dashboard::RememberedDetails {
+                    section_id: "gse.configuration.nitrogen_test_settings",
+                    summary_style: "cursor:pointer;color:{theme.text_muted};font-size:13px;",
+                    summary: rsx! {"Nitrogen test settings"},
                     if let Some(cfg)=settings.read().clone() {
                         div {style:"display:grid;gap:12px;padding-top:12px;max-width:880px;min-width:0;",
                             if cfg.nitrogen_steps.is_empty() {

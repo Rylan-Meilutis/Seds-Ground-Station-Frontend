@@ -551,8 +551,7 @@ fn SdHealth(
                 strong { "DAQ launch log" }
                 span { role:"status", style:"border-radius:999px; padding:3px 9px; background:{launch_color}; color:white; font-size:0.8rem;", "{launch_label}" }
             }
-            details { style:"font-size:0.85rem; margin-top:8px;",
-                summary { style:"min-height:44px; display:flex; align-items:center; cursor:pointer;", "Recording details" }
+            super::RememberedDetails { section_id: "network.health.recording_details", style:"font-size:0.85rem; margin-top:8px;", summary_style: "min-height:44px; display:flex; align-items:center; cursor:pointer;", summary: rsx! { "Recording details" },
                 p { "Writes show successful card transfers. Flushed records show successful filesystem flushes; a write alone does not confirm a flush." }
                 if report.sd_flags.is_none() { p { "Update DAQ firmware to receive recording status and enable retry." } }
                 if let Some(count) = report.sd_retry_count { p { "Initialization attempts: {count} · Failures: {report.sd_init_failures.unwrap_or(0)}" } }

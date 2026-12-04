@@ -99,8 +99,7 @@ pub(super) fn SDRecordingImport(recording: String, onimport: EventHandler<String
             }
         });
     });
-    rsx! {details{style:"padding:12px;border:1px solid #64748b;border-radius:8px;margin:12px 0;",
-        summary{"Original FC / DAQ SD sources and recording recovery"}
+    rsx! {crate::telemetry_dashboard::RememberedDetails { section_id: "recording.sd_import", style:"padding:12px;border:1px solid #64748b;border-radius:8px;margin:12px 0;", summary: rsx! {"Original FC / DAQ SD sources and recording recovery"},
         super::sd_board_download::SdBoardDownload{busy:busy(),onselect:move|source:super::sd_board_download::DownloadedSource|{
             input_epoch.set(input_epoch.with_peek(|epoch|epoch.saturating_add(1)));
             filename.set(source.name.clone());
@@ -137,7 +136,7 @@ pub(super) fn SDRecordingImport(recording: String, onimport: EventHandler<String
         }}}
         label{"Physical board identity " input{value:"{board}",disabled:busy(),oninput:move|e|{input_epoch.set(input_epoch.with_peek(|epoch|epoch.saturating_add(1)));board.set(e.value());}}}
         label{"Verified boot identity " input{value:"{boot}",disabled:busy(),oninput:move|e|{input_epoch.set(input_epoch.with_peek(|epoch|epoch.saturating_add(1)));boot.set(e.value());}}}
-        details{summary{"Review source mapping, UTC coverage and configuration"}
+        crate::telemetry_dashboard::RememberedDetails { section_id: "recording.sd_import.review_mapping", summary: rsx! {"Review source mapping, UTC coverage and configuration"},
             p{"The manifest must identify the versioned firmware mapping, launch session, selected sensors, recorded schema, equivalent units/axes/calibration, and verified UTC assignment. Local clocks and ambiguous sessions remain in raw provenance; they do not replace UTC samples. Receipt time never establishes a match."}
             textarea{aria_label:"SD import assignment manifest",rows:16,style:"width:100%;font-family:monospace;",value:"{manifest}",disabled:busy(),oninput:move|e|{input_epoch.set(input_epoch.with_peek(|epoch|epoch.saturating_add(1)));manifest.set(e.value());}}
         }

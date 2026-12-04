@@ -229,8 +229,7 @@ pub(super) fn FireArchiveView(
     on_patch: EventHandler<(String, Patch)>,
 ) -> Element {
     rsx! {
-        details { class: "gs26-fire-archive", "data-fire-archive": "", style: "min-width:0;",
-            summary { style: "font-weight:700;", "Fire archive" }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive", class: "gs26-fire-archive", "data-fire-archive": "", style: "min-width:0;", summary_style: "font-weight:700;", summary: rsx! { "Fire archive" },
             p { style: "margin:4px 0;color:{theme.text_muted};",
                 "Each measured burn is kept here. Accepted, non-simulated fires that are not excluded feed the apogee planner's motor fit." }
             match archive {
@@ -347,8 +346,7 @@ fn FireRow(
     };
     let input_style = "font:inherit;min-height:32px;width:11ch;padding:2px 6px;";
     rsx! {
-        details { "data-fire": "{fire.id}", style: "border:1px solid {theme.border_soft};border-radius:8px;padding:6px 10px;margin:4px 0;", ontoggle: load_curve,
-            summary { "{summary_line}" span { "data-review-state": "{fire.review.status}", style: "color:{theme.text_muted};", " ({state})" } }
+        crate::telemetry_dashboard::RememberedDetails { section_id: "flight.fire_archive.fire.{fire.id}", "data-fire": "{fire.id}", style: "border:1px solid {theme.border_soft};border-radius:8px;padding:6px 10px;margin:4px 0;", on_open: load_curve, summary: rsx! { "{summary_line}" span { "data-review-state": "{fire.review.status}", style: "color:{theme.text_muted};", " ({state})" } },
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:6px 0;",
                 dt { "Source" } dd { style: "margin:0;", "{fire.source}" }
                 dt { "Fill before / at ignition / after" } dd { style: "margin:0;", "{num(fire.fill_before_kg, \"kg\", 2)} / {num(fire.fill_kg, \"kg\", 2)} / {num(fire.fill_after_kg, \"kg\", 2)}" }

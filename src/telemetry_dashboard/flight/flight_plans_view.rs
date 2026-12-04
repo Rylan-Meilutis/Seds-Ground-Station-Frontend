@@ -445,8 +445,9 @@ pub(super) fn FlightSimView(
                             ("wind_3km_from_deg", "From at 3 km (°)", f.wind_3km_from_deg.clone(), |f, v| f.wind_3km_from_deg = v),
                         ])}
                     }
-                    details {
-                        summary { "Launch rail, site and Monte Carlo" }
+                    crate::telemetry_dashboard::RememberedDetails {
+                        section_id: "flight.plans.rail_site_monte_carlo",
+                        summary: rsx! { "Launch rail, site and Monte Carlo" },
                         div { style: "display:grid;gap:8px;margin-top:8px;",
                             {numbers(vec![
                                 ("rail_length_m", "Rail length (m)", f.rail_length_m.clone(), |f, v| f.rail_length_m = v),

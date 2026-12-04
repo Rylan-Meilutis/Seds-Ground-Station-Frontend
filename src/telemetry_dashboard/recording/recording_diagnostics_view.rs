@@ -264,16 +264,16 @@ pub(super) fn RecordedDiagnostics(recording: String) -> Element {
             busy.set(false);
         });
     };
-    rsx! {details{
-        summary{"Recorded network & temperatures"}
+    rsx! {crate::telemetry_dashboard::RememberedDetails {
+        section_id: "recording.diagnostics",
+        summary: rsx! {"Recorded network & temperatures"},
         p{"Saved30-second windows only. Select temperature/statistic channels above for CSV export. Unknown readings are not zero."}
         label{"Optional window start (UTC) " input{r#type:"datetime-local",value:"{from}",oninput:move|e|{revision.set(revision.with_peek(|n|n.saturating_add(1)));rows.set(Vec::new());owner_state.set(None);busy.set(false);from.set(e.value());}}}
         button{disabled:busy(),onclick:load,"Load saved diagnostics"}
         p{role:"status","{status}"}
         div{style:"max-height:32rem;overflow:auto;",
             for row in rows.read().iter(){
-                details{key:"{row_id(row)}",
-                    summary{"{caption(row)}"}
+                crate::telemetry_dashboard::RememberedDetails { section_id: "recording.diagnostics.row.{row_id(row)}", key:"{row_id(row)}", summary: rsx! {"{caption(row)}"},
                     pre{style:"white-space:pre-wrap;overflow-wrap:anywhere;","{saved_details(row, &rows.read())}"}
                 }
             }

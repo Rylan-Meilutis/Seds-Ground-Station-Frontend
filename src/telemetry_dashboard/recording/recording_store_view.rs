@@ -555,8 +555,7 @@ pub(super) fn RecordingStorePanel(
                     }
                 }
             }
-            details { class: "gs-info",
-                summary { "Save a protected capture now" }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "recording.store.save_capture_help", class: "gs-info", summary: rsx! { "Save a protected capture now" },
                 p { "Copies the last minutes of the rolling store into a protected capture (events/manual) that is never overwritten." }
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
                     label { "Label " input { r#type: "text", maxlength: "80", value: "{label}", placeholder: "e.g. Leak check", oninput: move |e| label.set(e.value()) } }
@@ -578,8 +577,7 @@ pub(super) fn RecordingStorePanel(
                 super::board_sd_upload::BoardSdUpload { on_change: move |_| refresh += 1 }
             }
             if on_replay.is_some() {
-                details { class: "gs-info", "data-replay-range": "true",
-                    summary { "Replay a time range of the rolling store" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "recording.store.replay_range", class: "gs-info", "data-replay-range": "true", summary: rsx! { "Replay a time range of the rolling store" },
                     p { "Replays every rolling segment the range touches as one recording (up to 6 hours), in the station mode recorded at the time." }
                     div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:end;",
                         label { "From (UTC) " input { r#type: "datetime-local", value: "{range_from}", oninput: move |e| range_from.set(e.value()) } }
@@ -630,8 +628,7 @@ pub(super) fn RecordingStorePanel(
             }
             if current.groups.is_empty() { p { class: "gs-empty", "No event captures yet." } }
             for group in current.groups.iter() {
-                details { key: "{group.event_type}", open: true,
-                    summary { "{group.title} ({group.captures.len()})" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "recording.store.group.{group.event_type}", key: "{group.event_type}", default_open: true, summary: rsx! { "{group.title} ({group.captures.len()})" },
                     ul { style: "list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;",
                         for capture in group.captures.iter() {
                             li { key: "{capture.id}", class: "gs26-capture", style: "border:1px solid {theme.border};border-radius:8px;padding:6px;min-width:0;overflow-wrap:anywhere;",
@@ -754,8 +751,9 @@ pub(super) fn RecordingStorePanel(
                 }
             }
             if !current.legacy.is_empty() {
-                details {
-                    summary { "Legacy recordings ({current.legacy.len()})" }
+                crate::telemetry_dashboard::RememberedDetails {
+                    section_id: "recording.store.legacy",
+                    summary: rsx! { "Legacy recordings ({current.legacy.len()})" },
                     p { "Session files recorded before the rolling store. They stay readable and exportable." }
                     ul {
                         for entry in current.legacy.iter() {
@@ -768,8 +766,7 @@ pub(super) fn RecordingStorePanel(
                 }
             }
             if current.is_admin {
-                details { class: "gs26-recording-settings",
-                    summary { "Recording settings (administrators)" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "recording.store.settings", class: "gs26-recording-settings", summary: rsx! { "Recording settings (administrators)" },
                     {
                         let settings = draft.read().clone().unwrap_or_else(|| current.settings.clone());
                         rsx! { RecordingSettingsForm { settings, busy: busy(), on_change: move |next| draft.set(Some(next)), on_save: move |next: Settings| {

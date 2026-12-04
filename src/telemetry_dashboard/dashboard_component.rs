@@ -3621,7 +3621,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                             div { class:"gs26-layout-unavailable", style: "text-align:center; display:flex; flex-direction:column; gap:12px; align-items:center;",
                                 div { style: "font-size:20px; font-weight:800; color:{theme.error_text};", "Dashboard layout unavailable" }
                                 if let Some(msg) = layout_error_snapshot.clone() {
-                                    details {class:"gs26-layout-unavailable-details",summary {"Connection details"}pre {"{msg}"}}
+                                    crate::telemetry_dashboard::RememberedDetails { section_id: "dashboard.layout_unavailable.connection_details", class:"gs26-layout-unavailable-details", summary: rsx! {"Connection details"},pre {"{msg}"}}
                                 }
                                 div { class:"gs26-layout-notice-actions", style: "display:flex; gap:10px; flex-wrap:wrap; justify-content:center;",
                                     {reload_button}
@@ -3698,7 +3698,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     strong {"Station connection"}
                                     if let Some(msg)=layout_cached_error_banner.clone() {
                                         p {"Using a saved dashboard. The station layout could not be refreshed."}
-                                        details {summary {"Connection details"} pre {"{msg}"}}
+                                        crate::telemetry_dashboard::RememberedDetails { section_id: "dashboard.saved_layout.connection_details", summary: rsx! {"Connection details"}, pre {"{msg}"}}
                                     } else {
                                         p {
                                             if DASHBOARD_HAS_CONNECTED.load(Ordering::Relaxed) {

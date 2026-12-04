@@ -315,8 +315,9 @@ pub(super) fn FirmwareSimView(
                 if running { "Bay running at {pace:.2}x real time. " } else { "Bay not running (no status in the last 5 s). " }
                 "Nodes: {nodes.join(\", \")}"
             }
-            details {
-                summary {"Simulated firmware revisions"}
+            crate::telemetry_dashboard::RememberedDetails {
+                section_id: "firmware_sim.revisions",
+                summary: rsx! {"Simulated firmware revisions"},
                 ul { for (k, v) in firmware.iter() { li {key:"{k}", code {"{k}"} " {v}"} } }
             }
             div {style:"display:grid; grid-template-columns:repeat(auto-fit,minmax(14em,1fr)); gap:6px; margin:8px 0;",
@@ -331,7 +332,7 @@ pub(super) fn FirmwareSimView(
                 {status.pointer("/sd_card/dataset").and_then(Value::as_str).map(|d| format!("IGT dataset {d}")).unwrap_or_else(|| "blank".into())}
                 {status.pointer("/sd_card/note").and_then(Value::as_str).map(|n| format!(" ({n})")).unwrap_or_default()}
             }
-            details { summary {"Plant events"} ul { for e in events.iter() { li {"{e}"} } } }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "firmware_sim.plant_events", summary: rsx! {"Plant events"}, ul { for e in events.iter() { li {"{e}"} } } }
             if admin {
                 if let Some(cur) = d.clone() {
                     div {class:"gs26-firmware-sim-controls", style:"margin-top:8px;",

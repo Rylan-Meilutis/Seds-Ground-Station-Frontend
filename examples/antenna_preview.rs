@@ -1,6 +1,12 @@
 //! Deterministic preview of the real antenna component; no hardware commands.
 //! Build with `dx build --example antenna_preview --platform web`.
 use dioxus::prelude::*;
+/// The app's remembered-section mechanism, with a preview store.
+#[path = "preview_support/persist.rs"]
+mod persist;
+#[path = "../src/telemetry_dashboard/remembered_details.rs"]
+mod remembered_details;
+use remembered_details::RememberedDetails;
 use serde::de::DeserializeOwned;
 // The shared numeric field, at the path the dashboard code names it by.
 #[allow(dead_code)]

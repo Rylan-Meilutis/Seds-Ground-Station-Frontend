@@ -715,8 +715,7 @@ pub(in crate::telemetry_dashboard) fn ProximityStatusPanel() -> Element {
                 IgnoreDevice { devices: ignorable }
             }
             if !devices.is_empty() {
-                details { "data-proximity-device-list": "",
-                    summary { "Devices ({devices.len()})" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "safety.proximity.devices", "data-proximity-device-list": "", summary: rsx! { "Devices ({devices.len()})" },
                     DeviceTable { devices, admin }
                 }
             }

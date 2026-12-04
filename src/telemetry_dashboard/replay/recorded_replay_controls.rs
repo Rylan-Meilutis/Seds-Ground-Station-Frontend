@@ -376,7 +376,7 @@ pub(in crate::telemetry_dashboard) fn RecordedReplayControls(broadcast: Broadcas
             span {style:"font-variant-numeric:tabular-nums;font-size:13px;",{format!("Recorded {:.1} / {:.1} s",position as f64/1000.,p.end_ms.saturating_sub(p.start_ms) as f64/1000.)}}
         }
         if !message.read().is_empty(){p {role:"status",style:"margin:0;","{message}"}}
-        details {summary {style:"min-height:44px;display:flex;align-items:center;cursor:pointer;","About flight replay"}
+        crate::telemetry_dashboard::RememberedDetails { section_id: "replay.about", summary_style: "min-height:44px;display:flex;align-items:center;cursor:pointer;", summary: rsx! {"About flight replay"},
             p {style:"max-width:40rem;","Uses saved samples only. Active recordings are frozen at selection. Refresh manually or enable Follow newly saved data for bounded updates from this saved flight. Camera clips and live recovery positions remain separate."}
             p {style:"max-width:40rem;","Saved flights list the best data the station has first: the flight computer's SD card with the station's recording once the card's file has been pulled, otherwise the station's recording. Viewers see the replay marked REPLAY with its data source; operators' live view is unchanged."}
         }

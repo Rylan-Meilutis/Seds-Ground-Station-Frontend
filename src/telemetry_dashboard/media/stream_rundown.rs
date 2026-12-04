@@ -182,8 +182,7 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
     if !authority.current() {
         return neutral_request_owner::retired_notice();
     }
-    rsx! {details {class:"gs26-rundown-editor",
-        summary {"Audience rundown"}
+    rsx! {crate::telemetry_dashboard::RememberedDetails { section_id: "studio.rundown", class:"gs26-rundown-editor", summary: rsx! {"Audience rundown"},
         p {class:"gs26-studio-help","Data, cycle order and scene for each stage of the audience programme."}
         if let Some(rundown)=snapshot {
             div {class:"gs26-studio-fields",
@@ -205,8 +204,8 @@ pub(super) fn RundownEditor(broadcast: BroadcastState) -> Element {
                 }
                 button {disabled:busy()||page.stats.len()>=24,onclick:move|_|edit(draft,selected,|p|p.stats.push(new_stat())),"Add metric"}
             }
-            details {summary {"Flight phase assignments"}
-                details {class:"gs-info",summary {"Defaults"} p {"Defaults keep fill data on the ground and flight data after Launch. Test-fire mode always uses its own profile."}}
+            crate::telemetry_dashboard::RememberedDetails { section_id: "studio.rundown.phase_assignments", summary: rsx! {"Flight phase assignments"},
+                crate::telemetry_dashboard::RememberedDetails { section_id: "studio.rundown.phase_assignments.help", class:"gs-info", summary: rsx! {"Defaults"}, p {"Defaults keep fill data on the ground and flight data after Launch. Test-fire mode always uses its own profile."}}
                 for (name,target) in &rundown.phase_profiles {
                     {let remove_name=name.clone();rsx!{div {class:"gs26-studio-actions",span {"{name} → {target}"}button {onclick:move|_|{if let Some(r)=draft.write().as_mut(){r.phase_profiles.remove(&remove_name);}},"Remove assignment"}}}}
                 }
@@ -238,8 +237,7 @@ fn MetricEditor(
     selected: Signal<String>,
     errors: Signal<crate::telemetry_dashboard::settings::numeric_draft::NumberFormErrors>,
 ) -> Element {
-    rsx! {details {class:"gs26-program-metric",
-        summary {"{index+1}. {stat.label}"}
+    rsx! {crate::telemetry_dashboard::RememberedDetails { section_id: "studio.rundown.metric.{index}", class:"gs26-program-metric", summary: rsx! {"{index+1}. {stat.label}"},
         div {class:"gs26-studio-fields",
             label {"Label" input {maxlength:"96",value:stat.label.clone(),oninput:move|e|edit(draft,selected,|p|p.stats[index].label=e.value())}}
             label {"Source" select {value:stat.source.clone(),onchange:move|e|edit(draft,selected,|p|p.stats[index].source=e.value()),option {value:"telemetry","Telemetry channel"}option {value:"selected_fill_mass","Selected fill mass"}}}

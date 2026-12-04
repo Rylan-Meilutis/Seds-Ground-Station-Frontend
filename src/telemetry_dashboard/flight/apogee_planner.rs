@@ -600,8 +600,7 @@ pub(super) fn ApogeePlannerView(
                 if let Some(err) = s.weather_fetch.last_error.as_ref() {
                     p { role: "status", "data-weather-fetch-error": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "Last forecast fetch failed: {err}. The cached forecast, else the manual entry, is used." }
                 }
-                details { class: "gs-info", "data-online-preview": "",
-                    summary { "What is sent" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "flight.apogee_planner.online_request", class: "gs-info", "data-online-preview": "", summary: rsx! { "What is sent" },
                     p { style: "margin:0;", "Exactly this request, with the launch site rounded to 0.01° (about 1 km). No key, station name or user is sent." }
                     code { style: "display:block;overflow-wrap:anywhere;font-size:12px;", "{s.online_request_preview}" }
                 }
@@ -622,8 +621,9 @@ pub(super) fn ApogeePlannerView(
                         }
                     }
                 }}}
-                details {
-                    summary { "Tank and limits" }
+                crate::telemetry_dashboard::RememberedDetails {
+                    section_id: "flight.apogee_planner.tank_limits",
+                    summary: rsx! { "Tank and limits" },
                     {rsx! { div { key: "limits-{rev}", style: "display:flex;flex-wrap:wrap;gap:8px;align-items:end;",
                         for (key, label, unit, value, set, optional) in limit_fields {
                             div { key: "{key}", "data-planner-field": "{key}", style: "min-width:0;",
@@ -731,8 +731,7 @@ pub(super) fn ApogeePlannerView(
                     }
                 }
             }
-            details { "data-motor-fit": "",
-                summary { "Motor model: {s.motor_fit.c_ref_ns_per_kg:.0} N·s per kg fill, n = {s.motor_fit.n:.2}, ±{s.motor_fit.sigma_c_rel * 100.0:.0}% from {s.motor_fit.fires.len()} fire(s)" }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "flight.apogee_planner.motor_model", "data-motor-fit": "", summary: rsx! { "Motor model: {s.motor_fit.c_ref_ns_per_kg:.0} N·s per kg fill, n = {s.motor_fit.n:.2}, ±{s.motor_fit.sigma_c_rel * 100.0:.0}% from {s.motor_fit.fires.len()} fire(s)" },
                 p { style: "margin:0;color:{theme.text_muted};", "Impulse = c(P) × fill reading, fitted from the accepted fires in the fire archive (reference pressure {s.motor_fit.p_ref_psi:.0} psi). Drag scale from flights: {s.flight_calibration.cd_scale:.3} ({s.flight_calibration.points.len()} point(s))." }
                 ul {
                     for f in s.motor_fit.fires.iter() {
@@ -794,8 +793,7 @@ pub(super) fn ApogeePlannerView(
                     }
                 }
             }
-            details { "data-vehicle": "",
-                summary { "Vehicle: {s.vehicle.name} ({vehicle_kind})" }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "flight.apogee_planner.vehicle", "data-vehicle": "", summary: rsx! { "Vehicle: {s.vehicle.name} ({vehicle_kind})" },
                 p { style: "margin:0;", "Dry mass {s.vehicle.dry_mass_kg:.1} kg, length {s.vehicle.length_m:.2} m, diameter {s.vehicle.diameter_m * 1000.0:.0} mm, CNα {s.vehicle.cn_alpha_per_rad:.1}/rad, static margin {s.vehicle.static_margin_cal:.2} cal." }
                 for w in s.vehicle.warnings.iter() {
                     p { class: "gs-notice gs-notice--warn", style: "margin:0;", "{w}" }

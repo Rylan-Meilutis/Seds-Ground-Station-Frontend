@@ -1157,8 +1157,7 @@ pub fn CalibrationTab(
             }
             }
 
-            details { style: "border:1px solid {theme.border_soft}; border-radius:14px; background:{theme.panel_background_alt};",
-            summary { style: "padding:11px 12px; cursor:pointer; color:{theme.text_secondary}; font-size:13px; font-weight:700;", "Advanced fit and manual point tools" }
+            crate::telemetry_dashboard::RememberedDetails { section_id: "calibration.advanced_fit_tools", style: "border:1px solid {theme.border_soft}; border-radius:14px; background:{theme.panel_background_alt};", summary_style: "padding:11px 12px; cursor:pointer; color:{theme.text_secondary}; font-size:13px; font-weight:700;", summary: rsx! { "Advanced fit and manual point tools" },
             div { style: "display:flex; flex-direction:column; gap:10px; padding:0 10px 10px;",
             div { class: "gs26-cal-row", style: "{toolbar_style}",
                 span { style: "color:{theme.text_secondary};", "Regression" }
@@ -1699,8 +1698,7 @@ pub fn CalibrationTab(
                 }
             }
             if let Some(sensor) = selected_sensor.as_ref().filter(|s| matches!(s.data_type.as_str(), "KG1000" | "KG50")) {
-                details { class: "gs26-calibration-temperature gs26-cal-section", style: "{section_style}",
-                    summary { style: "cursor:pointer;font-weight:700;", "Temperature calibration and diagnostics — {sensor.label}" }
+                crate::telemetry_dashboard::RememberedDetails { section_id: "calibration.temperature", class: "gs26-calibration-temperature gs26-cal-section", style: "{section_style}", summary_style: "cursor:pointer;font-weight:700;", summary: rsx! { "Temperature calibration and diagnostics — {sensor.label}" },
                     ThermalGeometryPreview { theme: theme.clone() }
                     ThermalCompensationMetrics {
                         theme: theme.clone(),

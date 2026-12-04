@@ -1,6 +1,12 @@
 //! Deterministic browser preview of the real health cards, with no hardware actions.
 #![allow(dead_code)]
 use dioxus::prelude::*;
+/// The app's remembered-section mechanism, with a preview store.
+#[path = "preview_support/persist.rs"]
+mod persist;
+#[path = "../src/telemetry_dashboard/remembered_details.rs"]
+mod remembered_details;
+use remembered_details::RememberedDetails;
 #[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
 #[path = "../src/telemetry_dashboard/network/network_health.rs"]
