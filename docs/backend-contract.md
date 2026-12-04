@@ -666,7 +666,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | POST | `/api/board_sd/uploads/{upload_id}/attach` | `{capture}` → `UploadResult` | same: the operator's choice | `upload_board_data` | M |
 | DELETE | `/api/board_sd/uploads/{upload_id}` | → 204 | same: drop a waiting file | `upload_board_data` | M |
 | POST, GET | `/api/ingest/live/HTFP` | HTFP live batches (the HTFP PT's `pressure_role`: `ox_tank` with `tank_psi`, `chamber` with `chamber_psi`, or `off`) → reply with counts (`tank_psi_missing`, `chamber_psi_missing`, ...), launch clock, `t0_utc_ms`, `tank_pressure_source` (the burn report's fields plus `fire_t0_utc_ms`, `fire_final`, `valve_board_present`, `htfp_present`) and `chamber_pressure_source` (the burn report's fields plus `fire_t0_utc_ms`, `fire_final`, `daq_present`, `htfp_present`); a role contradiction or a pressure field outside its role → 400 `pressure_role`; a batch from another `stream_id` while the current stream sent one in the last 2 s → 409 `stream_conflict` (`retry_after_ms` 2000; the other stream takes over after 2 s of silence; fixture `integration/htfp-live-reply-stream-conflict`); `t0_utc_ms` and the sources' `fire_t0_utc_ms` are in GS network time (the base of `server_utc_ms`); GET → stream status with `pressure_role` and `chamber_stand_in` (TEMPORARY: the HTFP chamber PT shown as the DAQ chamber pressure) (contract fixtures `integration/htfp-live-*`) | POST: the HTFP UI, not this app; board data upload tokens (`gsu1.`) reach it. GET: the HTFP stream status card on the data subtab whose `live_ingest_status` is `HTFP` (`data/live_ingest_status.rs`, 1 Hz while shown and visible) | `upload_board_data` (GET also `view_data`) | O |
-| GET | `/api/admin/upload-tokens` | → `[{id, label, issuer, created_ms, expires_at_ms, permissions}]` | same: board data upload tokens | admin | M |
+| GET | `/api/admin/upload-tokens` | → `[{id, label, issuer, created_ms, expires_at_ms, permissions, paired}]` (`paired`: `{kind, device_name, device_id}` for a token pairing issued, else null) | same: board data upload tokens; Settings → Ground Station → Pairing → Pair extra hardware (paired devices) | admin | M |
 | POST | `/api/admin/upload-tokens` | `{label, ttl_hours}` → `{id, token, label, issuer, created_ms, expires_at_ms, permissions}` (token shown once) | same | admin | M |
 | POST | `/api/admin/upload-tokens/{id}/revoke` | `{}` → `{revoked}` | same | admin | M |
 | GET | `/api/recovery` | → `{recovery_marker_supported, clock_reset_request_supported, reset, clock, synchronized, clock_known?, persistence_error?, station, events[]}` | recovery marker | view_data | H |
@@ -928,6 +928,10 @@ and `drogue_delay_s`.
 | POST | `/api/station/pairing/confirm` | `{code}` → any | same | admin | M |
 | POST | `/api/station/pairing/cancel` | `{}` → any | same | admin | M |
 | POST | `/api/station/pairing/unpair` | `{}` → any | same | admin | M |
+| GET | `/api/pairing/device-kinds` | → `[{kind, label, permissions, description, instructions}]` | Settings → Ground Station → Pairing → Pair extra hardware | admin | M |
+| POST | `/api/pairing/device-codes` | `{kind, label?, ttl_hours}` → `{id, code, kind, label, expires_at_ms, expires_in_ms, ttl_hours, instructions}` (code shown once) | same | admin | M |
+| GET | `/api/pairing/device-codes/{id}` | → `{id, kind, label, state, expires_at_ms, expires_in_ms, device_name, claimed_at_ms, token_id, reason}` (`state`: waiting, claimed, expired, cancelled) | same (polled once a second while a code waits) | admin | M |
+| POST | `/api/pairing/device-codes/{id}/cancel` | `{}` → the status above | same | admin | M |
 
 GroundStation26 detail: `docs/backend/station-modes.md`,
 `docs/backend/client-settings.md`, `docs/backend/host-power.md`,
@@ -1233,6 +1237,7 @@ for another vehicle should only need to supply different data on these routes.
 | Raw stream catalog | `/api/stream/raw/catalog` |
 | Translations | `/api/i18n/catalog`, `/api/i18n/translate` |
 | Station identity and role | `/api/auth/session` `station_name`, `station_role` |
+| Extra hardware a station pairs with (kinds, labels, what each credential may do, where the code is entered) | `/api/pairing/device-kinds` (the UI has no list of its own; GroundStation26 `docs/integration/device-pairing.md`); contract fixtures `pairing/*` |
 
 ### 6.2 Hard-coded in the frontend (by design)
 
@@ -2382,6 +2387,10 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `POST /api/station/pairing/confirm`
 - `POST /api/station/pairing/cancel`
 - `POST /api/station/pairing/unpair`
+- `GET /api/pairing/device-kinds`
+- `POST /api/pairing/device-codes`
+- `GET /api/pairing/device-codes/{id}`
+- `POST /api/pairing/device-codes/{id}/cancel`
 
 5.10 Proximity lock
 
