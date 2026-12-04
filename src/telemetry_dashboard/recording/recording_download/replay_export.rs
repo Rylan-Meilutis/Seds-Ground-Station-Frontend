@@ -349,6 +349,9 @@ fn standalone_html_export_carries_terrain_and_imagery() {
     // follows the camera: 24 KiB of code a standalone file carries but does not run (it draws
     // only the tiles it embeds).
     let clipmap = 24 * 1024;
+    // three.js r180 -> r187: three.core.js and three.module.js grew by 133 KiB as the
+    // JSON strings the file carries them in.
+    let three_r187 = 136 * 1024;
     assert!(
         html.len()
             < data.to_string().len()
@@ -357,6 +360,7 @@ fn standalone_html_export_carries_terrain_and_imagery() {
                 + buildings_module
                 + far_field_and_tile_cache
                 + clipmap
+                + three_r187
                 + 4096,
         "terrain stays within its cap: html {} data {}",
         html.len(),

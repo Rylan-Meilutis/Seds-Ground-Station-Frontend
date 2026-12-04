@@ -810,7 +810,10 @@ install Rust tools, compile the UI, sign packages or select a platform. Frontend
 Cargo builds and backend-only GroundStation Cargo builds call the same stager.
 Python 3.10 or newer is required; `GS_PYTHON` can select its executable for Cargo.
 
-MapLibre remains pinned to **4.7.1**. Its CSS/JS SHA256 pins were verified against
+MapLibre remains pinned to **4.7.1**, the last 4.x. 5.24.1 was tried: the live 2D
+map's perf smoke drew 60% more WebGL calls per second (4067 vs 2566) and spent
+50% more script time, over budget; 6.x ships only an ES module and needs WebGL2.
+Its CSS/JS SHA256 pins were verified against
 the official npm package after checking the package's published SHA512 integrity.
 Existing source files and cached files are checked against those same pins.
 `MAPLIBRE_GL_VERSION` still permits an explicit alternative version; its cache
