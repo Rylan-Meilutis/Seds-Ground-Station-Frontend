@@ -1756,6 +1756,14 @@ the RRLS a relay mast with radio waves (`STATION_GLYPHS` in `map-3d.js`,
 the badge stays solid teal for a live position and dashed amber for a saved
 one). A station role the app has no icon for shows its name alone. The watch
 maps draw stations as coloured dots, not icons.
+The 3D view's labels never overlap: each frame they are laid out in screen
+space by priority (the rocket and the viewer's dot are never covered, then the
+flight's own labels such as apogee, the pad, the ground station, the RRLS, other
+stations, then overlay labels). A label whose place is taken stacks up over its
+point, one to three rows, with a thin leader line down to it, keeping its row
+from the frame before so it does not jump; with no row free it hides
+(`declutterLabels`). Sizes come from the text, so the layout reads no layout
+from the page.
 The viewer (the device's GPS altitude) and the live rocket stand at their real
 height in 3D, each converted to the terrain's datum (orthometric, EGM96: the
 DEM's) by `station_ui/rendering/three/terrain.js`. Ellipsoid heights (Android, the
