@@ -923,9 +923,9 @@ and `drogue_delay_s`.
 | GET | `/api/admin/physical-panel/press-test` | → `PressTest` | same | admin | M |
 | GET | `/api/admin/sequence-access` | → `Status` | Admin → sequence access | admin | M |
 | POST | `/api/admin/sequence-access` | `{launch_sequence_only}` → `Status` | same | admin | M |
-| GET | `/api/station/pairing` | → pairing `Status` | Admin → station pairing | admin | M |
-| POST | `/api/station/pairing/start` | body → any | same | admin | M |
-| POST | `/api/station/pairing/confirm` | `{code}` → any | same | admin | M |
+| GET | `/api/station/pairing` | → pairing `Status` (`exchange.phase` `show_code`/`joining`/`saved`/`failed`; `exchange.code` is the primary's one-time code, sent to administrators only; `attempts_left`); fixtures `station-pairing/*` | Admin → station pairing | admin | M |
+| POST | `/api/station/pairing/start` | `{}` → `Status` (primary: opens a window and shows an 8-character one-time code, five minutes, three RRLS tries; 409 on RRLS or when already paired) | same | admin | M |
+| POST | `/api/station/pairing/join` | `{code}` → `Status` (RRLS: uses the code shown on the primary, case-insensitive, hyphen optional; 409 on the primary, for a malformed code or when already paired) | same | admin | M |
 | POST | `/api/station/pairing/cancel` | `{}` → any | same | admin | M |
 | POST | `/api/station/pairing/unpair` | `{}` → any | same | admin | M |
 | GET | `/api/pairing/device-kinds` | → `[{kind, label, permissions, description, instructions}]` | Settings → Ground Station → Pairing → Pair extra hardware | admin | M |
