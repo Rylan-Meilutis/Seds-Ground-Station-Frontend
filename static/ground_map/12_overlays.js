@@ -248,8 +248,8 @@ const MAP_OVERLAY_LABEL_PAD_PX = 2;
 const MAP_OVERLAY_LABEL_REVEAL_PX = 18;
 const MAP_OVERLAY_LABEL_TAP_REVEAL_PX = 26;
 const MAP_OVERLAY_LABEL_TAP_REVEAL_MS = 5000;
-// Station badges are 64 px images drawn at 0.9 (a 56 x 26 rect inside), the rocket a 48 px image at 0.8.
-const MAP_OVERLAY_STATION_HALF_PX = [26, 12];
+// Station badges are 80 x 32 images drawn at 0.9 (at most a 76 x 26 rect inside), the rocket a 48 px image at 0.8.
+const MAP_OVERLAY_STATION_HALF_PX = [34, 12];
 const MAP_OVERLAY_ROCKET_HALF_PX = [16, 16];
 let mapOverlayLabelEntries = [];
 let mapOverlayLabelLayoutFrame = null;

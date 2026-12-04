@@ -72,6 +72,20 @@ export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
 export const GUIDE_COLOR = '#ef4444';
+// The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
+// (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
+// stay identical): the ground station is a dish on a small building, the pad a launch tower with
+// its rocket, the RRLS a relay mast. A role without one (another station kind) has its name only.
+export const STATION_GLYPHS = Object.freeze({
+  gs: 'M2.5 21.5H21.5M4.5 21.5V14.5H15.5V21.5M9 21.5V18.2H11V21.5M7 12.6V14.5M6 5A6.2 6.2 0 0 0 14.5 13.5ZM10.3 9.2L16 3.5M17.2 2.4h0.01',
+  pad: 'M3.5 21.5H20.5M7 21.5L9 3.5H11L13 21.5M8.4 9H11.6M7.7 15H12.3M12 11H15.4M17 6.5C18.3 7.8 18.6 9.5 18.6 11.5V18.5H15.4V11.5C15.4 9.5 15.7 7.8 17 6.5ZM15.4 16.5L14.2 18.8M18.6 16.5L19.8 18.8',
+  rrls: 'M12 9.5V21.5M7.5 21.5L12 12.5L16.5 21.5M8.6 18.2H15.4M12 7.2h0.01M8.2 3.6A5.6 5.6 0 0 0 8.2 10.8M15.8 3.6A5.6 5.6 0 0 1 15.8 10.8M5.4 1.8A8.8 8.8 0 0 0 5.4 12.6M18.6 1.8A8.8 8.8 0 0 1 18.6 12.6',
+});
+/** A station's glyph as inline SVG ('' for a role without one). */
+export function stationGlyphSvg(role, size = 15) {
+  const d = STATION_GLYPHS[role];
+  return d ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" style="display:block;flex:none" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>` : '';
+}
 // The ground's and the buildings' light (terrain.js TERRAIN_LIGHT, shared with the 3D flight replay).
 export {TERRAIN_LIGHT};
 /** The tilt range: from nearly straight down to nearly level (radians from straight down). */
@@ -249,7 +263,7 @@ const CONTROL_CSS = `
 .gs26-map3d-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
 .gs26-map3d-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
 .gs26-map3d-marker{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
-.gs26-map3d-station{position:absolute;transform:translate(-50%,-50%);padding:3px 7px;border-radius:2px;font:700 12px/1.1 system-ui,sans-serif;color:#f8fafc;white-space:nowrap;pointer-events:none}
+.gs26-map3d-station{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;padding:3px 7px 3px 5px;border-radius:2px;font:700 12px/1.1 system-ui,sans-serif;color:#f8fafc;white-space:nowrap;pointer-events:none}
 `;
 function ensureControlStyles() {
   if (typeof document === 'undefined' || document.getElementById('gs26-map3d-styles')) return;
@@ -386,6 +400,35 @@ export function setStyle(el, prop, value) {const w = written(el), k = 's:' + pro
 export function setText(el, text) {const w = written(el);if (w.text === text) return false;w.text = text;el.textContent = text;return true;}
 export function setData(el, key, value) {if (el.dataset[key] === value) return false;el.dataset[key] = value;return true;}
 function disposeTree(o) {o?.traverse?.(n => {n.geometry?.dispose?.(); for (const m of [].concat(n.material || [])) {m.map?.dispose?.(); m.dispose?.();}});}
+
+/**
+ * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
+ * like its badge's glyph (STATION_GLYPHS): the ground station a hut with a dish on its roof, the
+ * pad a launch tower with a rail, the RRLS (and any other station) a relay mast with an antenna.
+ * Teal when the station's own GPS placed it (live), grey for a saved position.
+ */
+export function stationModel(role, live = false) {
+  const g = new T.Group(), accent = new T.MeshLambertMaterial({color: live ? 0x0f766e : 0x64748b}), light = new T.MeshLambertMaterial({color: 0xe2e8f0});
+  const add = (geometry, material, x, y, z, rx = 0, rz = 0) => {const m = new T.Mesh(geometry, material);m.position.set(x, y, z);m.rotation.set(rx, 0, rz);g.add(m);return m;};
+  if (role === 'gs') {
+    add(new T.BoxGeometry(10, 5, 7), light, 0, 2.5, 0);
+    add(new T.BoxGeometry(10.6, 0.6, 7.6), accent, 0, 5.3, 0);
+    add(new T.CylinderGeometry(0.25, 0.25, 2.2, 6), accent, -1.5, 6.7, 0);
+    // The dish: an open bowl tilted up to the sky, its feed arm out of its middle.
+    add(new T.SphereGeometry(3, 16, 6, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), new T.MeshLambertMaterial({color: 0xf8fafc, side: T.DoubleSide}), -1.5, 10.6, 0, 0, -0.7);
+    add(new T.CylinderGeometry(0.12, 0.12, 2.6, 4), accent, -0.6, 8.9, 0, 0, -0.7);
+  } else if (role === 'pad') {
+    // A square lattice tower (four sides, tapering) and its launch rail.
+    add(new T.CylinderGeometry(0.9, 1.8, 24, 4, 1, true), new T.MeshLambertMaterial({color: 0x94a3b8, side: T.DoubleSide, wireframe: true}), -3, 12, 0);
+    add(new T.BoxGeometry(0.4, 22, 0.4), new T.MeshLambertMaterial({color: 0xcbd5e1}), -1.2, 11, 0);
+  } else {
+    add(new T.CylinderGeometry(0.25, 0.45, 18, 6), accent, 0, 9, 0);
+    for (const a of [0, 2.1, 4.2]) add(new T.CylinderGeometry(0.12, 0.12, 8.5, 4), accent, Math.cos(a) * 1.9, 3.6, Math.sin(a) * 1.9, Math.sin(a) * 0.46, -Math.cos(a) * 0.46);
+    add(new T.BoxGeometry(3.2, 0.25, 0.25), light, 0, 16.5, 0);add(new T.BoxGeometry(2.2, 0.25, 0.25), light, 0, 15, 0);
+  }
+  g.userData.role = role;
+  return g;
+}
 
 export class Map3dView {
   constructor(container, opts = {}) {
@@ -973,6 +1016,7 @@ export class Map3dView {
     const padStand = stand(padX, padZ, 'pad-stand');
     const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
     pad.rotation.x = -Math.PI / 2;pad.position.set(0, 1.5, 0);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;padStand.add(pad);
+    const tower = stationModel('pad');tower.name = 'pad-tower';padStand.add(tower);
     if (!padAt) this.markers.push({position: new T.Vector3(0, 30, 0), stand: padStand, label: 'Pad', color: PHASE_COLORS.pad});
     // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) over
     // the marker; the pad's badge sits over its ring.
@@ -982,10 +1026,8 @@ export class Map3dView {
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const role = s.role || 'station', name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
       const g = s.role === 'pad' && padAt ? padStand : stand(l[0], l[2], 'stand-' + role);
-      if (s.role !== 'pad') {
-        const mast = new T.Mesh(new T.CylinderGeometry(3, 5, 30, 8), new T.MeshLambertMaterial({color: s.live ? 0x0f766e : 0x64748b}));mast.position.set(0, 15, 0);mast.name = 'station-' + role;g.add(mast);
-      }
-      this.stationLabelData.push({position: new T.Vector3(0, s.role === 'pad' ? 30 : 42, 0), stand: g, label: s.role === 'pad' ? STATION_NAMES.pad : name, live: s.live === true, role: s.role});
+      if (s.role !== 'pad') {const model = stationModel(s.role, s.live === true);model.name = 'station-' + role;g.add(model);}
+      this.stationLabelData.push({position: new T.Vector3(0, s.role === 'pad' ? 34 : 30, 0), stand: g, label: s.role === 'pad' ? STATION_NAMES.pad : name, live: s.live === true, role: s.role});
     }
     this.markers = saved;
   }
@@ -1253,7 +1295,9 @@ export class Map3dView {
     while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
     this.stationLabels.forEach((d, i) => {
       const s = stations[i], at = s && screen(s.stand ? s.position.clone().add(s.stand.position) : s.position);if (!at) {setStyle(d, 'display', 'none');return;}
-      setStyle(d, 'display', 'block');setText(d, s.label);setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
+      setStyle(d, 'display', 'flex');
+      const key = `${s.role}|${s.label}`;if (d.dataset.key !== key) {d.dataset.key = key;d.innerHTML = stationGlyphSvg(s.role) + '<span></span>';d.lastChild.textContent = s.label;}
+      setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
       setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
       setStyle(d, 'left', `${at[0].toFixed(1)}px`);setStyle(d, 'top', `${at[1].toFixed(1)}px`);
     });

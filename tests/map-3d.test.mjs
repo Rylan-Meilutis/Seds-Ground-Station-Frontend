@@ -8,7 +8,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
-  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT} from '../station_ui/rendering/three/map-3d.js';
+  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg} from '../station_ui/rendering/three/map-3d.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -138,6 +138,15 @@ vm.runInNewContext(source.slice(courseStart, courseEnd) + ';this.course=rocketCo
 assert(Math.abs(courseBox.course([[31, -102], [31, -101.999]]) - 90) < 0.5, 'moving east: course 90');
 assert(Number.isNaN(courseBox.course([[31, -102], [31, -102.0000001]])), 'not moving: no course (upright)');
 console.log('PASS 2D and 3D markers share the rocket glyph, colours and course');
+// ---- the station badges' glyphs: the GS a dish on a building (not the pad's tower), the same in 2D
+for (const role of ['gs', 'pad', 'rrls']) {
+  assert(source.includes(`${role}: "${STATION_GLYPHS[role]}"`), `2D GS26_STATION_GLYPHS.${role} matches the 3D map`);
+  assert(/^<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/.test(stationGlyphSvg(role)), `${role} glyph is a stroked 24 px SVG`);
+}
+assert.notEqual(STATION_GLYPHS.gs, STATION_GLYPHS.pad, 'the ground station is not drawn as the launch tower');
+assert(/A6\.2 6\.2/.test(STATION_GLYPHS.gs), 'the GS glyph has its dish (an arc)');
+assert.equal(stationGlyphSvg('weather'), '', 'another station kind: its name only');
+console.log('PASS station badges: dish on a building for the GS, tower for the pad, relay mast for RRLS; 2D and 3D share them');
 
 // ---- compass heading from device orientation (static/ground_map/08): iOS heading, else 360 - alpha, plus the screen's rotation
 const hStart = source.indexOf('/**\n * The compass heading of the top of the screen'), hEnd = source.indexOf('function screenRotationDeg');
