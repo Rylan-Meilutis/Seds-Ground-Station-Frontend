@@ -79,7 +79,7 @@ final class StatusTests: XCTestCase {
         }
     }
 
-    static func load() throws -> Vectors {
+    static func loadVectors() throws -> Vectors {
         let packageDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
@@ -87,7 +87,7 @@ final class StatusTests: XCTestCase {
     }
 
     func testConnectionStatusVectors() throws {
-        let v = try Self.load()
+        let v = try Self.loadVectors()
         XCTAssertFalse(v.connection_status.isEmpty)
         for c in v.connection_status {
             let snap = try c.snapshot.map { try XCTUnwrap(Snapshot.parse($0.json), c.name) }
@@ -103,7 +103,7 @@ final class StatusTests: XCTestCase {
     }
 
     func testAutoCycleVectors() throws {
-        for c in try Self.load().auto_cycle {
+        for c in try Self.loadVectors().auto_cycle {
             var cycle = AutoCycle(nowMs: 0, autostart: c.autostart)
             for step in c.steps {
                 switch step.op {
@@ -120,7 +120,7 @@ final class StatusTests: XCTestCase {
     }
 
     func testAlertVectors() throws {
-        for c in try Self.load().alerts {
+        for c in try Self.loadVectors().alerts {
             let snap = try XCTUnwrap(Snapshot.parse("{\"items\":\(c.items.json)}"), c.name)
             XCTAssertEqual(alertRows(snap).map { [$0.label, $0.text, $0.level.rawValue] }, c.expect, c.name)
         }

@@ -80,7 +80,7 @@ final class DirectTests: XCTestCase {
         let direct_status: DirectStatus
     }
 
-    static func load() throws -> Vectors {
+    static func loadVectors() throws -> Vectors {
         let packageDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
@@ -88,7 +88,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testLinkRouteVectors() throws {
-        let v = try Self.load()
+        let v = try Self.loadVectors()
         XCTAssertGreaterThanOrEqual(v.link_route.count, 10)
         for c in v.link_route {
             let mode = c.phone.map { Mode(rawValue: $0.mode)! }
@@ -104,7 +104,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testActionOutcomeVectors() throws {
-        for c in try Self.load().action_outcome {
+        for c in try Self.loadVectors().action_outcome {
             let r = actionOutcome(status: c.status, body: c.body, error: c.error)
             XCTAssertEqual(r.outcome.rawValue, c.kind, c.name)
             XCTAssertEqual(r.text, c.text, c.name)
@@ -112,7 +112,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testActionButtonVectors() throws {
-        for c in try Self.load().action_button {
+        for c in try Self.loadVectors().action_button {
             let b = actionButton(abort: c.abort, state: ActionState(enabled: c.enabled, reason: c.reason),
                                  fresh: c.fresh, token: c.token, unavailable: c.unavailable)
             XCTAssertEqual(b.enabled, c.expect.enabled, c.name)
@@ -122,7 +122,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testPageLayoutVectors() throws {
-        let v = try Self.load()
+        let v = try Self.loadVectors()
         XCTAssertGreaterThanOrEqual(v.page_layout.count, 4)
         for c in v.page_layout {
             let settings = try JSONDecoder().decode(WatchSettings.self, from: Data(c.settings.json.utf8))
@@ -140,7 +140,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testProvisionVectors() throws {
-        for c in try Self.load().provision {
+        for c in try Self.loadVectors().provision {
             let p = DirectProvision.parse(c.json.json)
             guard let want = c.expect else {
                 XCTAssertNil(p, c.name)
@@ -156,7 +156,7 @@ final class DirectTests: XCTestCase {
     }
 
     func testDirectStatusMerge() throws {
-        let m = try Self.load().direct_status.merge
+        let m = try Self.loadVectors().direct_status.merge
         let base = try XCTUnwrap(Snapshot.parse(m.base.json))
         let direct = try XCTUnwrap(Snapshot.parse(m.direct.json))
         let merged = direct.mergedDirect(base: base, address: m.address)

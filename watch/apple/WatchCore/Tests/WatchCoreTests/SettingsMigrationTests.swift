@@ -34,7 +34,7 @@ final class SettingsMigrationTests: XCTestCase {
     }
     struct Vectors: Decodable { let settings_migration: Block }
 
-    static func load() throws -> Block {
+    static func loadVectors() throws -> Block {
         let packageDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
@@ -42,7 +42,7 @@ final class SettingsMigrationTests: XCTestCase {
     }
 
     func testMigrationVectors() throws {
-        let block = try Self.load()
+        let block = try Self.loadVectors()
         XCTAssertGreaterThanOrEqual(block.cases.count, 8)
         for c in block.cases {
             var settings = try c.stored.map { try JSONDecoder().decode(WatchSettings.self, from: Data($0.json.utf8)) }
