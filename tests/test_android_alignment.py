@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -262,6 +263,16 @@ class AndroidAlignmentTests(unittest.TestCase):
         with patch.dict(os.environ, {"ANDROID_TARGET_SDK": "35", "ANDROID_COMPILE_SDK": "35"}):
             build._configure_android_gradle_properties(self.root)
         self.assertEqual(props.read_text(), "android.useAndroidX=true\n")
+        # The template's Kotlin 2.0.20 cannot read Play services location 21.4.0 (Kotlin 2.3 metadata).
+        root_gradle = self.root / "build.gradle.kts"
+        root_gradle.write_text('        classpath("com.android.tools.build:gradle:8.7.0")\n'
+                               '        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.20")\n')
+        for _ in range(2):
+            build._configure_android_root_gradle(self.root)
+        self.assertEqual(root_gradle.read_text(), '        classpath("com.android.tools.build:gradle:8.7.0")\n'
+                         f'        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:{build.ANDROID_KOTLIN_GRADLE_PLUGIN}")\n')
+        major, minor = map(int, re.match(r"(\d+)\.(\d+)\.", build.ANDROID_KOTLIN_GRADLE_PLUGIN).groups())
+        self.assertGreaterEqual((major, minor + 1), (2, 3), "reads Kotlin 2.3 library metadata")
         # The pinned NDK (ANDROID_NDK_HOME) wins over a runner image's preset ANDROID_NDK_ROOT.
         pinned, preset = self.root / "ndk/28.2.13676358", self.root / "ndk/27.3.13750724"
         pinned.mkdir(parents=True)
