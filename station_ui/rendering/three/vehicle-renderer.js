@@ -50,7 +50,7 @@ class VehicleViewer extends HTMLElement {
    const actions={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down','+':'zoom-in','=':'zoom-in','-':'zoom-out',f:'follow',r:'reset',w:'pan-up',s:'pan-down',a:'pan-left',d:'pan-right',q:'rise',e:'descend'};
    const action=actions[e.key];if(action&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();this.cameraAction(action);}
   };
-  this.clock=new T.Clock();this.load();this.renderer.setAnimationLoop(()=>this.frame());
+  this.clock=new T.Timer();this.load();this.renderer.setAnimationLoop(()=>this.frame());
  }
  attributeChangedCallback(name,old,value){if(old===value)return;if(name==='data-geometry'){this.geometry=vehicleGeometry(value);this.dataset.vehicleSource=this.geometry?.source?.kind||'generic';if(this.renderer){if(this.replayAssembly){this.replaySceneMode=null;this.dirty=true;}else if(BUNDLED_VEHICLE.test(this.getAttribute('src')||''))this.load();}}if(name==='src'&&this.renderer)this.load();if(name==='data-track'){try{this.track=JSON.parse(value);}catch{this.track=null;}this.trackChanged=true;this.dirty=true;}if(name==='data-state'){this.dirty=true;try{this.state=JSON.parse(value);}catch{this.state={};}}if(name==='data-overlays'){let list;try{list=JSON.parse(value);}catch{list=null;}this.overlays=Array.isArray(list)?list.slice(0,16):[];this.overlaysChanged=true;this.dirty=true;}}
  viewDistance(){return this.distance/Math.min(1,Math.max(.1,this.camera.aspect));}
@@ -159,7 +159,7 @@ class VehicleViewer extends HTMLElement {
  frame(){
   if(Number.isFinite(this.state?.replay_time_seconds)&&!this.dirty)return;
   const now=performance.now();if(document.hidden||!this.isConnected||!this.clientWidth||!this.clientHeight||now-(this.lastFrame||0)<(this.software?1000/12:1000/30))return;this.lastFrame=now;
-  const state=this.state||{},procedural=this.ensureReplayAssembly(state);if(!this.model)return;const dt=Math.min(this.clock.getDelta(),.1);
+  const state=this.state||{},procedural=this.ensureReplayAssembly(state);if(!this.model)return;this.clock.update(now);const dt=Math.min(this.clock.getDelta(),.1);
   if(state.orbit&&state.orbit!==this.orbit){const parts=state.orbit.trim().split(/\s+/);const theta=parseFloat(parts[0]),phi=parseFloat(parts[1]),radius=parseFloat(parts[2]);if(Number.isFinite(theta))this.theta=T.MathUtils.degToRad(theta);if(Number.isFinite(phi))this.phi=T.MathUtils.clamp(T.MathUtils.degToRad(phi),.1,3);if(Number.isFinite(radius)&&radius>0)this.distance=radius;this.orbit=state.orbit;}
   if(state.clip!==this.activeClip){this.mixer.stopAllAction();const clip=this.clips.find(c=>c.name===state.clip);if(clip)this.mixer.clipAction(clip).play();this.activeClip=state.clip;}
   for(const node of this.driven||[]){const b=this.base.get(node);if(b){node.position.copy(b.position);node.quaternion.copy(b.quaternion);node.scale.copy(b.scale);node.visible=b.visible;}}

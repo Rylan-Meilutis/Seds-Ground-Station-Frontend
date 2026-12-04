@@ -2,6 +2,11 @@
 
 Voice, stream control/program pages, browser audio, rendering modules and GLB
 models are frontend-owned. Original vendor licenses remain beside their assets.
+Vendored libraries: three.js r187 (`rendering/three/`: `three.module.js`,
+`three.core.js`, and `GLTFLoader.js`/`BufferGeometryUtils.js` with their imports
+pointed at the local files and SkeletonUtils' `clone` inlined into the loader, so
+the station serves the same renderer files), hls.js 1.7.4 and model-viewer 4.4.0
+(`vendor/`), all byte for byte from npm otherwise.
 `provenance.json` records the byte-preserving migration from GroundStation.
 
 `manifest.json` exports static bodies to the backend compile-time bridge.
