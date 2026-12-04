@@ -24,7 +24,7 @@ fn the_launch_clock_follows_the_playback_clock_at_any_speed_seek_and_pause() {
     );
     assert_eq!(
         station.tclock_text(station.playback(EPOCH).position),
-        "T- 00:10.00"
+        "T- --:--"
     );
     // A seek into the countdown: a held sample of the time left, on the bar too.
     let wall = EPOCH + 1_000;

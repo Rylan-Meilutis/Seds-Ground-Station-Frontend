@@ -115,8 +115,8 @@ The dashboard's station is chosen once, when its connection starts
   (`anchor_timestamp_ms: null`, `duration_ms` = time left or elapsed), one
   per 100 ms tick while it runs, which the header shows without advancing
   them on the wall clock; so it follows playback at any speed, after a seek
-  and stops when paused. Before the countdown both show the countdown length
-  (`T- 00:10.00`); the bar shows the position into the session beside it.
+  and stops when paused. Before the countdown both show no digits
+  (`T- --:--`); the bar shows the position into the session beside it.
   `tests/tclock-agreement-browser.mjs` checks the two agree at 1x, 10x,
   after a seek and paused.
 - Rows are stamped with the wall-clock time they are pushed, so the live

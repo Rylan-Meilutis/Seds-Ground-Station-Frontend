@@ -3191,8 +3191,9 @@ pub(super) fn TelemetryDashboardInner() -> Element {
              .gs26-status-row {{ grid-column:1; grid-row:1; }}
              .gs26-status-flight {{ display:flex; align-items:baseline; gap:0.35rem; min-width:0; width:fit-content; max-width:100%; flex-wrap:nowrap; white-space:nowrap; line-height:1.1; margin:0; padding:0.04rem 0.12rem 0.07rem 0; }}
              .gs26-status-flight {{ grid-column:1; grid-row:2; }}
-             .gs26-launch-clock {{ display:inline-flex; align-items:baseline; line-height:1; white-space:nowrap; vertical-align:baseline; color:var(--gs26-app-text,#f8fafc); font-weight:800; }}
-             .gs26-launch-clock-value {{ display:inline-flex; align-items:baseline; min-width:9ch; padding-left:0.35ch; line-height:1; text-align:left; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; }}
+             .gs26-launch-clock {{ display:inline-flex; align-items:baseline; gap:6px; line-height:1; white-space:nowrap; vertical-align:baseline; color:var(--gs26-app-text,#f8fafc); font-weight:800; }}
+             .gs26-launch-clock-label {{ color:var(--gs26-text-soft,#94a3b8); font-weight:600; }}
+             .gs26-launch-clock-value {{ display:inline-flex; align-items:baseline; line-height:1; font-family:var(--gs-font-mono); font-variant-numeric:tabular-nums; }}
              .gs26-status-network {{ grid-column:2; grid-row:1; justify-self:end; line-height:1; }}
              .gs26-status-launch {{ grid-column:2; grid-row:2; justify-self:end; line-height:1; }}
              .gs26-status-ack {{ grid-column:2; grid-row:3; justify-self:end; }}
@@ -4071,7 +4072,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                 class: "gs26-status-shell",
                                 style: "background:{theme.button_background}; border:1px solid {theme.tab_shell_border};",
                                 div { class: "gs26-status-row",
-                                    span { style: "color:{theme.text_soft};", {localized_copy(&language_snapshot, "Status:", "Estado:", "Statut:")} }
+                                    span { class: "gs26-status-label", style: "color:{theme.text_soft};", {localized_copy(&language_snapshot, "Status:", "Estado:", "Statut:")} }
                                     span { class: "gs26-status-value", style: "{status_label_style}", "{status_label}" }
                                     button {
                                         onclick:move |_|active_main_tab.set(MainTab::Errors),
@@ -4110,14 +4111,14 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     let state_color = if state_view.aborted { theme.error_text.to_string() } else if state_view.comms_loss_landed { theme.warning_text.to_string() } else { theme.info_text.to_string() };
                                     rsx! {
                                         div { class: "gs26-status-flight", style: "color:{theme.info_text};",
-                                            span { class: "gs26-status-phase", "data-phase": state_view.phase.map(|p| p.key()).unwrap_or("unknown"), title: "{translate_text(&state_view.text())}", style: "display:inline-flex; align-items:baseline; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
-                                                span { style: "color:{theme.text_soft}; flex:0 0 auto;", "{localized_copy(&language_snapshot, \"State\", \"Estado\", \"État\")}: " }
+                                            span { class: "gs26-status-phase", "data-phase": state_view.phase.map(|p| p.key()).unwrap_or("unknown"), title: "{translate_text(&state_view.text())}", style: "display:inline-flex; align-items:baseline; gap:0.5rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;",
+                                                span { class: "gs26-status-label", style: "color:{theme.text_soft}; flex:0 0 auto;", {localized_copy(&language_snapshot, "State:", "Estado:", "État:")} }
                                                 strong { class: "gs26-status-phase-label", style: "color:{state_color};", "{translate_text(&state_view.label())}" }
                                                 if state_view.simulated {
-                                                    span { class: "gs26-status-simulated", "data-simulated": "true", title: "Integrated ground test: the FC is flying a replayed flight", style: "flex:0 0 auto; margin-left:6px; padding:0 6px; border-radius:6px; background:#b91c1c; color:#fff; font-size:0.72em; font-weight:800; letter-spacing:0.04em;", "SIMULATED" }
+                                                    span { class: "gs26-status-simulated", "data-simulated": "true", title: "Integrated ground test: the FC is flying a replayed flight", style: "flex:0 0 auto; padding:0 6px; border-radius:6px; background:#b91c1c; color:#fff; font-size:0.72em; font-weight:800; letter-spacing:0.04em;", "SIMULATED" }
                                                 }
                                                 if let Some(detail) = state_view.detail.clone() {
-                                                    span { class: "gs26-status-phase-detail", style: "color:{theme.text_soft}; margin-left:6px; overflow:hidden; text-overflow:ellipsis;", "· {translate_text(&detail)}" }
+                                                    span { class: "gs26-status-phase-detail", style: "color:{theme.text_soft}; overflow:hidden; text-overflow:ellipsis;", "· {translate_text(&detail)}" }
                                                 }
                                             }
                                         }

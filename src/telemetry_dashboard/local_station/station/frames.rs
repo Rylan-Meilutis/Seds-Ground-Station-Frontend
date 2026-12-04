@@ -171,9 +171,9 @@ impl LocalStation {
 
     /// The T clock at a playback position as the dashboard header shows it.
     pub(crate) fn tclock_text(&self, pos: i64) -> String {
-        use super::super::super::tclock::{DEFAULT_COUNTDOWN_MS, launch_clock_text};
+        use super::super::super::tclock::{idle_clock_text, launch_clock_text};
         match self.tclock_at(pos) {
-            TClock::Idle => launch_clock_text(false, DEFAULT_COUNTDOWN_MS),
+            TClock::Idle => idle_clock_text(),
             TClock::Minus(left) => launch_clock_text(false, left),
             TClock::Plus(elapsed) => launch_clock_text(true, elapsed),
         }
