@@ -78,7 +78,8 @@ public struct Account: Decodable, Equatable {
 }
 
 /// Launch clock. `kind` is `idle`, `tminus` or `tplus`; `ms` is remaining
-/// (tminus) or elapsed (tplus) time at send.
+/// (tminus) or elapsed (tplus) time at send, and for `idle` the countdown
+/// length the next Launch runs (0: not known).
 public struct LaunchClock: Decodable, Equatable {
     public var kind: String
     public var ms: Int64

@@ -180,7 +180,10 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(clockText(LaunchClock(kind: "tplus", ms: .max), elapsedMs: .max), "T+ 106751991167:07:12:55")
         XCTAssertEqual(clockText(LaunchClock(kind: "tminus", ms: .min), elapsedMs: .max), "T- 00:00")
         XCTAssertEqual(clockText(LaunchClock(kind: "tplus", ms: 1_000), elapsedMs: -5_000), "T+ 00:01")
-        XCTAssertNil(clockText(LaunchClock(kind: "idle", ms: 0), elapsedMs: 0))
+        // Idle: the station's countdown length, standing still; dashes without one.
+        XCTAssertEqual(clockText(LaunchClock(kind: "idle", ms: 10_000), elapsedMs: 9_000), "T- 00:10")
+        XCTAssertEqual(clockText(LaunchClock(kind: "idle", ms: 0), elapsedMs: 0), "T- --:--")
+        XCTAssertNil(clockText(LaunchClock(kind: "hold", ms: 0), elapsedMs: 0))
     }
 
     /// Same `tclock_format` vectors as tclock.rs, tclock.js and the Wear core.

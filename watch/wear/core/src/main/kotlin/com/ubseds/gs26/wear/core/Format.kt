@@ -34,17 +34,24 @@ object Format {
         }
     }
 
+    /** The launch clock with no countdown length known: dashes, as the phone's header. */
+    const val TCLOCK_UNKNOWN = "T- --:--"
+
     /**
-     * Live T-clock text. `tminus` counts down from [Clock.ms] (clamped at 0),
-     * `tplus` counts up, both from the receive instant. Idle (or unknown kind)
-     * returns [idleText]. Same text as the phone (`tclock.rs`).
+     * Live T-clock text in whole seconds. `tminus` counts down from
+     * [Clock.ms] (clamped at 0), `tplus` counts up, both from the receive
+     * instant. Idle shows the countdown length the station sends with its
+     * idle clock (`T- 00:10`, standing still), or dashes without one. An
+     * unknown kind (or no clock) returns [otherText]. Same text as the phone's
+     * header and T-clock item (`launch_clock_display`, `clock_text`).
      */
-    fun clock(clock: Clock?, idleText: String, elapsedMs: Long): String {
+    fun clock(clock: Clock?, otherText: String, elapsedMs: Long): String {
         val e = elapsedMs.coerceAtLeast(0)
         return when (clock?.kind) {
             "tminus" -> tclock(true, saturatingAdd(clock.ms, -e).coerceAtLeast(0).toULong())
             "tplus" -> tclock(false, saturatingAdd(clock.ms.coerceAtLeast(0), e).toULong())
-            else -> idleText
+            "idle" -> if (clock.ms > 0) tclock(true, clock.ms.toULong()) else TCLOCK_UNKNOWN
+            else -> otherText
         }
     }
 

@@ -284,9 +284,11 @@ fn clock_from(msg: Option<&LaunchClockMsg>, network_now: Option<i64>) -> Option<
     let msg = msg?;
     let now = network_now.unwrap_or_else(current_wallclock_ms);
     Some(match msg.kind {
+        // Idle: the countdown length the station sends with its idle clock
+        // (the header's `T- 00:10`); 0 when it sends none (dashes).
         LaunchClockKind::Idle => Clock {
             kind: "idle",
-            ms: 0,
+            ms: msg.duration_ms.filter(|ms| *ms > 0).unwrap_or(0),
         },
         LaunchClockKind::TMinus => Clock {
             kind: "tminus",
@@ -643,6 +645,35 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
 mod tests {
     use super::*;
     use crate::telemetry_dashboard::watch_companion::PhonePhase;
+
+    /// The watch gets the idle clock's countdown length (GroundStation26
+    /// sends it with the idle clock), so it shows `T- 00:10` like the header;
+    /// an idle clock without one stays 0 (dashes on the watch).
+    #[test]
+    fn an_idle_clock_carries_the_countdown_length_to_the_watch() {
+        let msg = |kind, anchor, duration| LaunchClockMsg {
+            kind,
+            anchor_timestamp_ms: anchor,
+            duration_ms: duration,
+        };
+        let idle = clock_from(
+            Some(&msg(LaunchClockKind::Idle, None, Some(10_000))),
+            Some(0),
+        )
+        .unwrap();
+        assert_eq!((idle.kind, idle.ms), ("idle", 10_000));
+        assert_eq!(super::super::snapshot::clock_text(&idle), "T- 00:10");
+        let bare = clock_from(Some(&msg(LaunchClockKind::Idle, None, None)), Some(0)).unwrap();
+        assert_eq!((bare.kind, bare.ms), ("idle", 0));
+        assert_eq!(super::super::snapshot::clock_text(&bare), "T- --:--");
+        assert_eq!(clock_from(None, Some(0)), None);
+        let running = clock_from(
+            Some(&msg(LaunchClockKind::TMinus, Some(1_000), Some(10_000))),
+            Some(5_000),
+        )
+        .unwrap();
+        assert_eq!(super::super::snapshot::clock_text(&running), "T- 00:06");
+    }
 
     #[test]
     fn the_phone_goes_live_when_the_watch_app_becomes_reachable() {

@@ -50,7 +50,8 @@ pub struct Station {
 pub struct Clock {
     /// `idle`, `tminus`, or `tplus`.
     pub kind: &'static str,
-    /// Remaining (tminus) or elapsed (tplus) milliseconds at send time.
+    /// Remaining (tminus) or elapsed (tplus) milliseconds at send time; for
+    /// `idle` the countdown length the next Launch runs (0: not known).
     pub ms: i64,
 }
 

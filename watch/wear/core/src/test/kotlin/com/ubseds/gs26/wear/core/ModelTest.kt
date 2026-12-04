@@ -196,7 +196,11 @@ class ModelTest {
         assertEquals("T+ 1:02:03:04", Format.clock(Clock("tplus", 93_784_000), "x", 0))
         assertEquals("T+ 106751991167:07:12:55", Format.clock(Clock("tplus", Long.MAX_VALUE), "x", Long.MAX_VALUE))
         assertEquals("T- 00:00", Format.clock(Clock("tminus", Long.MIN_VALUE), "x", Long.MAX_VALUE))
-        assertEquals("Hold", Format.clock(Clock("idle", 0), "Hold", 9_000))
+        // Idle: the station's countdown length, standing still; dashes without one.
+        assertEquals("T- 00:10", Format.clock(Clock("idle", 10_000), "x", 9_000))
+        assertEquals("T- --:--", Format.clock(Clock("idle", 0), "x", 9_000))
+        assertEquals("Hold", Format.clock(Clock("hold", 0), "Hold", 9_000))
+        assertEquals("--", Format.clock(null, "--", 0))
     }
 
     @Test
