@@ -119,10 +119,10 @@ struct SettingsView: View {
     }
 }
 
-/// Settings › Actions: why actions are disabled (the notes the Actions tab
-/// leaves out) and which actions the Actions tab shows. Hiding is opt-out:
+/// Settings › Actions: which actions the Actions tab shows (no explainer
+/// paragraphs: a disabled button says why when tapped). Hiding is opt-out:
 /// everything is shown by default, also actions the station adds later.
-/// Logic: WatchCore `actionsSettingsNotes`, `actionsSettingsRows`.
+/// Logic: WatchCore `actionsSettingsRows`.
 struct ActionsSettingsSection: View {
     let settings: WatchSettings
     @EnvironmentObject private var link: PhoneLink
@@ -131,10 +131,6 @@ struct ActionsSettingsSection: View {
         let snap = link.phoneSnapshot
         let rows = actionsSettingsRows(settings: settings, catalog: snap?.catalog?.pages ?? [], published: snap?.pages ?? [])
         Section {
-            ForEach(actionsSettingsNotes(snapshot: link.snapshot, rows: rows, directConfigured: link.direct.configured),
-                    id: \.self) { note in
-                Text(note).font(.footnote).foregroundStyle(.secondary)
-            }
             ForEach(rows) { row in
                 Toggle(isOn: Binding(
                     get: { !row.hidden },

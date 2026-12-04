@@ -91,27 +91,34 @@ struct CompassPage: View {
             let footer: CGFloat = actions.isEmpty ? 0 : Self.footerHeight
             ZStack(alignment: .bottom) {
                 if let target {
-                    GeometryReader { geo in
-                        let top = Double(geo.safeAreaInsets.top)
-                        let bottom = Double(geo.safeAreaInsets.bottom + footer)
-                        // Nothing until the layout knows the screen.
-                        if geo.size.width >= Self.minMapSide && geo.size.height >= Self.minMapSide {
-                            let screen = CompassScreen(width: Double(geo.size.width), height: Double(geo.size.height),
-                                                       round: false, safeTop: top, safeBottom: bottom)
-                            ZStack {
-                                if let frame {
-                                    map(selected: target, frame: frame, user: user, size: geo.size,
-                                        centerOffsetY: (top - bottom) / 2, targets: targets)
+                    // The safe area is read outside the full-screen reader
+                    // (inside `.ignoresSafeArea()` it reads zero), and the
+                    // text keeps clear of the time and the page dots even
+                    // where they reach past it (WatchCore `AppleWatchChrome`).
+                    GeometryReader { safe in
+                        let insets = safe.safeAreaInsets
+                        GeometryReader { geo in
+                            let top = AppleWatchChrome.top(safeInset: Double(insets.top))
+                            let bottom = AppleWatchChrome.bottom(safeInset: Double(insets.bottom)) + Double(footer)
+                            // Nothing until the layout knows the screen.
+                            if geo.size.width >= Self.minMapSide && geo.size.height >= Self.minMapSide {
+                                let screen = CompassScreen(width: Double(geo.size.width), height: Double(geo.size.height),
+                                                           round: false, safeTop: top, safeBottom: bottom)
+                                ZStack {
+                                    if let frame {
+                                        map(selected: target, frame: frame, user: user, size: geo.size,
+                                            centerOffsetY: (top - bottom) / 2, targets: targets)
+                                    }
+                                    text(target, count: targets.count, onMap: onMap, user: user, frame: frame,
+                                         banner: banner, screen: screen)
+                                        // On the map, touches go through the text to
+                                        // the map (pan, tap for the next target).
+                                        .allowsHitTesting(!onMap)
                                 }
-                                text(target, count: targets.count, onMap: onMap, user: user, frame: frame,
-                                     banner: banner, screen: screen)
-                                    // On the map, touches go through the text to
-                                    // the map (pan, tap for the next target).
-                                    .allowsHitTesting(!onMap)
                             }
                         }
+                        .ignoresSafeArea()
                     }
-                    .ignoresSafeArea()
                     .transaction { $0.animation = nil }
                 } else {
                     VStack(spacing: 2) {
@@ -436,10 +443,15 @@ struct CompassPage: View {
             MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
                               cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center)
         }
-        let icons = onMap ? CompassLayout.icons(tileHint: tileHint, compass: location.headingAvailable) : []
-        let hint = onMap ? mapHint(t, user: user) : nil
-        let layout = CompassLayout.make(screen: screen, controls: Self.controls,
-                                        wanted: wantedLines(t, banner: banner, status: status, icons: icons, hint: hint))
+        // On the map: one hint that needs the user, else (nothing to draw
+        // here) the tile hint, as the one short status line.
+        let icons = onMap ? CompassLayout.icons(tileHint: nil, compass: location.headingAvailable) : []
+        let hint = onMap ? (mapHint(t, user: user) ?? tileHint.map { MapHint($0, true) }) : nil
+        let wanted = onMap
+            ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
+                                     status: status != nil || !icons.isEmpty)
+            : wantedLines(t, banner: banner, status: status, icons: icons, hint: hint)
+        let layout = CompassLayout.make(screen: screen, controls: Self.controls, wanted: wanted)
         ZStack {
             if !onMap, layout.rect(.title) != nil {
                 // Between the title rows and the distance rows.
@@ -474,9 +486,9 @@ struct CompassPage: View {
             if let banner { CompassBanner(line: banner) }
         case .title:
             HStack(spacing: 3) {
-                Text(t.label).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                Text(t.label).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(t.predicted ? Color.predicted : staleTitle ? Color.orange : Color.primary)
-                if count > 1 { Image(systemName: "chevron.right.circle").font(.caption2) }
+                if count > 1 { Image(systemName: "chevron.right.circle").font(.system(size: 11)) }
             }
             .onPlate(onMap)
         case .status:
@@ -485,24 +497,25 @@ struct CompassPage: View {
                     // A struck-through map (no tiles) or compass (no compass).
                     Image(systemName: icon == .noTiles ? "map" : "safari")
                         .overlay(Image(systemName: "line.diagonal").rotationEffect(.degrees(90)))
-                        .font(.caption2)
+                        .font(.system(size: 11))
                         .foregroundStyle(Color.onPlateSecondary)
                         .accessibilityLabel(icon == .noTiles ? (tileHint ?? "No map tiles") : "No compass · map north up")
                 }
                 if let status {
-                    Text(status).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(status).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                         .foregroundStyle(t.stale ? Color.orange : t.predicted ? Color.predicted : Color.onPlateSecondary)
                 }
             }
             .onPlate(onMap)
         case .hint:
             if let hint {
-                Text(hint.text).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
+                Text(hint.text).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(hint.warn ? Color.orange : Color.onPlateSecondary)
                     .onPlate(onMap)
             }
         case .distance:
-            Text(t.distanceText).font(.title3.monospacedDigit().weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(t.distanceText).font(.system(size: 19, weight: .semibold).monospacedDigit()).lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .onPlate(onMap)
         case .bearing:
             bearingLine(t).foregroundStyle(onMap ? Color.onPlateSecondary : Color.secondary).onPlate(onMap)
@@ -513,7 +526,7 @@ struct CompassPage: View {
     /// Wear OS (WatchCore `bearingLine`).
     private func bearingLine(_ t: TargetDisplay) -> some View {
         Text(t.bearingLine)
-            .font(.caption2.monospacedDigit())
+            .font(.system(size: 11).monospacedDigit())
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
@@ -587,7 +600,7 @@ struct CompassBanner: View {
 
     var body: some View {
         Text(line.text)
-            .font(.caption2.weight(.semibold))
+            .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .padding(.horizontal, 6)
@@ -601,8 +614,9 @@ private struct HintText: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
+            .font(.system(size: 13))
             .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.7)
             .foregroundStyle(.secondary)
     }
 }

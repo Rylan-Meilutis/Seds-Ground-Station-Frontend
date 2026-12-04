@@ -99,4 +99,22 @@ class CompassLayoutVectorsTest {
         assertEquals("DEMO", CompassLayout.banner(status, demo = true)?.text)
         assertEquals(null, CompassLayout.banner(status.copy(phone = StatusLine("Via phone", StatusTone.OK)), demo = false))
     }
+
+    @Test
+    fun theMapShowsOneShortStatusLineAtMost() {
+        val bottom = listOf(CompassLine.HINT, CompassLine.STATUS, CompassLine.BEARING)
+        for (banner in listOf(true, false)) for (known in listOf(true, false)) for (hint in listOf(true, false)) for (status in listOf(true, false)) {
+            val lines = CompassLayout.mapLines(banner, known, hint, status)
+            assertTrue(lines.count { it in bottom } <= 1)
+            assertTrue(CompassLine.TITLE in lines)
+            assertEquals(banner, CompassLine.BANNER in lines)
+            assertEquals(known, CompassLine.DISTANCE in lines)
+        }
+        // Waiting for GPS: the hint, no "--" distance and no bearing.
+        assertEquals(listOf(CompassLine.TITLE, CompassLine.HINT), CompassLayout.mapLines(false, false, true, true))
+        // All well: name, distance, bearing.
+        assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.BEARING), CompassLayout.mapLines(false, true, false, false))
+        // Stale or saved position beats the bearing.
+        assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.STATUS), CompassLayout.mapLines(false, true, false, true))
+    }
 }

@@ -52,7 +52,6 @@ import com.ubseds.gs26.wear.core.WatchSettings.Companion.POWER_SAVER
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_IMPERIAL
 import com.ubseds.gs26.wear.core.WatchSettings.Companion.UNITS_METRIC
 import com.ubseds.gs26.wear.core.WatchState
-import com.ubseds.gs26.wear.core.actionsSettingsNotes
 import com.ubseds.gs26.wear.core.actionsSettingsRows
 
 /**
@@ -149,17 +148,12 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
             }
         }
 
-        // Actions: why actions are disabled (the notes the Actions tab leaves
-        // out) and which actions the tab shows. Opt-out: everything is shown,
-        // also actions the station adds later. Logic: core
-        // `actionsSettingsNotes`, `actionsSettingsRows`.
+        // Actions: which actions the tab shows (no explainer paragraphs: a
+        // disabled button says why when tapped). Opt-out: everything is
+        // shown, also actions the station adds later. Logic: core
+        // `actionsSettingsRows`.
         val actionRows = actionsSettingsRows(s, catalog?.pages.orEmpty(), state.snapshot?.pages.orEmpty())
         item { ListHeader { Text("Actions") } }
-        for ((index, note) in actionsSettingsNotes(state.snapshot, actionRows, direct.configured).withIndex()) {
-            item(key = "actions-note-$index") {
-                Text(note, fontSize = 11.sp, color = Dim, textAlign = TextAlign.Center)
-            }
-        }
         for (row in actionRows) {
             item(key = "action-${row.cmd}") {
                 ToggleChip(

@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Leaving the screen locks the watch's actions (core `ActionsLock`).
+        link.direct.lockActions()
         link.onScreen(false)
         link.stop()
         super.onStop()

@@ -206,27 +206,40 @@ public struct ActionButtonState: Equatable {
     public var enabled: Bool
     public var note: String?
     public var confirm: ConfirmStyle
+    /// Disabled only by the watch's Actions lock: dimmed with a lock badge;
+    /// a tap asks to unlock.
+    public var locked: Bool
 
-    public init(enabled: Bool, note: String?, confirm: ConfirmStyle) {
+    public init(enabled: Bool, note: String?, confirm: ConfirmStyle, locked: Bool = false) {
         self.enabled = enabled
         self.note = note
         self.confirm = confirm
+        self.locked = locked
     }
 }
 
-/// How a page action button looks. With the watch's Actions switch off
-/// (`actionsEnabled`) every button is disabled, Abort included. An action
-/// this account cannot send
-/// (`unavailable`: not signed in, no permission) is disabled with that
-/// reason, Abort included (the station would refuse the press). Otherwise
-/// Abort is never disabled by the policy or stale data (the station admits
-/// a manual Abort under every policy); everything else follows the
-/// station's enable state and needs fresh data.
+/// How a page action button looks. While the watch's Actions lock is locked
+/// (`actionsUnlocked` false) every button is disabled, Abort included: one
+/// that could be pressed once unlocked shows the lock (`locked`, note
+/// `actionsLockedNote`); one disabled for another reason keeps that reason.
+/// An action this account cannot send (`unavailable`: not signed in, no
+/// permission) is disabled with that reason, Abort included (the station
+/// would refuse the press). Otherwise Abort is never disabled by the policy
+/// or stale data (the station admits a manual Abort under every policy);
+/// everything else follows the station's enable state and needs fresh data.
 public func actionButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
-                         unavailable: String? = nil, actionsEnabled: Bool = true) -> ActionButtonState {
+                         unavailable: String? = nil, actionsUnlocked: Bool = true) -> ActionButtonState {
+    let open = unlockedButton(abort: abort, state: state, fresh: fresh, token: token, unavailable: unavailable)
+    // The watch's own lock: nothing can be pressed until it is unlocked.
+    if !actionsUnlocked && open.enabled {
+        return ActionButtonState(enabled: false, note: actionsLockedNote, confirm: open.confirm, locked: true)
+    }
+    return open
+}
+
+private func unlockedButton(abort: Bool, state: ActionState?, fresh: Bool, token: Bool,
+                            unavailable: String?) -> ActionButtonState {
     let confirm: ConfirmStyle = abort ? .tap : .hold
-    // The watch's own Actions switch is off: nothing can be pressed.
-    if !actionsEnabled { return ActionButtonState(enabled: false, note: actionsOffNote, confirm: confirm) }
     // Not sendable from this account (shown so the tab lists every action).
     if let unavailable { return ActionButtonState(enabled: false, note: unavailable, confirm: confirm) }
     guard token else { return ActionButtonState(enabled: false, note: "Direct link not set up on the phone", confirm: confirm) }

@@ -132,7 +132,22 @@ class InstallStateIsNotTrustedAlone(unittest.TestCase):
         self.assertNotIn("isWatchAppInstalled) {", provision)
         # A message from the watch delivers what waited.
         received = bridge[bridge.index("didReceiveUserInfo:"):]
-        self.assertIn("flushPending", received[:400])
+        self.assertIn("flushWaiting:", received[:400])
+
+    def test_ios_bridge_sends_map_tiles_without_the_installed_flag(self):
+        """Gating the manifest and tile transfers on isWatchAppInstalled kept
+        them on the phone whenever iOS misreported it (always in the
+        simulators): the watch map stayed black (watch-feedback-7)."""
+        bridge = (ROOT / "assets/WatchBridge.m").read_text(encoding="utf-8")
+        can = bridge[bridge.index("- (BOOL)canTransfer:"):bridge.index("- (void)setMapJSON:")]
+        self.assertNotIn("isWatchAppInstalled", can)
+        self.assertIn("session.isPaired", can)
+        # Anything from the watch delivers the manifest and tiles that waited.
+        waiting = bridge[bridge.index("- (void)flushWaiting:"):]
+        waiting = waiting[:waiting.index("@end")]
+        for flush in ["flushPending", "flushProvision:", "flushMap:", "flushTiles:"]:
+            self.assertIn(flush, waiting)
+        self.assertGreaterEqual(bridge.count("[self flushWaiting:session]"), 3)
 
     def test_rust_holds_the_install_state_and_resends_provisioning(self):
         rust = (ROOT / "src/telemetry_dashboard/watch_companion/bridge.rs").read_text(encoding="utf-8")

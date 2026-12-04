@@ -138,25 +138,31 @@ class PhoneLink private constructor(context: Context) :
     private val tileMisses = HashMap<String, Long>()
 
     /**
-     * Direct mode only (the phone's data is not fresh and the link is
-     * provisioned): fetches up to [MAX_DIRECT_TILES] missing map tiles for the
-     * current view from the station. A tile the station did not serve is not
-     * asked for again for a minute.
+     * Fetches up to [MAX_DIRECT_TILES] missing map tiles for the current view
+     * straight from the station whenever the direct link is provisioned and
+     * the map is on, whether or not the phone's data is fresh: the phone's
+     * set covers only the rocket, the ground station and the RRLS, and its
+     * transfers can lag, so the view must not stay black meanwhile. Fetched
+     * tiles go into the same cache ([TileCache], least recently used first
+     * out). A tile the station did not serve is not asked for again for a
+     * minute.
      */
     suspend fun fetchMissingTiles(keys: List<String>) {
         val s = _state.value
         if (!s.settings.map.enabled) return
         val provision = direct.state.value.provision ?: return
+        if (!provision.configured) return
         val now = System.currentTimeMillis()
-        val phoneAge = s.snapshot?.let { (now - s.receivedAtMs).coerceAtLeast(0) }
-        if (!Direct.shouldPoll(s.snapshot?.mode, phoneAge, Direct.phoneFreshMs(s.settings.power), foreground = true,
-                configured = provision.configured)) return
         val wanted = keys.filter { !tiles.has(it) && (tileMisses[it]?.let { t -> now - t > 60_000 } ?: true) }
             .take(MAX_DIRECT_TILES)
+        // Marked before the request, so a view that redraws meanwhile does
+        // not ask for the same tile twice; cleared once it arrives.
+        for (key in wanted) tileMisses[key] = now
         for (key in wanted) {
             val bytes = direct.fetchTile(key)
             if (bytes == null) { tileMisses[key] = System.currentTimeMillis(); continue }
             withIo { tiles.put(key, bytes, s.settings.map.capBytes) }
+            tileMisses.remove(key)
         }
     }
 

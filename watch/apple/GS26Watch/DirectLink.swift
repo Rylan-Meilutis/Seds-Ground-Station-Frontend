@@ -19,10 +19,12 @@ final class DirectLink: ObservableObject {
     @Published private(set) var receivedAtMs: Int64?
     @Published private(set) var lastError: String?
     @Published private(set) var polling = false
-    /// The watch's own Actions switch (Actions tab header), stored on the
-    /// watch only. Off: `send` refuses every command (WatchCore
-    /// `commandGate`); this is the only way a command leaves the watch.
-    @Published private(set) var actionsEnabled: Bool
+    /// The watch's Actions lock (WatchCore `ActionsLock`): locked on every
+    /// launch, held in memory only (never stored or synced). Locked: `send`
+    /// refuses every command (WatchCore `commandGate`); this is the only way
+    /// a command leaves the watch. Locks again by itself 60 s after the
+    /// unlock and when the app goes to the background (RootView).
+    @Published private(set) var actionsUnlocked = false
 
     private enum Keys {
         static let provision = "gs26.direct.provision"
@@ -40,10 +42,12 @@ final class DirectLink: ObservableObject {
     }()
     private var timer: Timer?
     private var inFlight = false
-    private let actionsSwitch = ActionsSwitch(store: DefaultsStore())
+    private let actionsLock = ActionsLock()
+    private var relock: DispatchWorkItem?
 
     init() {
-        actionsEnabled = actionsSwitch.enabled
+        // An earlier build stored an Actions on/off switch; nothing reads it now.
+        defaults.removeObject(forKey: ActionsLock.legacyStorageKey)
         if let data = defaults.data(forKey: Keys.provision),
            var stored = try? JSONDecoder().decode(DirectProvision.self, from: data) {
             stored.token = Keychain.token()
@@ -56,10 +60,27 @@ final class DirectLink: ObservableObject {
 
     var configured: Bool { provision?.configured ?? false }
 
-    /// The Actions tab's switch, after the user confirmed it there.
-    func setActionsEnabled(_ enabled: Bool) {
-        actionsSwitch.set(enabled)
-        actionsEnabled = actionsSwitch.enabled
+    /// Monotonic milliseconds for the lock (a wall-clock change cannot keep
+    /// it unlocked).
+    private static func uptimeMs() -> Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000) }
+
+    /// After the user confirmed "Unlock actions?" (the lock glyph or a locked button).
+    func unlockActions() {
+        actionsLock.unlock(nowMs: Self.uptimeMs())
+        actionsUnlocked = true
+        relock?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.lockActions() }
+        relock = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(ActionsLock.relockAfterMs)), execute: work)
+    }
+
+    /// The lock glyph tapped while unlocked, the app went to the background,
+    /// or 60 s passed.
+    func lockActions() {
+        relock?.cancel()
+        relock = nil
+        actionsLock.lock()
+        actionsUnlocked = false
     }
 
     // MARK: Provisioning (from PhoneLink, on the main queue)
@@ -170,8 +191,8 @@ final class DirectLink: ObservableObject {
     /// already shown the confirmation; this never retries (a retry could
     /// send the command twice).
     func send(_ cmd: String, done: @escaping (ActionResult) -> Void) {
-        // The watch's Actions switch is off: nothing leaves the watch.
-        if let refused = commandGate(actionsEnabled: actionsSwitch.enabled) {
+        // The watch's Actions lock is locked: nothing leaves the watch.
+        if let refused = commandGate(actionsUnlocked: actionsLock.isUnlocked(nowMs: Self.uptimeMs())) {
             done(refused)
             return
         }
@@ -271,18 +292,5 @@ enum Keychain {
 
     static func deleteToken() {
         SecItemDelete(query as CFDictionary)
-    }
-}
-
-/// UserDefaults as the watch's local store (WatchCore `LocalStore`).
-final class DefaultsStore: LocalStore {
-    private let defaults = UserDefaults.standard
-
-    func bool(forKey key: String) -> Bool? {
-        defaults.object(forKey: key) as? Bool
-    }
-
-    func set(_ value: Bool, forKey key: String) {
-        defaults.set(value, forKey: key)
     }
 }

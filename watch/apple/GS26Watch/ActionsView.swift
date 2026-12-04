@@ -2,8 +2,8 @@ import SwiftUI
 import WatchKit
 import WatchCore
 
-/// Action buttons with a confirm step, used by the Actions tab (a fixed
-/// 2 x 3 grid per screen), the dashboard's highlighted actions and an
+/// Action buttons with a confirm step, used by the Actions tab (up to six
+/// per screen, filling it), the dashboard's highlighted actions and an
 /// items card's buttons.
 ///
 /// Tapping a button expands it into Confirm and Cancel with the exact
@@ -16,15 +16,19 @@ import WatchCore
 /// same step with the reason and Confirm disabled. Abort is never disabled
 /// (the station admits a manual Abort under every policy) unless this
 /// account cannot send it at all (`unavailable`: not signed in, no
-/// permission), which disables any button with that reason. The press goes
+/// permission), which disables any button with that reason. While the
+/// watch's Actions lock is locked, a button that could otherwise be pressed
+/// is dimmed with a lock badge; tapping it asks "Unlock actions?" and, once
+/// unlocked, opens its confirm step (Abort's Confirm live at once). The press goes
 /// to the station's ordinary POST /api/command with the watch token (never
 /// retried), with a haptic on send and on the result (accepted, refused
 /// with the station's reason, or outcome unknown).
 /// Logic: WatchCore `actionButton`, `ConfirmText`, `actionOutcome`.
 struct ActionsGrid: View {
     let actions: [PageAction]
-    /// Rows of a fixed grid that fills the available height (Actions tab);
-    /// nil sizes the rows to their content (cards inside a scroll view).
+    /// At most this many rows of a grid that fills the available height
+    /// (Actions tab, WatchCore `ActionGridLayout`: a lone Abort takes all of
+    /// it); nil sizes the rows to their content (cards inside a scroll view).
     var fixedRows: Int? = nil
     /// The grid is on screen; leaving it closes an open confirm step.
     var active: Bool = true
@@ -34,6 +38,8 @@ struct ActionsGrid: View {
     @State private var armed = false
     @State private var sending = false
     @State private var result: ActionResult?
+    /// A locked button was tapped: the unlock prompt for it.
+    @State private var unlockFor: PageAction?
     /// Restarts the auto-close timer (expand, result).
     @State private var interaction = UUID()
 
@@ -53,13 +59,13 @@ struct ActionsGrid: View {
                                  confirm: { send(action) },
                                  cancel: collapse)
                         .transition(.scale(scale: 0.85).combined(with: .opacity))
-                } else if let rows = fixedRows {
-                    fixedGrid(rows: rows, fresh: fresh)
+                } else if fixedRows != nil {
+                    fixedGrid(fresh: fresh)
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
                               spacing: Self.spacing) {
                         ForEach(actions) { action in
-                            ActionTile(action: action, state: buttonState(action, fresh: fresh)) { expand(action) }
+                            ActionTile(action: action, state: buttonState(action, fresh: fresh)) { tap(action, fresh: fresh) }
                                 .frame(height: Self.rowHeight)
                         }
                     }
@@ -67,7 +73,15 @@ struct ActionsGrid: View {
             }
         }
         .onChange(of: active) {
-            if !active { collapse() }
+            if !active {
+                unlockFor = nil
+                collapse()
+            }
+        }
+        .unlockActionsPrompt(isPresented: Binding(get: { unlockFor != nil }, set: { if !$0 { unlockFor = nil } })) {
+            guard let action = unlockFor else { return }
+            link.direct.unlockActions()
+            expand(action)
         }
         .onDisappear(perform: collapse)
         .task(id: interaction) {
@@ -79,25 +93,27 @@ struct ActionsGrid: View {
         }
     }
 
-    /// Every cell the same fixed size (WatchCore `ActionTileMetrics`), so six
-    /// buttons fit a 41-49 mm screen without scrolling and a long name can
-    /// never push a row into the next; empty cells keep the layout steady.
-    private func fixedGrid(rows: Int, fresh: Bool) -> some View {
-        GeometryReader { _ in
+    /// The buttons fill the area (WatchCore `ActionGridLayout`): a lone
+    /// Abort takes all of it; otherwise two columns of rows that are all the
+    /// same height, never below one line's row, so a long name can never push
+    /// a row into the next; empty cells keep the layout steady.
+    private func fixedGrid(fresh: Bool) -> some View {
+        GeometryReader { geo in
+            let grid = ActionGridLayout.of(count: actions.count, height: Double(geo.size.height))
             VStack(spacing: Self.spacing) {
-                ForEach(0..<rows, id: \.self) { row in
+                ForEach(0..<grid.rows, id: \.self) { row in
                     HStack(spacing: Self.spacing) {
-                        ForEach(0..<Self.columns, id: \.self) { column in
-                            let index = row * Self.columns + column
+                        ForEach(0..<grid.columns, id: \.self) { column in
+                            let index = row * grid.columns + column
                             if index < actions.count {
                                 let action = actions[index]
-                                ActionTile(action: action, state: buttonState(action, fresh: fresh)) { expand(action) }
+                                ActionTile(action: action, state: buttonState(action, fresh: fresh)) { tap(action, fresh: fresh) }
                             } else {
                                 Color.clear
                             }
                         }
                     }
-                    .frame(height: Self.rowHeight)
+                    .frame(height: CGFloat(grid.rowHeight))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .top)
@@ -106,7 +122,16 @@ struct ActionsGrid: View {
 
     private func buttonState(_ action: PageAction, fresh: Bool) -> ActionButtonState {
         actionButton(abort: action.abort, state: link.actionState(action.cmd), fresh: fresh, token: link.direct.configured,
-                     unavailable: action.unavailable, actionsEnabled: link.direct.actionsEnabled)
+                     unavailable: action.unavailable, actionsUnlocked: link.direct.actionsUnlocked)
+    }
+
+    /// A locked button asks to unlock first; any other opens its step.
+    private func tap(_ action: PageAction, fresh: Bool) {
+        if buttonState(action, fresh: fresh).locked {
+            unlockFor = action
+        } else {
+            expand(action)
+        }
     }
 
     private func expand(_ action: PageAction) {
@@ -160,8 +185,9 @@ struct ActionsGrid: View {
 /// One button: the action's name only, on one line (shrunk, then cut short
 /// with "…"), in a row of fixed height; no reason or description text, so
 /// nothing can overlap. A disabled button is dimmed and still opens the
-/// confirm step, which shows the reason with Confirm disabled (explanations
-/// live in Settings › Actions). Sizes: WatchCore `ActionTileMetrics`.
+/// confirm step, which shows the reason with Confirm disabled; a locked one
+/// carries a lock badge in front of the name (in the row, never over it) and
+/// asks to unlock. Sizes: WatchCore `ActionTileMetrics`.
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
@@ -169,20 +195,28 @@ struct ActionTile: View {
 
     var body: some View {
         Button(action: tap) {
-            Text(action.label)
-                .font(.system(size: CGFloat(ActionTileMetrics.fontSize), weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(CGFloat(ActionTileMetrics.minimumScale))
-                .truncationMode(.tail)
-                .padding(.horizontal, CGFloat(ActionTileMetrics.textInset))
-                .padding(.vertical, CGFloat(ActionTileMetrics.verticalInset))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))
+            HStack(spacing: 3) {
+                if state.locked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.8))
+                }
+                Text(action.label)
+                    .font(.system(size: CGFloat(ActionTileMetrics.fontSize), weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(CGFloat(ActionTileMetrics.minimumScale))
+                    .truncationMode(.tail)
+                    .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))
+            }
+            .padding(.horizontal, CGFloat(ActionTileMetrics.textInset))
+            .padding(.vertical, CGFloat(ActionTileMetrics.verticalInset))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .buttonStyle(ActionTileStyle(tint: action.abort ? Color.red : Color.accentColor, enabled: state.enabled))
         .accessibilityLabel(action.label)
         .accessibilityValue(state.enabled ? "" : (state.note ?? "Not available"))
-        .accessibilityHint(state.enabled ? "Opens Confirm and Cancel" : "Shows why it cannot be sent")
+        .accessibilityHint(state.enabled ? "Opens Confirm and Cancel"
+                           : state.locked ? "Asks to unlock actions" : "Shows why it cannot be sent")
     }
 }
 

@@ -67,17 +67,13 @@ class ActionsTabVisibilityTest {
     }
 
     @Test
-    fun settingsNotesAndHideList() {
+    fun settingsHideList() {
         val snap = requireNotNull(Protocol.parseSnapshot(signedOut))
         val settings = WatchSettings().withActionHidden("Dump", true).withActionHidden("Gone", true)
         val rows = actionsSettingsRows(settings, snap.catalog.pages, snap.pages)
         assertEquals(listOf("Abort", "Dump", "Gone"), rows.map { it.cmd })
         assertEquals(listOf(false, true, true), rows.map { it.hidden })
         assertEquals("Sign in on the phone", rows[0].unavailable)
-        val notes = actionsSettingsNotes(snap, rows, directConfigured = false)
-        assertTrue(notes.any { it.startsWith("Not signed in on the phone") })
-        assertTrue(notes.last().contains("confirm"))
-        assertEquals(1, actionsSettingsNotes(null, emptyList(), false).size)
         // Hiding takes the action off the tab; showing it again brings it back.
         var s = WatchSettings(pages = listOf(PageSetting("actions", true)))
         assertEquals(listOf("Abort", "Dump"), resolvedPages(s, snap.catalog.pages, snap.pages)[0].actions.map { it.cmd })

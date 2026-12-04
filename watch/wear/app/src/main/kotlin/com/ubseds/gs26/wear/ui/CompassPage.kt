@@ -309,8 +309,9 @@ fun CompassPage(
             }
         }
         if (showMap) {
-            // One hint that needs the user; no tiles and no compass are icons.
-            val hint = when {
+            // One hint that needs the user, else (the map has nothing to draw
+            // here) the tile hint, in one short line; no compass is an icon.
+            val userHint = when {
                 !permitted && !fromPhone -> null
                 fromPhone -> "Phone GPS · no watch fix" to Amber
                 userPos == null -> "Waiting for watch GPS" to Dim
@@ -321,9 +322,10 @@ fun CompassPage(
             val tileHint = mapCenter?.let {
                 MapTiles.tileHint(settings.map.enabled, manifest, cachedKeys, MapTiles.covers(cachedKeys, it.lat, it.lon, zoom), it)
             }
+            val hint = userHint ?: tileHint?.let { it to Amber }
             MapText(
                 view, targets.size, banners.firstOrNull(), hint,
-                icons = CompassLayout.icons(tileHint, headingAvailable),
+                icons = CompassLayout.icons(null, headingAvailable),
                 tileHint = tileHint,
                 footerDp = if (hasFooter) FOOTER_DP else 0f,
                 allow = allow,
@@ -368,9 +370,10 @@ fun CompassPage(
 
 /**
  * Text over the map, each line in its own row of core `CompassLayout` (on a
- * dark plate so it reads on any imagery): above the buttons one banner, the
- * target name and the status line; below them one hint, the distance and
- * the bearing line. The middle is left to the map, the watch dot, its
+ * dark plate so it reads on any imagery): the target name and the one
+ * banner above the buttons, the distance below them, and at most one short
+ * status line (core `CompassLayout.mapLines`: the hint, else stale / saved
+ * position / predicted, else the bearing). The middle is left to the map, the watch dot, its
  * direction cue and the buttons.
  */
 @Composable
@@ -391,12 +394,12 @@ private fun BoxScope.MapText(
             safeTop = TIME_DP, safeBottom = DOTS_DP + footerDp,
         )
         val status = CompassLayout.statusText(view.stale, view.fallbackLabel != null, view.predicted)
-        val wanted = buildList {
-            add(CompassLine.TITLE); add(CompassLine.DISTANCE); add(CompassLine.BEARING)
-            if (banner != null) add(CompassLine.BANNER)
-            if (status != null || icons.isNotEmpty()) add(CompassLine.STATUS)
-            if (hint != null) add(CompassLine.HINT)
-        }
+        val wanted = CompassLayout.mapLines(
+            banner = banner != null,
+            distanceKnown = view.distanceM != null,
+            hint = hint != null,
+            status = status != null || icons.isNotEmpty(),
+        )
         val layout = CompassLayout.make(screen, MAP_CONTROLS, wanted)
         for ((line, r) in layout.lines) {
             Box(

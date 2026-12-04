@@ -136,8 +136,10 @@ final class ActionLayoutTests: XCTestCase {
             // Two buttons and the gap fit the width.
             XCTAssertLessThanOrEqual(2 * ActionTileMetrics.tileWidth(screenWidth: screen.width) + ActionTileMetrics.spacing,
                                      screen.width - 2 * ActionTileMetrics.screenMargin + 1e-9, screen.name)
-            // Three fixed rows fit under the switch and the title, so rows never overlap.
-            let free = screen.height - screen.safeTop - screen.safeBottom - ActionTileMetrics.tabChromeHeight
+            // Three one-line rows fit under the title, clear of the time and
+            // the page dots, so rows never overlap.
+            let free = screen.height - AppleWatchChrome.top(safeInset: screen.safeTop)
+                - AppleWatchChrome.bottom(safeInset: screen.safeBottom) - ActionTileMetrics.tabChromeHeight
             XCTAssertLessThanOrEqual(ActionTileMetrics.gridHeight(rows: actionsPerGridPage / ActionTileMetrics.columns), free,
                                      screen.name)
             for name in Self.longNames + Self.shortNames {
@@ -177,8 +179,8 @@ final class ActionLayoutTests: XCTestCase {
 }
 
 /// The Actions tab is always there; actions this account cannot send are
-/// shown disabled with the reason; its notes and the hide list live in
-/// Settings › Actions.
+/// shown disabled with the reason; the hide list lives in Settings ›
+/// Actions.
 final class ActionsTabVisibilityTests: XCTestCase {
     static let signedOut = #"""
     {"v":1,"mode":"live","account":{"signed_in":false,"sync":"local_only"},
@@ -230,7 +232,7 @@ final class ActionsTabVisibilityTests: XCTestCase {
         XCTAssertEqual(pages.first { $0.id == "actions" }?.actions.count, 2)
     }
 
-    func testSettingsNotesAndHideList() throws {
+    func testSettingsHideList() throws {
         let snap = try XCTUnwrap(Snapshot.parse(Self.signedOut))
         var settings = WatchSettings()
         settings.setActionHidden("Dump", true)
@@ -239,10 +241,6 @@ final class ActionsTabVisibilityTests: XCTestCase {
         XCTAssertEqual(rows.map(\.cmd), ["Abort", "Dump", "Gone"])
         XCTAssertEqual(rows.map(\.hidden), [false, true, true])
         XCTAssertEqual(rows[0].unavailable, "Sign in on the phone")
-        let notes = actionsSettingsNotes(snapshot: snap, rows: rows, directConfigured: false)
-        XCTAssertTrue(notes.contains { $0.hasPrefix("Not signed in on the phone") })
-        XCTAssertTrue(notes.last!.contains("confirm"))
-        XCTAssertEqual(actionsSettingsNotes(snapshot: nil, rows: [], directConfigured: false).count, 1)
         // Hiding on the watch takes the action off the tab; showing it again brings it back.
         var s = WatchSettings()
         s.pages = [PageSetting(id: "actions", enabled: true)]
@@ -250,81 +248,5 @@ final class ActionsTabVisibilityTests: XCTestCase {
         XCTAssertEqual(resolvedPages(s, catalog: catalog, published: snap.pages)[0].actions.map(\.cmd), ["Abort", "Dump"])
         s.setActionHidden("Abort", true)
         XCTAssertEqual(resolvedPages(s, catalog: catalog, published: snap.pages)[0].actions.map(\.cmd), ["Dump"])
-    }
-}
-
-/// The watch's own Actions switch: local, survives restarts and phone
-/// syncs, and off means nothing can be sent.
-final class ActionsSwitchTests: XCTestCase {
-    final class MemoryStore: LocalStore {
-        var values: [String: Bool] = [:]
-        func bool(forKey key: String) -> Bool? { values[key] }
-        func set(_ value: Bool, forKey key: String) { values[key] = value }
-    }
-
-    func testDefaultsOffAndWorksWithoutThePhone() {
-        let store = MemoryStore()
-        let sw = ActionsSwitch(store: store)
-        // First launch: nothing stored, actions off until the user turns them on.
-        XCTAssertFalse(ActionsSwitch.defaultEnabled)
-        XCTAssertFalse(sw.enabled)
-        XCTAssertTrue(store.values.isEmpty, "reading the default stores nothing")
-        // No phone, no snapshot, no link: the switch is purely local.
-        sw.set(true)
-        XCTAssertTrue(sw.enabled)
-        // A restart reads the stored value.
-        XCTAssertTrue(ActionsSwitch(store: store).enabled)
-        sw.set(false)
-        XCTAssertFalse(ActionsSwitch(store: store).enabled)
-    }
-
-    func testAStoredChoiceIsKept() {
-        // A watch that already has a choice stored (an earlier build, where
-        // the default was on) keeps it: on stays on, off stays off.
-        let on = MemoryStore()
-        on.values[ActionsSwitch.storageKey] = true
-        XCTAssertTrue(ActionsSwitch(store: on).enabled)
-        let off = MemoryStore()
-        off.values[ActionsSwitch.storageKey] = false
-        XCTAssertFalse(ActionsSwitch(store: off).enabled)
-        // Off by default also means no command leaves the watch.
-        XCTAssertEqual(commandGate(actionsEnabled: ActionsSwitch(store: MemoryStore()).enabled)?.outcome, .refused)
-    }
-
-    func testAPhoneSyncNeverFlipsIt() throws {
-        let store = MemoryStore()
-        let sw = ActionsSwitch(store: store)
-        sw.set(false)
-        // A phone push with settings (even one naming the key) is not the switch.
-        let json = #"{"v":1,"settings":{"version":4,"gs26_actions_enabled":true,"hidden_actions":[]},"pages":[]}"#
-        let snap = try XCTUnwrap(Snapshot.parse(json))
-        var settings = try XCTUnwrap(snap.settings)
-        settings.setActionHidden("Dump", true)
-        _ = try JSONEncoder().encode(settings)
-        XCTAssertFalse(sw.enabled)
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(WatchSettings()), as: UTF8.self)
-            .contains(ActionsSwitch.storageKey))
-    }
-
-    func testOffMeansNoCommandOnAnyPath() {
-        // Direct path: the gate refuses before anything is sent.
-        XCTAssertEqual(commandGate(actionsEnabled: false)?.outcome, .refused)
-        XCTAssertNil(commandGate(actionsEnabled: true))
-        // Every button is disabled, Abort included, whatever the link says.
-        for abort in [true, false] {
-            let b = actionButton(abort: abort, state: ActionState(enabled: true), fresh: true, token: true,
-                                 actionsEnabled: false)
-            XCTAssertFalse(b.enabled)
-            XCTAssertEqual(b.note, actionsOffNote)
-        }
-        // Phone path: no watch message can carry a command at all.
-        let messages: [WatchMessage] = [.hello(app: nil, direct: true), .activity(foreground: true, page: "actions", app: nil),
-                                        .settings(WatchSettings()), .tiles(set: nil, have: []), .searchShare(true)]
-        for m in messages {
-            let json = m.json() ?? ""
-            XCTAssertFalse(json.contains("\"cmd\""), json)
-            XCTAssertFalse(json.contains("command"), json)
-        }
-        XCTAssertEqual(actionsSwitchPrompt(turningOn: false).button, "Turn off")
     }
 }

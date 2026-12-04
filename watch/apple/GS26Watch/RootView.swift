@@ -55,6 +55,8 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase, initial: true) {
+            // Going to the background locks the watch's actions (WatchCore `ActionsLock`).
+            if scenePhase == .background { link.direct.lockActions() }
             syncPresence()
             updateLocation()
         }

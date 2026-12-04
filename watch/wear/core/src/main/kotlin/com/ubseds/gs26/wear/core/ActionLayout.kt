@@ -99,12 +99,12 @@ object ActionTileMetrics {
     const val SCREEN_MARGIN = 24.0
     /** Section title line above the grid (its line height, set on the text). */
     const val TITLE_HEIGHT = 16.0
-    /**
-     * The Actions tab above the grid: the switch's top padding (22) and
-     * height (24), the screen's top padding (4), the title and the gap under
-     * it (3).
-     */
-    const val TAB_CHROME_TOP = 22.0 + 24 + 4 + TITLE_HEIGHT + 3
+    /** The Actions screen's top padding: clear of the time at the top of the face. */
+    const val TAB_TOP_PADDING = 26.0
+    /** The header row: the lock glyph and the section title, side by side. */
+    const val HEADER_HEIGHT = 22.0
+    /** The Actions tab above the grid: the top padding, the header row and the gap under it (3). */
+    const val TAB_CHROME_TOP = TAB_TOP_PADDING + HEADER_HEIGHT + 3
     /** The Actions screen's bottom padding (page dots, round face). */
     const val TAB_CHROME_BOTTOM = 34.0
 
@@ -253,68 +253,3 @@ fun actionsSettingsRows(settings: WatchSettings, catalog: List<Page>, published:
     return rows + settings.hiddenActions.filter { cmd -> rows.none { it.cmd == cmd } }
         .map { ActionSettingsRow(it, it, "Not offered now", hidden = true) }
 }
-
-/**
- * The notes Settings › Actions shows (the Actions tab itself shows only the
- * buttons, each disabled one with its short reason): why actions cannot be
- * sent now and how presses work.
- */
-fun actionsSettingsNotes(snapshot: Snapshot?, rows: List<ActionSettingsRow>, directConfigured: Boolean): List<String> {
-    if (snapshot == null) return listOf("No update from the phone yet: the actions arrive with it.")
-    val notes = mutableListOf<String>()
-    if (snapshot.mode == Mode.NO_STATION) notes += "The phone is not connected to a station: actions cannot be sent now."
-    val signedIn = snapshot.account?.signedIn == true
-    if (!signedIn) {
-        notes += "Not signed in on the phone: actions are shown but cannot be sent. Sign in: ${DirectLinkRow.SIGN_IN_PLACE}."
-    } else if (!directConfigured) {
-        notes += "The watch's access to the station is being set up on the phone (Direct link)."
-    }
-    val blocked = rows.count { it.unavailable != null && !it.hidden }
-    if (signedIn && blocked > 0) notes += "$blocked shown disabled: not permitted for your account."
-    if (rows.isEmpty()) notes += "The station has listed no watch actions yet."
-    notes += "Every press asks to confirm; the station checks it like a phone press."
-    return notes
-}
-
-// Actions on/off switch (the Actions tab's header); same as WatchCore.
-
-/** Where the watch keeps its own values (SharedPreferences; in memory in tests). */
-interface LocalStore {
-    fun getBoolean(key: String): Boolean?
-    fun putBoolean(key: String, value: Boolean)
-}
-
-/**
- * The watch's own "Actions on/off" switch. Stored on the watch only (never
- * in the synced settings document), so it works without the phone, survives
- * restarts and no phone push or settings sync can change it. Off is the safe
- * state: every action button is disabled ("Actions off") and [commandGate]
- * refuses every press before anything is sent, on any path. Off on first
- * launch (nothing stored yet): the user turns it on. A stored choice, on or
- * off, is kept as it is.
- */
-class ActionsSwitch(private val store: LocalStore) {
-    val enabled: Boolean get() = store.getBoolean(STORAGE_KEY) ?: DEFAULT_ENABLED
-
-    fun set(enabled: Boolean) = store.putBoolean(STORAGE_KEY, enabled)
-
-    companion object {
-        const val STORAGE_KEY = "gs26_actions_enabled"
-        /** What the switch reads before the user has ever set it. */
-        const val DEFAULT_ENABLED = false
-        /** Note on every action button while the switch is off. */
-        const val OFF_NOTE = "Actions off"
-
-        /** The header switch's confirmation: a deliberate tap, then this (title, button). */
-        fun prompt(turningOn: Boolean): Pair<String, String> =
-            if (turningOn) "Turn watch actions on?" to "Turn on" else "Turn watch actions off?" to "Turn off"
-    }
-}
-
-/**
- * The last check before a command leaves the watch: null lets it go,
- * otherwise the refusal to show. The watch sends commands only itself
- * (`POST /api/command` with its token); the phone relays none.
- */
-fun commandGate(actionsEnabled: Boolean): ActionResult? =
-    if (actionsEnabled) null else ActionResult(ActionOutcome.REFUSED, "Not sent: actions are off on this watch.")
