@@ -3124,15 +3124,29 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         test_fire_mode: layout.as_ref().is_some_and(|l| l.test_fire_mode),
                     }
                 });
+            let (leave_label, leave_align) = if *streamer_mode.read() {
+                ("Exit stream mode".to_string(), "end")
+            } else {
+                let back_to = layout_config
+                    .read()
+                    .as_ref()
+                    .map(|layout| main_tab_label(layout, *return_main_tab.read()))
+                    .unwrap_or_else(|| default_main_tab_label(*return_main_tab.read()));
+                (format!("‹ Back to {back_to}"), "start")
+            };
             return rsx! {
                 div {style:"height:var(--gs26-app-height,100dvh);font-family:system-ui,sans-serif;display:flex;flex-direction:column;background:{theme.tab_shell_background};color:{theme.text_primary};",
                     igt_view::IgtBanner {}
                     proximity_lock_view::ProximityBanner {}
                     if viewer_only {div {style:"position:fixed;top:8px;right:8px;z-index:1000;opacity:.7;",{auth_button}}}
                     if !viewer_only {
-                        button {r#type:"button",style:"align-self:end;min-height:44px;margin:8px;padding:8px 16px;border:1px solid {theme.button_border};border-radius:10px;background:{theme.button_background};color:{theme.button_text};",onclick:move |_| {
+                        // Mission Live and Stream Manager are pages, not a mode:
+                        // an operator goes back to the page they came from (the
+                        // navigation is there). Only the Streamer setting is a
+                        // mode, and only it says so.
+                        button {r#type:"button","data-testid":"stream-surface-leave",style:"align-self:{leave_align};min-height:44px;margin:8px;padding:8px 16px;border:1px solid {theme.button_border};border-radius:10px;background:{theme.button_background};color:{theme.button_text};",onclick:move |_| {
                             let mut mode=streamer_mode;mode.set(false);active_main_tab.set(*return_main_tab.read());
-                        },"Exit stream mode"}
+                        },"{leave_label}"}
                     }
                     div {style:"flex:1;min-height:0;",
                         if managing && *stream_camera_tool.read() {

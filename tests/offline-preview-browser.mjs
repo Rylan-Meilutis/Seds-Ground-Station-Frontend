@@ -55,7 +55,7 @@ try {
   for(const n of needles)await page.getByText(n).first().waitFor({state:'attached',timeout:20000});
   const text=await page.locator('.gs26-local-dashboard').innerText();
   assert(!/\bNaN\b|undefined/.test(text),label+' renders no NaN/undefined');
-  const exit=page.getByRole('button',{name:'Exit stream mode'});if(await exit.count()&&await exit.first().isVisible())await exit.first().click();};
+  const exit=page.getByTestId('stream-surface-leave');if(await exit.count()&&await exit.first().isVisible())await exit.first().click();};
  // The real dashboard's tabs, populated by the demo station.
  await open('Dashboard',['Fill box battery']);
  await open('Data',['Tank pressure','Fill loadcell']);

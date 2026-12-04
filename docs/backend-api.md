@@ -1577,7 +1577,8 @@ label orientations retain an explicit chart height. No backend contract changes.
 Mission/stream viewer mode mounts only the program player; stream-manager mode
 mounts only broadcast management and preview. Neither shows mission warnings,
 notifications, status widgets or GSE controls. A stream-viewer-only account stays
-in the player and can sign out. Other users can exit stream mode.
+in the player and can sign out. Other users leave with **‹ Back to …** (the
+page they came from), or **Exit stream mode** when the Streamer setting is on.
 
 `POST /api/live_streams/control` accepts `replay: null` to return live, or a replay
 object alongside the existing broadcast fields and current `revision`:
