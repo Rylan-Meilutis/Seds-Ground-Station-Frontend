@@ -220,6 +220,11 @@ watch's settings screen and are stamped `updated_ms` (monotonic per document).
   (HTTP 409) re-reads and keeps whichever copy has the newer `updated_ms`.
 * Station without the endpoint, or not signed in: local only
   (`account.sync = "local_only"`). No watch app: defaults only, as above.
+* The watch's Settings shows the state in its first row, its text, icon and
+  colour from one value (`AccountSyncState` in both watch cores): "Syncing
+  with phone…" while a watch edit waits for the phone's echo, "Synced to
+  account" (check mark, the only state with one), "Saving to account…",
+  "Account sync error" (warning triangle, alert red) and "Saved on phone".
 * Phone → watch: settings travel in every snapshot. Watch → phone: a
   `settings` message; the phone applies it if newer and echoes the result.
 
@@ -1340,7 +1345,10 @@ people's phones is a different group and unaffected.
   the channel. Haptics: start/stop/denied when `haptics` is on, a tap when
   someone else starts talking when `talker_haptics` is on (`voice.talkers`).
 * **Volume**: the Digital Crown (Wear: rotary input) on the voice page,
-  0–150 % in 5 % steps (`voice.volume`), saved to `voice.volume`.
+  0–150 % in 5 % steps (`voice.volume`), saved to `voice.volume`. Never a
+  bare number: on the Apple Watch a speaker glyph and the percentage beside
+  the channel name once joined ("Volume 80 percent" to VoiceOver); on Wear
+  OS "vol 80%" in the channel line, "Volume 80%" before joining.
 * **Playback**: a per-speaker playout buffer that waits for two frames
   (40 ms), holds at most ten (200 ms, older audio dropped) and mixes all
   speakers with integer clipping (`voice.mix`).

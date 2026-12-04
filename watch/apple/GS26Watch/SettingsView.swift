@@ -15,8 +15,15 @@ struct SettingsView: View {
             List {
                 if let s = link.settings {
                     Section {
-                        Label(link.isSyncing ? "Syncing…" : syncText, systemImage: link.isSyncing ? "arrow.triangle.2.circlepath" : "checkmark.circle")
-                            .font(.footnote)
+                        // Text, icon and tint from one state (WatchCore
+                        // `AccountSyncState`): an error never shows a check mark.
+                        let sync = AccountSyncState.of(sync: link.snapshot?.account?.sync, syncing: link.isSyncing)
+                        Label {
+                            Text(sync.line.text)
+                        } icon: {
+                            Image(systemName: sync.icon.symbol).foregroundStyle(sync.line.tone.color)
+                        }
+                        .font(.footnote)
                     }
                     Section("Layout") {
                         Button("Dashboard") { editingDashboard = true }
@@ -105,17 +112,20 @@ struct SettingsView: View {
         return "\(p.address) · \(actions)"
     }
 
-    private var syncText: String {
-        switch link.snapshot?.account?.sync ?? "" {
-        case "synced": return "Synced to account"
-        case "pending": return "Saving to account"
-        case "error": return "Account sync error"
-        default: return "Saved on phone"
-        }
-    }
-
     private func binding<T>(_ path: KeyPath<WatchSettings, T>, set: @escaping (inout WatchSettings, T) -> Void) -> Binding<T> {
         settingsBinding(link, path, set: set)
+    }
+}
+
+extension StatusIcon {
+    /// The SF Symbol for a status row's icon: a check mark only when done.
+    var symbol: String {
+        switch self {
+        case .done: return "checkmark.circle"
+        case .busy: return "arrow.triangle.2.circlepath"
+        case .problem: return "exclamationmark.triangle.fill"
+        case .phone: return "iphone"
+        }
     }
 }
 
