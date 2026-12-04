@@ -290,6 +290,22 @@ try {
     const apart = (a, b) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
     check(badges.pad.shown && badges.gs.shown && apart(badges.pad, badges.gs), `GS and Pad badges do not overlap at a low tilt (GS lifted ${badges.gs.lift} px, leader ${badges.gs.lead})`);
     check(badges.gs.lift > 0 && parseFloat(badges.gs.lead) > 0 && badges.gs.y1 <= badges.pad.y0 && badges.gs.svg && badges.pad.svg, 'the GS badge stacks over the pad\'s with a leader line; both show their glyphs');
+    // The viewer standing at the pad (map-feedback-5: the Pad badge was hidden under the blue
+    // dot): the badge moves off the dot and shows its whole name.
+    await setUser(page, PAD);
+    const atPad = await page.evaluate(async ({PAD}) => {
+      const v = window.__view, saved = window.__gs26_pending_stations;
+      window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false}];
+      window.dispatchEvent(new CustomEvent('gs26-map-stations'));
+      v.readPositions?.();v.setFollowMode('idle');const l = v.local(PAD[0], PAD[1], v.origin[2]);v.target.set(l[0], v.heightAt(l[0], l[2]), l[2]);v.bearing = 0;v.phi = 1.42;v.distance = 6000;v.render();
+      const d = v.host.querySelector('.gs26-map3d-station[data-station="pad"]'), r = d.getBoundingClientRect(), span = d.querySelector('span'), sr = span.getBoundingClientRect();
+      const u = v.userEl.getBoundingClientRect(), dot = {x: u.left + u.width / 2, y: u.top + u.height / 2};
+      const out = {shown: d.style.display !== 'none', text: span.textContent, clipped: span.scrollWidth > span.clientWidth + 1 || sr.right > r.right + 0.5 || sr.left < r.left - 0.5,
+        userShown: v.userEl.style.display !== 'none', overDot: dot.x > r.left - 11 && dot.x < r.right + 11 && dot.y > r.top - 11 && dot.y < r.bottom + 11, lift: Number(d.dataset.lift)};
+      window.__gs26_pending_stations = saved;window.dispatchEvent(new CustomEvent('gs26-map-stations'));
+      return out;
+    }, {PAD});
+    check(atPad.shown && atPad.userShown && !atPad.overDot && atPad.text === 'Pad' && !atPad.clipped, `with the viewer at the pad the Pad badge shows its whole name off the dot (lifted ${atPad.lift} px, ${JSON.stringify(atPad)})`);
     check(Math.abs(heights.userAbove - 80) <= 2 && heights.userDrop && /80 m above ground/.test(heights.userLabel || ''), `the viewer's ellipsoid altitude converts: ${heights.userAbove} m above ground ("${heights.userLabel}")`);
     await page.evaluate(() => {window.__gs26_user_alt = null;const v = window.__view;v.readPositions();v.rebuildGuide();v.render();});
     const clamped = await page.evaluate(() => ({alt: window.__view.host.dataset.userAltitude, drop: !!window.__view.world.getObjectByName('drop-user')}));
