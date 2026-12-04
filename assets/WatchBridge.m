@@ -143,9 +143,15 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
 
 #pragma mark Map background
 
+// Queued transfers (manifest, tiles) wait in iOS for the watch app, so they
+// need only an active session and a paired watch. isWatchAppInstalled is not
+// trusted here either (see publish): it reads NO in the simulators and after
+// a late companion install while the watch app runs, and gating on it kept
+// every manifest and tile on the phone, leaving the watch map black. Rust
+// decides when the app is really gone (bridge.rs InstallHold) and stops
+// handing over tiles then (map_sync.rs link_idle_reason).
 - (BOOL)canTransfer:(WCSession *)session {
-  return session.activationState == WCSessionActivationStateActivated && session.isPaired &&
-         session.isWatchAppInstalled;
+  return session.activationState == WCSessionActivationStateActivated && session.isPaired;
 }
 
 // Rust hands over a manifest only when the watch needs it (a new set, or
@@ -330,7 +336,7 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
   [self noteReachable];
   [self enqueue:message[@"gs26_watch"]];
   [self enqueueVoice:message[@"gs26_watch_voice"]];
-  dispatch_async(dispatch_get_main_queue(), ^{ [self flushPending]; });
+  dispatch_async(dispatch_get_main_queue(), ^{ [self flushWaiting:session]; });
 }
 
 - (void)session:(WCSession *)session
@@ -340,13 +346,23 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
   [self enqueue:message[@"gs26_watch"]];
   [self enqueueVoice:message[@"gs26_watch_voice"]];
   replyHandler(@{});
+  dispatch_async(dispatch_get_main_queue(), ^{ [self flushWaiting:session]; });
 }
 
 - (void)session:(WCSession *)session didReceiveUserInfo:(NSDictionary<NSString *, id> *)userInfo {
   [self enqueue:userInfo[@"gs26_watch"]];
   // The watch app is there: deliver what waited (Rust also resumes, see
   // bridge.rs note_watch_heard).
-  dispatch_async(dispatch_get_main_queue(), ^{ [self flushPending]; });
+  dispatch_async(dispatch_get_main_queue(), ^{ [self flushWaiting:session]; });
+}
+
+// The watch app just talked to this phone, so it is installed and running:
+// deliver the snapshot, provisioning, manifest and tiles that waited.
+- (void)flushWaiting:(WCSession *)session {
+  [self flushPending];
+  [self flushProvision:session];
+  [self flushMap:session];
+  [self flushTiles:session];
 }
 
 @end

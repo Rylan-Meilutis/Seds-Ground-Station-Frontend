@@ -88,7 +88,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
         }
     }
     val direct by link.direct.state.collectAsStateWithLifecycle()
-    val actionsEnabled by link.direct.actionsEnabled.collectAsStateWithLifecycle()
+    val actionsUnlocked by link.direct.actionsUnlocked.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
     // Layout editor on screen: "dashboard", "cards" or "tabs".
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -142,7 +142,7 @@ fun WatchApp(link: PhoneLink, ambient: Boolean = false) {
         canAnswer = phoneReachable || direct.configured,
         ageMs = view.elapsedMs(now),
     )
-    val actions = PageActions(view, now, direct, link, actionsEnabled)
+    val actions = PageActions(view, now, direct, link, actionsUnlocked)
     // The tile / notification asks for the voice page (and to join).
     val openPage by MainActivity.openPage.collectAsStateWithLifecycle()
     var joinRequest by remember { mutableIntStateOf(0) }

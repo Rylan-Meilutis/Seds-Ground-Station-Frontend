@@ -268,24 +268,48 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 ## Page actions
 
-**Actions switch.** The Actions tab opens with the watch's own "Actions
-on" / "Actions off" switch (WatchCore / Wear core `ActionsSwitch`). It is
-stored on the watch only (UserDefaults / SharedPreferences
-`gs26_actions_enabled`), never in the synced settings, so it works without
-the phone, survives restarts, and no phone push or settings sync can change
-it. It changes only by a deliberate tap and a confirmation ("Turn watch
-actions off?"), never by the crown or rotary input (they page the grid).
-Off is the safe state: the tab stays with the switch and every action
-button on the watch (Actions tab, dashboard, cards) greyed out with
-"Actions off", Abort included, and `DirectLink.send`, the only way a
-command leaves the watch (the phone relays none), refuses before anything
-is sent (`commandGate`). Off on first launch on both watches (nothing
-stored yet, WatchCore `ActionsSwitch.defaultEnabled`, Wear core
-`ActionsSwitch.DEFAULT_ENABLED`), so a new install sends nothing until the
-user turns actions on; a choice already stored on the watch, on or off, is
-kept (including one stored by an earlier build, where the default was on).
-Only the confirmed tap on the switch writes it: no phone push, settings
-sync or settings migration touches the key.
+**Actions lock.** The watch's actions are locked on every launch
+(WatchCore `ActionsLock.swift`, Wear core `ActionsLock.kt`). A lock glyph
+shows the state: on the Apple Watch it is the top-leading toolbar item of
+the Actions tab, in the row of the time (a layout slot of its own, never an
+overlay); on Wear OS it leads the header row of each Actions screen, before
+the section title. Closed and orange: locked; open and green: unlocked.
+While locked, every action button on the watch (Actions tab, dashboard,
+cards) that could otherwise be pressed is dimmed with a lock badge in front
+of its name ("Actions locked"); a button disabled for another reason keeps
+that reason. Tapping a locked button, or the glyph, asks "Unlock actions?"
+("Locks again after 60 s or when the app leaves the screen.", Unlock /
+Cancel); after Unlock from a button its confirm step opens at once. A tap on
+the glyph while unlocked locks at once. The watch locks again by itself 60 s
+after the unlock (monotonic time: Apple `systemUptime`, Android
+`elapsedRealtime`), when the app goes to the background (Apple: scene phase
+`.background`; Wear OS: `onStop`), and on every launch. The lock is held in
+memory only: never stored, never in the synced settings, so no restart,
+phone push or settings sync can unlock it; the key of the earlier stored
+on/off switch (`gs26_actions_enabled`) is deleted at start. It is never
+changed by the crown or rotary input (they page the grid).
+`DirectLink.send`, the only way a command leaves the watch (the phone
+relays none), refuses while locked before anything is sent (`commandGate`).
+
+**Abort under the lock.** Abort keeps its rules: while locked it is
+disabled like every button (as it was while the earlier switch was off);
+once unlocked it is never disabled by the station's policy or stale data
+and its Confirm is live at once (`confirmArmDelayMs(abort: true) == 0`).
+Tapping a locked Abort asks to unlock and then opens its confirm step.
+
+**Actions screen layout.** Each screen shows the section title (fixed
+13 pt; "n/m" at its end when there are several screens) and up to six
+buttons filling the rest (`ActionGridLayout`): a lone action (Abort on the
+Safety screen) takes the whole area; otherwise two columns of equal rows,
+never below one line's row. Beside the Apple Watch's vertical page
+indicator the content keeps 21 pt from the trailing edge (6 pt leading); all
+text has fixed point sizes, so no Dynamic Type size moves anything.
+`ActionsTabLayout` models the screen (time, glyph, title, counter, buttons,
+both page indicators) and the tests fail on any overlap: Apple Watch 40, 41,
+42, 44, 45, 46 and 49 mm (`ActionsLockTests`), Wear OS 192, 213 and 227 dp
+round faces, where the header row is limited to the face's width at its
+height and the buttons end where their corners still lie inside the face
+(`ActionsLockTest`).
 
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
@@ -307,9 +331,9 @@ sync or settings migration touches the key.
     page) the watch shows an empty Actions tab ("No actions · see
     Settings") that fills in when the list arrives.
 
-  The tab shows only the buttons; the notes on why actions cannot be sent
-  (not signed in, no station, how many are not permitted, how presses
-  work) are in the watch's Settings → Actions. The list is
+  The tab shows only the buttons, no explainer paragraphs on either watch:
+  a disabled button is shown by its dimmed style (and lock badge while
+  locked), with its one-line reason only when tapped. The list is
   ordered like the phone's Actions tab: sections in
   `action_sections::arrange` order for the station's current mode (Safety
   first), the layout's order within a section (`ActionCatalog::arranged`).
@@ -645,11 +669,9 @@ Both watches use the same pages and the same logic, checked against the
   Pickers open their own list.
 * Layout: Dashboard, Edit cards (the Data tab's cards and their rows; the
   Data tab itself has no edit button, touch and hold still works) and Tabs.
-* Actions: the notes the Actions tab leaves out (not signed in on the
-  phone and where to sign in, no station, the watch's access being set
-  up, how many actions are not permitted for the account, every press asks
-  to confirm), then a switch per action (on: shown on the Actions tab).
-  WatchCore `actionsSettingsNotes` / `actionsSettingsRows` (Wear core
+* Actions: a switch per action (on: shown on the Actions tab), with an
+  action's short reason under it when this account cannot send it; no
+  explainer paragraphs. WatchCore `actionsSettingsRows` (Wear core
   `ActionLayout.kt`).
 * Auto-cycle: a switch for the auto-cycling screen; its items, interval and
   autostart show only while it is on.
@@ -692,9 +714,9 @@ Tapping a button expands it into Cancel and Confirm with the exact command
 ("Sends Dump") and the station's button text on Confirm (no description
 text). Confirm is inert for 0.5 s so a double tap cannot send, except
 Abort's, which is live at once; Abort is never disabled by the station's
-policy, only with the watch's Actions switch off or when the account
+policy, only while the watch's actions are locked or when the account
 cannot send it at all (`unavailable`). Each
-button is the action's name on one line in a fixed-height row; a disabled
+button is the action's name on one line, the rows filling the screen; a disabled
 one is dimmed, and tapping it opens the confirm step with its reason and
 Confirm disabled. Haptics on send
 and on the station's answer; the step closes by itself after 6 s (a shown
@@ -1085,15 +1107,24 @@ settings) but never got a tile.
   white text keeps at least 7:1 on the brightest imagery), never over the
   map buttons (WatchCore `CompassLayout`, Wear core `CompassLayout.kt`,
   `compass_layout` vectors at 40, 41, 45 and 46 mm and on 192, 213 and
-  227 dp round faces). Above the buttons: one link banner (the first of
-  DEMO, the station, the phone link, the direct link; the other pages stack
-  them all), the target name (a › when there are more targets) and one
-  short status line: "Stale · saved position", "Predicted", plus small
-  struck-through icons for no map tiles and no compass (their hint is the
-  spoken label). Below the buttons: one hint that needs the user (phone
-  GPS, waiting for GPS, look around, calibrate), the distance and one
-  bearing · fix-age line, the same on both platforms (`bearing_line`
-  vectors): "152° SE true · fix 1s" ("mag" for magnetic north). The band of
+  227 dp round faces). On the map (`CompassLayout.mapLines`, both
+  platforms): the target name (a › when there are more targets) and one
+  link banner (the first of DEMO, the station, the phone link, the direct
+  link; the other pages stack them all) above the buttons; below them the
+  distance once it is known, and at most one short status line: a hint that
+  needs the user (phone GPS, waiting for GPS, look around, calibrate), else,
+  when no tile covers the view, the tile hint ("No map tiles yet", …), else
+  "Stale · saved position" / "Predicted" (with the small struck-through
+  no-compass icon), else the bearing · fix-age line (`bearing_line`
+  vectors): "152° SE true · fix 1s" ("mag" for magnetic north). While the
+  watch has no fix there is no "--" distance and no bearing, only the hint.
+  On the Apple Watch the text keeps clear of the system chrome
+  (`AppleWatchChrome`): the safe area is read outside the full-screen map
+  (inside `.ignoresSafeArea()` it reads zero), and the text starts at least
+  42 pt down (the time reaches about 41 pt) and ends at least 26 pt above
+  the bottom (the page dots, about 25 pt), at fixed point sizes;
+  `ActionsLockTests.testMapTextClearsTheClockAndThePageDots` checks every
+  watch size. The band of
   the buttons and the watch dot stays clear of text. Each line is one line
   high and as wide as the screen allows at its height (it shrinks, then
   truncates); on a small screen the hint, then the status line go first,
@@ -1111,8 +1142,8 @@ settings) but never got a tile.
   compass (with the map off and no compass: "No compass on this watch").
 * No cached tile under the view (`covers` vectors: the view centre's tile
   at the drawn level or an ancestor up to 6 levels up): the dot, the
-  targets and the arrow still draw, on black, and the no-tiles icon on the
-  status line says why in its spoken label (`tileHint`): "No map tiles yet", "Map tiles: 40 of 120 received", "No
+  targets and the arrow still draw, on black, and the one status line says
+  why (`tileHint`, unless a hint that needs the user takes the line): "No map tiles yet", "Map tiles: 40 of 120 received", "No
   map tiles from the station", or, more than 10 km from every centre, "No
   map tiles here · tiles cover 10 km around ground station". Crown zoom,
   panning and the buttons still work, so the map stays usable around the
@@ -1121,11 +1152,27 @@ settings) but never got a tile.
   Watch: the canvas draws nothing until its size matches the page's
   geometry; Wear OS: nothing at a zero size), so the watch dot and the
   target never flash at the left edge while the page lays out.
-* Direct mode (the phone's data is not fresh and the direct link is
-  provisioned): the watch fetches missing tiles of its current view from
-  `GET /tiles/{z}/{x}/{y}.jpg` with its watch token (allowed read-only for
-  watch tokens by the GS scope, GroundStation26 `docs/backend/watch-direct.md`),
-  at most six at a time, a tile the station lacks not again for a minute.
+* Straight from the station (whenever the direct link is provisioned, the
+  map is on and the app is in front, whether or not the phone's data is
+  fresh: the phone's set covers only the rocket, the ground station and the
+  RRLS, and its transfers can lag): the watch fetches missing tiles of its
+  current view from `GET /tiles/{z}/{x}/{y}.jpg` with its watch token
+  (allowed read-only for watch tokens by the GS scope, GroundStation26
+  `docs/backend/watch-direct.md`), at most six at a time, a tile the
+  station lacks not again for a minute. They go into the same cache as the
+  phone's (least recently used first out). The Apple Watch logs each one
+  (Console: subsystem `com.ubseds.gs26.watch`, category `tiles`, "direct
+  tile z/x/y: N bytes" or "none"), next to the manifest and tile-report
+  lines, so the whole tile path can be followed on the simulator.
+* iOS transfers: the manifest and the tiles go out with
+  `transferUserInfo` / `transferFile` once the session is active and a watch
+  is paired. They are not held back on `isWatchAppInstalled` (it reads NO
+  in the simulators and after a late companion install while the app runs,
+  which kept every manifest and tile on the phone and the watch map black);
+  Rust decides when the app is really gone (`InstallHold`,
+  `map_sync::link_idle_reason`). Anything from the watch (a message or
+  queued user info) also delivers whatever waited: snapshot, provisioning,
+  manifest, tiles.
 
 **Settings.** Phone Settings → Watch → "Map background": on/off (default
 on) and the size cap (1–5 MB), with a status line (`map_sync::status_line`):

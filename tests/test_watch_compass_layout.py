@@ -123,6 +123,44 @@ class CompassLayoutUse(unittest.TestCase):
             self.assertIn(needle, controls)
         self.assertIn("size = 28.0, step = 34.0, leftMargin = 5.0, rightMargin = 7.0", page)
 
+    def test_map_text_clears_the_clock_and_the_page_dots(self):
+        """watch-feedback-7: the name and status collided with the time and
+        "fix 0s" sat on the page dots, because the safe area was read inside
+        `.ignoresSafeArea()` (zero). The insets are read outside it, the
+        chrome floor applies, the map asks for one short status line at most
+        and its text has fixed point sizes (no Dynamic Type growth)."""
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        self.assertIn("GeometryReader { safe in", page)
+        self.assertIn("let insets = safe.safeAreaInsets", page)
+        self.assertNotIn("geo.safeAreaInsets", page)
+        self.assertIn("AppleWatchChrome.top(safeInset: Double(insets.top))", page)
+        self.assertIn("AppleWatchChrome.bottom(safeInset: Double(insets.bottom))", page)
+        self.assertIn("CompassLayout.mapLines(", page)
+        rows = page[page.index("private func row("):page.index("private func mapHint(")]
+        for dynamic in [".headline", ".caption2", ".title3", ".footnote"]:
+            self.assertNotIn(dynamic, rows)
+        wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
+        self.assertIn("CompassLayout.mapLines(", wear)
+        tests = read(APPLE / "WatchCore/Tests/WatchCoreTests/ActionsLockTests.swift")
+        self.assertIn("testMapTextClearsTheClockAndThePageDots", tests)
+        self.assertIn("theMapShowsOneShortStatusLineAtMost",
+                      read(WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core/CompassLayoutVectorsTest.kt"))
+
+    def test_no_black_map_without_a_line_saying_why(self):
+        # The tile hint is the one status line when the map has nothing to draw.
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        self.assertIn("mapHint(t, user: user) ?? tileHint.map { MapHint($0, true) }", page)
+        wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
+        self.assertIn("val hint = userHint ?: tileHint?.let { it to Amber }", wear)
+
+    def test_watch_fetches_missing_tiles_whenever_the_direct_link_is_set_up(self):
+        link = read(APPLE / "GS26Watch/PhoneLink.swift")
+        fetch = link[link.index("func fetchMissingTiles("):link.index("// MARK: Watch -> phone")]
+        self.assertNotIn("shouldPollDirect(", fetch)
+        self.assertIn("presence == .active", fetch)
+        self.assertIn("self.tiles.put(data, key: key", fetch)
+        self.assertIn('tileLog.info("direct tile', fetch)
+
 
 if __name__ == "__main__":
     unittest.main()

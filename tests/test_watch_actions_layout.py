@@ -76,6 +76,8 @@ class ActionsTab(unittest.TestCase):
         fixed = grid[grid.index("private func fixedGrid"):grid.index("private func buttonState")]
         self.assertIn("GeometryReader", fixed)
         self.assertNotIn("ScrollView", fixed)
+        # The buttons fill the area (a lone Abort takes all of it).
+        self.assertIn("ActionGridLayout.of(count: actions.count, height:", fixed)
 
     def test_confirm_step_is_the_only_sender(self):
         grid = read(APP / "ActionsView.swift")
@@ -83,15 +85,17 @@ class ActionsTab(unittest.TestCase):
         send = grid[grid.index("private func send("):grid.index("/// One button:")]
         self.assertIn("link.direct.send(", send)
         self.assertIn("guard armed, !sending, result == nil", send)
-        # A tile only expands; Confirm calls send.
-        self.assertIn("{ expand(action) }", grid)
+        # A tile only expands (or asks to unlock); Confirm calls send.
+        self.assertIn("{ tap(action, fresh: fresh) }", grid)
         self.assertIn("confirm: { send(action) }", grid)
         # The command and the station's text are shown.
         self.assertIn("ConfirmText(action)", grid)
         self.assertIn("text.command", grid)
-        # No hold gesture or second sheet any more.
+        # No hold gesture or second confirm sheet any more (the only sheet
+        # is the unlock prompt, which never sends).
         self.assertNotIn("HoldToConfirm", grid)
         self.assertNotIn(".sheet(", grid)
+        self.assertIn(".unlockActionsPrompt(", grid)
 
     def test_auto_collapse_haptics_and_gating(self):
         grid = read(APP / "ActionsView.swift")
@@ -162,58 +166,119 @@ class ActionsTabAlwaysThere(unittest.TestCase):
         self.assertNotIn("for your account", wear)
         self.assertIn("see Settings", wear)
 
-    def test_notes_hide_list_and_edit_cards_are_in_settings(self):
+    def test_no_explainer_paragraphs_anywhere(self):
+        """watch-feedback-7: the explainer cards ("being set up on the phone",
+        "N shown disabled", "Every press asks to confirm") are gone from both
+        watches; a disabled button says why when tapped."""
+        sources = [read(APP / "SettingsView.swift"), read(APP / "ActionsPage.swift"),
+                   read(self.WEAR / "SettingsScreen.kt"), read(self.WEAR / "Actions.kt"),
+                   read(CORE / "ActionLayout.swift"), read(self.WEAR_CORE / "ActionLayout.kt")]
+        for source in sources:
+            self.assertNotIn("actionsSettingsNotes", source)
+            self.assertNotIn("shown disabled: not permitted", source)
+            self.assertNotIn("Every press asks to confirm", source)
+            self.assertNotIn("is being set up on the phone (Direct link)", source)
+
+    def test_hide_list_and_edit_cards_are_in_settings(self):
         settings = read(APP / "SettingsView.swift")
         self.assertIn('Button("Edit cards") { editingCards = true }', settings)
         self.assertIn("ActionsSettingsSection(settings: s)", settings)
-        self.assertIn("actionsSettingsNotes(", settings)
         self.assertIn("setActionHidden(row.cmd, !shown)", settings)
         self.assertNotIn('"Edit cards"', read(APP / "DataTab.swift").replace("Settings › Layout › Edit cards", ""))
         wear = read(self.WEAR / "SettingsScreen.kt")
         self.assertIn('"Edit cards" to EDIT_CARDS', wear)
-        self.assertIn("actionsSettingsNotes(", wear)
         self.assertIn("withActionHidden(row.cmd, !shown)", wear)
         dashboard = read(self.WEAR / "Dashboard.kt")
         data_tab = dashboard[dashboard.index("fun DataTab("):dashboard.index("private fun EditChip(")]
         self.assertNotIn("EditChip(", data_tab)
 
 
-class ActionsSwitchAndPlainButtons(unittest.TestCase):
-    """The watch's own Actions switch heads the Actions tab, is the last gate
-    before a command leaves the watch, and the buttons carry no description
-    text (the name only; the confirm step shows why a button is disabled)."""
+class ActionsLockAndPlainButtons(unittest.TestCase):
+    """The watch's Actions lock: a glyph in the top-leading toolbar slot
+    (never an overlay), an "Unlock actions?" prompt, relock after 60 s or in
+    the background, and the last gate before a command leaves the watch. The
+    buttons carry no description text (the name only; the confirm step shows
+    why a button is disabled)."""
 
     WEAR = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear"
 
-    def test_switch_heads_the_actions_tab_with_a_confirmation(self):
+    def test_lock_glyph_is_a_toolbar_item_with_an_unlock_prompt(self):
         page = read(APP / "ActionsPage.swift")
         body = page[page.index("var body: some View"):page.index("private func content(")]
-        self.assertIn("ActionsSwitchButton()", body)
-        switch = page[page.index("struct ActionsSwitchButton"):]
-        self.assertIn(".confirmationDialog(", switch)
-        self.assertIn("setActionsEnabled(!on)", switch)
-        self.assertNotIn("digitalCrown", switch)
+        self.assertIn("NavigationStack {", body)
+        self.assertIn("ToolbarItem(placement: .topBarLeading) { ActionsLockButton() }", body)
+        # No overlay or switch button above the grid any more.
+        self.assertNotIn("ActionsSwitchButton", page)
+        self.assertNotIn(".overlay(", body)
+        button = page[page.index("struct ActionsLockButton"):page.index("struct UnlockActionsSheet")]
+        self.assertIn(".unlockActionsPrompt(isPresented: $asking) { link.direct.unlockActions() }", button)
+        self.assertIn("link.direct.lockActions()", button)
+        self.assertNotIn("digitalCrown", button)
+        self.assertIn("sheet(isPresented: isPresented) { UnlockActionsSheet(unlock: unlock) }", page)
         wear = read(self.WEAR / "ui/Actions.kt")
-        tab = wear[wear.index("fun ActionsTab("):wear.index("private fun ActionsSwitchChip(")]
-        self.assertIn("ActionsSwitchChip(", tab)
-        self.assertIn("ActionsSwitchConfirm(", tab)
+        tab = wear[wear.index("fun ActionsTab("):wear.index("private fun UnlockPanel(")]
+        self.assertIn("UnlockPanel(", tab)
+        self.assertIn("ctx.link.direct.unlockActions()", tab)
+        self.assertIn("ctx.link.direct.lockActions()", tab)
         self.assertNotIn("onRotaryScrollEvent", tab)
+        screen = wear[wear.index("private fun ActionScreen("):]
+        self.assertIn("LockButton(ctx.actionsUnlocked, glyph)", screen)
+        self.assertIn("ActionsTabLayout.headerRoom(size)", screen)
+        self.assertIn("ActionsTabLayout.gridBottom(size)", screen)
 
-    def test_switch_is_the_last_gate_on_the_only_command_path(self):
+    def test_relocks_after_a_minute_and_in_the_background(self):
+        core = read(CORE / "ActionsLock.swift")
+        self.assertIn("public static let relockAfterMs: Int64 = 60_000", core)
+        wear_core = read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/ActionsLock.kt")
+        self.assertIn("const val RELOCK_AFTER_MS = 60_000L", wear_core)
+        swift = read(APP / "DirectLink.swift")
+        unlock = swift[swift.index("func unlockActions()"):swift.index("func lockActions()")]
+        self.assertIn("ActionsLock.relockAfterMs", unlock)
+        self.assertIn("systemUptime", swift)
+        root = read(APP / "RootView.swift")
+        self.assertIn("if scenePhase == .background { link.direct.lockActions() }", root)
+        kotlin = read(self.WEAR / "DirectLink.kt")
+        self.assertIn("main.postDelayed(relock, ActionsLock.RELOCK_AFTER_MS)", kotlin)
+        self.assertIn("SystemClock.elapsedRealtime()", kotlin)
+        activity = read(self.WEAR / "MainActivity.kt")
+        stop = activity[activity.index("override fun onStop()"):]
+        self.assertIn("link.direct.lockActions()", stop)
+
+    def test_lock_is_the_last_gate_on_the_only_command_path(self):
         swift = read(APP / "DirectLink.swift")
         send = swift[swift.index("func send(_ cmd: String"):]
-        self.assertLess(send.index("commandGate(actionsEnabled:"), send.index("URLRequest("))
+        self.assertLess(send.index("commandGate(actionsUnlocked:"), send.index("URLRequest("))
         kotlin = read(self.WEAR / "DirectLink.kt")
         send = kotlin[kotlin.index("suspend fun send(cmd: String)"):]
         self.assertLess(send.index("commandGate("), send.index("request(\"POST\""))
-        # Stored on the watch only, never in the synced settings document.
+        # Never stored as a setting, never in the synced settings document.
         for settings in [read(CORE / "Settings.swift"),
                          read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/Settings.kt"),
                          read(ROOT / "src/telemetry_dashboard/watch_companion/settings.rs")]:
             self.assertNotIn("actions_enabled", settings)
+            self.assertNotIn("actions_unlocked", settings)
         # The buttons follow it everywhere (Actions tab, dashboard, cards).
-        self.assertIn("actionsEnabled: link.direct.actionsEnabled", read(APP / "ActionsView.swift"))
-        self.assertIn("action.unavailable, actionsEnabled)", read(self.WEAR / "ui/Actions.kt"))
+        self.assertIn("actionsUnlocked: link.direct.actionsUnlocked", read(APP / "ActionsView.swift"))
+        self.assertIn("action.unavailable, actionsUnlocked)", read(self.WEAR / "ui/Actions.kt"))
+        # A locked button asks to unlock, then opens its confirm step.
+        grid = read(APP / "ActionsView.swift")
+        tap = grid[grid.index("private func tap("):grid.index("private func expand(")]
+        self.assertIn(".locked", tap)
+        self.assertIn("unlockFor = action", tap)
+        self.assertIn("expand(action)", grid[grid.index(".unlockActionsPrompt("):grid.index("private func fixedGrid")])
+
+    def test_abort_keeps_its_rules_under_the_lock(self):
+        """Abort is disabled while locked (as it was while actions were off),
+        and once unlocked keeps every rule: never disabled by the policy or
+        stale data, Confirm live at once (never delayed)."""
+        for path in [CORE / "Direct.swift", ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/Direct.kt"]:
+            source = read(path)
+            self.assertIn("if abort { return ActionButtonState(enabled: true" if path.suffix == ".swift"
+                          else "if (abort) return ActionButtonState(true, state?.reason, confirm)", source)
+        self.assertIn("ActionsLockTests.swift", [p.name for p in CORE_TESTS.iterdir()])
+        tests = read(CORE_TESTS / "ActionsLockTests.swift")
+        self.assertIn("testLockedButtonsShowTheLockAndAbortKeepsItsRules", tests)
+        self.assertIn("testActionsScreenHasNoOverlapOnAnyWatch", tests)
 
     def test_buttons_carry_no_description_text(self):
         grid = read(APP / "ActionsView.swift")
@@ -236,8 +301,8 @@ class ActionsSwitchAndPlainButtons(unittest.TestCase):
         self.assertNotIn("Text(note)", tile)
         self.assertNotIn(".disabled(", tile)
         fixed = grid[grid.index("private func fixedGrid"):grid.index("private func buttonState")]
-        self.assertIn(".frame(height: Self.rowHeight)", fixed)
-        self.assertNotIn("geo.size.height", fixed)
+        # Rows all the same height, from the area (never below one line's row).
+        self.assertIn(".frame(height: CGFloat(grid.rowHeight))", fixed)
         self.assertIn("CGFloat(ActionTileMetrics.rowHeight)", grid)
         self.assertNotIn("minHeight: 44", grid)
         tests = read(CORE_TESTS / "ActionLayoutTests.swift")
@@ -245,19 +310,22 @@ class ActionsSwitchAndPlainButtons(unittest.TestCase):
             self.assertIn(screen, tests)
         self.assertIn("testEveryNameIsOneLineInsideItsButtonOnEveryScreen", tests)
 
-    def test_switch_is_off_until_the_user_turns_it_on(self):
-        core = read(CORE / "ActionLayout.swift")
-        self.assertIn("public static let defaultEnabled = false", core)
-        self.assertIn("store.bool(forKey: Self.storageKey) ?? Self.defaultEnabled", core)
-        self.assertIn("func testDefaultsOffAndWorksWithoutThePhone()", read(CORE_TESTS / "ActionLayoutTests.swift"))
-        # Only the confirmed tap on the switch writes it; nothing turns it on by itself.
+    def test_locked_on_every_launch_and_never_stored(self):
+        core = read(CORE / "ActionsLock.swift")
+        self.assertIn("private var unlockedAtMs: Int64?", core)
+        self.assertIn("func testStartsLockedAndRelocksAfterSixtySeconds()", read(CORE_TESTS / "ActionsLockTests.swift"))
+        # Only the unlock prompt unlocks; the old stored switch is deleted at start.
         for path in APP.glob("*.swift"):
             source = read(path)
             if path.name == "ActionsPage.swift":
-                self.assertEqual(source.count("setActionsEnabled("), 1, path.name)
+                self.assertEqual(source.count("link.direct.unlockActions()"), 1, path.name)
+            elif path.name == "ActionsView.swift":
+                self.assertEqual(source.count("link.direct.unlockActions()"), 1, path.name)
             elif path.name != "DirectLink.swift":
-                self.assertNotIn("setActionsEnabled(", source, path.name)
-                self.assertNotIn("ActionsSwitch.storageKey", source, path.name)
+                self.assertNotIn("unlockActions(", source, path.name)
+        swift = read(APP / "DirectLink.swift")
+        self.assertIn("defaults.removeObject(forKey: ActionsLock.legacyStorageKey)", swift)
+        self.assertNotIn("defaults.set(true", swift)
 
 
 class LayoutEditor(unittest.TestCase):

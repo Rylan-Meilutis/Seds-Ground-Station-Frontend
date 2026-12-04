@@ -2,14 +2,16 @@ package com.ubseds.gs26.wear
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import androidx.core.content.edit
 import com.ubseds.gs26.wear.core.ActionResult
-import com.ubseds.gs26.wear.core.ActionsSwitch
-import com.ubseds.gs26.wear.core.LocalStore
+import com.ubseds.gs26.wear.core.ActionsLock
 import com.ubseds.gs26.wear.core.commandGate
 import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectProvision
@@ -66,19 +68,36 @@ class DirectLink private constructor(context: Context) {
     val state: StateFlow<State> = _state.asStateFlow()
 
     /**
-     * The watch's own Actions switch (Actions tab header), stored on the
-     * watch only and never part of the provisioning or the synced settings.
-     * Off: [send] refuses every command (core `commandGate`); this is the
-     * only way a command leaves the watch.
+     * The watch's Actions lock (core `ActionsLock`): locked on every launch,
+     * held in memory only (never stored or synced). Locked: [send] refuses
+     * every command (core `commandGate`); this is the only way a command
+     * leaves the watch. Locks again by itself 60 s after the unlock and when
+     * the app leaves the screen ([lockActions] from `MainActivity.onStop`).
      */
-    private val actionsSwitch = ActionsSwitch(PrefsStore(app.getSharedPreferences("gs26_watch_local", Context.MODE_PRIVATE)))
-    private val _actionsEnabled = MutableStateFlow(actionsSwitch.enabled)
-    val actionsEnabled: StateFlow<Boolean> = _actionsEnabled.asStateFlow()
+    private val actionsLock = ActionsLock()
+    private val _actionsUnlocked = MutableStateFlow(false)
+    val actionsUnlocked: StateFlow<Boolean> = _actionsUnlocked.asStateFlow()
+    private val main = Handler(Looper.getMainLooper())
+    private val relock = Runnable { lockActions() }
 
-    /** The Actions tab's switch, after the user confirmed it there. */
-    fun setActionsEnabled(enabled: Boolean) {
-        actionsSwitch.set(enabled)
-        _actionsEnabled.value = actionsSwitch.enabled
+    init {
+        // An earlier build stored an Actions on/off switch; nothing reads it now.
+        app.getSharedPreferences("gs26_watch_local", Context.MODE_PRIVATE).edit { remove(ActionsLock.LEGACY_STORAGE_KEY) }
+    }
+
+    /** After the user confirmed "Unlock actions?" (the lock glyph or a locked button). */
+    fun unlockActions() {
+        actionsLock.unlock(SystemClock.elapsedRealtime())
+        _actionsUnlocked.value = true
+        main.removeCallbacks(relock)
+        main.postDelayed(relock, ActionsLock.RELOCK_AFTER_MS)
+    }
+
+    /** The lock glyph tapped while unlocked, the app left the screen, or 60 s passed. */
+    fun lockActions() {
+        main.removeCallbacks(relock)
+        actionsLock.lock()
+        _actionsUnlocked.value = false
     }
 
     private fun load(): State {
@@ -132,8 +151,8 @@ class DirectLink private constructor(context: Context) {
 
     /** Sends one page action after the on-watch confirmation; never retried. */
     suspend fun send(cmd: String): ActionResult {
-        // The watch's Actions switch is off: nothing leaves the watch.
-        commandGate(actionsSwitch.enabled)?.let { return it }
+        // The watch's Actions lock is locked: nothing leaves the watch.
+        commandGate(actionsLock.isUnlocked(SystemClock.elapsedRealtime()))?.let { return it }
         val p = _state.value.provision
         val token = p?.token
         if (p == null || !p.configured || token == null) {
@@ -300,14 +319,5 @@ private class TokenStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val KEY = "token"
-    }
-}
-
-/** SharedPreferences as the watch's local store (core `LocalStore`). */
-class PrefsStore(private val prefs: android.content.SharedPreferences) : LocalStore {
-    override fun getBoolean(key: String): Boolean? = if (prefs.contains(key)) prefs.getBoolean(key, true) else null
-
-    override fun putBoolean(key: String, value: Boolean) {
-        prefs.edit { putBoolean(key, value) }
     }
 }

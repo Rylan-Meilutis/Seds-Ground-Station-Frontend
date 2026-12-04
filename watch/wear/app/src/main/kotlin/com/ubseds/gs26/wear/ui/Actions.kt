@@ -1,9 +1,11 @@
 package com.ubseds.gs26.wear.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -33,9 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -58,7 +67,9 @@ import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
 import com.ubseds.gs26.wear.core.ActionTileMetrics
-import com.ubseds.gs26.wear.core.ActionsSwitch
+import com.ubseds.gs26.wear.core.ActionGridLayout
+import com.ubseds.gs26.wear.core.ActionsLock
+import com.ubseds.gs26.wear.core.ActionsTabLayout
 import com.ubseds.gs26.wear.core.ConfirmText
 import com.ubseds.gs26.wear.core.Mode
 import com.ubseds.gs26.wear.core.Page
@@ -75,8 +86,8 @@ class PageActions(
     val now: Long,
     val direct: DirectLink.State,
     val link: PhoneLink,
-    /** The watch's own Actions switch (Actions tab header); off until the user turns it on. */
-    val actionsEnabled: Boolean,
+    /** The watch's Actions lock (core `ActionsLock`); locked on every launch until the user unlocks it. */
+    val actionsUnlocked: Boolean,
 ) {
     /** The shown data is recent enough to act on. */
     val fresh: Boolean
@@ -86,7 +97,7 @@ class PageActions(
         }
 
     fun state(action: PageAction): ActionButtonState =
-        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable, actionsEnabled)
+        actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable, actionsUnlocked)
 }
 
 private val AbortRed = Color(0xFFD32F2F)
@@ -115,9 +126,14 @@ private val Ok = Color(0xFF66BB6A)
  * retried), with a haptic on send and on the result. Logic: core
  * `actionButton`, `ConfirmText`, `ActionLayout`.
  *
- * [fixedRows]: rows of the Actions tab's grid, each [ROW_HEIGHT] high so
- * six buttons fit the smallest round screen; null lays the buttons out in
- * rows of [LIST_ROW_HEIGHT] (dashboard and cards, inside a scrolling list).
+ * While the watch's Actions lock is locked, a button that could otherwise be
+ * pressed is dimmed with a lock badge; tapping it asks "Unlock actions?"
+ * ([UnlockPanel]) and, once unlocked, opens its confirm step.
+ *
+ * [fixedRows]: the Actions tab's grid (at most this many rows), filling its
+ * area (core `ActionGridLayout`: a lone Abort takes all of it); null lays the
+ * buttons out in rows of [LIST_ROW_HEIGHT] (dashboard and cards, inside a
+ * scrolling list).
  */
 @Composable
 fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fixedRows: Int? = null, modifier: Modifier = Modifier) {
@@ -127,6 +143,8 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
     var armed by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ActionResult?>(null) }
+    // A locked button was tapped: the unlock prompt for it.
+    var unlockFor by remember { mutableStateOf<PageAction?>(null) }
     // Restarts the auto-close wait (expand, result).
     var interaction by remember { mutableIntStateOf(0) }
 
@@ -136,7 +154,10 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
         armed = false
         interaction++
     }
-    LaunchedEffect(active) { if (!active && open != null) collapse() }
+    LaunchedEffect(active) {
+        if (!active) unlockFor = null
+        if (!active && open != null) collapse()
+    }
     // An action that disappeared (the station stopped offering it) closes its step.
     LaunchedEffect(actions.map { it.cmd }) { if (open != null && actions.none { it.cmd == open?.cmd }) collapse() }
     LaunchedEffect(interaction) {
@@ -160,6 +181,9 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
         sending = false
         interaction++
     }
+    // A locked button asks to unlock first; after the unlock it opens its
+    // confirm step as usual (Abort's Confirm is live at once).
+    val tap: (PageAction) -> Unit = { action -> if (ctx.state(action).locked) unlockFor = action else expand(action) }
     val send: (PageAction) -> Unit = send@{ action ->
         if (!armed || sending || result != null || open?.cmd != action.cmd) return@send
         // A disabled button opens the step only to show why: never sends.
@@ -186,7 +210,18 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
     }
 
     Box(modifier) {
-        if (pending != null) {
+        val locked = unlockFor
+        if (locked != null) {
+            UnlockPanel(
+                fill = fixedRows != null,
+                unlock = {
+                    unlockFor = null
+                    ctx.link.direct.unlockActions()
+                    expand(locked)
+                },
+                cancel = { unlockFor = null },
+            )
+        } else if (pending != null) {
             ConfirmPanel(
                 action = pending,
                 state = ctx.state(pending),
@@ -198,17 +233,21 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
                 cancel = collapse,
             )
         } else if (fixedRows != null) {
-            // Every row the same fixed height, so a long name can never push
-            // a row into the next; empty cells keep the layout steady.
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
-                for (row in 0 until fixedRows) {
-                    Row(Modifier.fillMaxWidth().height(ROW_HEIGHT), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
-                        for (column in 0 until GRID_COLUMNS) {
-                            val action = actions.getOrNull(row * GRID_COLUMNS + column)
-                            if (action != null) {
-                                ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight()) { expand(action) }
-                            } else {
-                                Spacer(Modifier.weight(1f))
+            // The buttons fill the area (core `ActionGridLayout`): a lone
+            // Abort takes all of it; rows are all the same height, never
+            // below one line's row, so a long name never pushes into the next.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val grid = ActionGridLayout.of(actions.size, maxHeight.value.toDouble())
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                    for (row in 0 until grid.rows) {
+                        Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
+                            for (column in 0 until grid.columns) {
+                                val action = actions.getOrNull(row * grid.columns + column)
+                                if (action != null) {
+                                    ActionTile(action, ctx.state(action), Modifier.weight(1f).fillMaxHeight()) { tap(action) }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -219,7 +258,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
                 for (pair in actions.chunked(GRID_COLUMNS)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                         for (action in pair) {
-                            ActionTile(action, ctx.state(action), Modifier.weight(1f).height(LIST_ROW_HEIGHT)) { expand(action) }
+                            ActionTile(action, ctx.state(action), Modifier.weight(1f).height(LIST_ROW_HEIGHT)) { tap(action) }
                         }
                         if (pair.size < GRID_COLUMNS) Spacer(Modifier.weight(1f))
                     }
@@ -234,7 +273,8 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, fi
  * [ActionTileMetrics.MINIMUM_SCALE], then cut short with "…"), in a row of
  * fixed height; no reason or description text, so nothing can overlap. A
  * disabled button is dimmed and still opens the confirm step, which shows
- * the reason with Confirm disabled (explanations live in Settings › Actions).
+ * the reason with Confirm disabled; a locked one carries a lock badge in
+ * front of the name (in the row, never over it) and asks to unlock.
  */
 @Composable
 private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: Modifier, tap: () -> Unit) {
@@ -248,27 +288,41 @@ private fun ActionTile(action: PageAction, state: ActionButtonState, modifier: M
         ),
         modifier = modifier.semantics {
             contentDescription = action.title +
-                if (state.enabled) ", opens Confirm and Cancel" else ", ${state.note ?: "not available"}, shows why it cannot be sent"
+                when {
+                    state.enabled -> ", opens Confirm and Cancel"
+                    state.locked -> ", locked, asks to unlock actions"
+                    else -> ", ${state.note ?: "not available"}, shows why it cannot be sent"
+                }
         },
     ) {
-        BasicText(
-            action.title,
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = ActionTileMetrics.TEXT_INSET.dp, vertical = ActionTileMetrics.VERTICAL_INSET.dp),
-            style = TextStyle(
-                color = if (state.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                fontSize = ActionTileMetrics.FONT_SIZE.sp,
-                lineHeight = ActionTileMetrics.LINE_HEIGHT.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(
-                minFontSize = (ActionTileMetrics.FONT_SIZE * ActionTileMetrics.MINIMUM_SCALE).sp,
-                maxFontSize = ActionTileMetrics.FONT_SIZE.sp,
-                stepSize = 0.25.sp,
-            ),
-        )
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.locked) {
+                LockGlyph(locked = true, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(LOCK_BADGE))
+                Spacer(Modifier.size(3.dp))
+            }
+            BasicText(
+                action.title,
+                Modifier.weight(1f, fill = false),
+                style = TextStyle(
+                    color = if (state.enabled) Color.White else Color.White.copy(alpha = 0.45f),
+                    fontSize = ActionTileMetrics.FONT_SIZE.sp,
+                    lineHeight = ActionTileMetrics.LINE_HEIGHT.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = (ActionTileMetrics.FONT_SIZE * ActionTileMetrics.MINIMUM_SCALE).sp,
+                    maxFontSize = ActionTileMetrics.FONT_SIZE.sp,
+                    stepSize = 0.25.sp,
+                ),
+            )
+        }
     }
 }
 
@@ -358,74 +412,109 @@ private fun ResultText(result: ActionResult) {
  * phone's Actions tab (the phone sends them that way). One this account
  * cannot send (not signed in, no permission), or that the station disables
  * now, is shown dimmed; tapping it shows the reason in the confirm step
- * (Confirm disabled), and the longer notes are in Settings › Actions. Each
- * button is the name on one line in a fixed-height row. Six per screen in a 2 x 3 grid that never scrolls;
- * more actions, or the next section, are on the next screen (vertical
- * pager: rotary input or swipe). Logic: core `actionGridPages`.
+ * (Confirm disabled). Each screen has a header row (the lock glyph and the
+ * section title) and up to six buttons filling the rest (a lone Abort takes
+ * it all); more actions, or the next section, are on the next screen
+ * (vertical pager: rotary input or swipe). Nothing is drawn over anything
+ * else (core `ActionsTabLayout`). Logic: core `actionGridPages`,
+ * `ActionGridLayout`.
+ *
+ * The lock glyph shows the watch's Actions lock (core `ActionsLock`): a tap
+ * while locked asks "Unlock actions?", a tap while unlocked locks at once.
+ * It is a deliberate tap, never rotary input (that pages the grid).
  */
 @Composable
 fun ActionsTab(page: Page, ctx: PageActions, visible: Boolean) {
     var asking by remember { mutableStateOf(false) }
     LaunchedEffect(visible) { if (!visible) asking = false }
     if (asking) {
-        return ActionsSwitchConfirm(turningOn = !ctx.actionsEnabled, onConfirm = {
-            ctx.link.direct.setActionsEnabled(!ctx.actionsEnabled)
-            asking = false
-        }, onCancel = { asking = false })
+        return Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 30.dp)) {
+            UnlockPanel(fill = true, unlock = {
+                ctx.link.direct.unlockActions()
+                asking = false
+            }, cancel = { asking = false })
+        }
     }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // The watch's own Actions switch, above the grid: a deliberate tap
-        // and a confirmation, never rotary input (that pages the grid).
-        ActionsSwitchChip(ctx.actionsEnabled, Modifier.padding(top = 22.dp, start = 40.dp, end = 40.dp)) { asking = true }
-        Box(Modifier.fillMaxWidth().weight(1f)) { ActionsTabGrid(page, ctx, visible) }
-    }
+    val glyph: () -> Unit = { if (ctx.actionsUnlocked) ctx.link.direct.lockActions() else asking = true }
+    ActionsTabGrid(page, ctx, visible, glyph)
 }
 
-/** "Actions on" / "Actions off": the watch's own switch (core `ActionsSwitch`), stored on the watch, never synced; off on first launch. */
+/**
+ * "Unlock actions?": one line on when it locks again, then Cancel and
+ * Unlock. Shown by the lock glyph and by a locked button (which then opens
+ * its confirm step).
+ */
 @Composable
-private fun ActionsSwitchChip(on: Boolean, modifier: Modifier, tap: () -> Unit) {
-    Button(
-        onClick = tap,
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = if (on) Color(0xFF2E7D32) else ConfirmOrange, contentColor = Color.White),
-        modifier = modifier.fillMaxWidth().height(24.dp).semantics {
-            contentDescription = if (on) "Watch actions are on" else "Watch actions are off"
-        },
-    ) {
-        Text(if (on) "Actions on" else ActionsSwitch.OFF_NOTE, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-/** The switch's confirmation: turning actions off (or on) takes a second, deliberate tap. */
-@Composable
-private fun ActionsSwitchConfirm(turningOn: Boolean, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val (title, button) = ActionsSwitch.prompt(turningOn)
+private fun UnlockPanel(fill: Boolean, unlock: () -> Unit, cancel: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        (if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+            .background(PanelGrey, RoundedCornerShape(14.dp))
+            .padding(6.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
+        LockGlyph(locked = true, color = ConfirmOrange, modifier = Modifier.size(16.dp))
+        Text(ActionsLock.UNLOCK_TITLE, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+        Text(ActionsLock.UNLOCK_DETAIL, fontSize = 10.sp, color = Dim, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
-                onClick = onCancel,
+                onClick = cancel,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.secondaryButtonColors(),
                 modifier = Modifier.weight(1f).height(36.dp).semantics { contentDescription = "Cancel" },
             ) { Text("✕", fontSize = 14.sp) }
             Button(
-                onClick = onConfirm,
+                onClick = unlock,
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(backgroundColor = ConfirmOrange, contentColor = Color.White),
                 modifier = Modifier.weight(1.6f).height(36.dp),
-            ) { Text(button, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+            ) { Text(ActionsLock.UNLOCK_BUTTON, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
         }
     }
 }
 
+/** A padlock drawn in [color]: closed while [locked], shackle open otherwise. */
 @Composable
-private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean) {
+private fun LockGlyph(locked: Boolean, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = maxOf(1f, w * 0.12f)
+        val bodyTop = h * 0.45f
+        drawRoundRect(color, Offset(w * 0.1f, bodyTop), Size(w * 0.8f, h - bodyTop), CornerRadius(w * 0.12f))
+        val shackleW = w * 0.5f
+        val left = if (locked) (w - shackleW) / 2 else w * 0.45f
+        drawArc(
+            color, 180f, 180f, useCenter = false,
+            topLeft = Offset(left, h * 0.08f), size = Size(shackleW, h * 0.55f), style = Stroke(stroke),
+        )
+        val legTop = h * 0.08f + h * 0.275f
+        drawLine(color, Offset(left + shackleW, legTop), Offset(left + shackleW, bodyTop), stroke)
+        if (locked) drawLine(color, Offset(left, legTop), Offset(left, bodyTop), stroke)
+    }
+}
+
+/** The tab's lock glyph: orange and closed while locked, green and open while unlocked. */
+@Composable
+private fun LockButton(unlocked: Boolean, tap: () -> Unit) {
+    Button(
+        onClick = tap,
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            backgroundColor = (if (unlocked) Ok else ConfirmOrange).copy(alpha = 0.3f),
+            contentColor = Color.White,
+        ),
+        modifier = Modifier.size(ActionsTabLayout.LOCK_SIZE.dp).semantics {
+            contentDescription = if (unlocked) "Actions unlocked, tap to lock" else "Actions locked, tap to unlock"
+        },
+    ) {
+        LockGlyph(locked = !unlocked, color = if (unlocked) Ok else ConfirmOrange, modifier = Modifier.size(12.dp))
+    }
+}
+
+@Composable
+private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean, glyph: () -> Unit) {
     val screens = actionGridPages(page.actions)
     if (screens.isEmpty()) {
         // Nothing to list yet; why is in Settings › Actions.
@@ -456,27 +545,44 @@ private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean) {
             .focusable(),
     ) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), userScrollEnabled = true) { index ->
-            ActionScreen(screens[index], screens.size, ctx, active = visible && pager.currentPage == index)
+            ActionScreen(screens[index], screens.size, ctx, active = visible && pager.currentPage == index, glyph)
         }
     }
 }
 
-/** One screen: the section title and up to six buttons, inset to fit a round face. */
+/**
+ * One screen, inset to fit a round face (core `ActionsTabLayout.wear`): the
+ * header row (lock glyph, then the section title and its position, cut short
+ * to the face's width at that height), then the buttons filling the rest.
+ */
 @Composable
-private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean) {
+private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean, glyph: () -> Unit) {
+    val size = LocalConfiguration.current.screenWidthDp.toDouble()
     Column(
-        Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 34.dp),
+        Modifier.fillMaxSize().padding(
+            start = ActionTileMetrics.SCREEN_MARGIN.dp,
+            end = ActionTileMetrics.SCREEN_MARGIN.dp,
+            top = ActionTileMetrics.TAB_TOP_PADDING.dp,
+            bottom = (size - ActionsTabLayout.gridBottom(size)).dp,
+        ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
-            fontSize = 11.sp,
-            lineHeight = ActionTileMetrics.TITLE_HEIGHT.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Dim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            Modifier.height(ActionTileMetrics.HEADER_HEIGHT.dp).widthIn(max = ActionsTabLayout.headerRoom(size).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LockButton(ctx.actionsUnlocked, glyph)
+            Spacer(Modifier.width(ActionsTabLayout.LOCK_GAP.dp))
+            Text(
+                if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
+                fontSize = 11.sp,
+                lineHeight = ActionTileMetrics.TITLE_HEIGHT.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Dim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(3.dp))
         ActionsGrid(
             screen.actions,
@@ -490,7 +596,7 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
 
 private const val GRID_COLUMNS = ActionTileMetrics.COLUMNS
 private val GRID_SPACING = ActionTileMetrics.SPACING.dp
-private val ROW_HEIGHT = ActionTileMetrics.ROW_HEIGHT.dp
+private val LOCK_BADGE = 9.dp
 private val LIST_ROW_HEIGHT = ActionTileMetrics.LIST_ROW_HEIGHT.dp
 
 /** Rotary pixels per Actions screen. */

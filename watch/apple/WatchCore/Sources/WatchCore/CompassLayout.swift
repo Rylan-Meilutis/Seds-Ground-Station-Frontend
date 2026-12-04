@@ -243,6 +243,26 @@ public struct CompassLayout: Equatable {
         return nil
     }
 
+    /// The lines the map page asks for: the target name, the one banner when
+    /// there is one, the distance once it is known, and at most one short
+    /// status line: the `hint` (something needs the user, or the map has
+    /// nothing to draw here), else the `status` (stale, saved position,
+    /// predicted, the no-compass icon), else the bearing. The map stays
+    /// full-bleed; nothing else is drawn over it.
+    public static func mapLines(banner: Bool, distanceKnown: Bool, hint: Bool, status: Bool) -> [CompassLine] {
+        var lines: [CompassLine] = [.title]
+        if banner { lines.append(.banner) }
+        if distanceKnown { lines.append(.distance) }
+        if hint {
+            lines.append(.hint)
+        } else if status {
+            lines.append(.status)
+        } else if distanceKnown {
+            lines.append(.bearing)
+        }
+        return lines
+    }
+
     /// The icons that replace the "no map tiles" and "no compass" lines
     /// (their text stays the icon's accessibility label).
     public static func icons(tileHint: String?, compass: Bool) -> [CompassIcon] {

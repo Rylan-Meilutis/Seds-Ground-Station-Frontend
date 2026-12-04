@@ -139,17 +139,20 @@ enum class ConfirmStyle {
     HOLD,
 }
 
-data class ActionButtonState(val enabled: Boolean, val note: String?, val confirm: ConfirmStyle)
+/** [locked]: disabled only by the watch's Actions lock (dimmed with a lock badge; a tap asks to unlock). */
+data class ActionButtonState(val enabled: Boolean, val note: String?, val confirm: ConfirmStyle, val locked: Boolean = false)
 
 /**
- * How a page action button looks. With the watch's Actions switch off
- * ([actionsEnabled]) every button is disabled, Abort included. An action
- * this account cannot send
- * ([unavailable]: not signed in, no permission) is disabled with that reason,
- * Abort included (the station would refuse the press). Otherwise Abort is
- * never disabled by the policy or stale data (the station admits a manual
- * Abort under every policy); everything else follows the station's enable
- * state and needs fresh data.
+ * How a page action button looks. While the watch's Actions lock is locked
+ * ([actionsUnlocked] false) every button is disabled, Abort included: one
+ * that could be pressed once unlocked shows the lock ([ActionButtonState.locked],
+ * note [ActionsLock.LOCKED_NOTE]); one disabled for another reason keeps
+ * that reason. An action this account cannot send ([unavailable]: not
+ * signed in, no permission) is disabled with that reason, Abort included
+ * (the station would refuse the press). Otherwise Abort is never disabled by
+ * the policy or stale data (the station admits a manual Abort under every
+ * policy); everything else follows the station's enable state and needs
+ * fresh data.
  */
 fun actionButton(
     abort: Boolean,
@@ -157,11 +160,16 @@ fun actionButton(
     fresh: Boolean,
     token: Boolean,
     unavailable: String? = null,
-    actionsEnabled: Boolean = true,
+    actionsUnlocked: Boolean = true,
 ): ActionButtonState {
+    val open = unlockedButton(abort, state, fresh, token, unavailable)
+    // The watch's own lock: nothing can be pressed until it is unlocked.
+    if (!actionsUnlocked && open.enabled) return ActionButtonState(false, ActionsLock.LOCKED_NOTE, open.confirm, locked = true)
+    return open
+}
+
+private fun unlockedButton(abort: Boolean, state: ActionState?, fresh: Boolean, token: Boolean, unavailable: String?): ActionButtonState {
     val confirm = if (abort) ConfirmStyle.TAP else ConfirmStyle.HOLD
-    // The watch's own Actions switch is off: nothing can be pressed.
-    if (!actionsEnabled) return ActionButtonState(false, ActionsSwitch.OFF_NOTE, confirm)
     // Not sendable from this account (shown so the tab lists every action), Abort included.
     if (unavailable != null) return ActionButtonState(false, unavailable, confirm)
     if (!token) return ActionButtonState(false, "Direct link not set up on the phone", confirm)

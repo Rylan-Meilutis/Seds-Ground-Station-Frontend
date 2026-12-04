@@ -89,14 +89,19 @@ public enum ActionTileMetrics {
     /// Side margin assumed around the grid: at least what watchOS keeps
     /// free on 41-49 mm screens, so the estimate errs towards narrow.
     public static let screenMargin = 9.0
-    /// The Actions tab above the grid: the Actions switch (26 pt), the
-    /// section title line (16 pt) and the gaps under each (2 and 3 pt).
-    public static let tabChromeHeight = 26.0 + 2 + 16 + 3
+    /// The section title line (16 pt, fixed font size) and the gap under it
+    /// (3 pt). The lock glyph is in the toolbar row with the time, above the
+    /// content (`AppleWatchChrome`).
+    public static let titleHeight = 16.0
+    public static let tabChromeHeight = titleHeight + 3
 
-    /// Width of one button on a screen `screenWidth` points wide.
+    /// Width of one button on a screen `screenWidth` points wide, on a
+    /// screen beside the vertical page indicator (the narrower case:
+    /// `AppleWatchChrome.pagedLeadingInset` and `verticalDotsInset`).
     public static func tileWidth(screenWidth: Double) -> Double {
         let cols = Double(columns)
-        return max(0, (screenWidth - 2 * screenMargin - spacing * (cols - 1)) / cols)
+        let insets = AppleWatchChrome.pagedLeadingInset + AppleWatchChrome.verticalDotsInset
+        return max(0, (screenWidth - insets - spacing * (cols - 1)) / cols)
     }
 
     /// Width the name may take inside the button.
@@ -259,78 +264,4 @@ public func actionsSettingsRows(settings: WatchSettings, catalog: [Page], publis
         rows.append(ActionSettingsRow(cmd: cmd, label: cmd, unavailable: "Not offered now", hidden: true))
     }
     return rows
-}
-
-/// The notes Settings › Actions shows (the Actions tab itself shows only
-/// the buttons, each disabled one with its short reason): why actions
-/// cannot be sent now and how presses work.
-public func actionsSettingsNotes(snapshot: Snapshot?, rows: [ActionSettingsRow], directConfigured: Bool) -> [String] {
-    guard let snapshot else { return ["No update from the phone yet: the actions arrive with it."] }
-    var notes: [String] = []
-    if snapshot.mode == .noStation {
-        notes.append("The phone is not connected to a station: actions cannot be sent now.")
-    }
-    let signedIn = snapshot.account?.signedIn == true
-    if !signedIn {
-        notes.append("Not signed in on the phone: actions are shown but cannot be sent. Sign in: \(phoneSignInPlace).")
-    } else if !directConfigured {
-        notes.append("The watch's access to the station is being set up on the phone (Direct link).")
-    }
-    let blocked = rows.filter { $0.unavailable != nil && !$0.hidden }.count
-    if signedIn && blocked > 0 {
-        notes.append("\(blocked) shown disabled: not permitted for your account.")
-    }
-    if rows.isEmpty {
-        notes.append("The station has listed no watch actions yet.")
-    }
-    notes.append("Every press asks to confirm; the station checks it like a phone press.")
-    return notes
-}
-
-// MARK: Actions on/off switch (the Actions tab's header)
-
-/// Where a watch keeps its own values (UserDefaults on the watch; an
-/// in-memory store in tests).
-public protocol LocalStore: AnyObject {
-    func bool(forKey key: String) -> Bool?
-    func set(_ value: Bool, forKey key: String)
-}
-
-/// The watch's own "Actions on/off" switch. Stored on the watch only (never
-/// in the synced settings document), so it works without the phone,
-/// survives restarts and no phone push or settings sync can change it.
-/// Off is the safe state: every action button is disabled ("Actions off")
-/// and `commandGate` refuses every press before anything is sent, on any
-/// path. Off on first launch (nothing stored yet): the user turns it on.
-/// A stored choice, on or off, is kept as it is.
-public final class ActionsSwitch {
-    public static let storageKey = "gs26_actions_enabled"
-    /// What the switch reads before the user has ever set it.
-    public static let defaultEnabled = false
-    private let store: LocalStore
-
-    public init(store: LocalStore) {
-        self.store = store
-    }
-
-    public var enabled: Bool { store.bool(forKey: Self.storageKey) ?? Self.defaultEnabled }
-
-    public func set(_ enabled: Bool) {
-        store.set(enabled, forKey: Self.storageKey)
-    }
-}
-
-/// Note on every action button while the switch is off.
-public let actionsOffNote = "Actions off"
-
-/// The last check before a command leaves the watch: nil lets it go,
-/// otherwise the refusal to show. The watch sends commands only itself
-/// (`POST /api/command` with its token); the phone relays none.
-public func commandGate(actionsEnabled: Bool) -> ActionResult? {
-    actionsEnabled ? nil : ActionResult(.refused, "Not sent: actions are off on this watch.")
-}
-
-/// The header switch's confirmation: a deliberate tap, then this.
-public func actionsSwitchPrompt(turningOn: Bool) -> (title: String, button: String) {
-    turningOn ? ("Turn watch actions on?", "Turn on") : ("Turn watch actions off?", "Turn off")
 }

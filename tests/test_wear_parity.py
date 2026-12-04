@@ -84,17 +84,17 @@ class Actions(unittest.TestCase):
         source = read(APP / "ui/Actions.kt")
         tile = source[source.index("private fun ActionTile("):source.index("/** The expanded step:")]
         self.assertEqual(tile.count("Text("), 1)
-        self.assertIn("BasicText(\n            action.title,", tile)
+        self.assertIn("BasicText(\n                action.title,", tile)
         self.assertIn("maxLines = 1", tile)
         self.assertIn("TextOverflow.Ellipsis", tile)
         self.assertIn("ActionTileMetrics.MINIMUM_SCALE", tile)
         self.assertNotIn("state.note", tile.split("modifier = modifier.semantics")[0])
         self.assertNotIn("enabled = state.enabled", tile)
         grid = source[source.index("fun ActionsGrid("):source.index("private fun ActionTile(")]
-        self.assertIn("Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)", grid)
+        self.assertIn("ActionGridLayout.of(actions.size, maxHeight.value.toDouble())", grid)
+        self.assertIn("Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp)", grid)
         self.assertIn("Modifier.weight(1f).height(LIST_ROW_HEIGHT)", grid)
         self.assertNotIn("heightIn(", source)
-        self.assertIn("private val ROW_HEIGHT = ActionTileMetrics.ROW_HEIGHT.dp", source)
         core = read(CORE / "ActionLayout.kt")
         for needle in ["object ActionTileMetrics", "data class ActionTileText", "const val MINIMUM_SCALE = 0.75"]:
             self.assertIn(needle, core)
@@ -102,30 +102,38 @@ class Actions(unittest.TestCase):
         self.assertIn('listOf("192 dp" to 192.0, "213 dp" to 213.0, "227 dp" to 227.0)', tests)
         self.assertIn("fun everyNameIsOneLineInsideItsButtonOnEveryScreen()", tests)
 
-    def test_switch_is_off_until_the_user_turns_it_on(self):
-        core = read(CORE / "ActionLayout.kt")
-        self.assertIn("const val DEFAULT_ENABLED = false", core)
-        self.assertIn("store.getBoolean(STORAGE_KEY) ?: DEFAULT_ENABLED", core)
-        self.assertIn("public static let defaultEnabled = false", read(SWIFT_CORE / "ActionLayout.swift"))
-        tests = read(CORE_TESTS / "ActionsSwitchTest.kt")
-        self.assertIn("fun defaultsOffAndWorksWithoutThePhone()", tests)
-        self.assertIn("fun aStoredChoiceIsKept()", tests)
-        # The tab's context has no default that could turn actions on.
-        self.assertIn("    val actionsEnabled: Boolean,\n", read(APP / "ui/Actions.kt"))
-        # Only the confirmed tap on the switch writes it; nothing turns it on
-        # by itself (no phone push, settings sync or migration knows the key).
+    def test_lock_is_locked_on_every_launch_and_never_stored(self):
+        core = read(CORE / "ActionsLock.kt")
+        self.assertIn("@Volatile private var unlockedAtMs: Long? = null", core)
+        self.assertIn("const val RELOCK_AFTER_MS = 60_000L", core)
+        tests = read(CORE_TESTS / "ActionsLockTest.kt")
+        for name in ["fun startsLockedAndRelocksAfterSixtySeconds()", "fun lockedButtonsShowTheLockAndAbortKeepsItsRules()",
+                     "fun nothingOverlapsOnAnyScreen()", "fun theLockIsNeverStoredOrSynced()"]:
+            self.assertIn(name, tests)
+        # The tab's context has no default that could unlock actions.
+        self.assertIn("    val actionsUnlocked: Boolean,\n", read(APP / "ui/Actions.kt"))
+        # Only the unlock prompt unlocks; nothing else (no phone push,
+        # settings sync or migration) knows the lock.
         for path in sorted(APP.rglob("*.kt")):
             source = read(path)
             if path.name == "Actions.kt":
-                self.assertEqual(source.count("setActionsEnabled("), 1, path.name)
+                self.assertEqual(source.count("ctx.link.direct.unlockActions()"), 2, path.name)
             elif path.name != "DirectLink.kt":
-                self.assertNotIn("setActionsEnabled(", source, path.name)
-            self.assertNotIn("STORAGE_KEY", source, path.name)
+                self.assertNotIn("unlockActions(", source, path.name)
             self.assertNotIn("gs26_actions_enabled", source, path.name)
+        direct = read(APP / "DirectLink.kt")
+        self.assertIn("remove(ActionsLock.LEGACY_STORAGE_KEY)", direct)
         for path in sorted(CORE.glob("*.kt")):
-            if path.name != "ActionLayout.kt":
+            if path.name != "ActionsLock.kt":
                 self.assertNotIn("gs26_actions_enabled", read(path), path.name)
-                self.assertNotIn("ActionsSwitch(", read(path), path.name)
+        self.assertFalse((CORE_TESTS / "ActionsSwitchTest.kt").exists())
+
+    def test_wear_tiles_come_straight_from_the_station_into_the_cache(self):
+        link = read(APP / "PhoneLink.kt")
+        fetch = link[link.index("suspend fun fetchMissingTiles("):]
+        fetch = fetch[:fetch.index("\n    }\n")]
+        self.assertNotIn("Direct.shouldPoll(", fetch)
+        self.assertIn("tiles.put(key, bytes", fetch)
 
     def test_no_hold_to_confirm_or_separate_confirm_screen_left(self):
         source = read(APP / "ui/Actions.kt") + read(APP / "ui/WatchApp.kt")

@@ -193,6 +193,25 @@ data class CompassLayout(
             return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
         }
 
+        /**
+         * The lines the map page asks for: the target name, the one banner
+         * when there is one, the distance once it is known, and at most one
+         * short status line: the [hint] (something needs the user, or the map
+         * has nothing to draw here), else the [status] (stale, saved
+         * position, predicted, the no-tiles / no-compass icons), else the
+         * bearing. The map stays full-bleed; nothing else is drawn over it.
+         */
+        fun mapLines(banner: Boolean, distanceKnown: Boolean, hint: Boolean, status: Boolean): List<CompassLine> = buildList {
+            add(CompassLine.TITLE)
+            if (banner) add(CompassLine.BANNER)
+            if (distanceKnown) add(CompassLine.DISTANCE)
+            when {
+                hint -> add(CompassLine.HINT)
+                status -> add(CompassLine.STATUS)
+                distanceKnown -> add(CompassLine.BEARING)
+            }
+        }
+
         /** The icons that replace the "no map tiles" and "no compass" lines (their text stays the label). */
         fun icons(tileHint: String?, compass: Boolean): List<CompassIcon> = buildList {
             if (tileHint != null) add(CompassIcon.NO_TILES)

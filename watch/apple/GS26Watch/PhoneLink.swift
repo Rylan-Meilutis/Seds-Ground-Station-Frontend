@@ -213,22 +213,28 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    /// Direct mode only (the phone's data is not fresh and the link is
-    /// provisioned): fetches up to six missing map tiles for the current
-    /// view from the station. A tile the station did not serve is not asked
-    /// for again for a minute.
+    /// Fetches up to six missing map tiles for the current view straight
+    /// from the station whenever the direct link is provisioned, the map is
+    /// on and the app is in front, whether or not the phone's data is fresh:
+    /// the phone's set covers only the rocket, the ground station and the
+    /// RRLS, and its file transfers can lag, so the view must not stay black
+    /// meanwhile. Fetched tiles go into the same cache (`TileStore`, least
+    /// recently used first out). A tile the station did not serve is not
+    /// asked for again for a minute.
     func fetchMissingTiles(_ keys: [String]) {
-        guard settings?.map.enabled ?? true, let provision = direct.provision, provision.configured else { return }
-        let now = currentTimeMs()
-        guard shouldPollDirect(phoneMode: phoneSnapshot?.mode, phoneAgeMs: phoneAge(now), freshMs: phoneFreshMs(power),
-                               foreground: presence == .active, configured: true)
+        guard settings?.map.enabled ?? true, let provision = direct.provision, provision.configured,
+              presence == .active
         else { return }
+        let now = currentTimeMs()
         let wanted = keys.filter { key in
             !tiles.has(key) && (tileMisses[key].map { now - $0 > 60_000 } ?? true)
         }.prefix(6)
         for key in wanted {
             tileMisses[key] = now // retried after a minute unless it arrives
             direct.fetchTile(key) { [weak self] data in
+                // The watch's tile path, end to end (Console: category tiles).
+                let got = data.map { "\($0.count) bytes" } ?? "none"
+                tileLog.info("direct tile \(key, privacy: .public): \(got, privacy: .public)")
                 guard let self, let data else { return }
                 self.tiles.put(data, key: key, settingsCap: self.settings?.map.capBytes)
                 self.tileMisses[key] = nil
