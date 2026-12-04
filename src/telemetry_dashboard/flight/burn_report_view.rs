@@ -49,6 +49,58 @@ pub(crate) struct Coverage {
     /// An HTFP SD launch file is merged.
     pub htfp_sd: bool,
     pub htfp_rows: u64,
+    /// The HTFP live stream supplied samples (no HTFP SD file merged yet).
+    pub htfp_live: bool,
+    pub htfp_live_rows: u64,
+}
+
+/// Where each trace came from (`trace_sources`): source codes in the
+/// station's order (`daq_sd`, `htfp_sd`, `daq_telemetry`,
+/// `valve_board_telemetry`, `htfp_live`).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct TraceSources {
+    pub kg1000: Vec<String>,
+    pub kg50: Vec<String>,
+    pub tank: Vec<String>,
+    pub chamber: Vec<String>,
+}
+
+/// A `trace_sources` code as a name.
+pub(crate) fn trace_source_name(source: &str) -> &str {
+    match source {
+        "daq_sd" => "DAQ SD file",
+        "htfp_sd" => "HTFP SD file",
+        "daq_telemetry" => "DAQ telemetry",
+        "valve_board_telemetry" => "Valve Board telemetry",
+        "htfp_live" => "HTFP live stream",
+        other => other,
+    }
+}
+
+/// "KG1000 HTFP live stream; KG50 none; ..." (None when the station sent no
+/// trace sources).
+pub(crate) fn trace_sources_text(t: &TraceSources) -> Option<String> {
+    if *t == TraceSources::default() {
+        return None;
+    }
+    let names = |list: &[String]| {
+        if list.is_empty() {
+            "none".to_owned()
+        } else {
+            list.iter()
+                .map(|s| trace_source_name(s))
+                .collect::<Vec<_>>()
+                .join(" + ")
+        }
+    };
+    Some(format!(
+        "KG1000 {}; KG50 {}; tank {}; chamber {}",
+        names(&t.kg1000),
+        names(&t.kg50),
+        names(&t.tank),
+        names(&t.chamber)
+    ))
 }
 
 /// The fire's one tank PT (`tank_pressure_source`, the station's
@@ -323,6 +375,10 @@ pub(crate) struct Report {
     pub chamber_pressure_source: Option<ChamberSource>,
     /// The other chamber PT, shown beside the chosen one (never combined).
     pub chamber_secondary_curve: Vec<[f64; 2]>,
+    /// No KG50 data (an HTFP without a calibrated 50 kg cell): thrust from
+    /// KG1000 alone, no fill reading or masses derived from it.
+    pub kg50_absent: bool,
+    pub trace_sources: TraceSources,
 }
 
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
@@ -443,6 +499,11 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
     rows.extend(over_range_row(r));
     if let Some(m) = r.fill_at_ignition_kg {
         rows.push(("Fill at ignition".to_owned(), format!("{m:.2} kg")));
+    } else if r.kg50_absent {
+        rows.push((
+            "Fill at ignition".to_owned(),
+            "no KG50 (thrust from KG1000 alone)".to_owned(),
+        ));
     }
     rows.push((
         "Propellant consumed".to_owned(),
@@ -499,8 +560,15 @@ pub(crate) fn report_rows(r: &Report) -> Vec<(String, String)> {
             } else {
                 String::new()
             }
-        ),
+        ) + &if c.htfp_live {
+            format!(", HTFP live yes ({} rows)", c.htfp_live_rows)
+        } else {
+            String::new()
+        },
     ));
+    if let Some(text) = trace_sources_text(&r.trace_sources) {
+        rows.push(("Trace sources".to_owned(), text));
+    }
     rows
 }
 
@@ -729,6 +797,43 @@ mod tests {
         assert_eq!(detail_path("a b/c"), "/api/burn_reports/a%20b%2Fc");
         assert_eq!(status_badge("final"), "FINAL");
         assert_eq!(status_badge("provisional"), "PROVISIONAL");
+    }
+
+    /// An HTFP-only fire without a KG50: the report says where each trace
+    /// came from and that there is no fill reading.
+    #[test]
+    fn htfp_only_reports_name_their_trace_sources() {
+        let r: Report = serde_json::from_value(json!({
+            "id": "live-1", "status": "provisional", "total_impulse_ns": 10780.0,
+            "kg50_absent": true,
+            "coverage": {"htfp_live": true, "htfp_live_rows": 5000},
+            "trace_sources": {"kg1000": ["htfp_live"], "kg50": [],
+                "tank": ["valve_board_telemetry"], "chamber": ["htfp_live"]}
+        }))
+        .unwrap();
+        let rows = report_rows(&r);
+        let row = |key: &str| {
+            rows.iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            row("Fill at ignition"),
+            "no KG50 (thrust from KG1000 alone)"
+        );
+        assert!(
+            row("Data").ends_with(", HTFP live yes (5000 rows)"),
+            "{}",
+            row("Data")
+        );
+        assert_eq!(
+            row("Trace sources"),
+            "KG1000 HTFP live stream; KG50 none; tank Valve Board telemetry; chamber HTFP live stream"
+        );
+        // Older reports carry no trace sources: no row.
+        let old: Report = serde_json::from_value(json!({"id": "x"})).unwrap();
+        assert!(!report_rows(&old).iter().any(|(k, _)| k == "Trace sources"));
     }
 
     fn render(list: List, detail: Option<Report>) -> String {
