@@ -582,19 +582,36 @@ function tileRefreshUrl(url) {
     return `${url}${String(url).includes("?") ? "&" : "?"}refresh=1`;
 }
 
+// A tile request that never answers (a WKWebView scheme task the native side never completes,
+// a stalled link) is given up after this long, so it holds no request slot, no 3D map loader and
+// no in-flight entry that every later request for the same tile would wait on forever.
+const TILE_FETCH_TIMEOUT_MS = 15000;
 async function fetchRasterTile(cacheName, url, fetchUrl = url) {
-    const response = await fetch(fetchUrl);
-    if (response.status === 204 || !response.ok) {
-        if ([204, 404, 410].includes(response.status)) rememberMissingTile(cacheName, url, response.status);
-        throw new Error(`tile fetch failed: ${response.status}`);
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            controller?.abort();
+            reject(new Error(`tile fetch timed out after ${TILE_FETCH_TIMEOUT_MS} ms`));
+        }, TILE_FETCH_TIMEOUT_MS);
+    });
+    try {
+        const response = await Promise.race([fetch(fetchUrl, controller ? {signal: controller.signal} : undefined), timeout]);
+        if (response.status === 204 || !response.ok) {
+            if ([204, 404, 410].includes(response.status)) rememberMissingTile(cacheName, url, response.status);
+            throw new Error(`tile fetch failed: ${response.status}`);
+        }
+        // Validate before returning the response to any cache/prefetch branch.
+        // An HTML fallback, SVG, or empty 200 response is not a raster tile.
+        if (!isRasterTileData(await Promise.race([response.clone().arrayBuffer(), timeout]))) {
+            rememberMissingTile(cacheName, url, response.status);
+            throw new Error("tile fetch failed: response is not a PNG, JPEG or WebP image");
+        }
+        return response;
+    } finally {
+        clearTimeout(timer);
+        timeout.catch(() => {});
     }
-    // Validate before returning the response to any cache/prefetch branch.
-    // An HTML fallback, SVG, or empty 200 response is not a raster tile.
-    if (!isRasterTileData(await response.clone().arrayBuffer())) {
-        rememberMissingTile(cacheName, url, response.status);
-        throw new Error("tile fetch failed: response is not a PNG, JPEG or WebP image");
-    }
-    return response;
 }
 
 async function readValidatedCachedTile(cacheName, url, cached) {

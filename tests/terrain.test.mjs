@@ -333,6 +333,37 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   console.log('PASS the clipmap: zoom per screen pixel, levels nested ahead of the camera, whole-tile moves, coarse first, only changed tiles fetched');
 }
 
+// ---- a tile request that never answers holds no loader: given up, asked for again (the iOS stall)
+{
+  const asked = new Map();let hang = true;
+  const canvas = (w2, h2) => ({width: w2, height: h2, getContext: () => ({clearRect() {}, drawImage() {}, fillRect() {}})});
+  const clip = new ImageryClipmap(T, {createCanvas: canvas, imageryFlushMs: 0, tileRetryMs: 20, concurrency: 4});
+  clip.configure([43.0008, -78.789, 180], {tileTimeoutMs: 30, maxImageryZoom: 17, fetchTile: (z, x, y) => {
+    const k = `${z}/${x}/${y}`;asked.set(k, (asked.get(k) || 0) + 1);
+    return hang ? new Promise(() => {}) : Promise.resolve({width: 256, height: 256, close() {}});
+  }});
+  clip.update({eye: [0, 365, 2980], target: [0, 0, 0], ground: 0, fovDeg: 50, heightPx: 1266});
+  await new Promise(r => setTimeout(r, 120));
+  assert(clip.info().every(l => l.drawn === 0) && clip.running <= 4, 'nothing drawn while the station does not answer');
+  assert(asked.size > 4, `hung requests are given up and the queue moves on (${asked.size} tiles asked)`);
+  hang = false;
+  for (let i = 0; i < 200 && clip.info().some(l => l.drawn < 16); i++) await new Promise(r => setTimeout(r, 10));
+  assert(clip.info().every(l => l.drawn === 16), `once it answers every level fills (${JSON.stringify(clip.info())})`);
+  clip.dispose();
+  // A ground texture asks again too; a tile the station does not have (null) is not asked again.
+  const tries = new Map();
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 33, () => pad[2])}, maxTriangles: 4000, tileTimeoutMs: 20, tileRetryMs: 5, imageryFlushMs: 0,
+    createCanvas: canvas, fetchTile: (z, x, y) => {const k = `${z}/${x}/${y}`, n = (tries.get(k) || 0) + 1;tries.set(k, n);
+      if (y % 2) return Promise.resolve(null);
+      return n === 1 ? new Promise(() => {}) : Promise.resolve({width: 256, height: 256, close() {}});}});
+  const drawnPerLayer = await t.ready;
+  const even = [...tries].filter(([k]) => Number(k.split('/')[2]) % 2 === 0), odd = [...tries].filter(([k]) => Number(k.split('/')[2]) % 2 === 1);
+  assert(even.every(([, n]) => n === 2) && odd.every(([, n]) => n === 1), 'a timed-out tile is asked once more; a missing one is not');
+  assert(drawnPerLayer.some(n => n > 0), `the textures fill after the retry (${drawnPerLayer})`);
+  t.dispose();
+  console.log('PASS a tile request that never answers is given up and asked again; the levels and textures fill');
+}
+
 // ---- the finer DEM block follows the camera (nearBlockAt / setNear)
 {
   const coarseDoc = syntheticDoc(pad[0], pad[1], 12000, 129, (e, n) => pad[2] + 30 * Math.sin(e / 700) + 20 * Math.cos(n / 500));
