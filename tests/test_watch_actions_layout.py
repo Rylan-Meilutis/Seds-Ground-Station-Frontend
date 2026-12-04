@@ -64,6 +64,33 @@ class Tabs(unittest.TestCase):
         self.assertIn("DataCardsEditor()", data)
 
 
+class DebugLaunchHook(unittest.TestCase):
+    def test_debug_tab_and_sub_page_only_in_debug_builds(self):
+        """GS26_DEBUG_TAB / GS26_DEBUG_SUB open a tab and an Actions screen at
+        launch for simulator audits; the environment is read only under
+        #if DEBUG, and the README documents it."""
+        hook = read(APP / "DebugLaunch.swift")
+        debug = hook[hook.index("#if DEBUG"):hook.index("#else")]
+        release = hook[hook.index("#else"):hook.index("#endif")]
+        self.assertIn('value("GS26_DEBUG_TAB")', debug)
+        self.assertIn('value("GS26_DEBUG_SUB")', debug)
+        self.assertIn("ProcessInfo.processInfo.environment", debug)
+        self.assertNotIn("ProcessInfo", release)
+        self.assertNotIn("ProcessInfo", hook.replace(debug, ""))
+        self.assertIn("static let tab: String? = nil", release)
+        self.assertIn("static let actionsScreen: Int? = nil", release)
+        root = read(APP / "RootView.swift")
+        self.assertIn("@State private var debugTab = DebugLaunch.tab", root)
+        hooked = root[root.index("#if DEBUG"):]
+        hooked = hooked[:hooked.index("#endif")]
+        self.assertIn("DebugLaunch.rootTag(want, pages: tabPages, searchShown: searchShown)", hooked)
+        self.assertIn("debugTab = nil", hooked)
+        self.assertIn("@State private var selection = DebugLaunch.actionsScreen ?? 0", read(APP / "ActionsPage.swift"))
+        readme = read(APPLE / "README.md")
+        self.assertIn("## Debug launch hook", readme)
+        self.assertIn("SIMCTL_CHILD_GS26_DEBUG_TAB", readme)
+
+
 class ActionsTab(unittest.TestCase):
     def test_one_two_column_grid_per_watch_without_scrolling(self):
         """At most six per screen; every screen of a watch has the same

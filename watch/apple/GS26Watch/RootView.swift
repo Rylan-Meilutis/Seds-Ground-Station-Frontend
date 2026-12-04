@@ -21,6 +21,9 @@ struct RootView: View {
     @State private var selection = RootView.statusTag
     /// Push-to-talk opened from the complication while no voice page is enabled.
     @State private var voiceSheet = false
+    /// DEBUG builds: the tab `GS26_DEBUG_TAB` asks for, until it is opened
+    /// (`DebugLaunch`); always nil in a release build.
+    @State private var debugTab = DebugLaunch.tab
 
     var body: some View {
         TabView(selection: $selection) {
@@ -46,6 +49,17 @@ struct RootView: View {
             voice.join()
         }
         .sheet(isPresented: $voiceSheet) { VoicePage() }
+        #if DEBUG
+        // Screenshot audits: open the tab named in the launch environment
+        // as soon as it exists (DebugLaunch, README "Debug launch hook").
+        .onChange(of: tabOrder, initial: true) {
+            guard let want = debugTab,
+                  let tag = DebugLaunch.rootTag(want, pages: tabPages, searchShown: searchShown)
+            else { return }
+            selection = tag
+            debugTab = nil
+        }
+        #endif
         .onChange(of: link.pages.map(\.id)) {
             // A page that disappeared (disabled in settings) falls back to
             // Status, never to Settings.
