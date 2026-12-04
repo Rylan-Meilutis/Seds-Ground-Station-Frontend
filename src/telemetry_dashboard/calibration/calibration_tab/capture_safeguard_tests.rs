@@ -99,6 +99,7 @@ fn live_row(sender: &str, received_ms: i64, value: f32) -> super::super::Telemet
 
 #[test]
 fn live_raw_uses_only_fresh_daq_rows_for_load_cells() {
+    let _latest = crate::telemetry_dashboard::latest_telemetry_test_guard();
     let now = now_ms() as i64;
     super::super::update_latest_telemetry_batch(&[
         live_row("DAQ", now - 5_000, 7.25),
@@ -169,6 +170,7 @@ fn sensors_are_read_from_the_sender_the_station_names() {
 
 #[test]
 fn a_load_cell_on_another_board_is_read_from_that_board() {
+    let _latest = crate::telemetry_dashboard::latest_telemetry_test_guard();
     // Its own data type, so parallel tests' KG1000 rows do not interfere.
     let sensor = spec("SENDER_TEST_LOAD", Some("LCB"));
     let row = |sender: &str, received_ms: i64, value: f32| {
@@ -201,6 +203,7 @@ fn a_load_cell_on_another_board_is_read_from_that_board() {
 
 #[test]
 fn live_raw_shows_ovr_for_a_fresh_over_range_daq_row() {
+    let _latest = crate::telemetry_dashboard::latest_telemetry_test_guard();
     use super::super::over_range::{OverRange, Reading};
     let now = now_ms() as i64;
     let mut row = live_row("DAQ", now, 0.0);

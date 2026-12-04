@@ -290,6 +290,7 @@ fn latest_rows_and_ui_compaction_keep_over_range_bits() {
 
 #[test]
 fn does_not_alias_raw_loadcell_samples_into_calibrated_labels() {
+    let _latest = super::latest_telemetry_test_guard();
     reset_latest_telemetry(&[TelemetryRow {
         over_range: 0,
         over_range_low: 0,
@@ -486,6 +487,7 @@ fn ingress_profile_smoke() {
     use std::time::Instant;
 
     let _guard = PROFILE_TEST_GUARD.lock().unwrap();
+    let _latest = super::latest_telemetry_test_guard();
     charts_cache_clear_active();
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.replace_from_rows(&[]);
@@ -544,6 +546,7 @@ fn minmax_lookup_profile_smoke() {
     use std::time::Instant;
 
     let _guard = PROFILE_TEST_GUARD.lock().unwrap();
+    let _latest = super::latest_telemetry_test_guard();
     charts_cache_clear_active();
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.replace_from_rows(&[]);
@@ -605,6 +608,7 @@ fn latest_and_chart_query_profile_smoke() {
     use std::time::Instant;
 
     let _guard = PROFILE_TEST_GUARD.lock().unwrap();
+    let _latest = super::latest_telemetry_test_guard();
     charts_cache_clear_active();
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.replace_from_rows(&[]);
@@ -662,6 +666,7 @@ fn cached_restore_profile_smoke() {
     use std::time::Instant;
 
     let _guard = PROFILE_TEST_GUARD.lock().unwrap();
+    let _latest = super::latest_telemetry_test_guard();
     charts_cache_clear_active();
     if let Ok(mut store) = UI_TELEMETRY_STORE.lock() {
         store.replace_from_rows(&[]);

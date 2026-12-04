@@ -40,6 +40,7 @@ mod chart_placement_latest_tests {
     /// with its true receipt time, so its age is the real age.
     #[test]
     fn burst_placement_leaves_latest_value_and_age_true() {
+        let _latest = latest_telemetry_test_guard();
         let received = 1_700_000_400_000;
         let rows: Vec<_> = (0..5)
             .map(|i| {
