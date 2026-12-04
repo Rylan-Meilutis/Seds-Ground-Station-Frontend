@@ -71,7 +71,7 @@ case "$CI_FRONTEND_TARGET" in
     export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
     # pipefail: yes ends with SIGPIPE once sdkmanager stops reading.
     (yes || true) | sdkmanager --licenses >/dev/null
-    sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" \
+    sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "platforms;android-37.2" \
       "build-tools;36.0.0" "ndk;${GS_NDK}"
     export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${GS_NDK}" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/${GS_NDK}"
     ;;

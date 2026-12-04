@@ -266,7 +266,7 @@ jobs:
         packages: platform-tools
     - name: Android SDK and NDK
       shell: bash
-      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0" "ndk;28.2.13676358"
 
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
@@ -385,7 +385,7 @@ jobs:
         packages: platform-tools
     - name: Android SDK and NDK
       shell: bash
-      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0" "ndk;28.2.13676358"
 
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
@@ -834,7 +834,7 @@ jobs:
     - name: Android SDK and NDK
       if: steps.store.outputs.enabled == 'true'
       shell: bash
-      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      run: 'sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "platforms;android-36" "platforms;android-37.2" "build-tools;36.0.0" "ndk;28.2.13676358"
 
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 

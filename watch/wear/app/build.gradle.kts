@@ -20,7 +20,10 @@ val gsSigningStore = findProperty("gs26SigningStoreFile") as String?
 
 android {
     namespace = "com.ubseds.gs26.wear"
-    compileSdk = 36
+    // API 37.2: Compose UI 1.13 needs at least 37.1. targetSdk stays 36.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = gsApplicationId

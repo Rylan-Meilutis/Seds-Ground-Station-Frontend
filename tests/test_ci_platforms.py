@@ -201,6 +201,8 @@ class PlatformCI(unittest.TestCase):
         sdk = next(s for s in steps if s.get("name") == "Android SDK and NDK")
         self.assertIn("wearos", sdk["if"])
         self.assertIn("platforms;android-36", sdk["run"])
+        # The Wear OS app compiles against API 37.2 (watch/wear/app/build.gradle.kts).
+        self.assertIn("platforms;android-37.2", sdk["run"])
         watch = next(s for s in steps if s.get("name") == "watchOS SDK and XcodeGen")
         self.assertIn("xcodegen", watch["run"])
 

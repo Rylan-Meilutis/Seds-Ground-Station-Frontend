@@ -1,18 +1,18 @@
 [versions]
-# compileSdk is 36. The newest Compose (BOM 2026.08+ / UI 1.12+), Wear Compose
-# 1.7, Lifecycle 2.11 and Core 1.19 require compileSdk 37, so those four stay
-# on their last releases that build against 36.
+# compileSdk is 37.2: Compose (BOM 2026.08+ / UI 1.12+), Wear Compose 1.7,
+# Lifecycle 2.11 and Core 1.19 require API 37, and Compose UI 1.13 at least
+# 37.1. targetSdk stays 36.
 agp = "9.5.3"
 kotlin = "2.5.0"
 serialization = "1.13.0"
 coroutines = "1.11.0"
-composeBom = "2026.06.01"
-wearCompose = "1.6.2"
+composeBom = "2026.12.00"
+wearCompose = "1.7.2"
 activityCompose = "1.13.0"
-lifecycle = "2.10.0"
+lifecycle = "2.11.1"
 playWearable = "20.0.1"
 playLocation = "21.4.0"
-coreKtx = "1.18.0"
+coreKtx = "1.19.1"
 junit = "4.13.2"
 wearTiles = "1.6.2"
 protolayout = "1.4.2"
