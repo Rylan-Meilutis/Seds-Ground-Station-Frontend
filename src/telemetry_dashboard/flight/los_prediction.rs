@@ -765,7 +765,7 @@ pub(super) fn ReplayPredictionTools(
                     button { r#type: "button", class: "gs-btn", onclick: move |_| { simulated.set(None); map_overlays::set(PROVIDER_REPLAY_LOS, &[]); }, "Clear simulation" }
                 }
             }
-            if let Some(r) = reason.as_ref() { small { style: "color:{theme.text_muted};", "Signal loss simulation: {r}" } }
+            if let Some(r) = reason.as_ref() { small { class: "gs-disabled-reason", "{r}" } }
             if plan.read().is_some() {
                 small { style: "color:#a78bfa;", "╌ The plan's predicted track and landing area are drawn dashed on the 3D replay and the Map tab." }
             }

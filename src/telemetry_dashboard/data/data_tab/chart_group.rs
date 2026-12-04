@@ -73,7 +73,7 @@ pub(super) fn render_chart_group(
                 if let Some((kind, note)) = reseed_note.as_ref() {
                     {reseed_note_banner(kind, note, theme, false)}
                 }
-                div { style: "color:{theme.text_muted}; font-size:12px;", "{translate_text(\"No chart data yet.\")}" }
+                div { class: "gs-empty", style: "font-size:12px;", "{translate_text(\"No chart data yet.\")}" }
             }
         };
     }

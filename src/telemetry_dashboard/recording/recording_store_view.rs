@@ -327,6 +327,26 @@ pub(super) struct StoreView {
     pub fc_sd_collect: Option<FcCollect>,
 }
 
+/// The rolling store's details, shown behind the Recordings (i) so the
+/// page keeps one status line.
+fn rolling_store_info(ring: &RingStatus, budget_now: u64, reserve_free_mb: u64) -> String {
+    let since = match (ring.oldest_ms, ring.newest_ms) {
+        (Some(a), Some(b)) => format!("{} ({} → now)", duration_label(b - a), utc_label(a)),
+        _ => "no data yet".to_owned(),
+    };
+    let free = ring
+        .free_bytes
+        .map(|free| format!(", {} free on disk", size_label(free)))
+        .unwrap_or_default();
+    format!(
+        "Rolling store: {since}, {} of {} in {} segments (up to {}, keeping {reserve_free_mb} MB free for captures){free}.\n\nWhen full, the oldest rolling data is overwritten; event captures are kept until an administrator deletes them.",
+        size_label(ring.bytes),
+        size_label(budget_now),
+        ring.segments,
+        size_label(ring.budget_bytes),
+    )
+}
+
 pub(super) fn size_label(bytes: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     let mib = bytes as f64 / MIB;
@@ -472,7 +492,7 @@ pub(super) fn RecordingStorePanel(
         ring.budget_bytes
     };
     let span = match (ring.oldest_ms, ring.newest_ms) {
-        (Some(a), Some(b)) => format!("{} ({} → now)", duration_label(b - a), utc_label(a)),
+        (Some(a), Some(b)) => duration_label(b - a),
         _ => "no data yet".to_owned(),
     };
     let minutes_rule =
@@ -512,12 +532,13 @@ pub(super) fn RecordingStorePanel(
     };
     rsx! {
         section { class: "gs26-recording-store", style: "display:flex;flex-direction:column;gap:8px;min-width:0;",
-            h3 { "Recordings" }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Recordings".to_string(),
+                info: rolling_store_info(&ring, budget_now, current.settings.reserve_free_mb),
+            }
             p { class: "gs26-recording-always-on", role: "status",
-                if current.always_on { "● Recording is always on. " } else { "Recording is not running on this station. " }
-                "Rolling store: {span}, {size_label(ring.bytes)} of {size_label(budget_now)} in {ring.segments} segments (up to {size_label(ring.budget_bytes)}, keeping {current.settings.reserve_free_mb} MB free for captures)"
-                if let Some(free) = ring.free_bytes { ", {size_label(free)} free on disk" }
-                ". When full, the oldest rolling data is overwritten; event captures below are kept until an administrator deletes them."
+                if current.always_on { "● Always recording" } else { "Recording is off on this station" }
+                " · {span} · {size_label(ring.bytes)} of {size_label(budget_now)}"
             }
             if let Some(warning) = ring.warning.clone() {
                 p { role: "alert", style: "color:{theme.warning_text};background:{theme.warning_background};border:1px solid {theme.warning_border};padding:6px;border-radius:6px;", "{warning}" }
@@ -595,13 +616,19 @@ pub(super) fn RecordingStorePanel(
                     });
                 } }
             }
-            h4 { "Event captures ({size_label(current.captures_bytes)})" }
+            div { class: "gs26-info-heading",
+                h4 { style: "margin:0;", "Event captures ({size_label(current.captures_bytes)})" }
+                crate::telemetry_dashboard::settings::info_modal::InfoButton {
+                    title: "Event captures".to_string(),
+                    body: "Launches, aborts and every station sequence are captured automatically. Captures are kept until an administrator deletes them.".to_string(),
+                }
+            }
             super::bundle_media_options::BundleMediaToggles { choice: bundle_media }
             label { title: "Adds the station's Excel and PDF reports of the whole recording (up to 16 MB) to each replay bundle you download. Without them the offline app builds the same reports itself.",
                 input { r#type: "checkbox", "data-bundle-reports": "", checked: bundle_reports(), onchange: move |e| bundle_reports.set(e.checked()) }
                 " Include the Excel and PDF reports in replay bundles"
             }
-            if current.groups.is_empty() { p { "No event captures yet. Launches, aborts and every station sequence are captured automatically." } }
+            if current.groups.is_empty() { p { class: "gs-empty", "No event captures yet." } }
             for group in current.groups.iter() {
                 details { key: "{group.event_type}", open: true,
                     summary { "{group.title} ({group.captures.len()})" }
@@ -775,7 +802,7 @@ fn FcCollectPanel(fc: FcCollect, busy: bool, on_action: EventHandler<&'static st
         .unwrap_or_else(|| "an operator".into());
     let idle = fc.active.is_none() && !fc.stopped && !fc.power_off.ready && fc.jobs.is_empty();
     if idle && fc.forward.is_none() {
-        return rsx! { p { class: "gs26-fc-sd", style: "margin:0;", if fc.enabled { "FC SD: collected automatically after the next landing ({fc.link} link)." } else { "FC SD: automatic collection is turned off (Recording settings)." } } };
+        return rsx! { p { class: "gs26-fc-sd", style: "margin:0;", if fc.enabled { "FC SD: auto-collected after landing ({fc.link} link)" } else { "FC SD: auto-collection off (Recording settings)" } } };
     }
     rsx! {
         div { class: "gs26-fc-sd", role: "status", style: "display:flex;flex-direction:column;gap:4px;",

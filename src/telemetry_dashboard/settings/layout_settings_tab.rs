@@ -814,7 +814,6 @@ pub fn SettingsPage(
     let station_connected = station_settings.is_some();
     rsx! {
         style { {include_str!("../controls.css")} }
-        style { {super::info_modal::INFO_CSS} }
         style { {SETTINGS_LIST_CSS} }
         style { {super::form_controls::SETTINGS_FORM_CSS} }
         div { class:"gs26-settings", "aria-label": "{title}", style: "--gs-control-bg:{theme.button_background};--gs-control-border:{theme.button_border};--gs-control-text:{theme.button_text};--gs-field-bg:{theme.panel_background_alt};--gs-field-text:{theme.text_primary};padding:16px; overflow:visible; font-family:var(--gs-font); color:{theme.text_primary};",

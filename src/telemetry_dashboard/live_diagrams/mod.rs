@@ -546,7 +546,6 @@ pub(crate) fn DiagramPanel(
             onkeydown: move |e: KeyboardEvent| {
                 if e.key() == Key::Escape && let Some(f) = fullscreen { f.exit(); }
             },
-            style { {super::settings::info_modal::INFO_CSS} }
             div { class: "gs26-pid-title",
                 strong { "{topology.title}" }
                 if !program && !topology.description.trim().is_empty() {

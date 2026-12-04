@@ -89,6 +89,7 @@ pub(super) fn DataLivePanel(
             boolean_labels: boolean_labels.cloned(),
             channel_boolean_labels: channel_boolean_labels.cloned(),
             show_min_max: show_min_max,
+            charts_show_empty: is_graph_allowed,
         }
         if is_graph_allowed {
             DataGraphPanel {
@@ -161,6 +162,9 @@ pub(super) fn DataSummarySection(
     boolean_labels: Option<BooleanLabels>,
     channel_boolean_labels: Option<Vec<BooleanLabels>>,
     show_min_max: bool,
+    /// The charts below already show the empty state; say it once.
+    #[props(default = false)]
+    charts_show_empty: bool,
 ) -> Element {
     let _ = *TELEMETRY_RENDER_EPOCH.read();
 
@@ -214,8 +218,11 @@ pub(super) fn DataSummarySection(
     }
 
     let Some(row) = latest_row else {
+        if charts_show_empty {
+            return rsx! {};
+        }
         return rsx! {
-            div { style: "color:{theme.text_muted}; padding:2px 2px;", "{translate_text(\"Waiting for telemetry…\")}" }
+            div { class: "gs-empty", style: "padding:2px 2px;", "{translate_text(\"Waiting for telemetry…\")}" }
         };
     };
 

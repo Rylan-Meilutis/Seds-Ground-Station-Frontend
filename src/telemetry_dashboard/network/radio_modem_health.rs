@@ -127,7 +127,7 @@ pub(in crate::telemetry_dashboard) fn outcome_label(status: &ModemStatus) -> &'s
 
 pub(super) fn rf_label(rf: Option<&RfModem>) -> &'static str {
     let Some(rf) = rf else {
-        return "RF modem not reported";
+        return "Vehicle RF board: modem not reported yet";
     };
     if rf.pending {
         return "RF modem check pending";
@@ -273,8 +273,8 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
     rsx! {
         section { class: "gs26-radio-modem-health",
             style: "padding:16px; margin-bottom:12px; border:1px solid {theme.border_soft}; border-radius:12px; min-width:0; color:{theme.text_primary}; background:{theme.panel_background}; overflow-wrap:anywhere;",
-            h3 { style: "margin:0;", "Radio modem" }
-            p { role: if warn { "alert" } else { "status" }, style: "margin:8px 0;", strong { "{label}" } }
+            h3 { style: "margin:0;", "Radio modems" }
+            p { role: if warn { "alert" } else { "status" }, style: "margin:8px 0;", strong { "Station: " } "{label}" }
             if let Some(name) = &state.profile_name {
                 p { style: "margin:4px 0; color:{theme.text_secondary};", "Profile: {name}" }
             }
@@ -282,7 +282,11 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
                 p { style: "margin:4px 0;", "⚠ {note}" }
             }
             if let Some(report) = &state.report {
-                p { style: "margin:4px 0; color:{theme.text_secondary};", "{report.summary}" }
+                // A clean match already reads in the line above; only other
+                // outcomes add their summary.
+                if report.outcome != "matched" {
+                    p { style: "margin:4px 0; color:{theme.text_secondary};", "{report.summary}" }
+                }
                 if let Some(identity) = &report.identity {
                     p { style: "margin:4px 0; color:{theme.text_secondary};", "Firmware: {identity}" }
                 }
@@ -314,7 +318,9 @@ pub fn RadioModemHealth(ws_connected: bool, theme: ThemeConfig) -> Element {
                         p { role: if rf_warn { "alert" } else { "status" }, style: "margin:4px 0;",
                             strong { "{rf_label(rf)}" } }
                         if let Some(rf) = rf {
-                            p { style: "margin:4px 0; color:{theme.text_secondary};", "{rf.summary}" }
+                            if rf.outcome != "matched" || rf.pending {
+                                p { style: "margin:4px 0; color:{theme.text_secondary};", "{rf.summary}" }
+                            }
                             if !rf.pending {
                                 if rf.outcome != "skipped" {
                                     p { style: "margin:4px 0; color:{theme.text_secondary}; font-size:0.9rem;", "{rf_values(rf)}" }
@@ -437,7 +443,7 @@ mod tests {
             rf_values(rf),
             "S3 3968 · S4 10 · S5 10 · S6 50 · S11 32768 · RTSCTS 0"
         );
-        assert_eq!(rf_label(None), "RF modem not reported");
+        assert_eq!(rf_label(None), "Vehicle RF board: modem not reported yet");
         let failed = RfModem {
             outcome: "verify_failed".into(),
             ..Default::default()

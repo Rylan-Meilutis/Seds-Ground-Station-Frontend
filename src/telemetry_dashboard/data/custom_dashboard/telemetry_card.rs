@@ -112,6 +112,30 @@ pub(super) fn card_minmax_policy(
     }
 }
 
+/// Every telemetry card of a section has no sample yet: the section says
+/// "Waiting for telemetry" once instead of on each card.
+pub(super) fn sources_waiting(sources: &[(String, String)]) -> bool {
+    !sources.is_empty()
+        && sources.iter().all(|(data_type, sender)| {
+            super::super::display_filter::display_latest_row(
+                data_type,
+                (!sender.is_empty()).then_some(sender.as_str()),
+            )
+            .is_none()
+        })
+}
+
+/// The section-level empty state (see `sources_waiting`).
+#[component]
+pub(super) fn SectionWaiting(sources: Vec<(String, String)>) -> Element {
+    let _ = *super::super::TELEMETRY_RENDER_EPOCH.read();
+    rsx! {
+        if sources_waiting(&sources) {
+            p { class: "gs-empty gs26-section-waiting", role: "status", "Waiting for telemetry" }
+        }
+    }
+}
+
 #[component]
 pub(super) fn TelemetryCard(
     card: Card,
@@ -119,6 +143,9 @@ pub(super) fn TelemetryCard(
     #[props(default)] aggregate: bool,
     #[props(default = false)] compact: bool,
     #[props(default)] show_min_max: bool,
+    /// The telemetry cards of this card's section (data type, sender).
+    #[props(default)]
+    section_sources: Vec<(String, String)>,
 ) -> Element {
     // Share Data's ingress-driven render cadence. A per-card200ms sampler
     // delayed live values and discarded intermediate display updates.
@@ -265,7 +292,7 @@ pub(super) fn TelemetryCard(
             }
         } else if compact {
             if compact_stale {span {class:"gs26-pinned-stale",style:"color:#fbbf24;flex:0 0 auto;font-size:10px;",aria_label:if age.is_some(){"Stale telemetry"}else{"No telemetry"},"●"}}
-        } else {small {class:"gs26-card-freshness",style:format!("color:{};",if age.is_none_or(|a|a>10000){"#fbbf24"}else{"#94a3b8"}),
+        } else if age.is_some() || !sources_waiting(&section_sources) {small {class:"gs26-card-freshness",style:format!("color:{};",if age.is_none_or(|a|a>10000){"#fbbf24"}else{"#94a3b8"}),
             if let Some(ms)=age {if ms>10000 {"Stale · "} "{ms/1000}s ago" if !card.sender.is_empty() {" · {card.sender}"}}else{"Waiting for telemetry"}
         }}
     }}

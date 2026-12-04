@@ -99,7 +99,7 @@ try{
  await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};localStorage.setItem('navigation-style','tabs');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{socket.onMessage(()=>{});const beat=setInterval(()=>socket.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),500);socket.onClose(()=>clearInterval(beat));});
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/dashboard');await page.getByRole('button',{name:/Choose tab/}).click();await page.getByRole('button',{name:'Actions',exact:true}).click();
- await page.getByText(/Initial confirmation snapshot false/).waitFor({state:'attached'});
+ await (async(p,re)=>{const d=p.getByRole('dialog',{name:'Sequence diagnostics'});await p.getByRole('button',{name:'About Sequence diagnostics',exact:true}).first().click();await d.getByText(re).waitFor();await d.getByRole('button',{name:'Close',exact:true}).click();await d.waitFor({state:'detached'});})(page,/Initial confirmation snapshot false/);
  const isolated=page.getByRole('checkbox',{name:/gas supplies are isolated/});assert.equal(await isolated.isChecked(),false);
  holdStatus=true;for(let n=0;n<200&&!heldStatus.length;n++)await new Promise(r=>setTimeout(r,10));assert(heldStatus.length>0,'actual old-status GET is held');const before=statusResponses;
  await isolated.check();for(let n=0;n<100&&!selfTestConfirmations.length;n++)await new Promise(r=>setTimeout(r,10));assert.deepEqual(selfTestConfirmations,[{confirmed:true}]);
@@ -110,9 +110,9 @@ try{
  }else{
   await page.getByText('Self-test confirmation accepted. Backend interlocks still apply.',{exact:true}).waitFor({timeout:1000});assert.equal(await isolated.isChecked(),true);assert.equal(statusResponses,before,'POST completed with no new status response');
   for(const resolve of heldStatus.splice(0))resolve();holdStatus=false;
-  await page.getByText(/Fixture isolation 1:true/).waitFor({state:'attached'});assert.equal(await isolated.isChecked(),true,'old GET started before POST cannot consume accepted request');
+  await (async(p,re)=>{const d=p.getByRole('dialog',{name:'Sequence diagnostics'});await p.getByRole('button',{name:'About Sequence diagnostics',exact:true}).first().click();await d.getByText(re).waitFor();await d.getByRole('button',{name:'Close',exact:true}).click();await d.waitFor({state:'detached'});})(page,/Fixture isolation 1:true/);assert.equal(await isolated.isChecked(),true,'old GET started before POST cannot consume accepted request');
   gseStatus.dry_self_test_confirmed=false;gseStatus.message='Fresh actual confirmation consumed';
-  await page.getByText(/Fresh actual confirmation consumed/).waitFor({state:'attached'});await page.getByText('Confirmation consumed by the last run. Confirm isolation again before retrying self-test.',{exact:true}).waitFor();assert.equal(await isolated.isChecked(),false,'fresh after-completion false consumes and locks');
+  await (async(p,re)=>{const d=p.getByRole('dialog',{name:'Sequence diagnostics'});await p.getByRole('button',{name:'About Sequence diagnostics',exact:true}).first().click();await d.getByText(re).waitFor();await d.getByRole('button',{name:'Close',exact:true}).click();await d.waitFor({state:'detached'});})(page,/Fresh actual confirmation consumed/);await page.getByText('Confirmation consumed by the last run. Confirm isolation again before retrying self-test.',{exact:true}).waitFor();assert.equal(await isolated.isChecked(),false,'fresh after-completion false consumes and locks');
   console.log('PASS actual held no-new-GET/before-completion response ignores; fresh false consumes');
  }
  assert.deepEqual(errors,[]);for(const resolve of heldStatus.splice(0))resolve();holdStatus=false;await context.close();

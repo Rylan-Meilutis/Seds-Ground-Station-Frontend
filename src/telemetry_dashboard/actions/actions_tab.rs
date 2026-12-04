@@ -357,7 +357,6 @@ pub fn ActionsTab(
             class: "gs26-actions-body",
             style { "{ACTION_BLINK_CSS}" }
             style { {ACTIONS_CSS} }
-            style { {super::info_modal::INFO_CSS} }
             h2 { class: "gs26-actions-title", "{translate_text(\"Actions\")}" }
             // The one status area: a line per real problem, detail behind (i).
             div { class: "gs26-actions-status", "data-actions-status": "", "aria-label": "Actions status",
@@ -505,7 +504,7 @@ pub fn ActionsTab(
                                             }
                                             super::gse_panel::QualificationStatus {status:operational_status,disabled:abort_only_mode}
                                             super::gse_panel::HitlNitrogenOverride {status:operational_status,disabled:abort_only_mode}
-                                            details {class:"gs-info",summary {"Sequence diagnostics"} p {role:"status",style:"user-select:text;", "{gse_request_gate}"}}
+                                            div {class:"gs26-info-heading",style:"color:var(--gs-text-muted);font:600 var(--gs-text-sm)/1.4 var(--gs-font);",span {"Sequence diagnostics"} super::info_modal::InfoButton {title:"Sequence diagnostics".to_string(),body:gse_request_gate.read().replace(" · ","\n\n")}}
                                           }
                                         }
                                     },

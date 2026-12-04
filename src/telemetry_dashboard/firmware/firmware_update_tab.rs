@@ -268,6 +268,9 @@ async fn poll_update(
 /// The firmware tab: flashing through a station, or (demo mode and replays)
 /// the recorded firmware and health, read-only. The station is chosen once
 /// per connection, so the choice never changes while the tab is mounted.
+/// The firmware warning in full, behind the short visible warning's (i).
+const FIRMWARE_WARNING: &str = "Only a live-update delta .seds artifact is accepted. It must match the installed firmware base.\n\nFull-image recovery files require the UART recovery tool.\n\nAn accepted transfer requests a reset; it does not verify a reboot or the running image. Launch may prevent the reset.";
+
 #[component]
 pub(crate) fn FirmwareUpdateTab(theme: ThemeConfig) -> Element {
     if super::station_link::is_local() {
@@ -417,10 +420,14 @@ fn LiveFirmwareUpdate(theme: ThemeConfig) -> Element {
     rsx! {
         div { style: "height:100%; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:14px; background:{theme.app_background};",
             div { style: "{panel_style}",
-                h2 { style: "margin:0 0 8px; color:{firmware_accent};", "Firmware Update" }
-                p { style: "margin:0; color:{theme.text_secondary}; line-height:1.45;",
-                    "Upload a .seds firmware artifact. The backend sends it to the selected board over the routed SEDSnet stream, then the board validates, installs, and reboots."
+                div { class: "gs26-info-heading",
+                    h2 { style: "color:{firmware_accent};", "Firmware Update" }
+                    crate::telemetry_dashboard::settings::info_modal::InfoButton {
+                        title: "Firmware Update".to_string(),
+                        body: "Upload a .seds firmware artifact. The backend sends it to the selected board over the routed SEDSnet stream, then the board validates, installs, and reboots.".to_string(),
+                    }
                 }
+                p { class: "gs-lead", style: "margin-top:4px;", "Flash a board over SEDSnet." }
             }
 
             div { style: "{panel_style} display:grid; gap:14px;",
@@ -505,9 +512,12 @@ fn LiveFirmwareUpdate(theme: ThemeConfig) -> Element {
                     div { style: "color:{theme.text_muted}; font-size:0.9rem;", "Workflow: {target.workflow} on SEDSnet stream port {target.ota_stream_port}" }
                 }
 
-                div { style: "padding:12px; border:1px solid {theme.warning_border}; border-radius:10px; background:{theme.warning_background}; color:{theme.warning_text}; line-height:1.45;",
-                    strong { "Warning: " }
-                    "Only a live-update delta .seds artifact is accepted. It must match the installed firmware base. Full-image recovery files require the UART recovery tool. An accepted transfer requests a reset; it does not verify a reboot or the running image. Launch may prevent the reset."
+                div { class: "gs-notice gs-notice--warn", role: "note", style: "display:flex; align-items:center; gap:6px;",
+                    span { style: "flex:1; min-width:0;", strong { "Warning: " } "delta .seds matching the installed base only; flashing resets the board." }
+                    crate::telemetry_dashboard::settings::info_modal::InfoButton {
+                        title: "Firmware warning".to_string(),
+                        body: FIRMWARE_WARNING.to_string(),
+                    }
                 }
                 label { style: "display:flex; align-items:flex-start; gap:9px; color:{theme.text_secondary};",
                     input {
@@ -516,7 +526,7 @@ fn LiveFirmwareUpdate(theme: ThemeConfig) -> Element {
                         disabled: active,
                         onchange: move |event| acknowledged.set(event.checked()),
                     }
-                    span { "I selected the correct board and firmware base, and I understand that this requests a board reset." }
+                    span { "Correct board and base; I understand this resets the board." }
                 }
 
                 if !can_flash {

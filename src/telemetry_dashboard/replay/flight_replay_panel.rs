@@ -323,10 +323,12 @@ pub(in crate::telemetry_dashboard) fn FlightReplayPanel(recording: String) -> El
     };
     rsx! {
         section { style: "padding:12px;border:1px solid #64748b;border-radius:10px;margin-bottom:16px;min-width:0;",
-            h3 { "Flight replay" }
-            p { "The flight as flight states: the vehicle with its plume and chutes, a phase timeline with events, the recorded sensors in a HUD and charts, and camera modes. Reads only." }
-            div { style: "display:flex;gap:8px;flex-wrap:wrap;",
-                button { disabled: recording.is_empty() || busy(), onclick: open_recording, "Open flight replay of the selected recording" }
+            crate::telemetry_dashboard::settings::info_modal::InfoHeading {
+                title: "Flight replay".to_string(),
+                info: "The flight as flight states: the vehicle with its plume and chutes, a phase timeline with events, the recorded sensors in a HUD and charts, and camera modes. Reads only.".to_string(),
+            }
+            div { class: "gs-btn-row", style: "margin-top:8px;",
+                button { disabled: recording.is_empty() || busy(), onclick: open_recording, "Replay selected recording" }
                 button { disabled: busy(), onclick: open_live, if live() { "Restart live flight view" } else { "Follow the live flight" } }
                 if live() { button { onclick: move |_| live.set(false), "Stop following" } }
             }

@@ -369,17 +369,25 @@ pub fn NetworkTopologyTab(
             div {
                 key: "network-embedded-{fullscreen_state}",
                 style: "display:flex; flex:1 1 auto; flex-direction:column; gap:12px; width:100%; height:100%; max-height:100%; min-height:0; box-sizing:border-box; overflow:hidden; padding:10px 14px 14px 14px;",
-                h2 { style: "margin:0; color:{theme.text_primary};", "{title}" }
-                p {
-                    style: "margin:0; color:{theme.text_muted}; font-size:0.95rem;",
-                    if !ws_connected {
+                div { class: "gs26-info-heading",
+                    h2 { style: "color:{theme.text_primary};", "{title}" }
+                    crate::telemetry_dashboard::settings::info_modal::InfoButton {
+                        title: title.clone(),
+                        body: format!(
+                            "{}\n\n{}",
+                            translate_text("Router graph is built from the Ground Station RAN topology and live board/link status."),
+                            translate_text("Pinch or drag to navigate"),
+                        ),
+                    }
+                }
+                if !ws_connected {
+                    p { class: "gs-notice gs-notice--warn",
                         "{translate_text(\"Disconnected from Ground Station. Topology snapshot is frozen.\")}"
-                    } else {
-                        "{translate_text(\"Router graph is built from the Ground Station RAN topology and live board/link status.\")}"
                     }
                 }
                 div {
-                    style: "display:flex; align-items:center; gap:10px; color:{theme.text_secondary}; flex-wrap:wrap;",
+                    class: "gs-btn-row",
+                    style: "color:{theme.text_secondary};",
                     button {
                         style: zoom_button_style(&theme),
                         onclick: move |_| graph_zoom_delta(-ZOOM_STEP),
@@ -396,13 +404,9 @@ pub fn NetworkTopologyTab(
                         "{translate_text(\"Zoom In\")}"
                     }
                     button {
-                        style: "padding:6px 12px; border-radius:999px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.85rem; cursor:pointer;",
+                        style: "padding:6px 10px; border-radius:10px; border:1px solid {theme.info_accent}; background:{theme.info_background}; color:{theme.info_text}; font-size:0.82rem; cursor:pointer;",
                         onclick: on_toggle_fullscreen,
                         "{translate_text(\"Fullscreen\")}"
-                    }
-                    span {
-                        style: "font-size:0.85rem; color:{theme.text_muted};",
-                        "{translate_text(\"Pinch or drag to navigate\")}"
                     }
                 }
 
