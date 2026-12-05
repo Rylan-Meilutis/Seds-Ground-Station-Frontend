@@ -136,20 +136,6 @@ pub(super) fn SectionWaiting(sources: Vec<(String, String)>) -> Element {
     }
 }
 
-/// DAQ load-cell channels the HTFP live stream (`HTFP_LIVE`, sender `HTFP`)
-/// also carries, with their index there (kg1000, kg50). When the DAQ channel
-/// has no fresh value the card shows the HTFP's, labelled HTFP.
-pub(super) fn htfp_stand_in(data_type: &str, sender: &str) -> Option<usize> {
-    match (data_type, sender) {
-        ("LOADCELL_WEIGHT_KG", "DAQ") => Some(0),
-        ("LOADCELL_50_WEIGHT_KG", "DAQ") => Some(1),
-        _ => None,
-    }
-}
-
-/// The card's own channel counts as live this long after its last value.
-const STAND_IN_AFTER_MS: i64 = 2_000;
-
 #[component]
 pub(super) fn TelemetryCard(
     card: Card,
@@ -177,25 +163,13 @@ pub(super) fn TelemetryCard(
             Some(&card.sender)
         },
     );
-    // The DAQ channel silent: the HTFP's value for the same cell, if live.
-    let now_ms = super::super::current_wallclock_ms();
-    let own_live = row.as_ref().is_some_and(|r| {
-        now_ms.saturating_sub(r.received_timestamp_ms) <= STAND_IN_AFTER_MS
-            && r.values.get(card.index).copied().flatten().is_some_and(f32::is_finite)
-    });
-    let stand_in = if own_live {
-        None
-    } else {
-        htfp_stand_in(&card.data_type, &card.sender).and_then(|index| {
-            let r = super::super::display_filter::display_latest_row("HTFP_LIVE", Some("HTFP"))?;
-            r.values.get(index).copied().flatten().filter(|v| v.is_finite())?;
-            Some((r, index))
-        })
-    };
-    let (src_type, src_sender, src_index, row) = match stand_in {
-        Some((r, index)) => ("HTFP_LIVE".to_string(), "HTFP".to_string(), index, Some(r)),
-        None => (card.data_type.clone(), card.sender.clone(), card.index, row),
-    };
+    // A layout stand-in may fill a silent channel from another board
+    // (telemetry_runtime::stand_in): label it with the row's real sender.
+    let (src_type, src_sender, src_index) = (
+        card.data_type.clone(),
+        row.as_ref().map_or_else(|| card.sender.clone(), |r| r.sender_id.clone()),
+        card.index,
+    );
     let age = row.as_ref().map(|r| {
         super::super::current_wallclock_ms()
             .saturating_sub(r.received_timestamp_ms)
@@ -214,7 +188,7 @@ pub(super) fn TelemetryCard(
         .map(|v| if thrust { v * 9.80665 } else { v });
     let _ = *super::super::FRONTEND_DATA_CLEAR_EPOCH.read();
     let mut samples = if !compact && (aggregate || card.display == "trend") {
-        super::super::dashboard_trend_samples(&src_type, &src_sender, src_index, aggregate)
+        super::super::dashboard_trend_samples(&card.data_type, &card.sender, card.index, aggregate)
     } else {
         Vec::new()
     };
@@ -284,13 +258,13 @@ pub(super) fn TelemetryCard(
             capture.map(|stats| (stats.min, stats.max))
         } else {
             super::super::telemetry_channel_minmax(
-                &src_type,
-                if src_sender.is_empty() {
+                &card.data_type,
+                if card.sender.is_empty() {
                     None
                 } else {
-                    Some(&src_sender)
+                    Some(&card.sender)
                 },
-                src_index,
+                card.index,
             )
             .map(|(min, max)| {
                 if thrust {
@@ -371,13 +345,3 @@ pub(in crate::telemetry_dashboard) fn HeaderPinSettings() -> Element {
     }}
 }
 
-#[cfg(test)]
-mod stand_in_tests {
-    #[test]
-    fn htfp_stands_in_for_the_daq_load_cells_only() {
-        assert_eq!(super::htfp_stand_in("LOADCELL_WEIGHT_KG", "DAQ"), Some(0));
-        assert_eq!(super::htfp_stand_in("LOADCELL_50_WEIGHT_KG", "DAQ"), Some(1));
-        assert_eq!(super::htfp_stand_in("LOADCELL_WEIGHT_KG", "HTFP"), None);
-        assert_eq!(super::htfp_stand_in("OX_TANK_PRESSURE", "VB"), None);
-    }
-}

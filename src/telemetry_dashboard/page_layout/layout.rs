@@ -49,6 +49,19 @@ pub struct LayoutConfig {
     /// status (`super::live_activity`); omitted: none are shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub live_summary: Vec<LiveSummaryItem>,
+    /// Channels another board also measures (GroundStation `layout.rs`
+    /// `StandIn`): while `channel` has no fresh finite value the UI shows
+    /// `source`'s, with the source's sender (`telemetry_runtime::stand_in`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stand_ins: Vec<StandIn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StandIn {
+    pub channel: WatchChannel,
+    pub source: WatchChannel,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_ms: Option<u64>,
 }
 
 /// One lock-screen reading: the newest finite value of `channels`, shown as

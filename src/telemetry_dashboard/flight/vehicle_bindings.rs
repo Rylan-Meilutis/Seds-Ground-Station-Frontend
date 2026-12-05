@@ -7,7 +7,8 @@
 //! Nothing here is fetched: the layout already carries it.
 
 use super::layout::{
-    ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, WatchItemBinding,
+    ControlLabel, FillTargetFluidSpec, GpsLayout, LayoutConfig, LiveSummaryItem, StandIn,
+    WatchItemBinding,
 };
 use std::sync::{PoisonError, RwLock};
 
@@ -21,6 +22,7 @@ struct Bindings {
     controls: Vec<ControlLabel>,
     watch_items: Vec<WatchItemBinding>,
     live_summary: Vec<LiveSummaryItem>,
+    stand_ins: Vec<StandIn>,
 }
 
 static BINDINGS: RwLock<Bindings> = RwLock::new(Bindings {
@@ -28,6 +30,7 @@ static BINDINGS: RwLock<Bindings> = RwLock::new(Bindings {
     controls: Vec::new(),
     watch_items: Vec::new(),
     live_summary: Vec::new(),
+    stand_ins: Vec::new(),
 });
 
 /// Adopts `layout`'s bindings (each absent one reverts to built-in).
@@ -37,6 +40,17 @@ pub(crate) fn configure(layout: &LayoutConfig) {
     bindings.controls = layout.actions_tab.controls.clone();
     bindings.watch_items = layout.watch_items.clone();
     bindings.live_summary = layout.live_summary.clone();
+    bindings.stand_ins = layout.stand_ins.clone();
+}
+
+/// The layout's stand-ins (channel shown from another board's while silent).
+pub(crate) fn stand_ins() -> Vec<StandIn> {
+    read(|b| b.stand_ins.clone())
+}
+
+#[cfg(test)]
+pub(crate) fn set_stand_ins_for_test(stand_ins: Vec<StandIn>) {
+    BINDINGS.write().unwrap_or_else(PoisonError::into_inner).stand_ins = stand_ins;
 }
 
 fn read<T>(f: impl FnOnce(&Bindings) -> T) -> T {
