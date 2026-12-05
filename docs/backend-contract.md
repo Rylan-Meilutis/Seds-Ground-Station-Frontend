@@ -1149,6 +1149,27 @@ Generic: the UI lists whatever the station sends and draws a source by its
   `scene=` and `source=` require stream-manager access.
 - `POST /api/live_streams/control` never changes `broadcast.studio`; it may
   keep `layout: "studio"` only while the Program scene exists.
+- Mission Live's trajectory: the programme page adds
+  `trajectory_after=<cursor>` (empty at first) to its state poll and then gets
+  `trajectory` (null before the station's first launch, in a replay, and for a
+  request without the parameter, so monitors never pay for it):
+  `{schema: "gs26.program_trajectory", version: 1, cycle, reset, cursor,
+  config: {liftoff_altitude_m, stages[{id, label, separates, tracked}],
+  events[{id, kind: drogue|main, label, stage_id, deploy_altitude_m}]}, pad:
+  {lat, lon, alt_m}|null, points[{t_ms, lat, lon, alt_m, track}],
+  events[{id, kind, label, stage_id, t_ms, lat, lon, alt_m}], predicted:
+  PredictedPath + computed_ms | null}`. `points` are only those after the
+  cursor, up to the programme's delayed time; `reset: true` starts the cycle
+  over. Event kinds: `liftoff`, `apogee`, the configured recovery kinds,
+  `separation`, `landing`. `PredictedPath` is `{points[{t_ms, lat, lon,
+  alt_m, stage_id?}], events[{kind, t_ms, lat, lon, alt_m, stage_id?}]}`
+  ([fixture](../tests/fixtures/backend-contract/program/trajectory.json),
+  [two stages](../tests/fixtures/backend-contract/program/trajectory-two-stage.json),
+  GroundStation26 `docs/backend/program-trajectory.md`). The page loads its
+  renderer from `/assets/three/trajectory-view.js` (with
+  `/assets/three/trajectory-path.js`, `three.module.js`, `three.core.js`,
+  `terrain.js`, `replay-scene.js`); an older station answers 404 and the
+  layout never switches. Rules: [media-and-dashboard.md](media-and-dashboard.md#trajectory).
 
 Detail: [media-and-dashboard.md](media-and-dashboard.md),
 [broadcast-studio.md](broadcast-studio.md), GroundStation26
@@ -1201,8 +1222,9 @@ They are not part of the Dioxus app but call the backend themselves:
 `/api/stage-models`, `/api/stage-models/{stage}/{name}` (GET/PUT),
 `/api/vehicle_visualization`, `/api/live_streams`, `/api/voice/status`,
 `/api/voice/ws`, `/api/program/commentary/ws`,
-`/api/media-assets/program/state` and `/api/media-assets/program/audio`
-(query `ticket`, `after`), `/api/media-assets/recorded-vehicle/...`, and
+`/api/media-assets/program/state` (query `ticket`, `trajectory_after`) and `/api/media-assets/program/audio`
+(query `ticket`, `after`), `/assets/three/trajectory-view.js` and the
+three.js modules it imports, `/api/media-assets/recorded-vehicle/...`, and
 `/tiles/{z}/{x}/{y}.jpg`. A replacement backend that wants the media pages
 must serve these as GroundStation26 does.
 

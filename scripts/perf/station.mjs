@@ -112,6 +112,15 @@ export async function startStation({bundle, layout = example('layout.full'), til
       if (tileDelayMs > 0) setTimeout(() => res.end(TILE), tileDelayMs); else res.end(TILE);
       return;
     }
+    // Mission Live's programme page and its scripts (station_ui), with a flight in progress.
+    const programme = {'/program': 'pages/program.html', '/assets/program-art.js': 'scripts/program-art.js', '/assets/stream-sequence-visuals.js': 'scripts/stream-sequence-visuals.js',
+      '/assets/program-diagram.js': 'scripts/program-diagram.js', '/assets/program-studio.js': 'scripts/program-studio.js', '/assets/program-audio.js': 'scripts/program-audio.js',
+      '/assets/stay-awake.js': 'scripts/stay-awake.js', '/assets/hls.min.js': 'vendor/hls.min.js'}[pathname];
+    if (programme) {
+      res.setHeader('Content-Type', pathname === '/program' ? 'text/html' : 'text/javascript');
+      res.end(fs.readFileSync(path.join(ui, 'station_ui', programme)));
+      return;
+    }
     if (pathname.startsWith('/api/')) {
       res.setHeader('Content-Type', 'application/json');
       let data = replies[pathname];
@@ -126,6 +135,8 @@ export async function startStation({bundle, layout = example('layout.full'), til
         data = (blocks ||= new Map()).get(v2) || blocks.set(v2, buildings(v2)).get(v2);
       }
       else if (pathname === '/api/flight_phases') data = flightTrack();
+      else if (pathname === '/api/media-assets/program/state') data = programState(url);
+      else if (pathname === '/api/media-assets/program/audio') data = {enabled: false, generation: 1, cursor: 0, frames: []};
       res.end(JSON.stringify(data === undefined ? [] : data));
       return;
     }
@@ -173,6 +184,18 @@ export async function startStation({bundle, layout = example('layout.full'), til
       seq++;
     }
     return rows;
+  };
+  // The programme in flight, no camera: its trajectory grows one point per 100 streamed rows
+  // (4 Hz at the default rate) and stands still while nothing streams, like a station's.
+  const programState = url => {
+    const n = Math.floor(seq / 100), [cycle, after] = String(url.searchParams.get('trajectory_after') || '').split('.').map(Number), from = cycle === 1 ? after : 0, points = [];
+    for (let i = from; i < n; i++) { const s = i * 0.25; points.push({t_ms: trackT0 + i * 250, lat: PAD.lat + s * 2e-6, lon: PAD.lon + s * 4e-6, alt_m: PAD.alt + Math.max(5, 120 * s - 4.9 * s * s), track: 'stage-1'}); }
+    return {server_now_ms: Date.now(), streams: [], diagram_topology: null, studio: null, vehicle_geometry_hash: null,
+      broadcast: {label: 'Perf flight', layout: 'hero', featured_stream_id: null, hidden_stream_ids: [], delay_seconds: 0, replay: null, comms_audio_enabled: false, commentary_audio_enabled: false, tiles: []},
+      telemetry: {phase: 'InFlight', test_fire_mode: false, profile: 'flight', stats: [], cycle_seconds: 5, stats_per_page: 3, t_clock: 'T+ 00:30'},
+      trajectory: url.searchParams.has('trajectory_after') ? {schema: 'gs26.program_trajectory', version: 1, cycle: 1, reset: cycle !== 1, cursor: '1.' + Math.max(n, from || 0),
+        config: {liftoff_altitude_m: 30, stages: [{id: 'stage-1', label: 'Single stage', separates: false, tracked: false}], events: []},
+        pad: {lat: PAD.lat, lon: PAD.lon, alt_m: PAD.alt}, points, events: [{id: 'liftoff', kind: 'liftoff', label: 'Liftoff', stage_id: 'stage-1', t_ms: trackT0, lat: PAD.lat, lon: PAD.lon, alt_m: PAD.alt}], predicted: null} : null};
   };
   const broadcast = msg => { const f = frame(msg); for (const s of sockets) s.write(f); };
   return {

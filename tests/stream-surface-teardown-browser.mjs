@@ -44,8 +44,18 @@ function playlist(){
 }
 const broadcast={...example('live-streams').broadcast,label:'Teardown fixture',layout:'hero',featured_stream_id:'pad',hidden_stream_ids:[],delay_seconds:1,
  replay:null,recorded_replay:null,comms_audio_enabled:true,commentary_audio_enabled:false};
-const programState=()=>({server_now_ms:Date.now(),broadcast,streams:[{id:camera.id,label:camera.label,url:camera.url}],
- telemetry:{phase:'Idle',test_fire_mode:false,profile:'ground',stats:[{label:'Tank pressure',value:412,unit:'psi',precision:0}],cycle_seconds:5,stats_per_page:3,t_clock:'T− 10:00'},
+// Mission Live (the one frame that asks for `trajectory_after`) sees a flight climbing, so its
+// trajectory view (WebGL, tiles, its redraws) runs beside the camera and must stop with the rest.
+const flightStart=Date.now(),png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+function trajectoryReply(after){
+ const n=Math.min(400,Math.floor((Date.now()-flightStart)/250)),[cycle,seq]=String(after).split('.').map(Number),from=cycle===1?seq:0,points=[];
+ for(let i=from;i<n;i++){const s=i*0.25;points.push({t_ms:flightStart+i*250,lat:43+s*1e-5,lon:-78.8+s*2e-5,alt_m:180+Math.max(0,200*s-4.9*s*s),track:'stage-1'});}
+ return {schema:'gs26.program_trajectory',version:1,cycle:1,reset:cycle!==1,cursor:'1.'+n,pad:{lat:43,lon:-78.8,alt_m:180},points,events:[],predicted:null,
+  config:{liftoff_altitude_m:30,stages:[{id:'stage-1',label:'Single stage',separates:false,tracked:false}],events:[]}};
+}
+const programState=url=>({server_now_ms:Date.now(),broadcast,streams:[{id:camera.id,label:camera.label,url:camera.url}],
+ trajectory:url.searchParams.has('trajectory_after')?trajectoryReply(url.searchParams.get('trajectory_after')):null,
+ telemetry:{phase:'InFlight',test_fire_mode:false,profile:'ground',stats:[{label:'Tank pressure',value:412,unit:'psi',precision:0}],cycle_seconds:5,stats_per_page:3,t_clock:'T− 10:00'},
  diagram_topology:null,studio:null,vehicle_geometry_hash:null});
 // The station's studio view, with a live camera source whose thumbnail is a programme frame.
 const studio=JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/studio/view.json','utf8'));
@@ -55,6 +65,7 @@ let audioCursor=0;
 const pageFiles={'/program':'station_ui/pages/program.html','/assets/program-art.js':'station_ui/scripts/program-art.js','/assets/stream-sequence-visuals.js':'station_ui/scripts/stream-sequence-visuals.js',
  '/assets/program-diagram.js':'station_ui/scripts/program-diagram.js','/assets/program-studio.js':'station_ui/scripts/program-studio.js','/assets/stay-awake.js':'station_ui/scripts/stay-awake.js',
  '/assets/program-audio.js':'station_ui/scripts/program-audio.js','/assets/hls.min.js':'station_ui/vendor/hls.min.js'};
+for(const name of ['three.module.js','three.core.js','terrain.js','replay-scene.js','trajectory-view.js','trajectory-path.js'])pageFiles['/assets/three/'+name]='station_ui/rendering/three/'+name;
 
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost'),pathname=url.pathname,json=data=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
@@ -64,7 +75,8 @@ const server=http.createServer((req,res)=>{
  if(pathname==='/hls/init.mp4'||pathname==='/hls/seg.m4s'){res.setHeader('Content-Type','video/mp4');
   res.end(pathname==='/hls/init.mp4'?fs.readFileSync(hlsDir+'/init.mp4'):segments[((Number(url.searchParams.get('k'))%segments.length)+segments.length)%segments.length]);return;}
  if(pathname.startsWith('/assets/program-')){res.setHeader('Content-Type','text/javascript');res.end('');return;}
- if(pathname==='/api/media-assets/program/state')return json(programState());
+ if(pathname.startsWith('/tiles/')){res.setHeader('Content-Type','image/png');res.end(png);return;}
+ if(pathname==='/api/media-assets/program/state')return json(programState(url));
  if(pathname==='/api/media-assets/program/audio'){audioCursor++;return json({enabled:true,generation:1,cursor:audioCursor,frames:[]});}
  if(pathname==='/api/diagrams')return json({diagrams:[station],errors:[]});
  if(pathname==='/api/studio')return json(studio);
@@ -80,7 +92,7 @@ const server=http.createServer((req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`;
-const browser=webkit?await pw.webkit.launch(process.env.WEBKIT_BINARY?{executablePath:process.env.WEBKIT_BINARY}:{}):await pw.chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required'],...(process.env.CHROME_BINARY?{executablePath:process.env.CHROME_BINARY}:{})});
+const browser=webkit?await pw.webkit.launch(process.env.WEBKIT_BINARY?{executablePath:process.env.WEBKIT_BINARY}:{}):await pw.chromium.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required','--use-angle=swiftshader','--enable-unsafe-swiftshader'],...(process.env.CHROME_BINARY?{executablePath:process.env.CHROME_BINARY}:{})});
 
 // Runs in every frame before its scripts. Activity goes to the top window's
 // log through a reference taken now, so a removed frame's work still counts.
@@ -204,8 +216,13 @@ try{
  const programFrame=async selector=>(await page.locator(selector).elementHandle()).contentFrame();
  let frame=await programFrame('#gs26-program-frame');
  const decoded=await cameraPlays(frame);
+ // In flight: the trajectory view runs beside the camera (stacked on this phone) and redraws as the path grows.
+ await frame.locator('#trajectory-scene canvas').waitFor();
+ assert.equal(await frame.evaluate(()=>window.gsProgramTrajectory.mode()),'stack','the trajectory beside the camera');
+ await frame.waitForFunction(()=>window.gsProgramTrajectory.stats()?.renders>2);
  const mission=await activity(from);
  assert(mission.program.interval>0&&mission.program.play>0&&mission.fetches.includes('/hls/seg.m4s'),'the programme ran and hls.js loaded the camera: '+JSON.stringify(mission));
+ assert(mission.program.raf>0,'the trajectory view drew (its animation frames): '+JSON.stringify(mission));
  assert(mission.program['audio-context']>0,'the programme opened its audio '+JSON.stringify(mission));
  const missionAfter=await leave('mission',mission,1);
 

@@ -65,6 +65,10 @@ pub(crate) fn station_asset(path: &str) -> Option<(&'static str, &'static [u8])>
             "text/javascript; charset=utf-8",
             include_bytes!("../station_ui/rendering/three/tclock.js"),
         )),
+        "/assets/three/trajectory-path.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_bytes!("../station_ui/rendering/three/trajectory-path.js"),
+        )),
         "/assets/three/three.core.js" => Some((
             "text/javascript; charset=utf-8",
             include_bytes!("../station_ui/rendering/three/three.core.js"),
@@ -125,6 +129,7 @@ mod tests {
             "/assets/three/terrain.js",
             "/assets/three/map-3d.js",
             "/assets/three/buildings.js",
+            "/assets/three/trajectory-path.js",
             "/assets/models/vehicle.glb",
             "/assets/models/gse-site.glb",
         ] {

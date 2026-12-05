@@ -27,8 +27,12 @@ button{min-height:44px;border-radius:10px}button:focus-visible{outline:3px solid
 #studio-layer{position:absolute;inset:0;pointer-events:none}
 body.studio-no-bar #banner,body.studio-no-bar #rocket-inset{display:none}body.studio-no-bar.clean-feed #program-bar,body.source-mode #program-bar{display:none}
 body.transparent,body.transparent #viewport,body.transparent #graphic-stage{background:transparent!important}
+#trajectory-scene{position:absolute;display:none;z-index:3}#viewport[data-trajectory] #trajectory-scene{display:block}
+#viewport[data-trajectory=side] #trajectory-scene{left:0;top:0;width:50%;height:100%}#viewport[data-trajectory=side] #stage{left:50%}
+#viewport[data-trajectory=stack] #trajectory-scene{left:0;top:0;width:100%;height:50%}#viewport[data-trajectory=stack] #stage{top:50%}
+#viewport[data-trajectory=full] #trajectory-scene{inset:0;width:100%;height:100%}
 </style>
-<div id="viewport"><div id="stage"></div><div id="studio-layer"></div><div id="graphic-stage"></div><div id="map-scene" style="display:none"></div><div id="diagram-scene" style="display:none;position:absolute;inset:0" aria-label="System overview diagram, delayed with the programme"></div><iframe id="recorded-scene" title="Recorded flight replay" style="display:none;position:absolute;inset:0;width:100%;height:100%;border:0" allow="fullscreen"></iframe></div><footer id="program-bar" aria-label="Program status"><div id="rocket-inset" aria-label="Delayed rocket state"><svg viewBox="0 0 100 180" role="img" aria-label="Vehicle mode unavailable; illustration only"><g id="flight-vehicle" style="display:none"><g id="chute" style="display:none"><path d="M10 32 Q50 -8 90 32Z" fill="#e5ecf2"/><path d="M10 32L50 63L90 32" fill="none" stroke="#99afc0"/></g><path id="flight-vehicle-fins" d="M40 145L28 159V130L40 120M60 145L72 159V130L60 120" fill="#8498a8"/><path id="flight-vehicle-body" d="M40 145V68L50 45L60 68V145Z" fill="#e5ecf2"/><path id="flame" d="M42 148L50 175L58 148Z" fill="#ff984a" style="display:none"/></g><g id="test-fire-stand" style="display:none"><rect x="14" y="79" width="63" height="25" rx="8" fill="#d9e3ea" stroke="#8498a8" stroke-width="2"/><path d="M77 85L90 80V103L77 98Z" fill="#8498a8"/><path d="M28 105V139M62 105V139" fill="none" stroke="#91a8ba" stroke-width="6"/><rect x="8" y="141" width="84" height="7" rx="2" fill="#8498a8"/><path d="M23 109H35M56 109H68" stroke="#91a8ba" stroke-width="3"/></g><g id="vehicle-mode-unknown"><circle cx="50" cy="97" r="25" fill="#152a3c" stroke="#8498a8" stroke-width="2"/><text x="50" y="109" text-anchor="middle" fill="#d9e3ea" font-size="34">?</text></g></svg><div id="rocket-phase">Unknown</div></div><div id="banner"></div><div id="playback-controls"><div id="status" role="status">Buffering</div><div id="stream-sound"></div></div></footer><script src="/assets/stay-awake.js"></script><script src="/assets/hls.min.js"></script><script src="/assets/stream-sequence-visuals.js"></script><script src="/assets/program-art.js"></script><script src="/assets/program-diagram.js"></script><script src="/assets/program-studio.js"></script>
+<div id="viewport"><div id="stage"></div><div id="studio-layer"></div><div id="graphic-stage"></div><div id="map-scene" style="display:none"></div><div id="trajectory-scene" aria-label="Flight trajectory"></div><div id="diagram-scene" style="display:none;position:absolute;inset:0" aria-label="System overview diagram, delayed with the programme"></div><iframe id="recorded-scene" title="Recorded flight replay" style="display:none;position:absolute;inset:0;width:100%;height:100%;border:0" allow="fullscreen"></iframe></div><footer id="program-bar" aria-label="Program status"><div id="rocket-inset" aria-label="Delayed rocket state"><svg viewBox="0 0 100 180" role="img" aria-label="Vehicle mode unavailable; illustration only"><g id="flight-vehicle" style="display:none"><g id="chute" style="display:none"><path d="M10 32 Q50 -8 90 32Z" fill="#e5ecf2"/><path d="M10 32L50 63L90 32" fill="none" stroke="#99afc0"/></g><path id="flight-vehicle-fins" d="M40 145L28 159V130L40 120M60 145L72 159V130L60 120" fill="#8498a8"/><path id="flight-vehicle-body" d="M40 145V68L50 45L60 68V145Z" fill="#e5ecf2"/><path id="flame" d="M42 148L50 175L58 148Z" fill="#ff984a" style="display:none"/></g><g id="test-fire-stand" style="display:none"><rect x="14" y="79" width="63" height="25" rx="8" fill="#d9e3ea" stroke="#8498a8" stroke-width="2"/><path d="M77 85L90 80V103L77 98Z" fill="#8498a8"/><path d="M28 105V139M62 105V139" fill="none" stroke="#91a8ba" stroke-width="6"/><rect x="8" y="141" width="84" height="7" rx="2" fill="#8498a8"/><path d="M23 109H35M56 109H68" stroke="#91a8ba" stroke-width="3"/></g><g id="vehicle-mode-unknown"><circle cx="50" cy="97" r="25" fill="#152a3c" stroke="#8498a8" stroke-width="2"/><text x="50" y="109" text-anchor="middle" fill="#d9e3ea" font-size="34">?</text></g></svg><div id="rocket-phase">Unknown</div></div><div id="banner"></div><div id="playback-controls"><div id="status" role="status">Buffering</div><div id="stream-sound"></div></div></footer><script src="/assets/stay-awake.js"></script><script src="/assets/hls.min.js"></script><script src="/assets/stream-sequence-visuals.js"></script><script src="/assets/program-art.js"></script><script src="/assets/program-diagram.js"></script><script src="/assets/program-studio.js"></script>
 <script>
 'use strict';
 window.GS26StayAwake?.setActive('programme',true);
@@ -173,10 +177,10 @@ async function poll(){
  if(stopped)return;
  const epoch=pollEpoch,abort=new AbortController();pollAbort=abort;
  try{
-  const start=Date.now(),r=await fetch('/api/media-assets/program/state?ticket='+encodeURIComponent(ticket)+(Number.isFinite(window.gsProgramPlaybackMs)?'&playback_ms='+Math.floor(window.gsProgramPlaybackMs):'')+(studioScene?'&scene='+encodeURIComponent(studioScene):'')+(studioSource?'&source='+encodeURIComponent(studioSource):''),{cache:'no-store',signal:abort.signal});if(!r.ok)throw Error('Program unavailable');const next=await r.json();if(stopped||epoch!==pollEpoch)return;clockOffset=next.server_now_ms-(start+Date.now())/2;
+  const start=Date.now(),r=await fetch('/api/media-assets/program/state?ticket='+encodeURIComponent(ticket)+(Number.isFinite(window.gsProgramPlaybackMs)?'&playback_ms='+Math.floor(window.gsProgramPlaybackMs):'')+(studioScene?'&scene='+encodeURIComponent(studioScene):'')+(studioSource?'&source='+encodeURIComponent(studioSource):'')+(trajectoryWanted?'&trajectory_after='+encodeURIComponent(trj.model?.cursor||''):''),{cache:'no-store',signal:abort.signal});if(!r.ok)throw Error('Program unavailable');const next=await r.json();if(stopped||epoch!==pollEpoch)return;clockOffset=next.server_now_ms-(start+Date.now())/2;
   if(state&&JSON.stringify([state.broadcast.layout,state.broadcast.tiles,state.broadcast.featured_stream_id,state.broadcast.replay?.id,state.studio?null:state.telemetry?.scene,state.studio?.scene_id,state.studio?.take_seq])!==JSON.stringify([next.broadcast.layout,next.broadcast.tiles,next.broadcast.featured_stream_id,next.broadcast.replay?.id,next.studio?null:next.telemetry?.scene,next.studio?.scene_id,next.studio?.take_seq])){const t=next.studio&&!next.broadcast.replay?next.studio.transition:null;if(t?.kind!=='cut')captureTransition(t?t.duration_ms:450,!!(state.studio||next.studio)&&!next.broadcast.replay);}
   if(state&&(next.broadcast.delay_seconds!==state.broadcast.delay_seconds||(next.broadcast.replay?.id||'')!==(state.broadcast.replay?.id||''))){for(const id of [...players.keys()])remove(id);displayed='';}
-  state=next;lastPoll=performance.now();vehicleGeometry(next.vehicle_geometry_hash);window.gsProgramStudio?.record(next.telemetry,serverNow());
+  state=next;lastPoll=performance.now();vehicleGeometry(next.vehicle_geometry_hash);trajectoryIngest(next.trajectory);window.gsProgramStudio?.record(next.telemetry,serverNow());
   window.gsProgramAudioState={enabled:(state.broadcast.comms_audio_enabled||state.broadcast.commentary_audio_enabled)&&!state.broadcast.replay,delay:state.broadcast.delay_seconds,fresh:true};window.dispatchEvent(new CustomEvent("gs-program-audio-state",{detail:window.gsProgramAudioState}));
   // Decode only the featured camera in hero mode, especially on the Pi.
   let feeds=state.broadcast.replay?state.streams:scene()==='model'?[]:['grid','grid-model','tiles'].includes(scene())?state.streams:state.streams.filter(s=>s.id===(state.streams.find(s=>s.id===state.broadcast.featured_stream_id)||state.streams[0])?.id);
@@ -196,14 +200,14 @@ async function poll(){
 // is (on change, else every 2 s); while the parent covers it (`covered`), the
 // page leaves the fallback artwork undrawn and keeps only the bar.
 const embedded=window.parent!==window&&!cleanFeed,viewportBox=document.querySelector('#viewport');
-let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0,viewportHeight=0;
+let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0,viewportHeight=0,viewportWidth=0;
 // Measured when it changes, not read back after every tick's writes (a forced layout ten times a second).
 let viewportWatch=null;
-if(embedded){viewportHeight=Math.round(viewportBox.getBoundingClientRect().height);viewportWatch=new ResizeObserver(entries=>{for(const entry of entries)viewportHeight=Math.round(entry.contentRect.height);}).observe(viewportBox);}
+{const box=viewportBox.getBoundingClientRect();viewportHeight=Math.round(box.height);viewportWidth=Math.round(box.width);viewportWatch=new ResizeObserver(entries=>{for(const entry of entries){viewportHeight=Math.round(entry.contentRect.height);viewportWidth=Math.round(entry.contentRect.width);}});viewportWatch.observe(viewportBox);}
 if(embedded)addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='gs26-program-covered')coveredByParent=e.data.covered===true;});
-function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent),tile);}
+function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent)||!!trj.mode,tile);}
 function render(){
- noCamera=false;renderScene();if(!embedded||stopped)return;
+ noCamera=false;renderScene();trajectoryLayout();if(!embedded||stopped)return;
  const height=viewportHeight,key=noCamera+'|'+height+'|'+coveredByParent;
  if(key===lastFallback&&performance.now()-lastFallbackAt<2000)return;lastFallback=key;lastFallbackAt=performance.now();
  window.parent.postMessage({type:'gs26-program-fallback',fallback:noCamera,viewport_height:height,covered:coveredByParent},'*');
@@ -268,6 +272,55 @@ function renderScene(){
   status.textContent=!supportsVideo?unsupportedVideo:players.get(displayed)?.ready?'':state.streams.length?(lastVideoError||'Buffering'):'No active camera';noCameraArt(!!players.get(displayed)?.ready);
  }
 }
+// The flight's trajectory (docs/media-and-dashboard.md, "Trajectory"): once the rocket has left
+// the ground (the station's flight state, or its height above the pad in Launch) the classic
+// layouts give the viewport to a 3D side view of the flight beside the camera (side by side when
+// the area is landscape, stacked when portrait, the whole area with no camera). The station hands over
+// its delayed track, events and prediction in pieces (`trajectory_after`); the view
+// (trajectory-view.js) is loaded at the first flight and released when the flight view ends or the
+// page stops. Monitors and studio scenes never ask for it.
+const trajectoryWanted=!monitor;
+const trj={mod:null,loading:false,retryAt:0,model:null,view:null,mounting:false,mode:''};
+function trajectoryIngest(reply){
+ if(!trajectoryWanted||!reply)return;
+ if(!trj.mod){
+  if(!trj.loading&&performance.now()>=trj.retryAt){trj.loading=true;import('/assets/three/trajectory-view.js').then(m=>{trj.loading=false;trj.mod=m;}).catch(()=>{trj.loading=false;trj.retryAt=performance.now()+30000;});}
+  return;
+ }
+ trj.model??=new trj.mod.TrajectoryModel();
+ if(trj.model.ingest(reply))trj.view?.update(trj.model);
+}
+function trajectoryMode(){
+ if(!trj.model||!state||state.broadcast.replay||state.studio)return '';
+ const layout=scene();
+ if(!['hero','grid','grid-model','tiles','interview'].includes(layout))return '';
+ // A late poll keeps the view rather than tearing its GL context down and up again.
+ if(!programmeFresh())return trj.mode;
+ const telemetry=state.telemetry;
+ if(!trj.mod.trajectoryActive({phase:programPhase(telemetry).phase,testFire:telemetry?.test_fire_mode===true,altitudeAbovePadM:trj.model.altitudeAbovePad(),liftoffAltitudeM:trj.model.config.liftoff_altitude_m}))return '';
+ if(![...players.values()].some(p=>p.ready&&!p.retiring))return 'full';
+ return viewportWidth>=viewportHeight?'side':'stack';
+}
+function trajectoryLayout(){
+ if(stopped||!trajectoryWanted)return;
+ const mode=trajectoryMode();
+ if(mode!==trj.mode){
+  trj.mode=mode;
+  if(mode)viewportBox.dataset.trajectory=mode;else delete viewportBox.dataset.trajectory;
+  if(!mode)trajectoryRelease();
+ }
+ if(!mode)return;
+ // The trajectory is the content now: no no-camera artwork, and no System overview cover.
+ noCamera=false;setStyle(document.querySelector('#graphic-stage'),{display:'none'});
+ if(!trj.view&&!trj.mounting){
+  const epoch=pollEpoch;trj.mounting=true;
+  trj.mod.mount(document.querySelector('#trajectory-scene')).then(view=>{trj.mounting=false;if(stopped||epoch!==pollEpoch||!trj.mode){view.destroy();return;}trj.view=view;view.setVisible(document.visibilityState!=='hidden');view.update(trj.model);}).catch(()=>{trj.mounting=false;});
+ }
+}
+function trajectoryRelease(){const view=trj.view;trj.view=null;try{view?.destroy();}catch{}document.querySelector('#trajectory-scene')?.replaceChildren();}
+// Read-only, for tests and diagnostics: the layout and what the view draws.
+window.gsProgramTrajectory={mode:()=>trj.mode,stats:()=>trj.view?.stats?.()||null};
+function trajectoryStop(final){trajectoryRelease();trj.mode='';delete viewportBox.dataset.trajectory;if(final)trj.model=null;}
 let mapController=null,mapLoading=false,specialActive=null,lastMapInput=null,lastMapFresh=null,mapRetryAt=0;
 function updateMap(input,fresh){if(mapController&&(input!==lastMapInput||fresh!==lastMapFresh)){mapController.update(input,fresh);lastMapInput=input;lastMapFresh=fresh;}}
 function isDiagram(layout){return typeof layout==='string'&&layout.startsWith('diagram-');}
@@ -330,14 +383,14 @@ let haltedBy='';
 function haltProgramme(reason){
  if(haltedBy){if(reason==='parent')haltedBy=reason;return;}haltedBy=reason;stopped=true;pollEpoch++;
  for(const step of [()=>pollAbort?.abort(),()=>clearTimeout(pollTimer),()=>clearInterval(timer),()=>{for(const id of [...players.keys()])remove(id);},
-  ()=>{transitionFrame?.remove();transitionFrame=null;},()=>specialScene(null),
+  ()=>{transitionFrame?.remove();transitionFrame=null;},()=>specialScene(null),()=>trajectoryStop(reason==='parent'),
   ()=>{window.gsProgramAudioState={enabled:false,fresh:false};window.dispatchEvent(new CustomEvent('gs-program-audio-state',{detail:window.gsProgramAudioState}));}])try{step();}catch{}
  timer=null;lastPoll=0;state=null;displayed='';window.gsProgramPlaybackMs=undefined;
 }
 function resumeProgramme(reason){if(haltedBy!==reason)return;haltedBy='';stopped=false;pollEpoch++;status.textContent='Buffering';timer=setInterval(tick,100);poll();}
 window.addEventListener('pagehide',()=>haltProgramme('pagehide'));
 window.addEventListener('pageshow',()=>resumeProgramme('pagehide'));
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(window.gsStreamSound.muted)haltProgramme('hidden');}else resumeProgramme('hidden');});
+document.addEventListener('visibilitychange',()=>{trj.view?.setVisible(document.visibilityState!=='hidden');if(document.visibilityState==='hidden'){if(window.gsStreamSound.muted)haltProgramme('hidden');}else resumeProgramme('hidden');});
 if(window.parent!==window)window.addEventListener('message',e=>{
  if(e.source!==window.parent||e.data?.type!=='gs26-program-stop')return;
  haltProgramme('parent');try{viewportWatch?.disconnect();}catch{}

@@ -13,12 +13,15 @@ window.gsProgramArt = {
       if (flat) destination.appendChild(inset);
       else destination.insertBefore(inset, destination.firstChild);
     }
-    holder.dataset.flat = String(flat);
-    footer.dataset.rocketMain = String(flat);
+    // Called every redraw: a write that changes nothing is skipped (it would
+    // still queue a mutation and invalidate style ten times a second).
+    const set = (node, key, value) => { if (node.dataset[key] !== value) node.dataset[key] = value; };
+    set(holder, 'flat', String(flat));
+    set(footer, 'rocketMain', String(flat));
     let equipment=inset.querySelector('#gs26-sequence-equipment');
     if(!equipment){equipment=inset.ownerDocument.createElement('section');equipment.id='gs26-sequence-equipment';equipment.setAttribute('aria-label','Programme GSE output evidence');inset.append(equipment);}
-    equipment.hidden=!showEquipment;
-    inset.dataset.equipment=String(showEquipment&&flat);
+    if(equipment.hidden!==!showEquipment)equipment.hidden=!showEquipment;
+    set(inset, 'equipment', String(showEquipment&&flat));
     window.GS26SequenceVisuals?.mount(equipment,sequenceFrame,{compact:!flat});
   }
 };

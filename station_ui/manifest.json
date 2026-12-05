@@ -87,6 +87,16 @@
       "kind": "bytes"
     },
     {
+      "name": "TRAJECTORY_VIEW_JS",
+      "path": "station_ui/rendering/three/trajectory-view.js",
+      "kind": "bytes"
+    },
+    {
+      "name": "TRAJECTORY_PATH_JS",
+      "path": "station_ui/rendering/three/trajectory-path.js",
+      "kind": "bytes"
+    },
+    {
       "name": "BUILDINGS_JS",
       "path": "station_ui/rendering/three/buildings.js",
       "kind": "bytes"

@@ -228,6 +228,11 @@ pub(crate) const COVERED: &[&str] = &[
     "websocket/station-mode-changed",
     "websocket/notification-igniter-fired",
     "notifications/igniter-fired",
+    // Mission Live's trajectory (the programme page's JS): shapes in
+    // `program_trajectory_fixtures_keep_their_shape` below; decoded by
+    // tests/trajectory-path.test.mjs into the page's TrajectoryModel.
+    "program/trajectory",
+    "program/trajectory-two-stage",
 ];
 
 fn json_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
@@ -256,6 +261,57 @@ fn every_backend_contract_fixture_is_decoded_by_a_ui_test() {
         "fixtures in {} and the UI's covered list differ; add a decoding test for each new fixture",
         root.display()
     );
+}
+
+/// The programme state's `trajectory` (GroundStation26
+/// docs/backend/program-trajectory.md), drawn by station_ui's trajectory view.
+#[test]
+fn program_trajectory_fixtures_keep_their_shape() {
+    for name in ["program/trajectory", "program/trajectory-two-stage"] {
+        let reply = fixture(name);
+        assert_eq!(reply["schema"], "gs26.program_trajectory", "{name}");
+        assert_eq!(reply["version"], 1, "{name}");
+        assert!(
+            reply["cursor"].as_str().is_some_and(|c| c.contains('.')),
+            "{name}"
+        );
+        assert!(reply["config"]["liftoff_altitude_m"].is_number(), "{name}");
+        assert!(
+            reply["config"]["stages"]
+                .as_array()
+                .is_some_and(|s| !s.is_empty()),
+            "{name}"
+        );
+        let points = reply["points"].as_array().unwrap();
+        assert!(
+            points.iter().all(|p| p["t_ms"].is_u64()
+                && p["lat"].is_number()
+                && p["lon"].is_number()
+                && p["track"].is_string()),
+            "{name}"
+        );
+        assert!(
+            reply["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|e| e["id"].is_string() && e["kind"].is_string()),
+            "{name}"
+        );
+    }
+    let one = fixture("program/trajectory");
+    assert!(
+        one["predicted"]["points"]
+            .as_array()
+            .is_some_and(|p| p.len() >= 2)
+    );
+    let kinds: Vec<_> = one["config"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["drogue", "main"]);
 }
 
 /// The station's HTFP live-ingest contract (GroundStation26

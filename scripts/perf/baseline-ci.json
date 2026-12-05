@@ -11,7 +11,7 @@
    "2026-11-30T05:33:08.158Z",
    "2026-11-30T08:35:13.136Z"
   ],
-  "note": "medians of 2 CI perf-smoke results (ubuntu-24.04, the runner's Google Chrome, software WebGL); ceilings copied from baseline.json; refresh with node scripts/perf/update-ci-baseline.mjs <downloaded perf-smoke artifacts>"
+  "note": "medians of 2 CI perf-smoke results (ubuntu-24.04, the runner's Google Chrome, software WebGL); ceilings copied from baseline.json; refresh with node scripts/perf/update-ci-baseline.mjs <downloaded perf-smoke artifacts>; mission-live-trajectory: a local run on 2 cores (taskset -c 0,1) until a CI run includes it"
  },
  "ceilings": {
   "idle": {
@@ -659,6 +659,61 @@
      "styleMs": 0,
      "heapGrowthMB": 0.01,
      "nodes": 1950,
+     "msPerFrame": 0
+    }
+   }
+  },
+  "mission-live-trajectory": {
+   "windows": {
+    "live": {
+     "raf": 25.19,
+     "timers": 46.98,
+     "mutations": 43.59,
+     "gl": 126,
+     "canvas2d": 0,
+     "layouts": 5.8,
+     "styles": 26.72,
+     "longTasks": 0,
+     "taskMs": 17.2,
+     "scriptMs": 8.08,
+     "layoutMs": 0.48,
+     "styleMs": 1.46,
+     "heapGrowthMB": 0.16,
+     "nodes": 384,
+     "msPerFrame": 0.67
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 21.99,
+     "mutations": 11.99,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 2,
+     "styles": 2,
+     "longTasks": 0,
+     "taskMs": 3.27,
+     "scriptMs": 1.55,
+     "layoutMs": 0.2,
+     "styleMs": 0.06,
+     "heapGrowthMB": 0.01,
+     "nodes": 365,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 10,
+     "mutations": 0,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0,
+     "styles": 0,
+     "longTasks": 0,
+     "taskMs": 0.41,
+     "scriptMs": 0.16,
+     "layoutMs": 0,
+     "styleMs": 0,
+     "heapGrowthMB": 0,
+     "nodes": 183,
      "msPerFrame": 0
     }
    }

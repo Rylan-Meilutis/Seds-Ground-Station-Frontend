@@ -64,7 +64,7 @@ const {openLayoutEditor} = await import(pathToFileURL(path.join(ui, 'tests/layou
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** One page of the app against the synthetic station, with the probe installed. */
-async function openApp(browser, station, {storage = {}, path: route = '/dashboard', viewport = {width: 1440, height: 1000}} = {}) {
+async function openApp(browser, station, {storage = {}, path: route = '/dashboard', viewport = {width: 1440, height: 1000}, ready = '.gs26-dashboard-card, nav', socket = true} = {}) {
   const context = await browser.newContext({viewport});
   await context.addInitScript(({session, origin, storage}) => {
     localStorage.setItem('auth_session_v1', JSON.stringify({entries: [{host_scope: origin, updated_at_ms: Date.now(), session: {token: 'perf-token', session, remember_me: true}}]}));
@@ -81,8 +81,8 @@ async function openApp(browser, station, {storage = {}, path: route = '/dashboar
   await cdp.send('Performance.enable', {timeDomain: 'threadTicks'});
   if (cpuThrottle > 1) await cdp.send('Emulation.setCPUThrottlingRate', {rate: cpuThrottle});
   await page.goto(station.origin + route);
-  await page.locator('.gs26-dashboard-card, nav').first().waitFor({timeout: 60000});
-  for (let i = 0; i < 200 && !station.sockets.size; i++) await sleep(50);
+  await page.locator(ready).first().waitFor({timeout: 60000});
+  for (let i = 0; i < 200 && socket && !station.sockets.size; i++) await sleep(50);
   return {context, page, cdp, errors};
 }
 
@@ -357,6 +357,20 @@ const SCENARIOS = {
     station.stream(rate); await sleep(1000);
     await openTab(app.page, 'System overview');
     await app.page.locator('#gs26-pid-panel').waitFor({timeout: 30000});
+    await sleep(2000);
+    const windows = {
+      live: await measure(app, station, {stream: rate}),
+      idle: await measure(app, station, {settle: 3000}),
+      hidden: await measure(app, station, {stream: rate, hidden: true}),
+    };
+    return {windows, app};
+  },
+  // Mission Live's programme page in flight (no camera, so the trajectory view fills it): the path
+  // grows while rows stream (live) and stands still when they stop (idle: no drawing at all).
+  async 'mission-live-trajectory'(browser, station) {
+    const app = await openApp(browser, station, {path: '/program?ticket=perf', ready: '#program-bar', socket: false, viewport: {width: 1440, height: 900}});
+    station.stream(rate);
+    await app.page.locator('#trajectory-scene canvas').waitFor({timeout: 30000});
     await sleep(2000);
     const windows = {
       live: await measure(app, station, {stream: rate}),

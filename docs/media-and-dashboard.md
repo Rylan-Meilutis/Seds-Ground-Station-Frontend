@@ -37,6 +37,49 @@ below it. A camera that plays takes the area back. A station that serves no
 diagram of its own keeps the programme's artwork and valve panel. Streamer
 mode and stream viewers see the programme only.
 
+### Trajectory
+
+Once the rocket has left the ground, Mission Live shows the flight beside the
+camera: a 3D side view over the map ground (the station's `/tiles` imagery
+around the pad) so the path reads as an arc. Each stage's flown path is a solid
+line; the station's prediction is a lighter dashed line drawn only beyond the
+last real point, joined to the flown path at the rocket and eased (about
+350 ms) from one prediction to the next; the rocket is a dot at the head. Events
+appear on the path when the drawn path reaches them: liftoff, apogee, the
+recovery devices the station is configured with (for the built-in design the
+reefed parachute as drogue and the main), stage separations and the landing.
+An observed event pops in; a predicted one is ghosted ("Predicted main
+parachute") until the real one replaces it. A vehicle with several stages gets
+one track per stage after its separation, named by the station in the legend.
+
+**When it shows (the layout rule).** The programme's classic layouts (hero,
+grid, tiles, interview) switch when the station's flight state says the rocket
+is flying (InFlight), has landed (Landed, Recovery), or says Launch with the
+rocket more than the station's `liftoff_altitude_m` (30 m) above the pad. A
+test fire never switches. Before that the layout stays exactly as it was; when
+the station returns to a ground state, the view goes and the layout returns.
+With a camera playing the trajectory takes one side and the camera the other:
+side by side when the video area is at least as wide as it is tall (desktop,
+iPad and phone landscape), stacked (trajectory above, camera below) when it is
+taller than wide (phone and iPad portrait). With no camera the trajectory fills the area and the System
+overview does not cover it. Studio scenes, the map, diagram and
+recorded-replay scenes, replays and the producer's rocket-graphic layout are
+left alone, and monitors and studio sources never load it.
+
+**Cost.** The page loads the view (`/assets/three/trajectory-view.js`) at the
+first flight it sees, not before. The view draws only when something changed
+or is moving (a new sample growing the path over the time to the next
+delivery, a prediction easing, the camera reframing, which happens only when
+the flight leaves the frame), never in a constant frame loop, and not at all
+while the page is hidden. Samples are appended to the GPU buffers (only the
+newest, still-settling part of the path is rewritten). The view is released
+(GL context, textures, tile requests, observers) when the layout switches back,
+on Back (`gs26-program-stop`) and on `pagehide`, with the rest of the page's
+work. Data: the programme state's `trajectory`
+([backend-contract.md](backend-contract.md), GroundStation26
+`docs/backend/program-trajectory.md`); path rules:
+[trajectory-paths.md](trajectory-paths.md).
+
 Mission Live and Stream Manager fill the screen without the dashboard header.
 They are pages, not a mode: **‹ Back to …** (top left) returns to the page you
 opened them from, where the navigation is. Leaving stops everything they
@@ -279,6 +322,16 @@ After building the web bundle, run
 `node tests/media-surface-wake-lock-browser.mjs` to check dashboard unmount,
 hidden capture, remount and independent wake-lock ownership with synthetic locks.
 
+`node tests/program-trajectory-browser.mjs` drives the real programme page
+through a scripted flight at 1440x900 and 430x932 against a synthetic station
+(a live HLS camera, the station's trajectory replies): no trajectory before
+liftoff or at the pad, then beside the camera (side by side, stacked), the
+flown path growing, a prediction only beyond it and eased into the next,
+apogee, drogue and main appearing as observed (predicted ones ghosted first),
+the no-camera full view, a two-stage flight with two named tracks, no drawing
+while nothing changes, and the view released when the station is back on the
+ground. `TRAJECTORY_SCREENSHOTS=DIR` keeps a picture of each size.
+
 `node tests/stream-surface-teardown-browser.mjs` opens Mission Live and the
 Stream Manager at 430x932 against a synthetic station (a live HLS camera through
 hls.js, programme audio, monitors and a live thumbnail), presses Back and checks
@@ -287,7 +340,9 @@ programme frame (even a removed one), no broadcast/studio/programme polling, no
 media playing or holding a source, every audio context closed, no window or
 document listener left, no more timers or animation frames, each frame told to
 stop while still attached, and the main thread answering within 50 ms. It also
-hides the muted monitors and checks they idle and restart. `STREAM_TEARDOWN_BROWSER=webkit`
+hides the muted monitors and checks they idle and restart. The station is in
+flight, so Mission Live also runs its trajectory view (WebGL, map tiles, its
+redraws) beside the camera, and that must stop with the rest. `STREAM_TEARDOWN_BROWSER=webkit`
 runs it in Playwright's WebKit (`WEBKIT_BINARY` for its executable).
 
 Fill percentage in Telemetry follows the saved fill source from Actions. Its readout and chart appear only under the selected load cell in both Loadcell and DAQ. The percentage comes from backend telemetry, including calibration and source-selection rules.

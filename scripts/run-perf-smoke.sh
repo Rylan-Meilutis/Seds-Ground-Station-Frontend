@@ -7,7 +7,8 @@
 # scripts/perf/perf-smoke.mjs with --check: every scenario (dashboard with live
 # graphs, Telemetry charts, 2D map, 3D map with terrain and buildings, network
 # topology, layout editor, System overview against the station and in the
-# offline demo, and the map tile pre-cache running behind the dashboard,
+# offline demo, Mission Live's programme in flight with its trajectory view,
+# and the map tile pre-cache running behind the dashboard,
 # Telemetry and the layout editor) is measured live, idle and hidden, and the
 # counts are compared with scripts/perf/baseline.json (scenarios not in it
 # yet: the idle and hidden ceilings). Exits 1 on a regression. Other options

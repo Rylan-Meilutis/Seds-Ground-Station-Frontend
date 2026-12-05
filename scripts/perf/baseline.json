@@ -657,6 +657,61 @@
      "msPerFrame": 0
     }
    }
+  },
+  "mission-live-trajectory": {
+   "windows": {
+    "live": {
+     "raf": 26.39,
+     "timers": 48.18,
+     "mutations": 44.98,
+     "gl": 132,
+     "canvas2d": 0,
+     "layouts": 5.8,
+     "styles": 27.99,
+     "longTasks": 0,
+     "taskMs": 17.22,
+     "scriptMs": 8.19,
+     "layoutMs": 0.52,
+     "styleMs": 1.44,
+     "heapGrowthMB": 0.16,
+     "nodes": 384,
+     "msPerFrame": 0.65
+    },
+    "idle": {
+     "raf": 0,
+     "timers": 21.99,
+     "mutations": 12,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 2,
+     "styles": 2,
+     "longTasks": 0,
+     "taskMs": 2.99,
+     "scriptMs": 1.37,
+     "layoutMs": 0.22,
+     "styleMs": 0.06,
+     "heapGrowthMB": 0.01,
+     "nodes": 365,
+     "msPerFrame": 0
+    },
+    "hidden": {
+     "raf": 0,
+     "timers": 10,
+     "mutations": 0,
+     "gl": 0,
+     "canvas2d": 0,
+     "layouts": 0,
+     "styles": 0,
+     "longTasks": 0,
+     "taskMs": 0.38,
+     "scriptMs": 0.14,
+     "layoutMs": 0,
+     "styleMs": 0,
+     "heapGrowthMB": 0,
+     "nodes": 183,
+     "msPerFrame": 0
+    }
+   }
   }
  }
 }
