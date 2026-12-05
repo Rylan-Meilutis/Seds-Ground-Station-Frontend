@@ -25,7 +25,7 @@ class CompassLayoutUse(unittest.TestCase):
         names = {s["name"] for s in block["screens"]}
         for name in ["apple_41mm", "apple_45mm", "apple_46mm", "wear_192dp", "wear_213dp", "wear_227dp"]:
             self.assertIn(name, names)
-        self.assertEqual(block["lines"], ["banner", "title", "status", "hint", "distance", "bearing"])
+        self.assertEqual(block["lines"], ["banner", "title", "subtitle", "status", "hint", "distance", "bearing"])
 
     def test_apple_page_places_every_line_in_its_row(self):
         page = read(APPLE / "GS26Watch/CompassPage.swift")
@@ -36,8 +36,9 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertNotIn("StatusBanners()", page)
         self.assertNotIn('Text("STALE")', page)
         self.assertNotIn("mapHints(", page)
-        # The buttons use the layout's numbers.
-        self.assertIn("Self.controls.leftMargin", page)
+        # The buttons use the layout's numbers: both on the right, one step apart.
+        self.assertIn("Self.controls.rightMargin", page)
+        self.assertIn("CGFloat(Self.controls.step) / 2", page)
 
     def test_apple_map_pans_directly_and_the_crown_range_is_the_zoom_range(self):
         page = read(APPLE / "GS26Watch/CompassPage.swift")
@@ -112,14 +113,15 @@ class CompassLayoutUse(unittest.TestCase):
 
     def test_wear_page_places_every_line_in_its_row(self):
         page = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
-        self.assertIn("CompassLayout.make(screen, MAP_CONTROLS, wanted)", page)
+        self.assertIn("CompassLayout.make(\n            screen, MAP_CONTROLS,", page)
         self.assertIn("Modifier.offset(r.x.dp, r.y.dp).size(r.width.dp, r.height.dp)", page)
         self.assertNotIn('"STALE"', page)
         self.assertIn("banners.firstOrNull()", page)
         controls = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/MapControls.kt")
-        # MAP_CONTROLS matches the drawn buttons: 28 dp, 5 / 7 dp in (the
-        # 34 dp step keeps the text band as on the Apple Watch).
-        for needle in ["CONTROL = 28.dp", "padding(start = 5.dp)", "padding(end = 7.dp)"]:
+        # MAP_CONTROLS matches the drawn buttons: 28 dp, 7 dp in from the
+        # right, half the 34 dp step above and below the dot (the step keeps
+        # the text band as on the Apple Watch).
+        for needle in ["CONTROL = 28.dp", "HALF_STEP = 17.dp", "padding(end = 7.dp)"]:
             self.assertIn(needle, controls)
         self.assertIn("size = 28.0, step = 34.0, leftMargin = 5.0, rightMargin = 7.0", page)
 
@@ -150,9 +152,10 @@ class CompassLayoutUse(unittest.TestCase):
         # When no tile covers the view, the tile hint is the one status line,
         # ahead of "Waiting for watch GPS" (the map is black for want of tiles).
         page = read(APPLE / "GS26Watch/CompassPage.swift")
-        self.assertIn("tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user)", page)
+        # Only a "No compass" notice right after an orientation tap comes first.
+        self.assertIn(": tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user)", page)
         wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
-        self.assertIn("val hint = tileHint?.let { it to Amber } ?: userHint", wear)
+        self.assertIn("val hint = notice ?: tileHint?.let { it to Amber } ?: userHint", wear)
 
     def test_view_tiles_never_wait_for_a_watch_gps_fix(self):
         """Without a watch fix the map is centred on the selected target (the
@@ -190,14 +193,16 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("self.tiles.put(data, key: key", fetch)
         self.assertIn('tileLog.info("direct tile', fetch)
         self.assertIn('tileLog.info("tile fetch skipped:', fetch)
-        self.assertIn("TileSource.of(provision: direct.provision, stationBase: phoneSnapshot?.station?.base)", link)
+        # With the phone's trust for that station (pinned certificate, else its skip).
+        self.assertIn("TileSource.of(provision: direct.provision, stationBase: station?.base,\n"
+                      "                             tlsSHA256: station?.tlsSHA256, skipTLS: station?.skipTLS ?? false)", link)
         direct = read(APPLE / "GS26Watch/DirectLink.swift")
         tile = direct[direct.index("func fetchTile("):direct.index("// MARK: Actions")]
         # The token only when the source has one; the outcome is classified in WatchCore.
         self.assertIn("if let token = source.token {", tile)
         self.assertIn("TileFetchOutcome.of(status: status", tile)
         wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/PhoneLink.kt")
-        self.assertIn("TileSource.of(direct.state.value.provision, _state.value.snapshot?.station?.base)", wear)
+        self.assertIn("TileSource.of(direct.state.value.provision, station?.base, station?.tlsSha256, station?.skipTls ?: false)", wear)
         wfetch = wear[wear.index("suspend fun fetchMissingTiles("):]
         wfetch = wfetch[:wfetch.index("\n    }\n")]
         self.assertIn("direct.fetchTile(key, source)", wfetch)

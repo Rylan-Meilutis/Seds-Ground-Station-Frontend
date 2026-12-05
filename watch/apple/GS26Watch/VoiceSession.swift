@@ -258,7 +258,7 @@ final class VoiceSession: NSObject, ObservableObject {
                 fail("Set up the direct link on the phone.")
                 return
             }
-            trust.insecureHost = provision.skipTLS ? URL(string: provision.base)?.host : nil
+            trust.provisionRule = StationTrust.of(base: provision.base, sha256: nil, skipTLS: provision.skipTLS)
             let task = urlSession.webSocketTask(with: url)
             task.maximumMessageSize = 64 * 1024
             socket = task

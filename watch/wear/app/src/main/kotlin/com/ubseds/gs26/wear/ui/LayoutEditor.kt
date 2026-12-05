@@ -261,7 +261,7 @@ private fun EditorScreen(
     BackHandler { if (changed) asking = ASK_DISCARD else onClose() }
 
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = false)) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = false)) {
         item { ListHeader { Text(title) } }
         for (list in lists) {
             val ids = values[list.key].orEmpty()
@@ -380,7 +380,7 @@ private fun EditRow(
 private fun AddList(title: String, entries: List<AddEntry>, onPick: (String) -> Unit, onCancel: () -> Unit) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val groups = entries.map { it.group }.distinct()
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = false)) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = false)) {
         item { ListHeader { Text(title) } }
         if (entries.isEmpty()) item { Text("Nothing more to add", fontSize = 12.sp, color = Dim) }
         for (group in groups) {
@@ -407,7 +407,7 @@ private fun AddList(title: String, entries: List<AddEntry>, onPick: (String) -> 
 @Composable
 private fun Ask(save: Boolean, what: String, onSave: () -> Unit, onDiscard: () -> Unit, onKeep: () -> Unit) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize().clearOfWatchChrome(pageDots = false)) {
+    ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = fullScreenListPadding(pageDots = false)) {
         item {
             Text(
                 if (save) "Save $what?" else "Discard your changes?",

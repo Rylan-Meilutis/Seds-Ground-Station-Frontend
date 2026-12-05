@@ -12,12 +12,19 @@
 // manifest goes out with transferUserInfo (key "gs26_map", replacing an
 // older queued one) and each tile with transferFile (metadata
 // {"gs26_tile": "z/x/y", "set": id}). A new manifest cancels queued file
-// transfers for tiles that left the set.
+// transfers for tiles that left the set. While the watch app is reachable
+// both also go out at once with sendMessage (the tile's bytes inline, up to
+// kMaxLiveTileBytes), falling back to the queued transfer on any error:
+// queued transfers can wait a long time (and in the simulators may never
+// arrive), which left the watch saying "phone sent none yet".
 #import <Foundation/Foundation.h>
 #import <WatchConnectivity/WatchConnectivity.h>
 
 static const NSUInteger kMaxQueued = 32;
 static const NSUInteger kMaxMessageBytes = 32 * 1024;
+// Largest tile sent inline with sendMessage (its payload limit is about
+// 64 KB); larger ones go with transferFile only.
+static const unsigned long long kMaxLiveTileBytes = 48 * 1024;
 // isReachable drops for a moment now and then while the watch app stays
 // open (often in the simulators). A drop shorter than this is not reported,
 // so the phone's link status and publish rate do not flap. Rust applies the
@@ -190,6 +197,19 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
       if (key && ![keep containsObject:key]) [transfer cancel];
     }
   }
+  if (session.isReachable) {
+    NSLog(@"GS26 watch: map manifest sent live (%lu tiles)", (unsigned long)keep.count);
+    [session sendMessage:@{@"gs26_map" : manifest}
+            replyHandler:nil
+            errorHandler:^(NSError *error) {
+              NSLog(@"GS26 watch: live map manifest failed (%@); queued", error.localizedDescription);
+              dispatch_async(dispatch_get_main_queue(), ^{
+                [session transferUserInfo:@{@"gs26_map" : manifest}];
+              });
+            }];
+    return;
+  }
+  NSLog(@"GS26 watch: map manifest queued (%lu tiles)", (unsigned long)keep.count);
   [session transferUserInfo:@{@"gs26_map" : manifest}];
 }
 
@@ -205,7 +225,24 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
     if ([transfer.file.metadata[@"gs26_tile"] isEqualToString:key]) return;
   }
   if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return;
-  [session transferFile:[NSURL fileURLWithPath:path] metadata:metadata];
+  NSURL *url = [NSURL fileURLWithPath:path];
+  unsigned long long size =
+      [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil] fileSize];
+  NSData *bytes = (session.isReachable && size > 0 && size <= kMaxLiveTileBytes)
+                      ? [NSData dataWithContentsOfFile:path]
+                      : nil;
+  if (bytes != nil) {
+    [session sendMessage:@{@"gs26_tile" : key, @"set" : set, @"gs26_tile_data" : bytes}
+            replyHandler:nil
+            errorHandler:^(NSError *error) {
+              NSLog(@"GS26 watch: live tile %@ failed (%@); queued", key, error.localizedDescription);
+              dispatch_async(dispatch_get_main_queue(), ^{
+                [session transferFile:url metadata:metadata];
+              });
+            }];
+    return;
+  }
+  [session transferFile:url metadata:metadata];
 }
 
 - (void)flushTiles:(WCSession *)session {

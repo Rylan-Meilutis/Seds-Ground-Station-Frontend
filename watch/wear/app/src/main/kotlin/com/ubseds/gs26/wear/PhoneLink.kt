@@ -150,6 +150,8 @@ class PhoneLink private constructor(context: Context) :
      */
     val stationTileOutcome: StateFlow<TileFetchOutcome?> = _stationTileOutcome.asStateFlow()
     @Volatile private var stationTileBase: String? = null
+    /** The pin [stationTileOutcome] was answered under (a new pin asks again). */
+    @Volatile private var stationTilePin: String? = null
     private var tileSkipReason: String? = null
 
     /**
@@ -159,7 +161,12 @@ class PhoneLink private constructor(context: Context) :
      * anyone), so the map is not black while the phone is away and no
      * direct link is provisioned.
      */
-    fun tileSource(): TileSource? = TileSource.of(direct.state.value.provision, _state.value.snapshot?.station?.base)
+    fun tileSource(): TileSource? {
+        // With the phone's trust for that station's certificate
+        // (`station.tls_sha256`, else `station.skip_tls`, that host only).
+        val station = _state.value.snapshot?.station
+        return TileSource.of(direct.state.value.provision, station?.base, station?.tlsSha256, station?.skipTls ?: false)
+    }
 
     /** Both tile paths for the map hint and the settings line ("No map tiles: phone not reachable, station not set up"). */
     fun tileSources(nowMs: Long): TileSources {
@@ -195,11 +202,14 @@ class PhoneLink private constructor(context: Context) :
             if (skip != null) Log.i(TAG, "tile fetch skipped: $skip")
         }
         if (skip != null || source == null) return
-        if (source.base != stationTileBase) {
+        if (source.base != stationTileBase || source.tlsSha256 != stationTilePin) {
             stationTileBase = source.base
+            stationTilePin = source.tlsSha256
             _stationTileOutcome.value = null
             tileMisses.clear()
-            Log.i(TAG, "tile source: ${source.base} ${if (source.token == null) "without a token (phone snapshot)" else "with the watch token"}")
+            val trust = source.tlsSha256?.let { "pinned certificate sha256 ${it.take(12)}…" }
+                ?: if (source.skipTls) "TLS verification skipped for this host (phone setting)" else "system TLS verification"
+            Log.i(TAG, "tile source: ${source.base} ${if (source.token == null) "without a token (phone snapshot)" else "with the watch token"}, $trust")
         }
         val now = System.currentTimeMillis()
         val wanted = keys.filter { !tiles.has(it) && (tileMisses[it]?.let { t -> now - t > 60_000 } ?: true) }

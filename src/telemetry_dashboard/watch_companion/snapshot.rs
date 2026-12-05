@@ -324,11 +324,9 @@ fn station_target(
     };
     Some(Target {
         id,
-        label: if fix.manual {
-            format!("{label} (saved)")
-        } else {
-            label.to_string()
-        },
+        // The name alone; a saved position is marked by `fallback`, which
+        // the watches show as a small "Saved position" line under it.
+        label: label.to_string(),
         lat: fix.latitude,
         lon: fix.longitude,
         alt_m: fix.altitude_m.filter(|a| a.is_finite()),
@@ -466,6 +464,8 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
             link: "connected",
             address: String::new(),
             base: String::new(),
+            tls_sha256: String::new(),
+            skip_tls: false,
             telemetry_age_ms: Some(400),
         },
         account,
@@ -536,6 +536,8 @@ mod tests {
                 link: "connected",
                 address: "rrls.local:3000".into(),
                 base: "http://rrls.local:3000".into(),
+                tls_sha256: String::new(),
+                skip_tls: false,
                 telemetry_age_ms: Some(500),
             },
             account: Account {
@@ -732,7 +734,7 @@ mod tests {
         let gs = &s.targets[1];
         assert_eq!(
             (gs.label.as_str(), gs.fallback, gs.stale, gs.age_ms),
-            ("Ground station (saved)", true, false, 0)
+            ("Ground station", true, false, 0)
         );
         assert_eq!(s.items["rocket_fix_age"].text, "31s");
         let json = serde_json::to_value(&s).unwrap();

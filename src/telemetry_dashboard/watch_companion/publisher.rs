@@ -305,6 +305,8 @@ fn station(ws_connected: bool) -> Station {
     let status = crate::auth::current_status();
     let telemetry_age_ms =
         newest_telemetry_ms().map(|t| current_wallclock_ms().saturating_sub(t).max(0));
+    let base = crate::telemetry_dashboard::UrlConfig::base_http();
+    let trust = super::station_trust::station_trust(&base);
     Station {
         name: crate::auth::station_name(),
         role: status.station_role.unwrap_or_else(|| "primary".into()),
@@ -312,10 +314,10 @@ fn station(ws_connected: bool) -> Station {
             ws_connected,
             crate::telemetry_dashboard::DASHBOARD_HAS_CONNECTED.load(Ordering::Relaxed),
         ),
-        address: super::phone_status::station_address(
-            &crate::telemetry_dashboard::UrlConfig::base_http(),
-        ),
-        base: super::phone_status::station_base(&crate::telemetry_dashboard::UrlConfig::base_http()),
+        address: super::phone_status::station_address(&base),
+        base: super::phone_status::station_base(&base),
+        tls_sha256: trust.tls_sha256,
+        skip_tls: trust.skip_tls,
         telemetry_age_ms,
     }
 }
@@ -737,6 +739,34 @@ mod tests {
         assert_eq!(value["station"]["link"], "connecting");
         assert_eq!(value["station"]["address"], "gs.local:3000");
         assert_eq!(value["station"]["base"], "https://gs.local:3000");
+        // A station the phone verifies normally: no pin, no skip, and the
+        // station block carries no credential of any kind.
+        assert_eq!(value["station"]["tls_sha256"], "");
+        assert_eq!(value["station"]["skip_tls"], false);
+        let mut keys: Vec<&str> = value["station"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "address",
+                "base",
+                "link",
+                "name",
+                "role",
+                "skip_tls",
+                "telemetry_age_ms",
+                "tls_sha256"
+            ]
+        );
+        let text = value["station"].to_string().to_ascii_lowercase();
+        for secret in ["token", "bearer", "password", "authorization"] {
+            assert!(!text.contains(secret), "{secret} in {text}");
+        }
         // Pages and settings travel too, so the watch can lay out its pages.
         assert!(!value["pages"].as_array().unwrap().is_empty());
         let sign_in = no_station_snapshot(

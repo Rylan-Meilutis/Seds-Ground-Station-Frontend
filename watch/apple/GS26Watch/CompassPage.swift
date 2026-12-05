@@ -27,15 +27,19 @@ import WatchCore
 /// swipe does, as on other pages); a double tap zooms in one level at the
 /// finger (a single tap, the next target, waits for it). Dragging the
 /// orientation button around the face turns the map and stops following
-/// (watchOS has no two-finger rotation). The button at 9 o'clock shows north
-/// and switches north-up / heading-up (a tap keeps following). The button at
-/// 3 o'clock re-centres on the
-/// watch (while following: back to the fitted zoom). The watch dot carries
+/// (watchOS has no two-finger rotation). Both buttons sit on the right,
+/// stacked about the watch dot: the upper one shows north and switches
+/// north-up / heading-up (a tap keeps following; a map turned by hand goes
+/// back to north-up; without a compass it is dimmed and struck through, and
+/// a tap says "No compass · drag to turn" on the map for a moment). The
+/// lower one re-centres on the watch (while following: back to the fitted
+/// zoom). The watch dot carries
 /// a wedge for the way the watch faces and an arrow toward the target on
 /// screen. The text never crosses the buttons (WatchCore `CompassLayout`):
-/// above them one banner, the target name and one short status line
-/// (stale, saved position, predicted, and small icons for no map tiles and
-/// no compass); below them one hint, the distance and the bearing line,
+/// above them one banner, the target name (a saved station position adds a
+/// small "Saved position" line under it) and one short status line (stale,
+/// predicted, and small icons for no map tiles and no compass); below them
+/// one hint, the distance and the bearing line,
 /// each on a dark plate. Lines that do not fit a small screen are left out,
 /// least important first. Switching target returns to the fitted zoom.
 /// Without the map, a large arrow sits in the middle.
@@ -73,6 +77,10 @@ struct CompassPage: View {
     /// neighbours) or before the direct link was set up, or a tile the
     /// station did not serve yet, would otherwise never be asked for again.
     @State private var viewTiles: [String] = []
+    /// Until when the map says "No compass · drag to turn" (a tap on the
+    /// orientation button that had nothing to switch to).
+    @State private var noCompassNoticeUntil: Date?
+    private static let noticeSeconds: TimeInterval = 2.5
     /// While the map is on screen, missing view tiles are asked for again
     /// this often (each tile at most once a minute, `fetchMissingTiles`).
     private static let tileRetrySeconds: UInt64 = 10
@@ -375,10 +383,14 @@ struct CompassPage: View {
                         }
                 )
                 .accessibilityHidden(true)
+            // Both buttons on the right (WatchCore `CompassLayout.make`):
+            // orientation above locate, clear of the time and the page dots.
+            let buttonX = size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2
+            let half = CGFloat(Self.controls.step) / 2
             orientationButton(rotation: rotation, pivot: pivot, viewCenter: camera.viewCenter(user: follow) ?? center)
-                .position(x: CGFloat(Self.controls.leftMargin) + Self.controlSize / 2, y: pivot.y)
+                .position(x: buttonX, y: pivot.y - half)
             locateButton
-                .position(x: size.width - CGFloat(Self.controls.rightMargin) - Self.controlSize / 2, y: pivot.y)
+                .position(x: buttonX, y: pivot.y + half)
         }
         .coordinateSpace(name: Self.space)
     }
@@ -418,29 +430,51 @@ struct CompassPage: View {
                     turnFrom = value.location
                 }
                 .onEnded { _ in
-                    if turnFrom == nil { camera.tapOrientation(headingAvailable: heading != nil) }
+                    if turnFrom == nil { tapOrientation() }
                     turnFrom = nil
                 }
         )
     }
 
+    /// A tap: north-up / heading-up / back to north from a turn by hand
+    /// (WatchCore `MapCamera.tapOrientation`); without a compass it says
+    /// "No compass · drag to turn" on the map for a moment and a light
+    /// haptic marks that nothing could switch.
+    private func tapOrientation() {
+        let result = camera.tapOrientation(headingAvailable: heading != nil)
+        if result == .noCompass {
+            noCompassNoticeUntil = Date().addingTimeInterval(Self.noticeSeconds)
+            WKInterfaceDevice.current().play(.failure)
+        } else {
+            noCompassNoticeUntil = nil
+            WKInterfaceDevice.current().play(.click)
+        }
+    }
+
     private func orientationFace(rotation: Double) -> some View {
-        let headingUp = camera.headingUp(headingTrue: heading)
+        let look = camera.orientationButton(headingAvailable: heading != nil)
         return ZStack {
             Circle().fill(Color.black.opacity(0.75))
-            Circle().strokeBorder(headingUp ? Color.userBlue : Color.white.opacity(heading == nil ? 0.25 : 0.5),
-                                  lineWidth: headingUp ? 2 : 1)
+            Circle().strokeBorder(look == .headingUp ? Color.userBlue : Color.white.opacity(look == .noCompass ? 0.25 : 0.5),
+                                  lineWidth: look == .headingUp ? 2 : 1)
             Needle()
                 .padding(6)
                 .rotationEffect(.degrees(rotation))
+                .opacity(look == .noCompass ? 0.45 : 1)
+            if look == .noCompass {
+                // Struck through: no compass to turn heading-up with.
+                Image(systemName: "line.diagonal")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.7))
+                    .rotationEffect(.degrees(90))
+            }
         }
         .frame(width: Self.controlSize, height: Self.controlSize)
         .contentShape(Circle())
         .accessibilityElement()
-        .accessibilityLabel(headingUp ? "Heading up" : camera.orientation == .free ? "Map turned" : "North up")
-        .accessibilityHint(heading == nil ? "Heading up needs the compass" : "")
+        .accessibilityLabel(look.label)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { camera.tapOrientation(headingAvailable: heading != nil) }
+        .accessibilityAction { tapOrientation() }
     }
 
     /// Filled while following the watch; tap: re-centre and follow, or
@@ -465,6 +499,7 @@ struct CompassPage: View {
     private func wantedLines(_ t: TargetDisplay, banner: StatusLine?, status: String?, icons: [CompassIcon],
                              hint: MapHint?) -> [CompassLine] {
         var lines: [CompassLine] = [.title, .distance, .bearing]
+        if t.savedPosition { lines.append(.subtitle) }
         if banner != nil { lines.append(.banner) }
         if status != nil || !icons.isEmpty { lines.append(.status) }
         if hint != nil { lines.append(.hint) }
@@ -478,7 +513,6 @@ struct CompassPage: View {
     @ViewBuilder
     private func text(_ t: TargetDisplay, count: Int, onMap: Bool, user: UserPosition?, frame: MapFrame?,
                       banner: StatusLine?, screen: CompassScreen) -> some View {
-        let status = CompassLayout.statusText(stale: t.stale, savedPosition: t.savedPosition, predicted: t.predicted)
         let tileHint = frame.flatMap { frame in
             MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
                               cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center,
@@ -487,12 +521,16 @@ struct CompassPage: View {
         // On the map, one short line: why the map is black first (no tiles
         // for the view), else a hint that needs the user.
         let icons = onMap ? CompassLayout.icons(tileHint: nil, compass: location.headingAvailable) : []
-        let hint = onMap ? (tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user)) : nil
-        let wanted = onMap
-            ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
-                                     status: status != nil || !icons.isEmpty)
-            : wantedLines(t, banner: banner, status: status, icons: icons, hint: hint)
-        let layout = CompassLayout.make(screen: screen, controls: Self.controls, wanted: wanted)
+        // A tap on the orientation button without a compass says so for a
+        // moment, before anything else.
+        let notice = onMap && noCompassNoticeUntil.map { $0 > Date() } == true
+        let hint = onMap
+            ? (notice ? MapHint(OrientationButton.noCompassNotice, true)
+                : tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user))
+            : nil
+        let fitted = textLayout(t, onMap: onMap, banner: banner, icons: icons, hint: hint, screen: screen)
+        let status = fitted.status
+        let layout = fitted.layout
         ZStack {
             if !onMap, layout.rect(.title) != nil {
                 // Between the title rows and the distance rows.
@@ -517,6 +555,25 @@ struct CompassPage: View {
         }
     }
 
+    /// The lines that fit, and the status words: "Saved position" goes on
+    /// its own small line under the name, and into the status line only
+    /// when that line found no room (said once either way).
+    private func textLayout(_ t: TargetDisplay, onMap: Bool, banner: StatusLine?, icons: [CompassIcon],
+                            hint: MapHint?, screen: CompassScreen) -> (status: String?, layout: CompassLayout) {
+        func make(_ status: String?) -> CompassLayout {
+            let wanted = onMap
+                ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
+                                         status: status != nil || !icons.isEmpty, subtitle: t.savedPosition)
+                : wantedLines(t, banner: banner, status: status, icons: icons, hint: hint)
+            return CompassLayout.make(screen: screen, controls: Self.controls, wanted: wanted)
+        }
+        let status = CompassLayout.statusText(stale: t.stale, savedPosition: false, predicted: t.predicted)
+        let layout = make(status)
+        guard t.savedPosition, layout.dropped.contains(.subtitle) else { return (status: status, layout: layout) }
+        let folded = CompassLayout.statusText(stale: t.stale, savedPosition: true, predicted: t.predicted)
+        return (status: folded, layout: make(folded))
+    }
+
     /// One line, one line high (shrinks, then truncates).
     @ViewBuilder
     private func row(_ line: CompassLine, _ t: TargetDisplay, count: Int, onMap: Bool, banner: StatusLine?,
@@ -532,6 +589,12 @@ struct CompassPage: View {
                 if count > 1 { Image(systemName: "chevron.right.circle").font(.system(size: 11)) }
             }
             .onPlate(onMap)
+        case .subtitle:
+            if let subtitle = CompassLayout.subtitleText(savedPosition: t.savedPosition) {
+                Text(subtitle).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(onMap ? Color.onPlateSecondary : Color.secondary)
+                    .onPlate(onMap)
+            }
         case .status:
             HStack(spacing: 4) {
                 ForEach(icons, id: \.self) { icon in

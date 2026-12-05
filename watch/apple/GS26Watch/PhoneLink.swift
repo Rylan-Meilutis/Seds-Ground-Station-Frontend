@@ -40,6 +40,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private let directKey = "gs26_direct"
     private let mapKey = "gs26_map"
     private let tileKey = "gs26_tile"
+    /// A live tile's JPEG bytes (with `tileKey` and `set`).
+    private let liveTileDataKey = "gs26_tile_data"
 
     private enum Keys {
         static let snapshot = "gs26.snapshot.json"
@@ -71,6 +73,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     /// the station tiles come from changes.
     @Published private(set) var stationTileOutcome: TileFetchOutcome?
     private var stationTileBase: String?
+    /// The pin that `stationTileOutcome` was answered under (a new pin asks again).
+    private var stationTilePin: String?
     /// Why the last tile fetch was skipped, logged once per change.
     private var tileSkipReason: String?
     /// Voice chat relayed by the phone (docs/watch-companion.md "Phone
@@ -229,9 +233,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     /// tiles to anyone; the 4343920 simulator check had a 31 min old phone
     /// snapshot and no provisioning, so no path was left and the map stayed
     /// black). The phone's snapshot, not the direct status: only the phone
-    /// names the base.
+    /// names the base, and with it the phone's trust for that station's
+    /// certificate (`station.tls_sha256`, else `station.skip_tls`; the 66926ea Mac
+    /// simulator check failed every tile with -1202 on the station's
+    /// self-signed certificate, which the phone trusts).
     var tileSource: TileSource? {
-        TileSource.of(provision: direct.provision, stationBase: phoneSnapshot?.station?.base)
+        let station = phoneSnapshot?.station
+        return TileSource.of(provision: direct.provision, stationBase: station?.base,
+                             tlsSHA256: station?.tlsSHA256, skipTLS: station?.skipTLS ?? false)
     }
 
     /// Both tile paths for the map hint and the settings line ("No map
@@ -272,11 +281,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             if let skip { tileLog.info("tile fetch skipped: \(skip, privacy: .public)") }
         }
         guard skip == nil, let source else { return }
-        if source.base != stationTileBase {
+        if source.base != stationTileBase || source.tlsSHA256 != stationTilePin {
+            stationTilePin = source.tlsSHA256
             stationTileBase = source.base
             stationTileOutcome = nil
             tileMisses.removeAll()
-            tileLog.info("tile source: \(source.base, privacy: .public) \(source.token == nil ? "without a token (phone snapshot)" : "with the watch token", privacy: .public)")
+            let trust = source.tlsSHA256.map { "pinned certificate sha256 \($0.prefix(12))…" }
+                ?? (source.skipTLS ? "TLS verification skipped for this host (phone setting)" : "system TLS verification")
+            tileLog.info("tile source: \(source.base, privacy: .public) \(source.token == nil ? "without a token (phone snapshot)" : "with the watch token", privacy: .public), \(trust, privacy: .public)")
         }
         let now = currentTimeMs()
         let wanted = keys.filter { key in
@@ -531,8 +543,25 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        if message[voicePhoneToWatchKey] != nil || message[phoneToWatchKey] != nil {
+        if message[voicePhoneToWatchKey] != nil || message[phoneToWatchKey] != nil
+            || message[mapKey] != nil || message[tileKey] != nil {
             DispatchQueue.main.async { self.notePhoneHeardLive() }
+        }
+        // The map set and its tiles, sent live while this app is reachable
+        // (the queued transfers below are the fallback).
+        if let json = message[mapKey] as? String {
+            tileLog.info("map manifest from the phone (live, \(json.count) bytes)")
+            DispatchQueue.main.async {
+                self.tiles.apply(manifestJSON: json)
+                self.scheduleTileReport(after: 5)
+            }
+        }
+        if let key = message[tileKey] as? String, let data = message[liveTileDataKey] as? Data {
+            tileLog.info("phone tile \(key, privacy: .public): \(data.count) bytes (live)")
+            DispatchQueue.main.async {
+                self.tiles.put(data, key: key, settingsCap: self.settings?.map.capBytes)
+                self.scheduleTileReport(after: 5)
+            }
         }
         if let voice = message[voicePhoneToWatchKey] as? String {
             Task { @MainActor in self.voiceRelayHandler?(voice) }

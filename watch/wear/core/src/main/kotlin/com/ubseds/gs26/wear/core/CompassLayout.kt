@@ -9,10 +9,11 @@ import kotlin.math.sqrt
 // (docs/watch-companion.md "Compass"). Pure geometry, the same rules as
 // WatchCore `CompassLayout.swift` and the `compass_layout` vectors.
 //
-// The map's round buttons sit at 9 o'clock (orientation, with the north
-// needle) and 3 o'clock (pan above locate), centred on the watch dot. No text
-// may cross the band they occupy: the text goes into a top band (the banner,
-// the target name and one status line) and a bottom band (one hint, the
+// The map's two round buttons sit on the right, stacked about the watch
+// dot's height: the orientation button (with the north needle) above the
+// locate button. No text may cross the band they occupy: the text goes into
+// a top band (the banner, the target name, the small "Saved position" line
+// and one status line) and a bottom band (one hint, the
 // distance and the bearing line), each line one line high and as wide as the
 // round face allows at its height. Lines that do not fit are dropped, least
 // important first, so text never runs into a button.
@@ -35,11 +36,14 @@ enum class CompassLine(val key: String, val priority: Int, val top: Boolean) {
     /** The target name (tap for the next target). */
     TITLE("title", 1, true),
 
+    /** A small line under the name: "Saved position" for a saved (not live) station position. */
+    SUBTITLE("subtitle", 4, true),
+
     /** One short line: stale, saved position, predicted, and the no-tiles / no-compass icons. */
-    STATUS("status", 4, true),
+    STATUS("status", 5, true),
 
     /** One hint that needs the user (phone GPS, waiting for GPS, look around, calibrate). */
-    HINT("hint", 5, false),
+    HINT("hint", 6, false),
     DISTANCE("distance", 0, false),
 
     /** Bearing and fix age. */
@@ -66,6 +70,9 @@ data class CompassScreen(
     /** The watch dot and the buttons sit at the middle of the screen (Wear OS), not of the safe area. */
     val dotAtScreenCentre: Boolean = true,
 ) {
+    /** The map draws edge to edge: the whole screen, under the time and the page dots. */
+    val mapRect: LayoutRect get() = LayoutRect(0.0, 0.0, width, height)
+
     val dotY: Double get() = if (dotAtScreenCentre) height / 2 else height / 2 + (safeTop - safeBottom) / 2
 
     /** How far in from each side the shape is over the rows [y0]..[y1]. */
@@ -124,7 +131,7 @@ data class CompassLayout(
     companion object {
         /** Line heights in dp: one line each. */
         val WEAR_HEIGHTS: Map<CompassLine, Double> = mapOf(
-            CompassLine.BANNER to 14.0, CompassLine.TITLE to 17.0, CompassLine.STATUS to 13.0,
+            CompassLine.BANNER to 14.0, CompassLine.TITLE to 17.0, CompassLine.SUBTITLE to 12.0, CompassLine.STATUS to 13.0,
             CompassLine.HINT to 13.0, CompassLine.DISTANCE to 28.0, CompassLine.BEARING to 13.0,
         )
 
@@ -141,8 +148,8 @@ data class CompassLayout(
         ): CompassLayout {
             val cy = screen.dotY
             val s = controls.size
+            // Orientation above locate, both on the right.
             val buttons = listOf(
-                LayoutRect(controls.leftMargin, cy - s / 2, s, s),
                 LayoutRect(screen.width - controls.rightMargin - s, cy - controls.step / 2 - s / 2, s, s),
                 LayoutRect(screen.width - controls.rightMargin - s, cy + controls.step / 2 - s / 2, s, s),
             )
@@ -184,7 +191,13 @@ data class CompassLayout(
             return LayoutRect(inset, y, max(0.0, screen.width - 2 * inset), h)
         }
 
-        /** The status line's words: predicted, stale and saved position, short. */
+        /** The small line under the name: "Saved position" for a saved station position. */
+        fun subtitleText(savedPosition: Boolean): String? = if (savedPosition) "Saved position" else null
+
+        /**
+         * The status line's words: predicted, stale and saved position, short.
+         * The page passes [savedPosition] only when the subtitle found no room.
+         */
         fun statusText(stale: Boolean, savedPosition: Boolean, predicted: Boolean): String? {
             val parts = mutableListOf<String>()
             if (predicted) parts += "Predicted"
@@ -201,8 +214,15 @@ data class CompassLayout(
          * position, predicted, the no-tiles / no-compass icons), else the
          * bearing. The map stays full-bleed; nothing else is drawn over it.
          */
-        fun mapLines(banner: Boolean, distanceKnown: Boolean, hint: Boolean, status: Boolean): List<CompassLine> = buildList {
+        fun mapLines(
+            banner: Boolean,
+            distanceKnown: Boolean,
+            hint: Boolean,
+            status: Boolean,
+            subtitle: Boolean = false,
+        ): List<CompassLine> = buildList {
             add(CompassLine.TITLE)
+            if (subtitle) add(CompassLine.SUBTITLE)
             if (banner) add(CompassLine.BANNER)
             if (distanceKnown) add(CompassLine.DISTANCE)
             when {

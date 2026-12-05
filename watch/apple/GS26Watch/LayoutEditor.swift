@@ -150,7 +150,7 @@ struct AddList: View {
                 }
             }
         }
-        .scrollFade()
+        .fullScreenList(pageDots: false)
         .navigationTitle(title)
     }
 }
@@ -250,7 +250,7 @@ struct DashboardEditor: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .scrollFade()
+            .fullScreenList(pageDots: false)
             .navigationTitle("Dashboard")
             .modifier(EditorToolbar(changed: changed, what: "the dashboard", save: save))
         }
@@ -316,7 +316,7 @@ struct DataCardsEditor: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .scrollFade()
+            .fullScreenList(pageDots: false)
             .navigationTitle("Data cards")
             .navigationDestination(item: $openCard) { id in
                 CardRowsEditor(title: title(id), rows: Binding(
@@ -390,7 +390,7 @@ struct CardRowsEditor: View {
                 }
             }
         }
-        .scrollFade()
+        .fullScreenList(pageDots: false)
         .navigationTitle(title)
     }
 }

@@ -37,6 +37,42 @@ public struct UserPosition: Equatable {
 /// without follow (panned away). `zoomOffset` is zoom levels from the
 /// zoom fitted to the target (the crown changes it).
 ///
+/// What a tap on the map's orientation button did.
+public enum OrientationTap: String, Equatable {
+    /// The map turns with the watch's heading (and follows the watch).
+    case headingUp = "heading_up"
+    /// Back to north-up (from heading-up or a turn by hand).
+    case northUp = "north_up"
+    /// Nothing to switch to: no heading. The page says "No compass" for a
+    /// moment; dragging the button around still turns the map by hand.
+    case noCompass = "no_compass"
+}
+
+/// The orientation button's look.
+public enum OrientationButton: String, Equatable {
+    /// Heading-up in effect: blue ring.
+    case headingUp = "heading_up"
+    /// North-up, heading-up available.
+    case northUp = "north_up"
+    /// Turned by hand: the needle shows north; a tap resets to north-up.
+    case turned
+    /// North-up without a heading: dimmed, struck through, "No compass".
+    case noCompass = "no_compass"
+
+    /// Spoken label and the short notice after a tap without a compass.
+    public var label: String {
+        switch self {
+        case .headingUp: return "Heading up. Tap for north up"
+        case .northUp: return "North up. Tap for heading up"
+        case .turned: return "Map turned by hand. Tap for north up"
+        case .noCompass: return "No compass. North up; drag the button around to turn the map"
+        }
+    }
+
+    /// The notice shown for a moment after a tap that could not switch.
+    public static let noCompassNotice = "No compass · drag to turn"
+}
+
 /// Gestures as on the phone's maps (docs/backend-contract.md §12): panning
 /// and turning by hand stop following; zooming keeps it (about the watch,
 /// which stays in the middle); switching orientation with the button keeps
@@ -161,16 +197,36 @@ public struct MapCamera: Equatable {
 
     /// The orientation button: north-up to heading-up (with a compass; it
     /// follows the watch again), heading-up or free to north-up. Switching
-    /// orientation is not a turn by hand: a tap keeps following.
-    public mutating func tapOrientation(headingAvailable: Bool) {
+    /// orientation is not a turn by hand: a tap keeps following. Without a
+    /// heading (no compass, as in the simulator) heading-up cannot be
+    /// chosen: the tap answers `noCompass` (the page shows "No compass" for
+    /// a moment), and a map turned by hand still resets to north. Returns
+    /// what the tap did (`orientation_tap` vectors).
+    @discardableResult
+    public mutating func tapOrientation(headingAvailable: Bool) -> OrientationTap {
         switch orientation {
         case .north:
-            guard headingAvailable else { return }
+            guard headingAvailable else { return .noCompass }
             orientation = .heading
             follow = true
             center = nil
-        case .heading, .free:
+            return .headingUp
+        case .heading:
             orientation = .north
+            // Heading-up without a heading was drawn north-up already.
+            return headingAvailable ? .northUp : .noCompass
+        case .free:
+            orientation = .north
+            return .northUp
+        }
+    }
+
+    /// What the orientation button shows.
+    public func orientationButton(headingAvailable: Bool) -> OrientationButton {
+        switch orientation {
+        case .free: return .turned
+        case .heading where headingAvailable: return .headingUp
+        default: return headingAvailable ? .northUp : .noCompass
         }
     }
 

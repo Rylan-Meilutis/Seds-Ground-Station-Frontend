@@ -17,8 +17,10 @@ import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectProvision
 import com.ubseds.gs26.wear.core.Protocol
 import com.ubseds.gs26.wear.core.Snapshot
+import com.ubseds.gs26.wear.core.StationTrust
 import com.ubseds.gs26.wear.core.TileFetchOutcome
 import com.ubseds.gs26.wear.core.TileSource
+import com.ubseds.gs26.wear.core.TrustDecision
 import com.ubseds.gs26.wear.core.actionOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +34,15 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.X509TrustManager
@@ -184,12 +189,9 @@ class DirectLink private constructor(context: Context) {
                     readTimeout = 8_000
                     source.token?.let { setRequestProperty("Authorization", "Bearer $it") }
                     setRequestProperty("Accept", "image/jpeg")
-                    val p = _state.value.provision
-                    if (this is HttpsURLConnection && source.skipTls && p != null &&
-                        url.toHttpHost() == p.address.substringBefore(':')
-                    ) {
-                        trustThisStation(this)
-                    }
+                    // The phone's trust for this station (pinned certificate,
+                    // else a skip for that host only); other hosts as usual.
+                    if (this is HttpsURLConnection) applyStationTrust(this, source.trust)
                 }
                 val status = conn.responseCode
                 if (status != 200) return@withContext null to TileFetchOutcome.of(status, 0, null)
@@ -211,7 +213,8 @@ class DirectLink private constructor(context: Context) {
             } catch (e: UnknownHostException) {
                 null to TileFetchOutcome.Failed("host not found")
             } catch (e: SSLException) {
-                null to TileFetchOutcome.Failed("TLS certificate not trusted")
+                Log.w(TAG, "station certificate not trusted for tiles: ${e.message}")
+                null to TileFetchOutcome.of(null, 0, "TLS certificate not trusted", untrusted = true)
             } catch (e: IOException) {
                 null to TileFetchOutcome.Failed(e.message ?: "network error")
             } catch (e: RuntimeException) {
@@ -235,9 +238,7 @@ class DirectLink private constructor(context: Context) {
                 useCaches = false
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
-                if (this is HttpsURLConnection && p.skipTls && url.toHttpHost() == p.address.substringBefore(':')) {
-                    trustThisStation(this)
-                }
+                if (this is HttpsURLConnection) applyStationTrust(this, StationTrust.of(p.base, null, p.skipTls))
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
@@ -264,24 +265,48 @@ class DirectLink private constructor(context: Context) {
         }
     }
 
-    private fun String.toHttpHost(): String = runCatching { URL(this).host }.getOrDefault("")
-
     /**
-     * The phone's "skip TLS verification" setting for this station: accept
-     * its certificate without verification, for this one host only.
+     * Applies the phone's trust for one station (core [StationTrust],
+     * docs/watch-companion.md "Station trust") to a connection to that host
+     * and port only: with a pinned SHA-256 only the certificate whose leaf
+     * hash matches is accepted (any other is refused, even one the system
+     * trusts); with a skip (the phone skips verification there and knows no
+     * fingerprint) any certificate of that host. Any other connection keeps
+     * the system's verification: nothing is changed globally.
      */
-    @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager", "BadHostnameVerifier")
-    private fun trustThisStation(conn: HttpsURLConnection) {
-        val trustAll = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+    @SuppressLint("CustomX509TrustManager", "BadHostnameVerifier")
+    private fun applyStationTrust(conn: HttpsURLConnection, rule: StationTrust?) {
+        rule ?: return
+        val host = conn.url.host.lowercase()
+        val port = conn.url.port.takeIf { it > 0 } ?: conn.url.defaultPort
+        if (host != rule.host || port != rule.port) return
+        val system = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            .apply { init(null as KeyStore?) }
+            .trustManagers.filterIsInstance<X509TrustManager>().first()
+        val pinning = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
+                system.checkClientTrusted(chain, authType)
+
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val presented = chain.firstOrNull()?.encoded?.let { sha256Hex(it) }
+                when (rule.decide(host, port, presented)) {
+                    TrustDecision.ACCEPT -> Unit
+                    TrustDecision.REJECT -> throw CertificateException("not the certificate the phone trusts for $host")
+                    TrustDecision.SYSTEM_DEFAULT -> system.checkServerTrusted(chain, authType)
+                }
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
         }
-        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustAll), null) }
-        val host = conn.url.host
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(pinning), null) }
         conn.sslSocketFactory = ctx.socketFactory
-        conn.setHostnameVerifier { name, _ -> name == host }
+        // The certificate was accepted above for exactly this host (pinned or
+        // the phone's skip); a self-signed one need not name it.
+        conn.setHostnameVerifier { name, _ -> name.equals(host, ignoreCase = true) }
     }
+
+    private fun sha256Hex(der: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(der).joinToString("") { "%02x".format(it) }
 
     companion object {
         private const val TAG = "GsDirectLink"

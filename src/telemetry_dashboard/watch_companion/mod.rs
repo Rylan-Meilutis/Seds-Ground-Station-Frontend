@@ -26,6 +26,7 @@ pub(crate) mod search_relay;
 pub(crate) mod settings;
 mod settings_section;
 pub(crate) mod snapshot;
+pub(crate) mod station_trust;
 pub(crate) mod watch_app;
 // Native phone apps only: the browser build has no watch to relay for.
 #[cfg(not(target_arch = "wasm32"))]

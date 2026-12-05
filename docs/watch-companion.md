@@ -79,7 +79,9 @@ The dashboard publisher samples the dashboard's existing state (flight state, la
 clock, latest telemetry rows, board status, WebSocket state) and polls
 `GET /api/antenna/status` (already used by antenna aiming) for the rocket,
 GroundStation and RRLS fixes. That endpoint labels saved positions with
-`manual: true`; the watch shows them as "saved position". No new telemetry
+`manual: true` (`targets[].fallback`); the target keeps its plain name
+("Ground station", never "Ground station (saved)") and the watches show a
+small "Saved position" line under it. No new telemetry
 endpoint is needed.
 
 ### Rates (battery)
@@ -584,7 +586,12 @@ Snapshot (phone → watch), abridged:
   `scheme://host[:port]` of the same station (no credentials, path, query
   or fragment; empty when none is chosen or the phone's address is not an
   http(s) URL), where a watch without a provisioned direct link fetches its
-  map tiles ("Tile paths"). `seq` only grows, across both publishers.
+  map tiles ("Tile paths"). `station.tls_sha256` (lower-case hex SHA-256 of
+  the station's HTTPS leaf certificate, DER) and `station.skip_tls` carry
+  the phone's trust for that station to the watch ("Station trust"); both
+  are empty / false for an http station or one the phone verifies
+  normally. No credential travels in the `station` block. `seq` only grows,
+  across both publishers.
 * `items` holds every registry item; a missing value has `text:"--"`,
   `level:"unknown"`. `level` is `normal|warn|alert|unknown`.
 * `clock.kind` is `idle|tminus|tplus`. The watch shows `T- MM:SS` counting
@@ -751,37 +758,40 @@ Both watches use the same pages and the same logic, checked against the
   link turns on by itself once the phone is signed in. With the phone
   signed in but no token yet it shows the choice and "Setting up with the
   station…" (`direct_link_setting` vectors, `DirectLinkRow`).
-* Layout: nothing draws behind the time and title or the page dots
-  (Apple: an opaque navigation bar and content clipped above the page
-  indicator; Wear: lists clipped below the time text and, on the tabs,
-  above the page dots; both `clearOfWatchChrome`). Applies to Settings, the
-  Dashboard, Data and Search tabs, the cycle footer and (Wear) the layout
-  editors.
+* Layout: the lists use the whole screen and scroll behind the time and
+  the page dots, dimmed there by the system's scroll edge effect; only the
+  resting position is inset ("Scrolling lists"). Applies to Settings, the
+  Dashboard, Data and Search tabs, the items pages and the layout editors.
 
 ### Scrolling lists
 
-Every scrolling watch list ends in a bottom fade instead of a hard edge
-(WatchCore `ScrollFade`, Wear core `ScrollFade`, `scroll_fade` vectors):
-the last 12 pt / dp above the page dots (or the screen edge) fade the
-content from opaque to clear, so the row at the edge is never cut through
-the middle of its text. The 4343920 simulator check showed "Connected to"
-on the Dashboard and "Altitude" on the Data tab sliced in half at the clip
-above the page dots; on Wear the ScalingLazyColumn's own edge scaling only
-dimmed that row to half, still cut at the same clip. One rule everywhere
-(a fade, not snapping rows): the fade is `min(12, height / 2)`, the mask
-stays opaque down to `(height - fade) / height`.
+Every scrolling watch list uses the entire screen: its content scrolls up
+behind the time and down behind the page dots, and the system's scroll
+edge effect dims and softens what passes under them, so the time and the
+dots stay readable. Only the resting position is inset (WatchCore
+`ListInsets`, Wear core `ListInsets`, `list_insets` vectors), so the first
+row rests below the time and the last above the page dots and nothing
+tappable sits under them at rest. No clip, no mask, no opaque bar. Build
+66926ea had clipped each list to a box between the time and the page dots
+with a hand-made 12 pt bottom fade, which left the Flight card fading out
+at about 60 % of the screen height (State, T-clock, then Altitude already
+fading).
 
-* Apple Watch: `clearOfWatchChrome()` (Dashboard, Data, Search, Settings)
-  applies `scrollFade()` to the list above the page-dot inset; the items
-  pages, the layout editors and the settings sub-lists (Tabs, Cycle items,
-  Targets) apply `scrollFade()` themselves. The list also scrolls 12 pt
-  further (`contentMargins(.bottom, …, for: .scrollContent)`) so its last
-  row comes out of the fade. The Actions tab pages its grid and is not a
-  scrolling list.
-* Wear OS: `Modifier.clearOfWatchChrome` (every ScalingLazyColumn) clips
-  and then fades the bottom with an offscreen layer and a `DstIn`
-  gradient; the ScalingLazyColumn already lets its last item scroll to the
-  middle.
+* Apple Watch: `fullScreenList()` (Dashboard, Data, Search, Settings) and
+  `fullScreenList(pageDots: false)` (the layout editors and the settings
+  sub-lists: Tabs, Cycle items, Targets) on the `ScrollView` / `List`. The
+  scroll view keeps the safe area as its content insets (first row below
+  the time) and adds `contentMargins(.bottom, 14, for: .scrollContent)`
+  above the page dots of a root tab; on watchOS 26
+  `scrollEdgeEffectStyle(.soft, for: [.top, .bottom])` gives the system edge
+  effect (earlier releases keep their default edges). The items pages use
+  `fullScreenList()` too. The Actions tab pages its grid and keeps its own
+  sizing (no button under the time or the dots).
+* Wear OS: every ScalingLazyColumn fills its page (`Modifier.fillMaxSize()`)
+  with `contentPadding = fullScreenListPadding(pageDots)` (top 26 dp below
+  the time text; bottom 16 dp above the page dots, 10 dp without), and its
+  own edge scaling and fading dims the rows passing under the time and the
+  dots; `TimeText` and the page dots draw over it.
 
 ## Watch tabs
 
@@ -1093,13 +1103,23 @@ settings) but never got a tile.
     earlier the watches kept following while turned by hand. The button's
     tap, which switches north-up / heading-up rather than turning freely,
     keeps following.
-  * Buttons (28 pt/dp, dark, where no text sits): at 9 o'clock the
-    orientation button shows north on screen (red tip), blue ring while
-    heading-up, a faint ring while there is no heading; tap: north-up →
+  * Buttons (28 pt/dp, dark, where no text sits): both on the right,
+    stacked about the watch dot one 34 pt/dp step apart (orientation above
+    locate), clear of the time and the page dots on every watch size
+    (`MapScreenLayoutTests`, `MapScreenLayoutTest`). Earlier the orientation
+    button sat at 9 o'clock and locate at 3 o'clock. The orientation button
+    shows north on screen (red tip), blue ring while heading-up; tap
+    (`MapCamera.tapOrientation`, `orientation_tap` vectors): north-up →
     heading-up (only with a heading; follows again), heading-up or free →
-    north-up; drag it around the face to turn the map. At 3 o'clock the
-    locate button, filled blue while following; tap: re-centre and follow,
-    or while following back to the fitted zoom. There is no pan button on
+    north-up; drag it around the face to turn the map. Without a heading
+    (no compass, as in the simulators) it is dimmed and struck through
+    ("No compass"), and a tap, which has nothing to switch to, says "No
+    compass · drag to turn" on the map's status line for 2.5 s (with a
+    haptic); a map turned by hand still resets to north-up, so the button
+    always does something visible. Build 66926ea's tap returned early
+    without a heading and changed nothing. The locate button, filled blue
+    while following; tap: re-centre and follow, or while following back to
+    the fitted zoom. There is no pan button on
     either watch (Wear OS had one, with a pan mode, until the map panned
     directly).
   * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
@@ -1205,14 +1225,16 @@ settings) but never got a tile.
   map buttons (WatchCore `CompassLayout`, Wear core `CompassLayout.kt`,
   `compass_layout` vectors at 40, 41, 45 and 46 mm and on 192, 213 and
   227 dp round faces). On the map (`CompassLayout.mapLines`, both
-  platforms): the target name (a › when there are more targets) and one
-  link banner (the first of DEMO, the station, the phone link, the direct
+  platforms): the target name (a › when there are more targets), for a
+  saved station position a small "Saved position" line right under it
+  (`CompassLine.subtitle`; it goes into the status line instead only when
+  its own line found no room), and one link banner (the first of DEMO, the station, the phone link, the direct
   link; the other pages stack them all) above the buttons; below them the
   distance once it is known, and at most one short status line: when no
   tile covers the view, the tile hint ("No map tiles yet", "Map tiles: 3 of
   40 received", …: why the map is black comes first), else a hint that
   needs the user (phone GPS, waiting for GPS, look around, calibrate), else
-  "Stale · saved position" / "Predicted" (with the small struck-through
+  "Stale" / "Predicted" (with the small struck-through
   no-compass icon), else the bearing · fix-age line (`bearing_line`
   vectors): "152° SE true · fix 1s" ("mag" for magnetic north). While the
   watch has no fix there is no "--" distance and no bearing, only the hint.
@@ -1222,7 +1244,10 @@ settings) but never got a tile.
   42 pt down (the time reaches about 41 pt) and ends at least 26 pt above
   the bottom (the page dots, about 25 pt), at fixed point sizes;
   `ActionsLockTests.testMapTextClearsTheClockAndThePageDots` checks every
-  watch size. The band of
+  watch size. The map itself fills the whole screen edge to edge on both
+  watches (behind the time and the page dots; `CompassScreen.mapRect`);
+  only the buttons, the title and the hint text are inset, each line on a
+  dark plate so it reads over imagery. The band of
   the buttons and the watch dot stays clear of text. Each line is one line
   high and as wide as the screen allows at its height (it shrinks, then
   truncates); on a small screen the hint, then the status line go first,
@@ -1264,7 +1289,8 @@ settings) but never got a tile.
   `docs/backend/watch-direct.md`) and its TLS exception; without one, the
   station the phone's last snapshot names (`station.base`) with no token
   (the station serves tiles without a login, the same public imagery its
-  web map loads). The view's tiles are asked for when
+  web map loads) and the phone's trust for its certificate ("Station
+  trust"). The view's tiles are asked for when
   the view changes and, while the map page is on screen, again every 10 s
   while some are missing, so a still view gets its tiles too: without a
   watch fix the map is centred on the selected target (the saved ground
@@ -1283,8 +1309,10 @@ settings) but never got a tile.
   snapshot), "phone not connected to a station", "phone sent none yet".
   Station: "station not set up" (no provisioned direct link and no
   `station.base` from the phone), "loading from the station", "station has
-  none here" (204/404), "station unreachable" ("(timed out)", "(not
-  allowed)", "(HTTP 500)", … in settings). The 4343920 simulator check had
+  none here" (204/404), "station certificate not trusted" (the certificate
+  is not the one the phone pinned, or not valid and the phone gave no
+  exception), "station unreachable" ("(timed out)", "(not allowed)", "(HTTP
+  500)", … in settings). The 4343920 simulator check had
   a 31 min old phone snapshot ("Updating · last data 31m 24s ago"), no
   provisioned direct link ("Voice not set up for this watch") and an old
   watch build that fetched only with the token, so no path was left and the
@@ -1295,14 +1323,51 @@ settings) but never got a tile.
   WatchConnectivity activation ("WCSession activation 2, reachable …,
   companion installed …"), "map manifest from the phone", "phone tile z/x/y:
   stored", "direct-link provisioning from the phone (configured …)", "tile
-  source: <base> with the watch token / without a token (phone snapshot)",
+  source: <base> with the watch token / without a token (phone snapshot),
+  pinned certificate sha256 <first 12 hex>… / TLS verification skipped for
+  this host (phone setting) / system TLS verification", "station certificate
+  refused for <host>: not the one the phone trusts", "map manifest from the
+  phone (live, …)", "phone tile z/x/y: N bytes (live)",
   "tile fetch skipped: <reason>" (once per reason), "direct tile z/x/y:
   requested" and its answer ("N bytes" or "none (missing)" / "none
   (failed(…))"), and the tile reports. Wear OS logs the same fetch lines
   under the tag `GsPhoneLink`.
+* Station trust (`StationTrust`, WatchCore `TileSources.swift`, Wear core
+  `TileSources.kt`, `tile_sources.trust` vectors; phone `station_trust.rs`).
+  The Mac simulator check of 66926ea failed every watch tile with
+  NSURLErrorDomain -1202 / -9813: the station's self-signed certificate,
+  which the phone trusts, was verified normally on the watch. The phone
+  trusts a station's self-signed certificate only through its own "skip TLS
+  verification" setting for that station; then (and only then) it reads the
+  leaf certificate the station presents (`native_media::fetch_station_certificate`,
+  on a thread of its own, again every 10 min, after a failure every minute)
+  and sends its SHA-256 as `station.tls_sha256`. The watch then accepts
+  exactly that certificate for that host and port (`https://host` = port
+  443) and refuses any other, even one the system would trust. Until the
+  phone has read it (or if it cannot), `station.skip_tls: true` lets the
+  watch accept that host's certificate unverified, mirroring the phone.
+  Every other host, and a station the phone verifies normally, gets the
+  system's verification; validation is never turned off globally, and the
+  provisioned direct link keeps its own `skip_tls` for its host. Apple
+  Watch: the URLSession delegate (`TrustDelegate`) hashes the leaf
+  (`SecTrustCopyCertificateChain`, CryptoKit SHA-256) and answers
+  `.useCredential` / `.cancelAuthenticationChallenge` / default handling;
+  Wear OS: a per-connection X509TrustManager on that `HttpsURLConnection`
+  (`applyStationTrust`), the system manager for anything else. The
+  certificate is regenerated when the station's names change or it nears
+  expiry; the phone's next read picks it up. The pin is the phone's TOFU
+  view of the station, never wider than the phone's own trust.
 * iOS transfers: the manifest and the tiles go out with
   `transferUserInfo` / `transferFile` once the session is active and a watch
-  is paired. They are not held back on `isWatchAppInstalled` (it reads NO
+  is paired. While the watch app is reachable both also go out at once with
+  `sendMessage` (the manifest under `gs26_map`, each tile up to 48 KB inline
+  under `gs26_tile` / `set` / `gs26_tile_data`), falling back to the queued
+  transfer on any error; queued transfers can wait a long time and in the
+  simulators may never arrive, which left the watch at "phone sent none
+  yet". A reachable watch app also counts as installed although
+  `isWatchAppInstalled` reads NO (the simulators; `InstallHold`), and the
+  phone's debug log says why no tiles go out ("[watch] map: not sending
+  tiles: …", "no tile set yet: …"). They are not held back on `isWatchAppInstalled` (it reads NO
   in the simulators and after a late companion install while the app runs,
   which kept every manifest and tile on the phone and the watch map black);
   Rust decides when the app is really gone (`InstallHold`,

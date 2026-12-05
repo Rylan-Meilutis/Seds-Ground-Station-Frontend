@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import WatchCore
 
-/// Same checks as the Kotlin TileSourcesVectorsTest: the `tile_sources` and
-/// `scroll_fade` vectors in watch/test-vectors.json.
+/// Same checks as the Kotlin TileSourcesVectorsTest: the `tile_sources`
+/// vectors in watch/test-vectors.json (paths, sources, station trust).
 final class TileSourcesTests: XCTestCase {
     static func vectorRoot() throws -> [String: Any] {
         let packageDir = URL(fileURLWithPath: #filePath)
@@ -27,6 +27,7 @@ final class TileSourcesTests: XCTestCase {
         case "loading": return .loading
         case "ok": return .ok
         case "no_tiles": return .noTiles
+        case "untrusted": return .untrusted
         default: return .failed(c["reason"] as? String ?? "")
         }
     }
@@ -44,10 +45,12 @@ final class TileSourcesTests: XCTestCase {
         for c in try cases("fetch") {
             let name = c["name"] as? String ?? ""
             let got = TileFetchOutcome.of(status: (c["status"] as? NSNumber)?.intValue,
-                                          bytes: (c["bytes"] as? NSNumber)?.intValue ?? 0, error: optString(c["error"]))
+                                          bytes: (c["bytes"] as? NSNumber)?.intValue ?? 0, error: optString(c["error"]),
+                                          untrusted: c["untrusted"] as? Bool ?? false)
             switch c["want"] as? String {
             case "tile": XCTAssertEqual(got, .tile, name)
             case "missing": XCTAssertEqual(got, .missing, name)
+            case "untrusted": XCTAssertEqual(got, .untrusted, name)
             default: XCTAssertEqual(got, .failed(c["reason"] as? String ?? ""), name)
             }
         }
@@ -62,11 +65,16 @@ final class TileSourcesTests: XCTestCase {
                 provision = DirectProvision.parse(String(decoding: data, as: UTF8.self))
                 XCTAssertNotNil(provision, name)
             }
-            let got = TileSource.of(provision: provision, stationBase: optString(c["station_base"]))
+            let got = TileSource.of(provision: provision, stationBase: optString(c["station_base"]),
+                                    tlsSHA256: optString(c["station_tls_sha256"]),
+                                    skipTLS: c["station_skip_tls"] as? Bool ?? false)
             if let want = c["want"] as? [String: Any] {
                 XCTAssertEqual(got?.base, want["base"] as? String, name)
                 XCTAssertEqual(got?.token, optString(want["token"]), name)
                 XCTAssertEqual(got?.skipTLS, want["skip_tls"] as? Bool, name)
+                XCTAssertEqual(got?.tlsSHA256, optString(want["tls_sha256"]), name)
+                // The station's trust never carries the watch token.
+                if provision == nil { XCTAssertNil(got?.token, name) }
             } else {
                 XCTAssertNil(got, name)
             }
@@ -82,6 +90,7 @@ final class TileSourcesTests: XCTestCase {
             case "tile": last = TileFetchOutcome.tile
             case "missing": last = TileFetchOutcome.missing
             case "failed": last = TileFetchOutcome.failed(c["reason"] as? String ?? "")
+            case "untrusted": last = TileFetchOutcome.untrusted
             default: last = nil
             }
             // The expected path is under "want" here ("station" in the text cases).
@@ -109,18 +118,38 @@ final class TileSourcesTests: XCTestCase {
         }
     }
 
-    func testScrollFade() throws {
-        let root = try Self.vectorRoot()
-        for c in try XCTUnwrap(root["scroll_fade"] as? [[String: Any]]) {
+    /// The pinning decision as a pure function: pinned fingerprint and
+    /// presented leaf hash -> accept / reject, other hosts to the system.
+    func testStationTrustPinsOnlyThatHost() throws {
+        for c in try cases("trust") {
             let name = c["name"] as? String ?? ""
-            let height = (c["height"] as? NSNumber)?.doubleValue ?? .nan
-            XCTAssertEqual(ScrollFade.opaqueUntil(height: height), (c["opaque_until"] as? NSNumber)?.doubleValue ?? .nan,
-                           accuracy: 1e-9, name)
-            for sample in c["samples"] as? [[NSNumber]] ?? [] {
-                XCTAssertEqual(ScrollFade.opacity(y: sample[0].doubleValue, height: height), sample[1].doubleValue,
-                               accuracy: 1e-9, "\(name) y=\(sample[0])")
-            }
+            let rule = StationTrust.of(base: c["base"] as? String ?? "", sha256: optString(c["tls_sha256"]),
+                                       skipTLS: c["skip_tls"] as? Bool ?? false)
+            XCTAssertEqual(rule == nil, c["no_rule"] as? Bool ?? false, name)
+            let host = c["host"] as? String ?? ""
+            let port = (c["port"] as? NSNumber)?.intValue ?? 0
+            let presented = optString(c["presented"])
+            let got = rule?.decide(host: host, port: port, presentedSHA256: presented) ?? .systemDefault
+            XCTAssertEqual(got.rawValue, c["want"] as? String, name)
+            XCTAssertEqual(StationTrust.decide(rule.map { [$0] } ?? [], host: host, port: port,
+                                               presentedSHA256: presented), got, name)
         }
-        XCTAssertEqual(ScrollFade.fadeHeight, 12)
+        let pin = String(repeating: "ab", count: 32)
+        let rules = [StationTrust.of(base: "https://a.local", sha256: nil, skipTLS: true),
+                     StationTrust.of(base: "https://b.local", sha256: pin, skipTLS: false)].compactMap { $0 }
+        XCTAssertEqual(StationTrust.decide(rules, host: "b.local", port: 443,
+                                           presentedSHA256: String(repeating: "cd", count: 32)), .reject)
+        XCTAssertEqual(StationTrust.decide(rules, host: "a.local", port: 443, presentedSHA256: nil), .accept)
+        XCTAssertEqual(StationTrust.decide(rules, host: "c.local", port: 443, presentedSHA256: pin), .systemDefault)
+        XCTAssertEqual(StationTrust.decide([], host: "a.local", port: 443, presentedSHA256: pin), .systemDefault)
+    }
+
+    /// Lists fill the screen; only the resting insets are shared numbers.
+    func testListInsets() throws {
+        let v = try XCTUnwrap(Self.vectorRoot()["list_insets"] as? [String: Any])
+        XCTAssertEqual(ListInsets.appleBottom, (v["apple_bottom"] as? NSNumber)?.doubleValue)
+        XCTAssertEqual(ListInsets.wearTop, (v["wear_top"] as? NSNumber)?.doubleValue)
+        XCTAssertEqual(ListInsets.wearBottom, (v["wear_bottom"] as? NSNumber)?.doubleValue)
+        XCTAssertEqual(ListInsets.wearBottomNoDots, (v["wear_bottom_no_dots"] as? NSNumber)?.doubleValue)
     }
 }

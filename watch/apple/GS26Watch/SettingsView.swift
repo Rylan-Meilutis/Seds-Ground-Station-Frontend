@@ -93,7 +93,7 @@ struct SettingsView: View {
                 CreditsSection(tiles: link.tiles)
             }
             .navigationTitle("Settings")
-            .clearOfWatchChrome()
+            .fullScreenList()
         }
         .sheet(isPresented: $editingDashboard) { DashboardEditor() }
         .sheet(isPresented: $editingCards) { DataCardsEditor() }
@@ -263,7 +263,7 @@ struct PagesEditor: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .scrollFade()
+        .fullScreenList(pageDots: false)
         .navigationTitle("Tabs")
         .modifier(EditorToolbar(changed: start.map { $0 != shown } ?? false, what: "the tabs") {
             let ids = Set(tabPages.map(\.id))
@@ -323,7 +323,7 @@ struct CycleItemsEditor: View {
                 }
             }
         }
-        .scrollFade()
+        .fullScreenList(pageDots: false)
         .navigationTitle("Cycle items")
     }
 
@@ -347,7 +347,7 @@ struct TargetsEditor: View {
                 ))
             }
         }
-        .scrollFade()
+        .fullScreenList(pageDots: false)
         .navigationTitle("Targets")
     }
 }

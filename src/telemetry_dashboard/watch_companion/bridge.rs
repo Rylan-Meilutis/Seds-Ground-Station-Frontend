@@ -437,6 +437,15 @@ impl InstallHold {
             self.last_installed_ms = Some(now_ms);
             return raw;
         }
+        // A reachable watch app is installed and running, whatever
+        // isWatchAppInstalled says. In the simulators it reads NO from the
+        // start, which kept every map manifest and tile on the phone ("phone
+        // sent none yet" on the watch): installed, without the "retrying"
+        // flag of a flip after a real install (below).
+        if raw.reachable && self.last_installed_ms.is_none() {
+            self.last_heard_ms = Some(now_ms);
+            return LinkState::from_bits(raw.bits | 4);
+        }
         let last = match (self.last_installed_ms, self.last_heard_ms) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
@@ -521,6 +530,10 @@ pub fn link_state() -> LinkState {
 mod tests {
     use super::*;
 
+    fn link_idle_reason_for_test(link: LinkState) -> Option<&'static str> {
+        super::super::map_sync::link_idle_reason(link)
+    }
+
     #[test]
     fn brief_reachability_drops_are_held() {
         let mut filter = ReachabilityFilter::default();
@@ -579,6 +592,15 @@ mod tests {
         assert_eq!(hold.apply(unpaired, INSTALL_HOLD_MS + 7_000.0), unpaired);
         let fresh = LinkState::from_bits(0x13);
         assert_eq!(hold.apply(fresh, INSTALL_HOLD_MS + 8_000.0), fresh);
+        // A reachable watch app is installed even when the OS says not
+        // (the simulators), and the hold then covers a later drop.
+        let mut sim = InstallHold::default();
+        let reachable_not_installed = LinkState::from_bits(1 | 2 | 8 | 16);
+        let seen = sim.apply(reachable_not_installed, 0.0);
+        assert!(seen.installed && seen.reachable && !seen.retrying);
+        assert_eq!(link_idle_reason_for_test(seen), None);
+        let later = sim.apply(LinkState::from_bits(1 | 2 | 16), 60_000.0);
+        assert!(later.installed && later.retrying);
         // A phone that never saw the app installed believes the OS.
         let mut new = InstallHold::default();
         assert_eq!(new.apply(fresh, 0.0), fresh);
