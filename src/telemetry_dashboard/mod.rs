@@ -80,7 +80,7 @@ pub use page_layout::layout;
 use page_layout::{info_panels, layout_editor, layout_targets, navigation_rail, workspace};
 use recording::{recording_download, recording_store_view};
 pub(crate) use recovery::recovery_search;
-use recovery::{recovery_marker, recovery_search_view, recovery_status};
+use recovery::{recovery_marker, recovery_search_view, recovery_status, searched_area_view};
 pub(crate) use replay::offline_preview;
 use replay::{
     bundle_media_options, flight_replay_panel, recorded_media_view, recorded_replay_controls,

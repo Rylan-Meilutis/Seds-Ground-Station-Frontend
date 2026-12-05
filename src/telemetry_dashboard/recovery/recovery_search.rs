@@ -143,6 +143,9 @@ pub(crate) struct Status {
     pub searchers: Vec<SearcherView>,
     pub overlay: Value,
     pub you: Option<You>,
+    /// The caller may clear the tracks (an administrator or the recovery
+    /// lead who started the search).
+    pub can_clear: bool,
 }
 
 /// `POST /api/recovery_search/opt_in` reply.

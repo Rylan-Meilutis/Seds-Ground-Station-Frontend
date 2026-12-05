@@ -71,12 +71,15 @@ function normalizeMapOverlay(raw) {
         // A closed ring per the contract: drop a repeated first point.
         if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
         if (ring.length < 3) continue;
-        overlay.areas.push({
+        const normalized = {
             id: mapOverlayText(area.id, `area${overlay.areas.length}`),
             kind: mapOverlayText(area.kind, "area"),
             label: mapOverlayText(area.label, ""),
             polygon: ring,
-        });
+        };
+        // The station's own colour for an area (the searched area: one per user).
+        if (typeof area.color === "string" && /^#[0-9a-fA-F]{6}$/.test(area.color)) normalized.color = area.color;
+        overlay.areas.push(normalized);
     }
     return overlay;
 }
@@ -106,6 +109,9 @@ function mapOverlayElementStyle(overlay, part, element, index) {
     }
     if (part === "area") {
         if (element.kind === "search_swath") return {color: MAP_OVERLAY_SEARCH_COVERED_COLOR, fillOpacity: 0.30, opacity: 0.9, dashed: false};
+        // Shared searched area: each user's colour, filled without an outline
+        // (an outline would trace the rings' zero-width hole bridges).
+        if (element.kind === "searched_area") return {color: element.color || MAP_OVERLAY_SEARCH_COVERED_COLOR, fillOpacity: 0.32, opacity: 0, dashed: false};
         if (element.kind === "uncovered") return {color: MAP_OVERLAY_SEARCH_UNCOVERED_COLOR, fillOpacity: 0.25, opacity: 0.9, dashed: false};
         if (los) return {color: MAP_OVERLAY_LOS_COLOR, fillOpacity: 0.15, opacity: 0.9, dashed: true};
         return {color: MAP_OVERLAY_PLAN_AREA_COLOR, fillOpacity: 0.12, opacity: 0.9, dashed: overlay.predicted || element.kind === "landing_ellipse"};

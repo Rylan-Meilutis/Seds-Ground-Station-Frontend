@@ -719,7 +719,8 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
             .percent_covered
             .is_some_and(|p| p > 0.0 && p < 100.0)
     );
-    assert_eq!(status.searchers.len(), 1);
+    // Two users: the viewer (session width) and the lead (own 20 m width).
+    assert_eq!(status.searchers.len(), 2);
     assert_eq!(
         status.target.as_ref().map(|t| t.source.as_str()),
         Some("los_prediction")
@@ -730,7 +731,14 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
         .iter()
         .filter_map(|a| a["kind"].as_str())
         .collect();
-    assert!(kinds.contains(&"search_swath") && kinds.contains(&"uncovered"));
+    assert!(kinds.contains(&"uncovered") && !kinds.contains(&"search_swath"));
+    // The searched ground is the separate, merged `searched_area` layer.
+    let area: super::recovery::searched_area::SearchedArea =
+        decode("recovery-search/searched-area");
+    assert_eq!(area.overlay["id"], "searched_area");
+    assert_eq!(area.users.len(), 2);
+    assert!(area.users.iter().any(|u| u.swath_width_m == vec![20.0]));
+    assert!(!status.can_clear, "a viewer may not clear");
     let opt: OptInReply = decode("recovery-search/opt-in");
     let mut outbox = Outbox::new("gs|viewer", &opt.device_id);
     outbox.arm(
@@ -759,10 +767,11 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
     assert_eq!(cleared.stats.points, 0);
     let started: Status = decode("recovery-search/started");
     assert!(started.active && started.searchers.is_empty());
+    assert!(started.can_clear, "the lead who started it may clear");
     // Operator-only and admin-only refusals carry a code and a message.
     for name in [
         "recovery-search/refused-start-viewer",
-        "recovery-search/refused-clear-operator",
+        "recovery-search/refused-clear-viewer",
     ] {
         let refusal = fixture(name);
         assert_eq!(refusal["code"], "forbidden", "{name}");

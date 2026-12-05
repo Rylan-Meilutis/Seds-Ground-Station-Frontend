@@ -215,7 +215,64 @@ async fn send_opt_in(sharing: bool, delete_my_track: bool) -> Result<OptInReply,
         sharing,
         delete_my_track,
     };
+    // With this device's sweep width (Settings > Map) when it starts sharing.
+    let request = super::searched_area::OptInWithWidth::new(
+        request,
+        *super::searched_area_view::SETTING.peek(),
+    );
     super::http_post_json::<_, OptInReply>(OPT_IN_PATH, &request).await
+}
+
+/// "Share my searched area during recovery" was turned on: shares at once
+/// when a search is running (the user's own tap; a location prompt may
+/// follow), else the runtime opts in when one starts.
+pub(super) fn setting_turned_on() {
+    let running = STATUS.peek().as_ref().is_some_and(|s| s.active);
+    let armed = with_outbox(|o, _| o.armed()).unwrap_or(false);
+    if running && !armed && owner().is_some() {
+        spawn(async move {
+            let _ = start_sharing().await;
+        });
+    }
+}
+
+/// The setting was turned off: stops sharing at once.
+pub(super) fn setting_turned_off() {
+    if with_outbox(|o, _| o.armed()).unwrap_or(false) {
+        spawn(async move {
+            let _ = stop_sharing(false).await;
+        });
+    }
+}
+
+/// The sweep width changed: a sharing device tells the station.
+pub(super) fn sweep_changed() {
+    if with_outbox(|o, _| o.armed()).unwrap_or(false) {
+        spawn(async move {
+            let _ = send_opt_in(true, false).await;
+        });
+    }
+}
+
+/// The setting's automatic opt-in (`searched_area::auto_opt_in_due`), tried
+/// at most every `AUTO_RETRY_MS`.
+fn auto_share(now: i64, last_try: &mut i64) {
+    if now - *last_try < super::searched_area::AUTO_RETRY_MS {
+        return;
+    }
+    let setting = *super::searched_area_view::SETTING.peek();
+    let access = *super::searched_area_view::ACCESS.peek();
+    let signed_in = owner().is_some();
+    let due = with_outbox(|o, _| {
+        super::searched_area::auto_opt_in_due(setting, access, signed_in, STATUS.peek().as_ref(), o)
+    })
+    .unwrap_or(false);
+    if due {
+        *last_try = now;
+        spawn(async move {
+            let _ = start_sharing().await;
+        });
+    }
 }
 
 /// The user's explicit opt-in: arms only after the station accepted it.
@@ -342,6 +399,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchRuntime(
     use_future(move || async move {
         let mut last_poll = 0i64;
         let mut last_save = 0i64;
+        let mut last_auto = 0i64;
         loop {
             let now = now_ms();
             let busy = STATUS
@@ -354,6 +412,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchRuntime(
                 last_poll = now;
                 refresh().await;
             }
+            auto_share(now, &mut last_auto);
             let fix = current_fix(*user_gps.peek(), *user_location_manual.peek());
             let mode = with_outbox(|o, _| model::mode(STATUS.peek().as_ref(), o, *LOCAL_ON.peek()))
                 .unwrap_or(if *LOCAL_ON.peek() {
@@ -418,8 +477,13 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchRuntime(
         }
     });
     use_drop(stop_background);
-    let recording = DEVICE.read().sharing || *LOCAL_ON.read();
+    let sharing = DEVICE.read().sharing;
+    let recording = sharing || *LOCAL_ON.read();
     rsx! {
+        super::searched_area_view::SearchedAreaRuntime {}
+        if sharing {
+            super::searched_area_view::SharingIndicator {}
+        }
         if recording {
             WebLocation {}
         }
@@ -538,6 +602,8 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
         && !session.anonymous
         && (session.permissions.send_commands || crate::auth::is_admin());
     let admin = crate::auth::is_admin();
+    // An administrator or the recovery lead who started the search.
+    let can_clear = admin || status.as_ref().is_some_and(|s| s.can_clear);
     let signed_in = owner().is_some();
     let active = status.as_ref().is_some_and(|s| s.active);
     let has_session = status.as_ref().is_some_and(|s| s.session_id.is_some());
@@ -659,6 +725,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                             span { "Late uploads from devices that were out of signal are still merged." }
                         }
                     }
+                    super::searched_area_view::SearchedAreaLegend { theme: theme.clone() }
                     if !s.searchers.is_empty() {
                         ul { "data-search-searchers": "{s.searchers.len()}", style: "margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;",
                             for searcher in s.searchers.iter().cloned() {
@@ -735,11 +802,11 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                                 "Remove area"
                             }
                         }
-                        if admin && has_session {
+                        if can_clear && has_session {
                             button { r#type: "button", "data-search-clear": "", disabled: busy(),
                                 style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
                                 onclick: move |_| confirm_clear.set(true),
-                                "Clear all tracks"
+                                "Clear searched area…"
                             }
                         }
                     }
@@ -766,9 +833,12 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
             }
         }
         if confirm_clear() {
-            ConfirmDialog { id: "gs26-search-clear".to_string(), title: "Clear every search track?".to_string(),
-                lines: vec!["Deletes every searcher's uploaded track from the station. Devices that are sharing keep sharing.".to_string()],
-                confirm_label: "Clear tracks".to_string(), busy: busy(),
+            ConfirmDialog { id: "gs26-search-clear".to_string(), title: "Clear the searched area?".to_string(),
+                lines: vec![
+                    "Deletes every searcher's uploaded track and the searched area from the station, for everyone, so a new recovery starts empty.".to_string(),
+                    "Devices that are sharing keep sharing into the fresh area. This cannot be undone.".to_string(),
+                ],
+                confirm_label: "Clear searched area".to_string(), busy: busy(),
                 on_cancel: move |_| confirm_clear.set(false),
                 on_confirm: move |_| {
                     confirm_clear.set(false);
@@ -776,7 +846,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                         let owner = factory.capture();
                         let s = super::station_settings_request::delete_captured::<Status>(TRACKS_PATH, owner).await?;
                         apply_status(s);
-                        Ok("Search tracks cleared.".to_string())
+                        Ok("Searched area cleared.".to_string())
                     }));
                 },
             }
