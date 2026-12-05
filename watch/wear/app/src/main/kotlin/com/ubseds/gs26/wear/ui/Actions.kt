@@ -588,7 +588,10 @@ private fun ActionsTabGrid(page: Page, ctx: PageActions, visible: Boolean, glyph
  * One screen, inset to fit a round face (core `ActionsTabLayout.wear`): the
  * header row (lock glyph, then the section title and its position, cut short
  * to the face's width at that height), then the section's grid filling the
- * rest, down to just above the page dots or where the face closes in.
+ * rest, down to just above the page dots or where the face closes in. The
+ * Apple Watch puts its header beside the time; a round face has no room
+ * there (core `ActionsTabLayout.headerBesideTime`), so the row stays under
+ * TimeText, and "n/m" in it is the one page indicator (no vertical dots).
  */
 @Composable
 private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, active: Boolean, glyph: () -> Unit) {

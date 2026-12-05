@@ -119,6 +119,25 @@ class ActionsLockTest {
     private val expectedGrid = mapOf(192.0 to ActionGridShape.FOUR_UP, 213.0 to ActionGridShape.SIX_UP, 227.0 to ActionGridShape.SIX_UP)
 
     /**
+     * The Apple Watch moved its Actions header beside the time; a round face
+     * has no room there (it closes in at the top), so on every Wear face the
+     * header stays the first row under the time, the grid spans the face's
+     * width at the side margin and ends just above the page dots (or where
+     * the face closes in).
+     */
+    @Test
+    fun headerBesideTheTimeOnlyWhereTheFaceHasRoom() {
+        for (size in screens) {
+            assertFalse("$size dp", ActionsTabLayout.headerBesideTime(size))
+            val layout = ActionsTabLayout.wear(size, 6, 400.0)
+            assertTrue("$size dp", layout.lock.y >= layout.time.maxY)
+            assertEquals("$size dp", ActionTileMetrics.SCREEN_MARGIN, layout.grid.x, 1e-9)
+            assertEquals("$size dp", size - ActionTileMetrics.SCREEN_MARGIN, layout.grid.maxX, 1e-9)
+            assertEquals("$size dp", ActionsTabLayout.gridBottom(size), layout.grid.maxY, 1e-9)
+        }
+    }
+
+    /**
      * Nothing overlaps on any face, in either grid, short screens too, with one
      * button to a full screen: the lock glyph is in the header row with the
      * title (no row of its own), the buttons reach down to just above the

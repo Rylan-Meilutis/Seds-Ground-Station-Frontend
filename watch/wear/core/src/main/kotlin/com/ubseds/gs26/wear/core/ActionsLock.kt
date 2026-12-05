@@ -237,6 +237,25 @@ data class ActionsTabLayout(
         const val DOTS_HEIGHT = 12.0
         const val DOTS_BOTTOM = 6.0
 
+        /** The least title width worth moving the header beside the time for. */
+        const val MIN_BESIDE_TITLE = 40.0
+
+        /**
+         * The header (lock glyph, gap and at least [MIN_BESIDE_TITLE] of
+         * title) fits in the strip beside the time (TimeText, centred at the
+         * top) on a round face [size] dp across. The Apple Watch puts its
+         * header there, left of the time; a round face closes in to nothing
+         * at the top, so no Wear face has the room and the header stays the
+         * first row under the time (with the screen's position in it: the
+         * one page indicator of the Actions screens).
+         */
+        fun headerBesideTime(size: Double): Boolean {
+            val screen = CompassScreen(size, size, round = true, safeTop = 0.0, safeBottom = 0.0)
+            val inset = screen.sideInset(0.0, TIME_HEIGHT) + 4
+            val room = size / 2 - TIME_WIDTH / 2 - 4 - inset
+            return room >= LOCK_SIZE + LOCK_GAP + MIN_BESIDE_TITLE
+        }
+
         /**
          * Width the header row (lock glyph, gap, title) may take on a round
          * screen [size] dp across: the face's chord over the row, 4 dp in on

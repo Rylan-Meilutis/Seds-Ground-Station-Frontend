@@ -95,7 +95,7 @@ public struct ActionGridShape: Equatable {
 }
 
 /// The area the buttons of an Actions screen fill on one watch (below the
-/// title row, down to just above the page dots), and the one grid every
+/// time, down to just above the page dots, the full width), and the one grid every
 /// Actions screen of that watch uses. Rule: the first grid of
 /// `ActionGridShape.ladder` whose rows hold a name on `wrapLines` lines
 /// (`wraps`), so names wrap at spaces instead of shrinking; a watch too
@@ -107,8 +107,8 @@ public struct ActionGridArea: Equatable {
     /// Lines a button must hold for the watch to get that grid.
     public static let wrapLines = 2
 
-    /// The grid's width (beside the vertical page indicator: the narrower
-    /// case, so the grid does not depend on the number of screens).
+    /// The grid's width (the full width less `ActionTileMetrics.screenMargin`
+    /// each side, whatever the number of screens).
     public var width: Double
     public var height: Double
 
@@ -236,8 +236,8 @@ public struct ActionGridLayout: Equatable {
 /// therefore lays out from the screen's edges (`screenTop`,
 /// `screenBottom`, inside `.ignoresSafeArea()`), never from the safe area:
 /// sized from the reported insets its button area was 118 pt instead of
-/// 155 pt on 46 mm, 2 x 3 rows held one line, and sections fell back to
-/// one-column grids.
+/// 155 pt on 46 mm (180 pt since the header moved beside the time), 2 x 3
+/// rows held one line, and sections fell back to one-column grids.
 public enum AppleWatchChrome {
     /// Content top from the screen's top edge: below the time.
     public static let screenTop = 42.0
@@ -249,11 +249,8 @@ public enum AppleWatchChrome {
     public static func top(safeInset: Double) -> Double { max(safeInset + 7, screenTop) }
     /// Content bottom inset on such a page: above the root pager's page dots.
     public static func bottom(safeInset: Double) -> Double { max(safeInset + 8, screenBottom) }
-    /// Trailing inset of content beside a vertical page indicator, and the
-    /// (smaller) leading inset that then keeps the buttons wide enough.
-    public static let verticalDotsInset = 21.0
-    public static let pagedLeadingInset = 6.0
-    /// The vertical page indicator's band, from the trailing edge.
+    /// The vertical page indicator's band, from the trailing edge (drawn
+    /// over the content; nothing keeps it free).
     public static let verticalDotsFrom = 13.0
     public static let verticalDotsTo = 20.0
     /// The time in the top-trailing corner: about this wide and this tall.
@@ -266,40 +263,50 @@ public enum AppleWatchChrome {
 // MARK: Actions screen
 
 /// Where everything on an Apple Watch Actions screen goes (points), to check
-/// that nothing overlaps: the time, the title row (the lock glyph at its
-/// start, the section title, the "n/m" counter at its end), the buttons,
-/// the vertical page indicator and the root pager's dots. No toolbar: the
-/// title row is the first row under the time and the buttons fill the rest
-/// down to just above the page dots. The views use the same numbers:
-/// `ActionTileMetrics.titleHeight`, `ActionTileMetrics.screenMargin`,
-/// `AppleWatchChrome`, `area(screen:)` and `ActionGridLayout`; text uses
-/// fixed point sizes, so no Dynamic Type size changes the layout.
+/// that nothing overlaps: the time, the header (the lock glyph and the
+/// section title) in the strip left of the time, the buttons, the vertical
+/// page indicator and the root pager's dots. No toolbar and no header row
+/// of its own: the header sits beside the time, where the screen was empty,
+/// and the buttons fill everything from under the time down to just above
+/// the page dots, the full width (the same full-screen rule as the other
+/// tabs). One page indicator: the system's vertical dots (watchOS cannot
+/// move or hide them), no "n/m" counter; the dots are drawn over the right
+/// edge of the grid, which no longer keeps their band free. The views use
+/// the same numbers: `ActionTileMetrics.titleHeight`,
+/// `ActionTileMetrics.screenMargin`, `AppleWatchChrome`, `area(screen:)` and
+/// `ActionGridLayout`; text uses fixed point sizes, so no Dynamic Type size
+/// changes the layout.
 public struct ActionsTabLayout {
     public var clock: LayoutRect
+    /// The header, left of the time: the lock glyph, then the title.
+    public var header: LayoutRect
     public var lock: LayoutRect
     public var title: LayoutRect
-    public var counter: LayoutRect?
+    /// The system's vertical page indicator (several screens only); drawn
+    /// over the grid's right edge.
     public var verticalDots: LayoutRect?
     public var pageDots: LayoutRect
-    /// The buttons' area (under the title row, down to above the page dots).
+    /// The buttons' area (under the time, down to above the page dots, the
+    /// full width).
     public var grid: LayoutRect
     public var tiles: [LayoutRect]
     /// Lines of a name each button holds.
     public var lines: Int
 
-    /// Width of the "n/m" counter.
-    public static let counterWidth = 30.0
     /// Between the lock glyph and the title.
     public static let lockGap = 4.0
+    /// Kept between the header and the time.
+    public static let clockGap = 4.0
+    /// Kept between the header and the screen's rounded corner.
+    public static let cornerGap = 2.0
 
-    /// Every part by name.
+    /// Every part by name. The vertical page indicator is not among them:
+    /// the system draws it over the content's edge.
     public var parts: [(name: String, rect: LayoutRect)] {
         var out: [(name: String, rect: LayoutRect)] = [
             (name: "time", rect: clock), (name: "lock", rect: lock), (name: "title", rect: title),
             (name: "page dots", rect: pageDots),
         ]
-        if let counter { out.append((name: "counter", rect: counter)) }
-        if let verticalDots { out.append((name: "vertical dots", rect: verticalDots)) }
         for (i, r) in tiles.enumerated() { out.append((name: "button \(i + 1)", rect: r)) }
         return out
     }
@@ -316,20 +323,39 @@ public struct ActionsTabLayout {
         return out
     }
 
-    /// Top of the title row and bottom of the buttons' area on `screen`:
-    /// under the time, above the page dots, from the screen's edges. The
-    /// safe insets SwiftUI reports are not used (`AppleWatchChrome`), so
-    /// this is the same whatever they are.
+    /// Top and bottom of the buttons' area on `screen`: under the time,
+    /// above the page dots, from the screen's edges. The safe insets
+    /// SwiftUI reports are not used (`AppleWatchChrome`), so this is the
+    /// same whatever they are.
     public static func bounds(screen: CompassScreen) -> (top: Double, bottom: Double) {
         (AppleWatchChrome.screenTop, screen.height - AppleWatchChrome.screenBottom)
     }
 
-    /// The buttons' area on `screen`, beside the vertical page indicator
-    /// (the narrower case), which decides the watch's grid.
+    /// The buttons' area on `screen` (the full width), which decides the
+    /// watch's grid.
     public static func area(screen: CompassScreen) -> ActionGridArea {
         let (top, bottom) = bounds(screen: screen)
-        let width = screen.width - AppleWatchChrome.pagedLeadingInset - AppleWatchChrome.verticalDotsInset
-        return ActionGridArea(width: width, height: bottom - top - ActionTileMetrics.tabChromeHeight)
+        return ActionGridArea(width: screen.width - 2 * ActionTileMetrics.screenMargin, height: bottom - top)
+    }
+
+    /// The time, top-trailing, in the strip above the buttons.
+    public static func clock(screen: CompassScreen) -> LayoutRect {
+        let top = Self.bounds(screen: screen).top
+        let y = max(0, top - AppleWatchChrome.clockHeight - 6)
+        let x = screen.width - screen.sideInset(y, y + AppleWatchChrome.clockHeight) - 4 - AppleWatchChrome.clockWidth
+        return LayoutRect(x: x, y: y, width: AppleWatchChrome.clockWidth, height: AppleWatchChrome.clockHeight)
+    }
+
+    /// The header on `screen`: in the strip above the buttons, level with
+    /// the time, from inside the rounded corner to `clockGap` before the
+    /// time. The title takes what the lock glyph leaves; a long one shrinks
+    /// slightly, then is cut short with an ellipsis, never into the time.
+    public static func header(screen: CompassScreen) -> LayoutRect {
+        let clock = Self.clock(screen: screen)
+        let h = ActionTileMetrics.titleHeight
+        let y = clock.midY - h / 2
+        let x = max(ActionTileMetrics.screenMargin, screen.sideInset(y, y + h) + cornerGap)
+        return LayoutRect(x: x, y: y, width: max(0, clock.x - clockGap - x), height: h)
     }
 
     /// One screen with `count` buttons in a `shape` grid of `screens` on
@@ -338,33 +364,21 @@ public struct ActionsTabLayout {
                              shape: ActionGridShape = .sixUp) -> ActionsTabLayout {
         let m = ActionTileMetrics.self
         let (top, bottom) = bounds(screen: screen)
-        let paged = screens > 1
-        let leading = paged ? AppleWatchChrome.pagedLeadingInset : m.screenMargin
-        let trailing = screen.width - (paged ? AppleWatchChrome.verticalDotsInset : m.screenMargin)
-        // The time, top-trailing, above `top`.
-        let clockY = max(0, top - AppleWatchChrome.clockHeight - 6)
-        let clockX = screen.width - screen.sideInset(clockY, clockY + AppleWatchChrome.clockHeight) - 4
-            - AppleWatchChrome.clockWidth
-        let clock = LayoutRect(x: clockX, y: clockY, width: AppleWatchChrome.clockWidth, height: AppleWatchChrome.clockHeight)
-        // The title row: the lock glyph, the title, the counter at its end.
-        let lock = LayoutRect(x: leading, y: top, width: m.titleHeight, height: m.titleHeight)
-        let counter = paged ? LayoutRect(x: trailing - counterWidth, y: top, width: counterWidth, height: m.titleHeight) : nil
+        let header = Self.header(screen: screen)
+        let lock = LayoutRect(x: header.x, y: header.y, width: m.titleHeight, height: m.titleHeight)
         let titleStart = lock.maxX + lockGap
-        let titleEnd = (counter?.x).map { $0 - 4 } ?? trailing
-        let title = LayoutRect(x: titleStart, y: top, width: max(0, titleEnd - titleStart), height: m.titleHeight)
-        // The buttons fill the rest, down to above the page dots.
-        let gridTop = top + m.tabChromeHeight
-        let area = LayoutRect(x: leading, y: gridTop, width: trailing - leading, height: bottom - gridTop)
+        let title = LayoutRect(x: titleStart, y: header.y, width: max(0, header.maxX - titleStart), height: header.height)
+        // The buttons fill the rest, the full width, down to above the page dots.
+        let area = LayoutRect(x: m.screenMargin, y: top, width: screen.width - 2 * m.screenMargin, height: bottom - top)
         let grid = ActionGridLayout.of(shape: shape, count: count, height: area.height)
-        let tiles = grid.tiles(x: leading, y: gridTop, width: area.width, count: count)
-        let dotsX = screen.width - AppleWatchChrome.verticalDotsTo
-        let dots = paged
-            ? LayoutRect(x: dotsX, y: top, width: AppleWatchChrome.verticalDotsTo - AppleWatchChrome.verticalDotsFrom,
-                         height: bottom - top)
+        let tiles = grid.tiles(x: area.x, y: top, width: area.width, count: count)
+        let dots = screens > 1
+            ? LayoutRect(x: screen.width - AppleWatchChrome.verticalDotsTo, y: top,
+                         width: AppleWatchChrome.verticalDotsTo - AppleWatchChrome.verticalDotsFrom, height: bottom - top)
             : nil
         let pageDots = LayoutRect(x: (screen.width - AppleWatchChrome.pageDotsWidth) / 2, y: bottom + 4,
                                   width: AppleWatchChrome.pageDotsWidth, height: max(0, screen.height - bottom - 8))
-        return ActionsTabLayout(clock: clock, lock: lock, title: title, counter: counter, verticalDots: dots,
-                                pageDots: pageDots, grid: area, tiles: tiles, lines: grid.lines)
+        return ActionsTabLayout(clock: Self.clock(screen: screen), header: header, lock: lock, title: title,
+                                verticalDots: dots, pageDots: pageDots, grid: area, tiles: tiles, lines: grid.lines)
     }
 }

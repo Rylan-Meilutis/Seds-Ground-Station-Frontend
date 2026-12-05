@@ -107,7 +107,9 @@ sends to nodes advertising `gs26_phone`.
   on the glyph; no phone push, settings sync or migration changes it. Abort
   bypasses the lock (never dimmed or asking to unlock; `commandGate` lets it
   through) and keeps its rules (never disabled by the policy, Confirm live
-  at once). The buttons fill the screen below the header row (core
+  at once). The buttons fill the screen below the header row (the lock
+  glyph, the section title and "n/m", the one page indicator; a round face
+  has no room for it beside TimeText, core `headerBesideTime`; core
   `ActionGridLayout`): one two-column grid per face on every screen (2 x 3
   where its rows hold two lines of a name, 2 x 2 on 192 dp; core
   `ActionGridArea`), names wrapped at spaces and shrunk slightly only when

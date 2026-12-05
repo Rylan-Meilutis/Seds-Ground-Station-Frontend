@@ -4,11 +4,13 @@ watchOS 10+ companion for the GS26 phone app. A few horizontal tabs that
 scroll or page vertically: a dashboard (state, T-clock, link, alerts,
 highlighted data and actions), the data cards, an Actions tab with every
 watch action the station offers (one two-column grid on every screen:
-2 x 3 on 45-49 mm, 2 x 2 on smaller watches; each button the whole name,
+2 x 3 on 41-49 mm, 2 x 2 on 40 mm, the full width from under the time to
+the page dots; the lock glyph and section title beside the time; one page
+indicator, the system's dots; each button the whole name,
 wrapped at spaces; a short last screen with fewer, taller rows; a lone
 Abort one large button; each with a Confirm/Cancel step that shows
 the command; the actions but Abort are locked on every launch: the lock
-glyph at the start of each screen's title row asks "Unlock actions?", and
+glyph at the start of each screen's header asks "Unlock actions?", and
 they lock again after 60 s or in the background; Abort bypasses the lock), an
 auto-cycle page, a recovery compass over a cached station map (tiles sent
 by the phone with `transferFile`, or fetched from the station: with the

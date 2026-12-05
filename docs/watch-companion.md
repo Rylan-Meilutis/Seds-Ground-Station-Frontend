@@ -277,10 +277,11 @@ actions, direct link on. Defaults equal the previous fixed layout.
 
 **Actions lock.** The watch's actions are locked on every launch
 (WatchCore `ActionsLock.swift`, Wear core `ActionsLock.kt`). A lock glyph
-shows the state at the start of each Actions screen's title row, before
+shows the state at the start of each Actions screen's header, before
 the section title (Apple Watch and Wear OS alike; never an overlay, never a
-toolbar row of its own: the Apple Watch Actions tab has no navigation bar,
-so the title row is the first row under the time). Closed and orange: locked; open and green: unlocked.
+toolbar row of its own: the Apple Watch Actions tab has no navigation bar
+and its header sits in the strip left of the time; on Wear OS the header
+row is the first row under the time). Closed and orange: locked; open and green: unlocked.
 While locked, every action button on the watch but Abort (Actions tab,
 dashboard, cards) that could otherwise be pressed is dimmed with a lock badge in front
 of its name ("Actions locked"); a button disabled for another reason keeps
@@ -307,16 +308,31 @@ locked or not. Abort keeps its other rules: never disabled by the station's
 policy or stale data, disabled only when the account cannot send it at all
 (`unavailable`) or the direct link is not set up.
 
-**Actions screen layout.** Each screen shows the title row (the lock glyph,
-the section title at a fixed 13 pt, "n/m" at its end when there are several
-screens; 22 pt high on the Apple Watch, right under the time) and the
-buttons filling the rest, down to just above the page dots
+**Actions screen layout.** Apple Watch: the header (the lock glyph and the
+section title at a fixed 13 pt, 22 pt high) sits in the strip left of the
+time, level with it, from inside the screen's rounded corner to 4 pt
+before the time (`ActionsTabLayout.header`; the title shrinks to 0.7, then
+is cut short with an ellipsis, never into the time: about 53 pt of title
+on 40 mm, 86 pt on 46 mm), so it takes no row; the buttons fill everything
+from under the time (42 pt) down to just above the page dots, the full
+width (9 pt in from each side), the same full-screen rule as the other
+tabs. One page indicator: the system's vertical dots (watchOS cannot move
+or hide them; they are drawn over the grid's right edge), no "n/m"
+counter. Until the Series 11 46 mm check of a750ca3 the header was a row of
+its own under the time with an "n/m" counter at its end, and the grid kept
+21 pt free beside the dots, so the strip beside the time stayed empty and
+the indicator was shown twice. Wear OS: a round face closes in at the top,
+so there is no room beside TimeText (`ActionsTabLayout.headerBesideTime`
+is false on every face); the header row (lock glyph, section title and
+"n/m", the one page indicator of the Actions screens, which have no dots)
+stays the first row under the time, and the buttons fill the rest
 (`ActionGridLayout`). One grid per watch, the same on every screen of
 every section (never a mix of one- and two-column screens): the first of
 2 x 3 and 2 x 2 (`ActionGridShape.ladder` / `LADDER`) whose rows hold a
 name on two lines (`ActionGridArea.shape`, `wrapLines`), chosen from the
-watch's own screen size, never from the names. Apple Watch: 2 x 3 on 45,
-46 and 49 mm, 2 x 2 on 40-44 mm; Wear OS: 2 x 3 on 213 and 227 dp, 2 x 2
+watch's own screen size, never from the names. Apple Watch: 2 x 3 on 41
+to 49 mm, 2 x 2 on 40 mm (41-44 mm were 2 x 2 while the header took a
+row); Wear OS: 2 x 3 on 213 and 227 dp, 2 x 2
 on 192 dp. So the flight computer's eleven actions take two screens on
 46 mm, and "Reinit Barometer" is two lines at full size there. Names wrap
 at spaces onto the lines the row holds (up to three); a name that still
@@ -328,22 +344,21 @@ than breaking between letters. No name is cut short. A short last screen
 keeps the two columns and has fewer, taller rows that still reach down to
 the page dots (the buttons grow; no empty space under them). A screen with
 one button (Abort on the Safety screen) gets one full-width button as tall
-as a row of a two-row grid, centred: large, not the whole screen. Beside
-the Apple Watch's vertical page indicator the content keeps 21 pt from the
-trailing edge (6 pt leading), and the grid is chosen for that narrower
-width on every screen; all text has fixed point sizes (Wear OS: sizes in
-dp), so no Dynamic Type or font size setting moves anything. On the Apple
-Watch the tab ignores the safe area and lays out from the screen's edges:
-the title row starts at `AppleWatchChrome.screenTop` (42 pt, below the
-time) and the buttons end at `AppleWatchChrome.screenBottom` (26 pt up, 4 pt
-above the page dots). Inside the root pager SwiftUI reports a far larger
+as a row of a two-row grid, centred: large, not the whole screen. The
+Apple Watch grid has the same width on every screen, one or several; all
+text has fixed point sizes (Wear OS: sizes in dp), so no Dynamic Type or
+font size setting moves anything. On the Apple Watch the tab ignores the
+safe area and lays out from the screen's edges: the buttons start at
+`AppleWatchChrome.screenTop` (42 pt, below the time) and end at
+`AppleWatchChrome.screenBottom` (26 pt up, 4 pt above the page dots). Inside the root pager SwiftUI reports a far larger
 safe area (about 53 pt top and 36 pt bottom on the 46 mm watchOS 26/27
 simulator); sized from it, as 514c3e9 did, the button area was 118 pt
-instead of 155 pt, 2 x 3 rows held one line, and sections fell back to
-1 x 3. `ActionsTabLayout` models the screen (time, glyph, title, counter,
-buttons, both page indicators) and the tests fail on any overlap, a lock
-glyph outside the title row, a grid that stops short of the page dots (a
-short screen too), a grid other than the watch's, a lone Abort that is not
+instead of 155 pt (now 180 pt), 2 x 3 rows held one line, and sections
+fell back to 1 x 3. `ActionsTabLayout` models the screen (time, glyph,
+title, buttons, both page indicators) and the tests fail on any overlap,
+a header outside the strip left of the time or into the time, a counter,
+a grid narrower than the full width or that stops short of the page dots
+(a short screen too), a grid other than the watch's, a lone Abort that is not
 a two-row grid's row, or a cut name: Apple Watch 40, 41, 42, 44, 45, 46 and
 49 mm, plus the 46 mm simulator's insets (`ActionsLockTests`,
 `ActionLayoutTests`), Wear OS 192, 213 and 227 dp round faces, where the
@@ -432,7 +447,7 @@ sizes today), where their corners still lie inside the face
   `ActionTileMetrics`, `ActionTileText`, `ActionGridArea`;
   `ActionLayoutTest` checks the same names at 192, 213 and 227 dp). A
   locked button's lock badge goes in front of its name only where it costs
-  the name no size (`ActionTileText.tile`); the dimming and the title row's
+  the name no size (`ActionTileText.tile`); the dimming and the header's
   glyph say "locked" either way. A disabled button is dimmed and carries no
   reason; tapping it opens the confirm step, which shows the reason with
   Confirm disabled, and the step's send refuses a disabled action again.

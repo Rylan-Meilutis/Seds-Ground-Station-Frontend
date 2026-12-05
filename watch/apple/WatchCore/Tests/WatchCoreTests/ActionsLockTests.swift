@@ -133,17 +133,18 @@ final class ActionsLockTests: XCTestCase {
     ]
 
     /// The grid each watch gets: 2 x 3 where its rows hold two lines of a
-    /// name, else 2 x 2; the same on every screen.
+    /// name, else 2 x 2; the same on every screen. Since the header moved
+    /// beside the time, 41-44 mm have room for 2 x 3 too.
     static let expectedGrid: [String: ActionGridShape] = [
-        "40 mm": .fourUp, "41 mm": .fourUp, "42 mm": .fourUp, "44 mm": .fourUp,
+        "40 mm": .fourUp, "41 mm": .sixUp, "42 mm": .sixUp, "44 mm": .sixUp,
         "45 mm": .sixUp, "46 mm": .sixUp, "49 mm": .sixUp, "46 mm sim": .sixUp,
     ]
 
     /// The 514c3e9 check on the 46 mm simulator: the area came from the
     /// reported safe area (53 / 36 pt), 118 pt tall, so 2 x 3 rows held one
     /// line and the flight computer fell back to 1 x 3. From the screen's
-    /// edges the area is 155 pt, the same whatever the insets, and 2 x 3
-    /// rows hold two lines.
+    /// edges the area is 180 pt (155 pt while the header had a row of its
+    /// own), the same whatever the insets, and 2 x 3 rows hold two lines.
     func testTheActionsAreaComesFromTheScreenNotTheSafeArea() {
         let sim = CompassScreen(width: 208, height: 248, round: false, safeTop: 53, safeBottom: 36)
         let plain = CompassScreen(width: 208, height: 248, round: false, safeTop: 35, safeBottom: 18)
@@ -151,25 +152,27 @@ final class ActionsLockTests: XCTestCase {
         let area = ActionsTabLayout.area(screen: sim)
         XCTAssertEqual(area, ActionsTabLayout.area(screen: plain))
         XCTAssertEqual(area, ActionsTabLayout.area(screen: none))
-        XCTAssertEqual(area.height, 248 - AppleWatchChrome.screenTop - AppleWatchChrome.screenBottom
-                       - ActionTileMetrics.tabChromeHeight, accuracy: 1e-9)
-        XCTAssertEqual(area.height, 155, accuracy: 1e-9)
+        XCTAssertEqual(area.height, 248 - AppleWatchChrome.screenTop - AppleWatchChrome.screenBottom, accuracy: 1e-9)
+        XCTAssertEqual(area.height, 180, accuracy: 1e-9)
+        XCTAssertEqual(area.width, 208 - 2 * ActionTileMetrics.screenMargin, accuracy: 1e-9)
         XCTAssertEqual(area.shape, .sixUp)
         XCTAssertEqual(area.lines(.sixUp), 2)
         // What the old rule made of the reported insets: one line per 2 x 3 row.
-        let old = ActionGridArea(width: area.width, height: 248 - (53 + 7) - (36 + 8) - ActionTileMetrics.tabChromeHeight)
+        let old = ActionGridArea(width: area.width, height: 248 - (53 + 7) - (36 + 8) - 25)
         XCTAssertEqual(old.height, 119, accuracy: 1e-9)
         XCTAssertEqual(old.lines(.sixUp), 1)
         XCTAssertFalse(old.wraps(.sixUp))
     }
 
-    /// The lock glyph, the title, the counter, the buttons, the time and
-    /// both page indicators never overlap, on every watch, in either grid,
-    /// with one button to a full screen, on a lone screen or beside the
-    /// vertical page indicator. The lock glyph is in the title row (no row of
-    /// its own), the buttons reach down to just above the page dots (a short
-    /// screen too), and a lone Abort is large but not the whole area. Text
-    /// has fixed point sizes, so this holds at every Dynamic Type size.
+    /// The lock glyph, the title, the buttons, the time and the page dots
+    /// never overlap, on every watch, in either grid, with one button to a
+    /// full screen, on a lone screen or with several. The header (lock glyph
+    /// and title) sits in the strip left of the time, inside the screen's
+    /// rounded corner, and takes no row; the buttons run the full width from
+    /// under the time down to just above the page dots (a short screen
+    /// too); one page indicator (the system's vertical dots, no "n/m"
+    /// counter); a lone Abort is large but not the whole area. Text has
+    /// fixed point sizes, so this holds at every Dynamic Type size.
     func testActionsScreenHasNoOverlapOnAnyWatch() {
         for s in Self.screens {
             let screen = CompassScreen(width: s.width, height: s.height, round: false, safeTop: s.safeTop,
@@ -189,15 +192,30 @@ final class ActionsLockTests: XCTestCase {
                         for part in layout.parts where part.name != "time" {
                             XCTAssertTrue(screen.contains(part.rect), "\(part.name) on \(at)")
                         }
-                        // The lock glyph is at the start of the title row, the first row under the time.
+                        // The header: the lock glyph, then the title, in the
+                        // strip above the buttons, left of the time.
                         XCTAssertEqual(layout.lock.y, layout.title.y, at)
                         XCTAssertEqual(layout.lock.height, layout.title.height, at)
                         XCTAssertLessThanOrEqual(layout.lock.maxX, layout.title.x, at)
-                        XCTAssertEqual(layout.title.y, top, at)
-                        XCTAssertGreaterThan(layout.title.width, 40, at)
-                        // The buttons' area runs from under the title row to just above the page dots.
-                        XCTAssertEqual(layout.grid.y, top + ActionTileMetrics.tabChromeHeight, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.lock.x, layout.header.x, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.title.maxX, layout.header.maxX, accuracy: 1e-9, at)
+                        XCTAssertGreaterThanOrEqual(layout.header.y, 0, at)
+                        XCTAssertLessThanOrEqual(layout.header.maxY, top, "\(at): header inside the clock strip")
+                        XCTAssertLessThanOrEqual(layout.header.maxX, layout.clock.x - ActionsTabLayout.clockGap + 1e-9,
+                                                 "\(at): header left of the time")
+                        XCTAssertFalse(layout.header.intersects(layout.clock), at)
+                        XCTAssertTrue(screen.contains(layout.header), "\(at): header inside the rounded corner")
+                        XCTAssertGreaterThan(layout.title.width, 50, at)
+                        // The buttons' area: from under the time to just above
+                        // the page dots, the full width.
+                        XCTAssertEqual(layout.grid.y, top, accuracy: 1e-9, at)
                         XCTAssertEqual(layout.grid.maxY, bottom, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.grid.x, ActionTileMetrics.screenMargin, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.grid.maxX, s.width - ActionTileMetrics.screenMargin, accuracy: 1e-9, at)
+                        XCTAssertEqual(layout.grid.width, area.width, accuracy: 1e-9, at)
+                        // One page indicator: the system's dots, no counter.
+                        XCTAssertFalse(layout.parts.contains { $0.name.contains("counter") }, at)
+                        XCTAssertEqual(layout.verticalDots != nil, screens > 1, at)
                         XCTAssertEqual(layout.pageDots.y - layout.grid.maxY, 4, accuracy: 1e-9, at)
                         for tile in layout.tiles {
                             XCTAssertGreaterThanOrEqual(tile.height, ActionTileMetrics.rowHeight - 1e-9, at)

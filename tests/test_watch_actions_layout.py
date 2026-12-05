@@ -261,15 +261,15 @@ class ActionsTabAlwaysThere(unittest.TestCase):
 
 
 class ActionsLockAndPlainButtons(unittest.TestCase):
-    """The watch's Actions lock: a glyph at the start of the title row (no
-    toolbar row of its own, never an overlay), an "Unlock actions?" prompt,
+    """The watch's Actions lock: a glyph at the start of the header (beside
+    the time on the Apple Watch; no toolbar row of its own, never an overlay), an "Unlock actions?" prompt,
     relock after 60 s or in the background, and the last gate before a
     command leaves the watch. The buttons carry no description text (the
     name only; the confirm step shows why a button is disabled)."""
 
     WEAR = ROOT / "watch/wear/app/src/main/kotlin/com/ubseds/gs26/wear"
 
-    def test_lock_glyph_is_in_the_title_row_with_an_unlock_prompt(self):
+    def test_lock_glyph_is_in_the_header_with_an_unlock_prompt(self):
         page = read(APP / "ActionsPage.swift")
         body = page[page.index("var body: some View"):page.index("private func content(")]
         # No navigation bar or toolbar: its row under the time cost the grid a row.
@@ -279,15 +279,26 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         # No overlay or switch button above the grid any more.
         self.assertNotIn("ActionsSwitchButton", page)
         self.assertNotIn(".overlay(", body)
-        # The title row starts with the glyph, under the time; the screen
-        # keeps clear of the time and the page dots (WatchCore AppleWatchChrome).
+        # The header starts with the glyph, beside the time; the screen draws
+        # the model's rectangles (WatchCore ActionsTabLayout.apple), so it
+        # keeps clear of the time and the page dots.
         screen = page[page.index("struct ActionScreen: View"):]
+        self.assertIn("let layout = ActionsTabLayout.apple(screen: device, count: screen.actions.count, screens: count,",
+                      screen)
         row = screen[screen.index("HStack(spacing: CGFloat(ActionsTabLayout.lockGap))"):screen.index("ActionsGrid(")]
         self.assertLess(row.index("ActionsLockButton()"), row.index("Text(screen.title)"))
-        self.assertIn(".frame(height: CGFloat(ActionTileMetrics.titleHeight))", row)
-        self.assertIn(".padding(.top, chrome.top)", screen)
-        self.assertIn(".padding(.bottom, chrome.bottom)", screen)
-        self.assertIn("ActionsTabLayout.bounds(screen: screen)", body)
+        self.assertIn(".frame(width: CGFloat(header.width), height: CGFloat(header.height))", row)
+        self.assertIn(".offset(x: CGFloat(header.x), y: CGFloat(header.y))", row)
+        self.assertIn(".truncationMode(.tail)", row)
+        grid = screen[screen.index("ActionsGrid("):]
+        self.assertIn(".frame(width: CGFloat(grid.width), height: CGFloat(grid.height))", grid)
+        self.assertIn(".offset(x: CGFloat(grid.x), y: CGFloat(grid.y))", grid)
+        # One page indicator: the system's vertical dots, no "n/m" counter.
+        self.assertNotIn("screen.id + 1", page)
+        self.assertNotIn("counterWidth", page)
+        self.assertNotIn("verticalDotsInset", page)
+        self.assertIn(".tabViewStyle(.verticalPage)", page)
+        self.assertIn("ActionsTabLayout.area(screen: screen)", body)
         self.assertIn(".ignoresSafeArea()", body)
         button = page[page.index("struct ActionsLockButton"):page.index("struct UnlockActionsSheet")]
         self.assertIn(".unlockActionsPrompt(isPresented: $asking) { link.direct.unlockActions() }", button)
@@ -297,8 +308,12 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn("sheet(isPresented: isPresented) { UnlockActionsSheet(unlock: unlock) }", page)
         lock = read(CORE / "ActionsLock.swift")
         model = lock[lock.index("public static func apple("):]
-        self.assertIn("let lock = LayoutRect(x: leading, y: top, width: m.titleHeight, height: m.titleHeight)", model)
+        self.assertIn("let lock = LayoutRect(x: header.x, y: header.y, width: m.titleHeight, height: m.titleHeight)", model)
         self.assertNotIn("glyphSize", lock)
+        self.assertNotIn("counterWidth", lock)
+        self.assertNotIn("verticalDotsInset", lock)
+        header = lock[lock.index("public static func header(screen: CompassScreen)"):]
+        self.assertIn("width: max(0, clock.x - clockGap - x)", header[:header.index("\n    }\n")])
         wear = read(self.WEAR / "ui/Actions.kt")
         tab = wear[wear.index("fun ActionsTab("):wear.index("private fun UnlockPanel(")]
         self.assertIn("UnlockPanel(", tab)
@@ -309,9 +324,20 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn("LockButton(ctx.actionsUnlocked, glyph)", screen)
         self.assertIn("ActionsTabLayout.headerRoom(size)", screen)
         self.assertIn("ActionsTabLayout.gridBottom(size)", screen)
+        # Wear: no room beside TimeText on a round face; the header row keeps
+        # the screen's position (the one page indicator of the Actions screens).
+        self.assertIn('"${screen.title} · ${screen.id + 1}/$count"', screen)
+        self.assertNotIn("VerticalPageIndicator", wear)
+        wear_core = read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/ActionsLock.kt")
+        self.assertIn("fun headerBesideTime(size: Double): Boolean", wear_core)
+        self.assertIn("fun headerBesideTheTimeOnlyWhereTheFaceHasRoom()",
+                      read(ROOT / "watch/wear/core/src/test/kotlin/com/ubseds/gs26/wear/core/ActionsLockTest.kt"))
         tests = read(CORE_TESTS / "ActionsLockTests.swift")
         for needle in ["XCTAssertEqual(layout.lock.y, layout.title.y, at)",
                        "XCTAssertEqual(layout.grid.maxY, bottom, accuracy: 1e-9, at)",
+                       'XCTAssertLessThanOrEqual(layout.header.maxY, top, "\\(at): header inside the clock strip")',
+                       "XCTAssertEqual(layout.grid.maxX, s.width - ActionTileMetrics.screenMargin, accuracy: 1e-9, at)",
+                       'XCTAssertFalse(layout.parts.contains { $0.name.contains("counter") }, at)',
                        "XCTAssertLessThan(abort.height, layout.grid.height * 0.6, at)",
                        "testALoneAbortIsLargeButNotTheWholeAreaAndShortScreensGrow"]:
             self.assertIn(needle, tests)

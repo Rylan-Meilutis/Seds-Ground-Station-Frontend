@@ -110,7 +110,7 @@ public enum ActionTileMetrics {
     public static let minimumScale = 0.6
     /// The lock badge in front of a locked button's name, with its gap. A
     /// locked Actions-tab button shows it only where it costs the name no
-    /// font size (`ActionTileText.tile`); the dimming and the title row's
+    /// font size (`ActionTileText.tile`); the dimming and the header's
     /// lock glyph say "locked" either way.
     public static let lockBadgeWidth = 13.0
     /// The most lines a name wraps onto inside its button.
@@ -125,19 +125,16 @@ public enum ActionTileMetrics {
     /// Side margin assumed around the grid: at least what watchOS keeps
     /// free on 41-49 mm screens, so the estimate errs towards narrow.
     public static let screenMargin = 9.0
-    /// The title row: the lock glyph (a `titleHeight` square at its start),
-    /// the section title (fixed font size) and the "n/m" counter; then the
-    /// gap under it (3 pt). Nothing sits above it but the time.
+    /// The Actions header beside the time: the lock glyph (a `titleHeight`
+    /// square at its start) and the section title (fixed font size). It
+    /// takes no row of the button area (`ActionsTabLayout.header`).
     public static let titleHeight = 22.0
-    public static let tabChromeHeight = titleHeight + 3
 
-    /// Width of one button on a screen `screenWidth` points wide, on a
-    /// screen beside the vertical page indicator (the narrower case:
-    /// `AppleWatchChrome.pagedLeadingInset` and `verticalDotsInset`).
+    /// Width of one button on a screen `screenWidth` points wide (the grid
+    /// runs the full width, `screenMargin` in from each side).
     public static func tileWidth(screenWidth: Double) -> Double {
         let cols = Double(columns)
-        let insets = AppleWatchChrome.pagedLeadingInset + AppleWatchChrome.verticalDotsInset
-        return max(0, (screenWidth - insets - spacing * (cols - 1)) / cols)
+        return max(0, (screenWidth - 2 * screenMargin - spacing * (cols - 1)) / cols)
     }
 
     /// Width the name may take inside the button.
