@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   FlownTrack, PathBuffer, PredictionEaser, GrowthClock, TrajectoryModel, clipAfter, joinPrediction,
-  localFrame, pointAt, trajectoryActive,
+  localFrame, pointAt, sampleVelocity, trajectoryActive,
 } from '../station_ui/rendering/three/trajectory-path.js';
 
 const G = 9.81;
@@ -260,4 +260,15 @@ test('the station\'s contract fixtures decode into the model', async () => {
   assert.ok(two.tracks.get('booster').length >= 3 && two.tracks.get('sustainer').length > 10);
   const sep = two.events.find(e => e.kind === 'separation');
   assert.equal(two.tracks.get('booster').startT, sep.t_ms, 'the booster leaves from its separation');
+});
+
+test('a point\'s measured velocity (east/north/up or north/east/down) becomes the curve\'s tangent', () => {
+  assert.deepEqual(sampleVelocity({velocity_ned: [3, 4, -50]}), [4, 3, 50]);
+  assert.deepEqual(sampleVelocity({vel: [1, 2, 3], velocity_ned: [9, 9, 9]}), [1, 2, 3]);
+  assert.equal(sampleVelocity({velocity_ned: [1, null, 2]}), null);
+  // Three sparse fixes on a ballistic arc: with their velocities the midpoint follows the arc.
+  const model = new TrajectoryModel(), with_ = [0, 4, 8].map(s => { const [e, n, u] = truth(s), g = geo(e, n, u); return {t_ms: s * 1000, lat: g.lat, lon: g.lon, alt_m: g.alt_m, track: 'stage-1', velocity_ned: [0, 40, -(200 - G * s)]}; });
+  model.ingest(reply({reset: true, points: with_}));
+  const mid = model.tracks.get('stage-1').positionAt(2000)[2];
+  assert.ok(Math.abs(mid - truth(2)[2]) < 5, `with velocities ${mid} vs ${truth(2)[2]}`);
 });

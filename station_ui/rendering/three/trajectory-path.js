@@ -320,6 +320,16 @@ export class GrowthClock {
   reset() { this.fromT = this.toT = null; this.dur = 0; this.lastDelivery = 0; }
 }
 
+/** A point's measured velocity as [east, north, up] m/s, or null (the curve then estimates its
+ * tangents): `vel` already east/north/up, or `velocity_ned` [north, east, down] as the station's
+ * track points carry it from GPS fixes that report a velocity. */
+export function sampleVelocity(p) {
+  const ok = v => Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every(finite);
+  if (ok(p?.vel)) return p.vel.slice(0, 3);
+  if (ok(p?.velocity_ned)) return [p.velocity_ned[1], p.velocity_ned[0], -p.velocity_ned[2]];
+  return null;
+}
+
 /** Network flight phases that are the vehicle off the pad or back down after a flight. */
 const AIRBORNE = new Set(['InFlight', 'Landed', 'Recovery']);
 /** Mission Live's layout rule: the trajectory view shows once the rocket has left the ground area
@@ -389,7 +399,7 @@ export class TrajectoryModel {
     this.events = events;
     if (this.frame) for (const p of points) {
       if (!finite(p.lat) || !finite(p.lon) || !finite(p.t_ms)) continue;
-      const result = this.#track(typeof p.track === 'string' ? p.track : this.primary).add({t_ms: p.t_ms, pos: this.frame.toLocal(p.lat, p.lon, p.alt_m), vel: p.vel});
+      const result = this.#track(typeof p.track === 'string' ? p.track : this.primary).add({t_ms: p.t_ms, pos: this.frame.toLocal(p.lat, p.lon, p.alt_m), vel: sampleVelocity(p)});
       if (result === 'appended' || result === 'inserted') changed = true;
     }
     const predicted = reply.predicted && Array.isArray(reply.predicted.points) ? reply.predicted : null;

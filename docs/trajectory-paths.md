@@ -18,9 +18,12 @@ around the pad); times are milliseconds on the station's clock.
   Fritsch-Carlson tangents with the Fritsch-Butland weighting for uneven
   spacing). Sparse or irregular packets give a smooth arc with no straight
   segments or zigzags, and the curve never overshoots its samples: no loop at
-  apogee, no dip under the ground. A sample's reported velocity (`vel`, metres
-  per second), when there is one, is the tangent there, kept inside the same
-  monotone region.
+  apogee, no dip under the ground. A sample's measured velocity, when there is
+  one, is the tangent there (real tangents give the physical arc between sparse
+  fixes), kept inside the same monotone region; without one the tangents are
+  estimated. `sampleVelocity(point)` reads it from `vel` (east/north/up m/s) or
+  `velocity_ned` (north/east/down m/s, as station track points will carry it
+  from GPS fixes that report a velocity).
 - **Frozen history.** Only the newest `settle` samples (2) can still move. A
   packet that arrives late but inside that tail is inserted in time order and
   the tail redrawn; an older one is kept aside (`lateFrozen`) and the drawn

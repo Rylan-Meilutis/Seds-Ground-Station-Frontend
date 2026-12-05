@@ -1156,7 +1156,7 @@ Generic: the UI lists whatever the station sends and draws a source by its
   `{schema: "gs26.program_trajectory", version: 1, cycle, reset, cursor,
   config: {liftoff_altitude_m, stages[{id, label, separates, tracked}],
   events[{id, kind: drogue|main, label, stage_id, deploy_altitude_m}]}, pad:
-  {lat, lon, alt_m}|null, points[{t_ms, lat, lon, alt_m, track}],
+  {lat, lon, alt_m}|null, points[{t_ms, lat, lon, alt_m, track, velocity_ned?}],
   events[{id, kind, label, stage_id, t_ms, lat, lon, alt_m}], predicted:
   PredictedPath + computed_ms | null}`. `points` are only those after the
   cursor, up to the programme's delayed time; `reset: true` starts the cycle
