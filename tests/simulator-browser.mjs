@@ -1,0 +1,81 @@
+// Actual app, synthetic station (the backend's live-prediction contract
+// fixtures). The Simulator page is view-only: listed in the navigation on a
+// phone (drawer) and a desktop, it shows the fill targets, the estimate from
+// the loaded fill, the landing area, the inputs each run used (value, source,
+// age, "not available" for a missing source), the winds aloft and the run
+// history; a history entry opens its own input snapshot. It has no inputs or
+// run controls, sends no mode, command or settings request, and hands the
+// map the station's layers (landing_area, predicted_path). An operator sees
+// it the same way. GS_UI_ARTIFACTS saves screenshots.
+import fs from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const source=fs.readFileSync('tests/navigation-checklists.mjs','utf8'),boundary=source.indexOf('try {\n const context=');
+if(boundary<0)throw Error('Shared browser fixture boundary changed');
+const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright');
+let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
+fixture=fixture.replace('let lists={',String.raw`
+const contract=name=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/'+name+'.json','utf8'));
+const status=contract('live-prediction/status'),stored=contract('live-prediction/record');const writes=[],reads=[];
+let lists={`);
+fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
+  if(req.method!=='GET'&&pathname.startsWith('/api/'))writes.push(pathname);
+  if(pathname.startsWith('/api/live_prediction'))reads.push(pathname);
+  if(pathname==='/api/live_prediction'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(status));return;}
+  if(pathname.startsWith('/api/live_prediction/history/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(stored));return;}
+  if(pathname==='/api/checklists'||`);
+fixture+=String.raw`try {
+ const errors=[];
+ async function contextFor(viewport){
+   const context=await browser.newContext({viewport});
+   await context.addInitScript(({session,origin})=>{if(!URL.parse)URL.parse=(a,b)=>{try{return new URL(a,b)}catch{return null}};localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
+   const commands=[];await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(m=>commands.push(m)));
+   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(15000);
+   await page.goto(origin+'/dashboard');await page.locator('.gs26-dashboard-shell').waitFor();
+   return {context,page,commands};
+ }
+ async function openSimulator(page){
+   const link=page.getByRole('navigation',{name:'Mission navigation',includeHidden:true}).getByRole('link',{name:'Simulator',exact:true});
+   if(!await link.isVisible())await page.getByRole('button',{name:'Show navigation sidebar',exact:true}).click();
+   await link.click();await page.locator('[data-simulator-page]').waitFor();
+   await page.locator('[data-sim-figure="fill-target"]').waitFor();
+ }
+ async function shot(page,name){if(!process.env.GS_UI_ARTIFACTS)return;const size=page.viewportSize();await page.setViewportSize({width:size.width,height:2600});await page.waitForTimeout(300);await page.screenshot({path:path.join(process.env.GS_UI_ARTIFACTS,name)});await page.setViewportSize(size);}
+ const t=status.targets.output.targets,e=status.estimate.output.current_fill;
+ for(const viewport of [{width:430,height:932},{width:1280,height:900}]){
+   const {context,page,commands}=await contextFor(viewport);
+   await openSimulator(page);
+   const sim=page.locator('[data-simulator-page]');
+   assert.match(await page.locator('[data-sim-figure="fill-target"]').innerText(),new RegExp(t.fill_mass_kg.toFixed(2)+' kg'));
+   assert.match(await page.locator('[data-sim-figure="pressure-target"]').innerText(),new RegExp(t.pressure_psi.toFixed(0)+' psi'));
+   assert.match(await page.locator('[data-sim-figure="estimate-apogee"]').innerText(),new RegExp(e.apogee_m.toFixed(0)+' m'));
+   assert.match(await page.locator('[data-sim-compare]').innerText(),/Est\. apogee from current fill: .* \(target 3048 m\)/);
+   assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
+   await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();
+   await page.locator('[data-predicted-label]').first().waitFor();
+   assert.match(await page.locator('[data-sim-input="Surface wind"]').innerText(),/forecast.*10 min old/s);
+   assert.match(await page.locator('[data-sim-input="Humidity"]').innerText(),/not available/);
+   await page.locator('[data-sim-winds]').first().waitFor();
+   const entries=page.locator('[data-sim-history-entry]');assert.equal(await entries.count(),status.history.length);
+   await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
+   await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
+   assert.equal(await sim.locator('input,select,textarea').count(),0,'no inputs on the page');
+   for(const name of [/run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await sim.getByRole('button',{name}).count(),0,'no '+name+' control');
+   const layers=await page.evaluate(()=>Object.keys(window.__gs26_pending_map_overlays||{}).concat(Object.keys(window.__gs26_map_overlays||{})));
+   assert(layers.includes('landing_area')&&layers.includes('predicted_path'),'map layers: '+layers.join(','));
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal scroll at '+viewport.width);
+   await shot(page,'simulator-'+viewport.width+'.png');
+   assert.deepEqual(commands,[],'no commands');
+   await context.close();
+ }
+ session.roles=['operator'];session.permissions={view_data:true,send_commands:true};
+ const op=await contextFor({width:1280,height:900});
+ await openSimulator(op.page);
+ assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select').count(),0);
+ await op.context.close();
+ assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')),[],'nothing written: '+writes.join(','));
+ assert(reads.includes('/api/live_prediction'));
+ assert.deepEqual(errors,[]);
+ console.log('PASS Simulator: view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');
+}finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
+try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

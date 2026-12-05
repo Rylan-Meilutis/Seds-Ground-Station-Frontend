@@ -44,6 +44,7 @@ fn every_page_starts_on_and_old_layout_fields_are_ignored() {
         MainTab::Detailed,
         MainTab::LiveDiagrams,
         MainTab::FlightReview,
+        MainTab::Simulator,
     ] {
         assert!(!fresh.is_hidden(tab), "{} starts on", main_tab_to_str(tab));
     }

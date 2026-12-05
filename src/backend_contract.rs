@@ -64,6 +64,8 @@ pub(crate) const COVERED: &[&str] = &[
     "fire-archive/list",
     // live_activity/tests.rs: the lock-screen readings the station names.
     "layout/live-summary",
+    "live-prediction/record",
+    "live-prediction/status",
     "flight-state/get-fill",
     // backend_contract_tests.rs `an_idle_station_clock_shows_its_countdown_length`.
     "launch-clock/get-idle",

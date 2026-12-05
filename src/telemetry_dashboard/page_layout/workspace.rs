@@ -46,6 +46,7 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
                 | MainTab::Warnings
                 | MainTab::Errors
                 | MainTab::LiveDiagrams
+                | MainTab::Simulator
         ),
         MainTab::State
         | MainTab::Checklists
@@ -63,7 +64,8 @@ fn secondary_allowed(tab: MainTab, primary: MainTab) -> bool {
         | MainTab::SequenceHistory
         | MainTab::LiveDiagrams
         | MainTab::RawStreams
-        | MainTab::FlightReview => true,
+        | MainTab::FlightReview
+        | MainTab::Simulator => true,
         _ => false,
     }
 }

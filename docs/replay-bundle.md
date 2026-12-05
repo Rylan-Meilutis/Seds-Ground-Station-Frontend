@@ -132,7 +132,7 @@ and `manifest.label`; its `replay.json` has `"predicted": true`. The flight repl
 shows a Predicted badge for either. The offline workspace passes these entries to
 the player as the document's `replay_extras` (`local_station/bundle.rs`).
 | `derived/review_inputs.json` | no | what the motor/flight review reads from the recording, for its whole span (see "Review of a custom window"); left out with `?review=false` | review and review exports of any window offline |
-| `models/hybrid_motor/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json` | no | the station's hybrid motor model files (GroundStation26 `backend/src/apogee_planner/model/`), only when the recording has load cells and a tank PT | the burn report's predicted curve in a custom window |
+| `models/hybrid_motor/hybrid_motor.json`, `sweet_v6_cea.json`, `sweet_v6_grain.json` | no | the station's hybrid motor model files (GroundStation26 `shared/flight_predictor/src/model/`), only when the recording has load cells and a tank PT | the burn report's predicted curve in a custom window |
 | `exports/report.xlsx`, `exports/report.pdf` | no (`?reports=true`) | `GET /api/recordings/report` with `{"recording": id, "format": "xlsx"/"pdf", "channels": null}` (all channels, whole recording), document time pinned to `created_ms` | the station's own Excel/PDF report offline |
 | `exports/reports.json` | no (`?reports=true`) | `{format: {path, filename, bytes, generated_ms}}`, or `{format: {skipped, status?}}` for a report the station could not make or that exceeded the budget | which standard reports the bundle holds |
 | `tiles/{z}/{x}/{y}.jpg` | no | `GET /tiles/{z}/{x}/{y}.jpg` around the track | map background |

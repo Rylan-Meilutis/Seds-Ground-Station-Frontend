@@ -21,23 +21,23 @@ ROOT = Path(__file__).resolve().parent.parent
 REVIEW = ROOT / "src" / "telemetry_dashboard" / "local_station" / "exports" / "review"
 DEFAULT_GS = ROOT.parent / "GroundStation26"
 
-# Copy here -> (file in backend/src, the marker line it stops before, or None for the whole file).
+# Copy here -> (file in the GroundStation26 checkout, the marker line it stops before, or None for the whole file).
 COPIES = {
-    "zip.rs": ("flight_review/zip.rs", None),
-    "plot.rs": ("flight_review/plot.rs", None),
-    "thrust.rs": ("burn_report/thrust.rs", None),
-    "thrust_load.rs": ("thrust_load.rs", None),
-    "merge.rs": ("burn_report/merge.rs", None),
-    "phases.rs": ("burn_report/phases.rs", None),
-    "tank_source.rs": ("tank_source.rs", None),
-    "chamber_source.rs": ("chamber_source.rs", None),
+    "zip.rs": ("backend/src/flight_review/zip.rs", None),
+    "plot.rs": ("backend/src/flight_review/plot.rs", None),
+    "thrust.rs": ("backend/src/burn_report/thrust.rs", None),
+    "thrust_load.rs": ("backend/src/thrust_load.rs", None),
+    "merge.rs": ("backend/src/burn_report/merge.rs", None),
+    "phases.rs": ("backend/src/burn_report/phases.rs", None),
+    "tank_source.rs": ("backend/src/tank_source.rs", None),
+    "chamber_source.rs": ("backend/src/chamber_source.rs", None),
     # The model files are the bundle's (models/hybrid_motor/), not the build's.
-    "hybrid.rs": ("apogee_planner/hybrid.rs", "// ------------------------------------------------------------------ committed model files"),
+    "hybrid.rs": ("shared/flight_predictor/src/hybrid.rs", "// ------------------------------------------------------------------ committed model files"),
 }
 
 
 def expected(gs: Path, source: str, marker: str | None) -> str:
-    text = (gs / "backend" / "src" / source).read_text(encoding="utf-8")
+    text = (gs / source).read_text(encoding="utf-8")
     if marker is None:
         return text
     lines = text.splitlines(keepends=True)
@@ -52,7 +52,7 @@ def differences(gs: Path) -> list[str]:
     for name, (source, marker) in COPIES.items():
         ours = REVIEW / name
         if not ours.is_file() or ours.read_text(encoding="utf-8") != expected(gs, source, marker):
-            problems.append(f"{name} differs from GroundStation26 backend/src/{source}")
+            problems.append(f"{name} differs from GroundStation26 {source}")
     return problems
 
 

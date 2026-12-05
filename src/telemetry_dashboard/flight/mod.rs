@@ -15,6 +15,7 @@ pub(super) mod igt_view;
 pub(super) mod launch_site;
 pub(super) mod los_prediction;
 pub(crate) mod mission_phase;
+pub(super) mod simulator_page;
 pub(crate) mod vehicle_bindings;
 pub(crate) mod vehicle_geometry;
 pub(super) mod vehicle_tab;
