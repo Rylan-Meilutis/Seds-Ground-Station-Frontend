@@ -237,7 +237,7 @@ function gpsTrack(p,extras={}){
   const pts=dropRepeats(traj.points.slice(0,8192).filter(q=>finite(q?.timestamp_ms)&&validFix([q.latitude,q.longitude,q.altitude_m])).map(q=>({t:q.timestamp_ms,lat:q.latitude,lon:q.longitude,alt:q.altitude_m,break_before:q.break_before===true})));
   if(pts.length>1)return {points:pts,sender:traj.source_sender_id||null,sampled:!!traj.sampled};
  }
- for(const type of ['GPS_DATA','GPS','ROCKET_GPS']){
+ for(const type of ['GPS_NAV','GPS_DATA','GPS','ROCKET_GPS']){
   const sources=p.__series?.get(type);if(!sources)continue;const sender=[traj?.source_sender_id,'FC','RF',...sources.keys()].find(s=>s&&sources.has(s));
   const rows=sources.get(sender)||[],pts=[];let last=null;
   for(const r of rows){const v=r.values;if(!validFix(v))continue;pts.push({t:r.timestamp_ms,lat:v[0],lon:v[1],alt:v[2],break_before:last!=null&&r.timestamp_ms-last>5000});last=r.timestamp_ms;}

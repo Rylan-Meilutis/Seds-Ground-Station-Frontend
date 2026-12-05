@@ -254,7 +254,8 @@ Schema:
 
 Notes:
 
-- the frontend uses `values[0]` and `values[1]` as latitude/longitude for `GPS`, `GPS_DATA`, or `ROCKET_GPS`
+- the frontend uses `values[0]` and `values[1]` as latitude/longitude for `GPS_NAV`, `GPS_DATA`, `GPS`, or `ROCKET_GPS` (without a layout `gps` binding; `values[2]` is the altitude)
+- `GPS_NAV` (the RF board's fix, 11 values: lat, lon, alt, vel_n, vel_e, vel_d, h_acc, v_acc, s_acc, fix_type, num_sv) is skipped while its `fix_type` (`values[9]`) is 0 (no fix), and its altitude while it is a 2D fix (2); -1 or a missing field means unknown and the fix is used
 - an empty array is acceptable
 - `KG1000` is accepted as the raw 1000 kg loadcell source, but it is treated as raw-only telemetry by the current frontend. Backends should publish `LOADCELL_WEIGHT_KG` and `LOADCELL_FILL_PERCENT` explicitly for calibrated displays and charts.
 - native builds accept either the array response or NDJSON-style streaming for faster reseed startup

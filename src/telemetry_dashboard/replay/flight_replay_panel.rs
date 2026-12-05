@@ -21,7 +21,8 @@ const REPLAY_BUILDINGS_MAX: u32 = 15_000;
 
 /// Data types the live view follows: GPS, flight state and the HUD channels.
 /// The player binds them through the layout; absent types show a dash.
-pub(super) const LIVE_TYPES: [&str; 14] = [
+pub(super) const LIVE_TYPES: [&str; 15] = [
+    "GPS_NAV",
     "GPS_DATA",
     "GPS",
     "ROCKET_GPS",

@@ -637,6 +637,7 @@ fn replayed_rows_are_recognised_in_either_shape() {
     .unwrap();
     assert!((fix.0 - 31.758).abs() < 1e-4 && (fix.1 + 102.046).abs() < 1e-4);
     assert!(sim_gps("SIM_GPS_DATA", &v(&[31.758, -102.046, 1200.0])).is_some());
+    assert!(sim_gps("SIM_GPS_NAV", &v(&[31.758, -102.046, 1200.0])).is_some());
     assert_eq!(
         sim_gps("SIM_SAMPLE", &v(&[5.0, 12.0, -102.0, 31.7, 900.0, 0.0])),
         None,

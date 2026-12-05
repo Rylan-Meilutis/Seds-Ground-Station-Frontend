@@ -196,8 +196,9 @@ pub(crate) struct SessionParts {
     pub epoch_ms: i64,
 }
 
-/// Data types whose rows carry a GPS fix (lat, lon, alt).
-const GPS_TYPES: &[&str] = &["GPS_DATA", "GPS"];
+/// Data types whose rows carry a GPS fix (lat, lon, alt), in preference
+/// order: the RF board's `GPS_NAV`, then `GPS_DATA` (FC, and RF before it).
+const GPS_TYPES: &[&str] = &["GPS_NAV", "GPS_DATA", "GPS"];
 
 impl Session {
     pub fn new(parts: SessionParts) -> Self {
@@ -342,6 +343,12 @@ impl Session {
                 .rows(ty, None)
                 .flat_map(|r| r.iter().map(|&i| &self.samples[i]))
                 .filter(|s| s.t_ms <= at)
+                .filter(|s| {
+                    crate::telemetry_dashboard::vehicle_bindings::gps_row_has_position(
+                        &s.data_type,
+                        &s.values,
+                    )
+                })
                 .filter_map(|s| {
                     let lat = s.values.first().copied().flatten()?;
                     let lon = s.values.get(1).copied().flatten()?;

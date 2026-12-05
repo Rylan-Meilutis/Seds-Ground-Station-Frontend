@@ -757,8 +757,8 @@ already seen.
 ### Where the tracked object is
 
 The map marks the vehicle from your telemetry. By default it looks for rows
-of type `GPS_DATA`, `GPS` or `ROCKET_GPS` with latitude, longitude and
-altitude at indices 0, 1 and 2. Tell it your own with a layout field:
+of type `GPS_NAV`, `GPS_DATA`, `GPS` or `ROCKET_GPS` (in that order of
+preference) with latitude, longitude and altitude at indices 0, 1 and 2. Tell it your own with a layout field:
 
 ```json
 "gps": { "data_types": ["TRACKER_FIX"], "lat_index": 0, "lon_index": 1, "alt_index": 2 }

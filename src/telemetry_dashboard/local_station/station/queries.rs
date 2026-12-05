@@ -177,7 +177,7 @@ impl LocalStation {
                 .map(|(p, _)| p.clone())
         };
         let track = self.session.track(at);
-        let gps_times: Vec<i64> = ["GPS_DATA", "GPS"]
+        let gps_times: Vec<i64> = ["GPS_NAV", "GPS_DATA", "GPS"]
             .iter()
             .flat_map(|ty| {
                 self.session

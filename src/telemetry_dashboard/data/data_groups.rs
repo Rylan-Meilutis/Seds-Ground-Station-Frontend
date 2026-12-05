@@ -45,6 +45,7 @@ fn family(source: &str) -> Option<Family> {
             | "ASCENT_STATE"
             | "DESCENT_STATE"
             | "GPS_DATA"
+            | "GPS_NAV"
             | "VEHICLE_SPEED"
     ) {
         Some(Family::Avionics)

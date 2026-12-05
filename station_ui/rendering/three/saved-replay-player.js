@@ -24,7 +24,7 @@ export function savedFrame(rows,config,at,start,gpsSender){
  const phaseValue=Number.isFinite(stateRow?.values?.[0])?stateRow.values[0]:null;
  const get=b=>savedValue(rows,b,at);
  const attitude=[get(config.attitude?.pitch),get(config.attitude?.yaw),get(config.attitude?.roll)];
- let gps=null;const candidates=['GPS_DATA','GPS','ROCKET_GPS'].map(type=>latestSaved(rows,type,gpsSender,at)).filter(Boolean).sort((a,b)=>b.timestamp_ms-a.timestamp_ms||b.id-a.id);
+ let gps=null;const candidates=['GPS_NAV','GPS_DATA','GPS','ROCKET_GPS'].map(type=>latestSaved(rows,type,gpsSender,at)).filter(Boolean).sort((a,b)=>b.timestamp_ms-a.timestamp_ms||b.id-a.id);
  const fix=candidates[0];if(fix&&at-fix.timestamp_ms<=5000){const v=fix.values?.slice(0,3);if(v?.length===3&&v.every(Number.isFinite)&&Math.abs(v[0])<=90&&Math.abs(v[1])<=180&&v[2]>=-20000&&v[2]<=10000000)gps=v;}
  const motions=(config.motions||[]).slice(0,128).map(m=>({...m,value:m.binding?get(m.binding):Object.entries(m.phase_values||{}).find(([name])=>normalized(name)===normalized(phase))?.[1]??m.phase_values?.['*']??null}));
  const clip=Object.entries(config.phase_animations||{}).find(([name])=>normalized(name)===normalized(phase))?.[1]||null;

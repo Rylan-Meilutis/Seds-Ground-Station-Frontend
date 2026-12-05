@@ -765,7 +765,7 @@ impl SimKind {
         Some(match suffix {
             "IMU" | "IMU_DATA" => Self::Imu,
             "BARO" | "BAROMETER" | "BAROMETER_DATA" => Self::Baro,
-            "GPS" | "GPS_DATA" => Self::Gps,
+            "GPS" | "GPS_DATA" | "GPS_NAV" => Self::Gps,
             "ASCENT" | "ASCENT_STATE" => Self::Ascent,
             "DESCENT" | "DESCENT_STATE" => Self::Descent,
             _ => return None,

@@ -12,8 +12,12 @@ use super::layout::{
 };
 use std::sync::{PoisonError, RwLock};
 
-/// GPS fix types when the layout names none, in preference order.
+/// GPS fix types when the layout names none, in preference order: the RF
+/// board's `GPS_NAV`, then `GPS_DATA` (the FC, and RF before `GPS_NAV`).
 pub(crate) const BUILT_IN_GPS_TYPES: [&str; 4] = ["GPS_NAV", "GPS_DATA", "GPS", "ROCKET_GPS"];
+/// `GPS_NAV` (11 values) carries the receiver's fix type at this index:
+/// 0 none, 2 2D, 3 3D, 4 GNSS+DR.
+const GPS_NAV_FIX_TYPE_INDEX: usize = 9;
 /// Fill-target fluids (`/api/fill_targets` keys) when the layout names none.
 const BUILT_IN_FLUIDS: [(&str, &str); 2] = [("nitrogen", "Nitrogen"), ("nitrous", "Nitrous")];
 
@@ -113,6 +117,27 @@ pub(crate) fn is_gps_type(data_type: &str) -> bool {
         Some(gps) => gps.data_types.iter().any(|t| t.trim() == data_type),
         None => BUILT_IN_GPS_TYPES.contains(&data_type),
     })
+}
+
+/// The fix type a `GPS_NAV` row reports (`None` for other types, or when the
+/// row has no such field or it is negative/unknown).
+pub(crate) fn gps_nav_fix_type(data_type: &str, values: &[Option<f32>]) -> Option<f32> {
+    (data_type == "GPS_NAV")
+        .then(|| values.get(GPS_NAV_FIX_TYPE_INDEX).copied().flatten())
+        .flatten()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// Whether a GPS row's position is usable: a `GPS_NAV` row needs at least a
+/// 2D fix; other types (no fix type) always qualify.
+pub(crate) fn gps_row_has_position(data_type: &str, values: &[Option<f32>]) -> bool {
+    gps_nav_fix_type(data_type, values).is_none_or(|fix| fix >= 2.0)
+}
+
+/// Whether a GPS row's altitude is usable: a `GPS_NAV` row needs a 3D fix
+/// (a 2D fix has no altitude); other types always qualify.
+pub(crate) fn gps_row_has_altitude(data_type: &str, values: &[Option<f32>]) -> bool {
+    gps_nav_fix_type(data_type, values).is_none_or(|fix| fix >= 3.0)
 }
 
 pub(crate) fn gps_indices() -> GpsIndices {
@@ -250,6 +275,28 @@ mod tests {
         let empty = gps(&[" "], (4, 5, 6));
         assert_eq!(gps_types_of(Some(&empty)), BUILT_IN_GPS_TYPES);
         assert_eq!(gps_indices_of(Some(&empty)), BUILT_IN_GPS_INDICES);
+    }
+
+    #[test]
+    fn gps_nav_rows_need_a_fix_for_position_and_3d_for_altitude() {
+        let nav = |fix: f32| {
+            let mut v = vec![Some(43.0), Some(-78.0), Some(200.0)];
+            v.extend([Some(0.0); 6]);
+            v.extend([Some(fix), Some(9.0)]);
+            v
+        };
+        assert!(!gps_row_has_position("GPS_NAV", &nav(0.0)));
+        assert!(gps_row_has_position("GPS_NAV", &nav(2.0)));
+        assert!(!gps_row_has_altitude("GPS_NAV", &nav(2.0)));
+        assert!(gps_row_has_altitude("GPS_NAV", &nav(3.0)));
+        assert!(gps_row_has_altitude("GPS_NAV", &nav(4.0)));
+        // Unknown (-1) or absent fix types do not hide the fix.
+        assert!(gps_row_has_altitude("GPS_NAV", &nav(-1.0)));
+        assert!(gps_row_has_position("GPS_NAV", &nav(-1.0)[..3]));
+        // GPS_DATA has no fix type: index 9 does not exist or means nothing.
+        assert!(gps_row_has_position("GPS_DATA", &nav(0.0)));
+        assert_eq!(gps_nav_fix_type("GPS_NAV", &nav(3.0)), Some(3.0));
+        assert_eq!(gps_nav_fix_type("GPS_DATA", &nav(3.0)), None);
     }
 
     #[test]

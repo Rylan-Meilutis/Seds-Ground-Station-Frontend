@@ -4,7 +4,9 @@ use super::*;
 /// A GPS row's `(lat, lon)`; the layout names the GPS types and indices
 /// ([`vehicle_bindings`]).
 pub(in crate::telemetry_dashboard) fn row_to_gps(row: &TelemetryRow) -> Option<(f64, f64)> {
-    if !vehicle_bindings::is_gps_type(&row.data_type) {
+    if !vehicle_bindings::is_gps_type(&row.data_type)
+        || !vehicle_bindings::gps_row_has_position(&row.data_type, &row.values)
+    {
         return None;
     }
     let at = vehicle_bindings::gps_indices();
@@ -15,7 +17,9 @@ pub(in crate::telemetry_dashboard) fn row_to_gps(row: &TelemetryRow) -> Option<(
 }
 
 pub(in crate::telemetry_dashboard) fn row_to_gps_altitude_m(row: &TelemetryRow) -> Option<f64> {
-    if !vehicle_bindings::is_gps_type(&row.data_type) {
+    if !vehicle_bindings::is_gps_type(&row.data_type)
+        || !vehicle_bindings::gps_row_has_altitude(&row.data_type, &row.values)
+    {
         return None;
     }
     row.values
