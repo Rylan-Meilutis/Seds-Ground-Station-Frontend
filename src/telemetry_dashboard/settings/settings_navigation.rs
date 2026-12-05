@@ -5,6 +5,8 @@ use dioxus::prelude::*;
 pub(in crate::telemetry_dashboard) enum StationSection {
     Mission,
     Flight,
+    /// The simulator's weather sources and manual entry.
+    Weather,
     Loadcells,
     Sequences,
     Network,
@@ -22,11 +24,12 @@ pub(in crate::telemetry_dashboard) enum StationSection {
 impl StationSection {
     /// Every section in display order; each is listed only when it holds a
     /// setting the account may change (settings_access).
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::Mission,
         Self::Loadcells,
         Self::Sequences,
         Self::Flight,
+        Self::Weather,
         Self::Network,
         Self::Safety,
         Self::Mode,
@@ -40,6 +43,7 @@ impl StationSection {
     pub(super) fn parse(value: &str) -> Self {
         match value {
             "flight" => Self::Flight,
+            "weather" => Self::Weather,
             "loadcells" => Self::Loadcells,
             "sequences" => Self::Sequences,
             "network" => Self::Network,
@@ -59,6 +63,7 @@ impl StationSection {
         match self {
             Self::Mission => "mission",
             Self::Flight => "flight",
+            Self::Weather => "weather",
             Self::Loadcells => "loadcells",
             Self::Sequences => "sequences",
             Self::Network => "network",
@@ -79,6 +84,7 @@ impl StationSection {
             Self::Loadcells => "Zeroing, DAQ input, fill cutoff, reference",
             Self::Sequences => "GSE sequences and pressure limits",
             Self::Flight => "Apogee planner, simulations, signal loss",
+            Self::Weather => "Simulator weather sources, manual entry",
             Self::Network => "Pairing, shared settings, clocks",
             Self::Safety => "Proximity lock and safety rules",
             Self::Mode => "Operating mode and simulation",
@@ -99,6 +105,7 @@ impl StationSection {
             Self::Loadcells => "M4 20h16 M6 20v-5h12v5 M12 15V5 M8 5h8",
             Self::Sequences => "M4 6h10 M4 12h16 M4 18h7 M17 4v4 M14 16v4",
             Self::Flight => "M12 2c3 3 4 7 4 11l-4 4-4-4c0-4 1-8 4-11z M8 13l-3 4h4 M16 13l3 4h-4",
+            Self::Weather => "M7 18h10a4 4 0 0 0 .5-8 6 6 0 0 0-11.4 1.5A3.5 3.5 0 0 0 7 18z",
             Self::Network => "M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 8v4l3 2",
             Self::Safety => "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
             Self::Mode => "M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4",
@@ -116,6 +123,7 @@ impl StationSection {
         match self {
             Self::Mission => "Fill & launch",
             Self::Flight => "Flight",
+            Self::Weather => "Weather",
             Self::Loadcells => "Loadcells",
             Self::Sequences => "Sequences & limits",
             Self::Network => "Network & clocks",

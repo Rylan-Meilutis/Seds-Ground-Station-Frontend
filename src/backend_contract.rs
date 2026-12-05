@@ -143,6 +143,8 @@ pub(crate) const COVERED: &[&str] = &[
     "settings-access/admin",
     "settings-access/operator",
     "settings-access/viewer",
+    "simulator/settings-operator",
+    "simulator/settings-viewer",
     "station-parameters/audit",
     "station-parameters/list-operator",
     "station-parameters/list-viewer",

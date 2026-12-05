@@ -154,6 +154,11 @@ fn StationSettingsBody(
                 if can("los_prediction") {div {class:"gs-card gs26-station-card",super::los_prediction::LosSettingsPanel {theme:theme.clone()}}}
                 if can("fire_review") {div {class:"gs-card gs26-station-card",super::fire_archive_view::FireArchiveSettings {theme:theme.clone()}}}
             },
+            StationSection::Weather=>rsx! {
+                if super::settings_access::can_any(&["simulator_weather_sources","simulator_manual_weather"]) {
+                    super::sim_weather_settings::WeatherSettings {theme:theme.clone()}
+                }
+            },
             StationSection::Loadcells=>rsx! {
                 if can("auto_zero") {super::actions_tab::LoadcellZeroSettings {abort_only_mode}}
                 if can("kg50_input") {super::data_tab::Kg50InputSelector {theme:theme.clone(),selection:calibration_context,disabled:(abort_only_mode&&crate::auth::can_view_actions())||calibration_locked()||input_epoch()==u64::MAX,disabled_reason:input_disabled_reason(abort_only_mode,calibration_locked())}}

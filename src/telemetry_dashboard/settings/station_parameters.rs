@@ -13,11 +13,12 @@ pub(crate) const PATH: &str = "/api/station/parameters";
 
 /// The section keys this dashboard shows parameters in; any other key is
 /// shown in Fill & launch (`mission`).
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     "mission",
     "loadcells",
     "sequences",
     "flight",
+    "weather",
     "network",
     "safety",
     "administration",

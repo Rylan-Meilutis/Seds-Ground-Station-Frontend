@@ -317,6 +317,7 @@ The app uses WebSocket for:
 - Network topology graph with configurable flow animation and layout direction
 - System overview tab (id `live-diagrams`): P&ID-style flight, test fire, integrated ground test and network views with valve states, flow and stale ages, also selectable as audience programme scenes ([docs/live-diagrams.md](docs/live-diagrams.md))
 - Simulator page (view only): the station's live predictor — fill mass and pressure targets, the apogee estimated from the loaded fill next to the target, the predicted path in flight, the landing area after landing (rocket GPS first, else predicted drift), the inputs each run used with source and age, and the run history; the map draws the layers `landing_area` and `predicted_path` (GroundStation26 `docs/live-prediction.md`)
+- Settings › Ground Station › Weather (accounts with `simulator_settings` or command permission): the station's generic list of weather sources (station-collected, weather provider, manual), provider refresh and the fill-system barometer channel, plus the manual weather entry (surface values and a winds-aloft table); saved with the user and time, inputs to predictions only
 - Raw streams tab: every decoded stream with live values and rates, the external read-only feed's connection details and administrator-issued stream viewer tokens
 - Built-in version page showing app/build/package runtime information
 - Localized UI support through translation catalog and on-demand translation routes
