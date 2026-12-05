@@ -39,7 +39,11 @@ mode and stream viewers see the programme only.
 
 Mission Live and Stream Manager fill the screen without the dashboard header.
 They are pages, not a mode: **‹ Back to …** (top left) returns to the page you
-opened them from, where the navigation is. Only the **Streamer** setting
+opened them from, where the navigation is. Leaving stops everything they
+started: Back first tells each programme frame (Mission Live, the manager's
+monitors and live thumbnails, an open clean feed) to stop and waits up to
+0.4 s for each to answer, then the page goes; nothing of theirs keeps
+decoding, polling, redrawing or playing sound afterwards. Only the **Streamer** setting
 (Settings → Layout) is a mode that stays on across pages and restarts; it
 shows **Exit stream mode** instead. Stream viewers have neither. Logged-in users with command permission can open **Checklist** beside the tab selector from any tab. Checkmarks are saved per user and station and do not bypass interlocks.
 
@@ -228,6 +232,21 @@ parent accepts it only from that frame and answers `gs26-program-covered`
 area. The page accepts that only from its parent and then leaves the fallback
 artwork undrawn. Clean feeds and monitors post nothing.
 
+Every programme frame the app shows (Mission Live, the Stream Manager's
+Preview/Program monitors and live thumbnails, the clean feed) is marked
+`data-gs26-program`. Before the app removes them (Back), it posts
+`gs26-program-stop` to each, at its origin, and waits up to 0.4 s for
+`gs26-program-stopped`; a view dropped another way posts the stop without
+waiting. The page accepts the stop only from its parent and then ends, once
+and for good: its state poll and request, the 100 ms redraw, every camera
+(hls.js detached and destroyed, `<video>` paused, source removed and reloaded),
+the map, diagram and recorded replay, its size observer, and the programme
+audio (poll stopped, audio context closed). The same teardown runs on
+`pagehide` (navigation, a removed frame; `pageshow` restarts it), each step on
+its own so one failure cannot leave the rest running. A muted page (a monitor,
+a thumbnail, a programme whose sound is off) also stops while its document is
+hidden and starts again when shown; one playing sound keeps going.
+
 Camera publishing uses authenticated, same-origin endpoints:
 
 - `POST /api/video/publish`: `Content-Type: application/sdp`; returns an SDP answer
@@ -259,6 +278,17 @@ connect to hardware or start a production Ground Station.
 After building the web bundle, run
 `node tests/media-surface-wake-lock-browser.mjs` to check dashboard unmount,
 hidden capture, remount and independent wake-lock ownership with synthetic locks.
+
+`node tests/stream-surface-teardown-browser.mjs` opens Mission Live and the
+Stream Manager at 430x932 against a synthetic station (a live HLS camera through
+hls.js, programme audio, monitors and a live thumbnail), presses Back and checks
+a 5 s window against the same page before the visit: no activity from any
+programme frame (even a removed one), no broadcast/studio/programme polling, no
+media playing or holding a source, every audio context closed, no window or
+document listener left, no more timers or animation frames, each frame told to
+stop while still attached, and the main thread answering within 50 ms. It also
+hides the muted monitors and checks they idle and restart. `STREAM_TEARDOWN_BROWSER=webkit`
+runs it in Playwright's WebKit (`WEBKIT_BINARY` for its executable).
 
 Fill percentage in Telemetry follows the saved fill source from Actions. Its readout and chart appear only under the selected load cell in both Loadcell and DAQ. The percentage comes from backend telemetry, including calibration and source-selection rules.
 
