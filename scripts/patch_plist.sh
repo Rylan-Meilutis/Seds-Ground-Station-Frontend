@@ -257,8 +257,10 @@ set_string "CFBundleIcons~ipad:CFBundlePrimaryIcon:CFBundleIconName" "AppIcon"
 # Since MinimumOSVersion >= 15, use UILaunchScreen dictionary (no storyboard file needed).
 ensure_dict "UILaunchScreen"
 set_bool_if_missing "UILaunchScreen:UILaunchScreenRequiresPersistentWiFi" "false" 2>/dev/null || true
-# Provide at least one key; BackgroundColor is enough for validation.
-set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "#1E1F22"
+# The launch screen colour is a colour *asset name* in Assets.car (a hex value
+# is not read and iOS falls back to white in light mode): LaunchBackground,
+# #020617, from assets/Assets.xcassets (docs/startup-screen.md).
+set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "LaunchBackground"
 
 
 # Clean up loose-icon keys if they exist (avoid validator ambiguity)
@@ -409,7 +411,7 @@ if [[ -n "${MACOSX_DEPLOYMENT_TARGET:-}" ]]; then
 fi
 
 ensure_dict "UILaunchScreen"
-set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "#1E1F22"
+set_string "UILaunchScreen:UILaunchScreenBackgroundColor" "LaunchBackground"
 
 # Required by App Store validation for some non-Xcode bundles
 # CFBundleSupportedPlatforms must match the validated device/simulator target.

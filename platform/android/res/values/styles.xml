@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Replaces the Dioxus template's light AppTheme: the window behind the
+         web view is the app's dark background (#020617) from the first frame,
+         so nothing white shows while the app starts (docs/startup-screen.md). -->
+    <color name="gs26_startup_background">#020617</color>
+    <style name="AppTheme" parent="@style/Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/gs26_startup_background</item>
+        <item name="android:colorBackground">@color/gs26_startup_background</item>
+        <item name="android:statusBarColor">@color/gs26_startup_background</item>
+        <item name="android:navigationBarColor">@color/gs26_startup_background</item>
+    </style>
+</resources>

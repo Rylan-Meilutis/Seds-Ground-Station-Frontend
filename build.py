@@ -2788,7 +2788,7 @@ ANDROID_MAIN_ACTIVITY_OPENED_FILES = """class MainActivity : WryActivity() {
     private fun keepContentClearOfSystemBars() {
         if (android.os.Build.VERSION.SDK_INT < 30) return
         val content = findViewById<android.view.View>(android.R.id.content) ?: return
-        content.setBackgroundColor(0xFF030712.toInt())
+        content.setBackgroundColor(0xFF020617.toInt())
         content.setOnApplyWindowInsetsListener { view, insets ->
             val clear = insets.getInsets(android.view.WindowInsets.Type.systemBars() or
                 android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime())

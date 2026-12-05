@@ -261,10 +261,15 @@ fn main() {
         cfg = cfg.with_windows_browser_args(native_media::windows_browser_args(&base, skip_tls));
     }
     cfg = cfg.with_custom_head(startup_custom_head());
-    cfg = cfg.with_background_color((0x02, 0x06, 0x17, 0xff));
+    // The app's dark background (app_shell GLOBAL_CSS `--gs26-app-background`)
+    // behind the page from the first frame: the webview and, where tao
+    // supports it (macOS, Windows, Linux), the window too (docs/startup-screen.md).
+    cfg = cfg.with_background_color(STARTUP_BACKGROUND);
     // A dead or blank web content process is reloaded (see webview_recovery).
     cfg = cfg.with_webview_recovery_logger(debug_log::append);
-    let mut window = WindowBuilder::new().with_title(app::APP_DISPLAY_NAME);
+    let mut window = WindowBuilder::new()
+        .with_title(app::APP_DISPLAY_NAME)
+        .with_background_color(STARTUP_BACKGROUND);
     if launch_fullscreen_requested() {
         debug_log::append("[startup] fullscreen launch requested");
         window = window.with_fullscreen(Some(Fullscreen::Borderless(None)));
@@ -294,6 +299,10 @@ fn main() {
     startup_diagnostics::mark(startup_diagnostics::Stage::LaunchReturned);
     debug_log::append("[startup] desktop launch returned");
 }
+
+/// Window and webview colour before the page draws (`#020617`).
+#[cfg(not(target_arch = "wasm32"))]
+const STARTUP_BACKGROUND: (u8, u8, u8, u8) = (0x02, 0x06, 0x17, 0xff);
 
 #[cfg(not(target_arch = "wasm32"))]
 fn handle_gs26_protocol_safely(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'static, [u8]>> {

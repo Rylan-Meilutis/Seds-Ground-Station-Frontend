@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash screen: the same dark background. -->
+    <style name="AppTheme" parent="@style/Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/gs26_startup_background</item>
+        <item name="android:colorBackground">@color/gs26_startup_background</item>
+        <item name="android:statusBarColor">@color/gs26_startup_background</item>
+        <item name="android:navigationBarColor">@color/gs26_startup_background</item>
+        <item name="android:windowSplashScreenBackground">@color/gs26_startup_background</item>
+    </style>
+</resources>
