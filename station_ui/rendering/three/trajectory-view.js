@@ -11,6 +11,7 @@
 // destroy() releases the GL context, textures, tile requests and observers.
 import * as THREE from './three.module.js';
 import {imageryPlan, worldPixel} from './terrain.js';
+import {framePacer, whenVisible, PHONE_FRAME_MS} from './replay-scene.js';
 import {GrowthClock, PredictionEaser, joinPrediction} from './trajectory-path.js';
 // The page needs only this module: the model and the layout rule come with it.
 export {TrajectoryModel, trajectoryActive} from './trajectory-path.js';
@@ -18,7 +19,6 @@ export {TrajectoryModel, trajectoryActive} from './trajectory-path.js';
 const STAGE_COLORS = ['#67d5c8', '#ebc87b', '#c39bff', '#ff9f8a', '#8bc8ff'];
 const SKY = 0x0b1725, GROUND = 0x1d2a22;
 const CAMERA_TWEEN_MS = 500;
-const ANIMATION_FPS = 30;
 const ELEVATION = 10 * Math.PI / 180;
 
 // Screen-space ribbon: each point is two vertices pushed apart across the line on screen, so the
@@ -125,7 +125,7 @@ export async function mount(host, {fetchImage = defaultImage} = {}) {
   host.append(css, canvasBox, overlay, status, legend);
   host.setAttribute('aria-label', 'Flight trajectory, side view: flown path and prediction');
 
-  let destroyed = false, visible = true, raf = 0, pacer = 0, renders = 0, model = null, seenVersion = -1, seenPredicted = -1;
+  let destroyed = false, renders = 0, model = null, seenVersion = -1, seenPredicted = -1;
   let renderer = null;
   try {
     renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'low-power'});
@@ -176,18 +176,19 @@ export async function mount(host, {fetchImage = defaultImage} = {}) {
   const resized = new ResizeObserver(resize);
   resized.observe(host);
 
-  // One frame per change; while something moves, at most ANIMATION_FPS (a 120 Hz display does
-  // not draw a growing path 120 times a second, and every machine draws the same number).
-  function requestRender() {
-    if (destroyed || !visible || raf || pacer) return;
-    raf = requestAnimationFrame(frame);
-  }
-  function frame() {
-    raf = 0;
-    if (destroyed || !visible) return;
-    const start = performance.now(), moving = draw(start);
+  // The 3D views' shared pacer (replay-scene.js framePacer): one frame per change; while something
+  // moves at most 30 a second on every device (a 120 Hz display does not draw a growing path 120
+  // times a second); nothing while the page is hidden; nothing after destroy. Tile loads wait
+  // while hidden (whenVisible) and end with the view (life).
+  const life = new AbortController();
+  const pacer = framePacer(() => {
+    if (destroyed) return;
+    const moving = draw(performance.now());
     renders++;
-    if (moving) pacer = setTimeout(() => { pacer = 0; requestRender(); }, Math.max(0, 1000 / ANIMATION_FPS - (performance.now() - start)));
+    if (moving) pacer.request();
+  }, {minMs: PHONE_FRAME_MS});
+  function requestRender() {
+    if (!destroyed) pacer.request();
   }
 
   // Camera: from the side of the downrange direction, a little above, the whole flight in frame.
@@ -276,12 +277,16 @@ export async function mount(host, {fetchImage = defaultImage} = {}) {
     ground.material = material;
     const mine = ground;
     for (const [z, x, y] of plan.tiles) {
-      const img = fetchImage(`/tiles/${z}/${x}/${y}.jpg`, () => {
-        if (destroyed || ground !== mine) return;
-        try { ctx.drawImage(img, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + 0.5, 256 * plan.scale + 0.5); } catch { return; }
-        texture.needsUpdate = true; requestRender();
+      // Not asked for while the page is hidden; never after the view or this ground went.
+      whenVisible(life.signal).then(() => {
+        if (destroyed || life.signal.aborted || ground !== mine) return;
+        const img = fetchImage(`/tiles/${z}/${x}/${y}.jpg`, () => {
+          if (destroyed || ground !== mine) return;
+          try { ctx.drawImage(img, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + 0.5, 256 * plan.scale + 0.5); } catch { return; }
+          texture.needsUpdate = true; requestRender();
+        });
+        if (img) tileImages.push(img);
       });
-      if (img) tileImages.push(img);
     }
   }
 
@@ -421,24 +426,21 @@ export async function mount(host, {fetchImage = defaultImage} = {}) {
       if (model.frame && !ground) ensureGround(2000);
       requestRender();
     },
+    // The pacer follows the page's visibility itself; a shown view draws once more.
     setVisible(on) {
-      visible = !!on;
-      if (!visible) { if (raf) cancelAnimationFrame(raf); clearTimeout(pacer); raf = 0; pacer = 0; }
-      if (visible) requestRender();
+      if (on) requestRender();
     },
     requestRender,
     /** For tests: what is drawn. */
     stats() {
-      const out = {renders, animating: !!(raf || pacer), stages: {}, events: [...labels.values()].map(n => ({kind: n.dataset.kind, state: n.dataset.state, label: n.textContent, fresh: n.dataset.fresh === 'true'}))};
+      const out = {renders, animating: pacer.pending, stages: {}, events: [...labels.values()].map(n => ({kind: n.dataset.kind, state: n.dataset.state, label: n.textContent, fresh: n.dataset.fresh === 'true'}))};
       for (const [id, s] of stages) out.stages[id] = {flown: s.flown.points, flownShown: s.flown.mesh.geometry.drawRange.count / 6 + 1, predicted: s.predicted.points, predictedStartT: s.joined[0]?.t_ms ?? null};
       return out;
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      if (raf) cancelAnimationFrame(raf);
-      clearTimeout(pacer);
-      raf = 0; pacer = 0;
+      for (const step of [() => pacer.dispose(), () => life.abort()]) try { step(); } catch { /* keep going */ }
       for (const step of [
         () => resized.disconnect(),
         () => { for (const img of tileImages) { img.onload = img.onerror = null; img.src = ''; } tileImages = []; },

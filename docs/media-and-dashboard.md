@@ -70,8 +70,11 @@ left alone, and monitors and studio sources never load it.
 first flight it sees, not before. The view draws only when something changed
 or is moving (a new sample growing the path over the time to the next
 delivery, a prediction easing, the camera reframing, which happens only when
-the flight leaves the frame), never in a constant frame loop, and not at all
-while the page is hidden. Samples are appended to the GPU buffers (only the
+the flight leaves the frame), at most 30 frames a second on every device,
+never in a constant frame loop, and not at all while the page is hidden: the
+3D views' shared pacer (`framePacer` in `replay-scene.js`,
+[hidden-page.md](hidden-page.md)). Its ground tiles are not requested while
+the page is hidden and end with the view. Samples are appended to the GPU buffers (only the
 newest, still-settling part of the path is rewritten). The view is released
 (GL context, textures, tile requests, observers) when the layout switches back,
 on Back (`gs26-program-stop`) and on `pagehide`, with the rest of the page's

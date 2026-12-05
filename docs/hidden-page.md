@@ -80,7 +80,10 @@ arrive). A ground texture's colour match (its tone) is gathered from its tiles
 as they arrive, into a 48 px CPU canvas, so the whole texture is never read
 back: with software WebGL each read stalled the page for 0.8 to 1.6 s, three
 times per ground. The shared pacing is `framePacer` in
-`station_ui/rendering/three/replay-scene.js`.
+`station_ui/rendering/three/replay-scene.js`. Mission Live's trajectory view
+(`trajectory-view.js`, [media-and-dashboard.md](media-and-dashboard.md#trajectory))
+uses the same pacer at 30 fps on every device, gates its ground tiles with
+`whenVisible` and ends them with the view.
 
 **Hidden** (tab or app in the background): no frame is drawn and no new imagery
 tile is asked for; a frame asked for meanwhile, and one more, are
