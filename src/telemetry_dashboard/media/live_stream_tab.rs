@@ -235,6 +235,9 @@ pub(crate) fn LiveStreamTab(
     let mut config = use_signal(|| None::<LiveStreamConfig>);
     let mut status = use_signal(|| "Loading broadcast…".to_string());
     let mut edit_mode = use_signal(|| manager_mode);
+    // Its programme frames (and the stream manager's) stop when this view goes.
+    let frames = super::program_frames::use_owner();
+    use_drop(move || super::program_frames::stop_owned(frames));
     use_future(move || {
         authority.run(async move {
             // A local station (demo, replay) has no live broadcast to poll.
@@ -335,7 +338,7 @@ pub(crate) fn LiveStreamTab(
             else if cfg.program_url.is_empty() {p {"Waiting for the delayed broadcast program…"}}
             else {
                 div {class:"gs26-program-stage",
-                    iframe {id:super::program_overview::PROGRAM_FRAME_ID,class:"gs26-program-player",src:url,title:"Mission broadcast — delayed video, audio and telemetry",allow:"autoplay; fullscreen; screen-wake-lock"}
+                    iframe {id:super::program_overview::PROGRAM_FRAME_ID,class:"gs26-program-player","data-gs26-program":"{frames.0}",src:url,title:"Mission broadcast — delayed video, audio and telemetry",allow:"autoplay; fullscreen; screen-wake-lock"}
                     if let Some(sources) = system_overview.clone() {
                         super::program_overview::ProgramOverview { theme: theme.clone(), sources }
                     }

@@ -90,5 +90,15 @@ async function poll(){
 // Start sound with the program wherever autoplay is allowed. Otherwise one stream
 // unmute gesture enables both camera sound and comms, without joining the call.
 if(!monitor){enable();poll();}
-if(!monitor)window.addEventListener('pagehide',()=>{stopped=true;lifecycle++;clearTimeout(pollTimer);pollAbort?.abort();listening=false;reset();program=null;lastState=0;if(context){context.onstatechange=null;context.close().catch(()=>{});}context=null;gain=null;busy=false;settings();});
-if(!monitor)window.addEventListener('pageshow',()=>{if(!stopped)return;stopped=false;lifecycle++;if(wantSound)enable();poll();});
+// Stops the audio poll and closes the audio context: on pagehide, and for good
+// when the parent stops the programme before removing its frame
+// (`gs26-program-stop`, docs/media-and-dashboard.md). Every step runs.
+let final=false;
+function halt(){
+  stopped=true;lifecycle++;
+  for(const step of [()=>clearTimeout(pollTimer),()=>pollAbort?.abort(),()=>{listening=false;reset();},()=>{if(context){context.onstatechange=null;context.close().catch(()=>{});}},()=>settings()])try{step();}catch{}
+  program=null;lastState=0;context=null;gain=null;busy=false;
+}
+if(!monitor)window.addEventListener('pagehide',halt);
+if(!monitor&&window.parent!==window)window.addEventListener('message',event=>{if(event.source===window.parent&&event.data?.type==='gs26-program-stop'){final=true;halt();}});
+if(!monitor)window.addEventListener('pageshow',()=>{if(!stopped||final)return;stopped=false;lifecycle++;if(wantSound)enable();poll();});

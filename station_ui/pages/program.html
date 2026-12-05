@@ -117,7 +117,9 @@ function captureTransition(duration=450,studio=false){
  if(!drew)return;canvas.dataset.transition='camera';canvas.style.cssText=`position:absolute;inset:0;width:100%;height:100%;z-index:30;pointer-events:none;transition:opacity ${transitionMs}ms ease`;stage.append(canvas);transitionFrame=canvas;transitionStarted=performance.now();
 }
 function finishTransition(ready){if(!transitionFrame||(!ready&&performance.now()-transitionStarted<(transitionFrame.dataset.transition==='studio'?3000:8000)))return;const frame=transitionFrame;transitionFrame=null;requestAnimationFrame(()=>frame.style.opacity='0');setTimeout(()=>frame.remove(),transitionMs+50);}
-function remove(id){const p=players.get(id);if(p){p.hls?.destroy();p.video.pause();p.video.removeAttribute('src');p.video.load();p.tile.remove();players.delete(id);}}
+// Releases a camera's decoder and connection: every step runs even if one throws
+// (a document being torn down), so no player is left loading or decoding.
+function remove(id){const p=players.get(id);if(!p)return;players.delete(id);for(const step of [()=>p.hls?.detachMedia(),()=>p.hls?.destroy(),()=>p.video.pause(),()=>p.video.removeAttribute('src'),()=>p.video.load(),()=>p.tile.remove()])try{step();}catch{}}
 function create(feed){
  const video=document.createElement('video');video.dataset.streamId=feed.id;sound(video);video.playsInline=true;video.disableRemotePlayback=true;video.preload='auto';video.setAttribute('aria-label',feed.label);const tile=document.createElement("div");tile.style.cssText="position:absolute;overflow:hidden;width:100%;height:100%;transition:width 450ms ease,height 450ms ease,left 450ms ease,top 450ms ease";video.style.cssText="position:absolute;width:100%;height:100%;transition:opacity 450ms ease";tile.append(video);stage.append(tile);
  const hls=supportsMse?new Hls({autoStartLoad:false,lowLatencyMode:false,maxBufferLength:12,maxMaxBufferLength:20,backBufferLength:5,liveSyncDuration:3,liveMaxLatencyDuration:85,maxLiveSyncPlaybackRate:1,enableWorker:true}):null;
@@ -196,7 +198,8 @@ async function poll(){
 const embedded=window.parent!==window&&!cleanFeed,viewportBox=document.querySelector('#viewport');
 let coveredByParent=false,noCamera=false,lastFallback='',lastFallbackAt=0,viewportHeight=0;
 // Measured when it changes, not read back after every tick's writes (a forced layout ten times a second).
-if(embedded){viewportHeight=Math.round(viewportBox.getBoundingClientRect().height);new ResizeObserver(entries=>{for(const entry of entries)viewportHeight=Math.round(entry.contentRect.height);}).observe(viewportBox);}
+let viewportWatch=null;
+if(embedded){viewportHeight=Math.round(viewportBox.getBoundingClientRect().height);viewportWatch=new ResizeObserver(entries=>{for(const entry of entries)viewportHeight=Math.round(entry.contentRect.height);}).observe(viewportBox);}
 if(embedded)addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='gs26-program-covered')coveredByParent=e.data.covered===true;});
 function noCameraArt(videoReady,tile=null){noCamera=!videoReady&&!state?.broadcast?.replay;graphicDisplay(videoReady||(noCamera&&coveredByParent),tile);}
 function render(){
@@ -316,6 +319,28 @@ function renderStudio(){
 function tick(){render();if(scene()!=='studio'){window.gsProgramStudio?.clear(studioLayer);document.body.classList.remove('studio-no-bar');}finishTransition(scene()==='studio'?window.gsProgramStudioReady!==false:[...players.values()].some(p=>p.ready)||['model','map','recorded-replay'].includes(scene())||isDiagram(scene()));}
 let timer=setInterval(tick,100);
 if(!supportsVideo){status.textContent=unsupportedVideo;}poll();
-window.addEventListener('pagehide',()=>{stopped=true;pollEpoch++;pollAbort?.abort();clearTimeout(pollTimer);clearInterval(timer);timer=null;lastPoll=0;state=null;displayed='';window.gsProgramPlaybackMs=undefined;transitionFrame?.remove();transitionFrame=null;specialScene(null);for(const id of [...players.keys()])remove(id);window.gsProgramAudioState={enabled:false,fresh:false};window.dispatchEvent(new CustomEvent('gs-program-audio-state',{detail:window.gsProgramAudioState}));});
-window.addEventListener('pageshow',()=>{if(!stopped)return;stopped=false;pollEpoch++;status.textContent='Buffering';timer=setInterval(tick,100);poll();});
+// Stopping (docs/media-and-dashboard.md): everything the page started ends here,
+// once, each step on its own so one failure cannot leave the rest running —
+// the poll and its request, the redraw, every camera's decoder and connection,
+// the map, diagram and recorded replay, a fading transition. Reasons:
+// `pagehide` (navigation, a removed frame), the parent's `gs26-program-stop`
+// before it removes the frame (final: answered with `gs26-program-stopped`),
+// and a hidden page while no sound plays (a muted monitor draws for no one).
+let haltedBy='';
+function haltProgramme(reason){
+ if(haltedBy){if(reason==='parent')haltedBy=reason;return;}haltedBy=reason;stopped=true;pollEpoch++;
+ for(const step of [()=>pollAbort?.abort(),()=>clearTimeout(pollTimer),()=>clearInterval(timer),()=>{for(const id of [...players.keys()])remove(id);},
+  ()=>{transitionFrame?.remove();transitionFrame=null;},()=>specialScene(null),
+  ()=>{window.gsProgramAudioState={enabled:false,fresh:false};window.dispatchEvent(new CustomEvent('gs-program-audio-state',{detail:window.gsProgramAudioState}));}])try{step();}catch{}
+ timer=null;lastPoll=0;state=null;displayed='';window.gsProgramPlaybackMs=undefined;
+}
+function resumeProgramme(reason){if(haltedBy!==reason)return;haltedBy='';stopped=false;pollEpoch++;status.textContent='Buffering';timer=setInterval(tick,100);poll();}
+window.addEventListener('pagehide',()=>haltProgramme('pagehide'));
+window.addEventListener('pageshow',()=>resumeProgramme('pagehide'));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){if(window.gsStreamSound.muted)haltProgramme('hidden');}else resumeProgramme('hidden');});
+if(window.parent!==window)window.addEventListener('message',e=>{
+ if(e.source!==window.parent||e.data?.type!=='gs26-program-stop')return;
+ haltProgramme('parent');try{viewportWatch?.disconnect();}catch{}
+ window.parent.postMessage({type:'gs26-program-stopped'},'*');
+});
 </script><script type="module" src="/assets/program-audio.js"></script></html>

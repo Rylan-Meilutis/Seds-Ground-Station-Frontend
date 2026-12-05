@@ -357,13 +357,14 @@ fn InterviewEditor(
 fn CleanFeedLink(url: String) -> Element {
     {
         let mut opened = use_signal(|| false);
+        let frames = super::program_frames::current_owner();
         rsx! {
             button { onclick: move |_| opened.set(true), "Open clean feed" }
             if opened() {
                 div { class: "gs26-modal", role: "dialog", "aria-modal": "true", "aria-label": "Clean broadcast feed",
                     style: "position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;background:#080d15;color:white;",
                     button { style: "align-self:flex-end;min-height:44px;padding:10px 18px;margin:8px;", onclick: move |_| opened.set(false), "Close clean feed" }
-                    iframe { src: url, title: "Clean broadcast feed", allow: "autoplay; fullscreen; screen-wake-lock", style: "flex:1;width:100%;min-height:0;border:0;" }
+                    iframe { src: url, "data-gs26-program": "{frames.0}", title: "Clean broadcast feed", allow: "autoplay; fullscreen; screen-wake-lock", style: "flex:1;width:100%;min-height:0;border:0;" }
                 }
             }
         }

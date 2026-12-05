@@ -3143,9 +3143,13 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                         // Mission Live and Stream Manager are pages, not a mode:
                         // an operator goes back to the page they came from (the
                         // navigation is there). Only the Streamer setting is a
-                        // mode, and only it says so.
+                        // mode, and only it says so. Their programme frames stop
+                        // first, while still attached (media::program_frames).
                         button {r#type:"button","data-testid":"stream-surface-leave",style:"align-self:{leave_align};min-height:44px;margin:8px;padding:8px 16px;border:1px solid {theme.button_border};border-radius:10px;background:{theme.button_background};color:{theme.button_text};",onclick:move |_| {
-                            let mut mode=streamer_mode;mode.set(false);active_main_tab.set(*return_main_tab.read());
+                            spawn(async move {
+                                media::program_frames::stop_all().await;
+                                let mut mode=streamer_mode;mode.set(false);active_main_tab.set(*return_main_tab.peek());
+                            });
                         },"{leave_label}"}
                     }
                     div {style:"flex:1;min-height:0;",

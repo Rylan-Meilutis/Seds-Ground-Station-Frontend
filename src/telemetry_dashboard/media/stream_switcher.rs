@@ -207,6 +207,7 @@ fn preset_name(id: &str) -> &str {
 
 #[component]
 pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
+    let frames = super::program_frames::current_owner();
     let authority = neutral_request_owner::use_factory();
     let mut view = use_signal(|| None::<StudioView>);
     let mut status = use_signal(String::new);
@@ -488,7 +489,7 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
                         match preview_id.as_ref() {
                             Some(id) if !program_url.is_empty() => {
                                 let url = media_url(&model::preview_url(&program_url, id));
-                                rsx! { iframe { key: "{url}", src: "{url}", title: "Preview monitor", allow: "autoplay" } }
+                                rsx! { iframe { key: "{url}", src: "{url}", "data-gs26-program": "{frames.0}", title: "Preview monitor", allow: "autoplay" } }
                             }
                             _ => rsx! { p { "Click a scene to load it into Preview." } },
                         }
@@ -515,7 +516,7 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
                         if !program_url.is_empty() {
                             {
                                 let url = media_url(&model::program_monitor_url(&program_url, listen()));
-                                rsx! { iframe { key: "{url}", src: "{url}", title: "Program monitor — what viewers see", allow: "autoplay; fullscreen" } }
+                                rsx! { iframe { key: "{url}", src: "{url}", "data-gs26-program": "{frames.0}", title: "Program monitor — what viewers see", allow: "autoplay; fullscreen" } }
                             }
                         }
                     }
@@ -599,7 +600,7 @@ pub(super) fn StreamSwitcher(broadcast: BroadcastState) -> Element {
                                                     onkeydown: move |e: Event<KeyboardData>| if e.key() == Key::Enter { e.stop_propagation(); selected_source.set(Some(key_id.clone())); },
                                                     div { class: "sw-source-art", "data-view": "{source.view}",
                                                         if let Some(url) = thumb_url {
-                                                            iframe { src: media_url(&url), title: "{source.label} live thumbnail", allow: "autoplay", tabindex: "-1" }
+                                                            iframe { src: media_url(&url), "data-gs26-program": "{frames.0}", title: "{source.label} live thumbnail", allow: "autoplay", tabindex: "-1" }
                                                         } else {
                                                             span { class: "sw-badge", {badge(&source.view)} }
                                                             if let Some(value) = value { span { class: "sw-art-value", "{value}" } }
