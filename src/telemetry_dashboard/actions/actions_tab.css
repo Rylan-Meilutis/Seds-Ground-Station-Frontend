@@ -30,6 +30,14 @@
 
 /* One grid for every row of cards and panels. */
 .gs26-action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
+/* A section's controls: ONE continuous flow in the station's order (groups,
+   row hints and Cold Flow never start a new row). A row holds as many cards as
+   fit at the basis width (two on a phone), so every full row is identical; the
+   cards of the last row share the full width (a lone last card spans it). No
+   empty cell at any column count. */
+.gs26-action-pack{--gs26-pack-basis:200px;display:flex;flex-wrap:wrap;gap:var(--gs-space-3);align-items:stretch;width:100%;box-sizing:border-box}
+.gs26-action-pack>*{flex:1 1 var(--gs26-pack-basis);min-width:0;box-sizing:border-box}
+.gs26-action-pack>.gs26-action-wide{flex-basis:100%}
 .gs26-action-cell{display:flex;flex-direction:column;gap:var(--gs-space-1);min-width:0}
 .gs26-action-cell>.gs26-action-card{flex:1 1 auto}
 
@@ -59,4 +67,4 @@
 .gs26-action-panel input[type=number]{width:7rem;max-width:100%;min-height:36px;box-sizing:border-box}
 .gs26-action-panel :is(button,.gs-btn){min-height:40px}
 .gs26-action-panel>section,.gs26-action-panel>div{min-width:0}
-@media (max-width:600px){.gs26-actions-body{padding:var(--gs-space-3)}.gs26-action-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}}
+@media (max-width:600px){.gs26-actions-body{padding:var(--gs-space-3)}.gs26-action-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}.gs26-action-pack{--gs26-pack-basis:150px}}

@@ -582,6 +582,13 @@ receive. Optional extras: `confirm`, `group`, `section`, `illuminated`, and
 row/spacing hints (`new_row_before`, `spacer_after` and friends). Order in
 the list is the order on screen.
 
+Each Actions-tab section (`section`) is laid out as one continuous grid in
+list order: as many buttons per row as the width allows (two on a phone),
+and the buttons of the last row share its full width, so a lone last button
+spans the row and no cell is left empty. A `group` change and the row/spacing
+hints never start a new row there; the UI keeps them only as data (the
+"GSE sequence actions" group still leads its section with its status panel).
+
 With `confirm`, the UI shows your title, message and button text and sends
 the command only after the user confirms. A few command names have built-in
 confirmation text that the phone and desktop apps use instead of yours

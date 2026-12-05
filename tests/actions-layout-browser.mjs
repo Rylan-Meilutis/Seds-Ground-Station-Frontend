@@ -18,8 +18,17 @@ if(boundary<0)throw Error('Navigation fixture boundary changed');
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.env.PLAYWRIGHT_MODULE)).href:import.meta.resolve('playwright')));
 // The station's own layout (its actions) and a policy for every action: one disabled for
 // another reason, one locked by the proximity lock alone (the station's attempt line).
-fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');{const station=JSON.parse(fs.readFileSync(process.env.GS_CHAMBER_LAYOUT,'utf8'));dashboardLayout.actions_tab.actions=station.actions_tab.actions;}`);
-fixture=fixture.replace("dashboardLayout.actions_tab.actions=station.actions_tab.actions;}",`dashboardLayout.actions_tab.actions=station.actions_tab.actions;}{
+// The station's actions as GroundStation serves them (backend layout normalize +
+// sequences::control_section): the GSE sequence group first (valve test last), the
+// launch/igniter/recovery commands the station adds, each with its section.
+fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');{const station=JSON.parse(fs.readFileSync(process.env.GS_CHAMBER_LAYOUT,'utf8'));
+ const spec=(cmd,label,group)=>({cmd,label,group,border:'#38bdf8',bg:'#082f49',fg:'#e0f2fe'});
+ const actions=[['StartFill','Start fill'],['PauseFill','Pause fill'],['CancelFill','Cancel fill'],['NitrogenTest','Nitrogen test'],['Turbocharge','Turbocharge'],['ValveSelfTest','Valve self-test']].map(([c,l])=>spec(c,l,'GSE sequence actions'));
+ for(const a of station.actions_tab.actions){actions.push(a);if(a.cmd==='Launch')actions.push(spec('GroundStationLaunch','GS Launch',a.group));if(a.cmd==='Igniter')actions.push(spec('IgniterSequence','Igniter Seq',a.group));}
+ actions.push(spec('ResetTClock','Reset T-clock','Operator recovery'));
+ const section=cmd=>cmd==='Abort'?'safety':['Dump','NormallyOpen','Pilot','Nitrogen','Nitrous','RetractPlumbing'].includes(cmd)?'fill_system':['Postinit'].includes(cmd)?'flight_computer':'sequences';
+ dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}`);
+fixture=fixture.replace("dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}",`dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}{
  const names=new Set(dashboardLayout.actions_tab.actions.map(a=>a.cmd).concat(['StartFill','ContinueFillSequence','PauseFill','CancelFill','ValveSelfTest','NitrogenTest','Turbocharge','NitrogenClose','NitrousClose']));
  actionPolicy.controls=[...names].map(cmd=>({cmd,enabled:true,blink:'none',actuated:null}));
  const set=(cmd,extra)=>Object.assign(actionPolicy.controls.find(c=>c.cmd===cmd),extra);
@@ -78,6 +87,54 @@ fixture+=`try {
    assert.deepEqual(errors,[]);await context.close();
   }
  }
+ // Packing: each section is ONE continuous grid in the station's order (no group, row hint
+ // or Cold Flow starts a new row). Every row starts at the section's left edge and ends at
+ // its right edge with one gap between cards, so no cell is ever empty; full rows hold the
+ // same number of cards and the last row's cards share the full width (a lone last card
+ // spans it) at every column count. Section headers stay as they were.
+ const order={sequences:['StartFill','PauseFill','CancelFill','NitrogenTest','Turbocharge','ValveSelfTest','AutoColdFlow','Launch','GroundStationLaunch','ResetTClock','Igniter','IgniterSequence'],fill_system:['RetractPlumbing','Dump','Pilot','NormallyOpen','Nitrogen','Nitrous']};
+ const headers=[['safety','Safety / Abort'],['sequences','Sequences & launch'],['flight_computer','Flight computer'],['fill_system','Fill system']];
+ for(const [width,height] of [[430,932],[820,1180],[1180,820],[1440,900]]){
+  const label=width+'x'+height;
+  const {context,page,errors}=await open(width,height,'default');
+  for(const toggle of await page.locator('.gs26-action-section-toggle[aria-expanded="false"]').all())await toggle.click();
+  await page.waitForTimeout(400);
+  // The page scrolls inside its own container: photograph the whole tab at a taller
+  // viewport of the same width (same columns), then go back.
+  if(artifacts){const tall=await page.evaluate(()=>{const b=document.querySelector('.gs26-actions-body');return Math.ceil(b.getBoundingClientRect().top+b.scrollHeight+24);});await page.setViewportSize({width,height:Math.max(height,tall)});await page.waitForTimeout(400);await page.screenshot({path:artifacts+'/actions-pack-'+tag+'-'+label+'.png'});await page.setViewportSize({width,height});await page.waitForTimeout(400);}
+  const shown=await page.locator('section.gs26-action-section').evaluateAll(l=>l.map(s=>[s.dataset.section,s.querySelector(':scope>h3 span[style*="flex:1 1 auto"]')?.textContent]));
+  if(shotsOnly){console.log('HEADERS '+label+' '+JSON.stringify(shown));await context.close();continue;}
+  assert.deepEqual(shown,headers,label+': section headers unchanged');
+  const packs=await page.locator('[data-action-pack]').evaluateAll(list=>list.filter(p=>p.offsetParent).map(p=>{const r=p.getBoundingClientRect();return {id:p.dataset.actionPack,left:r.left,right:r.right,gap:parseFloat(getComputedStyle(p).columnGap),items:[...p.children].filter(c=>c.getClientRects().length).map(c=>{const b=c.getBoundingClientRect(),d=c.querySelector('[data-sequence-command],[data-dispatch-command]');return {cmd:d&&(d.dataset.sequenceCommand||d.dataset.dispatchCommand).replace(/Close$/,''),r:[b.left,b.top,b.right,b.bottom]};})};}));
+  assert.equal(new Set(packs.map(p=>p.id)).size,packs.length,label+': one grid per section');
+  for(const id of ['sequences','fill_system','flight_computer'])assert(packs.some(p=>p.id===id),label+': '+id+' grid');
+  assert.equal(await page.locator('.gs26-action-section-body .gs26-action-grid .gs26-action-card[data-dispatch-command]').count(),0,label+': no action card outside its section grid');
+  for(const pack of packs){
+   const where=label+' '+pack.id;
+   assert(pack.items.length>0,where+': cards');
+   const rows=[];for(const item of pack.items){const row=rows.find(r=>Math.abs(r[0].r[1]-item.r[1])<=1);if(row)row.push(item);else rows.push([item]);}
+   assert.deepEqual(rows.flat().map(i=>i.cmd),pack.items.map(i=>i.cmd),where+': reading order is the station order');
+   const columns=rows[0].length;
+   rows.forEach((row,index)=>{
+    assert(Math.abs(row[0].r[0]-pack.left)<=1,where+' row '+index+': starts at the left edge');
+    assert(Math.abs(row.at(-1).r[2]-pack.right)<=1,where+' row '+index+': reaches the right edge (no empty cell)');
+    for(let i=1;i<row.length;i++)assert(Math.abs(row[i].r[0]-row[i-1].r[2]-pack.gap)<=1,where+' row '+index+': one gap between cards');
+    if(index<rows.length-1)assert.equal(row.length,columns,where+' row '+index+': full rows hold the same number of cards');
+    else assert(row.length<=columns,where+': last row no fuller than the others');
+   });
+   const last=rows.at(-1);
+   if(last.length===1&&columns>1)assert(Math.abs(last[0].r[2]-last[0].r[0]-(pack.right-pack.left))<=1,where+': a lone last card spans the full width');
+   if(order[pack.id])assert.deepEqual(pack.items.map(i=>i.cmd),order[pack.id],where+': order preserved');
+   if(width===430)assert.equal(columns,Math.min(2,pack.items.length),where+': two columns on a phone');
+  }
+  // Fill Lines shares its row; Auto Cold Flow and Reset T-clock never sit alone.
+  const fill=packs.find(p=>p.id==='fill_system'),seq=packs.find(p=>p.id==='sequences');
+  for(const [pack,cmd] of [[fill,'RetractPlumbing'],[seq,'AutoColdFlow'],[seq,'ResetTClock']]){
+   const item=pack.items.find(i=>i.cmd===cmd);
+   assert(pack.items.some(o=>o!==item&&Math.abs(o.r[1]-item.r[1])<=1),label+': '+cmd+' shares its row');
+  }
+  assert.deepEqual(errors,[]);await context.close();
+ }
  if(shotsOnly){console.log('ABORT '+JSON.stringify(measured));console.log('PASS screenshots only');process.exit(0);}
 
  // Actions Disabled: one line in the status area, no reason sentence on any card.
@@ -124,6 +181,6 @@ fixture+=`try {
   assert.equal(await page.locator('.gs26-toast-dock').getByText(/proximity/i).count(),0,'no toast');
   assert.deepEqual(errors,[]);await context.close();
  }
- console.log('PASS Actions: one status area, one card/badge layout without overlap or overflow at 1280 and 390 px in both themes, no empty sections, Actions Disabled said once, attempts answered at the card, proximity silent until tried, manual valves never locked');
+ console.log('PASS Actions: each section one packed grid (no empty cell, last row stretched, order and headers kept) at 430, 820, 1180 and 1440 px; one status area, one card/badge layout without overlap or overflow at 1280 and 390 px in both themes, no empty sections, Actions Disabled said once, attempts answered at the card, proximity silent until tried, manual valves never locked');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

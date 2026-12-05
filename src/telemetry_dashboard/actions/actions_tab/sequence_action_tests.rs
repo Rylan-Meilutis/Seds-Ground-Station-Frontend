@@ -159,3 +159,76 @@ fn primary_supply_button_closes_unknown_and_never_borrows_close_illumination() {
     assert!(!redundant_supply_close("CloseAll"));
     });
 }
+#[test]
+fn a_section_packs_into_one_grid_without_group_or_hint_breaks() {
+    let spec = |cmd: &str, group: &str, hints: serde_json::Value| {
+        let mut value = serde_json::json!({"cmd":cmd,"label":cmd,"group":group,"border":"#000","bg":"#000","fg":"#fff"});
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(hints.as_object().unwrap().clone());
+        serde_json::from_value::<ActionSpec>(value).unwrap()
+    };
+    let none = serde_json::json!({});
+    // The Sequences section as a station serves it: the GSE group (Cold Flow
+    // after the valve test), Launch, then a lone Reset T-clock of another
+    // group, then the igniters; one entry carries row and spacer hints.
+    let mut sequences = Vec::new();
+    ensure_sequence_actions(&mut sequences, &ThemeConfig::default(), &station_policy());
+    sequences.extend([
+        spec("Launch", "Flight controls", none.clone()),
+        spec("GroundStationLaunch", "Flight controls", none.clone()),
+        spec(
+            "ResetTClock",
+            "Operator recovery",
+            serde_json::json!({"new_row_before":true,"spacer_row_after":true,"spacer_after":true}),
+        ),
+        spec("Igniter", "Manual GSE valves", none.clone()),
+        spec("IgniterSequence", "Manual GSE valves", none.clone()),
+    ]);
+    let refs = sequences.iter().collect::<Vec<_>>();
+    let rows = build_action_rows(&refs);
+    assert!(
+        rows.iter()
+            .filter(|row| matches!(row, ActionLayoutRow::Items(_)))
+            .count()
+            > 1,
+        "the station's groups and hints split the section into rows"
+    );
+    let packed = packed_items(&rows)
+        .into_iter()
+        .map(|item| match item {
+            PackedItem::Action(action) => action.cmd.as_str(),
+            PackedItem::ColdFlow => "AutoColdFlow",
+        })
+        .collect::<Vec<_>>();
+    let mut expected = sequences.iter().map(|a| a.cmd.as_str()).collect::<Vec<_>>();
+    let after = expected
+        .iter()
+        .position(|cmd| *cmd == "ValveSelfTest")
+        .unwrap()
+        + 1;
+    expected.insert(after, "AutoColdFlow");
+    assert_eq!(
+        packed, expected,
+        "one grid, the station's order, nothing dropped"
+    );
+
+    // Fill system: Fill Lines (its own group) no longer takes a row alone.
+    let fill = [
+        spec("RetractPlumbing", "Flight controls", none.clone()),
+        spec("Dump", "Manual GSE valves", none.clone()),
+        spec("Pilot", "Manual GSE valves", none.clone()),
+        spec("NormallyOpen", "Manual GSE valves", none.clone()),
+        spec("Nitrogen", "Manual GSE valves", none.clone()),
+        spec("Nitrous", "Manual GSE valves", none),
+    ];
+    let refs = fill.iter().collect::<Vec<_>>();
+    let packed = packed_items(&build_action_rows(&refs));
+    assert_eq!(packed.len(), fill.len());
+    assert!(
+        packed.iter().zip(&fill).all(
+            |(item, spec)| matches!(item, PackedItem::Action(action) if action.cmd == spec.cmd)
+        )
+    );
+}

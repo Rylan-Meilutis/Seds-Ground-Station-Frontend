@@ -494,29 +494,32 @@ pub fn ActionsTab(
                                           }
                                         }
                                     },
-                                    ActionLayoutRow::ColdFlow => rsx! {
-                                        div {class:"gs26-action-grid",
-                                            super::cold_flow::AutoColdFlow {status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
-                                        }
-                                    },
-                                    ActionLayoutRow::Spacer => rsx! {},
-                                    ActionLayoutRow::Items(items) => rsx! {
-                                        div {
-                                            class: "gs26-action-grid",
-                                            for item in items.iter() {
-                                                match item {
-                                                    ActionRowItem::Spacer => rsx! {},
-                                                    ActionRowItem::Action(action) if action.cmd == super::station_recover::COMMAND => rsx! {
+                                    _ => rsx! {},
+                                }
+                            }
+                            // One continuous grid per section: no group, hint or
+                            // Cold Flow starts a new row; the last row's items
+                            // stretch across the full width (rows::packed_items).
+                            if rows.iter().any(|row| matches!(row, ActionLayoutRow::Items(_) | ActionLayoutRow::ColdFlow)) {
+                                div {
+                                    class: "gs26-action-pack",
+                                    "data-action-pack": section.id(),
+                                    for item in packed_items(rows) {
+                                        match item {
+                                                    PackedItem::ColdFlow => rsx! {
+                                                        super::cold_flow::AutoColdFlow {status:shared_sequence_status,disabled:abort_only_mode,theme:theme.clone()}
+                                                    },
+                                                    PackedItem::Action(action) if action.cmd == super::station_recover::COMMAND => rsx! {
                                                         super::station_recover::RecoverStationControl { view: station_recovery.clone().unwrap_or_default() }
                                                     },
                                                     // Enter / LIVE PYRO: ticketed and confirmed, never the plain command path.
-                                                    ActionRowItem::Action(action) if super::igt::ticket_only(&action.cmd) => rsx! {
+                                                    PackedItem::Action(action) if super::igt::ticket_only(&action.cmd) => rsx! {
                                                         super::igt_view::IgtTicketControl { cmd: action.cmd.clone(), inhibited: abort_only_mode }
                                                     },
-                                                    ActionRowItem::Action(action) if action.cmd == super::radio_reject_test::COMMAND => rsx! {
-                                                        div { class: "gs26-action-panel", style: "grid-column:1/-1;", super::radio_reject_test::RadioTestControl {} }
+                                                    PackedItem::Action(action) if action.cmd == super::radio_reject_test::COMMAND => rsx! {
+                                                        div { class: "gs26-action-panel gs26-action-wide", style: "grid-column:1/-1;", super::radio_reject_test::RadioTestControl {} }
                                                     },
-                                                    ActionRowItem::Action(action) => {
+                                                    PackedItem::Action(action) => {
                                                         let control = action_policy_snapshot
                                                             .controls
                                                             .iter()
@@ -732,8 +735,6 @@ pub fn ActionsTab(
                                                           }
                                                         }
                                                     }
-                                                }
-                                            }
                                         }
                                     }
                                 }

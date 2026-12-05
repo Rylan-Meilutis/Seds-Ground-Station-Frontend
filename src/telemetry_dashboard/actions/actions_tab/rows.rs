@@ -149,6 +149,35 @@ pub(super) fn build_action_rows<'a>(actions: &'a [&'a ActionSpec]) -> Vec<Action
     rows
 }
 
+/// One cell of a section's packed grid.
+#[derive(Clone, Copy)]
+pub(super) enum PackedItem<'a> {
+    Action(&'a ActionSpec),
+    ColdFlow,
+}
+
+/// A section's controls as ONE continuous grid, in the station's order:
+/// a group change, a row or spacer hint and the Cold Flow start never start
+/// a new row (each did, leaving an empty cell beside a lone button). The
+/// grid itself (`.gs26-action-pack`) stretches the items of its last row
+/// across the full width, for any column count. Group labels stay out of
+/// the grid: the GSE sequence heading and panel lead their section (that
+/// group sorts first), every other group has no label.
+pub(super) fn packed_items<'a>(rows: &[ActionLayoutRow<'a>]) -> Vec<PackedItem<'a>> {
+    let mut items = Vec::new();
+    for row in rows {
+        match row {
+            ActionLayoutRow::Items(row) => items.extend(row.iter().filter_map(|item| match item {
+                ActionRowItem::Action(action) => Some(PackedItem::Action(*action)),
+                ActionRowItem::Spacer => None,
+            })),
+            ActionLayoutRow::ColdFlow => items.push(PackedItem::ColdFlow),
+            ActionLayoutRow::Heading(_) | ActionLayoutRow::Spacer => {}
+        }
+    }
+    items
+}
+
 /// The card's classes: one card for every action. The station's colour for
 /// an action selects only the danger variant (a red colour); it never tints
 /// the card otherwise.

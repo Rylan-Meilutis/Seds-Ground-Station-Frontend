@@ -138,7 +138,9 @@ try {
     assert(contained,'confirmation copy and badge stay inside '+command+'/'+width);
    }
    const cosmetic=await page.locator('button[data-dispatch-command="ToggleFlightBuzzer"]').boundingBox(),following=await page.locator('button[data-dispatch-command="DeployChutes"]').boundingBox();
-   assert(following.y>=cosmetic.y+cosmetic.height+6,'following row clears complete confirmation button');
+   // The section is one packed grid (new_row_before no longer breaks it): the next card sits
+   // beside the button or on a following row, never over it.
+   assert(following.y>=cosmetic.y+cosmetic.height+6||(Math.abs(following.y-cosmetic.y)<=1&&following.x>=cosmetic.x+cosmetic.width+6),'following card clears complete confirmation button');
    measurements.push({kind:'buttons',width,state,buttons});
   }
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no offscreen button at '+width);
