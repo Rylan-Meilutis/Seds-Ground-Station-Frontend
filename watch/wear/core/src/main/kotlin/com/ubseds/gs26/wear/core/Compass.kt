@@ -19,8 +19,8 @@ data class CompassTarget(
     val ageMs: Long,
     val ageText: String,
     val stale: Boolean,
-    /** "saved position" for manual/fallback fixes. */
-    val fallbackLabel: String?,
+    /** A saved (manual/fallback) position, not a live fix: the page shows the name alone. */
+    val savedPosition: Boolean,
     /** "Within N m — look around" when closer than [Compass.NEAR_M]. */
     val nearText: String?,
     /** The station's predicted position (no signal), not a fix: drawn pink and hollow, never stale by age. */
@@ -42,7 +42,6 @@ data class MapCue(val arrowDeg: Double?, val facingDeg: Double?)
 
 object Compass {
     const val NEAR_M = 30.0
-    const val FALLBACK_LABEL = "saved position"
     /** The station's predicted rocket position while the rocket is silent. */
     const val PREDICTED_ROCKET_ID = "rocket_predicted"
 
@@ -100,7 +99,7 @@ object Compass {
             ageText = Format.age(age),
             // A prediction's age is the time since the last fix, so it never goes stale by age.
             stale = target.stale || (!target.predicted && age > settings.compass.staleAfterS * 1000L),
-            fallbackLabel = if (target.fallback) FALLBACK_LABEL else null,
+            savedPosition = target.fallback,
             nearText = if (near) "Within ${Format.distance(distance, settings.metric)} — look around" else null,
             predicted = target.predicted,
         )

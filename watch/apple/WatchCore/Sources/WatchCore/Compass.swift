@@ -36,8 +36,9 @@ public struct TargetDisplay: Equatable, Identifiable {
     public var stale: Bool
     public var ageMs: Int64
     public var ageText: String
+    /// A saved (not live) station position (`fallback`): never stale by
+    /// age; the page shows the name alone, no marker.
     public var savedPosition: Bool
-    public var savedPositionLabel: String? { savedPosition ? "saved position" : nil }
     /// The station's predicted position (no signal), not a fix: drawn as a
     /// pink hollow ring, never stale by age.
     public var predicted: Bool = false

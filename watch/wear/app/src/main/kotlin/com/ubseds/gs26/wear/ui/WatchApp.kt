@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,6 +72,7 @@ import com.ubseds.gs26.wear.core.Resume
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.alertRows
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 val Amber = Color(0xFFFFB300)
 val AlertRed = Color(0xFFFF5252)
@@ -206,6 +208,7 @@ private fun MainPager(
     val tabs = state.tabPages()
     val count = FIXED_TABS + tabs.size + 1 // final tab opens settings
     val pager = rememberPagerState { count }
+    val pageScope = rememberCoroutineScope()
     val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val current: Page? = tabs.getOrNull(pager.currentPage - FIXED_TABS)
     val currentName = when (pager.currentPage) {
@@ -255,6 +258,11 @@ private fun MainPager(
                         }
                     },
                     hasFooter = page.actions.isNotEmpty(),
+                    // Rotary input on the compass page pages (the map does not zoom with it).
+                    onTurnPage = { step ->
+                        val target = (pager.currentPage + step).coerceIn(0, count - 1)
+                        if (target != pager.currentPage) pageScope.launch { pager.animateScrollToPage(target) }
+                    },
                 )
                 return@HorizontalPager
             }

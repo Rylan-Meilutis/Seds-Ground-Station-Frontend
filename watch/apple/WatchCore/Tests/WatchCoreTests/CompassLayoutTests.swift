@@ -71,10 +71,10 @@ final class CompassLayoutTests: XCTestCase {
     }
 
     func testStatusFoldsIntoOneShortLineAndIcons() {
-        XCTAssertNil(CompassLayout.statusText(stale: false, savedPosition: false, predicted: false))
-        XCTAssertEqual(CompassLayout.statusText(stale: true, savedPosition: true, predicted: false), "Stale · saved position")
-        XCTAssertEqual(CompassLayout.statusText(stale: false, savedPosition: true, predicted: false), "Saved position")
-        XCTAssertEqual(CompassLayout.statusText(stale: false, savedPosition: false, predicted: true), "Predicted")
+        XCTAssertNil(CompassLayout.statusText(stale: false, predicted: false))
+        XCTAssertEqual(CompassLayout.statusText(stale: true, predicted: false), "Stale")
+        XCTAssertEqual(CompassLayout.statusText(stale: true, predicted: true), "Predicted · Stale")
+        XCTAssertEqual(CompassLayout.statusText(stale: false, predicted: true), "Predicted")
         XCTAssertEqual(CompassLayout.icons(tileHint: "No map tiles yet", compass: false), [.noTiles, .noCompass])
         XCTAssertEqual(CompassLayout.icons(tileHint: nil, compass: true), [])
         // No room for the status line: the stale name turns orange instead.

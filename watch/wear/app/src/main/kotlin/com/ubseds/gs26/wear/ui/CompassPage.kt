@@ -63,6 +63,7 @@ import com.ubseds.gs26.wear.core.CompassLayout
 import com.ubseds.gs26.wear.core.CompassLine
 import com.ubseds.gs26.wear.core.CompassScreen
 import com.ubseds.gs26.wear.core.CompassTarget
+import com.ubseds.gs26.wear.core.CrownPager
 import com.ubseds.gs26.wear.core.Geodesy
 import com.ubseds.gs26.wear.core.LatLon
 import com.ubseds.gs26.wear.core.MapTiles
@@ -104,10 +105,13 @@ import kotlinx.coroutines.delay
  * one, no reading yet) the map stays north-up, the orientation button shows
  * north-up and cannot turn heading-up on, and the dot has no facing wedge;
  * heading-up comes back when a heading arrives. The gestures are a maps
- * app's, as on the phone and the Apple Watch: a one-finger drag pans the map
- * and stops following; a swipe starting at the left or right edge changes
- * page (core `MapDrag`; the pager takes it); rotary input zooms (a tick at
- * every whole level, within the cached levels); two fingers pinch and twist
+ * app's, as on the phone and the Apple Watch: a one-finger drag starting
+ * inside the map pans it and stops following; a swipe starting within 20 dp
+ * of the left or right edge changes page (core `MapDrag`; the map leaves it
+ * to the pager, which follows the finger); rotary input (crown or bezel)
+ * always changes page here, map or no map (core `CrownPager`, 60 px per
+ * page; the pager itself does not take rotary input), so zoom is on the
+ * fingers only: two fingers pinch and twist
  * about their midpoint (core `TwoFingers`: a pinch turns only past 25 dp of
  * arc, a twist zooms only past a 7% spread; a twist stops following, a
  * pinch keeps it); a double tap zooms in one level at the finger, so a
@@ -118,8 +122,8 @@ import kotlinx.coroutines.delay
  * re-centres. The watch dot carries a wedge for the way
  * the watch faces and an arrow toward the target on screen. The text never
  * crosses the buttons (core `CompassLayout`): above them one banner, the
- * target name and one short status line (stale, saved position, predicted,
- * and small icons for no map tiles and no compass); below them one hint, the
+ * target name and one short status line (stale, predicted, and small
+ * icons for no map tiles and no compass); below them one hint, the
  * distance and the bearing line, each on a dark plate. Lines that do not fit
  * a small face are left out, least important first. Switching target returns
  * to the fitted zoom.
@@ -140,6 +144,8 @@ fun CompassPage(
     banners: List<Pair<String, Color>> = emptyList(),
     footer: @Composable () -> Unit = {},
     hasFooter: Boolean = false,
+    /** Changes page by -1 / +1 (rotary input). */
+    onTurnPage: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snapshot = state.snapshot ?: return
@@ -202,7 +208,7 @@ fun CompassPage(
         settings, state.receivedAtMs, now,
     )
 
-    // Map background: the camera (follow, orientation, pan, rotary zoom).
+    // Map background: the camera (follow, orientation, pan, pinch zoom).
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
     val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
     // Read so the "No map tiles: ..." line follows the tile paths.
@@ -240,15 +246,10 @@ fun CompassPage(
         }
     }
     val haptics = LocalView.current
-    fun zoomBy(levels: Double) {
-        val offset = MapCamera.clampedOffset(camera.zoomOffset + levels, fitZoom, zoomRange)
-        val before = camera.viewZoom(fitZoom, zoomRange)
-        camera = camera.copy(zoomOffset = offset)
-        // A tick at every whole zoom level, like the crown's detents.
-        if (floor(before) != floor(camera.viewZoom(fitZoom, zoomRange))) {
-            haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
-    }
+    // Rotary input pages (core `CrownPager`); a fresh sum on each visit.
+    val crownPager = remember { CrownPager() }
+    LaunchedEffect(visible) { crownPager.reset() }
+    val turnPage by rememberUpdatedState(onTurnPage)
     // With TalkBack its own swipes page: one finger never moves the map.
     val talkBack = rememberTouchExploration()
     // The gesture handlers read the camera state when they run, so every
@@ -275,8 +276,11 @@ fun CompassPage(
     Box(
         Modifier.fillMaxSize()
             .onRotaryScrollEvent { event ->
-                if (!showMap) return@onRotaryScrollEvent false
-                zoomBy(event.verticalScrollPixels / 240.0)
+                val step = crownPager.turn(event.verticalScrollPixels.toDouble())
+                if (step != 0 && visible) {
+                    haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    turnPage(step)
+                }
                 true
             }
             .focusRequester(focus)
@@ -423,8 +427,9 @@ fun CompassPage(
  * Text over the map, each line in its own row of core `CompassLayout` (on a
  * dark plate so it reads on any imagery): the target name and the one
  * banner above the buttons, the distance below them, and at most one short
- * status line (core `CompassLayout.mapLines`: the hint, else stale / saved
- * position / predicted, else the bearing). The middle is left to the map, the watch dot, its
+ * status line (core `CompassLayout.mapLines`: the hint, else stale /
+ * predicted, else the bearing); the line under the name carries the
+ * distance only when the distance line found no room. The middle is left to the map, the watch dot, its
  * direction cue and the buttons.
  */
 @Composable
@@ -444,24 +449,19 @@ private fun BoxScope.MapText(
             maxWidth.value.toDouble(), maxHeight.value.toDouble(), round,
             safeTop = TIME_DP, safeBottom = DOTS_DP + footerDp,
         )
-        // "Saved position" on its own small line under the name; in the
-        // status line only when that line found no room.
-        val saved = view.fallbackLabel != null
-        fun make(status: String?) = CompassLayout.make(
+        // The line under the name carries the distance only when the big
+        // distance line found no room (core `CompassLayout.fitted`).
+        val status = CompassLayout.statusText(view.stale, view.predicted)
+        val layout = CompassLayout.fitted(
             screen, MAP_CONTROLS,
             CompassLayout.mapLines(
                 banner = banner != null,
                 distanceKnown = view.distanceM != null,
                 hint = hint != null,
                 status = status != null || icons.isNotEmpty(),
-                subtitle = saved,
             ),
         )
-        val plain = CompassLayout.statusText(view.stale, false, view.predicted)
-        val first = make(plain)
-        val fold = saved && CompassLine.SUBTITLE in first.dropped
-        val status = if (fold) CompassLayout.statusText(view.stale, true, view.predicted) else plain
-        val layout = if (fold) make(status) else first
+        val distanceShown = layout.rect(CompassLine.DISTANCE) != null
         for ((line, r) in layout.lines) {
             Box(
                 Modifier.offset(r.x.dp, r.y.dp).size(r.width.dp, r.height.dp),
@@ -486,7 +486,7 @@ private fun BoxScope.MapText(
                             },
                         )
                     }
-                    CompassLine.SUBTITLE -> CompassLayout.subtitleText(saved)?.let {
+                    CompassLine.SUBTITLE -> CompassLayout.subtitleText(view.distanceM?.let { view.distanceText }, distanceShown)?.let {
                         OnPlate { Text(it, fontSize = 9.sp, color = OnPlateDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     CompassLine.STATUS -> OnPlate {
@@ -579,12 +579,9 @@ private fun PlainCompass(
         verticalArrangement = Arrangement.Center,
     ) {
         TargetTitle(view)
-        // A saved station position: a small line under the name.
-        CompassLayout.subtitleText(view.fallbackLabel != null)?.let {
-            Text(it, fontSize = 10.sp, color = Dim, maxLines = 1)
-        }
-        // Stale and predicted on one short line.
-        CompassLayout.statusText(view.stale, false, view.predicted)?.let {
+        // Stale and predicted on one short line (the distance follows, so
+        // nothing goes under the name).
+        CompassLayout.statusText(view.stale, view.predicted)?.let {
             Text(it, fontSize = 10.sp, color = if (view.predicted && !view.stale) Predicted else Amber, maxLines = 1)
         }
         Text(view.distanceText, fontSize = 30.sp, fontWeight = FontWeight.Bold)

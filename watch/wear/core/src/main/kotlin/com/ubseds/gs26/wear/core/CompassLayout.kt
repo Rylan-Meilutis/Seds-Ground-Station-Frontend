@@ -12,8 +12,8 @@ import kotlin.math.sqrt
 // The map's two round buttons sit on the right, stacked about the watch
 // dot's height: the orientation button (with the north needle) above the
 // locate button. No text may cross the band they occupy: the text goes into
-// a top band (the banner, the target name, the small "Saved position" line
-// and one status line) and a bottom band (one hint, the
+// a top band (the banner, the target name, the small subtitle line under
+// it and one status line) and a bottom band (one hint, the
 // distance and the bearing line), each line one line high and as wide as the
 // round face allows at its height. Lines that do not fit are dropped, least
 // important first, so text never runs into a button.
@@ -36,10 +36,14 @@ enum class CompassLine(val key: String, val priority: Int, val top: Boolean) {
     /** The target name (tap for the next target). */
     TITLE("title", 1, true),
 
-    /** A small line under the name: "Saved position" for a saved (not live) station position. */
+    /**
+     * A small line under the name: the distance to the target, only when the
+     * big distance line below found no room ([CompassLayout.subtitleText]);
+     * else nothing is drawn there.
+     */
     SUBTITLE("subtitle", 4, true),
 
-    /** One short line: stale, saved position, predicted, and the no-tiles / no-compass icons. */
+    /** One short line: stale, predicted, and the no-tiles / no-compass icons. */
     STATUS("status", 5, true),
 
     /** One hint that needs the user (phone GPS, waiting for GPS, look around, calibrate). */
@@ -139,6 +143,23 @@ data class CompassLayout(
         const val GAP = 3.0
         const val SIDE_PAD = 4.0
 
+        /**
+         * [make], then the subtitle rule: the subtitle (the distance under the
+         * name) is left out again whenever the distance line itself found
+         * room, so the distance is said once and the line under the name
+         * stays empty.
+         */
+        fun fitted(
+            screen: CompassScreen,
+            controls: CompassControls = CompassControls(),
+            wanted: Collection<CompassLine>,
+            heights: Map<CompassLine, Double> = WEAR_HEIGHTS,
+        ): CompassLayout {
+            val layout = make(screen, controls, wanted, heights)
+            if (CompassLine.SUBTITLE !in wanted || layout.rect(CompassLine.DISTANCE) == null) return layout
+            return make(screen, controls, wanted.filter { it != CompassLine.SUBTITLE }, heights)
+        }
+
         /** Lays out [wanted] lines on [screen] around [controls] centred at the watch dot. */
         fun make(
             screen: CompassScreen,
@@ -191,18 +212,21 @@ data class CompassLayout(
             return LayoutRect(inset, y, max(0.0, screen.width - 2 * inset), h)
         }
 
-        /** The small line under the name: "Saved position" for a saved station position. */
-        fun subtitleText(savedPosition: Boolean): String? = if (savedPosition) "Saved position" else null
-
         /**
-         * The status line's words: predicted, stale and saved position, short.
-         * The page passes [savedPosition] only when the subtitle found no room.
+         * The small line under the name: the [distance] (null while the watch
+         * has no position) when the big distance line is not shown
+         * ([distanceShown] false: it found no room); otherwise nothing, so the
+         * distance is said once. A saved (not live) station position is not
+         * spelled out: the name alone.
          */
-        fun statusText(stale: Boolean, savedPosition: Boolean, predicted: Boolean): String? {
+        fun subtitleText(distance: String?, distanceShown: Boolean): String? =
+            distance?.takeIf { !distanceShown && it.isNotEmpty() }
+
+        /** The status line's words: predicted and stale, short. */
+        fun statusText(stale: Boolean, predicted: Boolean): String? {
             val parts = mutableListOf<String>()
             if (predicted) parts += "Predicted"
             if (stale) parts += "Stale"
-            if (savedPosition) parts += if (parts.isEmpty()) "Saved position" else "saved position"
             return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
         }
 
@@ -210,19 +234,20 @@ data class CompassLayout(
          * The lines the map page asks for: the target name, the one banner
          * when there is one, the distance once it is known, and at most one
          * short status line: the [hint] (something needs the user, or the map
-         * has nothing to draw here), else the [status] (stale, saved
-         * position, predicted, the no-tiles / no-compass icons), else the
-         * bearing. The map stays full-bleed; nothing else is drawn over it.
+         * has nothing to draw here), else the [status] (stale, predicted,
+         * the no-tiles / no-compass icons), else the bearing. The map stays
+         * full-bleed; nothing else is drawn over it. With the distance known
+         * the subtitle is asked for too; [fitted] keeps it only where the
+         * distance line found no room.
          */
         fun mapLines(
             banner: Boolean,
             distanceKnown: Boolean,
             hint: Boolean,
             status: Boolean,
-            subtitle: Boolean = false,
         ): List<CompassLine> = buildList {
             add(CompassLine.TITLE)
-            if (subtitle) add(CompassLine.SUBTITLE)
+            if (distanceKnown) add(CompassLine.SUBTITLE)
             if (banner) add(CompassLine.BANNER)
             if (distanceKnown) add(CompassLine.DISTANCE)
             when {

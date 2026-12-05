@@ -7,8 +7,8 @@ import Foundation
 // The map's two round buttons sit on the right, stacked about the watch
 // dot's height: the orientation button (with the north needle) above the
 // locate button. No text may cross the band they occupy: the text goes into
-// a top band (the banner, the target name, the small "Saved position" line
-// and one status line) and a bottom band (one hint,
+// a top band (the banner, the target name, the small subtitle line under
+// it and one status line) and a bottom band (one hint,
 // the distance and the bearing line), each line one line high and as wide
 // as the screen shape allows at its height. Lines that do not fit are
 // dropped, least important first, so text never runs into a button.
@@ -43,11 +43,12 @@ public enum CompassLine: String, CaseIterable {
     case banner
     /// The target name (tap for the next target).
     case title
-    /// A small line under the name: "Saved position" for a saved (not live)
-    /// station position.
+    /// A small line under the name: the distance to the target, only when
+    /// the big distance line below found no room (`subtitleText`); else
+    /// nothing is drawn there.
     case subtitle
-    /// One short line: stale, saved position, predicted, and the small
-    /// no-tiles / no-compass icons.
+    /// One short line: stale, predicted, and the small no-tiles /
+    /// no-compass icons.
     case status
     /// One hint that needs the user (phone GPS, waiting for GPS, look
     /// around, calibrate).
@@ -180,6 +181,17 @@ public struct CompassLayout: Equatable {
     public static let gap = 3.0
     public static let sidePad = 4.0
 
+    /// `make`, then the subtitle rule: the subtitle (the distance under the
+    /// name) is left out again whenever the distance line itself found
+    /// room, so the distance is said once and the line under the name
+    /// stays empty.
+    public static func fitted(screen: CompassScreen, controls: CompassControls = CompassControls(),
+                              wanted: [CompassLine], heights: [CompassLine: Double] = appleHeights) -> CompassLayout {
+        let layout = make(screen: screen, controls: controls, wanted: wanted, heights: heights)
+        guard wanted.contains(.subtitle), layout.rect(.distance) != nil else { return layout }
+        return make(screen: screen, controls: controls, wanted: wanted.filter { $0 != .subtitle }, heights: heights)
+    }
+
     /// Lays out `wanted` lines (any order) on `screen` around `controls`
     /// centred at the watch dot (the middle of the safe area).
     public static func make(screen: CompassScreen, controls: CompassControls = CompassControls(),
@@ -231,18 +243,21 @@ public struct CompassLayout: Equatable {
     /// the warning colour instead.
     public func titleMarksStale(stale: Bool) -> Bool { stale && dropped.contains(.status) }
 
-    /// The small line under the name: "Saved position" for a saved station
-    /// position (the name itself carries no marker).
-    public static func subtitleText(savedPosition: Bool) -> String? { savedPosition ? "Saved position" : nil }
+    /// The small line under the name: the distance (`distance`, nil while
+    /// the watch has no position) when the big distance line is not shown
+    /// (`distanceShown` false: it found no room); otherwise nothing, so the
+    /// distance is said once. A saved (not live) station position is not
+    /// spelled out: the name alone.
+    public static func subtitleText(distance: String?, distanceShown: Bool) -> String? {
+        guard !distanceShown, let distance, !distance.isEmpty else { return nil }
+        return distance
+    }
 
-    /// The status line's words: predicted, stale and saved position, short.
-    /// The page passes `savedPosition` only when the subtitle line found no
-    /// room (`dropped` holds `.subtitle`), so it is said once.
-    public static func statusText(stale: Bool, savedPosition: Bool, predicted: Bool) -> String? {
+    /// The status line's words: predicted and stale, short.
+    public static func statusText(stale: Bool, predicted: Bool) -> String? {
         var parts: [String] = []
         if predicted { parts.append("Predicted") }
         if stale { parts.append("Stale") }
-        if savedPosition { parts.append(parts.isEmpty ? "Saved position" : "saved position") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -260,15 +275,14 @@ public struct CompassLayout: Equatable {
     /// The lines the map page asks for: the target name, the one banner when
     /// there is one, the distance once it is known, and at most one short
     /// status line: the `hint` (something needs the user, or the map has
-    /// nothing to draw here), else the `status` (stale, saved position,
-    /// predicted, the no-compass icon), else the bearing. The map stays
-    /// full-bleed; nothing else is drawn over it.
-    /// `subtitle`: the target is a saved position ("Saved position" under
-    /// the name).
-    public static func mapLines(banner: Bool, distanceKnown: Bool, hint: Bool, status: Bool,
-                                subtitle: Bool = false) -> [CompassLine] {
+    /// nothing to draw here), else the `status` (stale, predicted, the
+    /// no-compass icon), else the bearing. The map stays full-bleed; nothing
+    /// else is drawn over it. With the distance known the subtitle is asked
+    /// for too; `fitted` keeps it only where the distance line found no
+    /// room.
+    public static func mapLines(banner: Bool, distanceKnown: Bool, hint: Bool, status: Bool) -> [CompassLine] {
         var lines: [CompassLine] = [.title]
-        if subtitle { lines.append(.subtitle) }
+        if distanceKnown { lines.append(.subtitle) }
         if banner { lines.append(.banner) }
         if distanceKnown { lines.append(.distance) }
         if hint {

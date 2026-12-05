@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -77,9 +78,9 @@ class CompassLayoutVectorsTest {
 
     @Test
     fun statusFoldsIntoOneShortLineAndIcons() {
-        assertEquals(null, CompassLayout.statusText(stale = false, savedPosition = false, predicted = false))
-        assertEquals("Stale · saved position", CompassLayout.statusText(stale = true, savedPosition = true, predicted = false))
-        assertEquals("Saved position", CompassLayout.statusText(stale = false, savedPosition = true, predicted = false))
+        assertEquals(null, CompassLayout.statusText(stale = false, predicted = false))
+        assertEquals("Stale", CompassLayout.statusText(stale = true, predicted = false))
+        assertEquals("Predicted · Stale", CompassLayout.statusText(stale = true, predicted = true))
         assertEquals(listOf(CompassIcon.NO_TILES, CompassIcon.NO_COMPASS), CompassLayout.icons("No map tiles yet", compass = false))
         assertEquals(emptyList<CompassIcon>(), CompassLayout.icons(null, compass = true))
         // The smallest face has no room for the status line with a banner: the stale name turns amber.
@@ -112,16 +113,39 @@ class CompassLayoutVectorsTest {
         }
         // Waiting for GPS: the hint, no "--" distance and no bearing.
         assertEquals(listOf(CompassLine.TITLE, CompassLine.HINT), CompassLayout.mapLines(false, false, true, true))
-        // All well: name, distance, bearing.
-        assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.BEARING), CompassLayout.mapLines(false, true, false, false))
-        // Stale or saved position beats the bearing.
-        assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.STATUS), CompassLayout.mapLines(false, true, false, true))
-        // A saved position: "Saved position" under the name, the bearing stays.
+        // All well: name, distance, bearing (the subtitle is asked for;
+        // `fitted` keeps it only where the distance line found no room).
         assertEquals(
             listOf(CompassLine.TITLE, CompassLine.SUBTITLE, CompassLine.DISTANCE, CompassLine.BEARING),
-            CompassLayout.mapLines(false, true, false, false, subtitle = true),
+            CompassLayout.mapLines(false, true, false, false),
         )
-        assertEquals("Saved position", CompassLayout.subtitleText(true))
-        assertEquals(null, CompassLayout.subtitleText(false))
+        // Stale beats the bearing.
+        assertEquals(
+            listOf(CompassLine.TITLE, CompassLine.SUBTITLE, CompassLine.DISTANCE, CompassLine.STATUS),
+            CompassLayout.mapLines(false, true, false, true),
+        )
+    }
+
+    @Test
+    fun subtitleShowsTheDistanceOnlyWhenTheDistanceLineIsMissing() {
+        assertEquals("1.46 km", CompassLayout.subtitleText("1.46 km", distanceShown = false))
+        assertEquals(null, CompassLayout.subtitleText("1.46 km", distanceShown = true))
+        assertEquals(null, CompassLayout.subtitleText(null, distanceShown = false))
+        assertEquals(null, CompassLayout.subtitleText(null, distanceShown = true))
+        assertEquals(null, CompassLayout.subtitleText("", distanceShown = false))
+        // On every round face the distance line fits: nothing under the name.
+        for (side in listOf(192.0, 213.0, 227.0)) for (banner in listOf(true, false)) {
+            val screen = CompassScreen(side, side, true, 26.0, 20.0, dotAtScreenCentre = true)
+            val layout = CompassLayout.fitted(screen, wanted = CompassLayout.mapLines(banner, true, false, true))
+            assertNotNull(layout.rect(CompassLine.DISTANCE))
+            assertNull(layout.rect(CompassLine.SUBTITLE))
+            assertFalse(CompassLine.SUBTITLE in layout.dropped)
+        }
+        // No room below the buttons (a tall footer): the distance moves up under the name.
+        val tiny = CompassScreen(198.0, 200.0, false, 0.0, 60.0, dotAtScreenCentre = true)
+        val layout = CompassLayout.fitted(tiny, wanted = CompassLayout.mapLines(false, true, false, false))
+        assertNull(layout.rect(CompassLine.DISTANCE))
+        assertNotNull(layout.rect(CompassLine.SUBTITLE))
+        assertEquals("1.46 km", CompassLayout.subtitleText("1.46 km", layout.rect(CompassLine.DISTANCE) != null))
     }
 }

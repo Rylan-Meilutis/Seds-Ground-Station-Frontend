@@ -29,7 +29,7 @@ class CompassLayoutUse(unittest.TestCase):
 
     def test_apple_page_places_every_line_in_its_row(self):
         page = read(APPLE / "GS26Watch/CompassPage.swift")
-        self.assertIn("CompassLayout.make(screen: screen, controls: Self.controls", page)
+        self.assertIn("CompassLayout.fitted(screen: screen, controls: Self.controls", page)
         self.assertIn(".position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))", page)
         self.assertIn("CompassLayout.banner(", page)
         # No stacked banners, STALE badge or multi-line hint plate any more.
@@ -40,26 +40,40 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("Self.controls.rightMargin", page)
         self.assertIn("CGFloat(Self.controls.step) / 2", page)
 
-    def test_apple_map_pans_directly_and_the_crown_range_is_the_zoom_range(self):
+    def test_apple_map_pans_inside_and_the_crown_and_edges_page(self):
+        """a750ca3 Mac retest: the crown zoomed the map and every drag moved
+        it, so the map page could not be left. Now the crown always pages
+        (it does not zoom) and an edge swipe pages during the drag."""
         page = read(APPLE / "GS26Watch/CompassPage.swift")
-        # A drag on the map pans it (no pan button or pan mode); an edge
-        # swipe changes page through the root pager.
+        # A drag inside the map pans it (no pan button or pan mode); an edge
+        # swipe changes page through the root pager, once, while dragging.
         self.assertNotIn("panButton", page)
         self.assertNotIn("panMode", page)
         self.assertIn(".highPriorityGesture(", page)
-        self.assertIn("MapDrag.kind(startX:", page)
-        self.assertIn("turnPage(step)", page)
+        self.assertIn("MapDrag.route(startX: Double(value.startLocation.x)", page)
+        self.assertIn("case .page(let step):", page)
+        self.assertIn("if !dragPaged && visible {", page)
+        self.assertIn(".onEnded { _ in endDrag() }", page)
         root = read(APPLE / "GS26Watch/RootView.swift")
         self.assertIn("MapDrag.page(tabOrder, from: selection, step: step)", root)
         self.assertIn("CompassPage(visible: visible, actions: page.actions, turnPage: turnPage)", root)
-        # The crown runs exactly over the zoom range, with no indicator.
-        self.assertIn("MapCamera.crownRange(fit:", page)
-        self.assertIn("from: crown.lowerBound, through: crown.upperBound", page)
+        # The crown pages, map or no map, with no indicator; it never zooms.
+        self.assertIn("let step = crownPager.turn(new - old)", page)
+        self.assertIn("if step != 0 && visible { turnPage(step) }", page)
+        self.assertIn("by: CrownPager.appleDetent", page)
         self.assertIn(".digitalCrownAccessory(.hidden)", page)
+        self.assertNotIn(".focusable(mapAllowed)", page)
+        self.assertNotIn("@State private var crownOffset", page)
+        self.assertNotIn("camera.zoomOffset = MapCamera.crownOffset(", page)
+        self.assertNotIn("from: crown.lowerBound", page)
         self.assertNotIn("MapTiles.maxFitZoom,", page)
         tests = read(APPLE / "WatchCore/Tests/WatchCoreTests/MapCameraTests.swift")
         self.assertIn("testCrownRangeHasNoDeadTravel", tests)
         self.assertIn("testMapDragPansAndEdgesChangePage", tests)
+        self.assertIn("testMapDragRouteSendsEdgeSwipesToThePager", tests)
+        self.assertIn("testCrownPagerPagesOnceEveryThreshold", tests)
+        self.assertIn('cases("map_drag_route")', tests)
+        self.assertIn('cases("crown_pager")', tests)
 
     def test_apple_double_tap_zooms_and_a_turn_by_hand_ends_follow(self):
         page = read(APPLE / "GS26Watch/CompassPage.swift")
@@ -94,11 +108,18 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("MapCamera.DOUBLE_TAP_LEVELS", page)
         self.assertIn("camera.rotate(deg, headingTrue, center)", page)
         self.assertIn(".onRotaryScrollEvent", page)
+        # Rotary input pages (core CrownPager); it no longer zooms.
+        self.assertIn("val step = crownPager.turn(event.verticalScrollPixels.toDouble())", page)
+        self.assertNotIn("zoomBy(", page)
+        self.assertIn("onTurnPage = { step ->", read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/WatchApp.kt"))
+        self.assertIn("const val ROTARY_PAGE_PX = 60.0", read(core / "MapGesture.kt"))
         gesture = read(core / "MapGesture.kt")
         for needle in ["const val ROTATE_JOIN = 25.0", "const val ZOOM_JOIN_LOG2 = 0.1", "const val PAGE_EDGE = 20.0"]:
             self.assertIn(needle, gesture)
         tests = WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core"
         self.assertIn('cases("map_drag")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn('cases("map_drag_route")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn('cases("crown_pager")', read(tests / "MapViewVectorsTest.kt"))
         self.assertIn("aPinchTurnsOnlyPast25PxOfArc", read(tests / "MapGestureTest.kt"))
         # The Apple Watch uses the same edge width.
         self.assertIn("public static let pageEdge = 20.0", read(APPLE / "WatchCore/Sources/WatchCore/MapCamera.swift"))
@@ -110,10 +131,15 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("rotate by hand goes free and stops following", names)
         self.assertIn("double tap panned away zooms in at the tapped point", names)
         self.assertTrue(block["map_drag"])
+        routes = {c["route"] for c in block["map_drag_route"]}
+        self.assertEqual(routes, {"map", "previous", "next", "none"})
+        self.assertEqual({c["threshold"] for c in block["crown_pager"]}, {1.0, 60.0})
+        for c in block["crown_pager"]:
+            self.assertEqual(len(c["deltas"]), len(c["steps"]), c["name"])
 
     def test_wear_page_places_every_line_in_its_row(self):
         page = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
-        self.assertIn("CompassLayout.make(\n            screen, MAP_CONTROLS,", page)
+        self.assertIn("CompassLayout.fitted(\n            screen, MAP_CONTROLS,", page)
         self.assertIn("Modifier.offset(r.x.dp, r.y.dp).size(r.width.dp, r.height.dp)", page)
         self.assertNotIn('"STALE"', page)
         self.assertIn("banners.firstOrNull()", page)
@@ -233,6 +259,34 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("pub base: String,", rust)
         self.assertIn("base: super::phone_status::station_base(",
                       read(ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs"))
+
+
+class NoSavedPositionWording(unittest.TestCase):
+    """a750ca3 Mac retest: "Saved position" under "Ground station" was bad
+    wording. The line under the name shows the distance only when the big
+    distance line has no room, otherwise nothing."""
+
+    def test_no_saved_position_line_anywhere_on_the_watches(self):
+        paths = [p for base in (APPLE, WEAR) for p in base.rglob("*")
+                 if p.suffix in {".swift", ".kt", ".md"} and "build" not in p.parts and ".build" not in p.parts]
+        paths += [ROOT / "watch/test-vectors.json", ROOT / "docs/watch-companion.md"]
+        for path in paths:
+            self.assertNotIn("Saved position", read(path), path)
+            self.assertNotIn('"saved position"', read(path), path)
+
+    def test_subtitle_is_the_distance_when_its_line_is_missing(self):
+        core = read(APPLE / "WatchCore/Sources/WatchCore/CompassLayout.swift")
+        self.assertIn("public static func subtitleText(distance: String?, distanceShown: Bool) -> String?", core)
+        self.assertIn("public static func fitted(", core)
+        wear = read(WEAR / "core/src/main/kotlin/com/ubseds/gs26/wear/core/CompassLayout.kt")
+        self.assertIn("fun subtitleText(distance: String?, distanceShown: Boolean): String?", wear)
+        self.assertIn("fun fitted(", wear)
+        tests = read(APPLE / "WatchCore/Tests/WatchCoreTests/MapScreenLayoutTests.swift")
+        self.assertIn("testSubtitleShowsTheDistanceOnlyWhenTheDistanceLineIsMissing", tests)
+        self.assertIn("subtitleShowsTheDistanceOnlyWhenTheDistanceLineIsMissing",
+                      read(WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core/CompassLayoutVectorsTest.kt"))
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        self.assertIn("CompassLayout.subtitleText(distance: t.distanceM == nil ? nil : t.distanceText,", page)
 
 
 if __name__ == "__main__":

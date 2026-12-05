@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -240,6 +241,39 @@ class MapViewVectorsTest {
         cam = cam.tapLocate()
         assertTrue(cam.follow)
         assertNull(cam.center)
+    }
+
+    /** Interior drags move the map; edge swipes the right way page (Apple Watch MapDrag.route). */
+    @Test
+    fun mapDragRouteSendsEdgeSwipesToThePager() {
+        val all = cases("map_drag_route")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val route = MapDrag.route(c["start_x"]!!.d(), c["width"]!!.d(), c["dx"]!!.d(), c["dy"]!!.d())
+            assertEquals(c.name(), c["route"]!!.jsonPrimitive.content, route.key)
+        }
+        assertEquals(1, MapDragRoute.NEXT.step)
+        assertEquals(-1, MapDragRoute.PREVIOUS.step)
+        assertEquals(MapDragRoute.MAP, MapDrag.route(99.0, 198.0, 0.0, 60.0))
+    }
+
+    /** Rotary input pages from the map page: every 60 px is one page, a turn back starts over (Apple Watch CrownPager). */
+    @Test
+    fun crownPagerPagesOnceEveryThreshold() {
+        val all = cases("crown_pager")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val pager = CrownPager(c["threshold"]!!.d())
+            val deltas = c["deltas"]!!.jsonArray.map { it.d() }
+            val steps = c["steps"]!!.jsonArray.map { it.jsonPrimitive.int }
+            assertEquals(c.name(), steps, deltas.map { pager.turn(it) })
+        }
+        val pager = CrownPager()
+        assertEquals(CrownPager.ROTARY_PAGE_PX, pager.threshold, 0.0)
+        assertEquals(0, pager.turn(30.0))
+        pager.reset()
+        assertEquals(0.0, pager.accumulated, 0.0)
+        assertEquals(0, pager.turn(Double.NaN))
     }
 
     /**

@@ -18,14 +18,16 @@ import WatchCore
 /// compass, as in the simulator, or an uncalibrated one) the map stays
 /// north-up, the orientation button shows north-up and cannot turn
 /// heading-up on, and the dot has no facing wedge; heading-up comes back
-/// when a heading arrives. The Digital Crown zooms (a detent and a haptic
-/// tick per zoom level; its range is exactly the zoom range, WatchCore
-/// `MapCamera.crownRange`, and no crown indicator is shown). Like a maps
-/// app, a drag on the map pans it and stops following (WatchCore `MapDrag`;
-/// the map's drag wins over the page `TabView` inside the map); a swipe
-/// starting at the left or right edge changes page (without the map, every
-/// swipe does, as on other pages); a double tap zooms in one level at the
-/// finger (a single tap, the next target, waits for it). Dragging the
+/// when a heading arrives. The Digital Crown always changes page here, map
+/// or no map (WatchCore `CrownPager`: one detent, one page; no crown
+/// indicator), so the map never keeps the user on this page. Like a maps
+/// app, a drag starting inside the map pans it and stops following
+/// (WatchCore `MapDrag.route`; the map's drag wins over the page `TabView`
+/// inside the map); a swipe starting within `MapDrag.pageEdge` (20 pt) of
+/// the left or right edge changes page as soon as it has gone 24 pt
+/// sideways (without the map, every swipe does, as on other pages). Zoom: a
+/// double tap zooms in one level at the finger (a single tap, the next
+/// target, waits for it); the locate button returns to the fitted zoom. Dragging the
 /// orientation button around the face turns the map and stops following
 /// (watchOS has no two-finger rotation). Both buttons sit on the right,
 /// stacked about the watch dot: the upper one shows north and switches
@@ -36,10 +38,11 @@ import WatchCore
 /// zoom). The watch dot carries
 /// a wedge for the way the watch faces and an arrow toward the target on
 /// screen. The text never crosses the buttons (WatchCore `CompassLayout`):
-/// above them one banner, the target name (a saved station position adds a
-/// small "Saved position" line under it) and one short status line (stale,
-/// predicted, and small icons for no map tiles and no compass); below them
-/// one hint, the distance and the bearing line,
+/// above them one banner, the target name (with the distance on a small
+/// line under it only when the big distance line below found no room) and
+/// one short status line (stale, predicted, and small icons for no map
+/// tiles and no compass); below them one hint, the distance and the bearing
+/// line,
 /// each on a dark plate. Lines that do not fit a small screen are left out,
 /// least important first. Switching target returns to the fitted zoom.
 /// Without the map, a large arrow sits in the middle.
@@ -53,20 +56,23 @@ struct CompassPage: View {
     let visible: Bool
     /// The page's opt-in action buttons, pinned below the content.
     var actions: [PageAction] = []
-    /// Changes page by -1 / +1 (an edge swipe on the map, which the pager
-    /// does not see because the map's drag takes the touch).
+    /// Changes page by -1 / +1: the crown, and an edge swipe on the map
+    /// (which the pager does not see because the map's drag takes the
+    /// touch).
     var turnPage: (Int) -> Void = { _ in }
 
     @EnvironmentObject private var link: PhoneLink
     @EnvironmentObject private var location: LocationService
     @State private var selectedId: String?
     @State private var camera = MapCamera()
-    /// The crown: zoom levels from the fitted zoom, one detent per level.
-    @State private var crownOffset = 0.0
+    /// The crown's raw value (detents); only its changes count.
+    @State private var crownValue = 0.0
+    /// The crown's turns toward the next page change (WatchCore `CrownPager`).
+    @State private var crownPager = CrownPager()
     /// Pan: the drag's translation already applied.
     @State private var appliedDrag = CGSize.zero
-    /// What the current drag on the map does, fixed where it started.
-    @State private var dragKind: MapDrag?
+    /// The current edge swipe already changed page (once per swipe).
+    @State private var dragPaged = false
     /// Rotate control: where the finger was last, nil before it moves.
     @State private var turnFrom: CGPoint?
     @FocusState private var crownFocused: Bool
@@ -96,7 +102,6 @@ struct CompassPage: View {
     private static let minMapSide: CGFloat = 40
 
     var body: some View {
-        let crown = crownRange
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let nowMs = currentTimeMs(context.date)
             let user = userPosition(nowMs: nowMs)
@@ -153,31 +158,22 @@ struct CompassPage: View {
                 }
             }
         }
-        .focusable(mapAllowed)
+        // The crown changes page, map or no map (the pager itself does not
+        // page with the crown): one detent, one page, no crown indicator.
+        // The map's zoom is not on the crown.
+        .focusable()
         .focused($crownFocused)
-        // Whole zoom levels from the fitted zoom, exactly as far as the zoom
-        // changes (no dead travel at either end), with no crown indicator.
-        .digitalCrownRotation($crownOffset, from: crown.lowerBound, through: crown.upperBound, by: 1,
+        .digitalCrownRotation($crownValue, from: -Self.crownSpan, through: Self.crownSpan, by: CrownPager.appleDetent,
                               sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
         .digitalCrownAccessory(.hidden)
-        .onChange(of: crownOffset) {
-            camera.zoomOffset = MapCamera.crownOffset(crownOffset, fit: fittedZoom(nowMs: currentTimeMs()),
-                                                      range: zoomRange)
-        }
-        .onChange(of: crown) { _, range in
-            // The fitted zoom moved (walking, another target): stay inside.
-            let kept = min(max(crownOffset, range.lowerBound), range.upperBound)
-            if kept != crownOffset { crownOffset = kept }
-        }
-        .onChange(of: camera.zoomOffset) {
-            // Back to the fitted zoom (new target, locate): the crown too.
-            if camera.zoomOffset == 0 {
-                crownOffset = MapCamera.crownOffset(0, fit: fittedZoom(nowMs: currentTimeMs()), range: zoomRange)
-            }
+        .onChange(of: crownValue) { old, new in
+            let step = crownPager.turn(new - old)
+            if step != 0 && visible { turnPage(step) }
         }
         .onAppear { crownFocused = visible }
         .onChange(of: visible) {
             crownFocused = visible
+            crownPager.reset()
             if !visible { endDrag() }
         }
         // The view's tiles also when nothing moves (no watch GPS): on
@@ -208,13 +204,11 @@ struct CompassPage: View {
                                      height: Double(bounds.height)).tiles.map(\.tile.key)
     }
 
-    /// Crown range for the selected target's fitted zoom now.
-    private var crownRange: ClosedRange<Double> {
-        MapCamera.crownRange(fit: fittedZoom(nowMs: currentTimeMs()), range: zoomRange)
-    }
+    /// The crown's travel either way: far more detents than anyone turns.
+    private static let crownSpan = 1_000_000.0
 
     private func endDrag() {
-        dragKind = nil
+        dragPaged = false
         appliedDrag = .zero
         turnFrom = nil
     }
@@ -238,7 +232,7 @@ struct CompassPage: View {
         location.headingAvailable && !(location.needsCalibration && location.trueHeading == nil)
     }
 
-    /// Crown range: the cached tile levels (WatchCore `viewZoomRange`).
+    /// Zoom range: the cached tile levels (WatchCore `viewZoomRange`).
     private var zoomRange: ClosedRange<Double> {
         MapTiles.viewZoomRange(keys: link.tiles.keys)
     }
@@ -308,14 +302,6 @@ struct CompassPage: View {
                                     minZ: MapTiles.minFitZoom, maxZ: MapTiles.maxFitZoom)
     }
 
-    /// The fitted zoom for the selected target now (crown clamping).
-    private func fittedZoom(nowMs: Int64) -> Double {
-        let user = userPosition(nowMs: nowMs)
-        let targets = link.compassDisplays(reading: reading(user), nowMs: nowMs)
-        let target = targets.first(where: { $0.id == selectedId }) ?? targets.first
-        return fittedZoom(distanceM: target?.distanceM, user: user)
-    }
-
     @ViewBuilder
     private func map(selected: TargetDisplay, frame: MapFrame, user: UserPosition?, size: CGSize, centerOffsetY: Double,
                      targets: [TargetDisplay]) -> some View {
@@ -345,12 +331,13 @@ struct CompassPage: View {
                     if visible { link.fetchMissingTiles(keys) }
                 }
             )
-            // One finger on the map, as in a maps app: a drag pans it and
-            // stops following, a drag from the left or right edge changes
-            // page, a double tap zooms in at the finger, a tap selects the
-            // next target (it waits for a second tap, as SwiftUI's taps do).
-            // A high-priority drag, so inside the map it wins over the page
-            // TabView.
+            // One finger on the map, as in a maps app: a drag from the
+            // interior pans it and stops following, a drag from the left or
+            // right edge changes page as soon as it has gone far enough
+            // (WatchCore `MapDrag.route`, once per swipe), a double tap zooms
+            // in at the finger, a tap selects the next target (it waits for a
+            // second tap, as SwiftUI's taps do). A high-priority drag, so
+            // inside the map it wins over the page TabView.
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2, coordinateSpace: .named(Self.space)) { location in
@@ -362,10 +349,22 @@ struct CompassPage: View {
                     DragGesture(minimumDistance: CGFloat(MapDrag.minimumDistance),
                                 coordinateSpace: .named(Self.space))
                         .onChanged { value in
-                            let kind = dragKind ?? MapDrag.kind(startX: Double(value.startLocation.x),
-                                                                width: Double(size.width))
-                            dragKind = kind
-                            guard kind == .pan else { return }
+                            let route = MapDrag.route(startX: Double(value.startLocation.x), width: Double(size.width),
+                                                      dx: Double(value.translation.width),
+                                                      dy: Double(value.translation.height))
+                            switch route {
+                            case .page(let step):
+                                // Only while still on screen, and once per swipe.
+                                if !dragPaged && visible {
+                                    dragPaged = true
+                                    turnPage(step)
+                                }
+                                return
+                            case .nothing:
+                                return
+                            case .map:
+                                break
+                            }
                             let dx = value.translation.width - appliedDrag.width
                             let dy = value.translation.height - appliedDrag.height
                             appliedDrag = value.translation
@@ -373,14 +372,7 @@ struct CompassPage: View {
                                        from: camera.viewCenter(user: follow) ?? center, zoom: zoom,
                                        headingTrue: heading)
                         }
-                        .onEnded { value in
-                            let step = dragKind?.pageStep(dx: Double(value.translation.width),
-                                                          dy: Double(value.translation.height))
-                            endDrag()
-                            // Only while still on screen: never a second page
-                            // change if the pager itself took the swipe.
-                            if let step, visible { turnPage(step) }
-                        }
+                        .onEnded { _ in endDrag() }
                 )
                 .accessibilityHidden(true)
             // Both buttons on the right (WatchCore `CompassLayout.make`):
@@ -397,16 +389,16 @@ struct CompassPage: View {
 
     /// A double tap: one zoom level in at the finger (WatchCore
     /// `moveAbout`: the ground under it stays put; while following, about
-    /// the watch, which stays in the middle). It is one crown detent, so
-    /// the crown stays in step.
+    /// the watch, which stays in the middle), in whole levels from the
+    /// fitted zoom up to the deepest cached level (`MapCamera.crownOffset`);
+    /// the locate button returns to the fitted zoom.
     private func zoomIn(at location: CGPoint, pivot: CGPoint, viewCenter: LatLon, fit: Double) {
         let range = zoomRange
-        let next = MapCamera.crownOffset(crownOffset + MapCamera.doubleTapLevels, fit: fit, range: range)
-        guard next != crownOffset else { return }
+        let next = MapCamera.crownOffset(camera.zoomOffset + MapCamera.doubleTapLevels, fit: fit, range: range)
+        guard next != camera.zoomOffset else { return }
         let at = (x: Double(location.x - pivot.x), y: Double(location.y - pivot.y))
         camera.moveAbout(levels: next - camera.zoomOffset, deg: 0, from: at, to: at, center: viewCenter, fit: fit,
                          range: range, headingTrue: heading)
-        crownOffset = next
     }
 
     /// North on screen (red tip); tap: north-up ↔ heading-up, free →
@@ -499,7 +491,7 @@ struct CompassPage: View {
     private func wantedLines(_ t: TargetDisplay, banner: StatusLine?, status: String?, icons: [CompassIcon],
                              hint: MapHint?) -> [CompassLine] {
         var lines: [CompassLine] = [.title, .distance, .bearing]
-        if t.savedPosition { lines.append(.subtitle) }
+        if t.distanceM != nil { lines.append(.subtitle) }
         if banner != nil { lines.append(.banner) }
         if status != nil || !icons.isEmpty { lines.append(.status) }
         if hint != nil { lines.append(.hint) }
@@ -528,9 +520,10 @@ struct CompassPage: View {
             ? (notice ? MapHint(OrientationButton.noCompassNotice, true)
                 : tileHint.map { MapHint($0, true) } ?? mapHint(t, user: user))
             : nil
-        let fitted = textLayout(t, onMap: onMap, banner: banner, icons: icons, hint: hint, screen: screen)
-        let status = fitted.status
-        let layout = fitted.layout
+        let status = CompassLayout.statusText(stale: t.stale, predicted: t.predicted)
+        let layout = textLayout(t, onMap: onMap, banner: banner, status: status, icons: icons, hint: hint,
+                                screen: screen)
+        let distanceShown = layout.rect(.distance) != nil
         ZStack {
             if !onMap, layout.rect(.title) != nil {
                 // Between the title rows and the distance rows.
@@ -542,7 +535,8 @@ struct CompassPage: View {
             }
             ForEach(layout.lines, id: \.line) { item in
                 row(item.line, t, count: count, onMap: onMap, banner: banner, status: status, icons: icons,
-                    tileHint: tileHint, hint: hint, staleTitle: layout.titleMarksStale(stale: t.stale))
+                    tileHint: tileHint, hint: hint, staleTitle: layout.titleMarksStale(stale: t.stale),
+                    distanceShown: distanceShown)
                     .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
                     .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
             }
@@ -555,30 +549,23 @@ struct CompassPage: View {
         }
     }
 
-    /// The lines that fit, and the status words: "Saved position" goes on
-    /// its own small line under the name, and into the status line only
-    /// when that line found no room (said once either way).
-    private func textLayout(_ t: TargetDisplay, onMap: Bool, banner: StatusLine?, icons: [CompassIcon],
-                            hint: MapHint?, screen: CompassScreen) -> (status: String?, layout: CompassLayout) {
-        func make(_ status: String?) -> CompassLayout {
-            let wanted = onMap
-                ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
-                                         status: status != nil || !icons.isEmpty, subtitle: t.savedPosition)
-                : wantedLines(t, banner: banner, status: status, icons: icons, hint: hint)
-            return CompassLayout.make(screen: screen, controls: Self.controls, wanted: wanted)
-        }
-        let status = CompassLayout.statusText(stale: t.stale, savedPosition: false, predicted: t.predicted)
-        let layout = make(status)
-        guard t.savedPosition, layout.dropped.contains(.subtitle) else { return (status: status, layout: layout) }
-        let folded = CompassLayout.statusText(stale: t.stale, savedPosition: true, predicted: t.predicted)
-        return (status: folded, layout: make(folded))
+    /// The lines that fit (WatchCore `CompassLayout.fitted`): the line under
+    /// the name carries the distance only when the big distance line found
+    /// no room, so the distance is said once and that line is usually empty.
+    private func textLayout(_ t: TargetDisplay, onMap: Bool, banner: StatusLine?, status: String?,
+                            icons: [CompassIcon], hint: MapHint?, screen: CompassScreen) -> CompassLayout {
+        let wanted = onMap
+            ? CompassLayout.mapLines(banner: banner != nil, distanceKnown: t.distanceM != nil, hint: hint != nil,
+                                     status: status != nil || !icons.isEmpty)
+            : wantedLines(t, banner: banner, status: status, icons: icons, hint: hint)
+        return CompassLayout.fitted(screen: screen, controls: Self.controls, wanted: wanted)
     }
 
     /// One line, one line high (shrinks, then truncates).
     @ViewBuilder
     private func row(_ line: CompassLine, _ t: TargetDisplay, count: Int, onMap: Bool, banner: StatusLine?,
                      status: String?, icons: [CompassIcon], tileHint: String?, hint: MapHint?,
-                     staleTitle: Bool) -> some View {
+                     staleTitle: Bool, distanceShown: Bool) -> some View {
         switch line {
         case .banner:
             if let banner { CompassBanner(line: banner) }
@@ -590,7 +577,8 @@ struct CompassPage: View {
             }
             .onPlate(onMap)
         case .subtitle:
-            if let subtitle = CompassLayout.subtitleText(savedPosition: t.savedPosition) {
+            if let subtitle = CompassLayout.subtitleText(distance: t.distanceM == nil ? nil : t.distanceText,
+                                                         distanceShown: distanceShown) {
                 Text(subtitle).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(onMap ? Color.onPlateSecondary : Color.secondary)
                     .onPlate(onMap)

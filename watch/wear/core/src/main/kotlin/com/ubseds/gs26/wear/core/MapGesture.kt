@@ -38,6 +38,69 @@ enum class MapDrag {
             startX >= width - PAGE_EDGE -> RIGHT_EDGE
             else -> PAN
         }
+
+        /** A page swipe must travel this far (dp), mostly sideways. */
+        const val PAGE_SWIPE_MIN = 24.0
+
+        /**
+         * Where a one-finger drag goes so far (the Apple Watch's
+         * `MapDrag.route`, the `map_drag_route` vectors): [MapDragRoute.MAP]
+         * from the interior (pan, or turn on the orientation button); from an
+         * edge, [MapDragRoute.PREVIOUS] / [MapDragRoute.NEXT] once it has gone
+         * [PAGE_SWIPE_MIN] sideways the right way, else [MapDragRoute.NONE]
+         * (it never moves the map). On Wear OS the pager itself takes edge
+         * drags; this pins the same rule on both watches.
+         */
+        fun route(startX: Double, width: Double, dx: Double, dy: Double): MapDragRoute {
+            val kind = kind(startX, width)
+            if (kind == PAN) return MapDragRoute.MAP
+            if (abs(dx) < PAGE_SWIPE_MIN || abs(dx) <= abs(dy)) return MapDragRoute.NONE
+            return when {
+                kind == LEFT_EDGE && dx > 0 -> MapDragRoute.PREVIOUS
+                kind == RIGHT_EDGE && dx < 0 -> MapDragRoute.NEXT
+                else -> MapDragRoute.NONE
+            }
+        }
+    }
+}
+
+/** What a drag on the map does ([MapDrag.route]); [step] is the page change. */
+enum class MapDragRoute(val key: String, val step: Int) {
+    MAP("map", 0),
+    PREVIOUS("previous", -1),
+    NEXT("next", 1),
+    NONE("none", 0),
+}
+
+/**
+ * Rotary input (crown or bezel) on the map page changes page (the Apple
+ * Watch's `CrownPager`, the `crown_pager` vectors): scroll adds up and every
+ * [threshold] px ([ROTARY_PAGE_PX]) is one page, forward for a turn down
+ * the list. A turn the other way starts over, so a wobble never pages, and
+ * the sum starts over after each page. The map's zoom is not on the crown
+ * (pinch or double tap; the locate button returns to the fitted zoom).
+ */
+class CrownPager(val threshold: Double = ROTARY_PAGE_PX) {
+    var accumulated = 0.0
+        private set
+
+    /** Adds a turn of [delta]: +1 (next page), -1 (previous) or 0. */
+    fun turn(delta: Double): Int {
+        if (!delta.isFinite() || delta == 0.0) return 0
+        if (accumulated != 0.0 && (accumulated > 0) != (delta > 0)) accumulated = 0.0
+        accumulated += delta
+        return when {
+            accumulated >= threshold - 1e-9 -> { accumulated = 0.0; 1 }
+            accumulated <= -threshold + 1e-9 -> { accumulated = 0.0; -1 }
+            else -> 0
+        }
+    }
+
+    fun reset() { accumulated = 0.0 }
+
+    companion object {
+        /** Rotary px per page (the Actions grid pages at the same distance). */
+        const val ROTARY_PAGE_PX = 60.0
     }
 }
 

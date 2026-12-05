@@ -218,14 +218,14 @@ class ModelTest {
         assertTrue(rocket.bearingText!!.endsWith("true"))
         assertEquals(4_000L, rocket.ageMs)
         assertFalse(rocket.stale)
-        assertNull(rocket.fallbackLabel)
+        assertFalse(rocket.savedPosition)
         // Stale once current age passes stale_after_s (30 s): 3 s at send + 28 s since.
         assertTrue(Compass.view(targets[0], watch, 90.0, 0.0, settings, 0, 28_000).stale)
         // Phone-flagged stale wins regardless of age.
         assertTrue(Compass.view(targets[0].copy(stale = true), watch, 0.0, 0.0, settings, 0, 0).stale)
 
         val gs = Compass.view(targets[1], watch, null, 0.0, settings, 0, 0)
-        assertEquals("saved position", gs.fallbackLabel)
+        assertTrue(gs.savedPosition)
         assertNull(gs.arrowDeg) // no heading
         assertNotNull(gs.bearingText)
 

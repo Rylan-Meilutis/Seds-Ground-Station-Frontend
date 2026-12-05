@@ -80,8 +80,8 @@ clock, latest telemetry rows, board status, WebSocket state) and polls
 `GET /api/antenna/status` (already used by antenna aiming) for the rocket,
 GroundStation and RRLS fixes. That endpoint labels saved positions with
 `manual: true` (`targets[].fallback`); the target keeps its plain name
-("Ground station", never "Ground station (saved)") and the watches show a
-small "Saved position" line under it. No new telemetry
+("Ground station", never "Ground station (saved)") and the watches show the
+name alone, with no wording for a saved position. No new telemetry
 endpoint is needed.
 
 ### Rates (battery)
@@ -1082,7 +1082,7 @@ settings) but never got a tile.
     target before the first fix). As on the phone's maps (`docs/backend-contract.md`
     §12), panning and turning by hand stop following; heading-up then keeps
     the rotation it had, like the station map, until following again.
-    Zooming (crown, rotary, pinch, double tap) keeps following and zooms
+    Zooming (pinch, double tap) keeps following and zooms
     about the watch, which stays in the middle; a tap on the orientation
     button keeps it too.
   * Orientation: heading-up (default; the watch's own compass heading at the
@@ -1122,27 +1122,36 @@ settings) but never got a tile.
     the fitted zoom. There is no pan button on
     either watch (Wear OS had one, with a pan mode, until the map panned
     directly).
-  * Zoom: the Digital Crown (Wear: rotary input, also bezels) changes the
-    zoom from the fitted zoom, a detent and a haptic tick at every whole
-    level, within the cached tile levels (`zoom_range`: half a level below
-    the lowest to two above the highest, 10–17 with nothing cached). On the
-    Apple Watch the crown's range is exactly that zoom range
-    (`MapCamera.crownRange`: whole levels from the fitted zoom, the end
-    detents landing on the bounds), so the crown stops where the zoom
-    stops, with no dead travel; the crown indicator is hidden
-    (`digitalCrownAccessory(.hidden)`). Earlier the range ran from the
-    lowest level minus the largest fitted zoom to the highest minus the
-    smallest, wider than the zoom could move. The
-    compass page takes crown focus only while it is on screen, so the other
-    pages keep their crown scrolling and the cycle page its crown.
+  * Zoom, within the cached tile levels (`zoom_range`: half a level below
+    the lowest to two above the highest, 10–17 with nothing cached): a
+    double tap zooms in one level at the finger, in whole levels from the
+    fitted zoom up to the deepest level (`MapCamera.crownOffset` /
+    `crownRange`: no step that moves nothing); the locate button (while
+    following) returns to the fitted zoom, as does switching target; Wear
+    OS also pinches both ways. The zoom is not on the crown.
+  * Digital Crown (Wear OS: rotary input, crown or bezel): on the compass
+    page it always changes page, map or no map (`CrownPager` in both
+    cores, `crown_pager` vectors): turns add up and one Apple Watch crown
+    detent (`digitalCrownRotation(by: 1)`, sensitivity low, haptic detents,
+    indicator hidden) or 60 rotary px on Wear OS is one page, forward for a
+    turn up (Wear: down the list), back the other way; a turn the other
+    way starts the sum over, so a wobble never pages. Neither system pager
+    pages with the crown by itself (watchOS `TabView(.page)`, Compose
+    `HorizontalPager`), so the page asks the root pager (Apple Watch
+    `turnPage`, Wear `onTurnPage`). The compass page takes crown focus only
+    while it is on screen, so the other pages keep their crown scrolling
+    and the cycle page its crown. Mac retest of a750ca3 (Series 11 46 mm):
+    the crown zoomed the map and every interior drag moved it, so nothing
+    left the map page; the crown zoom was dropped for paging rather than
+    a tap-to-zoom mode, the simplest rule: the crown always pages here.
   * Gestures, both watches, as in a maps app (Google Maps, Apple Maps) and
     the phone's maps:
 
     | Gesture | Apple Watch | Wear OS |
     | --- | --- | --- |
-    | One-finger drag on the map | Pans (the map moves with the finger) and stops following | Same |
-    | Swipe starting within 20 pt/dp of the left or right edge | Changes page once (`MapDrag`; the page asks the root pager) | Changes page once (`MapDrag`; the map leaves the touch to the pager, which follows the finger) |
-    | Digital Crown / rotary input (bezel) | Zooms, a detent per level; keeps following | Zooms, a tick per level; keeps following |
+    | One-finger drag starting inside the map | Pans (the map moves with the finger) and stops following | Same |
+    | Swipe starting within 20 pt/dp of the left or right edge | Changes page once, as soon as it has gone 24 pt sideways (`MapDrag.route`; the page asks the root pager) | Changes page once (`MapDrag`; the map leaves the touch to the pager, which follows the finger) |
+    | Digital Crown / rotary input (bezel) | Changes page, one detent per page (`CrownPager`) | Changes page, 60 px per page, a tick each (`CrownPager`) |
     | Double tap | Zooms in one level at the finger | Same |
     | Tap | Next target (after the double-tap time) | Same |
     | Pinch | — (watchOS has none) | Zooms about the fingers' midpoint; turns too only past 25 dp of arc |
@@ -1160,8 +1169,7 @@ settings) but never got a tile.
     stays put and slides with the fingers; while still following only the
     zoom applies, about the watch. A twist or a two-finger slide stops
     following first. The double tap is `MapCamera.doubleTapLevels` /
-    `DOUBLE_TAP_LEVELS` (one level, within the zoom range; on the Apple
-    Watch one crown detent, so the crown stays in step).
+    `DOUBLE_TAP_LEVELS` (one level, within the zoom range).
   * Two fingers, Wear OS (core `TwoFingers`, `MapGestureTest`), with the
     phone's thresholds (map-3d.js, MapLibre's): nothing moves until the
     gesture is decided from each finger's first 10 dp: a pinch, a twist
@@ -1175,11 +1183,16 @@ settings) but never got a tile.
     Wear OS: the map consumes the move once past the touch slop, before the
     `HorizontalPager` sees it). A swipe that starts within 20 pt/dp of the
     left or right edge (`MapDrag.pageEdge` / `PAGE_EDGE`, `map_drag`
-    vectors) changes page instead. On the Apple Watch the map's drag holds
-    the touch, so the page makes the change itself through the root pager
-    (`MapDrag.page`): right from the left edge to the previous page, left
-    from the right edge to the next (at least 24 pt, mostly sideways), and
-    only while still on screen, so it is never counted twice. On Wear OS the
+    vectors) changes page instead. Where a drag goes is one pure function
+    of its start point and travel (`MapDrag.route` / `MapDrag.route` in
+    both cores, `map_drag_route` vectors): `map` from the interior, `previous`
+    right from the left edge, `next` left from the right edge (at least
+    24 pt/dp, mostly sideways), else `none` (an edge drag never moves the
+    map). On the Apple Watch the map's drag holds the touch, so the page
+    makes the change itself through the root pager (`MapDrag.page`) as soon
+    as the route says so, during the drag rather than at its end (a750ca3
+    waited for the drag to end, and no page change was seen on the Mac
+    retest), once per swipe and only while still on screen. On Wear OS the
     map leaves an edge drag alone and the pager takes it as on any page.
     Neither watch has a pan button or pan mode any more (Wear OS kept every
     swipe for the pager and panned only after a pan button turned pan mode
@@ -1225,10 +1238,13 @@ settings) but never got a tile.
   map buttons (WatchCore `CompassLayout`, Wear core `CompassLayout.kt`,
   `compass_layout` vectors at 40, 41, 45 and 46 mm and on 192, 213 and
   227 dp round faces). On the map (`CompassLayout.mapLines`, both
-  platforms): the target name (a › when there are more targets), for a
-  saved station position a small "Saved position" line right under it
-  (`CompassLine.subtitle`; it goes into the status line instead only when
-  its own line found no room), and one link banner (the first of DEMO, the station, the phone link, the direct
+  platforms): the target name (a › when there are more targets), the line
+  under it (`CompassLine.subtitle`, `CompassLayout.subtitleText` /
+  `fitted`): the distance, but only when the big distance line below found
+  no room, so the distance is said once; otherwise nothing (no wording for
+  a saved station position: the name alone; the snapshot carries no
+  station name distinct from the title; the old saved-position line was
+  dropped after the a750ca3 retest), and one link banner (the first of DEMO, the station, the phone link, the direct
   link; the other pages stack them all) above the buttons; below them the
   distance once it is known, and at most one short status line: when no
   tile covers the view, the tile hint ("No map tiles yet", "Map tiles: 3 of
@@ -1260,7 +1276,7 @@ settings) but never got a tile.
   watch has no working compass (none, or uncalibrated). Without a compass
   the plain arrow cannot point, so the north-up map is drawn even with no
   tiles: the watch dot, the targets and the arrow toward the selected one
-  on black, with the crown zoom, pan and both buttons. With a working
+  on black, with pan, the double-tap zoom and both buttons. With a working
   compass and nothing cached, or with the map off, the page shows the plain
   compass (with the map off and no compass: "No compass on this watch").
 * No cached tile under the view (`covers` vectors: the view centre's tile

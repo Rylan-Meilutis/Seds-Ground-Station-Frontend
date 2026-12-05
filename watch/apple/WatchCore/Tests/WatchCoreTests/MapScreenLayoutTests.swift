@@ -6,7 +6,8 @@ import XCTest
 /// MapScreenLayoutTest checks the round faces): the map fills the whole
 /// screen, both map buttons sit on the right, stacked, clear of the time and
 /// the page dots; the orientation button's state machine (`orientation_tap`
-/// vectors); the "Saved position" line under the name.
+/// vectors); the line under the name (the distance only when the distance
+/// line found no room, else nothing).
 final class MapScreenLayoutTests: XCTestCase {
     /// The page's buttons (CompassPage.controls).
     private let controls = CompassControls(size: 28, step: 34, leftMargin: 6, rightMargin: 6)
@@ -62,23 +63,44 @@ final class MapScreenLayoutTests: XCTestCase {
         XCTAssertEqual(OrientationButton.noCompassNotice, "No compass · drag to turn")
     }
 
-    func testSavedPositionIsASmallLineUnderTheName() {
-        XCTAssertEqual(CompassLayout.subtitleText(savedPosition: true), "Saved position")
-        XCTAssertNil(CompassLayout.subtitleText(savedPosition: false))
-        XCTAssertEqual(CompassLayout.mapLines(banner: false, distanceKnown: true, hint: false, status: false, subtitle: true),
-                       [.title, .subtitle, .distance, .bearing])
-        // On 41-49 mm the name, its subtitle, the distance and the bearing
-        // all fit; the subtitle sits right under the name.
-        for s in ActionsLockTests.screens where s.name != "40 mm" && s.name != "46 mm sim" {
+    func testSubtitleShowsTheDistanceOnlyWhenTheDistanceLineIsMissing() {
+        // The distance under the name only when the big distance line is not
+        // shown; while the watch has no position, nothing.
+        XCTAssertEqual(CompassLayout.subtitleText(distance: "1.46 km", distanceShown: false), "1.46 km")
+        XCTAssertNil(CompassLayout.subtitleText(distance: "1.46 km", distanceShown: true))
+        XCTAssertNil(CompassLayout.subtitleText(distance: nil, distanceShown: false))
+        XCTAssertNil(CompassLayout.subtitleText(distance: nil, distanceShown: true))
+        XCTAssertNil(CompassLayout.subtitleText(distance: "", distanceShown: false))
+        // No wording for a saved station position: the status has none.
+        XCTAssertNil(CompassLayout.statusText(stale: false, predicted: false))
+        XCTAssertEqual(CompassLayout.mapLines(banner: false, distanceKnown: false, hint: true, status: false),
+                       [.title, .hint])
+        // On every size the distance line fits, so `fitted` leaves the line
+        // under the name out and the name keeps its place.
+        for s in ActionsLockTests.screens {
             let screen = CompassScreen(width: s.width, height: s.height, round: false,
                                        safeTop: AppleWatchChrome.top(safeInset: s.safeTop),
                                        safeBottom: AppleWatchChrome.bottom(safeInset: s.safeBottom))
-            let wanted = CompassLayout.mapLines(banner: false, distanceKnown: true, hint: false, status: false, subtitle: true)
-            let layout = CompassLayout.make(screen: screen, controls: controls, wanted: wanted)
-            XCTAssertEqual(layout.dropped, [], s.name)
-            let title = layout.rect(.title), subtitle = layout.rect(.subtitle)
-            XCTAssertNotNil(subtitle, s.name)
-            if let title, let subtitle { XCTAssertEqual(subtitle.y, title.maxY, accuracy: 1e-9, s.name) }
+            for banner in [true, false] {
+                let wanted = CompassLayout.mapLines(banner: banner, distanceKnown: true, hint: false, status: true)
+                XCTAssertTrue(wanted.contains(.subtitle), s.name)
+                let layout = CompassLayout.fitted(screen: screen, controls: controls, wanted: wanted)
+                XCTAssertNotNil(layout.rect(.distance), s.name)
+                XCTAssertNil(layout.rect(.subtitle), s.name)
+                XCTAssertFalse(layout.dropped.contains(.subtitle), "\(s.name): left out, not dropped")
+            }
         }
+        // No room below the buttons for the distance line (a tall footer
+        // under a dot at the screen's middle): the distance moves up under
+        // the name instead.
+        let tiny = CompassScreen(width: 198, height: 200, round: false, safeTop: 0, safeBottom: 60,
+                                 dotAtScreenCentre: true)
+        let layout = CompassLayout.fitted(screen: tiny, controls: controls,
+                                          wanted: CompassLayout.mapLines(banner: false, distanceKnown: true,
+                                                                         hint: false, status: false))
+        XCTAssertNil(layout.rect(.distance))
+        XCTAssertNotNil(layout.rect(.subtitle))
+        XCTAssertEqual(CompassLayout.subtitleText(distance: "1.46 km", distanceShown: layout.rect(.distance) != nil),
+                       "1.46 km")
     }
 }

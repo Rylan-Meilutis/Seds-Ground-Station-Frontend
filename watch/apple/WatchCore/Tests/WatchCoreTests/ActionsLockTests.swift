@@ -243,7 +243,7 @@ final class ActionsLockTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(AppleWatchChrome.bottom(safeInset: 0), 25)
             let screen = CompassScreen(width: s.width, height: s.height, round: false, safeTop: top, safeBottom: bottom)
             let wanted = CompassLayout.mapLines(banner: true, distanceKnown: true, hint: true, status: true)
-            let layout = CompassLayout.make(screen: screen, wanted: wanted)
+            let layout = CompassLayout.fitted(screen: screen, wanted: wanted)
             for (line, rect) in layout.lines {
                 XCTAssertGreaterThanOrEqual(rect.y, top, "\(line) on \(s.name)")
                 XCTAssertLessThanOrEqual(rect.maxY, s.height - bottom + 1e-9, "\(line) on \(s.name)")
@@ -278,9 +278,11 @@ final class ActionsLockTests: XCTestCase {
         }
         // Waiting for GPS: the hint, no "--" distance and no bearing.
         XCTAssertEqual(CompassLayout.mapLines(banner: false, distanceKnown: false, hint: true, status: true), [.title, .hint])
+        // With the distance known the subtitle is asked for; `fitted` keeps
+        // it only where the distance line found no room.
         XCTAssertEqual(CompassLayout.mapLines(banner: false, distanceKnown: true, hint: false, status: false),
-                       [.title, .distance, .bearing])
+                       [.title, .subtitle, .distance, .bearing])
         XCTAssertEqual(CompassLayout.mapLines(banner: false, distanceKnown: true, hint: false, status: true),
-                       [.title, .distance, .status])
+                       [.title, .subtitle, .distance, .status])
     }
 }

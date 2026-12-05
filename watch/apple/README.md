@@ -18,12 +18,14 @@ trusting its certificate only as the phone does: the pinned leaf SHA-256
 "No map tiles: phone not reachable, station not set up" names a missing
 path; the map fills the screen edge to edge, both buttons on the right
 (orientation above locate; without a compass the orientation button is
-struck through and a tap says "No compass · drag to turn"), a saved
-station position shows "Saved position" under the name; as in a maps app:
-drag to pan, the
-Digital Crown zooms, double tap to zoom in at the finger, a swipe from the
-screen edge changes page, and turning the map by hand with the orientation
-button stops following, while its tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
+struck through and a tap says "No compass · drag to turn"), the target
+name alone (the distance moves under it only when the distance line has
+no room); as in a maps app: drag inside the map to pan, double tap to
+zoom in at the finger (locate returns to the fitted zoom), a swipe from
+within 20 pt of the left or right edge changes page, the Digital Crown
+always changes page (one detent, one page; it does not zoom), and turning
+the map by hand with the orientation button stops following, while its
+tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
 the watch (touch and hold, drag), and the watch settings edited. Data comes from the
 phone, or from the station directly (URLSession, scoped watch token in the
 keychain) while the phone app is suspended. Protocol and behaviour:

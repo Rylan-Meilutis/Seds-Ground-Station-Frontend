@@ -324,8 +324,8 @@ fn station_target(
     };
     Some(Target {
         id,
-        // The name alone; a saved position is marked by `fallback`, which
-        // the watches show as a small "Saved position" line under it.
+        // The name alone; a saved position is marked by `fallback` (the
+        // watches show the name alone and do not age it).
         label: label.to_string(),
         lat: fix.latitude,
         lon: fix.longitude,

@@ -280,7 +280,8 @@ public struct MapCamera: Equatable {
 /// leaves follow mode); from the left or right edge it is a page swipe,
 /// like the system pager's, so the map page is left without a pan button.
 /// The map's own drag takes every touch inside the map, so the page
-/// change is made by the page itself (`pageStep`).
+/// change is made by the page itself (`route`, as soon as the edge drag
+/// has gone `pageSwipeMin` sideways).
 public enum MapDrag: Equatable {
     case pan
     /// Started at the left edge: a swipe right goes to the previous page.
@@ -320,6 +321,66 @@ public enum MapDrag: Equatable {
         guard j >= 0, j < order.count, j != i else { return nil }
         return order[j]
     }
+
+    /// Where a one-finger drag goes so far, from where it started
+    /// (`startX` of `width`) and how far it moved (`dx`, `dy`): `.map` for a
+    /// drag that started in the map's interior (it pans the map, or turns
+    /// it on the orientation button), `.page(-1 / +1)` for an edge drag
+    /// that has gone far enough sideways the right way (the page changes
+    /// once, as soon as it does), else `.nothing` (an edge drag that does not
+    /// page, yet or at all: it never moves the map).
+    public static func route(startX: Double, width: Double, dx: Double, dy: Double) -> MapDragRoute {
+        let kind = kind(startX: startX, width: width)
+        if kind == .pan { return .map }
+        guard let step = kind.pageStep(dx: dx, dy: dy) else { return .nothing }
+        return .page(step)
+    }
+}
+
+/// What a drag on the map does (`MapDrag.route`).
+public enum MapDragRoute: Equatable {
+    /// Pan (or turn) the map.
+    case map
+    /// Change page: -1 previous, +1 next.
+    case page(Int)
+    /// Nothing (an edge drag that does not page; vectors: "none").
+    case nothing
+}
+
+/// The Digital Crown (Wear OS: rotary input) on the map page changes page:
+/// turns add up and every `threshold` (one crown detent on the Apple Watch,
+/// `ROTARY_PAGE_PX` on Wear OS) is one page, forward for a turn up. A turn
+/// the other way starts over, so a small wobble never pages, and the sum
+/// starts over after each page. The map's zoom is not on the crown (double
+/// tap zooms in, the locate button returns to the fitted zoom).
+public struct CrownPager: Equatable {
+    /// One detent of `digitalCrownRotation(by: 1)`.
+    public static let appleDetent = 1.0
+
+    public let threshold: Double
+    public private(set) var accumulated = 0.0
+
+    public init(threshold: Double = CrownPager.appleDetent) {
+        self.threshold = threshold
+    }
+
+    /// Adds a turn of `delta`: +1 (next page), -1 (previous) or 0.
+    public mutating func turn(_ delta: Double) -> Int {
+        guard delta.isFinite, delta != 0 else { return 0 }
+        if accumulated != 0 && (accumulated > 0) != (delta > 0) { accumulated = 0 }
+        accumulated += delta
+        if accumulated >= threshold - 1e-9 {
+            accumulated = 0
+            return 1
+        }
+        if accumulated <= -threshold + 1e-9 {
+            accumulated = 0
+            return -1
+        }
+        return 0
+    }
+
+    public mutating func reset() { accumulated = 0 }
 }
 
 extension MapTiles {

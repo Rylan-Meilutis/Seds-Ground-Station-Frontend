@@ -143,15 +143,17 @@ sends to nodes advertising `gs26_phone`.
   at rest (`fullScreenListPadding`, core `ListInsets`). The compass map fills
   the round screen; its two buttons sit on the right (orientation above
   locate; without a compass the orientation button is struck through and a
-  tap says "No compass · drag to turn"), and a saved station position shows
-  "Saved position" under the name. The compass map takes a maps app's gestures (as the
-  phone's maps and the Apple Watch): a one-finger drag pans and stops
-  following, a swipe from the left or right edge (20 dp) changes page,
-  rotary input zooms, a double tap zooms in at the finger (the tap for the
+  tap says "No compass · drag to turn"); the target name stands alone (the
+  distance moves under it only when the distance line has no room). The
+  compass map takes a maps app's gestures (as the phone's maps and the
+  Apple Watch): a one-finger drag inside the map pans and stops following,
+  a swipe from the left or right edge (20 dp) changes page, rotary input
+  (crown or bezel) always changes page (60 px per page, core `CrownPager`;
+  it does not zoom), a double tap zooms in at the finger (the tap for the
   next target waits out the double-tap time), a pinch zooms and a twist
   turns about the fingers' midpoint (a pinch turns only past 25 dp of arc,
   a twist zooms only past a 7% spread), and turning by hand (twist, or
   dragging the orientation button) stops following. The logic is in core
-  `MapDrag`, `TwoFingers` and `MapCamera.moveAbout` (tests:
-  `MapGestureTest`, the `map_view` vectors); the table is in
+  `MapDrag` (`route`), `CrownPager`, `TwoFingers` and `MapCamera.moveAbout`
+  (tests: `MapGestureTest`, the `map_view` vectors); the table is in
   `docs/watch-companion.md` ("Gestures").

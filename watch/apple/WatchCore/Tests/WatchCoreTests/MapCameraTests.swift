@@ -256,6 +256,48 @@ final class MapCameraTests: XCTestCase {
         XCTAssertEqual(crown, -4...4)
     }
 
+    /// Where a drag goes from its start point and direction: the interior
+    /// moves the map, an edge swipe the right way pages (once it has gone
+    /// far enough), anything else from the edge does nothing.
+    func testMapDragRouteSendsEdgeSwipesToThePager() throws {
+        let want: [String: MapDragRoute] = ["map": .map, "previous": .page(-1), "next": .page(1), "none": .nothing]
+        let all = try cases("map_drag_route")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let name = c["name"] as? String ?? ""
+            let route = MapDrag.route(startX: d(c["start_x"]), width: d(c["width"]), dx: d(c["dx"]), dy: d(c["dy"]))
+            XCTAssertEqual(route, want[c["route"] as? String ?? ""], name)
+        }
+        // The interior always moves the map, whichever way the finger goes.
+        for (dx, dy) in [(60.0, 0.0), (-60.0, 0.0), (0.0, 60.0), (2.0, 1.0)] {
+            XCTAssertEqual(MapDrag.route(startX: 99, width: 198, dx: dx, dy: dy), .map)
+        }
+        // An edge drag never moves the map.
+        for (dx, dy) in [(5.0, 0.0), (0.0, 60.0), (-40.0, 0.0)] {
+            XCTAssertNotEqual(MapDrag.route(startX: 2, width: 198, dx: dx, dy: dy), .map)
+        }
+    }
+
+    /// The crown pages from the map page: one detent (Wear OS: 60 rotary
+    /// px) is one page, a turn back starts over, and nothing is zoomed.
+    func testCrownPagerPagesOnceEveryThreshold() throws {
+        let all = try cases("crown_pager")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let name = c["name"] as? String ?? ""
+            var pager = CrownPager(threshold: d(c["threshold"]))
+            let deltas = (c["deltas"] as? [NSNumber] ?? []).map(\.doubleValue)
+            let steps = (c["steps"] as? [NSNumber] ?? []).map(\.intValue)
+            XCTAssertEqual(deltas.map { pager.turn($0) }, steps, name)
+        }
+        var pager = CrownPager()
+        XCTAssertEqual(pager.threshold, CrownPager.appleDetent)
+        XCTAssertEqual(pager.turn(0.5), 0)
+        pager.reset()
+        XCTAssertEqual(pager.accumulated, 0)
+        XCTAssertEqual(pager.turn(.nan), 0)
+    }
+
     /// A drag on the map pans it and leaves follow mode; one from the left or
     /// right edge changes page instead.
     func testMapDragPansAndEdgesChangePage() throws {

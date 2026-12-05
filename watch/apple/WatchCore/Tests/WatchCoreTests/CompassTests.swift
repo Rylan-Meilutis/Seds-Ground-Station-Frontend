@@ -23,7 +23,7 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(d.north, .trueNorth)
         XCTAssertEqual(try XCTUnwrap(d.arrowRotation), 44.47047, accuracy: 1e-4)
         XCTAssertNil(d.nearText)
-        XCTAssertNil(d.savedPositionLabel)
+        XCTAssertFalse(d.savedPosition)
 
         settings.compass.north = .magnetic
         d = Compass.display(t, settings: settings, reading: reading, receivedAtMs: 0, nowMs: 0)
@@ -49,7 +49,7 @@ final class CompassTests: XCTestCase {
         XCTAssertEqual(d.distanceText, "1.46 km")
         XCTAssertNotNil(d.bearingText)
         XCTAssertNil(d.arrowRotation)
-        XCTAssertEqual(d.savedPositionLabel, "saved position")
+        XCTAssertTrue(d.savedPosition)
         d = Compass.display(t, settings: s, reading: CompassReading(trueHeading: 0), receivedAtMs: 0, nowMs: 0)
         XCTAssertEqual(d.distanceText, "--")
         XCTAssertNil(d.bearingText)
