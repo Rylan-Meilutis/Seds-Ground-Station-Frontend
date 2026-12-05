@@ -151,6 +151,10 @@ pub(super) fn js_set_ground_map_runtime_active(active: bool) {
     ));
 }
 
+/// Leaving the map tab: the 2D map is removed once its container has left the page (after the
+/// DOM update, so a map tab remounted in place keeps its map). docs/hidden-page.md, "Leaving the map".
+pub(super) const RELEASE_GROUND_MAP_JS: &str = "(function(){setTimeout(function(){try{if(typeof window.releaseDetachedGroundMap===\"function\")window.releaseDetachedGroundMap();}catch(e){console.warn(\"releaseDetachedGroundMap threw:\",e);}},0);})();";
+
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(super) fn js_set_user_heading(deg: f64) {
     js_eval(&format!(

@@ -89,6 +89,7 @@ pub fn MapTab(
     });
     use_drop(|| {
         js_set_ground_map_runtime_active(false);
+        js_eval(js_bridge::RELEASE_GROUND_MAP_JS);
     });
 
     {

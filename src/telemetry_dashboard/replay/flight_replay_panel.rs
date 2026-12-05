@@ -177,9 +177,18 @@ fn mount_script(root: &str, document: &Value, options: &Value) -> Result<String,
     let opts = serde_json::to_string(options).map_err(|e| e.to_string())?;
     let id = serde_json::to_string(root).map_err(|e| e.to_string())?;
     Ok(format!(
-        "{}\ntry{{const root=document.getElementById({id});if(!root)return 'gone';root.__player?.dispose();root.__player=GSOfflineReplay.mount(root,{doc},{opts});return 'ok';}}catch(e){{return String(e&&e.message||e);}}",
+        "{}\ntry{{const root=document.getElementById({id});if(!root)return 'gone';root.__player?.dispose();root.__player=GSOfflineReplay.mount(root,{doc},{opts});(window.__gs26FlightPlayers||={{}})[{id}]=root.__player;return 'ok';}}catch(e){{return String(e&&e.message||e);}}",
         super::recording_download::offline_replay_script()?
     ))
+}
+
+/// Leaving the page disposes the panel's player at once (its scene, tile loads and clock),
+/// found by the panel's id even when its element has already left the document.
+fn dispose_script(root: &str) -> String {
+    let id = serde_json::to_string(root).unwrap_or_default();
+    format!(
+        "(()=>{{const players=window.__gs26FlightPlayers||{{}};try{{players[{id}]?.dispose();}}catch(e){{}}delete players[{id}];}})();"
+    )
 }
 
 /// Rows of the live store as the player takes them.
@@ -198,6 +207,8 @@ pub(in crate::telemetry_dashboard) fn FlightReplayPanel(recording: String) -> El
     let mut busy = use_signal(|| false);
     let mut live = use_signal(|| false);
     let mut live_marks = use_signal(std::collections::BTreeMap::<String, i64>::new);
+    let drop_root = root.clone();
+    use_drop(move || js_eval(&dispose_script(&drop_root)));
     // Live: push the newest row of each followed type when it changes.
     let live_root = root.clone();
     use_future(move || {
@@ -365,6 +376,19 @@ mod tests {
             kept["layout"],
             json!({"a": 1}),
             "the export's own layout wins"
+        );
+    }
+
+    #[test]
+    fn the_player_is_registered_and_disposed_by_panel_id() {
+        let mount = mount_script("gs26-flight-replay-3", &json!({}), &json!({})).unwrap();
+        assert!(mount.contains(
+            r#"(window.__gs26FlightPlayers||={})["gs26-flight-replay-3"]=root.__player"#
+        ));
+        let drop = dispose_script("gs26-flight-replay-3");
+        assert!(
+            drop.contains(r#"players["gs26-flight-replay-3"]?.dispose()"#)
+                && drop.contains("delete players")
         );
     }
 

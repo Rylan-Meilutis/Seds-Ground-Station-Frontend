@@ -46,11 +46,11 @@
 // double tap held down zooms while dragging (down zooms in). Scroll zooms at the cursor (a trackpad
 // pinch too); a right-drag or Ctrl/Shift-drag turns (sideways) and tilts (up and down). Panning,
 // turning and tilting end following; zooming keeps it, about the viewer.
-// Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi.
+// Rendering is on demand (no continuous loop) with the pixel ratio capped, for phones and the Pi; lifecycle: docs/hidden-page.md.
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
-import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M} from './replay-scene.js';
+import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
 // The gestures' constants and pure helpers and the locate button's icons live in replay-scene.js,
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
@@ -509,7 +509,9 @@ export class Map3dView {
     // The tile cache's budget: smaller on phones (a desktop or the Pi keeps the larger one).
     tileCache.resize(opts.tileCacheBytes || (opts.lowPower ? TILE_CACHE_BYTES.lowPower : TILE_CACHE_BYTES.full));
     // Imagery detail under the camera (the same texel budget on phones and elsewhere; less anisotropic filtering on phones).
-    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, anisotropy: opts.lowPower ? 2 : 4, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
+    // Frames on demand (30 fps at most on phones), none while hidden; tile loads wait while hidden and end on dispose (docs/hidden-page.md).
+    this.clipmap = opts.clipmap === false ? null : new ImageryClipmap(T, {levels: opts.clipLevels, anisotropy: opts.lowPower ? 2 : 4, paused: pageHidden, onUpdate: () => {this.clipDirty = true;this.invalidate();}});
+    this.life = new AbortController();this.pacer = framePacer(() => this.render(), {minMs: opts.lowPower ? PHONE_FRAME_MS : 0, onVisible: () => this.clipmap?.pump()});
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     host.append(this.renderer.domElement);this.renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
     this.scene = new T.Scene();this.scene.background = new T.Color(SKY_HORIZON);this.scene.fog = new T.Fog(SKY_HORIZON, 60000, 160000);
@@ -729,7 +731,7 @@ export class Map3dView {
   }
 
   async rebuild() {
-    if (!this.renderer) return;
+    if (!this.renderer || this.disposed) return;
     const origin = this.pickOrigin();
     const moved = !this.origin || !origin || Math.hypot(...(gpsToLocal([origin[0], origin[1], this.origin[2]], this.origin) || [1e9, 0, 0]).filter((_, i) => i !== 1)) > 1500;
     const groundReady = this.terrain && !this.terrain.placeholder;
@@ -772,10 +774,10 @@ export class Map3dView {
         maxTriangles: this.opts.lowPower ? 30000 : 60000,
         // The ground shown now: the new one starts from its imagery (never empty while tiles load).
         previousImagery: this.terrain?.imagerySources?.() || [],
-        onUpdate: () => this.invalidate(),
+        onUpdate: () => this.invalidate(), signal: this.life.signal, gate: () => whenVisible(this.life.signal), imageryFlushMs: this.opts.lowPower ? 1000 : undefined,
       });
       clearTimeout(slow);
-      if (generation !== this.generation) {terrain.dispose();return;}
+      if (generation !== this.generation || this.disposed) {terrain.dispose();return;}
       if (this.terrain) {this.world.remove(this.terrain.group);this.terrain.dispose();}
       this.terrain = terrain;if (terrain.group) this.world.add(terrain.group);
       this.host.dataset.terrainSource = terrain.source;this.host.dataset.terrainCentre = centre.map(v => v.toFixed(4)).join(',');
@@ -822,7 +824,7 @@ export class Map3dView {
     return {
       fetchTileBytes: this.opts.fetchTileBytes || (!this.opts.fetchTile && typeof window.gs26FetchMapTileBytes === 'function' ? (z, x, y) => window.gs26FetchMapTileBytes(z, x, y) : null),
       fetchTile: this.opts.fetchTile || (typeof window.gs26FetchMapTileBitmap === 'function' ? (z, x, y) => window.gs26FetchMapTileBitmap(z, x, y) : null),
-      cacheVersion: stationDataVersion(this.status), tone: this.opts.tone,
+      cacheVersion: stationDataVersion(this.status), tone: this.opts.tone, signal: this.life?.signal,
       fetchImage: this.opts.fetchImage,
       bundle: this.opts.tiles ? {tiles: this.opts.tiles} : undefined,
       // Only zooms the station has: its deepest imagery zoom (the clipmap asks for no finer tile).
@@ -1291,7 +1293,7 @@ export class Map3dView {
     }
   }
 
-  invalidate() {if (!this.renderer || this.frame) return;this.frame = requestAnimationFrame(() => {this.frame = null;this.render();});}
+  invalidate() {if (this.renderer && !this.disposed) this.pacer.request();}
 
   render() {
     if (!this.renderer || this.disposed) return;
@@ -1428,11 +1430,9 @@ export class Map3dView {
   }
 
   dispose() {
-    if (this.disposed) return;
-    this.disposed = true;VIEWS.delete(this);if (this.frame) cancelAnimationFrame(this.frame);clearTimeout(this.positionsTimer);
+    if (this.disposed) return;this.disposed = true;VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
-    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
-    this.resizeObserver?.disconnect();
+    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
     flushRetired(this.retired);this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
