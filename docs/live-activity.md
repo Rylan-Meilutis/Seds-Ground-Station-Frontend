@@ -1,7 +1,6 @@
 # Lock-screen live status
 
-While the phone app is connected to a station during an operation it shows
-the flight state, the T-clock, whether an abort is active and a few key
+While the phone app is connected to a station it shows the flight state, the T-clock, whether an abort is active and a few key
 readings on the lock screen:
 
 - **iOS 16.2+**: a Live Activity on the lock screen and in the Dynamic Island
@@ -36,11 +35,22 @@ and ox tank, chamber, load cell and fill (test fire); see GroundStation
 Settings → General → **Lock screen status** (phone apps only, saved on the
 device, key `gs_live_activity_mode`):
 
-- **During operations** (default): while connected to a station and the phase
-  is Fill, Launch, In flight or Landed, the T-clock is running or held, or an
-  abort is active.
-- **While connected**: whenever the dashboard is connected to a station.
+- **While connected** (default): whenever the dashboard is connected to a
+  station.
+- **During operations**: while connected to a station and the phase is Fill,
+  Launch, In flight or Landed, the T-clock is running or held, or an abort is
+  active.
 - **Off**.
+
+iOS starts a Live Activity only while the app is in the foreground
+(`Activity.request` throws `ActivityAuthorizationError.visibility` from the
+background); updates are allowed from the background. "While connected"
+therefore starts it on connect, with the app open, so it is on the lock
+screen before the phone is locked and a countdown or flight only updates it.
+In "During operations" an operation that begins while the app is in the
+background shows once the app is opened (the app asks again every second;
+Settings says so). Until 2026-12 "During operations" was the default, which
+is why a countdown started with the phone locked showed nothing.
 
 Under the choices Settings says only what is missing on this device
 (`live_activity/settings.rs`, from what the platform bridge reports):
@@ -56,18 +66,44 @@ Under the choices Settings says only what is missing on this device
 | Android 16, Live Updates turned off for the app | "Live Updates are off for this app, so it shows as an ongoing notification. …" | enabled |
 
 While it can't run, the saved choice is kept (for a later build or device)
-and Off shows as selected. The iOS version comes from `kern.osproductversion`
+and Off shows as selected.
+
+On iOS a second line (`data-live-status-run`, `settings::run_note`) says what
+the Live Activity is doing, from `gs26_live_activity_detail` (re-read every
+2 s):
+
+| Phase (Swift `LiveActivityPhase`) | Line |
+| --- | --- |
+| showing | "Showing on the lock screen." |
+| waiting for the foreground | "Waiting to start: iOS starts a Live Activity only while this app is open. It starts the next time you open the app." |
+| failed | "Live Activity unavailable: <iOS's reason>." (too many activities, `unentitled`, …) |
+| dismissed by the user | "Removed from the lock screen. It comes back when the operation ends or you connect to a station again." |
+| idle, "During operations" | how that mode starts (iOS can't start it from the background) |
+| idle, "While connected"; turned off | nothing (the device note covers turned off) | The iOS version comes from `kern.osproductversion`
 and "in this build" from whether `GS26LiveActivityKit` loads; Android reports
 `LiveStatusBridge.liveUpdates` (0 before Android 16, 1 turned off,
 2 available, from `NotificationManager.canPostPromotedNotifications()`) and
 `LiveStatusBridge.osVersion`. The web build has no card; the browser test
 `tests/live-status-settings-browser.mjs` stands in a phone with
 `window.__gs26LiveStatusCapability` (`{platform, os_version, in_build,
-availability, live_updates}` with the native codes).
+availability, live_updates, run_phase, run_reason}` with the native codes).
 
 It ends when the dashboard goes (sign-out, another station, the connect
-page), when the operation ends, after 5 minutes without the station, and on
-the next app start (left-overs). Demo and replay stations never start it.
+page), when the operation ends (in "During operations"), and after 5 minutes
+without the station. Demo and replay stations never start it.
+
+A Live Activity outlives the app (up to 8 hours, then iOS ends it). When the
+dashboard opens, the first update adopts a running one for the same station
+(another station's, or a duplicate, is ended); only when the first decision
+is "none" are left-overs ended (`Throttle`). The app used to end every
+activity on opening and update in the same tick: the asynchronous end then
+removed the activity it had just adopted, and if the phone was locked before
+the next update iOS refused a new one.
+
+If the user swipes it off the lock screen it stays away for that station
+until the app ends it (operation over, another station, leaving the
+dashboard); if iOS ends it (the 8-hour limit) the app starts a new one the
+next time it is in the foreground.
 
 ## Updates
 
@@ -85,6 +121,11 @@ If the system refuses (iOS starts a Live Activity only while the app is in
 the foreground; Android without notification permission) the app tries again
 on the next tick.
 
+The app runs in the background only while background location runs (the
+proximity lock or the recovery search: the blue "location in use"
+indicator); otherwise iOS suspends it, updates stop and after 3 minutes the
+activity shows as stale ("no update from the app") rather than wrong.
+
 ## iOS
 
 `liveactivity/apple` (XcodeGen, `project.yml`):
@@ -92,8 +133,13 @@ on the next tick.
 - `GS26LiveActivity` (app extension, iOS 16.2, `com.UBSEDS.GS26.liveactivity`):
   the WidgetKit `ActivityConfiguration` views. No App Group, no shared data.
 - `GS26LiveActivityKit` (framework, iOS 15 like the app, ActivityKit weak
-  linked): C entry points `gs26_live_activity_state`, `_update(json)` and
-  `_end`. ActivityKit is Swift only and the app binary is Rust, so the app
+  linked): C entry points `gs26_live_activity_state`, `_update(json)`,
+  `_end` and `_detail(buffer, capacity)` (phase code + reason for
+  Settings). The lifecycle decisions (adopt, retry, user dismissal, iOS
+  ending it, log de-duplication) are `Kit/LiveActivityPolicy.swift`,
+  Foundation only, tested with `swift test` in `liveactivity/apple`
+  (`Package.swift`, `Tests/LiveActivityCoreTests`; macOS or Linux with a
+  Swift toolchain). ActivityKit is Swift only and the app binary is Rust, so the app
   opens `@executable_path/Frameworks/GS26LiveActivityKit.framework` with
   `dlopen` at run time (`live_activity/native.rs`). A build without it
   finds no framework and shows nothing; nothing else changes.
@@ -117,6 +163,30 @@ Release (TestFlight) wiring, the secret
 `IOS_LIVE_ACTIVITY_DISTRIBUTION_MOBILEPROVISION_B64` and the owner steps:
 `docs/releasing.md`, "The Live Activity in the IPA". The App ID needs no
 capability; the profile is an ordinary App Store profile.
+
+### Logs
+
+`Logger(subsystem: "com.UBSEDS.GS26", category: "LiveActivity")`, every line
+starting "GS26 live activity:". Console.app (device or simulator selected),
+search `subsystem:com.UBSEDS.GS26 category:LiveActivity`, or
+
+```sh
+log stream --level debug --predicate 'subsystem == "com.UBSEDS.GS26" AND category == "LiveActivity"'
+# simulator:
+xcrun simctl spawn booted log stream --level debug --predicate 'subsystem == "com.UBSEDS.GS26" AND category == "LiveActivity"'
+```
+
+| Line | Meaning |
+| --- | --- |
+| `started <id>` / `phase showing` | `Activity.request` succeeded |
+| `adopted running activity <id>` | a running one (earlier run) is updated instead |
+| `phase waitingForForeground: iOS starts a Live Activity only while the app is open` (error) | requested from the background; logged once until the phase changes |
+| `phase turnedOff: …` (error) | Live Activities are off for the app |
+| `phase failed: <ActivityAuthorizationError case> (…)` (error) | any other refusal |
+| `phase dismissedByUser` | swiped off the lock screen |
+| `phase idle: ended by iOS` | the 8-hour limit |
+| `ending N activit(y/ies)` / `phase idle` | the app ended it |
+| `unreadable status JSON` (error) | Rust and Swift disagree on the payload |
 
 The Swift sources cannot be compiled on the Linux CI hosts;
 `tests/test_ci_live_activity_store.py` checks the project, plists, entry

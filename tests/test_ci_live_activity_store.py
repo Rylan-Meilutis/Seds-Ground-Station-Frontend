@@ -101,7 +101,8 @@ class Identifiers(unittest.TestCase):
         native = (ROOT / "src/telemetry_dashboard/live_activity/native.rs").read_text()
         bridge = (APPLE / "Kit" / "LiveActivityBridge.swift").read_text()
         exported = set(re.findall(r'@_cdecl\("(\w+)"\)', bridge))
-        self.assertEqual(exported, {"gs26_live_activity_state", "gs26_live_activity_update", "gs26_live_activity_end"})
+        self.assertEqual(exported, {"gs26_live_activity_state", "gs26_live_activity_update", "gs26_live_activity_end",
+                                    "gs26_live_activity_detail"})
         for name in exported:
             self.assertIn(f'symbol("{name}")', native)
         self.assertIn(f'"@executable_path/Frameworks/{targets.LIVE_ACTIVITY_FRAMEWORK}/GS26LiveActivityKit"', native)
@@ -122,7 +123,7 @@ class Identifiers(unittest.TestCase):
         # ActivityKit types appear only behind iOS 16.1/16.2 availability.
         attributes = (APPLE / "Shared" / "GS26LiveActivityAttributes.swift").read_text()
         self.assertIn("@available(iOS 16.1, *)\npublic struct GS26LiveActivityAttributes: ActivityAttributes", attributes)
-        self.assertEqual(bridge.count("if #available(iOS 16.2, *)"), 3)
+        self.assertEqual(bridge.count("if #available(iOS 16.2, *)"), 4)
         self.assertIn("@available(iOS 16.2, *)\nfinal class LiveActivityController", bridge)
         self.assertIn("pushType: nil", bridge, "updated locally, no push server")
         widget = (APPLE / "Widget" / "GS26LiveActivityWidget.swift").read_text()
@@ -131,6 +132,48 @@ class Identifiers(unittest.TestCase):
             self.assertIn(region, widget)
         self.assertIn("Text(timerInterval:", widget)
         self.assertIn("style: .timer", widget)
+
+    def test_policy_is_foundation_only_and_tested_as_a_package(self):
+        policy = (APPLE / "Kit" / "LiveActivityPolicy.swift").read_text()
+        self.assertEqual(re.findall(r"^import (\w+)", policy, re.M), ["Foundation"])
+        package = (APPLE / "Package.swift").read_text()
+        self.assertIn('sources: ["LiveActivityPolicy.swift"]', package)
+        self.assertIn('path: "Tests/LiveActivityCoreTests"', package)
+        self.assertTrue((APPLE / "Tests/LiveActivityCoreTests/LiveActivityPolicyTests.swift").exists())
+        # Phase codes agree with Rust RunPhase::from_code.
+        native = (ROOT / "src/telemetry_dashboard/live_activity/native.rs").read_text()
+        for name, code in re.findall(r"case (\w+) = (\d)", policy):
+            rust = {"idle": "Idle", "showing": "Showing", "waitingForForeground": "WaitingForForeground",
+                    "failed": "Failed", "dismissedByUser": "DismissedByUser", "turnedOff": "TurnedOff"}[name]
+            if code != "0":
+                self.assertIn(f"{code} => RunPhase::{rust}", native)
+        # The xcodegen framework target compiles the whole Kit folder, so the
+        # app gets the same policy file; the package never reaches the app.
+        project = yaml.safe_load((APPLE / "project.yml").read_text())
+        self.assertIn({"path": "Kit"}, project["targets"]["GS26LiveActivityKit"]["sources"])
+
+    def test_every_refusal_is_logged_and_left_overs_are_adopted(self):
+        bridge = (APPLE / "Kit" / "LiveActivityBridge.swift").read_text()
+        self.assertIn('Logger(subsystem: "com.UBSEDS.GS26", category: "LiveActivity")', bridge)
+        # No silent failure: the request's catch and the JSON guard log.
+        catch = bridge[bridge.index("} catch {"):]
+        self.assertIn("note(tracker.requestFailed(liveActivityFailure(error)), error: true)", catch[:200])
+        self.assertIn('liveActivityLog.error("GS26 live activity: unreadable status JSON")', bridge)
+        self.assertNotIn("try?  Activity.request", bridge)
+        self.assertNotIn("try? Activity.request", bridge)
+        # Background refusals are recognised (ActivityKit starts only in the foreground).
+        self.assertIn("case .visibility: return .notForeground", bridge)
+        # A running activity (also one from an earlier run) is adopted, not duplicated.
+        self.assertIn("Activity<GS26LiveActivityAttributes>.activities.filter", bridge)
+        self.assertIn("tracker.adoptable(", bridge)
+        self.assertIn("activityStateUpdates", bridge)
+        # Rust no longer ends every activity when the dashboard opens (that
+        # end raced the first update and killed the adopted activity).
+        hook = (ROOT / "src/telemetry_dashboard/live_activity/mod.rs").read_text()
+        body = hook[hook.index("pub(in crate::telemetry_dashboard) fn use_live_activity"):]
+        future = body[body.index("use_future"):]
+        self.assertNotIn("native::end()", future)
+        self.assertIn("pub(crate) const DEFAULT_MODE: Mode = Mode::Connected;", hook)
 
     def test_signer_signs_the_extension_with_its_own_profile(self):
         signer = (ROOT / "scripts/ios_package_sign.sh").read_text()

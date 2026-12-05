@@ -60,6 +60,43 @@ impl LiveUpdates {
     }
 }
 
+/// What the iOS side last saw of its Live Activity (Swift
+/// `LiveActivityPhase`, `gs26_live_activity_detail`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RunPhase {
+    Idle,
+    Showing,
+    /// iOS refused to start it from the background; it starts once the app
+    /// is opened.
+    WaitingForForeground,
+    /// iOS refused it for another reason ([`RunStatus::reason`]).
+    Failed,
+    /// The user swiped it off the lock screen.
+    DismissedByUser,
+    /// Live Activities are off for the app in iOS Settings.
+    TurnedOff,
+}
+
+impl RunPhase {
+    fn from_code(code: i32) -> RunPhase {
+        match code {
+            1 => RunPhase::Showing,
+            2 => RunPhase::WaitingForForeground,
+            3 => RunPhase::Failed,
+            4 => RunPhase::DismissedByUser,
+            5 => RunPhase::TurnedOff,
+            _ => RunPhase::Idle,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RunStatus {
+    pub phase: RunPhase,
+    /// Why, for [`RunPhase::Failed`] and [`RunPhase::WaitingForForeground`].
+    pub reason: String,
+}
+
 /// What this device can do, for Settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Capability {
@@ -90,11 +127,13 @@ mod imp {
     type StateFn = unsafe extern "C" fn() -> c_int;
     type UpdateFn = unsafe extern "C" fn(*const c_char) -> c_int;
     type EndFn = unsafe extern "C" fn();
+    type DetailFn = unsafe extern "C" fn(*mut c_char, c_int) -> c_int;
 
     struct Kit {
         state: StateFn,
         update: UpdateFn,
         end: EndFn,
+        detail: DetailFn,
     }
 
     static KIT: OnceLock<Option<Kit>> = OnceLock::new();
@@ -117,6 +156,7 @@ mod imp {
         let state = symbol("gs26_live_activity_state")?;
         let update = symbol("gs26_live_activity_update")?;
         let end = symbol("gs26_live_activity_end")?;
+        let detail = symbol("gs26_live_activity_detail")?;
         // SAFETY: the framework exports these with exactly these C
         // signatures (`@_cdecl` in liveactivity/apple/Kit/LiveActivityBridge.swift).
         unsafe {
@@ -124,6 +164,7 @@ mod imp {
                 state: std::mem::transmute::<*mut c_void, StateFn>(state),
                 update: std::mem::transmute::<*mut c_void, UpdateFn>(update),
                 end: std::mem::transmute::<*mut c_void, EndFn>(end),
+                detail: std::mem::transmute::<*mut c_void, DetailFn>(detail),
             })
         }
     }
@@ -187,6 +228,15 @@ mod imp {
         if let Some(kit) = kit() {
             unsafe { (kit.end)() }
         }
+    }
+
+    /// (phase code, reason) from the framework.
+    pub fn detail() -> Option<(i32, String)> {
+        let kit = kit()?;
+        let mut buffer = [0u8; 256];
+        let code = unsafe { (kit.detail)(buffer.as_mut_ptr().cast(), buffer.len() as c_int) };
+        let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
+        Some((code, String::from_utf8_lossy(&buffer[..end]).into_owned()))
     }
 }
 
@@ -267,6 +317,11 @@ mod imp {
             Some(())
         });
     }
+
+    /// The notification has no lifecycle worth reporting.
+    pub fn detail() -> Option<(i32, String)> {
+        None
+    }
 }
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -287,6 +342,9 @@ mod imp {
         false
     }
     pub fn end() {}
+    pub fn detail() -> Option<(i32, String)> {
+        None
+    }
 }
 
 pub(crate) fn availability() -> Availability {
@@ -372,6 +430,37 @@ pub(crate) fn end() {
     imp::end();
 }
 
+/// What the iOS Live Activity last did, for Settings; `None` elsewhere. On the
+/// web, the browser tests' stand-in (`run_phase`, `run_reason` in
+/// `window.__gs26LiveStatusCapability`).
+pub(crate) fn run_status() -> Option<RunStatus> {
+    #[cfg(target_arch = "wasm32")]
+    let detail = test_run_status();
+    #[cfg(not(target_arch = "wasm32"))]
+    let detail = imp::detail();
+    detail.map(|(code, reason)| RunStatus {
+        phase: RunPhase::from_code(code),
+        reason: reason.trim().to_string(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn test_run_status() -> Option<(i32, String)> {
+    let window = web_sys::window()?;
+    let value = js_sys::Reflect::get(&window, &"__gs26LiveStatusCapability".into()).ok()?;
+    if value.is_undefined() || value.is_null() {
+        return None;
+    }
+    let code = js_sys::Reflect::get(&value, &"run_phase".into())
+        .ok()?
+        .as_f64()?;
+    let reason = js_sys::Reflect::get(&value, &"run_reason".into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+    Some((code as i32, reason))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,11 +476,20 @@ mod tests {
         assert_eq!(LiveUpdates::from_code(2), LiveUpdates::Available);
         assert_eq!(LiveUpdates::from_code(1), LiveUpdates::TurnedOff);
         assert_eq!(LiveUpdates::from_code(0), LiveUpdates::OsTooOld);
+        // Swift `LiveActivityPhase`.
+        assert_eq!(RunPhase::from_code(0), RunPhase::Idle);
+        assert_eq!(RunPhase::from_code(1), RunPhase::Showing);
+        assert_eq!(RunPhase::from_code(2), RunPhase::WaitingForForeground);
+        assert_eq!(RunPhase::from_code(3), RunPhase::Failed);
+        assert_eq!(RunPhase::from_code(4), RunPhase::DismissedByUser);
+        assert_eq!(RunPhase::from_code(5), RunPhase::TurnedOff);
+        assert_eq!(RunPhase::from_code(-1), RunPhase::Idle);
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             assert_eq!(availability(), Availability::Unsupported);
             assert_eq!(capability(), None);
             assert!(!update("{}"));
+            assert_eq!(run_status(), None);
             end();
         }
     }

@@ -4,10 +4,14 @@
 //! readings the station names in its layout (`live_summary`).
 //!
 //! The app updates it itself while it runs (no push server: the station is
-//! on a local network). It starts while connected to a station during an
-//! operation (or always while connected, per the user's choice in Settings),
-//! and ends when the phone leaves the station, the operation ends or the
-//! station stays unreachable for [`DISCONNECTED_END_MS`].
+//! on a local network). By default it runs whenever the app is connected to
+//! a station (or only during an operation, per the user's choice in
+//! Settings), and ends when the phone leaves the station, the operation ends
+//! (in that mode) or the station stays unreachable for
+//! [`DISCONNECTED_END_MS`]. iOS starts a Live Activity only while the app is
+//! in the foreground, so starting on connect has it on the lock screen
+//! before the phone is locked; an activity left over from an earlier run is
+//! adopted, not ended.
 //!
 //! [`build`] and [`Throttle`] are pure and unit tested; [`use_live_activity`]
 //! gathers the inputs on the dashboard and hands JSON to [`native`].
@@ -47,9 +51,11 @@ const CLOCK_TOLERANCE_MS: i64 = 1_500;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
     /// While connected to a station during an operation: fill, launch, in
-    /// flight or landed, a running T-clock, or an active abort.
+    /// flight or landed, a running T-clock, or an active abort. On iOS an
+    /// operation that begins while the app is in the background shows only
+    /// once the app is opened.
     Auto,
-    /// Whenever the app is connected to a station.
+    /// Whenever the app is connected to a station (the default).
     Connected,
     Off,
 }
@@ -57,7 +63,7 @@ pub(crate) enum Mode {
 const MODE_KEY: &str = "gs_live_activity_mode";
 
 impl Mode {
-    pub(crate) const ALL: [Mode; 3] = [Mode::Auto, Mode::Connected, Mode::Off];
+    pub(crate) const ALL: [Mode; 3] = [Mode::Connected, Mode::Auto, Mode::Off];
 
     fn key(self) -> &'static str {
         match self {
@@ -80,10 +86,15 @@ impl Mode {
     }
 }
 
+/// Before anything is chosen: on connect, so iOS (which starts a Live
+/// Activity only while the app is in the foreground) has it running before
+/// the phone is locked and an operation begins.
+pub(crate) const DEFAULT_MODE: Mode = Mode::Connected;
+
 fn load_mode() -> Mode {
     super::persist::get_string(MODE_KEY)
         .and_then(|raw| Mode::from_key(&raw))
-        .unwrap_or(Mode::Auto)
+        .unwrap_or(DEFAULT_MODE)
 }
 
 pub(crate) static LIVE_ACTIVITY_MODE: GlobalSignal<Mode> = Signal::global(load_mode);
@@ -325,17 +336,26 @@ pub(crate) enum Action {
 
 /// Decides when to start, update and end, so the native side sees state
 /// changes at once and readings at a sensible rate.
+///
+/// A status left over from an earlier run of the app (iOS keeps a Live
+/// Activity after the app quits) is not ended up front: the first update
+/// adopts it (the native side updates a running one for the same station),
+/// and only a first step that wants none ends it.
 #[derive(Default)]
 pub(crate) struct Throttle {
     sent: Option<LiveStatus>,
     sent_at: f64,
     readings_at: f64,
+    /// Something was decided since the dashboard opened (left-overs dealt with).
+    settled: bool,
 }
 
 impl Throttle {
     pub(crate) fn step(&mut self, now: f64, wanted: Option<LiveStatus>) -> Option<Action> {
+        let first = !std::mem::replace(&mut self.settled, true);
         let Some(next) = wanted else {
-            return self.sent.take().map(|_| Action::End);
+            let ended = self.sent.take().is_some();
+            return (ended || first).then_some(Action::End);
         };
         let send = match &self.sent {
             None => true,
@@ -394,8 +414,8 @@ pub(in crate::telemetry_dashboard) fn use_live_activity(
         if !SUPPORTED_PLATFORM {
             return;
         }
-        // A status left over from an earlier run of the app.
-        native::end();
+        // A status left over from an earlier run is adopted by the first
+        // update or ended by the first step that wants none (Throttle).
         let mut throttle = Throttle::default();
         let mut disconnected_since: Option<f64> = None;
         loop {

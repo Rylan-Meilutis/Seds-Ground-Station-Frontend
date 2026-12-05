@@ -171,6 +171,8 @@ fn status(title: &str, value: &str) -> LiveStatus {
 #[test]
 fn throttle_sends_state_changes_at_once_and_readings_at_a_slower_rate() {
     let mut throttle = Throttle::default();
+    // The first step that wants none ends a left-over from an earlier run.
+    assert_eq!(throttle.step(0.0, None), Some(Action::End));
     assert_eq!(throttle.step(0.0, None), None, "nothing to end");
     assert_eq!(
         throttle.step(0.0, Some(status("Launch", "0"))),
@@ -235,6 +237,50 @@ fn a_refused_update_is_retried_on_the_next_tick() {
     // Refused and then not wanted: nothing to end.
     throttle.rejected();
     assert_eq!(throttle.step(2.0, None), None);
+}
+
+#[test]
+fn a_left_over_status_is_adopted_by_the_first_update_not_ended() {
+    // Opening the dashboard while a Live Activity from an earlier run is on
+    // the lock screen: no End before the first update (an End racing the
+    // update ended the adopted activity, and from the background iOS
+    // refuses a new one), the update goes out at once.
+    let mut throttle = Throttle::default();
+    assert_eq!(
+        throttle.step(0.0, Some(status("Connected", "--"))),
+        Some(Action::Update(status("Connected", "--")))
+    );
+    // Later ends are only for something this run showed.
+    assert_eq!(throttle.step(1.0, None), Some(Action::End));
+    assert_eq!(throttle.step(2.0, None), None);
+}
+
+#[test]
+fn ios_refusals_keep_being_retried_until_the_app_is_in_the_foreground() {
+    // iOS refuses to start from the background every time; each tick asks
+    // again, so the first tick after the app is opened starts it.
+    let mut throttle = Throttle::default();
+    for tick in 0..30 {
+        let now = f64::from(tick) * LOOP_MS as f64;
+        assert_eq!(
+            throttle.step(now, Some(status("Launch", "0"))),
+            Some(Action::Update(status("Launch", "0"))),
+            "tick {tick}"
+        );
+        throttle.rejected();
+    }
+    assert!(!throttle.running());
+}
+
+#[test]
+fn connected_is_the_default_so_ios_starts_it_before_the_phone_is_locked() {
+    let none: [String; 0] = [];
+    assert_eq!(DEFAULT_MODE, Mode::Connected);
+    // Connected and idle: already running, so a countdown that starts with
+    // the app in the background only updates it.
+    let status = build(&inputs(DEFAULT_MODE, Some(Phase::Idle), &none)).unwrap();
+    assert_eq!(status.title, "Connected");
+    assert_eq!(Mode::ALL[0], Mode::Connected, "the default is listed first");
 }
 
 #[test]

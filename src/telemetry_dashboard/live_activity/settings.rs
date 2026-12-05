@@ -5,7 +5,7 @@
 //! old, or a build without the Live Activity) the choices are disabled and
 //! Off shows as selected; the saved choice is kept for a device or build
 //! that can.
-use super::native::{self, Availability, Capability, LiveUpdates, Platform};
+use super::native::{self, Availability, Capability, LiveUpdates, Platform, RunPhase, RunStatus};
 use super::{LIVE_ACTIVITY_MODE, Mode, set_mode};
 use crate::telemetry_dashboard::layout::ThemeConfig;
 use dioxus::prelude::*;
@@ -100,6 +100,45 @@ pub(crate) fn note(cap: &Capability) -> Option<Note> {
     }
 }
 
+/// What the Live Activity is doing right now (iOS), under the device note:
+/// running, waiting for the app to be opened, refused (with iOS's reason) or
+/// swiped away. In "During operations" on iOS with nothing running, how
+/// that mode starts. `None` when there is nothing to say.
+pub(crate) fn run_note(platform: Platform, mode: Mode, run: Option<&RunStatus>) -> Option<Note> {
+    if mode == Mode::Off || platform != Platform::Ios {
+        return None;
+    }
+    let note = |kind, text: String| Some(Note { kind, text });
+    match run.map(|r| (r.phase, r.reason.as_str())) {
+        Some((RunPhase::Showing, _)) => note(NoteKind::Info, "Showing on the lock screen.".into()),
+        Some((RunPhase::WaitingForForeground, _)) => note(
+            NoteKind::Warning,
+            "Waiting to start: iOS starts a Live Activity only while this app is open. It starts the next time you open the app.".into(),
+        ),
+        Some((RunPhase::Failed, reason)) => note(
+            NoteKind::Warning,
+            if reason.is_empty() {
+                "Live Activity unavailable.".to_string()
+            } else {
+                format!("Live Activity unavailable: {reason}.")
+            },
+        ),
+        Some((RunPhase::DismissedByUser, _)) => note(
+            NoteKind::Info,
+            "Removed from the lock screen. It comes back when the operation ends or you connect to a station again.".into(),
+        ),
+        // The device note already says Live Activities are off.
+        Some((RunPhase::TurnedOff, _)) => None,
+        Some((RunPhase::Idle, _)) | None => (mode == Mode::Auto).then(|| Note {
+            kind: NoteKind::Info,
+            text: "Starts when an operation begins while this app is open: iOS can't start it from the background. \"While connected\" has it on the lock screen before the phone is locked.".into(),
+        }),
+    }
+}
+
+/// How often the card re-reads what the Live Activity is doing.
+const RUN_REFRESH_MS: u64 = 2_000;
+
 /// Whether Settings shows the card: the phone apps, or a browser test's stand-in.
 pub(in crate::telemetry_dashboard) fn card_available() -> bool {
     super::SUPPORTED_PLATFORM || native::capability().is_some()
@@ -108,7 +147,18 @@ pub(in crate::telemetry_dashboard) fn card_available() -> bool {
 #[component]
 pub(in crate::telemetry_dashboard) fn LiveActivitySettingsCard(theme: ThemeConfig) -> Element {
     let saved = *LIVE_ACTIVITY_MODE.read();
-    let note = native::capability().as_ref().and_then(note);
+    let mut run = use_signal(native::run_status);
+    use_future(move || async move {
+        loop {
+            crate::telemetry_dashboard::sleep_ms(RUN_REFRESH_MS).await;
+            let next = native::run_status();
+            if *run.peek() != next {
+                run.set(next);
+            }
+        }
+    });
+    let capability = native::capability();
+    let note = capability.as_ref().and_then(note);
     let blocked = note.as_ref().is_some_and(|n| n.kind == NoteKind::Blocking);
     let selected = if blocked { Mode::Off } else { saved };
     let show_note = note
@@ -121,11 +171,20 @@ pub(in crate::telemetry_dashboard) fn LiveActivitySettingsCard(theme: ThemeConfi
     let chip = |on: bool| {
         crate::telemetry_dashboard::settings::form_controls::choice_chip_style(&theme, on)
     };
-    let (note_color, note_kind) = match note.as_ref().map(|n| n.kind) {
+    let note_style = |kind: Option<NoteKind>| match kind {
         Some(NoteKind::Info) => (theme.text_soft.clone(), "info"),
         Some(NoteKind::Warning) => (theme.warning_text.clone(), "warning"),
         _ => (theme.warning_text.clone(), "blocking"),
     };
+    let (note_color, note_kind) = note_style(note.as_ref().map(|n| n.kind));
+    let run_line = if blocked {
+        None
+    } else {
+        capability
+            .as_ref()
+            .and_then(|cap| run_note(cap.platform, selected, run.read().as_ref()))
+    };
+    let (run_color, run_kind) = note_style(run_line.as_ref().map(|n| n.kind));
     rsx! {
         div { style: "{card}", "data-settings-card": "live-activity",
             div { style: "font-size:15px; color:{theme.text_primary}; font-weight:700;", "Lock screen status" }
@@ -148,6 +207,9 @@ pub(in crate::telemetry_dashboard) fn LiveActivitySettingsCard(theme: ThemeConfi
                 if let Some(note) = note.as_ref() {
                     div { role: "status", "data-live-status-note": "{note_kind}", style: "font-size:13px; color:{note_color};", "{note.text}" }
                 }
+            }
+            if let Some(line) = run_line.as_ref() {
+                div { role: "status", "data-live-status-run": "{run_kind}", style: "font-size:13px; color:{run_color};", "{line.text}" }
             }
         }
     }
@@ -231,6 +293,74 @@ mod tests {
         );
         let chip_off = note(&android(Availability::Enabled, LiveUpdates::TurnedOff)).unwrap();
         assert_eq!(chip_off.kind, NoteKind::Info);
+    }
+
+    fn run(phase: RunPhase, reason: &str) -> RunStatus {
+        RunStatus {
+            phase,
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn the_run_line_says_what_the_live_activity_is_doing() {
+        let ios = Platform::Ios;
+        let line = |mode, status: Option<RunStatus>| run_note(ios, mode, status.as_ref());
+        assert_eq!(
+            line(Mode::Connected, Some(run(RunPhase::Showing, "")))
+                .unwrap()
+                .text,
+            "Showing on the lock screen."
+        );
+        let waiting = line(
+            Mode::Connected,
+            Some(run(RunPhase::WaitingForForeground, "x")),
+        )
+        .unwrap();
+        assert_eq!(waiting.kind, NoteKind::Warning);
+        assert!(waiting.text.starts_with(
+            "Waiting to start: iOS starts a Live Activity only while this app is open."
+        ));
+        let failed = line(
+            Mode::Connected,
+            Some(run(
+                RunPhase::Failed,
+                "too many Live Activities are running on this iPhone",
+            )),
+        )
+        .unwrap();
+        assert_eq!(failed.kind, NoteKind::Warning);
+        assert_eq!(
+            failed.text,
+            "Live Activity unavailable: too many Live Activities are running on this iPhone."
+        );
+        assert!(
+            line(Mode::Connected, Some(run(RunPhase::DismissedByUser, "")))
+                .unwrap()
+                .text
+                .starts_with("Removed from the lock screen.")
+        );
+        // Turned off is the device note's job; idle while connected says nothing.
+        assert_eq!(
+            line(Mode::Connected, Some(run(RunPhase::TurnedOff, ""))),
+            None
+        );
+        assert_eq!(line(Mode::Connected, Some(run(RunPhase::Idle, ""))), None);
+        assert_eq!(line(Mode::Connected, None), None);
+        // "During operations" with nothing running says how it starts on iOS.
+        let auto = line(Mode::Auto, Some(run(RunPhase::Idle, ""))).unwrap();
+        assert_eq!(auto.kind, NoteKind::Info);
+        assert!(auto.text.contains("iOS can't start it from the background"));
+        // Off, and Android, say nothing.
+        assert_eq!(line(Mode::Off, Some(run(RunPhase::Failed, "x"))), None);
+        assert_eq!(
+            run_note(
+                Platform::Android,
+                Mode::Auto,
+                Some(&run(RunPhase::Failed, "x"))
+            ),
+            None
+        );
     }
 
     #[test]
