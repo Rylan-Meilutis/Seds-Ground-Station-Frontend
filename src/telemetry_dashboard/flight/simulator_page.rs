@@ -296,6 +296,39 @@ fn draw_layers(status: &Value) {
     }
 }
 
+/// The pre-fire line: the apogee the station estimates from the loaded fill
+/// and the target, while the station is between the fill and the launch
+/// (`stage_now` `post_fill_estimate`) and has an estimate.
+pub(in crate::telemetry_dashboard) fn pre_fire_line(status: &Value) -> Option<String> {
+    if status["stage_now"] != "post_fill_estimate" {
+        return None;
+    }
+    let e = &status["estimate"];
+    let apogee = e["output"]["current_fill"]["apogee_m"].as_f64()?;
+    let target = e["inputs"]["target_apogee_m"]
+        .as_f64()
+        .or_else(|| status["targets"]["output"]["targets"]["target_apogee_m"].as_f64());
+    Some(match target {
+        Some(t) => format!("Est. apogee from current fill: {apogee:.0} m (target {t:.0} m)"),
+        None => format!("Est. apogee from current fill: {apogee:.0} m"),
+    })
+}
+
+/// The pre-fire line in the Actions status area (read-only, a prediction).
+#[component]
+pub(in crate::telemetry_dashboard) fn PreFireEstimate() -> Element {
+    let line = STATUS.read().as_ref().and_then(pre_fire_line);
+    rsx! {
+        LivePredictionRuntime {}
+        if let Some(text) = line {
+            p { class: "gs26-status-line is-info", role: "status", "data-pre-fire-estimate": "",
+                span { class: "gs26-status-text", "{text}" }
+                span { class: "gs-badge gs-badge--warn", style: "margin-left:6px;", "Prediction" }
+            }
+        }
+    }
+}
+
 #[component]
 pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Element {
     let mut opened = use_signal(|| None::<Result<Value, String>>);
@@ -480,6 +513,22 @@ mod tests {
         assert_eq!(humidity.note, "dry air");
         assert_eq!(wind_rows(inputs).len(), 1);
         assert_eq!(wind_rows(&serde_json::json!({})).len(), 0);
+    }
+
+    #[test]
+    fn the_pre_fire_line_shows_the_estimate_and_target_between_fill_and_launch() {
+        let mut status = fixture("live-prediction/status");
+        assert_eq!(pre_fire_line(&status), None, "landed: no pre-fire line");
+        status["stage_now"] = "post_fill_estimate".into();
+        let apogee = status["estimate"]["output"]["current_fill"]["apogee_m"]
+            .as_f64()
+            .unwrap();
+        assert_eq!(
+            pre_fire_line(&status).unwrap(),
+            format!("Est. apogee from current fill: {apogee:.0} m (target 3048 m)")
+        );
+        status["estimate"] = Value::Null;
+        assert_eq!(pre_fire_line(&status), None);
     }
 
     #[test]

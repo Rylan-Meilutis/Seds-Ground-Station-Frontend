@@ -93,14 +93,21 @@ fixture+=String.raw`try {
  assert.equal(await viewer.page.locator('[data-sim-edit-weather]').count(),0,'a viewer has no weather sheet');
  await viewer.context.close();
  session.roles=['operator'];session.permissions={view_data:true,send_commands:true};
+ status.stage_now='post_fill_estimate';
  const op=await contextFor({width:1280,height:900});
  await openSimulator(op.page);
  assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select').count(),0);
  await op.page.locator('[data-sim-edit-weather]').waitFor();
+ // The pre-fire line in the Actions status area, from the station's estimate.
+ const rail=op.page.getByRole('navigation',{name:'Mission navigation',includeHidden:true});
+ await rail.getByRole('link',{name:'Actions',exact:true}).click();
+ const line=op.page.locator('[data-pre-fire-estimate]');await line.waitFor();
+ assert.match(await line.innerText(),new RegExp('Est\\. apogee from current fill: '+e.apogee_m.toFixed(0)+' m \\(target 3048 m\\)'));
+ await shot(op.page,'actions-pre-fire.png');
  await op.context.close();
  assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')&&p!=='/api/simulator/settings'),[],'nothing written: '+writes.join(','));
  assert(reads.includes('/api/live_prediction'));
  assert.deepEqual(errors,[]);
- console.log('PASS Simulator: weather in detail (surface and layers with source and age, sources, density altitude), collected inputs, an editor\'s weather sheet saving a setting, none for a viewer; view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');
+ console.log('PASS Simulator: weather in detail (surface and layers with source and age, sources, density altitude), collected inputs, an editor\'s weather sheet saving a setting, none for a viewer, the Actions pre-fire line; view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

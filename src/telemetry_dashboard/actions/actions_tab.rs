@@ -384,6 +384,8 @@ pub fn ActionsTab(
                     }
                 }
                 super::igt_view::CurrentLaunchLatch {}
+                // The station's estimate from the loaded fill, right before the fire.
+                super::simulator_page::PreFireEstimate {}
                 super::recovery_status::RecoveryStatus {}
             }
             for (section, open, summary, rows) in section_views.iter() {
