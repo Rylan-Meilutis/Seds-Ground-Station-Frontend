@@ -368,7 +368,7 @@ The routes GroundStation26 pushes: `/api/gse/status`, `/api/station_mode`,
 `/api/radio/reject-test`, `/api/rrls/status`, `/api/igt`, `/api/proximity`,
 `/api/board-config/status`, `/api/radio/modem`, `/api/radio/link_stats`,
 `/api/antenna/status`, `/api/flight_phases`, `/api/firmware-sim`,
-`/api/los_prediction`.
+`/api/los_prediction`, `/api/recovery_search/searched_area`.
 
 ### 4.2 Raw stream feed
 
@@ -766,12 +766,15 @@ uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
 
 - Points are `[lat_deg, lon_deg, alt_msl_m]` (altitude may be null).
   Polygons are open rings of at most 72 points.
-- `kind`: `flight_plan`, `los_prediction` or `search_coverage`. Marker kinds:
-  `landing`, `apogee`, `event`, `predicted_position`, `last_fix`. Area kinds:
-  `landing_ellipse`, `position_uncertainty`, `search_swath`, `uncovered`.
+- `kind`: `flight_plan`, `los_prediction`, `search_coverage` or
+  `searched_area`. Marker kinds: `landing`, `apogee`, `event`,
+  `predicted_position`, `last_fix`. Area kinds: `landing_ellipse`,
+  `position_uncertainty`, `search_swath`, `uncovered`, `searched_area`. An
+  area may carry `color` (`#rrggbb`, the station's colour for it; the
+  `searched_area` areas use it, filled without an outline).
 - The UI hands overlays to `window.setGroundMapOverlays(provider, overlays)`
   (`static/ground_map/12_overlays.js`; providers `flight_plan`, `los`, `los_replay`,
-  `search`; `[]` clears one). The merged list is
+  `search`, `searched_area`; `[]` clears one). The merged list is
   `window.__gs26_map_overlays`, announced by the `gs26-map-overlays` window
   event. The 3D replay element takes the same array in `data-overlays`.
 - On the 2D map, labels never cover each other or the station, rocket and
@@ -988,7 +991,12 @@ The Map tab's recovery search panel (`recovery_search.rs`,
 `recovery_search_view.rs`; GroundStation26 `docs/backend/recovery-search.md`).
 The runtime is mounted once in the dashboard. It polls the status every 5 s
 while a search exists (every 20 s otherwise) and hands the `overlay` to the map
-with `window.setGroundMapOverlays?.("search", [overlay, local track])`.
+with `window.setGroundMapOverlays?.("search", [overlay, local track])`. The
+shared searched area (`searched_area.rs`, `searched_area_view.rs`) follows
+`GET /api/recovery_search/searched_area`, which the station pushes over `/ws`
+(polled every 5 s / 20 s from a station that does not), and draws its overlay
+as provider `searched_area` with the stable overlay id `searched_area` (the
+map's "Searched area" layer).
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
@@ -996,9 +1004,10 @@ with `window.setGroundMapOverlays?.("search", [overlay, local track])`.
 | POST | `/api/recovery_search/start` | `{}` or `{swath_width_m, target}` → `Status` | panel | send_commands | M |
 | POST | `/api/recovery_search/stop` | `{}` → `Status` | panel | send_commands | M |
 | PUT | `/api/recovery_search/settings` | `{swath_width_m?, target?: {polygon, source, label} \| null}` → `Status` | panel ("Set swath", "Use predicted landing area", "Remove area") | send_commands | M |
-| POST | `/api/recovery_search/opt_in` | `{device_id, device_name, platform, sharing, delete_my_track}` → `{session_id, sharing, opt_in_id, max_seq}` | "Share my track…", "Stop sharing", the watch relay | signed-in session | M (an opt-out sent offline is resent) |
+| POST | `/api/recovery_search/opt_in` | `{device_id, device_name, platform, sharing, delete_my_track, swath_width_m?}` → `{session_id, sharing, opt_in_id, max_seq}`; `swath_width_m` is this device's sweep width (Settings > Map), sent with `sharing: true` | "Share my track…", "Stop sharing", the "Share my searched area during recovery" setting, the watch relay | signed-in session | M (an opt-out sent offline is resent); the setting retries at most every 30 s |
 | POST | `/api/recovery_search/track` | `{v:1, session_id, opt_in_id, device_id, points:[{seq, t_ms, lat, lon, acc_m}]}` → `{accepted, duplicates, rejected, full, stored_points, max_seq}` | runtime upload | signed-in, opted in | 409 `search_off` / `session_mismatch`, 403 `not_opted_in`: stop sharing and discard the buffer; 400/413: drop that batch; anything else: keep and retry (2 s doubling to 60 s) |
-| DELETE | `/api/recovery_search/tracks` | → `Status` | panel ("Clear all tracks") | admin | M |
+| GET | `/api/recovery_search/searched_area` | → `SearchedArea`: `session_id`, `active`, `cleared_ms`, `cleared_by`, `users[]` (`id`, `username`, `label` "Searched by X", `color`, `devices`, `sharing`, `points`, `area_m2`, `swath_width_m[]`, `first_ms`, `last_ms`), `overlay` (MapOverlay `searched_area`: areas with `label`, `color`, `user`, `last_ms`) | runtime (map layer), panel legend ("Searched by X, N min ago") | view_data | K (keeps the last layer; 404: no layer) |
+| DELETE | `/api/recovery_search/tracks` | → `Status` | panel ("Clear searched area…", confirmed) | admin, or the recovery lead (`Status.can_clear`) | M |
 | GET | `/api/los_prediction`, `/api/flight_plans`, `/api/flight_plans/{id}` | the landing ellipse polygon for "Use predicted landing area" | panel | view_data | M ("No prediction is available.") |
 
 Privacy (mandatory; compare [proximity-lock.md](proximity-lock.md), where no
@@ -1023,8 +1032,20 @@ location ever leaves the device):
   background"). Background fixes take the same outbox and upload.
 - "Draw my track on this map only" records the device's own track for its
   own map. It is never uploaded.
-- The station keeps the tracks only for the session. An administrator can
-  clear them.
+- The station keeps the tracks only for the session. An administrator or
+  the recovery lead (who started the search) can clear them; the panel asks
+  for confirmation first.
+- "Share my searched area during recovery" (Settings > Map, per device, off
+  by default, saved as `recovery_search_share_area_v1` with the sweep width,
+  10/20/30/50/100 m, default 20 m) is the user's standing opt-in: with it on,
+  the device opts in by itself when a search is running
+  (`searched_area::auto_opt_in_due`), never while none runs, never without
+  granted location (it asks only from the user's own tap on the setting), and
+  not again in a search where the user pressed "Stop sharing". Turning it off
+  stops sharing at once. With location denied the setting shows as
+  unavailable with the reason. A "● Sharing searched area" indicator shows on
+  every page while the device shares.
+- The searched area is for display only; nothing on the station acts on it.
 
 Offline tolerance: fixes are thinned on the device (one per 5 m of movement
 or every 30 s, accuracy at most 100 m), buffered in `recovery_search_outbox_v1`

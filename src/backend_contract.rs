@@ -95,9 +95,11 @@ pub(crate) const COVERED: &[&str] = &[
     // Recovery search (backend_contract_tests::recovery_search_*).
     "recovery-search/cleared",
     "recovery-search/opt-in",
-    "recovery-search/refused-clear-operator",
+    "recovery-search/refused-clear-viewer",
     "recovery-search/refused-not-opted-in",
     "recovery-search/refused-start-viewer",
+    // searched_area_tests.rs and backend_contract_tests.rs: the merged layer.
+    "recovery-search/searched-area",
     "recovery-search/started",
     "recovery-search/status",
     "recovery-search/stopped",

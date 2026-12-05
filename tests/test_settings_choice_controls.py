@@ -23,6 +23,7 @@ CLIENT_SETTINGS = [
     "src/telemetry_dashboard/live_activity/settings.rs",
     "src/telemetry_dashboard/watch_companion/settings_section.rs",
     "src/telemetry_dashboard/settings/account_settings.rs",
+    "src/telemetry_dashboard/recovery/searched_area_view.rs",
 ]
 # Settings > Ground Station: the category list and the pages it opens.
 STATION_SETTINGS = [

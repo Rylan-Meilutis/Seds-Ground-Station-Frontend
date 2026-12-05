@@ -1079,6 +1079,7 @@ pub fn SettingsPage(
                     }
                 }
                 MapAfterLandingSetting { theme: theme.clone(), chip_selected: chip_selected.clone(), chip_idle: chip_idle.clone() }
+                super::searched_area_view::ShareSearchedAreaSetting { theme: theme.clone() }
                 div { style: "display:flex; flex-direction:column; gap:8px; margin-top:10px;",
                     div { style: "font-size:13px; color:{theme.text_muted}; display:flex; align-items:center; gap:2px;", span { "{user_location_title}" } super::info_modal::InfoButton { title: format!("{user_location_title}"), body: format!("{user_location_desc}") } }
                     div { style: "display:flex; align-items:center; gap:12px; flex-wrap:wrap;",
