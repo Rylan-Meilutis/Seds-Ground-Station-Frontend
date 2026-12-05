@@ -8,7 +8,9 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
-  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY} from '../station_ui/rendering/three/map-3d.js';
+  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY,
+  retireTree, flushRetired, RETIRED_MAX} from '../station_ui/rendering/three/map-3d.js';
+import * as T from '../station_ui/rendering/three/three.module.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -325,4 +327,24 @@ console.log('PASS terrain light: same flat brightness, readable slopes');
   for (const a of crowd) for (const b of crowd) if (a !== b && !a.hidden && !b.hidden) assert(!overlap(a, b), 'no two shown labels overlap');
   assert(STATION_PRIORITY.pad < STATION_PRIORITY.gs && STATION_PRIORITY.gs < STATION_PRIORITY.rrls);
   console.log('PASS 3D labels declutter: pad > GS > RRLS > overlays, stacked with a leader or hidden, the rocket never covered');
+}
+
+// ---- replaced objects: geometry and textures freed at once, materials after the next frame
+{
+  const disposed = new Set(), watch = o => {o.addEventListener('dispose', () => disposed.add(o));return o;};
+  const map = watch(new T.Texture()), shared = watch(new T.MeshBasicMaterial({map})), line = watch(new T.LineBasicMaterial());
+  const g1 = watch(new T.SphereGeometry(1)), g2 = watch(new T.BoxGeometry()), g3 = watch(new T.BufferGeometry());
+  const group = new T.Group();group.add(new T.Mesh(g1, shared), new T.Mesh(g2, shared), new T.Line(g3, line));
+  const retired = [];retireTree(group, retired);
+  assert([g1, g2, g3, map].every(o => disposed.has(o)), 'geometry and textures go at once');
+  assert(!disposed.has(shared) && !disposed.has(line), 'materials wait for the next frame (their programs stay for the replacements)');
+  assert.deepEqual(retired, [shared, line], 'a shared material is kept once');
+  flushRetired(retired);
+  assert(disposed.has(shared) && disposed.has(line) && retired.length === 0, 'the frame after: disposed');
+  // No frame for a long time (a hidden page): the list stays bounded, the oldest go first.
+  const many = Array.from({length: RETIRED_MAX + 5}, () => watch(new T.MeshBasicMaterial()));
+  for (const m of many) retireTree(new T.Mesh(new T.BufferGeometry(), m), retired);
+  assert.equal(retired.length, RETIRED_MAX);assert(many.slice(0, 5).every(m => disposed.has(m)) && !disposed.has(many[5]));
+  flushRetired(retired);
+  console.log('PASS replaced 3D objects keep their materials until the next frame (no shader program deleted and compiled again)');
 }

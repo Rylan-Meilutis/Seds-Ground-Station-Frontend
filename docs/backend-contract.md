@@ -1704,7 +1704,11 @@ after 15 s. Imagery tiles are drawn into the ground as they arrive and redrawn
 together (the first at once, then at most every 250 ms), not one GPU upload
 and frame per tile. The view draws only on change (a move, a new fix, a tile
 batch) and writes the page only for what changed: an orbit turns the compass,
-not the locate button, and markers that stay put write nothing. The 2D map
+not the locate button, and markers that stay put write nothing. A track,
+station or overlay update rebuilds those objects with new materials and frees
+the old ones only after the next frame, so the shader programs they share stay
+compiled (disposed first, every track update compiled and linked the same
+programs again: seconds of main thread with software WebGL). The 2D map
 under the 3D view (or off screen) draws nothing at all while it is covered: no
 frame for arriving tiles, the style or source changes; track and overlay changes
 reach it, and it is resized and drawn once, when it shows again. A gradient sky
@@ -2196,7 +2200,8 @@ no step where the square meets the middle ring, and the far ground has the near
 ground's colour, which it does not without the tone match), `tests/buildings.test.mjs` (v1 and v2 decode, appearance choice, the
 facade texture, walls, gables and pitched roofs, the roof imagery transform),
 `tests/map-3d.test.mjs`, `tests/map-3d-browser.mjs` (synthetic buildings on
-the terrain, the switch, far-out hiding, no on-map attribution),
+the terrain, the switch, far-out hiding, no on-map attribution, a track update
+that deletes no shader program),
 `tests/buildings-textured-browser.mjs` (the textured path in the 3D map and
 the 3D flight replay: the shader compiles, roofs show the imagery and fall
 back to their material, the near grid, the replay's light),
