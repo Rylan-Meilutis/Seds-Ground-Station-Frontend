@@ -192,6 +192,26 @@ pub(in crate::telemetry_dashboard) fn post_bytes_captured<T: DeserializeOwned + 
         .await
     }
 }
+/// A `DELETE` (no body) that is its own action, not a mounted settings draft:
+/// the caller captures a fresh owner at the tap (`http_delete_json`), so a
+/// reconnect before the tap does not retire it.
+pub(in crate::telemetry_dashboard) fn delete_captured_independent<T: DeserializeOwned + 'static>(
+    path: &str,
+    owner: Result<Rc<ExportOwner>, String>,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
+    let path = path.to_owned();
+    async move {
+        bounded(send_verb_class(
+            Verb::Delete,
+            &path,
+            JSON,
+            Vec::new(),
+            owner?,
+            false,
+        ))
+        .await
+    }
+}
 async fn send_verb<T: DeserializeOwned>(
     verb: Verb,
     path: &str,
@@ -199,13 +219,32 @@ async fn send_verb<T: DeserializeOwned>(
     body: Vec<u8>,
     owner: Rc<ExportOwner>,
 ) -> Result<T, String> {
+    send_verb_class(verb, path, content_type, body, owner, true).await
+}
+async fn send_verb_class<T: DeserializeOwned>(
+    verb: Verb,
+    path: &str,
+    content_type: &'static str,
+    body: Vec<u8>,
+    owner: Rc<ExportOwner>,
+    require_ordinary: bool,
+) -> Result<T, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        send_owned_class(verb, path, content_type, body, owner, true).await
+        send_owned_class(verb, path, content_type, body, owner, require_ordinary).await
     }
     #[cfg(target_arch = "wasm32")]
     {
-        send_owned_policy(verb, path, content_type, body, owner, true, true).await
+        send_owned_policy(
+            verb,
+            path,
+            content_type,
+            body,
+            owner,
+            true,
+            require_ordinary,
+        )
+        .await
     }
 }
 /// Critical commands reject redirects as well as retaining their gesture owner.

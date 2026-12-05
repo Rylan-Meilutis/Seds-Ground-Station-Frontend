@@ -143,9 +143,25 @@ pub(crate) struct Status {
     pub searchers: Vec<SearcherView>,
     pub overlay: Value,
     pub you: Option<You>,
-    /// The caller may clear the tracks (an administrator or the recovery
-    /// lead who started the search).
-    pub can_clear: bool,
+    /// The caller has a searched area of their own to clear.
+    pub can_clear_own: bool,
+    /// The caller may clear anyone's searched area, or all of it (an
+    /// administrator).
+    pub can_clear_all: bool,
+    /// The caller's user id (their `searched_area` legend id).
+    pub own_user_id: Option<String>,
+    /// On an RRLS: its link to the primary that owns the search.
+    pub primary_link: Option<PrimaryLink>,
+}
+
+/// A paired RRLS's link to the primary (`primary_link` in the status).
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct PrimaryLink {
+    pub linked: bool,
+    pub following: bool,
+    pub waiting_fixes: usize,
+    pub waiting_clears: usize,
 }
 
 /// `POST /api/recovery_search/opt_in` reply.

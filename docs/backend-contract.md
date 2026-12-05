@@ -1021,14 +1021,15 @@ map's "Searched area" layer).
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/recovery_search?device_id=` | → `Status`: `active`, `session_id`, `accepting_uploads`, `settings.swath_width_m`, `target`, `stats` (`percent_covered`, areas, `searchers`, `sharing`, `points`, `distance_m`), `searchers[]`, `overlay` (MapOverlay `search_coverage`), `you` (this device: `sharing`, `opt_in_id`, `max_seq`) | panel, runtime | view_data | C |
+| GET | `/api/recovery_search?device_id=` | → `Status`: `active`, `session_id`, `accepting_uploads`, `settings.swath_width_m`, `target`, `stats` (`percent_covered`, areas, `searchers`, `sharing`, `points`, `distance_m`), `searchers[]`, `overlay` (MapOverlay `search_coverage`), `you` (this device: `sharing`, `opt_in_id`, `max_seq`), `own_user_id`, `can_clear_own`, `can_clear_all`, `primary_link` (on an RRLS: `linked`, `following`, `waiting_fixes`, `waiting_clears`; else null) | panel, runtime | view_data | C |
 | POST | `/api/recovery_search/start` | `{}` or `{swath_width_m, target}` → `Status` | panel | send_commands | M |
 | POST | `/api/recovery_search/stop` | `{}` → `Status` | panel | send_commands | M |
 | PUT | `/api/recovery_search/settings` | `{swath_width_m?, target?: {polygon, source, label} \| null}` → `Status` | panel ("Set swath", "Use predicted landing area", "Remove area") | send_commands | M |
 | POST | `/api/recovery_search/opt_in` | `{device_id, device_name, platform, sharing, delete_my_track, swath_width_m?}` → `{session_id, sharing, opt_in_id, max_seq}`; `swath_width_m` is this device's sweep width (Settings > Map), sent with `sharing: true` | "Share my track…", "Stop sharing", the "Share my searched area during recovery" setting, the watch relay | signed-in session | M (an opt-out sent offline is resent); the setting retries at most every 30 s |
 | POST | `/api/recovery_search/track` | `{v:1, session_id, opt_in_id, device_id, points:[{seq, t_ms, lat, lon, acc_m}]}` → `{accepted, duplicates, rejected, full, stored_points, max_seq}` | runtime upload | signed-in, opted in | 409 `search_off` / `session_mismatch`, 403 `not_opted_in`: stop sharing and discard the buffer; 400/413: drop that batch; anything else: keep and retry (2 s doubling to 60 s) |
 | GET | `/api/recovery_search/searched_area` | → `SearchedArea`: `session_id`, `active`, `cleared_ms`, `cleared_by`, `users[]` (`id`, `username`, `label` "Searched by X", `color`, `devices`, `sharing`, `points`, `area_m2`, `swath_width_m[]`, `first_ms`, `last_ms`), `overlay` (MapOverlay `searched_area`: areas with `label`, `color`, `user`, `last_ms`) | runtime (map layer), panel legend ("Searched by X, N min ago") | view_data | K (keeps the last layer; 404: no layer) |
-| DELETE | `/api/recovery_search/tracks` | → `Status` | panel ("Clear searched area…", confirmed) | admin, or the recovery lead (`Status.can_clear`) | M |
+| DELETE | `/api/recovery_search/tracks?user=<id>` | → `Status` | panel "Clear my searched area…" (own `own_user_id`, `Status.can_clear_own`); the legend's per-user "Clear" (admin, `can_clear_all`); confirmed | signed in: own id; admin: any id | M; 404 `unknown_user`; while disconnected nothing is sent: "Reconnect to clear" |
+| DELETE | `/api/recovery_search/tracks` | → `Status` | panel "Clear all…" (confirmed) | admin (`Status.can_clear_all`) | M; while disconnected: "Reconnect to clear" |
 | GET | `/api/los_prediction`, `/api/flight_plans`, `/api/flight_plans/{id}` | the landing ellipse polygon for "Use predicted landing area" | panel | view_data | M ("No prediction is available.") |
 
 Privacy (mandatory; compare [proximity-lock.md](proximity-lock.md), where no
@@ -1053,9 +1054,22 @@ location ever leaves the device):
   background"). Background fixes take the same outbox and upload.
 - "Draw my track on this map only" records the device's own track for its
   own map. It is never uploaded.
-- The station keeps the tracks only for the session. An administrator or
-  the recovery lead (who started the search) can clear them; the panel asks
-  for confirmation first.
+- The station keeps the tracks only for the session. Everyone who has a
+  searched area can clear their own ("Clear my searched area…", all their
+  devices); an administrator can clear anyone's (the legend's "Clear") or all
+  of it ("Clear all…"). The station decides (`can_clear_own`,
+  `can_clear_all`); each clear asks for confirmation first. A clear removes
+  what was recorded up to it; positions recorded later stay.
+- A clear is a request of its own, captured when the user confirms (never
+  the panel's mount-time settings owner, which a reconnect retires), so it
+  works right after a reconnect. It is not queued: while the dashboard is not
+  connected to the station nothing is sent and the panel says "Reconnect to
+  clear"; the button works again once connected. (Track points are different:
+  they wait in the outbox, below.)
+- Through an RRLS (GroundStation26 `docs/backend/recovery-search.md`,
+  "Through an RRLS") everything above works the same; the RRLS forwards to the
+  primary and shows the primary's layer. The panel shows `primary_link`
+  ("Through the RRLS: …", with how many changes still wait for the primary).
 - "Share my searched area during recovery" (Settings > Map, per device, off
   by default, saved as `recovery_search_share_area_v1` with the sweep width,
   10/20/30/50/100 m, default 20 m) is the user's standing opt-in: with it on,
@@ -2611,7 +2625,7 @@ section 5. WebSocket upgrades are listed as `GET`.
 - `PUT /api/recovery_search/settings`
 - `POST /api/recovery_search/opt_in`
 - `POST /api/recovery_search/track`
-- `DELETE /api/recovery_search/tracks`
+- `DELETE /api/recovery_search/tracks[?user=<id>]`
 
 5.11 Firmware update
 

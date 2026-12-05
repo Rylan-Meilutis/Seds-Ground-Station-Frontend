@@ -738,7 +738,20 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
     assert_eq!(area.overlay["id"], "searched_area");
     assert_eq!(area.users.len(), 2);
     assert!(area.users.iter().any(|u| u.swath_width_m == vec![20.0]));
-    assert!(!status.can_clear, "a viewer may not clear");
+    // The viewer may clear their own area (their legend entry), not all of it.
+    assert!(status.can_clear_own && !status.can_clear_all);
+    let own = status.own_user_id.clone().expect("own user id");
+    assert!(
+        area.users
+            .iter()
+            .any(|u| u.id == own && u.username == "viewer")
+    );
+    use super::recovery::searched_area::ClearTarget;
+    assert_eq!(
+        ClearTarget::Own.path(Some(&own)),
+        Some(format!("/api/recovery_search/tracks?user={own}"))
+    );
+    assert_eq!(status.primary_link, None, "not an RRLS");
     let opt: OptInReply = decode("recovery-search/opt-in");
     let mut outbox = Outbox::new("gs|viewer", &opt.device_id);
     outbox.arm(
@@ -763,15 +776,26 @@ fn recovery_search_replies_decode_and_drive_the_outbox() {
         !stopped.active && stopped.accepting_uploads,
         "late uploads still merge after a stop"
     );
+    let cleared_own: Status = decode("recovery-search/cleared-own");
+    assert!(
+        cleared_own.stats.points > 0,
+        "only the viewer's own track went"
+    );
+    assert!(!cleared_own.can_clear_own);
     let cleared: Status = decode("recovery-search/cleared");
     assert_eq!(cleared.stats.points, 0);
+    assert!(cleared.can_clear_all, "an administrator clears all of it");
     let started: Status = decode("recovery-search/started");
     assert!(started.active && started.searchers.is_empty());
-    assert!(started.can_clear, "the lead who started it may clear");
+    assert!(
+        !started.can_clear_all && !started.can_clear_own,
+        "starting the search grants no clear"
+    );
     // Operator-only and admin-only refusals carry a code and a message.
     for name in [
         "recovery-search/refused-start-viewer",
         "recovery-search/refused-clear-viewer",
+        "recovery-search/refused-clear-other-user",
     ] {
         let refusal = fixture(name);
         assert_eq!(refusal["code"], "forbidden", "{name}");

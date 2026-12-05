@@ -8,8 +8,11 @@
 //   points; the app shows the sharing indicator on every page.
 // - Offline: points wait on the device and go up, in order, when back.
 // - The map's `searched_area` overlay and the panel's legend show the merged
-//   areas of two users, a colour each; the recovery lead's clear (confirmed)
-//   empties it.
+//   areas of two users, a colour each.
+// - Clearing (confirmed): a user clears only their own area; an administrator
+//   also gets a per-user "Clear" in the legend and "Clear all". A clear right
+//   after a reconnect goes through; while disconnected it says "Reconnect to
+//   clear" and sends nothing, and works again once reconnected.
 // - Recovery ends: recording stops.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,12 +24,13 @@ let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || '
 // The mock station's recovery search: opt-ins, de-duplicated track points per
 // (user, device, seq), and a searched area per user (the box around their
 // points, widened by their sweep width; the real geometry is the station's).
-fixture=fixture.replace("let lists={",`globalThis.rs={active:false,session:null,searchers:new Map(),optIns:[],batches:[],cleared:0,colors:['#0ea5e9','#eab308']};
+fixture=fixture.replace("let lists={",`globalThis.rs={active:false,session:null,searchers:new Map(),optIns:[],batches:[],cleared:0,clears:[],admin:true,colors:['#0ea5e9','#eab308']};
 globalThis.rsStatus=(deviceId)=>{const rs=globalThis.rs,me=rs.searchers.get('ui-test:'+deviceId);
  return {format:'gs26.recovery_search',version:1,active:rs.active,session_id:rs.session,accepting_uploads:!!rs.session&&rs.active,settings:{swath_width_m:30},limits:{},target:null,
   stats:{percent_covered:null,swath_m2:0,searchers:rs.searchers.size,sharing:[...rs.searchers.values()].filter(s=>s.sharing).length,points:0,distance_m:0},
   searchers:[],overlay:{id:'search_coverage:'+(rs.session||'none'),kind:'search_coverage',label:'Search coverage',predicted:false,tracks:[],markers:[],areas:[]},
-  you:deviceId?{device_id:deviceId,id:'me',sharing:!!(me&&me.sharing&&rs.active),opt_in_id:me&&me.sharing?me.optIn:null,points:me?me.points.size:0,max_seq:me&&me.points.size?Math.max(...me.points.keys()):null}:null,can_clear:true};};
+  you:deviceId?{device_id:deviceId,id:'me',sharing:!!(me&&me.sharing&&rs.active),opt_in_id:me&&me.sharing?me.optIn:null,points:me?me.points.size:0,max_seq:me&&me.points.size?Math.max(...me.points.keys()):null}:null,
+  own_user_id:'ui-test',can_clear_own:[...rs.searchers.values()].some(s=>s.username==='ui-test'),can_clear_all:rs.admin};};
 globalThis.rsArea=()=>{const rs=globalThis.rs,users=new Map();
  for(const s of rs.searchers.values()){if(!s.points.size)continue;const u=users.get(s.username)||{s,pts:[]};u.pts.push(...s.points.values());users.set(s.username,u);}
  const areas=[],list=[];
@@ -47,15 +51,18 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname.sta
       if(!s||!s.sharing||s.optIn!==body.opt_in_id){res.statusCode=403;res.end(JSON.stringify({error:'not opted in',code:'not_opted_in'}));return;}
       rs.batches.push(body.points.map(p=>p.seq));let accepted=0,duplicates=0;for(const p of body.points){if(s.points.has(p.seq))duplicates++;else{s.points.set(p.seq,p);accepted++;}}
       res.end(JSON.stringify({accepted,duplicates,rejected:0,full:false,stored_points:s.points.size,max_seq:Math.max(...s.points.keys())}));return;}
-    if(pathname==='/api/recovery_search/tracks'&&req.method==='DELETE'){rs.cleared++;for(const s of rs.searchers.values())s.points.clear();for(const [k,s] of rs.searchers)if(!s.sharing)rs.searchers.delete(k);res.end(JSON.stringify(globalThis.rsStatus(null)));return;}
+    if(pathname==='/api/recovery_search/tracks'&&req.method==='DELETE'){const user=q.get('user');
+      if((user!==null&&user!=='ui-test'||user===null)&&!rs.admin){res.statusCode=403;res.end(JSON.stringify({error:'You may clear only your own searched area',code:'forbidden'}));return;}
+      rs.cleared++;rs.clears.push(user||'all');for(const s of rs.searchers.values())if(!user||s.username===user)s.points.clear();for(const [k,s] of rs.searchers)if(!s.sharing&&!s.points.size)rs.searchers.delete(k);res.end(JSON.stringify(globalThis.rsStatus(null)));return;}
     if(pathname==='/api/recovery_search/searched_area'){res.end(JSON.stringify(globalThis.rsArea()));return;}
     res.end(JSON.stringify(globalThis.rsStatus(q.get('device_id'))));return;}
   if(pathname==='/test-control/recovery'){let raw='';for await(const c of req)raw+=c;const cmd=JSON.parse(raw),rs=globalThis.rs;
     if(cmd.start){rs.active=true;rs.session='rs-'+Date.now();}
     if(cmd.stop)rs.active=false;
+    if(cmd.admin!==undefined)rs.admin=cmd.admin;
     if(cmd.bob){const s={username:'bob',color:rs.colors[1],points:new Map(),optIn:'bob',sharing:true,width:30};cmd.bob.forEach((p,i)=>s.points.set(i+1,{seq:i+1,t_ms:Date.now()-120000,lat:p[0],lon:p[1]}));rs.searchers.set('bob:tablet',s);}
     const mine=[...rs.searchers.entries()].filter(([k])=>k.startsWith('ui-test:')).map(([,s])=>({sharing:s.sharing,width:s.width,seqs:[...s.points.keys()].sort((a,b)=>a-b)}));
-    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({optIns:rs.optIns,batches:rs.batches,mine,cleared:rs.cleared,active:rs.active}));return;}
+    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({optIns:rs.optIns,batches:rs.batches,mine,cleared:rs.cleared,clears:rs.clears,active:rs.active}));return;}
   if(pathname==='/api/checklists'||`);
 fixture+=String.raw`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
@@ -68,7 +75,11 @@ fixture+=String.raw`try {
   localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));
  },{session,origin});
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
- await context.routeWebSocket(url=>url.pathname==='/ws',s=>{const beat=setInterval(()=>s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),500);s.onClose(()=>clearInterval(beat));s.onMessage(()=>{});});
+ // The station socket: the test can drop it (the app reconnects) or keep it
+ // down (every new socket is closed at once).
+ const sockets=new Set();let socketsDown=false;
+ await context.routeWebSocket(url=>url.pathname==='/ws',s=>{if(socketsDown){s.close();return;}sockets.add(s);const beat=setInterval(()=>s.send(JSON.stringify({ty:'NetworkTime',data:{timestamp_ms:Date.now()}})),500);s.onClose(()=>{clearInterval(beat);sockets.delete(s);});s.onMessage(()=>{});});
+ const dropSockets=()=>{for(const s of [...sockets]){sockets.delete(s);s.close();}};
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/dashboard');
  const go=async(name)=>{await page.locator('.gs26-mobile-sidebar-toggle').click();const rail=page.locator('#gs26-sidebar-navigation');await rail.waitFor();
@@ -124,14 +135,55 @@ fixture+=String.raw`try {
  assert.ok(layer.some(a=>/^Searched by bob, \d+ min ago$/.test(a.label)),JSON.stringify(layer));
  if(artifacts)await page.screenshot({path:artifacts+'/shared-search-layer.png'});
 
- // 5. The recovery lead clears it, after confirming.
- await page.locator('[data-search-clear]').click();
- await page.getByRole('button',{name:'Clear searched area',exact:true}).click();
- // Cleared for everyone: bob's area is gone (this device keeps sharing into
- // the fresh area, so its next point may already be back).
+ // 5. Clearing, after confirming. A user (not an administrator) clears only
+ // their own area: no "Clear all", no per-user clear for others.
+ const note=()=>page.locator('[data-recovery-search] [role="status"]').last();
+ await control({admin:false});
+ await page.locator('[data-search-clear]').waitFor({state:'detached',timeout:30000});
+ assert.equal(await page.locator('[data-search-clear-user]').count(),0,'no per-user clear for a non-administrator');
+ await page.locator('[data-search-clear-own]').click();
+ await page.getByRole('button',{name:'Clear my searched area',exact:true}).click();
+ await note().getByText('Your searched area was cleared.').waitFor({timeout:20000}).catch(async e=>{throw Error(e.message+' notes: '+JSON.stringify(await page.locator('[data-recovery-search] [role="status"]').allTextContents())+' clears '+JSON.stringify((await control()).clears));});
+ seen=await control();
+ assert.deepEqual(seen.clears,['ui-test'],'only their own');
+ assert.equal(await page.locator('[data-searched-by="bob"]').count(),1,'bob keeps his area');
+ // An administrator: a per-user clear in the legend, then "Clear all".
+ await control({admin:true});
+ await page.locator('[data-search-clear-user="bob"]').click({timeout:30000});
+ await page.getByRole('button',{name:"Clear bob's area",exact:true}).click();
  await page.locator('[data-searched-by="bob"]').waitFor({state:'detached',timeout:30000});
- assert.equal((await control()).cleared,1);
+ assert.equal((await control()).clears.at(-1),'bob');
+ // Right after a reconnect the clear goes through (it used to be refused
+ // with "Export canceled…" by the panel's mount-time owner).
+ await control({bob:[[31.7585,-102.0455],[31.7595,-102.0455]]});
+ await page.locator('[data-searched-by="bob"]').waitFor({timeout:30000});
+ dropSockets();
+ await page.locator('.gs26-connection-notice').waitFor({timeout:10000}).catch(()=>{});
+ await page.locator('.gs26-connection-notice').waitFor({state:'detached',timeout:30000});
+ await page.locator('[data-search-clear]').click();
+ await page.getByRole('button',{name:'Clear all',exact:true}).click();
+ await page.locator('[data-searched-by="bob"]').waitFor({state:'detached',timeout:30000});
+ assert.equal((await control()).clears.at(-1),'all');
+ assert.equal(await page.getByText(/Export canceled/).count(),0);
  assert.equal(await page.evaluate(()=>(window.__gs26_map_overlays||[]).some(o=>o.id==='searched_area'&&o.areas.some(a=>a.label.startsWith('Searched by bob')))),false,'the map no longer shows the cleared areas');
+ // While disconnected nothing is sent: "Reconnect to clear"; once
+ // reconnected the same button works.
+ await control({bob:[[31.7585,-102.0455],[31.7595,-102.0455]]});
+ await page.locator('[data-searched-by="bob"]').waitFor({timeout:30000});
+ const clearsBefore=(await control()).clears.length;
+ socketsDown=true;dropSockets();
+ await page.locator('.gs26-connection-notice').waitFor({timeout:30000});
+ await page.locator('[data-search-clear]').click();
+ await page.getByRole('button',{name:'Clear all',exact:true}).click();
+ await note().getByText(/^Reconnect to clear/).waitFor({timeout:20000});
+ assert.equal((await control()).clears.length,clearsBefore,'nothing sent while disconnected');
+ if(artifacts)await page.screenshot({path:artifacts+'/shared-search-reconnect-to-clear.png'});
+ socketsDown=false;
+ await page.locator('.gs26-connection-notice').waitFor({state:'detached',timeout:60000});
+ await page.locator('[data-search-clear]').click();
+ await page.getByRole('button',{name:'Clear all',exact:true}).click();
+ await page.locator('[data-searched-by="bob"]').waitFor({state:'detached',timeout:30000});
+ assert.equal((await control()).clears.length,clearsBefore+1,'cleared once reconnected');
 
  // 6. Offline: points wait on the device, then go up in order when back.
  const before2=(await control()).mine[0].seqs;
@@ -156,7 +208,7 @@ fixture+=String.raw`try {
  assert.equal((await control()).batches.length,stopped,'nothing sent after recovery ended');
  await page.locator('[data-search-sharing-indicator]').waitFor({state:'detached',timeout:20000});
  assert.deepEqual(errors,[]);
- console.log('PASS shared searched area at 430x932: off sends nothing; on opts in with its sweep width and sends points; offline queues then uploads in order; two users merged with a colour each; clear resets; recovery end stops');
+ console.log('PASS shared searched area at 430x932: off sends nothing; on opts in with its sweep width and sends points; offline queues then uploads in order; two users merged with a colour each; own clear vs administrator per-user clear and clear all; clear after reconnect, "Reconnect to clear" while disconnected; recovery end stops');
  await context.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

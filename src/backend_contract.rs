@@ -94,7 +94,9 @@ pub(crate) const COVERED: &[&str] = &[
     // and its CSV export compared with the station's (local_station/tests.rs).
     // Recovery search (backend_contract_tests::recovery_search_*).
     "recovery-search/cleared",
+    "recovery-search/cleared-own",
     "recovery-search/opt-in",
+    "recovery-search/refused-clear-other-user",
     "recovery-search/refused-clear-viewer",
     "recovery-search/refused-not-opted-in",
     "recovery-search/refused-start-viewer",

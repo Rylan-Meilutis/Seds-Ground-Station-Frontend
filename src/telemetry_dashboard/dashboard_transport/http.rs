@@ -111,6 +111,20 @@ pub(crate) fn http_post_json<B: Serialize, T: serde::de::DeserializeOwned + 'sta
     station_settings_request::post_captured_independent(&path, body, owner)
 }
 
+/// A `DELETE` answered with JSON, with an owner captured now (like
+/// `http_post_json`): an action of its own, never a mounted settings draft.
+pub(crate) fn http_delete_json<T: serde::de::DeserializeOwned + 'static>(
+    path: &str,
+) -> impl std::future::Future<Output = Result<T, String>> + 'static + use<T> {
+    let path = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    };
+    let owner = recording_download::ExportOwner::capture_observer_selected(|| true);
+    station_settings_request::delete_captured_independent(&path, owner)
+}
+
 #[derive(Serialize)]
 pub(in crate::telemetry_dashboard) struct AlertAckRequest {
     pub(in crate::telemetry_dashboard) warning_timestamp_ms: i64,

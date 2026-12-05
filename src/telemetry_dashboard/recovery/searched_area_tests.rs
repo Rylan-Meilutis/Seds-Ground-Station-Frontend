@@ -356,3 +356,29 @@ fn ago_text_reads_naturally() {
         "Searched by ada, 1 min ago"
     );
 }
+
+#[test]
+fn a_clear_names_its_scope_and_never_guesses_an_id() {
+    let tracks = "/api/recovery_search/tracks";
+    assert_eq!(
+        ClearTarget::Own.path(Some("23327d0acc85")),
+        Some(format!("{tracks}?user=23327d0acc85"))
+    );
+    assert_eq!(ClearTarget::Own.path(None), None, "own id unknown");
+    assert_eq!(ClearTarget::Own.path(Some("a&b=c")), None, "not an id");
+    let bob = ClearTarget::User {
+        id: "3cf105295f91".into(),
+        username: "bob".into(),
+    };
+    assert_eq!(bob.path(None), Some(format!("{tracks}?user=3cf105295f91")));
+    assert_eq!(ClearTarget::All.path(None), Some(tracks.to_owned()));
+    assert!(bob.title().contains("bob's") && bob.confirm_label().contains("bob"));
+    assert!(
+        ClearTarget::All
+            .lines()
+            .join(" ")
+            .contains("cannot be undone")
+    );
+    assert!(ClearTarget::Own.lines()[0].contains("all your devices"));
+    assert!(RECONNECT_TO_CLEAR.starts_with("Reconnect to clear"));
+}

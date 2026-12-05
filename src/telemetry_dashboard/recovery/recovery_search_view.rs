@@ -592,7 +592,7 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
     let mut open =
         use_signal(|| super::remembered_details::load(RECOVERY_SEARCH_SECTION).unwrap_or(false));
     let mut confirm_share = use_signal(|| false);
-    let mut confirm_clear = use_signal(|| false);
+    let mut confirm_clear = use_signal(|| None::<super::searched_area::ClearTarget>);
     let mut delete_mine = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut note = use_signal(|| None::<(bool, String)>);
@@ -601,9 +601,11 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
     let can_operate = session.authenticated
         && !session.anonymous
         && (session.permissions.send_commands || crate::auth::is_admin());
-    let admin = crate::auth::is_admin();
-    // An administrator or the recovery lead who started the search.
-    let can_clear = admin || status.as_ref().is_some_and(|s| s.can_clear);
+    // What the station says this user may clear: their own area, and (an
+    // administrator) anyone's or all of it.
+    let can_clear_own = status.as_ref().is_some_and(|s| s.can_clear_own);
+    let can_clear_all = status.as_ref().is_some_and(|s| s.can_clear_all);
+    let link = status.as_ref().and_then(|s| s.primary_link.clone());
     let signed_in = owner().is_some();
     let active = status.as_ref().is_some_and(|s| s.active);
     let has_session = status.as_ref().is_some_and(|s| s.session_id.is_some());
@@ -725,7 +727,35 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                             span { "Late uploads from devices that were out of signal are still merged." }
                         }
                     }
-                    super::searched_area_view::SearchedAreaLegend { theme: theme.clone() }
+                    super::searched_area_view::SearchedAreaLegend { theme: theme.clone(), can_clear_all,
+                        on_clear: move |(id, username): (String, String)| {
+                            confirm_clear.set(Some(super::searched_area::ClearTarget::User { id, username }));
+                        },
+                    }
+                    if let Some(link) = link.as_ref() {
+                        span { "data-search-primary-link": if link.linked { "linked" } else { "offline" },
+                            style: "color:{theme.text_muted};",
+                            {primary_link_text(link)}
+                        }
+                    }
+                    if can_clear_own || can_clear_all {
+                        div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
+                            if can_clear_own {
+                                button { r#type: "button", "data-search-clear-own": "", disabled: busy(),
+                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
+                                    onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::Own)),
+                                    "Clear my searched area…"
+                                }
+                            }
+                            if can_clear_all {
+                                button { r#type: "button", "data-search-clear": "", disabled: busy(),
+                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
+                                    onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::All)),
+                                    "Clear all…"
+                                }
+                            }
+                        }
+                    }
                     if !s.searchers.is_empty() {
                         ul { "data-search-searchers": "{s.searchers.len()}", style: "margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;",
                             for searcher in s.searchers.iter().cloned() {
@@ -802,13 +832,6 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                                 "Remove area"
                             }
                         }
-                        if can_clear && has_session {
-                            button { r#type: "button", "data-search-clear": "", disabled: busy(),
-                                style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
-                                onclick: move |_| confirm_clear.set(true),
-                                "Clear searched area…"
-                            }
-                        }
                     }
                 }
                 if let Some((ok, text)) = note() {
@@ -832,26 +855,52 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
                 },
             }
         }
-        if confirm_clear() {
-            ConfirmDialog { id: "gs26-search-clear".to_string(), title: "Clear the searched area?".to_string(),
-                lines: vec![
-                    "Deletes every searcher's uploaded track and the searched area from the station, for everyone, so a new recovery starts empty.".to_string(),
-                    "Devices that are sharing keep sharing into the fresh area. This cannot be undone.".to_string(),
-                ],
-                confirm_label: "Clear searched area".to_string(), busy: busy(),
-                on_cancel: move |_| confirm_clear.set(false),
+        if let Some(target) = confirm_clear() {
+            ConfirmDialog { id: "gs26-search-clear".to_string(), title: target.title(),
+                lines: target.lines(),
+                confirm_label: target.confirm_label(), busy: busy(),
+                on_cancel: move |_| confirm_clear.set(None),
                 on_confirm: move |_| {
-                    confirm_clear.set(false);
-                    run(Box::pin(async move {
-                        let owner = factory.capture();
-                        let s = super::station_settings_request::delete_captured::<Status>(TRACKS_PATH, owner).await?;
-                        apply_status(s);
-                        Ok("Searched area cleared.".to_string())
-                    }));
+                    confirm_clear.set(None);
+                    let target = target.clone();
+                    run(Box::pin(clear_searched_area(target)));
                 },
             }
         }
     }
+}
+
+/// "Through the RRLS: …": where this station's search comes from and what
+/// still waits for the primary.
+fn primary_link_text(link: &super::recovery_search::PrimaryLink) -> String {
+    let waiting = link.waiting_fixes + link.waiting_clears;
+    let state = match (link.linked, link.following) {
+        (true, true) => "Through the RRLS: the primary runs this search",
+        (true, false) => "Through the RRLS: linked to the primary",
+        (false, _) => "Through the RRLS: the primary is unreachable, this station carries on",
+    };
+    if waiting > 0 {
+        format!("{state} · {waiting} changes waiting for the primary")
+    } else {
+        state.to_owned()
+    }
+}
+
+/// Clears with an owner captured at the tap, so a reconnect before it does
+/// not retire the request. While the station is unreachable nothing is sent
+/// (or queued): the user is told to reconnect and the button stays usable.
+async fn clear_searched_area(target: super::searched_area::ClearTarget) -> Result<String, String> {
+    if !*crate::telemetry_dashboard::WS_CONNECTED_SIGNAL.peek() {
+        return Err(super::searched_area::RECONNECT_TO_CLEAR.to_owned());
+    }
+    let own = STATUS.peek().as_ref().and_then(|s| s.own_user_id.clone());
+    let path = target
+        .path(own.as_deref())
+        .ok_or("Reload the recovery search and try again.")?;
+    let status = super::http_delete_json::<Status>(&path).await?;
+    apply_status(status);
+    refresh().await;
+    Ok(target.done())
 }
 
 #[cfg(test)]
@@ -881,6 +930,33 @@ mod tests {
             "overlay": {"kind": "search_coverage"}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn the_clear_buttons_follow_what_the_station_allows() {
+        let mut viewer = active();
+        viewer.can_clear_own = true;
+        let html = render(Some(viewer), DeviceView::default());
+        assert!(html.contains("data-search-clear-own") && !html.contains("data-search-clear=\"\""));
+        let mut admin = active();
+        admin.can_clear_all = true;
+        let html = render(Some(admin), DeviceView::default());
+        assert!(html.contains("data-search-clear=") && !html.contains("data-search-clear-own"));
+        let html = render(Some(active()), DeviceView::default());
+        assert!(
+            !html.contains("data-search-clear"),
+            "nothing of theirs, not an admin"
+        );
+        let mut relay = active();
+        relay.primary_link = Some(super::super::recovery_search::PrimaryLink {
+            linked: false,
+            following: true,
+            waiting_fixes: 3,
+            waiting_clears: 1,
+        });
+        let html = render(Some(relay), DeviceView::default());
+        assert!(html.contains("data-search-primary-link=\"offline\""));
+        assert!(html.contains("4 changes waiting for the primary"), "{html}");
     }
 
     #[test]

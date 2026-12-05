@@ -126,9 +126,14 @@ pub(in crate::telemetry_dashboard) fn SharingIndicator() -> Element {
 }
 
 /// The station's layer as a legend: a colour per user, "searched by X, N min
-/// ago", the area and the sweep width.
+/// ago", the area and the sweep width; for an administrator a "Clear" per
+/// user (`on_clear` with the user's id and name; the panel confirms).
 #[component]
-pub(in crate::telemetry_dashboard) fn SearchedAreaLegend(theme: ThemeConfig) -> Element {
+pub(in crate::telemetry_dashboard) fn SearchedAreaLegend(
+    theme: ThemeConfig,
+    #[props(default)] can_clear_all: bool,
+    #[props(default)] on_clear: EventHandler<(String, String)>,
+) -> Element {
     let _minute = MINUTE.read();
     let Some(area) = AREA.read().clone().filter(|a| a.session_id.is_some()) else {
         return rsx! {};
@@ -149,6 +154,17 @@ pub(in crate::telemetry_dashboard) fn SearchedAreaLegend(theme: ThemeConfig) -> 
                         span { "{tooltip(&user.label, now, user.last_ms)}" }
                         span { style: "color:{theme.text_muted};",
                             "{area_text(user.area_m2)} · sweep {sweep_text(&user.swath_width_m)}"
+                        }
+                        if can_clear_all && user.points > 0 {
+                            button { r#type: "button", "data-search-clear-user": "{user.username}",
+                                "aria-label": "Clear {user.username}'s searched area",
+                                style: "padding:1px 8px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;font-size:0.75rem;",
+                                onclick: {
+                                    let (id, name) = (user.id.clone(), user.username.clone());
+                                    move |_| on_clear.call((id.clone(), name.clone()))
+                                },
+                                "Clear"
+                            }
                         }
                     }
                 }

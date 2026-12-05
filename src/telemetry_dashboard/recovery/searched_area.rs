@@ -251,6 +251,85 @@ pub(crate) fn overlays_js(overlays: &[Value]) -> String {
     )
 }
 
+// ---------------------------------------------------------------------------
+// Clearing
+
+/// Shown instead of sending a clear while the station is unreachable: a
+/// clear is not queued (unlike track points), so nothing changes later
+/// behind the user's back; the button works again once reconnected.
+pub(crate) const RECONNECT_TO_CLEAR: &str =
+    "Reconnect to clear: this device is not connected to the station. Nothing was cleared.";
+
+/// What a clear removes (docs/backend-contract.md "Recovery search").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ClearTarget {
+    /// The caller's own searched area (all their devices).
+    Own,
+    /// Another user's (an administrator).
+    User { id: String, username: String },
+    /// Everyone's (an administrator).
+    All,
+}
+
+fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+impl ClearTarget {
+    /// `DELETE` path; None when the id needed is unknown.
+    pub(crate) fn path(&self, own_user_id: Option<&str>) -> Option<String> {
+        let tracks = super::recovery_search::TRACKS_PATH;
+        match self {
+            Self::All => Some(tracks.to_owned()),
+            Self::Own => own_user_id
+                .filter(|id| valid_id(id))
+                .map(|id| format!("{tracks}?user={id}")),
+            Self::User { id, .. } => valid_id(id).then(|| format!("{tracks}?user={id}")),
+        }
+    }
+    pub(crate) fn title(&self) -> String {
+        match self {
+            Self::Own => "Clear your searched area?".into(),
+            Self::User { username, .. } => format!("Clear {username}'s searched area?"),
+            Self::All => "Clear the whole searched area?".into(),
+        }
+    }
+    pub(crate) fn lines(&self) -> Vec<String> {
+        let after = "Positions recorded after this stay; devices that are sharing keep sharing.";
+        match self {
+            Self::Own => vec![
+                "Deletes your uploaded track and your part of the searched area, from all your devices, for everyone.".into(),
+                after.into(),
+            ],
+            Self::User { username, .. } => vec![
+                format!("Deletes {username}'s uploaded track and their part of the searched area, for everyone."),
+                after.into(),
+            ],
+            Self::All => vec![
+                "Deletes every searcher's uploaded track and the whole searched area from the station, for everyone, so a new recovery starts empty.".into(),
+                format!("{after} This cannot be undone."),
+            ],
+        }
+    }
+    pub(crate) fn confirm_label(&self) -> String {
+        match self {
+            Self::Own => "Clear my searched area".into(),
+            Self::User { username, .. } => format!("Clear {username}'s area"),
+            Self::All => "Clear all".into(),
+        }
+    }
+    pub(crate) fn done(&self) -> String {
+        match self {
+            Self::Own => "Your searched area was cleared.".into(),
+            Self::User { username, .. } => format!("{username}'s searched area was cleared."),
+            Self::All => "Searched area cleared.".into(),
+        }
+    }
+}
+
 pub(crate) fn area_text(m2: f64) -> String {
     super::recovery_search::area_text(m2)
 }
