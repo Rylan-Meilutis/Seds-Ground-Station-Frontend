@@ -90,7 +90,7 @@ pub(in crate::telemetry_dashboard) fn section(section: &str) -> bool {
 pub(in crate::telemetry_dashboard) fn identity() -> String {
     let status = crate::auth::current_status();
     format!(
-        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        "{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
         status.authenticated,
         status.anonymous,
         status.username,
@@ -98,7 +98,8 @@ pub(in crate::telemetry_dashboard) fn identity() -> String {
         status.permissions,
         status.allowed_commands,
         status.can_view_calibration,
-        status.can_edit_calibration
+        status.can_edit_calibration,
+        status.can_edit_simulator_settings
     )
 }
 

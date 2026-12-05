@@ -198,9 +198,10 @@ schema: [backend-api.md](backend-api.md#get-apiauthsession).
 | `authenticated`, `anonymous` | bool | Sign-in gate; anonymous sessions never get camera/voice |
 | `username` | string? | Header, audit text |
 | `roles` | string[] | `admin` grants every permission client-side; `stream_master`, `stream_admin`, `stream_viewer` gate broadcast tools |
-| `permissions` | object of bool: `view_data`, `send_commands`, `set_system_time`, `voice_transmit`, `camera_publish`, `sign_checklists`, `upload_board_data` | Tab and control gating (unknown flags default to false) |
+| `permissions` | object of bool: `view_data`, `send_commands`, `set_system_time`, `voice_transmit`, `camera_publish`, `sign_checklists`, `upload_board_data`, `simulator_settings` | Tab and control gating (unknown flags default to false); `simulator_settings` is admin-assignable in Users and permissions (shown on and fixed while `send_commands` is on, which implies it) |
 | `allowed_commands` | string[] | Empty = all commands; otherwise per-command allow list (`NitrogenClose`/`NitrousClose` are checked as `Nitrogen`/`Nitrous`) |
 | `can_view_calibration`, `can_edit_calibration` | bool? | Calibration page and load-cell settings |
+| `can_edit_simulator_settings` | bool? | Settings › Ground Station › Weather and the Simulator page's "Edit weather inputs" sheet (absent: `simulator_settings` or `send_commands`, signed in). Grants no command |
 | `session_type`, `expires_at_ms` | string?, i64? | Display only |
 | `station_name`, `station_role` (`primary`/`rrls`) | string? | RRLS behaviour (command proxy, labels) |
 | `station_pairing` | object? | Paired failover discovery key (`installation_id`, `station_id`, `verify_key`, `peers[]`) |
@@ -208,7 +209,7 @@ schema: [backend-api.md](backend-api.md#get-apiauthsession).
 
 Client gates (`src/auth.rs`): `can_view_data`, `can_view_actions`
 (`send_commands`), `can_send_command(cmd)`, `can_view_calibration`,
-`can_edit_calibration`, `can_manage_stream`, `can_publish_camera`,
+`can_edit_calibration`, `can_edit_simulator_settings`, `can_manage_stream`, `can_publish_camera`,
 `can_join_voice`, `is_admin`. The Settings "Administration" section and the
 administration console (users, pairing, physical panel, sequence access, stream
 tokens, host power) are shown to `admin` only. These are presentation gates;

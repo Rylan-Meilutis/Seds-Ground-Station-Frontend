@@ -63,6 +63,7 @@ permission_set! {
     camera_publish,
     sign_checklists,
     upload_board_data,
+    simulator_settings,
 }
 
 pub fn init_from_storage(base: &str) {

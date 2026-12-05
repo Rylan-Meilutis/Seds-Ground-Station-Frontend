@@ -166,6 +166,12 @@ files and streams HTFP live ingest with it, and can read its matches and its
 stream status, nothing else. The list marks tokens that expire within 7 days
 (Expires soon, warn tone) and expired ones.
 
+**Edit simulator settings** (`simulator_settings`, in Users and permissions)
+lets an account change the live predictor's weather inputs (Settings › Ground
+Station › Weather, or the Simulator page's "Edit weather inputs" sheet)
+without any command or action access. Accounts that may send hardware
+commands hold it already (the checkbox shows it on and fixed).
+
 **HTFP stream status.** Data › Loadcell › HTFP shows a status card above the
 HTFP values, placed by the station layout (a data subtab's
 `live_ingest_status`). It polls `GET /api/ingest/live/HTFP` once a second while

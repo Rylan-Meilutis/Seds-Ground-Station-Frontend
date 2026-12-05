@@ -15,6 +15,9 @@ struct Permissions {
     /// Board data upload and live streaming (HTFP); no view or command access.
     #[serde(default)]
     upload_board_data: bool,
+    /// The simulator's weather inputs and settings; no command or action.
+    #[serde(default)]
+    simulator_settings: bool,
 }
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct CommandAccess {
@@ -71,7 +74,7 @@ const STREAM_ROLES: [(&str, &str, &str); 4] = [
     ),
 ];
 /// Per-permission toggles offered to non-administrator accounts.
-const PERMISSION_TOGGLES: [(&str, &str); 7] = [
+const PERMISSION_TOGGLES: [(&str, &str); 8] = [
     ("view_data", "View telemetry and station data"),
     ("send_commands", "Send hardware commands"),
     ("sign_checklists", "Sign off checklists"),
@@ -81,6 +84,10 @@ const PERMISSION_TOGGLES: [(&str, &str); 7] = [
     (
         "upload_board_data",
         "Upload and stream board data (SD files, HTFP live)",
+    ),
+    (
+        "simulator_settings",
+        "Edit simulator settings (weather inputs; no commands)",
     ),
 ];
 /// Choices when creating an account; each is a starting point that can be edited.
@@ -119,8 +126,15 @@ fn permission(account: &Account, name: &str) -> bool {
         "camera_publish" => p.camera_publish,
         "sign_checklists" => p.sign_checklists,
         "upload_board_data" => p.upload_board_data,
+        // Command permission implies it.
+        "simulator_settings" => p.simulator_settings || p.send_commands,
         _ => false,
     }
+}
+/// A permission another one grants (simulator settings with commands): shown
+/// on and not editable on its own.
+fn implied(account: &Account, name: &str) -> bool {
+    name == "simulator_settings" && account.permissions.send_commands
 }
 fn set_permission(account: &mut Account, name: &str, value: bool) {
     let p = &mut account.permissions;
@@ -143,6 +157,7 @@ fn set_permission(account: &mut Account, name: &str, value: bool) {
         "camera_publish" => p.camera_publish = value,
         "sign_checklists" => p.sign_checklists = value,
         "upload_board_data" => p.upload_board_data = value,
+        "simulator_settings" => p.simulator_settings = value,
         _ => {}
     }
 }
@@ -533,7 +548,7 @@ pub(in crate::telemetry_dashboard) fn UsersAndPermissions() -> Element {
                                             fieldset {class:"admin-permissions",disabled:is_busy,
                                                 legend {"Permissions"}
                                                 for (perm,label) in PERMISSION_TOGGLES {
-                                                    label {input {r#type:"checkbox",checked:permission(&account, perm),disabled:is_busy,onchange:move |e|set_permission(&mut accounts.write()[index], perm, e.checked())}"{label}"}
+                                                    label {"data-admin-permission":"{perm}",input {r#type:"checkbox",checked:permission(&account, perm),disabled:is_busy||implied(&account, perm),onchange:move |e|set_permission(&mut accounts.write()[index], perm, e.checked())}"{label}" if implied(&account, perm) {small {" (included with hardware commands)"}}}
                                                 }
                                                 label {input {r#type:"checkbox",checked:account.calibration_access.view||account.calibration_access.edit,disabled:is_busy,onchange:move |e|{let mut list=accounts.write();let c=&mut list[index].calibration_access;c.view=e.checked();if !e.checked(){c.edit=false;}}}"View calibration"}
                                                 label {input {r#type:"checkbox",checked:account.calibration_access.edit,disabled:is_busy,onchange:move |e|{let mut list=accounts.write();let c=&mut list[index].calibration_access;c.edit=e.checked();if e.checked(){c.view=true;}}}"Edit calibration"}

@@ -37,6 +37,7 @@ pub(super) fn authority_changed(before: &SessionStatus, after: &SessionStatus) -
         || before.allowed_commands != after.allowed_commands
         || before.can_view_calibration != after.can_view_calibration
         || before.can_edit_calibration != after.can_edit_calibration
+        || before.can_edit_simulator_settings != after.can_edit_simulator_settings
 }
 
 impl SessionStatus {
@@ -52,6 +53,7 @@ impl SessionStatus {
             self.allowed_commands.clear();
             self.can_view_calibration = Some(true);
             self.can_edit_calibration = Some(true);
+            self.can_edit_simulator_settings = Some(true);
         }
         self
     }

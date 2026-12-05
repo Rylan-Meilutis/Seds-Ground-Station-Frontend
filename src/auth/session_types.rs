@@ -124,6 +124,10 @@ pub struct SessionStatus {
     pub can_view_calibration: Option<bool>,
     #[serde(default)]
     pub can_edit_calibration: Option<bool>,
+    /// May edit the simulator's weather inputs (`simulator_settings`, or
+    /// command permission, which implies it); never any command.
+    #[serde(default)]
+    pub can_edit_simulator_settings: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

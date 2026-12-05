@@ -207,7 +207,7 @@ impl Server {
                     let body=if length==0{serde_json::Value::Null}else{serde_json::from_slice(&raw[split..split+length]).unwrap()};
                     let held=hold.0.lock().unwrap().rule.as_ref()==Some(&(method.clone(),path.clone()));
                     let code=if held{status.load(Ordering::Acquire)}else{200};
-                    let account=serde_json::json!({"username":*user.lock().unwrap(),"roles":[],"permissions":{"view_data":true,"send_commands":false,"set_system_time":false,"voice_transmit":false,"camera_publish":false,"sign_checklists":false,"upload_board_data":false},"command_access":{"allowed_commands":[]},"calibration_access":{"view":false,"edit":false},"disabled":false});
+                    let account=serde_json::json!({"username":*user.lock().unwrap(),"roles":[],"permissions":{"view_data":true,"send_commands":false,"set_system_time":false,"voice_transmit":false,"camera_publish":false,"sign_checklists":false,"upload_board_data":false,"simulator_settings":false},"command_access":{"allowed_commands":[]},"calibration_access":{"view":false,"edit":false},"disabled":false});
                     // Capture reply BEFORE hold: changing actor/config cannot rewrite old response provenance.
                     let reply=match(method.as_str(),path.as_str()){
                         ("GET","/api/admin/users")=>serde_json::json!([account]),
@@ -428,7 +428,7 @@ fn assert_original_post(server: &Server, path: &str) {
     assert!(!row.headers.contains_key("x-station-control-origin"));
     assert_eq!(
         row.body,
-        serde_json::json!({"username":"target-original","roles":[],"permissions":{"view_data":true,"send_commands":false,"set_system_time":false,"voice_transmit":false,"camera_publish":false,"sign_checklists":false,"upload_board_data":false},"command_access":{"allowed_commands":[]},"calibration_access":{"view":false,"edit":false},"disabled":false})
+        serde_json::json!({"username":"target-original","roles":[],"permissions":{"view_data":true,"send_commands":false,"set_system_time":false,"voice_transmit":false,"camera_publish":false,"sign_checklists":false,"upload_board_data":false,"simulator_settings":false},"command_access":{"allowed_commands":[]},"calibration_access":{"view":false,"edit":false},"disabled":false})
     );
 }
 #[tokio::test(flavor = "current_thread")]
