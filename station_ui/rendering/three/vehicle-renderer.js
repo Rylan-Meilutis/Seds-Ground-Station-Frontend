@@ -1,7 +1,7 @@
 import * as T from './three.module.js';
 import {GLTFLoader} from './GLTFLoader.js';
 import {SoftwareRenderer} from './software-renderer.js';
-import {EARTH_RADIUS_M, validGps, gpsToLocal, recordedPath, visibleSegmentCount, createReplayAssembly, buildVehicle, vehicleGeometry, flightPhaseOf, phaseVisual, buildOverlayGroup, cameraPose, attachMapGestures, replayGestureView, orbitFromPose, sceneControls, replayBearing} from './replay-scene.js';
+import {EARTH_RADIUS_M, validGps, gpsToLocal, recordedPath, visibleSegmentCount, createReplayAssembly, buildVehicle, vehicleGeometry, flightPhaseOf, phaseVisual, buildOverlayGroup, cameraPose, attachMapGestures, replayGestureView, orbitFromPose, sceneControls, replayBearing, pageHidden} from './replay-scene.js';
 // The bundled model stands in for the station's vehicle: with station geometry (data-geometry,
 // GET /api/vehicle/geometry) it is built from that instead, with the same node names.
 const BUNDLED_VEHICLE=/(^|\/)(station-)?assets\/models\/vehicle\.glb([?#]|$)/;
@@ -50,7 +50,9 @@ class VehicleViewer extends HTMLElement {
    const actions={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down','+':'zoom-in','=':'zoom-in','-':'zoom-out',f:'follow',r:'reset',w:'pan-up',s:'pan-down',a:'pan-left',d:'pan-right',q:'rise',e:'descend'};
    const action=actions[e.key];if(action&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();this.cameraAction(action);}
   };
-  this.clock=new T.Timer();this.load();this.renderer.setAnimationLoop(()=>this.frame());
+  // The frame loop runs only while the page shows (none in the background); shown again, it draws.
+  this.onVisibility=()=>{if(!this.renderer)return;this.dirty=true;this.renderer.setAnimationLoop(pageHidden()?null:()=>this.frame());};document.addEventListener('visibilitychange',this.onVisibility);
+  this.clock=new T.Timer();this.load();this.onVisibility();
  }
  attributeChangedCallback(name,old,value){if(old===value)return;if(name==='data-geometry'){this.geometry=vehicleGeometry(value);this.dataset.vehicleSource=this.geometry?.source?.kind||'generic';if(this.renderer){if(this.replayAssembly){this.replaySceneMode=null;this.dirty=true;}else if(BUNDLED_VEHICLE.test(this.getAttribute('src')||''))this.load();}}if(name==='src'&&this.renderer)this.load();if(name==='data-track'){try{this.track=JSON.parse(value);}catch{this.track=null;}this.trackChanged=true;this.dirty=true;}if(name==='data-state'){this.dirty=true;try{this.state=JSON.parse(value);}catch{this.state={};}}if(name==='data-overlays'){let list;try{list=JSON.parse(value);}catch{list=null;}this.overlays=Array.isArray(list)?list.slice(0,16):[];this.overlaysChanged=true;this.dirty=true;}}
  viewDistance(){return this.distance/Math.min(1,Math.max(.1,this.camera.aspect));}
@@ -186,6 +188,6 @@ class VehicleViewer extends HTMLElement {
   const at=this.root.position.toArray(),prev=this.lastRootPosition;if(prev&&Math.hypot(at[0]-prev[0],at[1]-prev[1],at[2]-prev[2])>.5)this.direction=[0,1,2].map(i=>at[i]-prev[i]);this.lastRootPosition=at;
   this.placeCamera();this.controls?.update(this.follow,replayBearing(this.theta));if(this.inViewport!==false)this.renderer.render(this.scene,this.camera);this.updatePositionMarker();this.dirty=false;
  }
- disconnectedCallback(){this.generation++;this.visibilityObserver?.unobserve(this);this.visibilityObserver?.disconnect();this.visibilityObserver=null;this.resize?.disconnect();this.renderer?.setAnimationLoop(null);this.gestures?.stop();this.disposeModel();this.clearFlightScene();this.controls?.element.remove();this.controls=null;this.renderer?.dispose();this.renderer?.domElement.remove();this.status?.remove();this.positionMarker?.remove();this.renderer=null;}
+ disconnectedCallback(){this.generation++;this.visibilityObserver?.unobserve(this);this.visibilityObserver?.disconnect();this.visibilityObserver=null;this.resize?.disconnect();document.removeEventListener('visibilitychange',this.onVisibility);this.renderer?.setAnimationLoop(null);this.gestures?.stop();this.disposeModel();this.clearFlightScene();this.controls?.element.remove();this.controls=null;this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.renderer?.domElement.remove();this.status?.remove();this.positionMarker?.remove();this.renderer=null;}
 }
 if(!customElements.get('gs-vehicle-viewer'))customElements.define('gs-vehicle-viewer',VehicleViewer);

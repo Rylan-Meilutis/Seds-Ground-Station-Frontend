@@ -64,6 +64,8 @@
     window.setGroundMapRuntimeActive = api.setGroundMapRuntimeActive;
     api.setGroundMapCovered = safeMapCallback("api setGroundMapCovered", setGroundMapCovered);
     window.setGroundMapCovered = api.setGroundMapCovered;
+    api.releaseDetachedGroundMap = safeMapCallback("api releaseDetachedGroundMap", releaseDetachedGroundMap);
+    window.releaseDetachedGroundMap = api.releaseDetachedGroundMap;
     api.getGroundMapViewState = safeMapCallback("api getGroundMapViewState", getGroundMapViewState);
     api.applyGroundMapViewState = safeMapCallback("api applyGroundMapViewState", applyGroundMapViewState);
     window.getGroundMapViewState = api.getGroundMapViewState;

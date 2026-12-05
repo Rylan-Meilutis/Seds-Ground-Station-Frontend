@@ -494,6 +494,8 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  let lookAt=[0,0,0],controls=null;
  let frame={t:NaN},rocket=[0,0,0],direction=null,dirty=true,disposed=false,raf=0,width=0,height=0,contextLost=false,terrainToken=0,clipmap=null,clipDirty=false;
  const listeners=[],listen=(target,name,fn,opts)=>{target.addEventListener(name,fn,opts);listeners.push(()=>target.removeEventListener(name,fn,opts));};
+ // Tile loads wait while the page is hidden and stop when the scene is disposed (lifecycle, below).
+ const life=new AbortController();
  const heightAt=(x,z)=>{const h=terrain?.heightAt?.(x,z);return Number.isFinite(h)?h:0;};
  function clearWorld(){for(const child of [...world.children]){world.remove(child);child.traverse(n=>{n.geometry?.dispose();for(const m of Array.isArray(n.material)?n.material:n.material?[n.material]:[]){m.map?.dispose();m.dispose();}});}track=null;overlayGroup=null;pad=null;eventMarkers=null;}
  function phaseColorAt(t){const seg=(options.timeline?.segments||[]).find(s=>t>=s.from&&t<s.to)||(options.timeline?.segments||[]).at(-1);return hexColor(T,PHASE_COLORS[seg?.phase]||PHASE_COLORS.unknown);}
@@ -548,10 +550,11 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
    const extent=Math.min(30000,Math.max(3000,...positions.map(p=>Math.hypot(p[0],p[2])*1.4)));
    // Detail under the camera (terrain.js ImageryClipmap, as the 3D map): with a live tile source and
    // WebGL; a standalone export draws only the tiles it carries.
-   if(!clipmap&&!software&&module.ImageryClipmap&&(options.fetchTile||options.fetchImage)&&!options.terrainBundle?.offline)clipmap=new module.ImageryClipmap(T,{levels:quality==='low'?3:4,onUpdate:()=>{clipDirty=true;request();}});
+   if(!clipmap&&!software&&module.ImageryClipmap&&(options.fetchTile||options.fetchImage)&&!options.terrainBundle?.offline)clipmap=new module.ImageryClipmap(T,{levels:quality==='low'?3:4,paused:pageHidden,onUpdate:()=>{clipDirty=true;request();}});
    clipmap?.configure(origin,{fetchTile:options.fetchTile,fetchImage:options.fetchImage,bundle:options.terrainBundle?.tiles?{tiles:options.terrainBundle.tiles}:undefined});
-   const loaded=await module.loadTerrain(T,origin,{clipmap,extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,fetchTile:options.fetchTile,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096,onUpdate:request});
-   if(disposed||token!==terrainToken||!loaded?.group)return;
+   const loaded=await module.loadTerrain(T,origin,{clipmap,extent_m:extent,fetchJson:options.fetchJson||(path=>fetch(path,{credentials:'same-origin'}).then(r=>r.ok?r.json():Promise.reject(Error(r.status)))),fetchImage:options.fetchImage,fetchTile:options.fetchTile,bundle:options.terrainBundle,maxTriangles:quality==='low'?20000:120000,maxTextureSize:quality==='low'?1024:4096,onUpdate:request,signal:life.signal,gate:()=>whenVisible(life.signal)});
+   // A ground that arrives after the scene was disposed or replaced is freed, its tile loads with it.
+   if(disposed||token!==terrainToken||!loaded?.group){loaded?.dispose?.();return;}
    // The 3D map's light with its ground, so the replay looks like the map.
    const L=module.TERRAIN_LIGHT;if(L){hemi.intensity=L.sky;hemi.groundColor.set(L.ground);sun.intensity=L.sun;sun.position.set(...L.direction);}
    if(terrain?.fallback)terrain.dispose();terrain=loaded;clipmap?.setFloor(loaded.group.userData?.imageryZooms?.at(-1));options.onTerrain?.(loaded);buildWorld();
@@ -647,7 +650,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  listen(canvas,'keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;gestures.stop();const n=Number(e.key);if(n>=1&&n<=6){e.preventDefault();setCameraMode(CAMERA_MODES[n-1]);return;}
   if(e.key==='f'||e.key==='F'){e.preventDefault();toggleFollow();return;}
   const k=e.key;if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','+','=','-'].includes(k)){e.preventDefault();if(k==='ArrowLeft')view.theta-=.15;if(k==='ArrowRight')view.theta+=.15;if(k==='ArrowUp')view.phi=clamp(view.phi-.12,.08,Math.PI-.08);if(k==='ArrowDown')view.phi=clamp(view.phi+.12,.08,Math.PI-.08);if(k==='+'||k==='=')view.distance=Math.max(1,view.distance/1.3);if(k==='-')view.distance=Math.min(2e5,view.distance*1.3);request();}});
- listen(document,'visibilitychange',request);
+ listen(document,'visibilitychange',()=>{if(pageHidden())return;clipmap?.pump();request();});
  listen(canvas,'webglcontextlost',e=>{e.preventDefault();contextLost=true;canvas.dataset.rendered='false';options.onStatus?.('lost');});
  listen(canvas,'webglcontextrestored',()=>{contextLost=false;options.onStatus?.('ready');request();});
  const resize=typeof ResizeObserver==='function'?new ResizeObserver(request):null;resize?.observe(container);
@@ -657,7 +660,7 @@ export function mountFlightScene(T,SoftwareRenderer,container,options={}){
  return {canvas,software,quality,vehicle,scene,camera,setTrack,setOverlays,setStations,setTimeline,update,setCameraMode,reset,zoom,toggleFollow,controls,view,
   setBuildings,get buildings(){return buildings;},get buildingsAttribution(){return buildings?.stats.tiles?buildings.data?.attribution||'':'';},
   get cameraMode(){return view.mode;},get following(){return view.mode!=='orbit';},get terrainSource(){return terrain?.source||'none';},get terrainAttribution(){return terrain?.attribution||'';},get overlayGroup(){return overlayGroup;},get origin(){return origin;},heightAt,
-  dispose(){disposed=true;terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();gestures.stop();for(const remove of listeners)remove();controls.element.remove();clearWorld();terrain?.dispose?.();clipmap?.dispose();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
+  dispose(){disposed=true;life.abort();terrainToken++;buildingsToken++;buildings?.dispose();buildings=null;cancelAnimationFrame(raf);resize?.disconnect();gestures.stop();for(const remove of listeners)remove();controls.element.remove();clearWorld();terrain?.dispose?.();clipmap?.dispose();vehicle.group.traverse(n=>{n.geometry?.dispose();n.material?.dispose?.();});renderer.dispose();renderer.forceContextLoss?.();canvas.remove();}};
 }
 
 // ---------------------------------------------------------------------------
@@ -1081,4 +1084,67 @@ export function sceneControls(container, {onZoom, onFollow, onNorth}) {
     const rotated = Math.abs(((bearing + 540) % 360) - 180) >= 1, nk = rotated ? Math.round(bearing) : 0;
     if (nk !== northKey) {northKey = nk;northGroup.hidden = !rotated;north.firstChild.style.transform = `rotate(${-nk}deg)`;}
   }};
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle, shared by the 3D map (map-3d.js), the flight scene above and
+// <gs-vehicle-viewer> (docs/hidden-page.md, "Leaving the map"): a view draws only on
+// change, at most at its frame rate, never while the page is hidden (tab or
+// app in the background), and stops for good when it is disposed; its tile
+// loads wait while the page is hidden and end when it is disposed. Kept here
+// (not a module of its own) so every station serving replay-scene.js has it.
+
+/** Whether the page is hidden (document.visibilityState). */
+export const pageHidden = () => globalThis.document?.visibilityState === 'hidden';
+
+/** Resolves once the page is visible, or `signal` aborts; no timers while it waits. */
+export function whenVisible(signal) {
+  const doc = globalThis.document;
+  if (!pageHidden() || signal?.aborted || !doc) return Promise.resolve();
+  return new Promise(resolve => {
+    const done = () => {
+      if (pageHidden() && !signal?.aborted) return;
+      doc.removeEventListener('visibilitychange', done);signal?.removeEventListener?.('abort', done);resolve();
+    };
+    doc.addEventListener('visibilitychange', done);signal?.addEventListener?.('abort', done);
+  });
+}
+
+/** Phones draw the 3D views at most this often while something moves (30 fps). */
+export const PHONE_FRAME_MS = 1000 / 30;
+
+/**
+ * Frames on demand, paced: request() asks for one draw(). At most one draw per `minMs` (0: one a
+ * display frame; a display frame that comes too early is skipped, so 30 fps is every other frame
+ * at 60 Hz), none while the page is hidden (a frame asked for meanwhile, and one more, are drawn
+ * when it shows: the browser may have dropped the canvas), none after dispose(). No timers; no
+ * frame callback at all while nothing is asked for. onHidden and onVisible run on those changes
+ * (the views pause and resume their tile loads there). Returns {request(), dispose(), draws, pending}.
+ */
+export function framePacer(draw, {minMs = 0, onHidden, onVisible} = {}) {
+  const doc = globalThis.document, raf = globalThis.requestAnimationFrame, caf = globalThis.cancelAnimationFrame;
+  const now = () => globalThis.performance?.now?.() ?? Date.now();
+  let frame = 0, wanted = false, disposed = false, last = -Infinity;
+  const pacer = {draws: 0, request: () => request(), get pending() {return wanted;},
+    dispose() {disposed = true;wanted = false;stop();doc?.removeEventListener?.('visibilitychange', changed);}};
+  const stop = () => {if (frame) caf?.(frame);frame = 0;};
+  const run = () => {
+    frame = 0;
+    if (disposed || pageHidden() || !wanted) return;
+    // A little early (vsync jitter) still counts as on time.
+    if (now() - last < minMs - 4) {frame = raf(run);return;}
+    wanted = false;last = now();pacer.draws++;draw();
+  };
+  const request = () => {
+    if (disposed) return;
+    wanted = true;
+    if (!frame && !pageHidden() && typeof raf === 'function') frame = raf(run);
+  };
+  const changed = () => {
+    if (disposed) return;
+    if (pageHidden()) {stop();onHidden?.();return;}
+    onVisible?.();request();
+  };
+  doc?.addEventListener?.('visibilitychange', changed);
+  return pacer;
 }

@@ -380,6 +380,35 @@ function setGroundMapPaintPaused(map, paused) {
     map.triggerRepaint();
 }
 
+// Leaving the map tab removes the MapLibre map once its container has left the
+// page: its WebGL context, its tile requests and decoding, its window listeners
+// and gesture hooks all go with it (docs/hidden-page.md, "Leaving the map"). The view is
+// saved first and the next map tab builds a new map from it and the tile
+// caches. A container still in the page (a remount in place) keeps its map.
+function releaseDetachedGroundMap() {
+    if (!groundMap) return false;
+    let container = null;
+    try {
+        container = groundMap.getContainer ? groundMap.getContainer() : null;
+    } catch (e) {
+    }
+    if (container && container.isConnected) return false;
+    try {
+        rememberMapView();
+        persistMapState();
+    } catch (e) {
+    }
+    resetMapObjects();
+    stopTrackingTilePrefetch();
+    try {
+        groundMap.remove();
+    } catch (e) {
+    }
+    groundMap = null;
+    window.__gs26_ground_map = null;
+    return true;
+}
+
 function setGroundMapCovered(covered) {
     mapCoveredBy3d = covered === true;
     applyGroundMapRuntimeActive();

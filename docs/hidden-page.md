@@ -65,6 +65,64 @@ behind it), and when it was
 hidden for one of the dashboard's 2 s checks or longer it also reseeds recent
 history from the station (the connection may have dropped meanwhile).
 
+## Leaving the map
+
+The Map (2D or 3D) and the 3D replay stop all of their work when they are not
+on screen, and the 3D views draw no more than they must while they are.
+
+**While shown.** The 3D map, the flight replay scene and the saved-recording
+viewer draw on demand (no continuous loop): a frame when something changed or
+moves, at most 30 a second on phones (a display frame that comes too early is
+skipped, so 30 fps is every other frame at 60 Hz), with tile uploads bounded per
+frame (the camera's imagery levels take a few tiles a frame; on phones the
+3D map's ground textures are uploaded at most once a second while their tiles
+arrive). A ground texture's colour match (its tone) is gathered from its tiles
+as they arrive, into a 48 px CPU canvas, so the whole texture is never read
+back: with software WebGL each read stalled the page for 0.8 to 1.6 s, three
+times per ground. The shared pacing is `framePacer` in
+`station_ui/rendering/three/replay-scene.js`.
+
+**Hidden** (tab or app in the background): no frame is drawn and no new imagery
+tile is asked for; a frame asked for meanwhile, and one more, are
+drawn when the page shows, and the loads continue where they were. A data
+update while hidden (a new flight track) only replaces its objects.
+
+**Left** (another page opened): the 3D view is disposed: its frames, its ground
+and camera-detail tile loads (stopped, including a ground still loading; tile
+bytes already fetched stay in the app's tile cache for the next view), buildings,
+WebGL context (`forceContextLoss`), observers and listeners. The 2D map's
+MapLibre instance is removed (`releaseDetachedGroundMap` in
+`static/ground_map/07_follow_camera.js`, once its container has left the page):
+its WebGL context, tile requests and decoding, gesture hooks and window
+listeners go with it, after the view is saved. The flight replay panel disposes
+its player and scene; the saved-recording viewer stops its frame loop and
+releases its context. Going back to the Map builds both maps again from the
+saved view and the tile caches (no tile is asked for again).
+
+What keeps running by design: the map tile pre-cache's area phase continues
+when the map is left, paced at about 8 tiles a second
+([map-tile-precache.md](map-tile-precache.md)); and a few listeners installed
+once per page (the map runtime's error guard and no-select guard, the map tab's
+size guard, the compass, the standalone replay loader's object-URL cleanup),
+which do nothing without a map and do not pile up per visit.
+
+`node tests/map-teardown-browser.mjs` (after building the web bundle) checks
+this at 430x932 against a synthetic station (slow imagery tiles, heightmaps,
+buildings, the nominal 10k flight): it opens the Map in 3D and leaves while the
+ground is still loading, opens it again fully loaded, hides and shows the page,
+plays a recording on the 3D replay page with the flight replay mounted, and
+returns to the Map. After each visit a 5 s window on Actions must show no
+animation frame, timer or observer from map or 3D code, no WebGL call, no tile
+(other than the pre-cache's, within its pace), terrain or buildings request, no
+worker message, no image decode, no listener left by the visit and page
+evaluate round trips under 50 ms; while hidden the map draws and uploads
+nothing; no texture canvas is read back while the views load; and the 3D view
+comes back. `MAP_TEARDOWN_BROWSER=webkit` runs it in Playwright's WebKit
+(`WEBKIT_BINARY` for its executable); `MAP_TEARDOWN_REPORT=1` prints every
+failed check and goes on (a before/after measurement). `tests/frame-pacer.test.mjs`
+covers the pacing and `tests/terrain.test.mjs` the tile-based tones and the
+loads that wait while hidden and stop when the view goes away.
+
 ## Tests
 
 - `src/app_visibility.rs`: reasons, the events that set them, and what each
@@ -77,3 +135,5 @@ history from the station (the connection may have dropped meanwhile).
 - `tests/native-page-visibility.test.cjs`: the page bridge (reporting the
   webview's state, overriding `visibilityState`, firing `visibilitychange`
   only on real changes).
+- `tests/map-teardown-browser.mjs`, `tests/frame-pacer.test.mjs`: the maps and
+  the 3D replay while hidden and after leaving (see "Leaving the map").

@@ -297,7 +297,8 @@ function tileLoader(opts) {
       if (value) return await bundleImage(value).catch(() => null);
       if (!(opts.fetchImage || opts.fetchTile || opts.fetchTileBytes) || opts.bundle?.offline) return null;
     }
-    if (opts.fetchTileBytes) return await decodeTileBytes(await cache.load(TileCache.key('imagery', opts.cacheVersion, z, x, y), () => opts.fetchTileBytes(z, x, y)));
+    // A view gone (opts.signal) decodes nothing more: the bytes stay in the cache for the next one.
+    if (opts.fetchTileBytes) {const bytes = await cache.load(TileCache.key('imagery', opts.cacheVersion, z, x, y), () => opts.fetchTileBytes(z, x, y));return opts.signal?.aborted ? null : await decodeTileBytes(bytes);}
     if (opts.fetchTile) return await opts.fetchTile(z, x, y);
     return opts.fetchImage ? await opts.fetchImage(`/tiles/${z}/${x}/${y}.jpg`) : null;
   };
@@ -392,6 +393,9 @@ function imageryLayer(T, plan, material, opts, state, slot) {
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace; texture.anisotropy = 4;
   const layer = {plan, canvas, ctx, texture, material, slot, drawn: 0, attached: false, prefilled: false, done: false};
+  // The layer's colour (TONE) is gathered from its tiles as they arrive, into a TONE.grid square
+  // CPU canvas: reading it back costs nothing, never the texture canvas (see readTone).
+  if (opts.tone !== false) {const cv = makeCanvas(opts, TONE.grid, TONE.grid);layer.toneCtx = cv?.getContext?.('2d', {willReadFrequently: true}) || null;}
   layer.show = () => {
     if (state.disposed) return;
     if (!layer.attached) {material.map = texture; material.color.set(0xffffff); material.needsUpdate = true; layer.attached = true; state.textures.push(texture); if (slot) {slot.texture = texture; slot.attached = true;}}
@@ -429,14 +433,19 @@ async function paintImagery(layer, opts, state) {
   const queue = plan.tiles.map(t => ({t, tries: 0}));
   const maxTries = Number.isFinite(opts.tileRetries) ? opts.tileRetries : TERRAIN_DEFAULTS.tileRetries;
   const retryMs = Number.isFinite(opts.tileRetryMs) ? opts.tileRetryMs : TERRAIN_DEFAULTS.tileRetryMs;
+  const toneScale = TONE.grid / plan.width;
   const worker = async () => {
     while (next < queue.length && !state.disposed) {
+      // While the page is hidden no tile is asked for (opts.gate: the view's whenVisible).
+      if (opts.gate) {await opts.gate();if (state.disposed) break;}
       const job = queue[next++], [z, x, y] = job.t;
       if (job.tries) await new Promise(r => setTimeout(r, retryMs));
       let image = null;
       try {image = await load(z, x, y);} catch {if (++job.tries < maxTries) queue.push(job);continue;}
-      if (!image || state.disposed) continue;
-      ctx.drawImage(image, (x * 256 - plan.x0) * plan.scale, (y * 256 - plan.y0) * plan.scale, 256 * plan.scale + .5, 256 * plan.scale + .5);
+      if (!image || state.disposed) {image?.close?.();continue;}
+      const px = (x * 256 - plan.x0) * plan.scale, py = (y * 256 - plan.y0) * plan.scale, side = 256 * plan.scale;
+      ctx.drawImage(image, px, py, side + .5, side + .5);
+      layer.toneCtx?.drawImage(image, px * toneScale, py * toneScale, side * toneScale + .5, side * toneScale + .5);
       image.close?.();
       layer.drawn++;
       if (!layer.attached || flushMs <= 0) flush(); else timer ||= setTimeout(flush, flushMs);
@@ -693,6 +702,7 @@ export function toneFit(sums) {
 }
 /** The tone that makes `src` (a tone grid) look like `ref` in its tone `refTone`, or null. */
 export function toneOf(ref, src, refTone = NO_TONE) {return ref && src ? toneFit(toneSums(ref, src, refTone)) : null;}
+const toneCanvases = new WeakMap();
 /**
  * Reads a drawn canvas or image into a tone grid (null where it cannot be read: tests, a tainted image).
  * The grid canvas is a CPU one (willReadFrequently): reading back a GPU canvas waits for every
@@ -701,11 +711,19 @@ export function toneOf(ref, src, refTone = NO_TONE) {return ref && src ? toneFit
  */
 function readTone(source, plan, opts, n = TONE.grid) {
   try {
-    const cv = makeCanvas(opts, n, n), ctx = cv?.getContext?.('2d', {willReadFrequently: true});
+    // One small CPU canvas per size and source of canvases, reused for every tile.
+    let byN = toneCanvases.get(opts);if (!byN) toneCanvases.set(opts, byN = new Map());
+    let ctx = byN.get(n);
+    if (ctx === undefined) {ctx = makeCanvas(opts, n, n)?.getContext?.('2d', {willReadFrequently: true}) || null;byN.set(n, ctx);}
     if (!ctx?.getImageData) return null;
     ctx.clearRect(0, 0, n, n);ctx.drawImage(source, 0, 0, n, n);
     return toneGridOf(plan, n, ctx.getImageData(0, 0, n, n).data);
   } catch {return null;}
+}
+
+/** A ground texture's tone grid from the tiles drawn into it (its toneCtx), or null. */
+function layerTone(layer) {
+  try {return layer.toneCtx?.getImageData ? toneGridOf(layer.plan, TONE.grid, layer.toneCtx.getImageData(0, 0, TONE.grid, TONE.grid).data) : null;} catch {return null;}
 }
 
 /**
@@ -720,7 +738,7 @@ function linkGround(chain, ref, origin, opts) {
   const sync = () => {
     const before = JSON.stringify([...toneFor.values()]);
     // opts.tone === false: each texture keeps its own colour (tests/map-3d-lod-browser.mjs tells zooms by colour).
-    if (opts.tone !== false) for (const c of live) if (c.layer.done && c.layer.drawn > 0 && !c.layer.tone) c.layer.tone = readTone(c.layer.canvas, c.layer.plan, opts);
+    if (opts.tone !== false) for (const c of live) if (c.layer.done && c.layer.drawn > 0 && !c.layer.tone) c.layer.tone = layerTone(c.layer);
     const at = live.findIndex(c => c.layer === ref);
     toneFor.clear();
     if (at >= 0) {
@@ -888,7 +906,8 @@ export class ImageryClipmap {
   }
   pump() {
     const max = Math.max(1, this.opts.concurrency ?? TERRAIN_DEFAULTS.concurrency);
-    while (this.running < max && this.queue.length && !this.disposed) {
+    // opts.paused(): the page is hidden; pump() again when it shows (map-3d.js).
+    while (this.running < max && this.queue.length && !this.disposed && !this.opts.paused?.()) {
       const job = this.queue.shift();
       if (job.level.plan !== job.plan || job.level.drawn.has(`${job.tile[3]}/${job.tile[2]}`)) continue;
       this.running++;this.stats.requested++;
@@ -1174,7 +1193,7 @@ function result(T, group, heightAt, source, attribution, state) {
     /** The imagery drawn so far ({plan, canvas}): what the next ground starts from (opts.previousImagery). */
     imagerySources: () => (state.layers || []).filter(l => l.drawn > 0 || l.prefilled).map(l => ({plan: l.plan, canvas: l.canvas})),
     dispose() {
-    state.disposed = true;
+    state.disposed = true;state.unlisten?.();
     for (const slot of state.imagery || []) {slot.attached = false; slot.texture = null;}
     group.traverse(o => {o.geometry?.dispose?.(); const m = o.material; for (const x of Array.isArray(m) ? m : m ? [m] : []) x.dispose?.();});
     for (const t of state.textures) t.dispose();
@@ -1210,6 +1229,10 @@ export function placeholderTerrain(T, origin, centre) {
  */
 export async function loadTerrain(T, origin, opts = {}) {
   const state = {disposed: false, textures: []};
+  // opts.signal (AbortSignal): the view went away; its tile loads stop (the caller disposes the result).
+  const abort = () => {state.disposed = true;};
+  if (opts.signal?.aborted) abort();
+  else if (opts.signal?.addEventListener) {opts.signal.addEventListener('abort', abort, {once: true});state.unlisten = () => opts.signal.removeEventListener('abort', abort);}
   const valid = Array.isArray(origin) && origin.length >= 3 && origin.slice(0, 3).every(Number.isFinite);
   const pad = valid ? origin : [0, 0, 0];
   const fallbackHeight = flatHeightAt(pad);
@@ -1367,7 +1390,7 @@ export async function loadTerrain(T, origin, opts = {}) {
     return result(T, genericGround(T, centreAt, fallbackHeight), fallbackHeight, 'generic', '', state);
   } catch {
     try {return result(T, genericGround(T, centreAt, fallbackHeight), fallbackHeight, 'generic', '', state);}
-    catch {return {group: null, heightAt: fallbackHeight, source: 'generic', attribution: '', ready: Promise.resolve(), dispose() {}};}
+    catch {state.unlisten?.();return {group: null, heightAt: fallbackHeight, source: 'generic', attribution: '', ready: Promise.resolve(), dispose() {}};}
   }
 }
 

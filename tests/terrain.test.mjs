@@ -411,6 +411,54 @@ console.log('PASS bounded triangles, tiles and texture sizes');
   console.log('PASS tone reads: from CPU canvases, never a GPU read-back per tile');
 }
 
+// ---- a ground texture's tone comes from its tiles as they arrive, never from reading the texture
+// canvas back (a whole-texture GPU read-back: 0.8-1.6 s a texture with software WebGL on a phone)
+{
+  const made = [], reads = [], textureReads = [];
+  const canvas = (w2, h2) => {
+    const c = {width: w2, height: h2, options: null};
+    c.getContext = (kind, o) => {c.options = o;return {clearRect() {}, fillRect() {}, set fillStyle(v) {},
+      drawImage: src => {if (made.includes(src) && src.width > TONE.grid && w2 <= TONE.grid) textureReads.push([src.width, w2]);},
+      getImageData: (x, y, w3, h3) => {reads.push([w2, c.options]);return {data: new Uint8Array(w3 * h3 * 4).fill(255)};}};};
+    made.push(c);return c;
+  };
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 129, () => 900)}, fetchTile: async () => ({width: 256, height: 256}), createCanvas: canvas, maxTiles: 4, nearMaxTiles: 4});
+  await t.ready;
+  assert.deepEqual(textureReads, [], 'no texture canvas is drawn into a tone canvas');
+  assert(reads.length >= 2 && reads.every(([w, o]) => w === TONE.grid && o?.willReadFrequently === true), `tones read from the small CPU canvases only (${JSON.stringify(reads)})`);
+  t.dispose();
+  console.log('PASS ground tones: from each texture\'s tiles into a small CPU canvas, no texture read-back');
+}
+
+// ---- a view that goes away stops its ground's tile loads; a hidden page asks for no tile until it shows
+{
+  const asked = [], canvas = (w2, h2) => ({width: w2, height: h2, getContext: () => ({fillRect() {}, drawImage() {}, clearRect() {}, set fillStyle(v) {}, getImageData: (x, y, w, h) => ({data: new Uint8Array(w * h * 4)})})});
+  const life = new AbortController();
+  let open = null;const gate = () => open || new Promise(() => {});
+  const fetchTile = async (z, x, y) => {asked.push(z);await new Promise(r => setTimeout(r, 2));return {width: 256, height: 256, close() {}};};
+  const t = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 129, () => 900)}, fetchTile, createCanvas: canvas, signal: life.signal, gate});
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(asked.length, 0, 'hidden: no tile is asked for');
+  open = Promise.resolve();
+  // Shown: the waiting loads go on once the gate answers again (a new gate promise each tile).
+  const t2 = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 129, () => 900)}, fetchTile, createCanvas: canvas, signal: life.signal, gate});
+  for (let i = 0; i < 100 && asked.length < 6; i++) await new Promise(r => setTimeout(r, 2));
+  assert(asked.length >= 6, `shown: tiles are asked for (${asked.length})`);
+  life.abort();
+  await new Promise(r => setTimeout(r, 20));
+  const atAbort = asked.length;
+  await new Promise(r => setTimeout(r, 60));
+  assert(asked.length <= atAbort, `aborted: no more tiles (${atAbort} -> ${asked.length})`);
+  const total = (await t2.ready).reduce((a, b) => a + b, 0);
+  assert(total < 36 + 16 + 64, `the aborted ground stopped short (${total} tiles drawn)`);
+  t.dispose();t2.dispose();
+  // An already aborted signal loads nothing at all.
+  asked.length = 0;
+  const t3 = await loadTerrain(T, pad, {bundle: {heightmap: syntheticDoc(pad[0], pad[1], 12000, 129, () => 900)}, fetchTile, createCanvas: canvas, signal: life.signal});
+  await t3.ready;assert.equal(asked.length, 0, 'aborted before: no tile');t3.dispose();
+  console.log('PASS ground tile loads wait while the page is hidden and stop when the view goes away');
+}
+
 // ---- a tile request that never answers holds no loader: given up, asked for again (the iOS stall)
 {
   const asked = new Map();let hang = true;
