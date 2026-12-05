@@ -1051,7 +1051,7 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         flags.push(Flag::new(
             "simulated",
             "info",
-            "HITL or simulator data: excluded from the motor fit by default",
+            "Simulated data source (simulated firmware or flight sim): excluded from the motor fit by default",
         ));
     }
     let status = if coverage.daq_sd || coverage.htfp_sd {

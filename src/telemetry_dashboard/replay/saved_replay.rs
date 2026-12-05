@@ -181,9 +181,11 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         out.push(Banner {
             kind: "hitl",
             text: format!(
-                "HITL — hardware in the loop, simulated flight{}.",
+                "HITL — hardware in the loop{}.",
+                // Real hardware data unless the FC flew the ground-test
+                // replay (or the provenance banner below says simulated).
                 if ctx.hitl_replay {
-                    " with the ground-test replay"
+                    ": the FC flew the ground-test replay (SIMULATED flight data)"
                 } else {
                     ""
                 }

@@ -5,9 +5,13 @@
 //! recording from `/api/flight_review/recording/{id}`, with the motor and
 //! flight export bundles.
 //!
-//! HITL, firmware-simulation and replayed (integrated ground test) data is
-//! always marked SIMULATED. In an integrated ground test the stand's real
-//! motor and the FC's replayed flight are shown side by side, each labelled.
+//! The station decides what is SIMULATED (`simulated`, `motor_simulated`,
+//! `flight_simulated`), the notice text (`simulated_notice`) and the mode's
+//! name (`mode_label`); this view renders them as given and never decides
+//! from a mode id (HITL on hardware is real data; a simulated source or the
+//! integrated ground test's replayed flight is not). In an integrated ground
+//! test the stand's real motor and the FC's replayed flight are shown side by
+//! side, each labelled.
 use super::burn_report_view::{Flag, Report, encode_segment, severity_class};
 use super::layout::ThemeConfig;
 use dioxus::prelude::*;
@@ -141,9 +145,13 @@ pub(crate) struct LiveCapture {
 #[serde(default)]
 pub(crate) struct LiveReview {
     pub mode: String,
+    pub mode_label: String,
     pub igt_active: bool,
     pub firmware_sim: bool,
     pub simulated: bool,
+    pub motor_simulated: bool,
+    pub flight_simulated: bool,
+    pub simulated_notice: Option<String>,
     pub show_motor: bool,
     pub show_flight: bool,
     pub capture: Option<LiveCapture>,
@@ -161,8 +169,12 @@ pub(crate) struct RecordingReview {
     pub label: String,
     pub mode: Option<String>,
     pub provenance: Option<String>,
+    pub mode_label: String,
     pub integrated_ground_test: bool,
     pub simulated: bool,
+    pub motor_simulated: bool,
+    pub flight_simulated: bool,
+    pub simulated_notice: Option<String>,
     pub from_ms: Option<i64>,
     pub to_ms: Option<i64>,
     pub data_from_ms: Option<i64>,
@@ -188,14 +200,14 @@ fn opt(v: Option<f64>, digits: usize, unit: &str) -> String {
     v.map_or_else(|| "—".to_owned(), |v| format!("{v:.digits$} {unit}"))
 }
 
-fn mode_label(mode: &str) -> &'static str {
-    match mode {
-        "normal" => "Normal (flight)",
-        "hitl" => "HITL",
-        "test_fire" => "Test fire",
-        "testing" => "Testing",
-        "integrated_ground_test" => "Integrated ground test",
-        _ => "Unknown mode",
+/// The station's name for the mode; the raw id when it sends none.
+fn mode_text(label: &str, mode: Option<&str>) -> String {
+    if !label.is_empty() {
+        label.to_owned()
+    } else {
+        mode.filter(|m| !m.is_empty())
+            .unwrap_or("Unknown mode")
+            .to_owned()
     }
 }
 
@@ -573,7 +585,7 @@ pub(crate) fn MotorSection(
         section { "data-review-section": "motor", style: "display:grid;gap:8px;border:1px solid {theme.border_soft};border-radius:10px;padding:10px;min-width:0;",
             h3 { style: "margin:0;", "{heading}" if simulated { {sim_badge(&theme)} } }
             if simulated {
-                p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "Simulated data (HITL, firmware simulation or simulator): not a measurement of the motor." }
+                p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "Simulated data source: not a measurement of the motor." }
             }
             match motor {
                 None => rsx! { p { role: "status", style: "margin:0;color:{theme.text_muted};", "No load-cell, chamber or tank data yet." } },
@@ -698,7 +710,8 @@ pub(crate) fn ReviewSections(
     show_motor: bool,
     show_flight: bool,
     igt: bool,
-    simulated: bool,
+    motor_simulated: bool,
+    flight_simulated: bool,
     motor: Option<MotorView>,
     flight: Option<FlightSummary>,
 ) -> Element {
@@ -710,8 +723,8 @@ pub(crate) fn ReviewSections(
     } else {
         ("Motor".to_owned(), "Flight summary".to_owned())
     };
-    // In an integrated ground test the motor is real even though the flight is not.
-    let motor_simulated = simulated && !igt;
+    // The station's per-section flags: in an integrated ground test the motor
+    // is real even though the flight is not.
     rsx! {
         div { "data-review-layout": if igt { "two-body" } else { "single" },
             style: if igt { "display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:10px;align-items:start;" } else { "display:grid;gap:10px;" },
@@ -719,7 +732,7 @@ pub(crate) fn ReviewSections(
                 MotorSection { theme: theme.clone(), motor, simulated: motor_simulated, heading: motor_heading }
             }
             if show_flight {
-                FlightSection { theme: theme.clone(), flight, simulated: simulated || igt, heading: flight_heading }
+                FlightSection { theme: theme.clone(), flight, simulated: flight_simulated, heading: flight_heading }
             }
         }
     }
@@ -872,15 +885,18 @@ pub(crate) fn RecordingReviewView(
                 None => rsx! { p { role: "status", "Computing the summary…" } },
                 Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot review this recording: {super::igt::refusal(&e)}" } },
                 Some(Ok(r)) => {
-                    let mode = r.mode.as_deref().map(mode_label).unwrap_or("Unknown mode");
+                    let mode = mode_text(&r.mode_label, r.mode.as_deref());
                     let default_from = r.motor.as_ref().and_then(|m| m.window_from_ms);
                     let default_to = r.motor.as_ref().and_then(|m| m.window_to_ms);
                     rsx! {
                         p { style: "margin:0;color:{theme.text_muted};", "{r.label} · {mode} · {r.source_kind}" if r.simulated { {sim_badge(&theme)} } }
+                        if let Some(notice) = &r.simulated_notice {
+                            p { role: "status", "data-review-notice": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "{notice}" }
+                        }
                         if r.motor.is_none() && r.flight.is_none() {
                             p { role: "status", "No motor or flight data in this recording." }
                         }
-                        ReviewSections { theme: theme.clone(), show_motor: r.motor.is_some(), show_flight: r.flight.is_some(), igt: r.integrated_ground_test, simulated: r.simulated, motor: r.motor.clone(), flight: r.flight.clone() }
+                        ReviewSections { theme: theme.clone(), show_motor: r.motor.is_some(), show_flight: r.flight.is_some(), igt: r.integrated_ground_test, motor_simulated: r.motor_simulated, flight_simulated: r.flight_simulated, motor: r.motor.clone(), flight: r.flight.clone() }
                         if r.motor.is_some() || r.flight.is_some() {
                             ExportControls { key: "{r.id}", theme: theme.clone(), recording: r.id.clone(), default_from_ms: default_from, default_to_ms: default_to, motor: r.motor.is_some(), flight: r.flight.is_some() }
                         }
@@ -922,23 +938,21 @@ pub(crate) fn LiveReviewView(
                 None => rsx! { p { role: "status", "Reading the station…" } },
                 Some(Err(e)) => rsx! { p { role: "status", class: "gs-notice gs-notice--warn", "Cannot read the motor and flight summary: {super::igt::refusal(&e)}" } },
                 Some(Ok(l)) => {
-                    let mode = mode_label(&l.mode);
+                    let mode = mode_text(&l.mode_label, Some(&l.mode));
                     rsx! {
                         p { style: "margin:0;color:{theme.text_muted};",
                             "{mode}" if l.firmware_sim { " · simulated firmware" }
                             if l.simulated { {sim_badge(&theme)} }
                         }
-                        if l.igt_active {
-                            p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "Integrated ground test: the motor section is the stand's real burn; the flight summary is the FC's SIMULATED replayed flight." }
-                        } else if l.mode == "hitl" {
-                            p { role: "status", class: "gs-notice gs-notice--warn", style: "margin:0;", "HITL: every value here is SIMULATED." }
+                        if let Some(notice) = &l.simulated_notice {
+                            p { role: "status", "data-review-notice": "", class: "gs-notice gs-notice--warn", style: "margin:0;", "{notice}" }
                         }
                         match &l.capture {
                             Some(c) => rsx! { p { style: "margin:0;", strong { "Live: " } "{c.label}" if c.open { " (recording)" } else { " (closing)" } } },
                             None => rsx! { p { style: "margin:0;color:{theme.text_muted};", "No launch capture open. The live summary starts at Launch." } },
                         }
                         if l.capture.is_some() {
-                            ReviewSections { theme: theme.clone(), show_motor: l.show_motor, show_flight: l.show_flight, igt: l.igt_active, simulated: l.simulated, motor: l.motor.clone(), flight: l.flight.clone() }
+                            ReviewSections { theme: theme.clone(), show_motor: l.show_motor, show_flight: l.show_flight, igt: l.igt_active, motor_simulated: l.motor_simulated, flight_simulated: l.flight_simulated, motor: l.motor.clone(), flight: l.flight.clone() }
                         }
                         if !l.show_motor && !l.show_flight {
                             p { "This mode shows neither section." }

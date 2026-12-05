@@ -41,11 +41,25 @@ fn flight(simulated: bool) -> FlightSummary {
     .unwrap()
 }
 
+/// A live review as the station sends it: `simulated` is a simulated data
+/// source, `igt` the replayed flight; the station's flags, notice and mode
+/// label (GroundStation26 `flight_review/labels.rs`).
 fn live(mode: &str, igt: bool, show_motor: bool, show_flight: bool, simulated: bool) -> LiveReview {
+    let notice = if simulated {
+        Some("Simulated data source (firmware sim): every value here is SIMULATED.".to_owned())
+    } else if igt {
+        Some("Replayed flight: the motor section is the stand's real burn; the flight summary is the FC's SIMULATED replay of recorded flight data.".to_owned())
+    } else {
+        None
+    };
     LiveReview {
         mode: mode.into(),
+        mode_label: format!("{mode} (station label)"),
         igt_active: igt,
-        simulated,
+        simulated: simulated || igt,
+        motor_simulated: simulated,
+        flight_simulated: simulated || igt,
+        simulated_notice: notice,
         show_motor,
         show_flight,
         capture: Some(LiveCapture {
@@ -54,8 +68,8 @@ fn live(mode: &str, igt: bool, show_motor: bool, show_flight: bool, simulated: b
             open: true,
             window_start_ms: 0,
         }),
-        motor: show_motor.then(|| motor(simulated && !igt)),
-        flight: show_flight.then(|| flight(simulated)),
+        motor: show_motor.then(|| motor(simulated)),
+        flight: show_flight.then(|| flight(simulated || igt)),
         ..LiveReview::default()
     }
 }
@@ -159,28 +173,48 @@ fn sections_render_per_mode() {
             && page.contains("Drogue deploy")
             && !page.contains("SIMULATED")
     );
-    // HITL: both, every value SIMULATED.
-    let page = render_live(live("hitl", false, true, true, true));
+    // HITL with no simulator on: both sections, real (no SIMULATED badge or
+    // notice: the mode alone is not simulation).
+    let page = render_live(live("hitl", false, true, true, false));
     assert!(
         page.contains("data-review-section=\"motor\"")
             && page.contains("data-review-section=\"flight\"")
     );
     assert!(
-        page.contains("HITL: every value here is SIMULATED.")
-            && page.contains("Simulated data (HITL")
+        !page.contains("SIMULATED")
+            && !page.contains("data-review-simulated")
+            && !page.contains("data-review-notice"),
+        "{page}"
+    );
+    assert!(
+        page.contains("hitl (station label)"),
+        "the station's mode label"
     );
     assert!(page.contains("data-review-layout=\"single\""));
+    // A simulated source (here simulated firmware): the station's notice and
+    // both sections SIMULATED, in HITL as in any mode.
+    let page = render_live(live("hitl", false, true, true, true));
+    assert!(
+        page.contains("Simulated data source (firmware sim): every value here is SIMULATED.")
+            && page.contains("Simulated data source: not a measurement of the motor.")
+    );
+    assert_eq!(
+        page.matches("data-review-simulated").count(),
+        3,
+        "header, motor, flight"
+    );
     // Integrated ground test: the real stand beside the simulated flight.
-    let page = render_live(live("integrated_ground_test", true, true, true, true));
+    let page = render_live(live("integrated_ground_test", true, true, true, false));
     assert!(page.contains("data-review-layout=\"two-body\""), "{page}");
     assert!(
         page.contains("Stand: motor burn (real)")
             && page.contains("Rocket: SIMULATED replayed flight")
     );
     assert!(
-        !page.contains("Simulated data (HITL"),
+        !page.contains("not a measurement of the motor"),
         "the stand's motor is real"
     );
+    assert!(page.contains("Replayed flight: the motor section is the stand"));
     assert!(page.contains("DRY-RUN: not fired"));
     // Nothing open yet.
     let page = render_live(LiveReview {
@@ -198,6 +232,7 @@ fn recording_review_renders_sections_and_exports() {
         source_kind: "capture".into(),
         label: "Test fire".into(),
         mode: Some("test_fire".into()),
+        mode_label: "Test fire".into(),
         motor: Some(motor(false)),
         ..RecordingReview::default()
     };
@@ -242,10 +277,14 @@ fn write_review_snapshots() {
             live("test_fire", false, true, false, false),
         ),
         ("live-normal", live("normal", false, false, true, false)),
-        ("live-hitl", live("hitl", false, true, true, true)),
+        ("live-hitl", live("hitl", false, true, true, false)),
+        (
+            "live-hitl-firmware-sim",
+            live("hitl", false, true, true, true),
+        ),
         (
             "live-igt",
-            live("integrated_ground_test", true, true, true, true),
+            live("integrated_ground_test", true, true, true, false),
         ),
     ] {
         std::fs::write(dir.join(format!("{name}.html")), page(render_live(l))).unwrap();

@@ -391,8 +391,13 @@ impl LocalStation {
         let flight = recorded
             .as_ref()
             .map_or(Value::Null, |r| r["flight"].clone());
-        json!({"mode": mode, "igt_active": mode == "integrated_ground_test", "firmware_sim": false,
-            "simulated": recorded.as_ref().and_then(|r| r["simulated"].as_bool()).unwrap_or(false),
+        // The recorded review's own simulated flags, notice and mode label.
+        let field = |key: &str| recorded.as_ref().map_or(Value::Null, |r| r[key].clone());
+        let flag = |key: &str| field(key).as_bool().unwrap_or(false);
+        json!({"mode": mode, "mode_label": field("mode_label").as_str().unwrap_or_default(),
+            "igt_active": flag("integrated_ground_test") || mode == "integrated_ground_test", "firmware_sim": false,
+            "simulated": flag("simulated"), "motor_simulated": flag("motor_simulated"), "flight_simulated": flag("flight_simulated"),
+            "simulated_notice": field("simulated_notice"),
             "show_motor": !motor.is_null() || matches!(mode.as_str(), "test_fire" | "integrated_ground_test"),
             "show_flight": !flight.is_null() || matches!(mode.as_str(), "normal" | "hitl" | "integrated_ground_test"),
             "capture": null, "motor": motor, "flight": flight,

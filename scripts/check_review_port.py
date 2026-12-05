@@ -27,6 +27,7 @@ COPIES = {
     "plot.rs": ("backend/src/flight_review/plot.rs", None),
     "thrust.rs": ("backend/src/burn_report/thrust.rs", None),
     "thrust_load.rs": ("backend/src/thrust_load.rs", None),
+    "labels.rs": ("backend/src/flight_review/labels.rs", None),
     "merge.rs": ("backend/src/burn_report/merge.rs", None),
     "phases.rs": ("backend/src/burn_report/phases.rs", None),
     "tank_source.rs": ("backend/src/tank_source.rs", None),

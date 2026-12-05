@@ -687,14 +687,26 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recovery` | → `{recovery_marker_supported, clock_reset_request_supported, reset, clock, synchronized, clock_known?, persistence_error?, station, events[]}` | recovery marker | view_data | H |
 | POST | `/api/recovery/reached` | `{launch_session}` → `Event` | recovery marker | send_commands | M |
 | GET | `/api/recovery/export.{kind}` | `kind` = `csv` or `json`: `/api/recovery/export.csv`, `/api/recovery/export.json` | Recordings → exports | view_data | M |
-| GET | `/api/flight_review/live` | → `LiveReview` | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview` | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
+| GET | `/api/flight_review/live` | → `LiveReview`; the simulated marking below | Flight review | view_data | M |
+| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview`; the simulated marking below | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
 | GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms` (optional window), `raster` (default `true`; `false` leaves the PNG charts and PDF report out; the UI does not send it, and an offline replay answers as the station does with `false`); ZIP | Flight review | view_data | M |
 | GET | `/api/burn_reports` | → `List` | Burn reports | view_data | M |
 | GET | `/api/burn_reports/{id}` | → `Report`: the computed motor data, including `tank_psi_max`, `environment` `{fill_kg, tank_psi_at_ignition, n2o_temp_c, n2o_temp_source, ambient_c, ambient_pa, ambient_source}`, `phases` (see "Burn phases" below), `coverage.htfp_sd`/`htfp_rows` and `coverage.htfp_live`/`htfp_live_rows` (the HTFP live stream `HTFP_LIVE`: the lowest-priority load-cell source and the HTFP PT trace until the HTFP SD file is merged), `kg50_absent` (no calibrated KG50: thrust from KG1000 alone, `fill_at_ignition_kg`, `fill_after_kg`, `propellant_consumed_kg`, `isp_s`, the O/F split, `environment.fill_kg` and `predicted` null; flag `kg50_absent`), `trace_sources` `{kg1000, kg50, tank, chamber}` (each a list of `daq_sd\|htfp_sd\|daq_telemetry\|valve_board_telemetry\|htfp_live`; the view shows it as "Trace sources"), `tank_pressure_source` `{source: valve_board\|htfp\|none, reason, valve_board, htfp, secondary, tank_pt_suspect}` (health `healthy\|absent\|disabled_at_source\|sensor_fault\|railed\|floating\|flat`) and `tank_secondary_curve` (one tank PT per fire, the same rule and fields as the live ingest's `tank_pressure_source`; the capture manifest's `details.tank_pressure_source` repeats it and the Recordings panel shows it), `chamber_pressure_source` `{source: daq\|htfp\|none, reason, daq, htfp, secondary, chamber_pt_suspect}` (health `healthy\|absent\|not_installed\|disabled_at_source\|no_signal\|over_range\|invalid`) and `chamber_secondary_curve` (one chamber PT per fire: the DAQ's when installed and healthy, else the HTFP PT in its `chamber` role; `chamber`/`chamber_curve` come from the chosen one; `details.chamber_pressure_source` repeats it; the burn report view and the Recordings panel show it as the tank source is shown) | Burn reports; the Motor & flight tab (`/api/flight_review/...` carries the same `report`) | view_data | M |
 | GET | `/api/fire_archive` | → `Archive`: each fire also carries `tank_psi_max`, `chamber_peak_psi`, `phases` and the served `environment` (contract fixture `fire-archive/list`) | Fire archive | view_data | M |
 | PATCH | `/api/fire_archive/{id}` | patch → `Fire` | Fire archive | send_commands | M |
 | GET | `/api/fire_archive/{id}/thrust` | → `Curve` | Fire archive | view_data | M |
+
+**Review simulated marking** (GroundStation26 `backend/src/flight_review/labels.rs`,
+`docs/apogee-planner.md` section 10). `LiveReview` and `RecordingReview` carry
+`simulated` (any section), `motor_simulated`, `flight_simulated`, `simulated_notice`
+(the station's notice text, `null` when everything is real) and `mode_label` (the
+mode's display name). The station decides them from the data's actual source (the
+sim switches, the capture's provenance, a simulated fire archive record; the
+integrated ground test's replay flag marks only the flight); the operating mode alone
+never makes data simulated, so a HITL review on hardware has all of them false and no
+notice. The UI renders the flags, the notice and the label as given and never checks
+a mode id for them (it shows the raw `mode` when `mode_label` is empty). Burn reports
+and fire archive entries carry `simulated` decided the same way.
 
 **Burn phases** (GroundStation26 `docs/apogee-planner.md` 8.1). `phases` on a burn report
 or an archived fire: `detector_version`; times in s from the ignition reference

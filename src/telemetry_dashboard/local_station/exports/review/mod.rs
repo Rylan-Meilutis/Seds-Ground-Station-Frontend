@@ -13,6 +13,7 @@
 //! | `zip.rs`, `plot.rs` | `flight_review/zip.rs`, `flight_review/plot.rs` | copies |
 //! | `thrust.rs`, `merge.rs`, `phases.rs`, `tank_source.rs`, `chamber_source.rs` | `burn_report/thrust.rs`, `burn_report/merge.rs`, `burn_report/phases.rs`, `tank_source.rs` (the tank-source rule, shared with the live ingest), `chamber_source.rs` (the HTFP pressure role and the chamber-source rule) | copies |
 //! | `thrust_load.rs` | `thrust_load.rs` (the 1000 kg load with the KG50 unloading) | copy |
+//! | `labels.rs` | `flight_review/labels.rs` (what is SIMULATED, the notice and mode label) | copy |
 //! | `hybrid.rs` | `shared/flight_predictor/src/hybrid.rs` (GroundStation26) up to "committed model files" | copy |
 //! | `burn.rs` | `burn_report.rs`: types, inputs, `compute`, `predict` | port (model from the bundle) |
 //! | `data.rs`, `motor.rs`, `flight.rs`, `export.rs` | `flight_review/{data,motor,flight,export}.rs` | ports |
@@ -32,6 +33,8 @@ mod data;
 mod export;
 #[allow(dead_code)]
 mod flight;
+#[allow(dead_code)]
+mod labels;
 #[allow(dead_code, clippy::all)]
 // GroundStation26 copy up to its committed-model-files section
 // (scripts/check_review_port.py); the cut leaves a blank last line, so rustfmt
@@ -84,8 +87,12 @@ pub struct RecordingReview {
     pub label: String,
     pub mode: Option<String>,
     pub provenance: Option<String>,
+    pub mode_label: String,
     pub integrated_ground_test: bool,
     pub simulated: bool,
+    pub motor_simulated: bool,
+    pub flight_simulated: bool,
+    pub simulated_notice: Option<String>,
     pub from_ms: Option<i64>,
     pub to_ms: Option<i64>,
     pub data_from_ms: Option<i64>,
@@ -284,13 +291,16 @@ fn load(
     let mut extra_daq = inputs.extra_daq.clone();
     extra_daq
         .retain(|(_, s)| from_ms.is_none_or(|f| s.t_ms >= f) && to_ms.is_none_or(|t| s.t_ms <= t));
-    review.simulated = inputs.simulated
-        || igt
-        || review.mode.as_deref() == Some("hitl")
-        || review
-            .provenance
-            .as_deref()
-            .is_some_and(|p| p != "hardware");
+    // GroundStation26 `flight_review::load`: a simulated source marks
+    // everything, the replayed flight only the flight; never the mode.
+    let data_simulated =
+        inputs.simulated || labels::provenance_simulated(review.provenance.as_deref());
+    let marking = labels::marking(data_simulated, igt, review.provenance.as_deref());
+    review.simulated = marking.simulated;
+    review.motor_simulated = marking.motor;
+    review.flight_simulated = marking.flight;
+    review.simulated_notice = marking.notice;
+    review.mode_label = labels::mode_label(review.mode.as_deref());
     review.data_from_ms = data.first_ms();
     review.data_to_ms = data.last_ms();
     burn::use_model(inputs.model.clone());
@@ -300,7 +310,7 @@ fn load(
             id: format!("review.{}", inputs.id),
             label: review.label.clone(),
             mode: review.mode.clone().unwrap_or_default(),
-            simulated: review.simulated,
+            simulated: review.motor_simulated,
             created_ms: now_ms,
             saved: None,
             plan: inputs.planner.as_ref(),
@@ -313,9 +323,9 @@ fn load(
     if missing {
         return Err((NEED_STATION, "This bundle has no hybrid motor model for the burn's predicted curve; this window needs the station.".into()));
     }
-    review.flight = flight::compute(&data, review.mode.as_deref(), review.provenance.as_deref());
+    review.flight = flight::compute(&data, review.provenance.as_deref());
     if let Some(f) = &mut review.flight {
-        f.simulated |= review.simulated;
+        f.simulated |= review.flight_simulated;
     }
     data.sort();
     Ok(Loaded {
@@ -348,10 +358,12 @@ pub(crate) fn summary(
     serde_json::to_vec(&loaded.review).map_err(|e| (500, e.to_string()))
 }
 
-/// GroundStation26 `flight_review::provenance`.
+/// GroundStation26 `flight_review::provenance`; `simulated` is the exported
+/// section's flag.
 fn provenance(
     inputs: &Inputs,
     review: &RecordingReview,
+    simulated: bool,
     from_ms: Option<i64>,
     to_ms: Option<i64>,
     rows: usize,
@@ -363,7 +375,7 @@ fn provenance(
         label: review.label.clone(),
         mode: review.mode.clone(),
         data_provenance: review.provenance.clone(),
-        simulated: review.simulated,
+        simulated,
         integrated_ground_test: review.integrated_ground_test,
         from_ms,
         to_ms,
@@ -401,9 +413,11 @@ pub(crate) fn export(
                 from.is_none_or(|f| s.t_ms >= f) && to.is_none_or(|t| s.t_ms <= t)
             });
         }
+        let simulated = loaded.review.motor_simulated || view.simulated;
         let prov = provenance(
             &inputs,
             &loaded.review,
+            simulated,
             from,
             to,
             loaded.data.rows.len(),
@@ -432,9 +446,11 @@ pub(crate) fn export(
             to = summary.landed_ms.map(|t| t + 60_000);
             loaded.data.clip(from, to);
         }
+        let simulated = loaded.review.flight_simulated || summary.simulated;
         let prov = provenance(
             &inputs,
             &loaded.review,
+            simulated,
             from,
             to,
             loaded.data.rows.len(),

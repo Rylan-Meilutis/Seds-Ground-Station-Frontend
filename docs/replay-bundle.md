@@ -432,7 +432,8 @@ For a request with a window the UI clips the rows as the station clips its
 read (`Data::clip`), runs the station's review (burn report, hybrid model
 prediction, flight summary) and writes the station's export
 (`local_station/exports/review/`). The review code is GroundStation26's:
-`zip.rs`, `plot.rs`, `thrust.rs`, `merge.rs` and `hybrid.rs` are copies
+`zip.rs`, `plot.rs`, `thrust.rs`, `merge.rs`, `hybrid.rs` and `labels.rs`
+(what is SIMULATED: a simulated source, never the mode alone) are copies
 checked by `scripts/check_review_port.py` (and `tests/test_review_port.py`
 when a GroundStation26 checkout is next to this one); `burn.rs`, `data.rs`,
 `motor.rs`, `flight.rs`, `export.rs` and `review/mod.rs` are ports. The time

@@ -1,8 +1,9 @@
 //! Burn reports (GroundStation26 `docs/apogee-planner.md` section 8): after
 //! every burn the station measures the thrust from the stand load cells, first
 //! provisionally from its own telemetry and then finally once the DAQ SD
-//! launch file is merged. HITL/simulated reports are marked and stay out of
-//! the motor fit.
+//! launch file is merged. Reports the station marks simulated (a simulated
+//! data source; never the mode alone: HITL on hardware is real) are marked
+//! and stay out of the motor fit.
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
