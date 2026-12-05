@@ -74,12 +74,15 @@ pub(crate) fn station_for_phase(phase: &PhonePhase) -> Station {
         PhonePhase::SignInRequired { base } => ("sign_in", base.as_str()),
         PhonePhase::Unreachable { base } => ("offline", base.as_str()),
     };
+    let trust = super::station_trust::station_trust(base);
     Station {
         name: String::new(),
         role: "unknown".into(),
         link,
         address: station_address(base),
         base: station_base(base),
+        tls_sha256: trust.tls_sha256,
+        skip_tls: trust.skip_tls,
         telemetry_age_ms: None,
     }
 }

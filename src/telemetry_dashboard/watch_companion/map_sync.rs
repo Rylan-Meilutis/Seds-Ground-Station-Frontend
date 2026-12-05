@@ -462,8 +462,16 @@ mod runtime {
         }
     }
 
+    /// Records why the round did nothing; a change is logged, so the phone's
+    /// debug log says why the watch got no tiles ("phone sent none yet").
     fn set_idle(why: Option<&'static str>) {
         if let Ok(mut slot) = IDLE.lock() {
+            if *slot != why {
+                line(&match why {
+                    Some(why) => format!("not sending tiles: {why}"),
+                    None => "sending tiles again".to_string(),
+                });
+            }
             *slot = why;
         }
     }
@@ -519,6 +527,20 @@ mod runtime {
         ROUND_REQUESTED.store(true, Ordering::Release);
         if let Ok(json) = serde_json::to_string(&keys) {
             super::super::bridge::tiles_delivered(&json);
+        }
+    }
+
+    /// The last `note`, so each state is logged once.
+    static NOTE: Mutex<Option<&'static str>> = Mutex::new(None);
+
+    fn note(text: Option<&'static str>) {
+        if let Ok(mut slot) = NOTE.lock()
+            && *slot != text
+        {
+            *slot = text;
+            if let Some(text) = text {
+                line(text);
+            }
         }
     }
 
@@ -641,6 +663,14 @@ mod runtime {
             .and_then(|g| *g)
             .is_some_and(|t| now - t < RETRY_AFTER_MS);
         let wants = with_state(|s| s.wants_build(&centres, cap, &base, now)).unwrap_or(false);
+        let no_set = with_state(|s| s.manifest.is_none()).unwrap_or(true);
+        note(if no_set && centres.is_empty() {
+            Some("no tile set yet: no target position to centre it on")
+        } else if no_set && recently_failed {
+            Some("no tile set yet: the station's tiles could not be read; retrying")
+        } else {
+            None
+        });
         if wants && !recently_failed && !BUILDING.swap(true, Ordering::AcqRel) {
             let centres = centres.clone();
             let base_for_build = base.clone();

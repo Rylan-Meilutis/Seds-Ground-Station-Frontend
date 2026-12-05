@@ -4,10 +4,11 @@ import Foundation
 // (docs/watch-companion.md "Compass"). Pure geometry, the same rules as the
 // Wear OS core `CompassLayout.kt` and the `compass_layout` vectors.
 //
-// The map's round buttons sit at 9 o'clock (orientation, with the north
-// needle) and 3 o'clock (pan above locate), centred on the watch dot. No
-// text may cross the band they occupy: the text goes into a top band (the
-// banner, the target name and one status line) and a bottom band (one hint,
+// The map's two round buttons sit on the right, stacked about the watch
+// dot's height: the orientation button (with the north needle) above the
+// locate button. No text may cross the band they occupy: the text goes into
+// a top band (the banner, the target name, the small "Saved position" line
+// and one status line) and a bottom band (one hint,
 // the distance and the bearing line), each line one line high and as wide
 // as the screen shape allows at its height. Lines that do not fit are
 // dropped, least important first, so text never runs into a button.
@@ -42,6 +43,9 @@ public enum CompassLine: String, CaseIterable {
     case banner
     /// The target name (tap for the next target).
     case title
+    /// A small line under the name: "Saved position" for a saved (not live)
+    /// station position.
+    case subtitle
     /// One short line: stale, saved position, predicted, and the small
     /// no-tiles / no-compass icons.
     case status
@@ -59,13 +63,14 @@ public enum CompassLine: String, CaseIterable {
         case .title: return 1
         case .banner: return 2
         case .bearing: return 3
-        case .status: return 4
-        case .hint: return 5
+        case .subtitle: return 4
+        case .status: return 5
+        case .hint: return 6
         }
     }
 
     /// Which band the line goes in.
-    public var top: Bool { self == .banner || self == .title || self == .status }
+    public var top: Bool { self == .banner || self == .title || self == .subtitle || self == .status }
 }
 
 /// Small icons on the status line instead of text lines.
@@ -122,6 +127,10 @@ public struct CompassScreen: Equatable {
         return r - (max(r * r - dy * dy, 0)).squareRoot()
     }
 
+    /// The map draws edge to edge: the whole screen, under the time and the
+    /// page dots (only the text and the buttons keep clear of them).
+    public var mapRect: LayoutRect { LayoutRect(x: 0, y: 0, width: width, height: height) }
+
     /// The rectangle lies inside the screen shape.
     public func contains(_ rect: LayoutRect) -> Bool {
         guard rect.x >= 0, rect.y >= 0, rect.maxX <= width + 1e-9, rect.maxY <= height + 1e-9 else { return false }
@@ -147,7 +156,7 @@ public struct CompassControls: Equatable {
 }
 
 public struct CompassLayout: Equatable {
-    /// Orientation (with the needle), pan, locate.
+    /// Orientation (with the needle) above locate, both on the right.
     public var buttons: [LayoutRect]
     /// The band of the buttons and the watch dot: no text in it.
     public var controlZone: LayoutRect
@@ -165,7 +174,7 @@ public struct CompassLayout: Equatable {
 
     /// Line heights in points: one line each.
     public static let appleHeights: [CompassLine: Double] = [
-        .banner: 15, .title: 19, .status: 14, .hint: 14, .distance: 23, .bearing: 13,
+        .banner: 15, .title: 19, .subtitle: 12, .status: 14, .hint: 14, .distance: 23, .bearing: 13,
     ]
     /// Gap kept between the text and the buttons, and inside the shape.
     public static let gap = 3.0
@@ -178,7 +187,6 @@ public struct CompassLayout: Equatable {
         let cy = screen.dotY
         let s = controls.size
         let buttons = [
-            LayoutRect(x: controls.leftMargin, y: cy - s / 2, width: s, height: s),
             LayoutRect(x: screen.width - controls.rightMargin - s, y: cy - controls.step / 2 - s / 2, width: s, height: s),
             LayoutRect(x: screen.width - controls.rightMargin - s, y: cy + controls.step / 2 - s / 2, width: s, height: s),
         ]
@@ -223,7 +231,13 @@ public struct CompassLayout: Equatable {
     /// the warning colour instead.
     public func titleMarksStale(stale: Bool) -> Bool { stale && dropped.contains(.status) }
 
+    /// The small line under the name: "Saved position" for a saved station
+    /// position (the name itself carries no marker).
+    public static func subtitleText(savedPosition: Bool) -> String? { savedPosition ? "Saved position" : nil }
+
     /// The status line's words: predicted, stale and saved position, short.
+    /// The page passes `savedPosition` only when the subtitle line found no
+    /// room (`dropped` holds `.subtitle`), so it is said once.
     public static func statusText(stale: Bool, savedPosition: Bool, predicted: Bool) -> String? {
         var parts: [String] = []
         if predicted { parts.append("Predicted") }
@@ -249,8 +263,12 @@ public struct CompassLayout: Equatable {
     /// nothing to draw here), else the `status` (stale, saved position,
     /// predicted, the no-compass icon), else the bearing. The map stays
     /// full-bleed; nothing else is drawn over it.
-    public static func mapLines(banner: Bool, distanceKnown: Bool, hint: Bool, status: Bool) -> [CompassLine] {
+    /// `subtitle`: the target is a saved position ("Saved position" under
+    /// the name).
+    public static func mapLines(banner: Bool, distanceKnown: Bool, hint: Bool, status: Bool,
+                                subtitle: Bool = false) -> [CompassLine] {
         var lines: [CompassLine] = [.title]
+        if subtitle { lines.append(.subtitle) }
         if banner { lines.append(.banner) }
         if distanceKnown { lines.append(.distance) }
         if hint {

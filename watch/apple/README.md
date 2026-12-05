@@ -12,9 +12,15 @@ glyph at the start of each screen's title row asks "Unlock actions?", and
 they lock again after 60 s or in the background; Abort bypasses the lock), an
 auto-cycle page, a recovery compass over a cached station map (tiles sent
 by the phone with `transferFile`, or fetched from the station: with the
-watch token, or without one at the station the phone's snapshot names;
+watch token, or without one at the station the phone's snapshot names,
+trusting its certificate only as the phone does: the pinned leaf SHA-256
+`station.tls_sha256`, else the phone's skip-TLS for that host only;
 "No map tiles: phone not reachable, station not set up" names a missing
-path; as in a maps app: drag to pan, the
+path; the map fills the screen edge to edge, both buttons on the right
+(orientation above locate; without a compass the orientation button is
+struck through and a tap says "No compass · drag to turn"), a saved
+station position shows "Saved position" under the name; as in a maps app:
+drag to pan, the
 Digital Crown zooms, double tap to zoom in at the finger, a swipe from the
 screen edge changes page, and turning the map by hand with the orientation
 button stops following, while its tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
@@ -124,8 +130,15 @@ The map's tile path is logged to Console (subsystem
 `xcrun simctl spawn booted log stream --level info --predicate
 'subsystem == "com.ubseds.gs26.watch" AND category == "tiles"'`):
 WatchConnectivity activation, manifest and tile files from the phone,
-provisioning, the tile source, skipped fetches and each station request
-with its answer (docs/watch-companion.md "Tile paths").
+provisioning, the tile source and its certificate trust (pinned / skipped
+for this host / system), refused certificates, skipped fetches and each
+station request with its answer (docs/watch-companion.md "Tile paths",
+"Station trust").
+
+Lists use the whole screen: they scroll behind the time and the page dots
+with the system scroll edge effect (watchOS 26 `scrollEdgeEffectStyle`),
+inset only at rest (`fullScreenList`, WatchCore `ListInsets`;
+docs/watch-companion.md "Scrolling lists").
 
 ## Tests
 

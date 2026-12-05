@@ -107,7 +107,7 @@ struct SearchPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .clearOfWatchChrome()
+        .fullScreenList()
         .confirmationDialog("Share this watch's track?", isPresented: $confirming) {
             Button("Share track") { search.share(true, link: link) }
             Button("Cancel", role: .cancel) {}

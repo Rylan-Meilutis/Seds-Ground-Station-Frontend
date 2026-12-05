@@ -111,8 +111,8 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
 
     ScalingLazyColumn(
         state = listState,
+        contentPadding = fullScreenListPadding(pageDots = false),
         modifier = Modifier.fillMaxSize()
-            .clearOfWatchChrome(pageDots = false)
             // A selected row takes rotary input before the list scrolls;
             // with none selected the event goes on to the list.
             .onPreRotaryScrollEvent { event ->

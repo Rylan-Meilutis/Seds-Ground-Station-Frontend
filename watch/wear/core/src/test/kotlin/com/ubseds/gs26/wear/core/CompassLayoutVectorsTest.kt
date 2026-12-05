@@ -86,7 +86,7 @@ class CompassLayoutVectorsTest {
         val small = CompassLayout.make(CompassScreen(192.0, 192.0, true, 26.0, 20.0), wanted = CompassLine.entries)
         assertTrue(small.titleMarksStale(stale = true))
         assertFalse(small.titleMarksStale(stale = false))
-        val big = CompassLayout.make(CompassScreen(227.0, 227.0, true, 26.0, 20.0), wanted = CompassLine.entries)
+        val big = CompassLayout.make(CompassScreen(227.0, 227.0, true, 26.0, 20.0), wanted = CompassLine.entries - CompassLine.SUBTITLE)
         assertFalse(big.titleMarksStale(stale = true))
         // One banner: the phone warning when the station is fine.
         val status = ConnectionStatus(
@@ -116,5 +116,12 @@ class CompassLayoutVectorsTest {
         assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.BEARING), CompassLayout.mapLines(false, true, false, false))
         // Stale or saved position beats the bearing.
         assertEquals(listOf(CompassLine.TITLE, CompassLine.DISTANCE, CompassLine.STATUS), CompassLayout.mapLines(false, true, false, true))
+        // A saved position: "Saved position" under the name, the bearing stays.
+        assertEquals(
+            listOf(CompassLine.TITLE, CompassLine.SUBTITLE, CompassLine.DISTANCE, CompassLine.BEARING),
+            CompassLayout.mapLines(false, true, false, false, subtitle = true),
+        )
+        assertEquals("Saved position", CompassLayout.subtitleText(true))
+        assertEquals(null, CompassLayout.subtitleText(false))
     }
 }

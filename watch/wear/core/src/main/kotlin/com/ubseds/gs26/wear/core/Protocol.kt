@@ -239,6 +239,14 @@ data class Station(
      * without a token when the direct link is not provisioned ([TileSource]).
      */
     val base: String = "",
+    /**
+     * Lower-case hex SHA-256 of the station's HTTPS leaf certificate, sent
+     * when the phone skips TLS verification for it: the watch pins exactly
+     * that certificate for that host ([StationTrust]). Empty otherwise.
+     */
+    @SerialName("tls_sha256") val tlsSha256: String = "",
+    /** The phone skips TLS verification for the station and knows no fingerprint yet: that host only. */
+    @SerialName("skip_tls") val skipTls: Boolean = false,
     @SerialName("telemetry_age_ms") val telemetryAgeMs: Long? = null,
 )
 

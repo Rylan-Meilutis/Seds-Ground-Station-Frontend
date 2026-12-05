@@ -77,6 +77,8 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalView
 import com.ubseds.gs26.wear.core.MapCamera
+import com.ubseds.gs26.wear.core.OrientationButton
+import com.ubseds.gs26.wear.core.OrientationTap
 import com.ubseds.gs26.wear.core.MapGeometry
 import com.ubseds.gs26.wear.core.PositionSource
 import com.ubseds.gs26.wear.core.ScreenOffset
@@ -170,6 +172,9 @@ fun CompassPage(
     }
     var selectedId by rememberSaveable { mutableStateOf(targets.first().id) }
     var camera by rememberSaveable(stateSaver = CameraSaver) { mutableStateOf(MapCamera()) }
+    // Until when the map says "No compass · drag to turn" (an orientation
+    // tap with nothing to switch to).
+    var noCompassUntil by remember { mutableStateOf(0L) }
     // The view's tiles (MapLayer). They are fetched when the view changes,
     // and also while it stands still: without a watch fix the map is centred
     // on a target that never moves (the saved ground station), so a fetch
@@ -360,7 +365,8 @@ fun CompassPage(
                     sources = tileSources,
                 )
             }
-            val hint = tileHint?.let { it to Amber } ?: userHint
+            val notice = (OrientationButton.NO_COMPASS_NOTICE to Amber).takeIf { now < noCompassUntil }
+            val hint = notice ?: tileHint?.let { it to Amber } ?: userHint
             MapText(
                 view, targets.size, banners.firstOrNull(), hint,
                 icons = CompassLayout.icons(null, headingAvailable),
@@ -395,7 +401,14 @@ fun CompassPage(
                 rotationDeg = rotation,
                 headingUp = camera.headingUp(headingTrue),
                 headingAvailable = headingTrue != null,
-                onOrientation = { camera = camera.tapOrientation(headingTrue != null) },
+                onOrientation = {
+                    val result = camera.orientationTap(headingTrue != null)
+                    camera = camera.tapOrientation(headingTrue != null)
+                    noCompassUntil = if (result == OrientationTap.NO_COMPASS) System.currentTimeMillis() + NOTICE_MS else 0L
+                    haptics.performHapticFeedback(
+                        if (result == OrientationTap.NO_COMPASS) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CLOCK_TICK,
+                    )
+                },
                 // Turning by hand stops following, as on the phone's map.
                 onTurn = { deg ->
                     camera.viewCenter(userPos ?: selectedPos)?.let { center -> camera = camera.rotate(deg, headingTrue, center) }
@@ -431,14 +444,24 @@ private fun BoxScope.MapText(
             maxWidth.value.toDouble(), maxHeight.value.toDouble(), round,
             safeTop = TIME_DP, safeBottom = DOTS_DP + footerDp,
         )
-        val status = CompassLayout.statusText(view.stale, view.fallbackLabel != null, view.predicted)
-        val wanted = CompassLayout.mapLines(
-            banner = banner != null,
-            distanceKnown = view.distanceM != null,
-            hint = hint != null,
-            status = status != null || icons.isNotEmpty(),
+        // "Saved position" on its own small line under the name; in the
+        // status line only when that line found no room.
+        val saved = view.fallbackLabel != null
+        fun make(status: String?) = CompassLayout.make(
+            screen, MAP_CONTROLS,
+            CompassLayout.mapLines(
+                banner = banner != null,
+                distanceKnown = view.distanceM != null,
+                hint = hint != null,
+                status = status != null || icons.isNotEmpty(),
+                subtitle = saved,
+            ),
         )
-        val layout = CompassLayout.make(screen, MAP_CONTROLS, wanted)
+        val plain = CompassLayout.statusText(view.stale, false, view.predicted)
+        val first = make(plain)
+        val fold = saved && CompassLine.SUBTITLE in first.dropped
+        val status = if (fold) CompassLayout.statusText(view.stale, true, view.predicted) else plain
+        val layout = if (fold) make(status) else first
         for ((line, r) in layout.lines) {
             Box(
                 Modifier.offset(r.x.dp, r.y.dp).size(r.width.dp, r.height.dp),
@@ -462,6 +485,9 @@ private fun BoxScope.MapText(
                                 else -> Color.Unspecified
                             },
                         )
+                    }
+                    CompassLine.SUBTITLE -> CompassLayout.subtitleText(saved)?.let {
+                        OnPlate { Text(it, fontSize = 9.sp, color = OnPlateDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     CompassLine.STATUS -> OnPlate {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -519,6 +545,9 @@ private fun OnPlate(content: @Composable () -> Unit) {
     Box(Modifier.background(PlateColor, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp)) { content() }
 }
 
+/** How long the "No compass" notice stays on the map. */
+private const val NOTICE_MS = 2_500L
+
 /** The map buttons (MapControls uses the same size and spacing). */
 private val MAP_CONTROLS = CompassControls(size = 28.0, step = 34.0, leftMargin = 5.0, rightMargin = 7.0)
 
@@ -550,8 +579,12 @@ private fun PlainCompass(
         verticalArrangement = Arrangement.Center,
     ) {
         TargetTitle(view)
-        // Stale, saved position and predicted on one short line.
-        CompassLayout.statusText(view.stale, view.fallbackLabel != null, view.predicted)?.let {
+        // A saved station position: a small line under the name.
+        CompassLayout.subtitleText(view.fallbackLabel != null)?.let {
+            Text(it, fontSize = 10.sp, color = Dim, maxLines = 1)
+        }
+        // Stale and predicted on one short line.
+        CompassLayout.statusText(view.stale, false, view.predicted)?.let {
             Text(it, fontSize = 10.sp, color = if (view.predicted && !view.stale) Predicted else Amber, maxLines = 1)
         }
         Text(view.distanceText, fontSize = 30.sp, fontWeight = FontWeight.Bold)

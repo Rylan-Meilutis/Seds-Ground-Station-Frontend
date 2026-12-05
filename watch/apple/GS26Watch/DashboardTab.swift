@@ -45,7 +45,7 @@ struct DashboardTab: View {
                     }
                 }
             }
-            .clearOfWatchChrome()
+            .fullScreenList()
         }
         .onLongPressGesture(minimumDuration: 0.6) {
             if page != nil { editing = true }

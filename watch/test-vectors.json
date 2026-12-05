@@ -5336,10 +5336,10 @@
   ]
  },
  "compass_layout": {
-  "_comment": "Compass page text layout (WatchCore CompassLayout.swift, Wear core CompassLayout.kt). Lines: banner, title, status (stale / saved position / predicted plus the no-tiles and no-compass icons), hint, distance, bearing; one line each. The map buttons (orientation at 9 o'clock, pan above locate at 3 o'clock) sit at the watch dot; no text may enter their band (gap 3) or leave the screen shape (Apple: rounded rectangle, corner radius 22% of the width; Wear: round). Too little room drops lines least important first: hint, status, bearing, banner, title, distance. Checked with every line wanted (the longest strings below, each drawn one line high and truncated to its row) and without the banner.",
+  "_comment": "Compass page text layout (WatchCore CompassLayout.swift, Wear core CompassLayout.kt). Lines: banner, title, subtitle (\"Saved position\" under the name), status (stale / predicted, saved position only when the subtitle found no room, plus the no-tiles and no-compass icons), hint, distance, bearing; one line each. The two map buttons sit on the right, orientation above locate, stacked about the watch dot (x = width - right - size, y = dot -/+ step/2 - size/2); both stay clear of the time (top-trailing, about 50 x 28) and the page dots (bottom centre, about 70 wide, the bottom safe inset tall), and the map itself fills the whole screen; no text may enter their band (gap 3) or leave the screen shape (Apple: rounded rectangle, corner radius 22% of the width; Wear: round). Too little room drops lines least important first: hint, status, subtitle, bearing, banner, title, distance. Checked with every line wanted (the longest strings below, each drawn one line high and truncated to its row) and without the banner.",
   "longest": {
    "banner": "Phone reachable · no update for 6m 36s",
-   "title": "Ground station (saved position)",
+   "title": "Ground station",
    "status": "Predicted · Stale · saved position",
    "hint": "Allow location for GS26 in Settings › Privacy & Security",
    "distance": "115.8 km",
@@ -5347,11 +5347,13 @@
    "icons": [
     "noTiles",
     "noCompass"
-   ]
+   ],
+   "subtitle": "Saved position"
   },
   "lines": [
    "banner",
    "title",
+   "subtitle",
    "status",
    "hint",
    "distance",
@@ -5375,12 +5377,15 @@
     "heights": {
      "banner": 15,
      "title": 19,
+     "subtitle": 12,
      "status": 14,
      "hint": 14,
      "distance": 23,
      "bearing": 13
     },
-    "expect_dropped": [],
+    "expect_dropped": [
+     "status"
+    ],
     "expect_dropped_without_banner": []
    },
    {
@@ -5400,6 +5405,7 @@
     "heights": {
      "banner": 15,
      "title": 19,
+     "subtitle": 12,
      "status": 14,
      "hint": 14,
      "distance": 23,
@@ -5425,6 +5431,7 @@
     "heights": {
      "banner": 15,
      "title": 19,
+     "subtitle": 12,
      "status": 14,
      "hint": 14,
      "distance": 23,
@@ -5450,17 +5457,20 @@
     "heights": {
      "banner": 15,
      "title": 19,
+     "subtitle": 12,
      "status": 14,
      "hint": 14,
      "distance": 23,
      "bearing": 13
     },
     "expect_dropped": [
+     "hint",
      "status",
-     "hint"
+     "subtitle"
     ],
     "expect_dropped_without_banner": [
-     "hint"
+     "hint",
+     "status"
     ]
    },
    {
@@ -5480,17 +5490,20 @@
     "heights": {
      "banner": 14,
      "title": 17,
+     "subtitle": 12,
      "status": 13,
      "hint": 13,
      "distance": 28,
      "bearing": 13
     },
     "expect_dropped": [
+     "hint",
      "status",
-     "hint"
+     "subtitle"
     ],
     "expect_dropped_without_banner": [
-     "hint"
+     "hint",
+     "status"
     ]
    },
    {
@@ -5510,13 +5523,15 @@
     "heights": {
      "banner": 14,
      "title": 17,
+     "subtitle": 12,
      "status": 13,
      "hint": 13,
      "distance": 28,
      "bearing": 13
     },
     "expect_dropped": [
-     "hint"
+     "hint",
+     "status"
     ],
     "expect_dropped_without_banner": [
      "hint"
@@ -5539,12 +5554,15 @@
     "heights": {
      "banner": 14,
      "title": 17,
+     "subtitle": 12,
      "status": 13,
      "hint": 13,
      "distance": 28,
      "bearing": 13
     },
-    "expect_dropped": [],
+    "expect_dropped": [
+     "status"
+    ],
     "expect_dropped_without_banner": []
    }
   ]
@@ -5570,7 +5588,7 @@
   {"cmd": "Reinit2Sensors", "label": "", "text": "Reinit2 sensors"},
   {"cmd": "Abort", "label": "", "text": "Abort"}
  ],
- "_comment_tile_sources": "Where the watch's map tiles come from (docs/watch-companion.md \"Tile paths\"). phone: not_reachable when neither reachable nor fresh, else reachable when the snapshot's station link is \"connected\", else no_station (link null: no snapshot). fetch: a network error -> failed(error); 200 with 1..524288 bytes -> tile, other sizes -> failed(\"bad tile\"); 204/404 -> missing; 401/403 -> failed(\"not allowed\"); other status -> failed(\"HTTP <n>\"); no status -> failed(\"no answer\"). source: a configured provisioning (enabled, token, address) wins with its base, token and skip_tls; else the snapshot's station.base when it is http(s)://host[...] without credentials (trailing slashes dropped), no token, skip_tls false; else null. station: no source -> not_set_up, no answer yet -> loading, tile -> ok, missing -> no_tiles, failed -> failed(reason). text: with nothing cached and no manifest, the map hint is \"No map tiles: <phone>, <station>\" and the settings line \"No map tiles yet · <phone>, <station with the failure reason>\"; phone texts: reachable \"phone sent none yet\", not_reachable \"phone not reachable\", no_station \"phone not connected to a station\"; station texts: not_set_up \"station not set up\", loading/ok \"loading from the station\", no_tiles \"station has none here\", failed \"station unreachable\" (settings: \"station unreachable (<reason>)\").",
+ "_comment_tile_sources": "Where the watch's map tiles come from (docs/watch-companion.md \"Tile paths\"). phone: not_reachable when neither reachable nor fresh, else reachable when the snapshot's station link is \"connected\", else no_station (link null: no snapshot). fetch: a certificate failure (untrusted) -> untrusted; a network error -> failed(error); 200 with 1..524288 bytes -> tile, other sizes -> failed(\"bad tile\"); 204/404 -> missing; 401/403 -> failed(\"not allowed\"); other status -> failed(\"HTTP <n>\"); no status -> failed(\"no answer\"). source: a configured provisioning (enabled, token, address) wins with its base, token and skip_tls; else the snapshot's station.base when it is http(s)://host[...] without credentials (trailing slashes dropped), no token, with the snapshot's station.tls_sha256 when it is 64 hex digits (lower-cased) and the base is https, else skip_tls = station.skip_tls for an https base (a pin wins; http never pins or skips); else null. station: no source -> not_set_up, no answer yet -> loading, tile -> ok, missing -> no_tiles, failed -> failed(reason), untrusted -> untrusted. text: with nothing cached and no manifest, the map hint is \"No map tiles: <phone>, <station>\" and the settings line \"No map tiles yet · <phone>, <station with the failure reason>\"; phone texts: reachable \"phone sent none yet\", not_reachable \"phone not reachable\", no_station \"phone not connected to a station\"; station texts: not_set_up \"station not set up\", loading/ok \"loading from the station\", no_tiles \"station has none here\", failed \"station unreachable\" (settings: \"station unreachable (<reason>)\"), untrusted \"station certificate not trusted\". trust (docs/watch-companion.md \"Station trust\"): the rule for an https base without credentials scoped to its host (lower case) and port (443 by default); with a pin only a presented leaf SHA-256 equal to it (any hex case) is accepted and anything else (also none) refused; with skip_tls and no pin any certificate of that host is accepted; another host or port, or no rule (http, nothing to change), is left to the system (default).",
  "tile_sources": {
   "phone": [
    {
@@ -5707,6 +5725,14 @@
     "error": null,
     "want": "failed",
     "reason": "no answer"
+   },
+   {
+    "name": "certificate not trusted (pin mismatch or untrusted, no exception)",
+    "status": null,
+    "bytes": 0,
+    "error": "cancelled",
+    "untrusted": true,
+    "want": "untrusted"
    }
   ],
   "source": [
@@ -5729,8 +5755,11 @@
     "want": {
      "base": "https://gs.local:3000",
      "token": "gsw1.abc",
-     "skip_tls": true
-    }
+     "skip_tls": true,
+     "tls_sha256": null
+    },
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "no provisioning: the snapshot's station, no token",
@@ -5739,8 +5768,11 @@
     "want": {
      "base": "http://192.168.3.7:3000",
      "token": null,
-     "skip_tls": false
-    }
+     "skip_tls": false,
+     "tls_sha256": null
+    },
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "provisioning without a token does not count",
@@ -5761,8 +5793,11 @@
     "want": {
      "base": "http://192.168.3.7:3000",
      "token": null,
-     "skip_tls": false
-    }
+     "skip_tls": false,
+     "tls_sha256": null
+    },
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "disabled provisioning, https station",
@@ -5783,44 +5818,149 @@
     "want": {
      "base": "https://gs.example.org",
      "token": null,
-     "skip_tls": false
-    }
+     "skip_tls": false,
+     "tls_sha256": null
+    },
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "nothing known",
     "provision": null,
     "station_base": "",
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "no snapshot",
     "provision": null,
     "station_base": null,
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "host only (an old phone's address field) is not a base",
     "provision": null,
     "station_base": "192.168.3.7:3000",
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "credentials are never used",
     "provision": null,
     "station_base": "http://ada:pw@gs.local:3000",
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "no host",
     "provision": null,
     "station_base": "http://:3000",
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
    },
    {
     "name": "another scheme",
     "provision": null,
     "station_base": "ftp://gs.local",
-    "want": null
+    "want": null,
+    "station_tls_sha256": null,
+    "station_skip_tls": false
+   },
+   {
+    "name": "https station with the phone's pin: pinned, no skip",
+    "provision": null,
+    "station_base": "https://192.168.3.7",
+    "station_tls_sha256": "3F0C5E2A9B7D41C8E6F1A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6A1",
+    "station_skip_tls": false,
+    "want": {
+     "base": "https://192.168.3.7",
+     "token": null,
+     "skip_tls": false,
+     "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1"
+    }
+   },
+   {
+    "name": "a pin wins over the skip",
+    "provision": null,
+    "station_base": "https://192.168.3.7",
+    "station_tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "station_skip_tls": true,
+    "want": {
+     "base": "https://192.168.3.7",
+     "token": null,
+     "skip_tls": false,
+     "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1"
+    }
+   },
+   {
+    "name": "phone skips TLS, no fingerprint yet: skip for that host",
+    "provision": null,
+    "station_base": "https://gs.local:3443/",
+    "station_tls_sha256": "",
+    "station_skip_tls": true,
+    "want": {
+     "base": "https://gs.local:3443",
+     "token": null,
+     "skip_tls": true,
+     "tls_sha256": null
+    }
+   },
+   {
+    "name": "a malformed pin is ignored",
+    "provision": null,
+    "station_base": "https://gs.local",
+    "station_tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+    "station_skip_tls": false,
+    "want": {
+     "base": "https://gs.local",
+     "token": null,
+     "skip_tls": false,
+     "tls_sha256": null
+    }
+   },
+   {
+    "name": "plain http never pins or skips",
+    "provision": null,
+    "station_base": "http://192.168.3.7:3000",
+    "station_tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "station_skip_tls": true,
+    "want": {
+     "base": "http://192.168.3.7:3000",
+     "token": null,
+     "skip_tls": false,
+     "tls_sha256": null
+    }
+   },
+   {
+    "name": "the provisioned link keeps its own TLS rule",
+    "provision": {
+     "v": 1,
+     "type": "direct",
+     "enabled": true,
+     "addresses": [
+      "https://gs.local:3000/"
+     ],
+     "token": "gsw1.abc",
+     "username": "ada",
+     "station": "GroundStation",
+     "skip_tls": true,
+     "commands": []
+    },
+    "station_base": "https://other.local",
+    "station_tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "station_skip_tls": false,
+    "want": {
+     "base": "https://gs.local:3000",
+     "token": "gsw1.abc",
+     "skip_tls": true,
+     "tls_sha256": null
+    }
    }
   ],
   "station": [
@@ -5860,6 +6000,12 @@
     "last": "failed",
     "reason": "timed out",
     "want": "failed"
+   },
+   {
+    "name": "certificate not trusted",
+    "source": true,
+    "last": "untrusted",
+    "want": "untrusted"
    }
   ],
   "text": [
@@ -5891,86 +6037,217 @@
     "station": "no_tiles",
     "hint": "No map tiles: phone not reachable, station has none here",
     "text": "No map tiles yet · phone not reachable, station has none here"
+   },
+   {
+    "name": "the 66926ea Mac sim check: phone set not here, station certificate refused",
+    "phone": "reachable",
+    "station": "untrusted",
+    "hint": "No map tiles: phone sent none yet, station certificate not trusted",
+    "text": "No map tiles yet · phone sent none yet, station certificate not trusted"
+   }
+  ],
+  "trust": [
+   {
+    "name": "pinned: the matching certificate",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "192.168.3.7",
+    "port": 443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "accept"
+   },
+   {
+    "name": "pinned: hex case does not matter",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "192.168.3.7",
+    "port": 443,
+    "presented": "3F0C5E2A9B7D41C8E6F1A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6A1",
+    "want": "accept"
+   },
+   {
+    "name": "pinned: another certificate is refused",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "192.168.3.7",
+    "port": 443,
+    "presented": "0000000000000000000000000000000000000000000000000000000000000000",
+    "want": "reject"
+   },
+   {
+    "name": "pinned: an unreadable certificate is refused",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": true,
+    "host": "192.168.3.7",
+    "port": 443,
+    "presented": null,
+    "want": "reject"
+   },
+   {
+    "name": "pinned: another host is verified by the system",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "tile.example.org",
+    "port": 443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "default"
+   },
+   {
+    "name": "pinned: another port of the same host is verified by the system",
+    "base": "https://192.168.3.7",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "192.168.3.7",
+    "port": 8443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "default"
+   },
+   {
+    "name": "explicit port, host case",
+    "base": "https://GS.Local:3443",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": false,
+    "host": "gs.local",
+    "port": 3443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "accept"
+   },
+   {
+    "name": "skip: any certificate of that host",
+    "base": "https://gs.local",
+    "tls_sha256": "",
+    "skip_tls": true,
+    "host": "gs.local",
+    "port": 443,
+    "presented": "1111111111111111111111111111111111111111111111111111111111111111",
+    "want": "accept"
+   },
+   {
+    "name": "skip: never another host",
+    "base": "https://gs.local",
+    "tls_sha256": "",
+    "skip_tls": true,
+    "host": "evil.example",
+    "port": 443,
+    "presented": "1111111111111111111111111111111111111111111111111111111111111111",
+    "want": "default"
+   },
+   {
+    "name": "nothing to change: no rule",
+    "base": "https://gs.local",
+    "tls_sha256": "",
+    "skip_tls": false,
+    "host": "gs.local",
+    "port": 443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "default",
+    "no_rule": true
+   },
+   {
+    "name": "http: no rule",
+    "base": "http://gs.local:3000",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": true,
+    "host": "gs.local",
+    "port": 3000,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "default",
+    "no_rule": true
+   },
+   {
+    "name": "credentials in the base: no rule",
+    "base": "https://ada:pw@gs.local",
+    "tls_sha256": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "skip_tls": true,
+    "host": "gs.local",
+    "port": 443,
+    "presented": "3f0c5e2a9b7d41c8e6f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6a1",
+    "want": "default",
+    "no_rule": true
    }
   ]
  },
- "_comment_scroll_fade": "Bottom fade of every scrolling watch list (docs/watch-companion.md \"Scrolling lists\"): fade = min(12, height/2) (0 for height <= 0); opaque_until = (height - fade)/height (1 for height <= 0); opacity at y = 1 for y <= height - fade, else max(0, (height - y)/fade). Tolerance 1e-9.",
- "scroll_fade": [
-  {
-   "name": "46 mm dashboard list (242 pt minus the page dots)",
-   "height": 228,
-   "opaque_until": 0.9473684210526315,
-   "samples": [
-    [
-     0,
-     1
-    ],
-    [
-     216,
-     1
-    ],
-    [
-     222,
-     0.5
-    ],
-    [
-     228,
-     0
-    ],
-    [
-     230,
-     0
-    ]
-   ]
-  },
-  {
-   "name": "41 mm list",
-   "height": 186,
-   "opaque_until": 0.9354838709677419,
-   "samples": [
-    [
-     174,
-     1
-    ],
-    [
-     177,
-     0.75
-    ],
-    [
-     186,
-     0
-    ]
-   ]
-  },
-  {
-   "name": "short list: half its height",
-   "height": 16,
-   "opaque_until": 0.5,
-   "samples": [
-    [
-     8,
-     1
-    ],
-    [
-     12,
-     0.5
-    ],
-    [
-     16,
-     0
-    ]
-   ]
-  },
-  {
-   "name": "empty",
-   "height": 0,
-   "opaque_until": 1,
-   "samples": [
-    [
-     0,
-     1
-    ]
-   ]
-  }
- ]
+ "orientation_tap": {
+  "_comment": "The compass map's orientation button (WatchCore MapCamera.tapOrientation / orientationButton, Wear core MapCamera.orientationTap / tapOrientation / orientationButton). Start from a camera with the given orientation and follow false; a tap returns want_tap and leaves want_orientation (and want_follow when given). button_before/after: what the button shows (heading_up, north_up, turned, no_compass) for heading_available. Without a heading the button is drawn dimmed and struck through and a tap shows \"No compass · drag to turn\" for a moment; dragging the button around the face still turns the map by hand, and the next tap resets it to north.",
+  "cases": [
+   {
+    "name": "compass: north-up to heading-up (follows again)",
+    "orientation": "north",
+    "follow": false,
+    "heading_available": true,
+    "want_tap": "heading_up",
+    "want_orientation": "heading",
+    "button_before": "north_up",
+    "button_after": "heading_up",
+    "want_follow": true
+   },
+   {
+    "name": "compass: heading-up to north-up",
+    "orientation": "heading",
+    "follow": false,
+    "heading_available": true,
+    "want_tap": "north_up",
+    "want_orientation": "north",
+    "button_before": "heading_up",
+    "button_after": "north_up",
+    "want_follow": false
+   },
+   {
+    "name": "compass: turned by hand resets to north-up",
+    "orientation": "free",
+    "follow": false,
+    "heading_available": true,
+    "want_tap": "north_up",
+    "want_orientation": "north",
+    "button_before": "turned",
+    "button_after": "north_up",
+    "want_follow": false
+   },
+   {
+    "name": "no compass (simulator): the default heading-up choice reads north-up; a tap says no compass",
+    "orientation": "heading",
+    "follow": false,
+    "heading_available": false,
+    "want_tap": "no_compass",
+    "want_orientation": "north",
+    "button_before": "no_compass",
+    "button_after": "no_compass",
+    "want_follow": false
+   },
+   {
+    "name": "no compass: north-up stays, the tap says no compass",
+    "orientation": "north",
+    "follow": false,
+    "heading_available": false,
+    "want_tap": "no_compass",
+    "want_orientation": "north",
+    "button_before": "no_compass",
+    "button_after": "no_compass",
+    "want_follow": false
+   },
+   {
+    "name": "no compass: a map turned by hand still resets to north-up (visible)",
+    "orientation": "free",
+    "follow": false,
+    "heading_available": false,
+    "want_tap": "north_up",
+    "want_orientation": "north",
+    "button_before": "turned",
+    "button_after": "no_compass",
+    "want_follow": false
+   }
+  ]
+ },
+ "list_insets": {
+  "_comment": "Resting insets of every scrolling watch list (docs/watch-companion.md \"Scrolling lists\"; WatchCore ListInsets, Wear core ListInsets). Lists fill the whole screen and scroll behind the time and the page dots with the system's scroll edge effect (Apple: watchOS 26 scrollEdgeEffectStyle soft; Wear: ScalingLazyColumn edge scaling and fading); only the rest position is inset, beyond the safe area: apple_bottom above the page dots of a root pager tab (the scroll view keeps the safe area itself); Wear content padding top wear_top, bottom wear_bottom with page dots or wear_bottom_no_dots without. No clip, no mask.",
+  "apple_bottom": 14,
+  "wear_top": 26,
+  "wear_bottom": 16,
+  "wear_bottom_no_dots": 10
+ }
 }

@@ -131,12 +131,20 @@ sends to nodes advertising `gs26_phone`.
   `filesDir/map_tiles` (capped at the size cap) and reported back with a
   `tiles` message. Missing view tiles also come straight from the station
   (core `TileSource`: the direct link with the watch token, else the
-  station the phone's snapshot names, `station.base`, without one); with
+  station the phone's snapshot names, `station.base`, without one, trusting
+  its certificate only as the phone does: the pinned leaf SHA-256
+  `station.tls_sha256`, else `station.skip_tls`, for that host only, through
+  a per-connection pinning TrustManager, core `StationTrust`); with
   nothing cached the map says which path is missing ("No map tiles: phone
-  not reachable, station not set up", core `TileSources`), and each fetch
-  logs under the tag `GsPhoneLink`. Scrolling lists fade out over their
-  last 12 dp (core `ScrollFade`, `Modifier.clearOfWatchChrome`) instead of
-  cutting the last row. The compass map takes a maps app's gestures (as the
+  not reachable, station not set up", "station certificate not trusted",
+  core `TileSources`), and each fetch logs under the tag `GsPhoneLink`.
+  Scrolling lists fill the screen and scroll behind the time and the page
+  dots with the ScalingLazyColumn's own edge scaling and fading, inset only
+  at rest (`fullScreenListPadding`, core `ListInsets`). The compass map fills
+  the round screen; its two buttons sit on the right (orientation above
+  locate; without a compass the orientation button is struck through and a
+  tap says "No compass · drag to turn"), and a saved station position shows
+  "Saved position" under the name. The compass map takes a maps app's gestures (as the
   phone's maps and the Apple Watch): a one-finger drag pans and stops
   following, a swipe from the left or right edge (20 dp) changes page,
   rotary input zooms, a double tap zooms in at the finger (the tap for the

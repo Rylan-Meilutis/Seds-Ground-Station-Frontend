@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 import WatchCore
@@ -53,7 +54,7 @@ final class DirectLink: ObservableObject {
             stored.token = Keychain.token()
             if stored.configured {
                 provision = stored
-                trust.insecureHost = stored.skipTLS ? URL(string: stored.base)?.host : nil
+                trust.provisionRule = StationTrust.of(base: stored.base, sha256: nil, skipTLS: stored.skipTLS)
             }
         }
     }
@@ -100,7 +101,7 @@ final class DirectLink: ObservableObject {
             receivedAtMs = nil
         }
         provision = next.configured ? next : nil
-        trust.insecureHost = next.skipTLS ? URL(string: next.base)?.host : nil
+        trust.provisionRule = next.configured ? StationTrust.of(base: next.base, sha256: nil, skipTLS: next.skipTLS) : nil
         lastError = nil
     }
 
@@ -175,6 +176,9 @@ final class DirectLink: ObservableObject {
             done(nil, .failed("bad tile key"))
             return
         }
+        // The phone's trust for this station (pinned certificate, else a
+        // skip for that host only); every other host is verified as usual.
+        trust.tileRule = source.trust
         var request = URLRequest(url: url)
         if let token = source.token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -184,7 +188,8 @@ final class DirectLink: ObservableObject {
         session.dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode
             let outcome = TileFetchOutcome.of(status: status, bytes: data?.count ?? 0,
-                                              error: error.map { Self.describe($0) })
+                                              error: error.map { Self.describe($0) },
+                                              untrusted: error.map { Self.isCertificateFailure($0) } ?? false)
             let bytes = outcome == .tile ? data : nil
             DispatchQueue.main.async { done(bytes, outcome) }
         }.resume()
@@ -226,6 +231,20 @@ final class DirectLink: ObservableObject {
         }.resume()
     }
 
+    /// The request failed on the station's certificate: not trusted by the
+    /// system and no exception, or refused because it is not the pinned one
+    /// (the trust delegate cancels the challenge: `cancelled`).
+    static func isCertificateFailure(_ error: Error) -> Bool {
+        guard let e = error as? URLError else { return false }
+        switch e.code {
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .cancelled:
+            return true
+        default:
+            return false
+        }
+    }
+
     private static func describe(_ error: Error) -> String {
         guard let e = error as? URLError else { return error.localizedDescription }
         switch e.code {
@@ -236,30 +255,62 @@ final class DirectLink: ObservableObject {
         case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
              .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot:
             return "TLS certificate not trusted"
+        case .cancelled: return "TLS certificate not the one the phone trusts"
         case .appTransportSecurityRequiresSecureConnection: return "blocked by App Transport Security"
         default: return e.localizedDescription
         }
     }
 }
 
-/// Accepts the station's certificate without verification only for the
-/// host the phone itself connects to that way ("skip TLS verification").
+/// Answers TLS server-trust challenges with the phone's trust for its
+/// station (WatchCore `StationTrust`, docs/watch-companion.md "Station
+/// trust"): the provisioned direct link's skip for its host, and the tile
+/// source's pinned certificate (or, without a fingerprint, its skip) for the
+/// station host. A pinned host accepts only the certificate whose leaf
+/// SHA-256 matches and refuses any other; every other host gets the
+/// system's default verification. Validation is never turned off globally.
 final class TrustDelegate: NSObject, URLSessionDelegate {
     private let lock = NSLock()
-    private var host: String?
+    private var provision: StationTrust?
+    private var tile: StationTrust?
 
-    var insecureHost: String? {
-        get { lock.lock(); defer { lock.unlock() }; return host }
-        set { lock.lock(); host = newValue; lock.unlock() }
+    var provisionRule: StationTrust? {
+        get { lock.lock(); defer { lock.unlock() }; return provision }
+        set { lock.lock(); provision = newValue; lock.unlock() }
+    }
+
+    var tileRule: StationTrust? {
+        get { lock.lock(); defer { lock.unlock() }; return tile }
+        set { lock.lock(); tile = newValue; lock.unlock() }
+    }
+
+    /// Hex SHA-256 of the presented leaf certificate (DER).
+    static func leafSHA256(_ trust: SecTrust) -> String? {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first
+        else { return nil }
+        let der = SecCertificateCopyData(leaf) as Data
+        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let host = insecureHost, challenge.protectionSpace.host == host,
-           let serverTrust = challenge.protectionSpace.serverTrust {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let serverTrust = space.serverTrust
+        else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        // The tile source's pin first: a pinned station never falls back to a skip.
+        let rules = [tileRule, provisionRule].compactMap { $0 }
+        let presented = rules.isEmpty ? nil : Self.leafSHA256(serverTrust)
+        switch StationTrust.decide(rules, host: space.host, port: space.port, presentedSHA256: presented) {
+        case .accept:
             completionHandler(.useCredential, URLCredential(trust: serverTrust))
-        } else {
+        case .reject:
+            tileLog.error("station certificate refused for \(space.host, privacy: .public): not the one the phone trusts")
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        case .systemDefault:
             completionHandler(.performDefaultHandling, nil)
         }
     }

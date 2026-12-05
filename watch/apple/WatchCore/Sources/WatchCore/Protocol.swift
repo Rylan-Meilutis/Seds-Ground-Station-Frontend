@@ -54,9 +54,19 @@ public struct Station: Decodable, Equatable {
     /// path); empty when none is chosen. The watch fetches map tiles there
     /// without a token when the direct link is not provisioned (`TileSource`).
     public var base: String
+    /// Lower-case hex SHA-256 of the station's HTTPS leaf certificate, sent
+    /// when the phone skips TLS verification for it: the watch pins exactly
+    /// that certificate for that host (`StationTrust`). Empty otherwise.
+    public var tlsSHA256: String
+    /// The phone skips TLS verification for the station and knows no
+    /// fingerprint yet: the watch may skip it for that host only.
+    public var skipTLS: Bool
     public var telemetryAgeMs: Int64?
 
-    enum CodingKeys: String, CodingKey { case name, role, link, address, base, telemetryAgeMs = "telemetry_age_ms" }
+    enum CodingKeys: String, CodingKey {
+        case name, role, link, address, base, tlsSHA256 = "tls_sha256", skipTLS = "skip_tls",
+             telemetryAgeMs = "telemetry_age_ms"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -65,6 +75,8 @@ public struct Station: Decodable, Equatable {
         link = c.soft(.link, "offline")
         address = c.soft(.address, "")
         base = c.soft(.base, "")
+        tlsSHA256 = c.soft(.tlsSHA256, "")
+        skipTLS = c.soft(.skipTLS, false)
         telemetryAgeMs = c.softOptional(.telemetryAgeMs)
     }
 }

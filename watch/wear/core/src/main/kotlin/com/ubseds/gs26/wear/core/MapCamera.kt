@@ -147,6 +147,22 @@ data class MapCamera(
      * follows the watch again), heading-up or free to north-up. Switching
      * orientation is not a turn by hand: a tap keeps following.
      */
+    /** What [tapOrientation] does from here (`orientation_tap` vectors). */
+    fun orientationTap(headingAvailable: Boolean): OrientationTap = when (orientation) {
+        MapOrientation.NORTH -> if (headingAvailable) OrientationTap.HEADING_UP else OrientationTap.NO_COMPASS
+        // Heading-up without a heading was drawn north-up already.
+        MapOrientation.HEADING -> if (headingAvailable) OrientationTap.NORTH_UP else OrientationTap.NO_COMPASS
+        MapOrientation.FREE -> OrientationTap.NORTH_UP
+    }
+
+    /** What the orientation button shows. */
+    fun orientationButton(headingAvailable: Boolean): OrientationButton = when {
+        orientation == MapOrientation.FREE -> OrientationButton.TURNED
+        orientation == MapOrientation.HEADING && headingAvailable -> OrientationButton.HEADING_UP
+        headingAvailable -> OrientationButton.NORTH_UP
+        else -> OrientationButton.NO_COMPASS
+    }
+
     fun tapOrientation(headingAvailable: Boolean): MapCamera = when (orientation) {
         MapOrientation.NORTH ->
             if (headingAvailable) copy(orientation = MapOrientation.HEADING, follow = true, center = null) else this
@@ -246,5 +262,31 @@ object MapGeometry {
         val age = fix.ageMs.coerceAtLeast(0) + (nowMs - receivedAtMs).coerceAtLeast(0)
         if (!pos.valid() || age > PHONE_FIX_MAX_AGE_MS) return null
         return UserPosition(pos, PositionSource.PHONE, age)
+    }
+}
+
+/** What a tap on the map's orientation button did. */
+enum class OrientationTap(val wire: String) {
+    /** The map turns with the watch's heading (and follows the watch). */
+    HEADING_UP("heading_up"),
+
+    /** Back to north-up (from heading-up or a turn by hand). */
+    NORTH_UP("north_up"),
+
+    /** Nothing to switch to: no heading. The page says "No compass" for a moment; dragging still turns the map. */
+    NO_COMPASS("no_compass"),
+}
+
+/** The orientation button's look. */
+enum class OrientationButton(val wire: String, val label: String) {
+    HEADING_UP("heading_up", "Heading up. Tap for north up"),
+    NORTH_UP("north_up", "North up. Tap for heading up"),
+    TURNED("turned", "Map turned by hand. Tap for north up"),
+    NO_COMPASS("no_compass", "No compass. North up; drag the button around to turn the map"),
+    ;
+
+    companion object {
+        /** The notice shown for a moment after a tap that could not switch. */
+        const val NO_COMPASS_NOTICE = "No compass · drag to turn"
     }
 }

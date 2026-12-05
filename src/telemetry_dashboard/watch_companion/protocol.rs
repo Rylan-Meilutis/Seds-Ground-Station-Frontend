@@ -48,6 +48,15 @@ pub struct Station {
     /// fetches its map tiles there (tiles need no login; docs/watch-companion.md
     /// "Tile paths").
     pub base: String,
+    /// Lower-case hex SHA-256 of that station's HTTPS leaf certificate
+    /// (DER), sent only when the phone itself skips TLS verification for the
+    /// station and has read its certificate: the watch then accepts exactly
+    /// that certificate, for that host only (`station_trust.rs`,
+    /// docs/watch-companion.md "Station trust"). Empty otherwise.
+    pub tls_sha256: String,
+    /// The phone skips TLS verification for this station and no fingerprint
+    /// is known yet: the watch may skip it for this host only.
+    pub skip_tls: bool,
     pub telemetry_age_ms: Option<i64>,
 }
 

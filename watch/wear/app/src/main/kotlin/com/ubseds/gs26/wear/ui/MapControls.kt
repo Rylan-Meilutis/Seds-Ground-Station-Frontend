@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,7 @@ import com.ubseds.gs26.wear.core.MapCamera
 import com.ubseds.gs26.wear.core.MapDrag
 import com.ubseds.gs26.wear.core.MapGeometry
 import com.ubseds.gs26.wear.core.MapOrientation
+import com.ubseds.gs26.wear.core.OrientationButton
 import com.ubseds.gs26.wear.core.ScreenOffset
 import com.ubseds.gs26.wear.core.TwoFingerStep
 import com.ubseds.gs26.wear.core.TwoFingers
@@ -137,13 +139,15 @@ private val NorthRed = Color(0xFFFF5252)
 private val ControlBlue = Color(0xFF4FC3F7)
 
 /**
- * The map's buttons, at 9 and 3 o'clock where no text sits: the
- * orientation button (a needle pointing to north on screen; tap: north-up
- * ↔ heading-up, free → north-up, which keeps following; drag it around the
- * face to turn the map by hand, it turns with the finger and stops
- * following; without a heading it stays north-up with a faint ring), and at
- * 3 o'clock the locate button (filled while following the watch; tap to
- * re-centre and follow, or to refit the zoom).
+ * The map's two buttons, both on the right and stacked about the watch dot
+ * where no text sits (core `CompassLayout.make`), clear of the time and the
+ * page dots: above, the orientation button (a needle pointing to north on
+ * screen; tap: north-up ↔ heading-up, free → north-up, which keeps
+ * following; drag it around the face to turn the map by hand, it turns with
+ * the finger and stops following; without a heading it is dimmed and struck
+ * through, and a tap says "No compass · drag to turn" on the map for a
+ * moment); below, the locate button (filled while following the watch; tap
+ * to re-centre and follow, or to refit the zoom).
  */
 @Composable
 fun BoxScope.MapControls(
@@ -160,12 +164,8 @@ fun BoxScope.MapControls(
     var page by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     Box(Modifier.matchParentSize().onGloballyPositioned { page = it.boundsInRoot() })
     val heading = headingUp
-    val orientationLabel = when {
-        heading -> "Heading up. Tap for north up"
-        camera.orientation == MapOrientation.FREE -> "Map turned by hand. Tap for north up"
-        headingAvailable -> "North up. Tap for heading up"
-        else -> "North up. Heading up needs the compass"
-    }
+    val look = camera.orientationButton(headingAvailable)
+    val orientationLabel = look.label
     var origin by remember { mutableStateOf(Offset.Zero) }
     val turn by rememberUpdatedState(onTurn)
     val tap by rememberUpdatedState(onOrientation)
@@ -193,13 +193,13 @@ fun BoxScope.MapControls(
         }
     }
     Box(
-        Modifier.align(Alignment.CenterStart).padding(start = 5.dp).size(CONTROL)
+        Modifier.align(Alignment.CenterEnd).padding(end = 7.dp).offset(y = -HALF_STEP).size(CONTROL)
             .onGloballyPositioned { origin = it.boundsInRoot().topLeft }
             .background(ControlBack, CircleShape)
             // A faint ring while heading-up is unavailable (no heading).
             .border(
                 if (heading) 2.dp else 1.dp,
-                if (heading) ControlBlue else Color.White.copy(alpha = if (headingAvailable) 0.5f else 0.25f),
+                if (heading) ControlBlue else Color.White.copy(alpha = if (look == OrientationButton.NO_COMPASS) 0.25f else 0.5f),
                 CircleShape,
             )
             .then(turning)
@@ -220,13 +220,21 @@ fun BoxScope.MapControls(
                 val south = Path().apply {
                     moveTo(c.x, c.y + half); lineTo(c.x + w, c.y); lineTo(c.x - w, c.y); close()
                 }
-                drawPath(north, NorthRed)
-                drawPath(south, Color.White)
+                val alpha = if (look == OrientationButton.NO_COMPASS) 0.45f else 1f
+                drawPath(north, NorthRed.copy(alpha = alpha))
+                drawPath(south, Color.White.copy(alpha = alpha))
+            }
+            if (look == OrientationButton.NO_COMPASS) {
+                // Struck through: no compass to turn heading-up with.
+                drawLine(
+                    Color.White.copy(alpha = 0.7f), Offset(0f, size.height), Offset(size.width, 0f),
+                    strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round,
+                )
             }
         }
     }
     Box(
-        Modifier.align(Alignment.CenterEnd).padding(end = 7.dp).size(CONTROL)
+        Modifier.align(Alignment.CenterEnd).padding(end = 7.dp).offset(y = HALF_STEP).size(CONTROL)
             .background(ControlBack, CircleShape)
             .border(if (camera.follow) 2.dp else 1.dp, if (camera.follow) ControlBlue else Color.White.copy(alpha = 0.5f), CircleShape)
             // A plain click: a drag from here pans the map (or, from the edge, changes page).
@@ -255,3 +263,6 @@ fun BoxScope.MapControls(
 }
 
 private val CONTROL = 28.dp
+
+/** Half the centre-to-centre distance of the two buttons (core `CompassControls.step` 34). */
+private val HALF_STEP = 17.dp

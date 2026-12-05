@@ -4,7 +4,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -12,12 +11,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import kotlin.math.abs
 
-/** Same checks as WatchCore TileSourcesTests: the `tile_sources` and `scroll_fade` vectors. */
+/** Same checks as WatchCore TileSourcesTests: the `tile_sources` vectors (paths, sources, station trust). */
 class TileSourcesVectorsTest {
     private val root: JsonObject by lazy { Json.parseToJsonElement(vectorFile().readText()).jsonObject }
 
@@ -41,6 +38,7 @@ class TileSourcesVectorsTest {
         "loading" -> StationTilePath.Loading
         "ok" -> StationTilePath.Ok
         "no_tiles" -> StationTilePath.NoTiles
+        "untrusted" -> StationTilePath.Untrusted
         else -> StationTilePath.Failed(c.str("reason").orEmpty())
     }
 
@@ -56,10 +54,12 @@ class TileSourcesVectorsTest {
     fun fetchOutcome() {
         for (c in cases("fetch")) {
             val status = c["status"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.int
-            val got = TileFetchOutcome.of(status, c["bytes"]!!.jsonPrimitive.int, c.str("error"))
+            val untrusted = c["untrusted"]?.jsonPrimitive?.boolean ?: false
+            val got = TileFetchOutcome.of(status, c["bytes"]!!.jsonPrimitive.int, c.str("error"), untrusted)
             val want = when (c.str("want")) {
                 "tile" -> TileFetchOutcome.Tile
                 "missing" -> TileFetchOutcome.Missing
+                "untrusted" -> TileFetchOutcome.Untrusted
                 else -> TileFetchOutcome.Failed(c.str("reason").orEmpty())
             }
             assertEquals(c.name(), want, got)
@@ -72,7 +72,10 @@ class TileSourcesVectorsTest {
             val provision = (c["provision"] as? JsonObject)?.let { raw ->
                 DirectProvision.parse(raw.toString()).also { assertNotNull(c.name(), it) }
             }
-            val got = TileSource.of(provision, c.str("station_base"))
+            val got = TileSource.of(
+                provision, c.str("station_base"), c.str("station_tls_sha256"),
+                c["station_skip_tls"]?.jsonPrimitive?.boolean ?: false,
+            )
             val want = c["want"] as? JsonObject
             if (want == null) {
                 assertNull(c.name(), got)
@@ -80,6 +83,9 @@ class TileSourcesVectorsTest {
                 assertEquals(c.name(), want.str("base"), got?.base)
                 assertEquals(c.name(), want.str("token"), got?.token)
                 assertEquals(c.name(), want["skip_tls"]!!.jsonPrimitive.boolean, got?.skipTls)
+                assertEquals(c.name(), want.str("tls_sha256"), got?.tlsSha256)
+                // The station's trust never carries the watch token.
+                if (provision == null) assertNull(c.name(), got?.token)
             }
         }
     }
@@ -92,6 +98,7 @@ class TileSourcesVectorsTest {
                 "tile" -> TileFetchOutcome.Tile
                 "missing" -> TileFetchOutcome.Missing
                 "failed" -> TileFetchOutcome.Failed(c.str("reason").orEmpty())
+                "untrusted" -> TileFetchOutcome.Untrusted
                 else -> null
             }
             assertEquals(c.name(), station(c, "want"), StationTilePath.of(source, last))
@@ -113,15 +120,36 @@ class TileSourcesVectorsTest {
     }
 
     @Test
-    fun scrollFade() {
-        for (c in root["scroll_fade"]!!.jsonArray.map { it.jsonObject }) {
-            val height = c["height"]!!.jsonPrimitive.double
-            assertTrue(c.name(), abs(ScrollFade.opaqueUntil(height) - c["opaque_until"]!!.jsonPrimitive.double) <= 1e-9)
-            for (sample in c["samples"]!!.jsonArray) {
-                val (y, want) = sample.jsonArray.map { it.jsonPrimitive.double }
-                assertTrue("${c.name()} y=$y", abs(ScrollFade.opacity(y, height) - want) <= 1e-9)
-            }
+    fun stationTrustPinsOnlyThatHost() {
+        for (c in cases("trust")) {
+            val rule = StationTrust.of(c.str("base")!!, c.str("tls_sha256"), c["skip_tls"]!!.jsonPrimitive.boolean)
+            val noRule = c["no_rule"]?.jsonPrimitive?.boolean ?: false
+            assertEquals(c.name(), noRule, rule == null)
+            val host = c.str("host")!!
+            val port = c["port"]!!.jsonPrimitive.int
+            val got = rule?.decide(host, port, c.str("presented")) ?: TrustDecision.SYSTEM_DEFAULT
+            assertEquals(c.name(), c.str("want"), got.wire)
+            assertEquals(c.name(), got, StationTrust.decide(listOfNotNull(rule), host, port, c.str("presented")))
         }
-        assertEquals(12.0, ScrollFade.FADE_HEIGHT, 0.0)
+        // The first rule with an opinion wins; unrelated hosts fall through.
+        val pin = "ab".repeat(32)
+        val rules = listOfNotNull(StationTrust.of("https://a.local", null, true), StationTrust.of("https://b.local", pin, false))
+        assertEquals(TrustDecision.REJECT, StationTrust.decide(rules, "b.local", 443, "cd".repeat(32)))
+        assertEquals(TrustDecision.ACCEPT, StationTrust.decide(rules, "a.local", 443, null))
+        assertEquals(TrustDecision.SYSTEM_DEFAULT, StationTrust.decide(rules, "c.local", 443, pin))
+        assertEquals(TrustDecision.SYSTEM_DEFAULT, StationTrust.decide(emptyList(), "a.local", 443, pin))
+    }
+
+    /** Lists fill the screen; only the resting insets are shared numbers. */
+    @Test
+    fun listInsets() {
+        val v = root["list_insets"]!!.jsonObject
+        fun n(key: String) = v[key]!!.jsonPrimitive.content.toDouble()
+        assertEquals(n("apple_bottom"), ListInsets.APPLE_BOTTOM, 0.0)
+        assertEquals(n("wear_top"), ListInsets.WEAR_TOP, 0.0)
+        assertEquals(n("wear_bottom"), ListInsets.WEAR_BOTTOM, 0.0)
+        assertEquals(n("wear_bottom_no_dots"), ListInsets.WEAR_BOTTOM_NO_DOTS, 0.0)
+        assertEquals(ListInsets.WEAR_BOTTOM, ListInsets.wearBottom(pageDots = true), 0.0)
+        assertEquals(ListInsets.WEAR_BOTTOM_NO_DOTS, ListInsets.wearBottom(pageDots = false), 0.0)
     }
 }
