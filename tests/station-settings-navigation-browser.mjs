@@ -23,7 +23,7 @@ fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const artifacts=process.env.GS_UI_ARTIFACTS;
- const categories=[['Fill & launch','Fill targets, flight profile, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Users and permissions','Accounts, roles, permissions, passwords'],['Station pairing','RRLS or primary, extra hardware'],['Station locations','Stations, pad, FC launch site, rocket'],['Sequence access','Who may run each sequence'],['Physical panel','Panel button assignments, press test'],['Station power','Reboot or power off the station']];
+ const categories=[['Fill & launch','Fill targets, flight profile, supply'],['Loadcells','Zeroing, DAQ input, fill cutoff, reference'],['Sequences & limits','GSE sequences and pressure limits'],['Flight','Apogee planner, simulations, signal loss'],['Weather','Simulator weather sources, manual entry'],['Network & clocks','Pairing, shared settings, clocks'],['Safety','Proximity lock and safety rules'],['Mode','Operating mode and simulation'],['Users and permissions','Accounts, roles, permissions, passwords'],['Station pairing','RRLS or primary, extra hardware'],['Station locations','Stations, pad, FC launch site, rocket'],['Sequence access','Who may run each sequence'],['Physical panel','Panel button assignments, press test'],['Station power','Reboot or power off the station']];
  async function open(width,height){
   const context=await browser.newContext({viewport:{width,height}});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
@@ -184,7 +184,7 @@ fixture+=`try {
   session.roles=[];session.permissions.send_commands=true;session.allowed_commands=['Abort','StationMode'];
   const {context,page,errors}=await open(1280,1000);
   const list=await settings(page);
-  assert.deepEqual(await sectionsOf(list),['Fill & launch','Loadcells','Sequences & limits','Flight','Network & clocks','Safety','Mode']);
+  assert.deepEqual(await sectionsOf(list),['Fill & launch','Loadcells','Sequences & limits','Flight','Weather','Network & clocks','Safety','Mode']);
   let body=await visit(page,list,'Fill & launch','operator');
   await body.getByRole('heading',{name:'Fill targets',exact:true}).waitFor();
   await body.locator('[data-station-parameter="n2o_regulator_set_psi"]').waitFor();

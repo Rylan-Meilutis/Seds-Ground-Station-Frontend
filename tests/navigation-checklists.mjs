@@ -13,7 +13,7 @@ const settingsAccess=account=>{
  const list=JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/settings-access/admin.json','utf8'));
  const admin=account.authenticated&&!account.anonymous&&(account.roles||[]).includes('admin');
  const perms=account.permissions||{},commands=account.allowed_commands||[];
- const holds=need=>need==='signed_in'?account.authenticated&&!account.anonymous:need==='send_commands'?!!perms.send_commands:need.startsWith('command:')?!!perms.send_commands&&(!commands.length||commands.includes(need.slice(8))):need==='calibration_view'?!!account.can_view_calibration:need==='calibration_edit'?!!account.can_edit_calibration:need==='set_system_time'?!!perms.set_system_time:need==='admin'?admin:false;
+ const holds=need=>need==='signed_in'?account.authenticated&&!account.anonymous:need==='send_commands'?!!perms.send_commands:need.startsWith('command:')?!!perms.send_commands&&(!commands.length||commands.includes(need.slice(8))):need==='calibration_view'?!!account.can_view_calibration:need==='calibration_edit'?!!account.can_edit_calibration:need==='set_system_time'?!!perms.set_system_time:need==='simulator_settings'?account.authenticated&&!account.anonymous&&!!(perms.simulator_settings||perms.send_commands):need==='admin'?admin:false;
  return {...list,settings:list.settings.map(s=>({...s,editable:admin||s.requires.some(all=>all.every(holds))}))};
 };
 const session={...example('auth-session.anonymous'),authenticated:true,anonymous:false,username:'ui-test',roles:['admin'],permissions:{view_data:true,send_commands:true}};
