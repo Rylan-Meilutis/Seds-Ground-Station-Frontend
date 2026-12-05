@@ -21,8 +21,11 @@ The page is dark from its first byte: `<meta name="color-scheme" content="dark">
   app puts its first nodes there, the script disconnects its observer, clears
   its timer, removes its two window listeners and deletes the screen, its
   stylesheet (with the spin animation) and the script element. Nothing of it
-  is left while the app runs; only the meta tags and the one-line background
-  rule stay (the app's own styles override the background).
+  is left while the app runs; only the two meta tags and the one-line
+  background rule stay (three static nodes; the app's own styles override the
+  background). The screen sits right after `#main` with no whitespace around
+  it, so removing it leaves no stray text nodes. The perf smoke
+  (`scripts/run-perf-smoke.sh`) measures the same as without it.
 - **Reduced motion.** With `prefers-reduced-motion: reduce` the ring pulses
   slowly instead of spinning.
 - **Slow or failed start.** After 20 s without the app the screen adds "This
