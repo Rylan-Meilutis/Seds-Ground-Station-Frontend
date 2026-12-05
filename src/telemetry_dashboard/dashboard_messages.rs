@@ -522,6 +522,7 @@ pub(super) enum MainTab {
     LiveDiagrams,
     RawStreams,
     FlightReview,
+    Simulator,
 }
 
 /// Active lifecycle errors are server-authoritative and separate from acknowledged history.

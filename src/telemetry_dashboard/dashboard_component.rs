@@ -338,6 +338,22 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             );
         }
     });
+    // A page another view asks for (the Simulator's Open Actions, Settings'
+    // Open the Simulator page): close Settings and show it.
+    let mut applied_tab_request = use_signal(|| 0_u64);
+    use_effect(move || {
+        let (request, id) = *simulator_page::OPEN_TAB_REQUEST.read();
+        if request != 0 && request != *applied_tab_request.peek() {
+            applied_tab_request.set(request);
+            let mut overlay = show_settings_overlay;
+            overlay.set(false);
+            open_dashboard_tool(
+                main_tab_from_str(id),
+                active_main_tab,
+                dashboard_customization,
+            );
+        }
+    });
     let mut applied_pairing_request = use_signal(|| 0_u64);
     use_effect(move || {
         let request = *settings_navigation::STATION_PAIRING_REQUEST.read();
@@ -4254,6 +4270,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                     }
                                 },
                                 MainTab::Map => rsx! {
+                                    // The live predictor's map layers (landing_area, predicted_path).
+                                    simulator_page::LivePredictionRuntime {}
                                     MapTab {
                                         rocket_gps: rocket_gps,
                                         user_gps: user_gps,
@@ -4350,6 +4368,11 @@ pub(super) fn TelemetryDashboardInner() -> Element {
                                             layout_view: layout.live_diagram.clone(),
                                             test_fire_mode: layout.test_fire_mode,
                                         }
+                                    }
+                                },
+                                MainTab::Simulator => rsx! {
+                                    div { style: "height:100%; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:auto;",
+                                        simulator_page::SimulatorTab { theme: theme.clone() }
                                     }
                                 },
                                 MainTab::FlightReview => rsx! {
@@ -4552,6 +4575,8 @@ pub(super) fn TelemetryDashboardInner() -> Element {
         style {{include_str!("page_layout/workspace.css")}}
         if (auth::can_view_data() || auth::can_view_actions()) && !surface_viewer {
             station_mode_observer::StationModeObserver {}
+            // The live predictor's status and its map layers (landing_area, predicted_path).
+            // simulator_page::LivePredictionRuntime {}
             sequence_progress_host::SequenceProgressHost {
                 state:sequence_progress,status:sequence_status,open_result:sequence_result_request,
                 on_actions:workspace.contains(MainTab::Actions) && !*antenna_aiming.read() && !*show_settings_overlay.read() && !*show_version_overlay.read() && !surface_stream,

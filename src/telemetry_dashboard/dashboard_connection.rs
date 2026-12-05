@@ -29,6 +29,7 @@ pub(super) fn main_tab_to_str(tab: MainTab) -> &'static str {
         MainTab::LiveDiagrams => "live-diagrams",
         MainTab::RawStreams => "raw-streams",
         MainTab::FlightReview => "flight-review",
+        MainTab::Simulator => "simulator",
     }
 }
 
@@ -126,6 +127,7 @@ pub(super) fn default_main_tab_label(tab: MainTab) -> String {
         MainTab::FlightReview => {
             localized_copy(&lang, "Motor & flight", "Motor y vuelo", "Moteur et vol")
         }
+        MainTab::Simulator => localized_copy(&lang, "Simulator", "Simulador", "Simulateur"),
     }
 }
 
@@ -167,6 +169,7 @@ pub(super) fn main_tab_from_str(s: &str) -> MainTab {
         "live-diagrams" | "system-overview" => MainTab::LiveDiagrams,
         "raw-streams" => MainTab::RawStreams,
         "flight-review" => MainTab::FlightReview,
+        "simulator" => MainTab::Simulator,
         _ => MainTab::State,
     }
 }
@@ -325,10 +328,18 @@ pub(super) fn available_main_tabs(
             tabs.push(tab);
         }
     }
+    // The Simulator: everyone who sees the station's data follows a simulated
+    // run there (read-only); the station decides who may start or stop one.
+    if auth::can_view_data() && !tabs.contains(&MainTab::Simulator) {
+        tabs.push(MainTab::Simulator);
+    }
     tabs.retain(|tab| {
         !matches!(
             tab,
-            MainTab::LiveDiagrams | MainTab::RawStreams | MainTab::FlightReview
+            MainTab::LiveDiagrams
+                | MainTab::RawStreams
+                | MainTab::FlightReview
+                | MainTab::Simulator
         ) || auth::can_view_data()
     });
     tabs.insert(0, MainTab::State);

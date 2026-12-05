@@ -112,7 +112,9 @@ pub(in crate::telemetry_dashboard) const GROUPS: [&str; 5] = [
 ];
 pub(in crate::telemetry_dashboard) fn group(id: &str) -> &'static str {
     match id {
-        "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" => "Mission",
+        "state" | "actions" | "mission" | "map" | "vehicle" | "checklists" | "simulator" => {
+            "Mission"
+        }
         "data" | "connection-status" | "detailed" | "network-topology" | "sequence-history" => {
             "Telemetry"
         }
@@ -151,6 +153,9 @@ pub(super) fn icon(id: &str) -> &'static str {
         "live-diagrams" => "M4 3h6v9H4z M7 12v6h6 M13 14l4 4-4 4z M21 14l-4 4 4 4z",
         "raw-streams" => "M4 4h16v16H4z M7 8l3 3-3 3 M12 15h5",
         "flight-review" => "M3 20C7 4 16 4 21 18 M3 20h18 M12 8v5 M10 11l2 2 2-2",
+        "simulator" => {
+            "M9 3h6 M10 3v6l-6 10a1.5 1.5 0 0 0 1.3 2h13.4a1.5 1.5 0 0 0 1.3-2l-6-10V3 M7 15h10"
+        }
         _ => "M4 5h16v14H4z M8 9h8 M8 13h8 M8 17h5",
     }
 }
@@ -278,7 +283,8 @@ mod tests {
             MainTab::SequenceHistory => MainTab::LiveDiagrams,
             MainTab::LiveDiagrams => MainTab::RawStreams,
             MainTab::RawStreams => MainTab::FlightReview,
-            MainTab::FlightReview => return None,
+            MainTab::FlightReview => MainTab::Simulator,
+            MainTab::Simulator => return None,
         })
     }
 
@@ -294,6 +300,6 @@ mod tests {
             }
             tab = next(current);
         }
-        assert_eq!(seen.len(), 24);
+        assert_eq!(seen.len(), 25);
     }
 }
