@@ -3,15 +3,14 @@
 //! elements; the exported model (`tests/fixtures/live-diagrams/layout-model.json`)
 //! is what the node and browser overlap checks read.
 use super::*;
-use crate::telemetry_dashboard::live_diagrams::topology::{self, BUNDLED};
+use crate::telemetry_dashboard::live_diagrams::topology;
 
 /// The views and variants the model holds: each bundled view at the
 /// dashboard's and the broadcast text size, and with the IGT elements where
 /// the view has any.
 pub(crate) fn variants() -> Vec<(Topology, bool, bool)> {
     let mut out = Vec::new();
-    for (_, text) in BUNDLED {
-        let t = topology::parse(text).unwrap();
+    for t in topology::bundled() {
         let has_igt = t.frames.iter().any(|f| f.when.is_some())
             || t.nodes.iter().any(|n| n.when.is_some())
             || t.readings.iter().any(|r| r.when.is_some());
@@ -165,7 +164,7 @@ fn a_changing_text_wraps_then_shrinks_then_shortens_with_the_full_text_kept() {
 /// RF's status into "GPS satellites", the igniter-current label at the motor.
 #[test]
 fn the_reported_flight_overlaps_are_gone() {
-    let t = topology::parse(topology::bundled_text("flight")).unwrap();
+    let t = topology::bundled_view("flight");
     let layout = Layout::new(&t, false, false);
     // No board's status line is on the umbilical or the fill box's border
     // (the board row sits on it): they go above the boards.
@@ -203,7 +202,7 @@ fn the_reported_flight_overlaps_are_gone() {
 
 #[test]
 fn placing_a_view_is_cheap() {
-    let t = topology::parse(topology::bundled_text("flight")).unwrap();
+    let t = topology::bundled_view("flight");
     let start = std::time::Instant::now();
     for _ in 0..5 {
         std::hint::black_box(Layout::new(&t, false, false));

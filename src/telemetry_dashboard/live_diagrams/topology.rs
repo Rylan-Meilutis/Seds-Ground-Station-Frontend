@@ -53,6 +53,18 @@ pub(crate) struct Topology {
     /// Where the topology was derived from (repo paths), for reviewers.
     #[serde(default)]
     pub sources: Vec<String>,
+    /// Frames taken from other views (`include.rs`); empty once expanded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<Include>,
+}
+
+/// `{"view": ID, "frames": [FRAME, …]}`: the named frames of view ID, with
+/// what lies in them, drawn in this view too (docs/live-diagrams.md, "Include").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Include {
+    pub view: String,
+    pub frames: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -585,11 +597,23 @@ pub(crate) fn bundled_text(id: &str) -> &'static str {
         .unwrap_or_else(|| panic!("no bundled view `{id}`"))
 }
 
+/// The bundled views, parsed and expanded (`include`).
 pub(crate) fn bundled() -> Vec<Topology> {
-    BUNDLED
+    let mut list: Vec<Topology> = BUNDLED
         .iter()
         .filter_map(|(_, text)| parse(text).ok())
-        .collect()
+        .collect();
+    super::include::expand(&mut list);
+    list
+}
+
+/// One bundled view, expanded.
+#[cfg(test)]
+pub(crate) fn bundled_view(id: &str) -> Topology {
+    bundled()
+        .into_iter()
+        .find(|t| t.id == id)
+        .unwrap_or_else(|| panic!("no bundled view `{id}`"))
 }
 
 #[cfg(test)]

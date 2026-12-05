@@ -12,7 +12,7 @@ keep working (a station label still replaces the name). The module is still
 | --- | --- | --- |
 | Normal, HITL, testing | **Flight: fill system and vehicle on the pad** (`flight`) | The fill plumbing with the KG50 under the motor (fill mass), and the vehicle's AV bay: boards, buses, the radio to the GS and RRLS, the data the flight computer uses (its own IMU and barometer, GPS from the RF board; no magnetometer), the estimator, pyro channels, outputs and SD logging. The station's link health to the fill system, the AV bay and the RRLS. No KG1000, no chamber PT. |
 | Test fire | **Test fire: fill system and motor on the stand** (`test_fire`) | The fill plumbing and the motor on the stand with the KG50, the KG1000 (thrust) and the chamber PT, and the fill system's link health. No AV bay. |
-| Integrated ground test | **Integrated ground test: stand and rocket** (`ground_test`) | The test-fire view; while the test runs, the rocket on the ground as a second body with its replaying FC, and the AV bay's link health. |
+| Integrated ground test | **Integrated ground test: stand and rocket** (`ground_test`) | The test-fire view, plus the flight view's vehicle side (the same elements and bindings, taken with `include`): the rocket's AV bay (FC, IMU, barometer, GPS from the RF board, estimator, pyro channels, outputs, SD logging, PB and RF on the AV CAN bus) and the station side with the link health of the fill system, AV bay and RRLS. The rocket on the ground is drawn beside them with its FC phase and, while the test runs, the simulated altitude. Shown in and out of a ground test; while one runs (the station's IGT flag) the rocket and AV bay frames read SIMULATED: the FC flies a replayed flight, while the fill, the stand and the raw sensor rows stay real. |
 | Any (picked by hand) | **System overview** (`network`) | The network topology with live board health and the fill system, AV bay and RRLS link health. |
 
 In every view each valve shows whether it is open, closed, pending or stale,
@@ -193,9 +193,10 @@ the diagram at 16:9 with larger text, for a wall display or OBS window capture.
   - `render.rs`: SVG, and the part of the view box it draws.
   - `place.rs`: where each text goes and the model the overlap check reads; `place/text.rs` (text widths, fitting changing text to its slot), `place/geom.rs` (outlines and the intersection tests), `place/candidates.rs` (where status lines, valve labels and link labels may go; link ends).
   - `summary.rs`: the phone summary (link health and key values).
+  - `include.rs`: `include` (a view takes whole frames of another view, the ground test's AV bay and station side from `flight`), expanded by the station's rule (GroundStation `docs/live-diagrams.md`, "Include"). The station serves views expanded; this expands the bundled copies and drops a view whose include does not resolve (a station view then keeps the bundled copy).
   - `pace.rs`: page visibility and animation frames.
   - `mod.rs`: the tab, its live inputs and the update loop.
-- Bundled fallback topologies: `live_diagrams/topologies/*.json`. Keep them identical to GroundStation `backend/layout/diagrams/`. The station's copies replace them at load.
+- Bundled fallback topologies: `live_diagrams/topologies/*.json`. Keep them identical to GroundStation `backend/layout/diagrams/` (`include` and all; `topology::bundled` expands them). The station's copies replace them at load. Tests that read the files directly expand them with `tests/lib/expand-include.cjs`.
 
 ### Changes on the station
 

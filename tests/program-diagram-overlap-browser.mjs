@@ -13,11 +13,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {overlaps, readRenderedModel} from './lib/diagram-overlap.mjs';
+import expandInclude from './lib/expand-include.cjs';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const shots = process.env.GS_UI_ARTIFACTS;
 if (shots) fs.mkdirSync(shots, {recursive: true});
-const dir = 'src/telemetry_dashboard/live_diagrams/topologies';
-const topologies = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+// As the station serves them: include expanded.
+const topologies = expandInclude.bundled();
 for (const id of ['flight', 'test_fire', 'ground_test', 'network']) assert(topologies.some((t) => t.id === id), id);
 
 // The delayed snapshot's diagram inputs for every binding in `topology`:

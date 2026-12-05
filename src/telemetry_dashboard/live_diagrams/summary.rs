@@ -134,7 +134,7 @@ mod tests {
     use crate::telemetry_dashboard::live_diagrams::topology;
 
     fn view(id: &str) -> Topology {
-        topology::parse(topology::bundled_text(id)).unwrap()
+        topology::bundled_view(id)
     }
 
     #[test]

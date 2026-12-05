@@ -40,7 +40,7 @@ fn Harness(props: HarnessProps) -> Element {
 }
 
 fn view(id: &str) -> Topology {
-    topology::parse(topology::bundled_text(id)).unwrap()
+    topology::bundled_view(id)
 }
 
 fn render(topology: Topology, fake: &Fake) -> String {
@@ -118,28 +118,54 @@ fn stale_values_grey_out_with_their_age() {
 }
 
 #[test]
-fn every_bundled_diagram_renders_and_the_rocket_body_appears_only_in_igt() {
-    for (id, text) in topology::BUNDLED {
-        let html = render(topology::parse(text).unwrap(), &Fake::default());
+fn every_bundled_diagram_renders_and_the_ground_test_shows_the_vehicle_side() {
+    for t in topology::bundled() {
+        let id = t.id.clone();
+        let html = render(t, &Fake::default());
         assert!(html.contains(&format!("data-diagram=\"{id}\"")), "{id}");
     }
+    // The rocket and its AV bay in and out of a ground test; SIMULATED
+    // only while one runs (the station's IGT flag).
     let stand = view("ground_test");
+    let vehicle = [
+        "data-node=\"fc\"",
+        "data-node=\"imu\"",
+        "data-node=\"baro\"",
+        "data-node=\"gps\"",
+        "data-node=\"drogue\"",
+        "data-node=\"pb\"",
+        "data-node=\"rf\"",
+        "data-reading=\"estimator\"",
+        "data-reading=\"pyro_main\"",
+    ];
     let html = render(stand.clone(), &Fake::default());
-    assert!(!html.contains("Rocket on the ground"));
+    assert!(html.contains("Rocket on the ground"));
+    assert!(
+        !html.contains("(FC replaying: SIMULATED)") && !html.contains("replayed flight: SIMULATED")
+    );
+    for needle in vehicle {
+        assert!(html.contains(needle), "outside IGT: {needle}");
+    }
     let mut fake = Fake::default();
     fake.igt = true;
     let html = render(stand, &fake);
     assert!(html.contains("Rocket on the ground (FC replaying: SIMULATED)"));
-    assert!(html.contains("data-node=\"fc\""));
+    assert!(html.contains("FC flying a replayed flight: SIMULATED"));
+    for needle in vehicle {
+        assert!(html.contains(needle), "in IGT: {needle}");
+    }
 }
 
 #[test]
 fn each_view_is_cropped_to_what_it_draws_and_keeps_a_readable_floor() {
-    // The IGT-only rocket column takes no room outside a ground test.
+    // The test fire view has no rocket column; the ground test draws it in
+    // and out of a ground test.
+    let [_, _, w_tf, _] = render::content_box(&view("test_fire"), false);
+    assert!(w_tf <= 1400.0, "{w_tf}");
     let stand = view("ground_test");
     let [_, _, w, h] = render::content_box(&stand, false);
-    let [_, _, w_igt, _] = render::content_box(&stand, true);
-    assert!(w <= 1400.0 && w_igt > 1800.0, "{w} {w_igt}");
+    let [_, _, w_igt, h_igt] = render::content_box(&stand, true);
+    assert!(w > 1800.0 && w == w_igt && h == h_igt, "{w} {w_igt}");
     let html = render(stand.clone(), &Fake::default());
     assert!(
         html.contains(&format!("view_box=\"8 0 {w} {h}\""))
@@ -156,8 +182,8 @@ fn each_view_is_cropped_to_what_it_draws_and_keeps_a_readable_floor() {
         (w * render::FIT_MIN_SCALE).round(),
         (h * render::FIT_MIN_SCALE).round()
     )));
-    for (id, text) in topology::BUNDLED {
-        let t = topology::parse(text).unwrap();
+    for t in topology::bundled() {
+        let id = t.id.as_str();
         for igt in [false, true] {
             let [x, y, w, h] = render::content_box(&t, igt);
             let [vx, vy, vw, vh] = t.view_box;
@@ -232,11 +258,12 @@ fn igt_and_av_bay_draw_the_station_vehicle_to_scale() {
         html.contains("pid-vehicle-separation"),
         "the recovery separation is marked"
     );
-    // Not in IGT: no rocket frame, no vehicle.
+    // Not in IGT: the same rocket, its frame not labelled SIMULATED.
+    let idle = render_with_vehicle(stand.clone(), &Fake::default(), Some(station.clone()));
     assert!(
-        !render_with_vehicle(stand.clone(), &Fake::default(), Some(station.clone()))
-            .contains("pid-vehicle")
+        element(&idle, "data-vehicle=\"rocket_idle\"").contains("data-vehicle-source=\"default\"")
     );
+    assert!(!idle.contains("(FC replaying: SIMULATED)"));
     // Without station data the generic rocket is drawn.
     let generic = render_with_vehicle(stand, &fake, None);
     assert!(
@@ -333,9 +360,9 @@ fn dump_diagrams_for_screenshots() {
             t
         }),
     ] {
-        for (id, text) in topology::BUNDLED.iter() {
-            let topology = topology::parse(text).unwrap();
-            fake.igt = *id == "ground_test";
+        for topology in topology::bundled() {
+            let id = topology.id.clone();
+            fake.igt = id == "ground_test";
             let state = derive(&topology, &fake);
             let mut dom = VirtualDom::new_with_props(
                 Harness,
@@ -534,15 +561,25 @@ fn each_mode_view_draws_its_own_system() {
             .is_none(),
         "no chamber PT in flight"
     );
-    // The ground test: the stand's instruments, and the rocket body (FC,
-    // replay status) only while the ground test runs.
+    // The ground test: the stand's instruments, the flight view's vehicle
+    // side and the rocket body; the simulated altitude only while the
+    // ground test runs.
     let gt = ids(&ground);
     for id in tf.iter() {
         assert!(gt.contains(id), "ground test keeps the stand: {id}");
     }
+    for id in [
+        "fc", "imu", "baro", "gps", "drogue", "pb", "rf", "av_can", "gs",
+    ] {
+        assert!(
+            gt.contains(id) && fl.contains(id),
+            "ground test has the vehicle: {id}"
+        );
+    }
     let mut fake = Fake::default();
     let html = render(ground.clone(), &fake);
-    assert!(!html.contains("Rocket on the ground"));
+    assert!(html.contains("Rocket on the ground") && html.contains("data-node=\"fc\""));
+    assert!(!html.contains("data-reading=\"sim_alt\""));
     fake.igt = true;
     let html = render(ground, &fake);
     for needle in [

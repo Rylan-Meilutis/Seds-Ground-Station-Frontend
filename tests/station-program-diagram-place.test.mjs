@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {overlaps} from './lib/diagram-overlap.mjs';
+import expandInclude from './lib/expand-include.cjs';
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const window = {};
@@ -23,7 +24,8 @@ const place = window.gsProgramDiagram.place;
 // Values from the script's own realm, compared as plain data.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const models = JSON.parse(read('./fixtures/live-diagrams/layout-model.json'));
-const topology = (id) => place.normalize(JSON.parse(read(`../src/telemetry_dashboard/live_diagrams/topologies/${id}.json`)));
+// The views as the station serves them (include expanded).
+const topology = (id) => place.normalize(expandInclude.view(id));
 const placed = (m) => { const t = topology(m.id); return JSON.parse(JSON.stringify(place.model(t, m.igt, m.program, place.layout(t, m.igt, m.program)))); };
 
 // Equal but for float noise (place::tests `same`): every difference, by path.

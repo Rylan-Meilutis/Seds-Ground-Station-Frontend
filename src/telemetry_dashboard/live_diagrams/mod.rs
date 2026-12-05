@@ -10,6 +10,7 @@
 //! shown full screen.
 use crate::telemetry_dashboard::sleep_ms;
 pub(crate) mod derive;
+pub(crate) mod include;
 pub(crate) mod pace;
 pub(crate) mod place;
 pub(crate) mod render;
@@ -68,6 +69,17 @@ fn merge_station(bundled: Vec<Topology>, reply: DiagramsReply) -> (Vec<Topology>
             },
             Err(errors) => problems.push(errors.join("; ")),
         }
+    }
+    // A station serves its views expanded; one still carrying `include`
+    // that does not expand keeps the bundled copy.
+    let dropped = include::expand(&mut out);
+    if !dropped.is_empty() {
+        for fallback in topology::bundled() {
+            if !out.iter().any(|t| t.id == fallback.id) {
+                out.push(fallback);
+            }
+        }
+        problems.extend(dropped);
     }
     (out, problems)
 }

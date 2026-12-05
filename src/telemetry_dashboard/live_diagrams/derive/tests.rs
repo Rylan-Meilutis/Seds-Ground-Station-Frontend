@@ -74,14 +74,14 @@ impl Inputs for Fake {
 
 /// The flight view (normal, HITL, testing): the fill system and the vehicle.
 pub(crate) fn fill() -> Topology {
-    topology::parse(topology::bundled_text("flight")).unwrap()
+    topology::bundled_view("flight")
 }
 
 /// The three station-mode views; each carries the whole fill system.
 pub(crate) fn mode_views() -> Vec<Topology> {
     ["flight", "test_fire", "ground_test"]
         .iter()
-        .map(|id| topology::parse(topology::bundled_text(id)).unwrap())
+        .map(|id| topology::bundled_view(id))
         .collect()
 }
 
@@ -302,7 +302,7 @@ fn chamber_without_a_pt_reading_is_assumed_ambient() {
     let state = derive(&fill(), &fake);
     assert!(state.nodes["chamber"].pressure.assumed);
     assert_eq!(state.edges["feed_line"].flow, Flow::Flowing);
-    let topology = topology::parse(topology::bundled_text("test_fire")).unwrap();
+    let topology = topology::bundled_view("test_fire");
     let mut fake = Fake::default();
     fake.valves([1., 0., 0., 0., 0., 0., 0.], 100).set(
         "PRESSURE_TRANSDUCER_CALIBRATED",
