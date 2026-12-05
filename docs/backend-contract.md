@@ -1161,8 +1161,9 @@ Generic: the UI lists whatever the station sends and draws a source by its
   PredictedPath + computed_ms | null}`. `points` are only those after the
   cursor, up to the programme's delayed time; `reset: true` starts the cycle
   over. Event kinds: `liftoff`, `apogee`, the configured recovery kinds,
-  `separation`, `landing`. `PredictedPath` is `{points[{t_ms, lat, lon,
-  alt_m, stage_id?}], events[{kind, t_ms, lat, lon, alt_m, stage_id?}]}`
+  `separation`, `landing`. `PredictedPath` is the station's live in-flight
+  prediction (`GET /api/live_prediction` `in_flight`, adapted): `{points[{t_ms, lat, lon,
+  alt_m, stage_id?}], events[{kind: apogee|drogue|main|landing, t_ms, lat, lon, alt_m, stage_id?}]}`
   ([fixture](../tests/fixtures/backend-contract/program/trajectory.json),
   [two stages](../tests/fixtures/backend-contract/program/trajectory-two-stage.json),
   GroundStation26 `docs/backend/program-trajectory.md`). The page loads its
