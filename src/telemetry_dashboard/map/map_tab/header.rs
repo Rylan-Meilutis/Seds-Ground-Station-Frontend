@@ -1,4 +1,4 @@
-//! The map's on-map chrome: the view buttons (2D/3D, buildings, full screen) floating over the
+//! The map's on-map chrome: the view buttons (layers, 2D/3D, full screen) floating over the
 //! map like a navigation app's, the distance/altitude chip and the map canvas. Nothing sits in a
 //! row above the map, so the map keeps the height.
 use super::*;
@@ -82,7 +82,7 @@ pub(super) fn map_control_offset_px(buttons: u32) -> u32 {
 
 const ICON_ENTER_FULLSCREEN: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 const ICON_EXIT_FULLSCREEN: &str = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
-const ICON_BUILDINGS: &str = "M3 21h18M5 21V9l5-3v15M10 21V4l9 4v13M13 10h3M13 14h3M7 12h1M7 16h1";
+const ICON_LAYERS: &str = "M12 3 21 8 12 13 3 8ZM3 12.5l9 5 9-5M3 17l9 5 9-5";
 
 fn icon(path: &'static str) -> Element {
     rsx! {
@@ -92,11 +92,16 @@ fn icon(path: &'static str) -> Element {
     }
 }
 
-/// The floating view buttons, top right over both views: 2D/3D (labelled with the view it
-/// switches to, like a navigation app's), the 3D buildings and full screen.
+/// How many floating view buttons there are (`map_control_offset_px`).
+pub(super) const MAP_VIEW_BUTTONS: u32 = 3;
+
+/// The floating view buttons, top right over both views: the Layers sheet (markers, paths,
+/// buildings and the 3D view, layers_sheet.rs), 2D/3D (labelled with the view it switches to, like
+/// a navigation app's; the sheet's 3D view toggle is the same switch) and full screen.
 pub(super) fn map_view_buttons(
     three_d: bool,
-    buildings_on: bool,
+    layers_open: bool,
+    on_layers: EventHandler<MouseEvent>,
     fullscreen: bool,
     on_fullscreen: EventHandler<MouseEvent>,
 ) -> Element {
@@ -112,16 +117,14 @@ pub(super) fn map_view_buttons(
     };
     rsx! {
         div { class: "gs26-map-view-buttons", role: "group", "aria-label": "Map view",
+            button { r#type: "button", "data-map-layers-button": "", "aria-haspopup": "dialog", "aria-expanded": "{layers_open}",
+                "aria-controls": "gs26-map-layers-sheet", title: "{translate_text(\"Map layers\")}", "aria-label": "{translate_text(\"Map layers\")}",
+                onclick: on_layers,
+                {icon(ICON_LAYERS)}
+            }
             button { r#type: "button", "data-map-view": "{target}", title: "{label}", "aria-label": "{label}",
                 onclick: move |_| super::super::map_3d::set_view_mode(!three_d),
                 if three_d { "2D" } else { "3D" }
-            }
-            if three_d {
-                button { r#type: "button", "data-map-buildings": "{buildings_on}", "aria-pressed": "{buildings_on}",
-                    title: "Show the station's offline 3D buildings (high-detail regions only)", "aria-label": "Buildings",
-                    onclick: move |_| super::super::map_3d::set_buildings_enabled(!buildings_on),
-                    {icon(ICON_BUILDINGS)}
-                }
             }
             button { r#type: "button", "data-map-fullscreen": "{fullscreen}", title: "{fullscreen_label}", "aria-label": "{fullscreen_label}",
                 onclick: on_fullscreen,
@@ -192,9 +195,9 @@ mod tests {
 
     #[test]
     fn control_stack_starts_below_the_view_buttons() {
-        // Two buttons (2D/3D, full screen): 10 + 2 x 45 + 1.
+        // Three buttons (layers, 2D/3D, full screen): 10 + 3 x 45 + 1.
+        assert_eq!(map_control_offset_px(MAP_VIEW_BUTTONS), 146);
         assert_eq!(map_control_offset_px(2), 101);
-        assert_eq!(map_control_offset_px(3), 146);
     }
 
     #[test]

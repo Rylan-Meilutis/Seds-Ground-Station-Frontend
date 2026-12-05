@@ -457,6 +457,16 @@ same in both and in live view and replays:
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
 
+The **layers** button (top right, above the 2D/3D button) opens the map's
+Layers sheet: switch the 3D view and the buildings, each marker (the rocket,
+you, each station such as the ground station, RRLS and pad, the line from you
+to the rocket, search teams' tracks) and each path or area (flight plan,
+predicted path, actual flight path, landing area, searched area) on or off.
+The choices apply to the 2D and 3D maps and are remembered on this device.
+Hiding something only stops drawing it: tracking, recording and searching go
+on. On a phone the sheet slides up from the bottom; Escape, the close button or
+a tap outside closes it.
+
 Without WebGL the 2D map falls back to plain tiles (the "Raster fallback"
 badge) and moves the same way: pan with fling, pinch with smooth zoom about your
 fingers, twist to turn, double tap, two-finger tap, double tap and drag, scroll

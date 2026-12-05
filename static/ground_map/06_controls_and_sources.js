@@ -366,16 +366,22 @@ function syncOverlaySourcesNow() {
         : (Number.isFinite(userHeadingIndicatorDeg)
             ? userHeadingIndicatorDeg
             : (Number.isFinite(userHeadingDisplayDeg) ? userHeadingDisplayDeg : userHeadingDeg));
+    // Only what is shown (13_layers.js): a hidden layer's moves change no key, so they draw nothing.
+    const show = shownOverlaySourceParts();
+    const rocketLatLng = show.rocket || show.guide ? lastRocketLatLng : null;
+    const drawnUserLatLng = show.me || show.guide ? userLatLng : null;
     // The rocket glyph follows its course on the track; without one it stays upright on screen.
-    const rocketCourse = rocketCourseDeg(flightTrackLatLngs());
+    const rocketCourse = show.rocket ? rocketCourseDeg(flightTrackLatLngs()) : NaN;
+    const track = show.simTrack ? simTrack : [];
     const overlaySyncKey = [
-        pointDataKey(lastRocketLatLng),
+        pointDataKey(rocketLatLng),
         Number.isFinite(rocketCourse) ? Math.round(rocketCourse) : "-",
-        pointDataKey(userLatLng),
-        headingDataKey(userLatLng, displayHeadingDeg),
-        guideLineDataKey(lastRocketLatLng, userLatLng),
-        stationMarkersDataKey(stationMarkers),
-        simTrackDataKey(simTrack),
+        pointDataKey(drawnUserLatLng),
+        show.me ? headingDataKey(userLatLng, displayHeadingDeg) : "-",
+        show.guide ? guideLineDataKey(lastRocketLatLng, userLatLng) : "-",
+        stationMarkersDataKey(show.stations),
+        simTrackDataKey(track),
+        mapLayersKey(),
     ].join("|");
     if (overlaySyncKey === lastOverlaySyncKey) {
         return;
@@ -383,12 +389,13 @@ function syncOverlaySourcesNow() {
     lastOverlaySyncKey = overlaySyncKey;
     source.setData(
         overlayFeatureCollection(
-            lastRocketLatLng,
-            userLatLng,
+            rocketLatLng,
+            drawnUserLatLng,
             hasUsableUserHeading() ? displayHeadingDeg : NaN,
-            stationMarkers,
-            simTrack,
+            show.stations,
+            track,
             rocketCourse,
+            show,
         ),
     );
     // Overlay labels keep clear of the stations and the rocket.
@@ -454,13 +461,14 @@ function syncGroundMapFlightTrack() {
             const before = ((groundMap.getStyle() || {}).layers || []).find(layer => layer.source === OVERLAY_SOURCE_ID);
             groundMap.addSource(FLIGHT_TRACK_SOURCE_ID, {type: "geojson", data});
             groundMap.addLayer({id: FLIGHT_TRACK_LAYER_ID, type: "line", source: FLIGHT_TRACK_SOURCE_ID, filter: ["==", ["geometry-type"], "LineString"],
-                layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-color": ["get", "color"], "line-width": 3.5}}, before ? before.id : undefined);
-            groundMap.addLayer({id: FLIGHT_TRACK_MARKER_LAYER_ID, type: "circle", source: FLIGHT_TRACK_SOURCE_ID, filter: ["==", ["geometry-type"], "Point"],
+                layout: {"line-cap": "round", "line-join": "round", visibility: mapLayerVisibility("actual_path")}, paint: {"line-color": ["get", "color"], "line-width": 3.5}}, before ? before.id : undefined);
+            groundMap.addLayer({id: FLIGHT_TRACK_MARKER_LAYER_ID, type: "circle", source: FLIGHT_TRACK_SOURCE_ID, filter: ["==", ["geometry-type"], "Point"], layout: {visibility: mapLayerVisibility("actual_path")},
                 paint: {"circle-radius": 6, "circle-color": ["get", "color"], "circle-stroke-color": "#0f172a", "circle-stroke-width": 2}}, before ? before.id : undefined);
             flightTrackSyncKey = key;
             return;
         }
-        if (key === flightTrackSyncKey) return;
+        // Hidden: the track is kept (flightTrackDoc) and handed over when it shows again.
+        if (key === flightTrackSyncKey || !mapLayerShown("actual_path")) return;
         flightTrackSyncKey = key;
         source.setData(data);
     } catch (error) {

@@ -1,5 +1,6 @@
 //! The map tab's 2D/3D switch and its data feeds. The switch itself is a floating button on the
-//! map (map_tab/header.rs `map_view_buttons`), not a row above it.
+//! map (map_tab/header.rs `map_view_buttons`) and the Layers sheet's 3D view toggle (map_layers.rs,
+//! stored as `gs26_map_layer_v1.view_3d`), not a row above it.
 //!
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
@@ -13,8 +14,8 @@
 //! - The station's offline 3D buildings around the pad (`GET /api/buildings`, OpenStreetMap
 //!   footprints for its high-detail regions only, with their appearance: `encoding=gs26-bldg-v2`,
 //!   which an older station ignores and answers with plain v1 tiles) are fetched here too and
-//!   handed to the view (station_ui/rendering/three/buildings.js); the buildings button (on by default) hides
-//!   them and skips the fetch. No attribution is drawn on the map: the station's credits
+//!   handed to the view (station_ui/rendering/three/buildings.js); the Layers sheet's Buildings toggle
+//!   (on by default, map_layers.rs) hides them and skips the fetch. No attribution is drawn on the map: the station's credits
 //!   (`GET /api/credits`) are on the About page.
 //!
 //! - Heightmaps and buildings go through `terrain_cache.rs` (memory everywhere, disk in the
@@ -250,12 +251,17 @@ impl TerrainStatus {
     }
 }
 
+/// The Layers sheet's `view_3d` choice (map_layers.rs), else the older key.
 fn load_view_mode() -> bool {
-    super::persist::get_string(VIEW_STORAGE_KEY).as_deref() == Some("3d")
+    super::map_layers::stored(super::map_layers::VIEW_3D)
+        .unwrap_or_else(|| super::persist::get_string(VIEW_STORAGE_KEY).as_deref() == Some("3d"))
 }
 
+/// The Layers sheet's `buildings` choice (map_layers.rs), else the older key.
 fn load_buildings_enabled() -> bool {
-    super::persist::get_string(BUILDINGS_STORAGE_KEY).as_deref() != Some("off")
+    super::map_layers::stored(super::map_layers::BUILDINGS).unwrap_or_else(|| {
+        super::persist::get_string(BUILDINGS_STORAGE_KEY).as_deref() != Some("off")
+    })
 }
 
 fn module_url() -> String {
@@ -805,11 +811,13 @@ pub(super) fn Map3dPanel() -> Element {
 
 pub(super) fn set_buildings_enabled(on: bool) {
     *MAP_BUILDINGS.write() = on;
+    super::map_layers::store(super::map_layers::BUILDINGS, on);
     super::persist::set_string(BUILDINGS_STORAGE_KEY, if on { "on" } else { "off" });
 }
 
 pub(super) fn set_view_mode(three_d: bool) {
     *MAP_VIEW_3D.write() = three_d;
+    super::map_layers::store(super::map_layers::VIEW_3D, three_d);
     super::persist::set_string(VIEW_STORAGE_KEY, if three_d { "3d" } else { "2d" });
 }
 

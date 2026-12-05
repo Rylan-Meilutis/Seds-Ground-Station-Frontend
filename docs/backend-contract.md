@@ -772,6 +772,11 @@ uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
   `position_uncertainty`, `search_swath`, `uncovered`, `searched_area`. An
   area may carry `color` (`#rrggbb`, the station's colour for it; the
   `searched_area` areas use it, filled without an outline).
+- Optional `layer` (on the overlay or on one of its tracks, markers or areas):
+  the map layer it is drawn under, a stable id of the map's Layers sheet
+  (section 12, "Map layers"), e.g. `landing_area`, `searched_area`,
+  `predicted_path`. Without it the UI picks the layer from the kinds; an
+  overlay whose `id` (or provider) is one of those ids lands under it too.
 - The UI hands overlays to `window.setGroundMapOverlays(provider, overlays)`
   (`static/ground_map/12_overlays.js`; providers `flight_plan`, `los`, `los_replay`,
   `search`, `searched_area`; `[]` clears one). The merged list is
@@ -1625,8 +1630,8 @@ check that nothing stays selected or alive.
 The map tab has a **2D / 3D** button floating over the map, top right, like a
 navigation app's (it reads "3D" in 2D and "2D" in 3D; 2D is the default and the
 fallback; the choice is remembered on the device). The same floating group holds
-**Buildings** (3D only) and **Full screen**; nothing about the map sits in a row
-above it. Full screen covers the window (clear of a phone's notch and home
+**Map layers** (the Layers sheet below: markers, paths, buildings and the 3D
+view) and **Full screen**; nothing about the map sits in a row above it. Full screen covers the window (clear of a phone's notch and home
 indicator) in 2D and 3D, and the same button (**Exit Fullscreen**) puts the map
 back in the page; the full-screen look is a class on the map card
 (`gs26-map-card-fullscreen`), not an inline style, because Dioxus keeps inline
@@ -2017,10 +2022,52 @@ ignored. An older station or a failed request leaves the outer grid there, as
 before. The 3D flight replay asks the same pair around its track
 (`replay_extras.terrain_near`).
 
+### Map layers
+
+The **Map layers** button (top of the floating group, both views) opens the
+Layers sheet: a bottom sheet on a phone, a popover beside the buttons on wider
+screens, a modal dialog (focus stays in it; Escape, the close button or a tap
+outside closes it). It has one switch per layer, applied to the 2D map and the
+3D view alike and remembered per device, each under its own key
+`gs26_map_layer_v1.<id>` (`"1"` shown, `"0"` hidden; no value: the default,
+everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored):
+
+| Id | Switch | What it draws |
+| --- | --- | --- |
+| `view_3d` | 3D view | the 3D view instead of the 2D map (the 2D/3D button is the same switch; also kept as `gs26_map_view_mode_v1`) |
+| `buildings` | Buildings (3D view) | the station's 3D buildings (also kept as `gs26_map_buildings_v1`) |
+| `rocket` | Rocket | the rocket glyph (and its line to the ground in 3D) |
+| `me` | Me | the viewer's position and heading |
+| `station.<role>` | Ground station, RRLS station, Pad, ... | one per station role in the station markers (`gs`, `rrls`, `pad`; the 3D pad ring and tower with `pad`) |
+| `guide` | Line from me to the rocket | the red guide line |
+| `searchers` | Search teams' tracks | search coverage tracks (each searcher's, and this device's own) |
+| `sim_track` | Simulated GPS track | a ground test's replayed GPS track |
+| `flight_plan` | Flight plan | a flight plan's planned trajectory and apogee (`flight_plan` overlays) |
+| `predicted_path` | Predicted path | the station's live predictor's path (`GET /api/live_prediction` overlay `predicted_path`, also on the Simulator page), or any overlay or layer named `predicted_path` |
+| `actual_path` | Actual flight path | the flight's real track coloured by phase (`GET /api/flight_phases`) and its apogee |
+| `landing_area` | Landing area | the live predictor's landing area (overlay `landing_area`), and every predicted landing zone and point (`landing_ellipse` areas, `landing` markers, anything named `landing_area`) |
+| `searched_area` | Searched area | the shared searched area (`GET /api/recovery_search/searched_area`, overlay `searched_area`, a colour per user) and the search coverage areas (`search_swath`, `uncovered`, anything named `searched_area`) |
+| `signal_loss` | Signal-loss prediction | a loss-of-signal prediction's path, position and uncertainty |
+| `overlay.<kind>` | the overlay's label | any other overlay kind |
+
+The sheet always lists the view switches, the rocket, the viewer and the five
+path and area switches; the others appear when the map has something for them
+(or when this device hid one before). Hiding a layer only stops its drawing:
+the positions, tracks and overlays keep arriving and are published as before
+(`window.__gs26_map_overlays`, the cards, recording and the search tracking are
+unaffected), and the 3D scene keeps its origin and ground. The app hands the
+hidden ids to both views as `window.__gs26_map_layers` (`{id: false}`) with a
+`gs26-map-layers` window event; `static/ground_map/13_layers.js` classifies
+what is drawn (`window.gs26MapOverlayLayer(overlay, part, element)`), hides
+whole MapLibre layers (`visibility: none`, and any style layer named `<id>` or
+`<id>-…` or with metadata `gs26:layer`) and leaves hidden features out of the
+2D sources, so a hidden layer that changes asks for no frame;
+`map-3d.js` skips building hidden objects (the actual track's group is hidden).
+
 ### 3D buildings: `GET /api/buildings`
 
-The map's floating view buttons have a **Buildings** button in 3D (on by default,
-remembered on the device as `gs26_map_buildings_v1`). While it is on, the app
+The Layers sheet's **Buildings** switch (on by default, remembered on the
+device as `gs26_map_layer_v1.buildings`) controls them. While it is on, the app
 requests `GET /api/buildings?lat=&lon=&radius_m=6000&max_buildings=40000&encoding=gs26-bldg-v2`
 (15,000 on phones) around the pad when 3D opens or the pad moves, with its own
 credentials, and hands the reply to the view (`view.setBuildings(doc)`,

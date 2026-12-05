@@ -60,7 +60,7 @@ impl MapOverlay {
 }
 
 /// JS that replaces one provider's overlays. It is kept as pending when the
-/// map script has not loaded yet; static/ground_map/13_api.js applies pending overlays when
+/// map script has not loaded yet; static/ground_map/14_api.js applies pending overlays when
 /// it starts.
 pub(crate) fn overlays_js(provider: &str, overlays: &[MapOverlay]) -> String {
     let provider = serde_json::to_string(provider).unwrap_or_else(|_| "\"\"".into());

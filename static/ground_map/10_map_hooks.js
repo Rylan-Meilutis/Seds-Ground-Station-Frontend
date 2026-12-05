@@ -254,6 +254,7 @@ function installMapHooks() {
         logMapInitTiming("load");
         ensureMapMarkerImages();
         mapReady = true;
+        applyGroundMapLayerStyles();
         restorePendingZoomIfPossible();
         updateZoomControlAppearance();
         syncOverlaySourcesNow();

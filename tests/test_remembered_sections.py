@@ -37,6 +37,9 @@ TOGGLES_NOT_SECTIONS = {
     # Opens the embedded broadcast audio desk (a live tool with audio), which
     # must not start by itself after a relaunch.
     "telemetry_dashboard/media/stream_studio.rs",
+    # The map's Layers button opens a modal dialog (a sheet over the map), not a
+    # section; the layer choices in it are remembered by map_layers.rs.
+    "telemetry_dashboard/map/map_tab/header.rs",
 }
 
 # Sections that may hold an alert, with the reason.

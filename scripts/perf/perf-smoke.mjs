@@ -13,6 +13,8 @@
 //   idle    the stream stopped, the page left alone
 //   hidden  the page hidden (backgrounded) with the stream still running
 //   orbit   (3D map) a mouse drag orbiting the camera, the stream stopped
+//   layers-hidden:idle  (maps) every map layer hidden in the Layers sheet, the page left alone
+//           (gated by the idle ceilings)
 // Per window it reports, per second: animation-frame callbacks, timer
 // callbacks, DOM mutations, WebGL and 2D canvas draw calls, layouts and style
 // recalcs (Chrome Performance metrics), main-thread task/script/layout/style
@@ -192,6 +194,16 @@ async function openTab(page, label) {
   await link.click();
 }
 
+/** Hides every map layer (not the view switches) in the map's Layers sheet, then closes it. */
+async function hideMapLayers(page) {
+  await page.locator('[data-map-layers-button]').click();
+  await page.locator('[data-map-layers-sheet]').waitFor();
+  const ids = await page.$$eval('[data-map-layer]:checked', inputs => inputs.map(i => i.dataset.mapLayer));
+  for (const id of ids.filter(id => id !== 'view_3d' && id !== 'buildings')) await page.locator(`[data-map-layer="${id}"]`).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-map-layers-sheet]').waitFor({state: 'detached'});
+}
+
 /** The offline demo workspace (/preview): the local station plays a flight, no station involved. */
 async function openPreview(browser, tab) {
   const context = await browser.newContext({viewport: {width: 1440, height: 900}});
@@ -308,6 +320,9 @@ const SCENARIOS = {
       idle: await measure(app, station, {settle: 3000}),
       hidden: await measure(app, station, {stream: rate, hidden: true}),
     };
+    // Every map layer hidden in the Layers sheet: no more work than idle (its ceilings).
+    await hideMapLayers(app.page);
+    windows['layers-hidden:idle'] = await measure(app, station, {settle: 3000});
     return {windows, app};
   },
   async 'map-3d'(browser, station) {
@@ -322,6 +337,8 @@ const SCENARIOS = {
       orbit: await measure(app, station, {settle: 500, during: orbit(app.page, '#gs26-map-3d canvas')}),
       hidden: await measure(app, station, {stream: rate, hidden: true}),
     };
+    await hideMapLayers(app.page);
+    windows['layers-hidden:idle'] = await measure(app, station, {settle: 3000});
     return {windows, app};
   },
   async 'network-topology'(browser) {

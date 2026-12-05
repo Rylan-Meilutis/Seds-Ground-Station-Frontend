@@ -14,6 +14,9 @@
 //   window.__gs26_user_lat/lon, __gs26_rocket_lat/lon + 'gs26-map-markers' event   the viewer's and the rocket's position
 //   window.__gs26_user_heading_deg + 'gs26-user-heading' event   the device heading (compass), degrees from north
 //   window.__gs26_user_alt/_alt_ref, __gs26_rocket_alt/_alt_ref, stations' alt_m/alt_ref   heights and their datum
+//   window.__gs26_map_layers + 'gs26-map-layers' event   {id: false} for the layers this device hid (the Layers
+//     sheet; ids and the overlay classification are the 2D runtime's, static/ground_map/13_layers.js): hidden
+//     layers are not built or drawn; their data is kept and the scene's origin and terrain do not change
 // The viewer and the live rocket stand at their real height (converted to the terrain's datum by
 // terrain.js) with a thin line down to the ground and their height above it; without an altitude
 // they sit on the ground. The stations and the pad never float: each stands on the ground or on the
@@ -514,7 +517,7 @@ export class Map3dView {
     this.onStations = () => this.setStations(window.__gs26_pending_stations);
     this.onTrack = () => this.setTrack(window.__gs26_flight_track);
     this.onMarkers = () => this.setPositions();
-    this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));
+    this.onHeading = () => this.setHeading(Number(window.__gs26_user_heading_deg));this.onLayers = () => this.applyLayers();window.addEventListener('gs26-map-layers', this.onLayers);
     window.addEventListener('gs26-map-overlays', this.onOverlays);window.addEventListener('gs26-map-stations', this.onStations);window.addEventListener('gs26-flight-track', this.onTrack);
     window.addEventListener('gs26-map-markers', this.onMarkers);window.addEventListener('gs26-user-heading', this.onHeading);
     this.readPositions();const h = Number(window.__gs26_user_heading_deg);if (window.__gs26_user_heading_deg != null && Number.isFinite(h)) this.heading = normalizeDeg(h);
@@ -524,7 +527,7 @@ export class Map3dView {
     if (Array.isArray(window.__gs26_pending_stations)) this.stations = window.__gs26_pending_stations;
     if (window.__gs26_flight_track) this.doc = window.__gs26_flight_track;
     if (window.__gs26_map3d_buildings) this.buildingsDoc = window.__gs26_map3d_buildings;
-    host.dataset.webgl = 'true';VIEWS.add(this);
+    host.dataset.webgl = 'true';host.dataset.layersHidden = Object.keys(window.__gs26_map_layers || {}).filter(k => !this.shown(k)).sort().join(',');VIEWS.add(this);
     // The whole state, so its tilt (the 2D map's, or 3D's last) is kept too.
     if (normalizeViewState(opts.viewState)) this.setViewState(opts.viewState);
     this.rebuild();
@@ -665,6 +668,12 @@ export class Map3dView {
     this.northAnim = {from: this.bearing, t0: performance.now(), ms: 300};this.updateControls();this.invalidate();
   }
   zoomBy(f) {this.distance = clampDistance(this.distance * f);this.invalidate();}
+
+  /** Whether a layer is shown (the Layers sheet), and an overlay element's layer (13_layers.js; shown without the 2D runtime). */
+  shown(id) {return (window.__gs26_map_layers || {})[id] !== false;}
+  overlayShown(overlay, part, element) {const id = window.gs26MapOverlayLayer?.(overlay, part, element);return !id || this.shown(id);}
+  /** A new choice: rebuilds what it hides or shows and draws one frame; the same choices again do nothing. */
+  applyLayers() {const key = Object.keys(window.__gs26_map_layers || {}).filter(k => !this.shown(k)).sort().join(',');if (!this.renderer || key === (this.host.dataset.layersHidden || '')) return;this.trackGroup.visible = this.shown('actual_path');this.rebuildOverlays();this.rebuildStations();this.rebuildGuide();this.renderLegend();setData(this.host, 'layersHidden', key);this.invalidate();}
 
   rebuildBuildings() {
     if (!this.renderer || !this.buildings) return;
@@ -882,7 +891,7 @@ export class Map3dView {
   rebuildTrack() {
     if (!this.renderer) return;
     this.trackGroup.children.slice().forEach(c => {this.trackGroup.remove(c);retireTree(c, this.retired);});
-    this.markers = [];
+    this.markers = [];this.trackGroup.visible = this.shown('actual_path');
     if (!this.origin || !this.doc) {this.offset = 0;return;}
     const points = trackUntil(this.doc, this.atMs), runs = phaseRuns(points, this.doc.phases);
     const all = runs.flatMap(r => r.points.map(p => this.local(p.latitude, p.longitude, p.altitude_m))).filter(Boolean);
@@ -948,8 +957,8 @@ export class Map3dView {
     // A thin line down to the ground under the viewer and the live rocket when above it.
     const drops = [];
     const uh = this.userHeight(), lr = this.trackRocket ? null : this.rocketPosition();
-    if (uh && uh.aboveGround > 0) drops.push(['drop-user', uh.position, uh.ground]);
-    if (lr && lr.aboveGround > 0) drops.push(['drop-rocket', lr.position, lr.position[1] - lr.aboveGround]);
+    if (uh && uh.aboveGround > 0 && this.shown('me')) drops.push(['drop-user', uh.position, uh.ground]);
+    if (lr && lr.aboveGround > 0 && this.shown('rocket')) drops.push(['drop-rocket', lr.position, lr.position[1] - lr.aboveGround]);
     if (this.host) {this.host.dataset.userAboveGround = uh ? String(Math.round(uh.aboveGround)) : '';this.host.dataset.userAltitude = uh ? (uh.clamped ? 'none' : 'known') : '';}
     if (drops.length) {
       this.dropGroup = new T.Group();this.dropGroup.name = 'marker-drop-lines';
@@ -957,7 +966,7 @@ export class Map3dView {
       this.world.add(this.dropGroup);
     }
     const u = this.userPosition(), r = this.rocketPosition();
-    if (!u || !r) return;
+    if (!u || !r || !this.shown('guide')) return;
     this.guide = makeLine([...u, ...r.position], {color: GUIDE_COLOR, opacity: 0.95});this.guide.name = 'guide-line';this.world.add(this.guide);
   }
 
@@ -978,10 +987,15 @@ export class Map3dView {
     this.overlayGroup.children.slice().forEach(c => {this.overlayGroup.remove(c);retireTree(c, this.retired);});
     this.overlayMarkers = [];
     if (!this.origin) return;
-    const saved = this.markers;this.markers = this.overlayMarkers;
+    const saved = this.markers;this.markers = this.overlayMarkers;this.drawnOverlays = [];
     this.overlays.forEach(overlay => {
       if (!overlay || typeof overlay !== 'object') return;
-      (overlay.tracks || []).slice(0, 32).forEach((track, i) => {
+      const shown = (part, list, max) => (list || []).slice(0, max).filter(e => this.overlayShown(overlay, part, e)), tracks = shown('track', overlay.tracks, 32), areas = shown('area', overlay.areas, 16), markers = shown('marker', overlay.markers, 16);
+      if (!tracks.length && !areas.length && !markers.length) return;
+      this.drawnOverlays.push(overlay);
+      // Each object drawn for an element carries its overlay and layer id (13_layers.js).
+      const each = (part, list, draw) => list.forEach((e, i) => {const from = this.overlayGroup.children.length;draw(e, i);for (const c of this.overlayGroup.children.slice(from)) {c.userData.overlay ??= overlay.id;c.userData.layer = window.gs26MapOverlayLayer?.(overlay, part, e) || '';}});
+      each('track', tracks, (track, i) => {
         const style = overlayStyle(overlay, track, i), pos = [];
         for (const p of (track.points || []).slice(0, 4096)) {
           if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
@@ -990,8 +1004,8 @@ export class Map3dView {
         }
         if (pos.length >= 6) {const line = makeLine(pos, style);line.name = `overlay-track-${overlay.kind}`;line.userData = {overlay: overlay.id, phase: track.phase, dashed: !!style.dashed};this.overlayGroup.add(line);}
       });
-      (overlay.areas || []).slice(0, 16).forEach(area => this.addArea(area, overlayStyle(overlay, area), overlay));
-      (overlay.markers || []).slice(0, 16).forEach(m => {
+      each('area', areas, area => this.addArea(area, overlayStyle(overlay, area), overlay));
+      each('marker', markers, m => {
         if (!Number.isFinite(m?.lat_deg) || !Number.isFinite(m?.lon_deg)) return;
         const style = overlayStyle(overlay, m), fill = m.kind === 'apogee' ? PHASE_COLORS.apogee : overlay.kind === 'flight_plan' && m.kind === 'landing' ? PLAN_ELLIPSE_COLOR : style.color;
         const label = overlay.kind === 'los_prediction' ? `Predicted: no signal · ${m.label || m.kind}` : (m.label || m.kind);
@@ -1058,13 +1072,13 @@ export class Map3dView {
     const padStand = stand(padX, padZ, 'pad-stand');
     const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
     pad.rotation.x = -Math.PI / 2;pad.position.set(0, 1.5, 0);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;padStand.add(pad);
-    const tower = stationModel('pad');tower.name = 'pad-tower';padStand.add(tower);
-    if (!padAt) this.markers.push({position: new T.Vector3(0, 30, 0), stand: padStand, label: 'Pad', color: PHASE_COLORS.pad});
+    const tower = stationModel('pad');tower.name = 'pad-tower';padStand.add(tower);padStand.visible = this.shown('station.pad');
+    if (!padAt && padStand.visible) this.markers.push({position: new T.Vector3(0, 30, 0), stand: padStand, label: 'Pad', color: PHASE_COLORS.pad});
     // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) over
     // the marker; the pad's badge sits over its ring.
     this.stationLabelData = [];
     for (const s of this.stations.slice(0, 8)) {
-      const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon) || !this.shown('station.' + (s.role || 'station'))) continue;
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const role = s.role || 'station', name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
       const g = s.role === 'pad' && padAt ? padStand : stand(l[0], l[2], 'stand-' + role);
@@ -1086,7 +1100,7 @@ export class Map3dView {
 
   renderLegend() {
     if (!this.legend) return;
-    const rows = legendEntries(this.doc, this.overlays, this.atMs);
+    const rows = legendEntries(this.shown('actual_path') ? this.doc : null, this.drawnOverlays || [], this.atMs);
     // Rebuilt only when its rows change (the track grows every poll; its phases rarely do).
     const key = JSON.stringify(rows);if (key === this.legendKey) return;this.legendKey = key;
     this.legend.replaceChildren(...rows.map(r => {
@@ -1345,7 +1359,7 @@ export class Map3dView {
     const all = (this.allMarkers ||= []);all.length = 0;
     // The flight's own labels (apogee) come before the stations, the overlays' after them.
     const rank = this.labelRank ||= new Map();rank.clear();
-    for (const [list, priority] of [[this.markers, 0.5], [this.stationMarkers, STATION_PRIORITY.pad], [this.overlayMarkers, 4.5]]) for (const m of list || []) if (all.length < MAX_LABELS) {all.push(m);rank.set(m, priority);}
+    for (const [list, priority] of [[this.shown('actual_path') ? this.markers : [], 0.5], [this.stationMarkers, STATION_PRIORITY.pad], [this.overlayMarkers, 4.5]]) for (const m of list || []) if (all.length < MAX_LABELS) {all.push(m);rank.set(m, priority);}
     while (this.labels.length < all.length) {const d = document.createElement('div');d.className = 'gs26-map3d-label';this.labelLayer.append(d);this.labels.push(d);}
     this.labels.forEach((d, i) => {
       const m = all[i], p = m && at(m);if (!p || Math.abs(p[0] / w * 2 - 1) > 1.1 || Math.abs(p[1] / h * 2 - 1) > 1.1) {setStyle(d, 'display', 'none');return;}
@@ -1353,8 +1367,8 @@ export class Map3dView {
       items.push({el: d, kind: 'marker', data: m, x: p[0], y: p[1], cy: p[1] - box.h * 0.7, dy: d.__gs26Lift, ...box, priority: rank.get(m) ?? 5});
     });
     // The rocket glyph, the viewer's dot and the viewer's height under it are never covered.
-    const rocket = this.rocketPosition(), rAt = rocket && screen(...rocket.position);
-    const user = this.userPosition(), uAt = user && screen(...user);
+    const rocket = this.shown('rocket') && this.rocketPosition(), rAt = rocket && screen(...rocket.position);
+    const user = this.shown('me') && this.userPosition(), uAt = user && screen(...user);
     const uh = uAt && this.userHeight(), userText = uh ? aboveGroundText(uh.aboveGround) : '';
     const obstacles = this.labelObstacles ||= [];obstacles.length = 0;
     if (rAt) obstacles.push({x: rAt[0], y: rAt[1], w: 30, h: 34});
@@ -1401,7 +1415,7 @@ export class Map3dView {
   dispose() {
     if (this.disposed) return;this.disposed = true;VIEWS.delete(this);this.pacer?.dispose();this.life?.abort();clearTimeout(this.positionsTimer);
     window.removeEventListener('gs26-map-overlays', this.onOverlays);window.removeEventListener('gs26-map-stations', this.onStations);window.removeEventListener('gs26-flight-track', this.onTrack);
-    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);this.resizeObserver?.disconnect();
+    window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);window.removeEventListener('gs26-map-layers', this.onLayers);this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
     flushRetired(this.retired);this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }

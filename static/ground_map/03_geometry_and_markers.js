@@ -185,7 +185,9 @@ function simTrackDataKey(track) {
     return `${track.length}:${pointDataKey(track[0])}:${pointDataKey(track[track.length - 1])}`;
 }
 
-function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations, simTrackPoints, rocketCourse = NaN) {
+/// `show` (13_layers.js shownOverlaySourceParts) leaves out the rocket, the viewer or the guide line a
+/// device hid; null draws everything.
+function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations, simTrackPoints, rocketCourse = NaN, show = null) {
     const features = [];
     const track = Array.isArray(simTrackPoints) ? simTrackPoints : [];
     if (track.length >= 2) {
@@ -212,7 +214,7 @@ function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations
             properties: {role: OVERLAY_ROLE_STATION, station: station.role, icon: stationIconImageId(station.role, station.live)},
         });
     }
-    if (Array.isArray(rocketLatLng)) {
+    if (Array.isArray(rocketLatLng) && (!show || show.rocket)) {
         features.push({
             type: "Feature",
             geometry: {
@@ -222,7 +224,7 @@ function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations
             properties: {role: OVERLAY_ROLE_ROCKET, course: Number.isFinite(rocketCourse), bearing: Number.isFinite(rocketCourse) ? normalizeAngle(rocketCourse) : 0},
         });
     }
-    if (Array.isArray(userLatLng)) {
+    if (Array.isArray(userLatLng) && (!show || show.me)) {
         features.push({
             type: "Feature",
             geometry: {
@@ -243,7 +245,7 @@ function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations
             });
         }
     }
-    if (Array.isArray(rocketLatLng) && Array.isArray(userLatLng)) {
+    if (Array.isArray(rocketLatLng) && Array.isArray(userLatLng) && (!show || show.guide)) {
         features.push({
             type: "Feature",
             geometry: {

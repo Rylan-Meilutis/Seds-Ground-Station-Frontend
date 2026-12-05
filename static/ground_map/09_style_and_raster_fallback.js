@@ -59,6 +59,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             type: "line",
             source: OVERLAY_SOURCE_ID,
             filter: ["==", ["get", "role"], OVERLAY_ROLE_GUIDE],
+            layout: {visibility: mapLayerVisibility("guide")},
             paint: {
                 "line-color": "#ef4444", "line-width": 3, "line-opacity": 0.95,
             },
@@ -67,6 +68,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             type: "line",
             source: OVERLAY_SOURCE_ID,
             filter: ["all", ["==", ["geometry-type"], "LineString"], ["==", ["get", "role"], OVERLAY_ROLE_SIM_TRACK]],
+            layout: {visibility: mapLayerVisibility("sim_track")},
             paint: {
                 "line-color": SIM_TRACK_COLOR, "line-width": 3, "line-opacity": 0.9, "line-dasharray": [2, 1.5],
             },
@@ -75,6 +77,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             type: "circle",
             source: OVERLAY_SOURCE_ID,
             filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "role"], OVERLAY_ROLE_SIM_TRACK]],
+            layout: {visibility: mapLayerVisibility("sim_track")},
             paint: {
                 "circle-radius": 6, "circle-color": SIM_TRACK_COLOR, "circle-stroke-color": "#111827", "circle-stroke-width": 2,
             },
@@ -98,6 +101,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             layout: {
                 "icon-image": ROCKET_ICON_IMAGE_ID,
                 "icon-size": 0.8,
+                visibility: mapLayerVisibility("rocket"),
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
             },
@@ -109,6 +113,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             layout: {
                 "icon-image": ROCKET_ICON_IMAGE_ID,
                 "icon-size": 0.8,
+                visibility: mapLayerVisibility("rocket"),
                 "icon-rotation-alignment": "map",
                 "icon-rotate": ["get", "bearing"],
                 "icon-allow-overlap": true,
@@ -122,6 +127,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             layout: {
                 "icon-image": USER_ICON_IMAGE_ID,
                 "icon-size": 1.3,
+                visibility: mapLayerVisibility("me"),
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
             },
@@ -133,6 +139,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             layout: {
                 "icon-image": USER_HEADING_IMAGE_ID,
                 "icon-size": 0.9,
+                visibility: mapLayerVisibility("me"),
                 "icon-allow-overlap": true,
                 "icon-ignore-placement": true,
                 "icon-rotation-alignment": "map",
@@ -450,11 +457,13 @@ function renderRasterFallbackMap() {
         overlay.appendChild(overlaySvg);
         layers.markers.push(overlaySvg);
     }
-    for (const station of stationMarkers) {
+    // Only the layers shown (13_layers.js).
+    const show = shownOverlaySourceParts();
+    for (const station of show.stations) {
         addMarkerIfVisible(station.latLng, STATION_LABELS[station.role], "#0f766e", station);
     }
-    addMarkerIfVisible(lastRocketLatLng, "🚀", "#fca5a5");
-    addMarkerIfVisible(currentUserAnchorLatLng(), "🧍", "#93c5fd");
+    if (show.rocket) addMarkerIfVisible(lastRocketLatLng, "🚀", "#fca5a5");
+    if (show.me) addMarkerIfVisible(currentUserAnchorLatLng(), "🧍", "#93c5fd");
     updateRasterFallbackControls();
 }
 

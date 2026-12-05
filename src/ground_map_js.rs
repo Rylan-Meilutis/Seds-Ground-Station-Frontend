@@ -17,5 +17,6 @@ pub(crate) const GROUND_MAP_JS: &str = concat!(
     include_str!("../static/ground_map/10_map_hooks.js"),
     include_str!("../static/ground_map/11_init_and_markers.js"),
     include_str!("../static/ground_map/12_overlays.js"),
-    include_str!("../static/ground_map/13_api.js"),
+    include_str!("../static/ground_map/13_layers.js"),
+    include_str!("../static/ground_map/14_api.js"),
 );

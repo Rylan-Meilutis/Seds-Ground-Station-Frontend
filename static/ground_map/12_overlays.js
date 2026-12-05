@@ -30,6 +30,13 @@ function normalizeMapOverlay(raw) {
         predicted: raw.predicted === true,
         tracks: [], markers: [], areas: [],
     };
+    // The layer an overlay or element names itself (13_layers.js), kept only when it is one.
+    const withLayer = (out, source) => {
+        const layer = cleanMapLayerId(source.layer);
+        if (layer) out.layer = layer;
+        return out;
+    };
+    withLayer(overlay, raw);
     let budget = MAP_OVERLAY_MAX_POINTS;
     for (const track of Array.isArray(raw.tracks) ? raw.tracks.slice(0, MAP_OVERLAY_MAX_TRACKS) : []) {
         if (!track || typeof track !== "object") continue;
@@ -40,26 +47,26 @@ function normalizeMapOverlay(raw) {
             if (point) { points.push(point); budget -= 1; }
         }
         if (points.length === 0) continue;
-        overlay.tracks.push({
+        overlay.tracks.push(withLayer({
             id: mapOverlayText(track.id, `track${overlay.tracks.length}`),
             phase: mapOverlayText(track.phase, "unknown"),
             label: mapOverlayText(track.label, ""),
             style: mapOverlayText(track.style, overlay.predicted ? "predicted" : "actual"),
             points,
-        });
+        }, track));
     }
     for (const marker of Array.isArray(raw.markers) ? raw.markers.slice(0, MAP_OVERLAY_MAX_MARKERS) : []) {
         if (!marker || typeof marker !== "object") continue;
         const point = mapOverlayLatLng(marker.lat_deg, marker.lon_deg);
         if (!point) continue;
         const alt = Number(marker.alt_msl_m);
-        overlay.markers.push({
+        overlay.markers.push(withLayer({
             id: mapOverlayText(marker.id, `marker${overlay.markers.length}`),
             kind: mapOverlayText(marker.kind, "event"),
             label: mapOverlayText(marker.label, ""),
             lat_deg: point[0], lon_deg: point[1],
             alt_msl_m: marker.alt_msl_m !== null && Number.isFinite(alt) ? alt : null,
-        });
+        }, marker));
     }
     for (const area of Array.isArray(raw.areas) ? raw.areas.slice(0, MAP_OVERLAY_MAX_AREAS) : []) {
         if (!area || typeof area !== "object") continue;
@@ -71,12 +78,12 @@ function normalizeMapOverlay(raw) {
         // A closed ring per the contract: drop a repeated first point.
         if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
         if (ring.length < 3) continue;
-        const normalized = {
+        const normalized = withLayer({
             id: mapOverlayText(area.id, `area${overlay.areas.length}`),
             kind: mapOverlayText(area.kind, "area"),
             label: mapOverlayText(area.label, ""),
             polygon: ring,
-        };
+        }, area);
         // The station's own colour for an area (the searched area: one per user).
         if (typeof area.color === "string" && /^#[0-9a-fA-F]{6}$/.test(area.color)) normalized.color = area.color;
         overlay.areas.push(normalized);
@@ -84,10 +91,12 @@ function normalizeMapOverlay(raw) {
     return overlay;
 }
 
-function normalizeMapOverlays(list) {
+function normalizeMapOverlays(list, provider = "") {
     const out = [];
     for (const raw of Array.isArray(list) ? list : []) {
         const overlay = normalizeMapOverlay(raw);
+        // Who sent it, and the layer it names (13_layers.js mapOverlayLayerId).
+        if (overlay && provider) overlay.provider = provider;
         if (overlay && !out.some(existing => existing.id === overlay.id)) out.push(overlay);
         if (out.length >= MAP_OVERLAY_MAX_OVERLAYS) break;
     }
@@ -145,12 +154,15 @@ function mapOverlayAreaLabelPoint(ring) {
     return [top[0], top[1]];
 }
 
-/// GeoJSON for the 2D map plus the labels to place.
+/// GeoJSON for the 2D map plus the labels to place: only the elements whose layer is shown
+/// (13_layers.js mapOverlayLayerId); the hidden ones are not drawn, nor labelled.
 function mapOverlayFeatureCollection(overlays) {
     const features = [];
     const labels = [];
     for (const overlay of Array.isArray(overlays) ? overlays : []) {
+        const shown = (part, element) => mapLayerShown(mapOverlayLayerId(overlay, part, element));
         overlay.areas.forEach((area, index) => {
+            if (!shown("area", area)) return;
             const style = mapOverlayElementStyle(overlay, "area", area, index);
             const ring = area.polygon.map(point => [point[1], point[0]]);
             ring.push(ring[0]);
@@ -164,6 +176,7 @@ function mapOverlayFeatureCollection(overlays) {
         });
         let longest = null;
         overlay.tracks.forEach((track, index) => {
+            if (!shown("track", track)) return;
             const style = mapOverlayElementStyle(overlay, "track", track, index);
             if (track.points.length >= 2) {
                 features.push({
@@ -186,6 +199,7 @@ function mapOverlayFeatureCollection(overlays) {
             labels.push({latLng: [mid[0], mid[1]], text: overlay.label, color, kind: "overlay", role: overlay.kind, overlay: overlay.id});
         }
         overlay.markers.forEach((marker, index) => {
+            if (!shown("marker", marker)) return;
             const style = mapOverlayElementStyle(overlay, "marker", marker, index);
             features.push({
                 type: "Feature",
@@ -340,8 +354,9 @@ function mapOverlayLabelObstacles(project, labels) {
         const p = project(latLng[0], latLng[1]);
         if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) out.push({x0: p[0] - hx, y0: p[1] - hy, x1: p[0] + hx, y1: p[1] + hy});
     };
-    for (const station of stationMarkers) box(station.latLng, MAP_OVERLAY_STATION_HALF_PX);
-    box(lastRocketLatLng, MAP_OVERLAY_ROCKET_HALF_PX);
+    const show = shownOverlaySourceParts();
+    for (const station of show.stations) box(station.latLng, MAP_OVERLAY_STATION_HALF_PX);
+    if (show.rocket) box(lastRocketLatLng, MAP_OVERLAY_ROCKET_HALF_PX);
     for (const label of Array.isArray(labels) ? labels : []) {
         if (label.kind === "marker" && Number.isFinite(label.radius)) box(label.latLng, [label.radius, label.radius]);
     }
@@ -477,7 +492,7 @@ function syncMapOverlaysNow() {
     const source = groundMap.getSource(MAP_OVERLAYS_SOURCE_ID);
     if (!source) return;
     const overlays = mergedMapOverlays();
-    const key = JSON.stringify(overlays);
+    const key = JSON.stringify(overlays) + mapLayersKey();
     if (key === mapOverlaySyncedKey && mapOverlayLabelMap === groundMap) return;
     mapOverlaySyncedKey = key;
     const {collection, labels} = mapOverlayFeatureCollection(overlays);
@@ -516,7 +531,7 @@ function publishMapOverlays() {
 function setGroundMapOverlays(providerId, overlays) {
     const provider = typeof providerId === "string" ? providerId.trim().slice(0, 64) : "";
     if (!provider) return mergedMapOverlays();
-    const next = normalizeMapOverlays(overlays);
+    const next = normalizeMapOverlays(overlays, provider);
     if (next.length === 0) mapOverlayProviders.delete(provider);
     else mapOverlayProviders.set(provider, next);
     const merged = publishMapOverlays();

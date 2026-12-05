@@ -21,6 +21,8 @@ mod js_setup;
 use js_setup::*;
 mod config;
 use config::*;
+mod layers_sheet;
+use layers_sheet::*;
 
 const RESIZE_DEBOUNCE_MS: u64 = 250;
 const FULLSCREEN_REINIT_DELAY_MS: u64 = 0;
@@ -63,6 +65,9 @@ pub fn MapTab(
     let _ = *rocket_gps.read();
     let _ = *user_gps.read();
     let mut is_fullscreen = use_signal(|| false);
+    let mut layers_open = use_signal(|| false);
+    // Both maps draw only the layers this device shows (map_layers.rs).
+    super::map_layers::use_map_layers_sync();
     #[cfg(target_os = "ios")]
     let mut show_enable_compass = use_signal(|| false);
     #[cfg(not(target_os = "ios"))]
@@ -514,9 +519,9 @@ pub fn MapTab(
     };
 
     let three_d = super::map_3d::view_is_3d();
-    let buildings_on = super::map_3d::buildings_enabled();
     let fullscreen = *is_fullscreen.read();
-    let control_offset = map_control_offset_px(if three_d { 3 } else { 2 });
+    let layers_shown = *layers_open.read();
+    let control_offset = map_control_offset_px(MAP_VIEW_BUTTONS);
     let meta_chip = map_meta_chip(
         if show_header_distance {
             distance_text
@@ -548,6 +553,7 @@ pub fn MapTab(
 
     rsx! {
         style { "{MAP_CHROME_CSS}" }
+        style { "{LAYERS_SHEET_CSS}" }
         div {
             id: if fullscreen { "map-card-fullscreen" } else { "map-card" },
             class: "{card_class}",
@@ -596,7 +602,10 @@ pub fn MapTab(
                         }
                     }
                 }
-                {map_view_buttons(three_d, buildings_on, fullscreen, EventHandler::new(on_toggle_fullscreen))}
+                {map_view_buttons(three_d, layers_shown, EventHandler::new(move |_| layers_open.set(!layers_shown)), fullscreen, EventHandler::new(on_toggle_fullscreen))}
+                if layers_shown {
+                    MapLayersSheet { on_close: move |_| layers_open.set(false) }
+                }
             }
         }
     }
