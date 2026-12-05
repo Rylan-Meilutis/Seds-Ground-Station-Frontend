@@ -303,12 +303,17 @@ object MapTiles {
         return "${(COVERAGE_RADIUS_M / 1000).toInt()} km around ${names.joinToString(", ")}"
     }
 
-    /** The watch settings' status line for the map tiles (`tile_status` vectors). */
-    fun tileStatusText(enabled: Boolean, manifest: MapManifest?, cached: Set<String>): String {
+    /**
+     * The watch settings' status line for the map tiles (`tile_status`
+     * vectors). With nothing cached, [sources] names the missing paths
+     * ([TileSources], `tile_sources` vectors).
+     */
+    fun tileStatusText(enabled: Boolean, manifest: MapManifest?, cached: Set<String>, sources: TileSources? = null): String {
         val area = manifest?.let { areaText(it.centres) }
         return when (val state = tileState(enabled, manifest, cached)) {
             TileState.Off -> "Map background off"
-            TileState.None -> "No map tiles yet · the phone sends them while it is connected to the station"
+            TileState.None -> sources?.let { "No map tiles yet · ${it.text(detail = true)}" }
+                ?: "No map tiles yet · the phone sends them while it is connected to the station"
             TileState.Empty -> "The station has no map tiles" + (area?.let { " for $it" } ?: "")
             is TileState.Partial -> "Map tiles: ${state.have} of ${state.total} received" + (area?.let { " · $it" } ?: "")
             is TileState.Ready -> "${state.count} map tiles" + (area?.let { " · $it" } ?: "")
@@ -318,14 +323,22 @@ object MapTiles {
     /**
      * The hint on the map when no tile lies under the view ([viewCovered]
      * false; [at] the view centre): why there is no imagery, null while tiles
-     * show (`tile_status` vectors).
+     * show (`tile_status` vectors). With nothing cached, [sources] names
+     * the missing paths: "No map tiles: phone not reachable, station not set up".
      */
-    fun tileHint(enabled: Boolean, manifest: MapManifest?, cached: Set<String>, viewCovered: Boolean, at: LatLon?): String? {
+    fun tileHint(
+        enabled: Boolean,
+        manifest: MapManifest?,
+        cached: Set<String>,
+        viewCovered: Boolean,
+        at: LatLon?,
+        sources: TileSources? = null,
+    ): String? {
         if (!enabled || viewCovered) return null
         val state = tileState(enabled, manifest, cached)
         when (state) {
             TileState.Off -> return null
-            TileState.None -> return "No map tiles yet"
+            TileState.None -> return sources?.let { "No map tiles: ${it.text(detail = false)}" } ?: "No map tiles yet"
             TileState.Empty -> return "No map tiles from the station"
             else -> Unit
         }

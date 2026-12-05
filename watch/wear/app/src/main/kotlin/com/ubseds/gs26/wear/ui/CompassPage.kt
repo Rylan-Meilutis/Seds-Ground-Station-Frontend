@@ -200,6 +200,10 @@ fun CompassPage(
     // Map background: the camera (follow, orientation, pan, rotary zoom).
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
     val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
+    // Read so the "No map tiles: ..." line follows the tile paths.
+    val stationTiles by link.stationTileOutcome.collectAsStateWithLifecycle()
+    val phoneReachable by link.phoneReachable.collectAsStateWithLifecycle()
+    val tileSources = remember(stationTiles, phoneReachable, now) { link.tileSources(now) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(visible) { if (visible) { val _ = runCatching { focus.requestFocus() } } }
     val selectedPos = Compass.position(targets[selected], userPos)
@@ -351,7 +355,10 @@ fun CompassPage(
                     ?.takeIf { headingAvailable }?.let { it to Amber }
             }
             val tileHint = mapCenter?.let {
-                MapTiles.tileHint(settings.map.enabled, manifest, cachedKeys, MapTiles.covers(cachedKeys, it.lat, it.lon, zoom), it)
+                MapTiles.tileHint(
+                    settings.map.enabled, manifest, cachedKeys, MapTiles.covers(cachedKeys, it.lat, it.lon, zoom), it,
+                    sources = tileSources,
+                )
             }
             val hint = tileHint?.let { it to Amber } ?: userHint
             MapText(

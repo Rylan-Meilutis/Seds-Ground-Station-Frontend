@@ -233,6 +233,12 @@ data class Station(
     val link: String = "offline",
     /** Host[:port] of the phone's station; empty when none is chosen. */
     val address: String = "",
+    /**
+     * `scheme://host[:port]` of the phone's station (no credentials, no
+     * path); empty when none is chosen. The watch fetches map tiles there
+     * without a token when the direct link is not provisioned ([TileSource]).
+     */
+    val base: String = "",
     @SerialName("telemetry_age_ms") val telemetryAgeMs: Long? = null,
 )
 

@@ -16,6 +16,11 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.ubseds.gs26.wear.core.Direct
+import com.ubseds.gs26.wear.core.PhoneTilePath
+import com.ubseds.gs26.wear.core.StationTilePath
+import com.ubseds.gs26.wear.core.TileFetchOutcome
+import com.ubseds.gs26.wear.core.TileSource
+import com.ubseds.gs26.wear.core.TileSources
 import com.ubseds.gs26.wear.core.Protocol
 import com.ubseds.gs26.wear.core.Search
 import com.ubseds.gs26.wear.core.WatchAppInfo
@@ -136,22 +141,66 @@ class PhoneLink private constructor(context: Context) :
     }
 
     private val tileMisses = HashMap<String, Long>()
+    private val _stationTileOutcome = MutableStateFlow<TileFetchOutcome?>(null)
+
+    /**
+     * The station's last answer to a tile request (core [TileFetchOutcome]),
+     * for the "No map tiles: ..." line; cleared when the station tiles come
+     * from changes.
+     */
+    val stationTileOutcome: StateFlow<TileFetchOutcome?> = _stationTileOutcome.asStateFlow()
+    @Volatile private var stationTileBase: String? = null
+    private var tileSkipReason: String? = null
+
+    /**
+     * Where tiles come from the station (core [TileSource]): the provisioned
+     * direct link with its token, else the station named in the phone's
+     * snapshot (`station.base`) without one (the station serves tiles to
+     * anyone), so the map is not black while the phone is away and no
+     * direct link is provisioned.
+     */
+    fun tileSource(): TileSource? = TileSource.of(direct.state.value.provision, _state.value.snapshot?.station?.base)
+
+    /** Both tile paths for the map hint and the settings line ("No map tiles: phone not reachable, station not set up"). */
+    fun tileSources(nowMs: Long): TileSources {
+        val s = _state.value
+        val fresh = s.snapshot != null && (nowMs - s.receivedAtMs).coerceAtLeast(0) <= Direct.phoneFreshMs(s.settings.power)
+        val phone = PhoneTilePath.of(_phoneReachable.value, fresh, s.snapshot?.station?.link)
+        val source = tileSource()
+        val last = if (source?.base == stationTileBase) _stationTileOutcome.value else null
+        return TileSources(phone, StationTilePath.of(source, last))
+    }
 
     /**
      * Fetches up to [MAX_DIRECT_TILES] missing map tiles for the current view
-     * straight from the station whenever the direct link is provisioned and
-     * the map is on, whether or not the phone's data is fresh: the phone's
-     * set covers only the rocket, the ground station and the RRLS, and its
-     * transfers can lag, so the view must not stay black meanwhile. Fetched
-     * tiles go into the same cache ([TileCache], least recently used first
-     * out). A tile the station did not serve is not asked for again for a
-     * minute.
+     * straight from the station ([tileSource]) whenever the map is on,
+     * whether or not the phone's data is fresh: the phone's set covers only
+     * the rocket, the ground station and the RRLS, and its transfers can lag,
+     * so the view must not stay black meanwhile. Fetched tiles go into the
+     * same cache ([TileCache], least recently used first out). A tile the
+     * station did not serve is not asked for again for a minute. Each step
+     * logs (tag GsPhoneLink): a skip once per reason, each request and its
+     * answer.
      */
     suspend fun fetchMissingTiles(keys: List<String>) {
         val s = _state.value
-        if (!s.settings.map.enabled) return
-        val provision = direct.state.value.provision ?: return
-        if (!provision.configured) return
+        val source = tileSource()
+        val skip = when {
+            !s.settings.map.enabled -> "map background off"
+            source == null -> "no station: no direct link provisioned and no station base from the phone"
+            else -> null
+        }
+        if (skip != tileSkipReason) {
+            tileSkipReason = skip
+            if (skip != null) Log.i(TAG, "tile fetch skipped: $skip")
+        }
+        if (skip != null || source == null) return
+        if (source.base != stationTileBase) {
+            stationTileBase = source.base
+            _stationTileOutcome.value = null
+            tileMisses.clear()
+            Log.i(TAG, "tile source: ${source.base} ${if (source.token == null) "without a token (phone snapshot)" else "with the watch token"}")
+        }
         val now = System.currentTimeMillis()
         val wanted = keys.filter { !tiles.has(it) && (tileMisses[it]?.let { t -> now - t > 60_000 } ?: true) }
             .take(MAX_DIRECT_TILES)
@@ -159,7 +208,11 @@ class PhoneLink private constructor(context: Context) :
         // not ask for the same tile twice; cleared once it arrives.
         for (key in wanted) tileMisses[key] = now
         for (key in wanted) {
-            val bytes = direct.fetchTile(key)
+            val (bytes, outcome) = direct.fetchTile(key, source)
+            Log.i(TAG, "direct tile $key: ${bytes?.let { "${it.size} bytes" } ?: "none ($outcome)"}")
+            if (source.base == stationTileBase && (outcome == TileFetchOutcome.Tile || _stationTileOutcome.value != TileFetchOutcome.Tile)) {
+                _stationTileOutcome.value = outcome
+            }
             if (bytes == null) { tileMisses[key] = System.currentTimeMillis(); continue }
             withIo { tiles.put(key, bytes, s.settings.map.capBytes) }
             tileMisses.remove(key)

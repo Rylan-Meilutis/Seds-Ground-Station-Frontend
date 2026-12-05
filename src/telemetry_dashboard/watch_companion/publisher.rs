@@ -315,6 +315,7 @@ fn station(ws_connected: bool) -> Station {
         address: super::phone_status::station_address(
             &crate::telemetry_dashboard::UrlConfig::base_http(),
         ),
+        base: super::phone_status::station_base(&crate::telemetry_dashboard::UrlConfig::base_http()),
         telemetry_age_ms,
     }
 }
@@ -735,6 +736,7 @@ mod tests {
         assert_eq!(value["mode"], "no_station");
         assert_eq!(value["station"]["link"], "connecting");
         assert_eq!(value["station"]["address"], "gs.local:3000");
+        assert_eq!(value["station"]["base"], "https://gs.local:3000");
         // Pages and settings travel too, so the watch can lay out its pages.
         assert!(!value["pages"].as_array().unwrap().is_empty());
         let sign_in = no_station_snapshot(
@@ -759,6 +761,7 @@ mod tests {
         let value = serde_json::to_value(&choosing).unwrap();
         assert_eq!(value["station"]["link"], "offline");
         assert_eq!(value["station"]["address"], "");
+        assert_eq!(value["station"]["base"], "");
         assert!(choosing.seq > sign_in.seq);
     }
 

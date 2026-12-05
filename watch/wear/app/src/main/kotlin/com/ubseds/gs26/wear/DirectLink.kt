@@ -17,6 +17,8 @@ import com.ubseds.gs26.wear.core.Direct
 import com.ubseds.gs26.wear.core.DirectProvision
 import com.ubseds.gs26.wear.core.Protocol
 import com.ubseds.gs26.wear.core.Snapshot
+import com.ubseds.gs26.wear.core.TileFetchOutcome
+import com.ubseds.gs26.wear.core.TileSource
 import com.ubseds.gs26.wear.core.actionOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -166,44 +168,55 @@ class DirectLink private constructor(context: Context) {
     }
 
     /**
-     * One map tile from the station's tile endpoint (`GET /tiles/{z}/{x}/{y}.jpg`,
-     * read-only and allowed for the watch token), for the compass map in
-     * direct mode. Null when the station has none or cannot be reached.
+     * One map tile from the station's tile endpoint (`GET /tiles/{z}/{x}/{y}.jpg`)
+     * at [source] (core [TileSource]: the provisioned base with the watch
+     * token, or the phone's station base without one; the station serves
+     * tiles without a login). The bytes (null when there are none) and the
+     * answer (core [TileFetchOutcome]) for the map's "No map tiles: ..." line.
      */
-    suspend fun fetchTile(key: String): ByteArray? {
-        val p = _state.value.provision ?: return null
-        val token = p.token ?: return null
-        if (!p.configured || com.ubseds.gs26.wear.core.TileId.parse(key) == null) return null
-        val url = "${p.base}/tiles/$key.jpg"
+    suspend fun fetchTile(key: String, source: TileSource): Pair<ByteArray?, TileFetchOutcome> {
+        val url = source.url(key) ?: return null to TileFetchOutcome.Failed("bad tile key")
         return withContext(Dispatchers.IO) {
             var conn: HttpURLConnection? = null
             try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
                     readTimeout = 8_000
-                    setRequestProperty("Authorization", "Bearer $token")
+                    source.token?.let { setRequestProperty("Authorization", "Bearer $it") }
                     setRequestProperty("Accept", "image/jpeg")
-                    if (this is HttpsURLConnection && p.skipTls && url.toHttpHost() == p.address.substringBefore(':')) {
+                    val p = _state.value.provision
+                    if (this is HttpsURLConnection && source.skipTls && p != null &&
+                        url.toHttpHost() == p.address.substringBefore(':')
+                    ) {
                         trustThisStation(this)
                     }
                 }
-                if (conn.responseCode != 200) return@withContext null
-                conn.inputStream.use { input ->
+                val status = conn.responseCode
+                if (status != 200) return@withContext null to TileFetchOutcome.of(status, 0, null)
+                val bytes = conn.inputStream.use { input ->
                     val out = java.io.ByteArrayOutputStream()
                     val buf = ByteArray(16 * 1024)
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
-                        if (out.size() > MAX_TILE_BYTES) return@withContext null
+                        if (out.size() > MAX_TILE_BYTES) break
                     }
-                    out.toByteArray().takeIf { it.isNotEmpty() }
+                    out.toByteArray()
                 }
+                val outcome = TileFetchOutcome.of(status, bytes.size, null)
+                (if (outcome == TileFetchOutcome.Tile) bytes else null) to outcome
+            } catch (e: SocketTimeoutException) {
+                null to TileFetchOutcome.Failed("timed out")
+            } catch (e: UnknownHostException) {
+                null to TileFetchOutcome.Failed("host not found")
+            } catch (e: SSLException) {
+                null to TileFetchOutcome.Failed("TLS certificate not trusted")
             } catch (e: IOException) {
-                null
+                null to TileFetchOutcome.Failed(e.message ?: "network error")
             } catch (e: RuntimeException) {
                 Log.w(TAG, "tile request failed", e)
-                null
+                null to TileFetchOutcome.Failed(e.message ?: "request failed")
             } finally {
                 conn?.disconnect()
             }

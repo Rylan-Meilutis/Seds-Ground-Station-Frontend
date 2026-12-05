@@ -164,24 +164,29 @@ final class DirectLink: ObservableObject {
 
     // MARK: Map tiles
 
-    /// One map tile from the station (`GET /tiles/{z}/{x}/{y}.jpg` with the
-    /// watch token), for the compass map in direct mode. `done` runs on the
-    /// main queue with the bytes, or nil when the station has none.
-    func fetchTile(_ key: String, done: @escaping (Data?) -> Void) {
-        guard let provision, provision.configured, let token = provision.token,
-              let url = tileURL(base: provision.base, key: key)
-        else {
-            done(nil)
+    /// One map tile from the station (`GET /tiles/{z}/{x}/{y}.jpg`) at
+    /// `source` (WatchCore `TileSource`: the provisioned base with the watch
+    /// token, or the phone's station base without one; the station serves
+    /// tiles without a login). `done` runs on the main queue with the bytes
+    /// (nil when there are none) and the answer (WatchCore
+    /// `TileFetchOutcome`) for the map's "No map tiles: ..." line.
+    func fetchTile(_ key: String, from source: TileSource, done: @escaping (Data?, TileFetchOutcome) -> Void) {
+        guard let url = source.url(key) else {
+            done(nil, .failed("bad tile key"))
             return
         }
         var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let token = source.token {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue("image/jpeg", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 8
-        session.dataTask(with: request) { data, response, _ in
-            let ok = (response as? HTTPURLResponse)?.statusCode == 200
-            let bytes = ok ? data.flatMap { $0.isEmpty || $0.count > 512 * 1024 ? nil : $0 } : nil
-            DispatchQueue.main.async { done(bytes) }
+        session.dataTask(with: request) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode
+            let outcome = TileFetchOutcome.of(status: status, bytes: data?.count ?? 0,
+                                              error: error.map { Self.describe($0) })
+            let bytes = outcome == .tile ? data : nil
+            DispatchQueue.main.async { done(bytes, outcome) }
         }.resume()
     }
 

@@ -47,6 +47,25 @@ pub(crate) fn station_address(base: &str) -> String {
     host.rsplit_once('@').map_or(host, |(_, h)| h).to_owned()
 }
 
+/// `scheme://host[:port]` of a base URL such as `https://gs.local:3000/`
+/// (no credentials, path, query or fragment); empty when it is not an
+/// http(s) URL with a host. The watch fetches map tiles there.
+pub(crate) fn station_base(base: &str) -> String {
+    let base = base.trim();
+    let Some((scheme, _)) = base.split_once("://") else {
+        return String::new();
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return String::new();
+    }
+    let host = station_address(base);
+    if host.is_empty() || host.starts_with(':') {
+        return String::new();
+    }
+    format!("{scheme}://{host}")
+}
+
 /// The `station` block of a snapshot sent without a dashboard.
 pub(crate) fn station_for_phase(phase: &PhonePhase) -> Station {
     let (link, base) = match phase {
@@ -60,6 +79,7 @@ pub(crate) fn station_for_phase(phase: &PhonePhase) -> Station {
         role: "unknown".into(),
         link,
         address: station_address(base),
+        base: station_base(base),
         telemetry_age_ms: None,
     }
 }
@@ -97,6 +117,26 @@ mod tests {
         );
         assert_eq!(station_address("gs.local"), "gs.local");
         assert_eq!(station_address(""), "");
+    }
+
+    #[test]
+    fn bases_keep_the_scheme_and_drop_credentials_and_paths() {
+        assert_eq!(
+            station_base("https://gs.local:3000/"),
+            "https://gs.local:3000"
+        );
+        assert_eq!(
+            station_base("http://192.168.3.7:3000/api?x=1"),
+            "http://192.168.3.7:3000"
+        );
+        assert_eq!(
+            station_base("HTTPS://user:pw@example.org/#x"),
+            "https://example.org"
+        );
+        assert_eq!(station_base("gs.local:3000"), "");
+        assert_eq!(station_base("ftp://gs.local"), "");
+        assert_eq!(station_base("http://:3000"), "");
+        assert_eq!(station_base(""), "");
     }
 
     #[test]

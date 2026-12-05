@@ -150,6 +150,7 @@ struct AddList: View {
                 }
             }
         }
+        .scrollFade()
         .navigationTitle(title)
     }
 }
@@ -249,6 +250,7 @@ struct DashboardEditor: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .scrollFade()
             .navigationTitle("Dashboard")
             .modifier(EditorToolbar(changed: changed, what: "the dashboard", save: save))
         }
@@ -314,6 +316,7 @@ struct DataCardsEditor: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .scrollFade()
             .navigationTitle("Data cards")
             .navigationDestination(item: $openCard) { id in
                 CardRowsEditor(title: title(id), rows: Binding(
@@ -387,6 +390,7 @@ struct CardRowsEditor: View {
                 }
             }
         }
+        .scrollFade()
         .navigationTitle(title)
     }
 }

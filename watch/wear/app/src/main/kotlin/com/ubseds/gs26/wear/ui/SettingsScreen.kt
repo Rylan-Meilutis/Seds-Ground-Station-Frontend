@@ -78,6 +78,10 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
     val listState = rememberScalingLazyListState()
     val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
     val tileKeys by link.tiles.keys.collectAsStateWithLifecycle()
+    // Read so the "No map tiles yet · ..." line follows the tile paths.
+    val stationTiles by link.stationTileOutcome.collectAsStateWithLifecycle()
+    val phoneReachable by link.phoneReachable.collectAsStateWithLifecycle()
+    val tileSources = remember(stationTiles, phoneReachable, direct, state) { link.tileSources(System.currentTimeMillis()) }
     // The station's credits from the map manifest; tiles fetched directly
     // (no manifest yet) still carry the imagery credit.
     val credits = (manifest ?: MapManifest().takeIf { tileKeys.isNotEmpty() })?.shownCredits.orEmpty()
@@ -308,10 +312,14 @@ fun SettingsScreen(state: WatchState, link: PhoneLink, onEdit: (String) -> Unit,
             )
         }
         item {
-            // The tile cache (core `tileStatusText`): none yet, how many of the
-            // phone's set arrived, or how many and the area they cover.
+            // The tile cache (core `tileStatusText`): none yet (and which tile
+            // paths are missing), how many of the phone's set arrived, or how
+            // many and the area they cover.
             Text(
-                MapTiles.tileStatusText(s.map.enabled, manifest, tileKeys),
+                MapTiles.tileStatusText(
+                    s.map.enabled, manifest, tileKeys,
+                    tileSources,
+                ),
                 fontSize = 10.sp, color = Dim, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             )

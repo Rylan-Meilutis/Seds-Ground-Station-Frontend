@@ -527,7 +527,7 @@ Snapshot (phone → watch), abridged:
 
 ```json
 {"v":1,"seq":42,"mode":"live",
- "station":{"name":"GroundStation","role":"primary","link":"connected","address":"gs.local:3000","telemetry_age_ms":350},
+ "station":{"name":"GroundStation","role":"primary","link":"connected","address":"gs.local:3000","base":"https://gs.local:3000","telemetry_age_ms":350},
  "account":{"signed_in":true,"sync":"synced"},
  "items":{"flight_state":{"label":"State","text":"In flight · Descent","unit":"","age_ms":0,"stale":false,"level":"normal"},
           "t_clock":{"label":"T-clock","text":"T+ 01:23","unit":"","age_ms":0,"stale":false,"level":"normal","clock":{"kind":"tplus","ms":83000}},
@@ -580,8 +580,11 @@ Snapshot (phone → watch), abridged:
 * `station.link` is `connected`, `connecting` (first connection, or the
   phone checking the session), `reconnecting`, `sign_in` (the station needs a
   login on the phone) or `offline`; `station.address` is the station's
-  host[:port] or empty when none is chosen. `seq` only grows, across both
-  publishers.
+  host[:port] or empty when none is chosen; `station.base` is
+  `scheme://host[:port]` of the same station (no credentials, path, query
+  or fragment; empty when none is chosen or the phone's address is not an
+  http(s) URL), where a watch without a provisioned direct link fetches its
+  map tiles ("Tile paths"). `seq` only grows, across both publishers.
 * `items` holds every registry item; a missing value has `text:"--"`,
   `level:"unknown"`. `level` is `normal|warn|alert|unknown`.
 * `clock.kind` is `idle|tminus|tplus`. The watch shows `T- MM:SS` counting
@@ -754,6 +757,31 @@ Both watches use the same pages and the same logic, checked against the
   above the page dots; both `clearOfWatchChrome`). Applies to Settings, the
   Dashboard, Data and Search tabs, the cycle footer and (Wear) the layout
   editors.
+
+### Scrolling lists
+
+Every scrolling watch list ends in a bottom fade instead of a hard edge
+(WatchCore `ScrollFade`, Wear core `ScrollFade`, `scroll_fade` vectors):
+the last 12 pt / dp above the page dots (or the screen edge) fade the
+content from opaque to clear, so the row at the edge is never cut through
+the middle of its text. The 4343920 simulator check showed "Connected to"
+on the Dashboard and "Altitude" on the Data tab sliced in half at the clip
+above the page dots; on Wear the ScalingLazyColumn's own edge scaling only
+dimmed that row to half, still cut at the same clip. One rule everywhere
+(a fade, not snapping rows): the fade is `min(12, height / 2)`, the mask
+stays opaque down to `(height - fade) / height`.
+
+* Apple Watch: `clearOfWatchChrome()` (Dashboard, Data, Search, Settings)
+  applies `scrollFade()` to the list above the page-dot inset; the items
+  pages, the layout editors and the settings sub-lists (Tabs, Cycle items,
+  Targets) apply `scrollFade()` themselves. The list also scrolls 12 pt
+  further (`contentMargins(.bottom, …, for: .scrollContent)`) so its last
+  row comes out of the fade. The Actions tab pages its grid and is not a
+  scrolling list.
+* Wear OS: `Modifier.clearOfWatchChrome` (every ScalingLazyColumn) clips
+  and then fades the bottom with an offscreen layer and a `DstIn`
+  gradient; the ScalingLazyColumn already lets its last item scroll to the
+  middle.
 
 ## Watch tabs
 
@@ -1213,8 +1241,10 @@ settings) but never got a tile.
 * No cached tile under the view (`covers` vectors: the view centre's tile
   at the drawn level or an ancestor up to 6 levels up): the dot, the
   targets and the arrow still draw, on black, and the one status line says
-  why (`tileHint`, unless a hint that needs the user takes the line): "No map tiles yet", "Map tiles: 40 of 120 received", "No
-  map tiles from the station", or, more than 10 km from every centre, "No
+  why (`tileHint`, unless a hint that needs the user takes the line): with
+  nothing cached, which tile path is missing ("No map tiles: phone not
+  reachable, station not set up", see "Tile paths"), "Map tiles: 40 of 120
+  received", "No map tiles from the station", or, more than 10 km from every centre, "No
   map tiles here · tiles cover 10 km around ground station". Crown zoom,
   panning and the buttons still work, so the map stays usable around the
   target.
@@ -1222,14 +1252,19 @@ settings) but never got a tile.
   Watch: the canvas draws nothing until its size matches the page's
   geometry; Wear OS: nothing at a zero size), so the watch dot and the
   target never flash at the left edge while the page lays out.
-* Straight from the station (whenever the direct link is provisioned, the
-  map is on and the app is in front, whether or not the phone's data is
-  fresh: the phone's set covers only the rocket, the ground station and the
-  RRLS, and its transfers can lag): the watch fetches missing tiles of its
-  current view from `GET /tiles/{z}/{x}/{y}.jpg` with its watch token
-  (allowed read-only for watch tokens by the GS scope, GroundStation26
-  `docs/backend/watch-direct.md`), at most six at a time, a tile the
-  station lacks not again for a minute. The view's tiles are asked for when
+* Straight from the station (whenever a station is known, the map is on
+  and the app is in front, whether or not the phone's data is fresh: the
+  phone's set covers only the rocket, the ground station and the RRLS, and
+  its transfers can lag or, in the simulators, may not arrive at all): the watch
+  fetches missing tiles of its current view from
+  `GET /tiles/{z}/{x}/{y}.jpg`, at most six at a time, a tile the station
+  lacks not again for a minute. Where (`TileSource`, `tile_sources`
+  `source` vectors): the provisioned direct link's base with its watch
+  token (allowed read-only for watch tokens by the GS scope, GroundStation26
+  `docs/backend/watch-direct.md`) and its TLS exception; without one, the
+  station the phone's last snapshot names (`station.base`) with no token
+  (the station serves tiles without a login, the same public imagery its
+  web map loads). The view's tiles are asked for when
   the view changes and, while the map page is on screen, again every 10 s
   while some are missing, so a still view gets its tiles too: without a
   watch fix the map is centred on the selected target (the saved ground
@@ -1238,10 +1273,33 @@ settings) but never got a tile.
   set up used to be the last one. A page that draws no map yet (nothing
   cached and a working compass) asks for the tiles a map centred there would
   need. Nothing about which tiles are fetched depends on a watch GPS fix. They go into the same cache as the
-  phone's (least recently used first out). The Apple Watch logs each one
-  (Console: subsystem `com.ubseds.gs26.watch`, category `tiles`, "direct
-  tile z/x/y: N bytes" or "none"), next to the manifest and tile-report
-  lines, so the whole tile path can be followed on the simulator.
+  phone's (least recently used first out).
+* Tile paths (`TileSources`, WatchCore `TileSources.swift`, Wear core
+  `TileSources.kt`, `tile_sources` vectors). With nothing cached and no set
+  from the phone, the map's line and the watch settings name what is
+  missing: "No map tiles: <phone>, <station>" (settings: "No map tiles yet
+  · <phone>, <station>", with the failure reason). Phone: "phone not
+  reachable" (WatchConnectivity / Data Layer not reachable and no fresh
+  snapshot), "phone not connected to a station", "phone sent none yet".
+  Station: "station not set up" (no provisioned direct link and no
+  `station.base` from the phone), "loading from the station", "station has
+  none here" (204/404), "station unreachable" ("(timed out)", "(not
+  allowed)", "(HTTP 500)", … in settings). The 4343920 simulator check had
+  a 31 min old phone snapshot ("Updating · last data 31m 24s ago"), no
+  provisioned direct link ("Voice not set up for this watch") and an old
+  watch build that fetched only with the token, so no path was left and the
+  map said only "No map tiles yet"; the snapshot already named the station,
+  which now serves the tiles directly.
+* Logs: the Apple Watch logs every step of the tile path to Console
+  (subsystem `com.ubseds.gs26.watch`, category `tiles`): the
+  WatchConnectivity activation ("WCSession activation 2, reachable …,
+  companion installed …"), "map manifest from the phone", "phone tile z/x/y:
+  stored", "direct-link provisioning from the phone (configured …)", "tile
+  source: <base> with the watch token / without a token (phone snapshot)",
+  "tile fetch skipped: <reason>" (once per reason), "direct tile z/x/y:
+  requested" and its answer ("N bytes" or "none (missing)" / "none
+  (failed(…))"), and the tile reports. Wear OS logs the same fetch lines
+  under the tag `GsPhoneLink`.
 * iOS transfers: the manifest and the tiles go out with
   `transferUserInfo` / `transferFile` once the session is active and a watch
   is paired. They are not held back on `isWatchAppInstalled` (it reads NO
@@ -1751,10 +1809,15 @@ the commands to inspect; nothing is launched. A timeout is never reported as
 success. (On a device, `watchos_deploy with_ios` still stops on timeout without
 a direct install: there the race described above breaks the phone-watch link.)
 
-Map tiles in the simulator: tiles reach the simulated watch the same way as
-a real one, by WatchConnectivity file transfers from the paired iPhone
-simulator, so it needs `with_ios`, the phone app connected to a station
-(dashboard open) and the station serving tiles around a target (the
+Map tiles in the simulator: tiles reach the simulated watch from the
+station directly (the simulators share the Mac's network): with the direct
+link provisioned, or else at the station the phone's last snapshot names,
+so one snapshot from the phone app connected to a station is enough even
+if the phone simulator is closed afterwards. WatchConnectivity file
+transfers from the paired iPhone simulator (`with_ios`, dashboard open)
+deliver the phone's set as on a real watch, when the simulators deliver
+them. The map's "No map tiles: …" line and Console (category `tiles`) say
+which path is missing. The station must serve tiles around a target (the
 rocket's last fix, the ground station or the RRLS). The set covers 10 km
 around those targets: set the simulated location (Simulator › Features ›
 Location › Custom Location, or
