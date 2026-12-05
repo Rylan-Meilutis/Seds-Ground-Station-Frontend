@@ -407,6 +407,13 @@ export function setStyle(el, prop, value) {const w = written(el), k = 's:' + pro
 export function setText(el, text) {const w = written(el);if (w.text === text) return false;w.text = text;el.textContent = text;return true;}
 export function setData(el, key, value) {if (el.dataset[key] === value) return false;el.dataset[key] = value;return true;}
 function disposeTree(o) {o?.traverse?.(n => {n.geometry?.dispose?.(); for (const m of [].concat(n.material || [])) {m.map?.dispose?.(); m.dispose?.();}});}
+// Removed objects: geometry and textures go now, materials after the next frame (flushRetired; past RETIRED_MAX when hidden).
+// three.js deletes a shader program with its last material: replacements compiled the same programs again (seconds in software GL).
+export function retireTree(o, retired) {
+  o?.traverse?.(n => {n.geometry?.dispose?.();for (const m of [].concat(n.material || [])) {m.map?.dispose?.();if (!retired.includes(m)) retired.push(m);}});
+  for (const m of retired.splice(0, Math.max(0, retired.length - RETIRED_MAX))) m.dispose?.();
+}
+export const RETIRED_MAX = 256;export function flushRetired(retired) {for (const m of retired.splice(0)) m.dispose?.();}
 
 /** Which label wins a place first (lower first): the pad, then the ground station, then the RRLS. */
 export const STATION_PRIORITY = Object.freeze({pad: 1, gs: 2, rrls: 3});
@@ -516,7 +523,7 @@ export class Map3dView {
     this.scene.add(new T.HemisphereLight(0xffffff, TERRAIN_LIGHT.ground, TERRAIN_LIGHT.sky));const sun = new T.DirectionalLight(0xffffff, TERRAIN_LIGHT.sun);sun.position.set(...TERRAIN_LIGHT.direction);this.scene.add(sun);
     this.camera = new T.PerspectiveCamera(50, 1, 5, 400000);
     this.world = new T.Group();this.scene.add(this.world);
-    this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);
+    this.retired = [];this.trackGroup = new T.Group();this.overlayGroup = new T.Group();this.stationGroup = new T.Group();this.world.add(this.trackGroup, this.overlayGroup, this.stationGroup);
     this.buildings = new BuildingsLayer(T, {lowPower: opts.lowPower, enabled: this.buildingsEnabled});this.world.add(this.buildings.group);
     this.labelLayer = document.createElement('div');this.labelLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;font:12px/1.2 system-ui;color:#f8fafc;overflow:hidden';host.append(this.labelLayer);
     // The viewer and the rocket: DOM markers drawn like the 2D map's, placed at each render.
@@ -903,7 +910,7 @@ export class Map3dView {
 
   rebuildTrack() {
     if (!this.renderer) return;
-    this.trackGroup.children.slice().forEach(c => {this.trackGroup.remove(c);disposeTree(c);});
+    this.trackGroup.children.slice().forEach(c => {this.trackGroup.remove(c);retireTree(c, this.retired);});
     this.markers = [];
     if (!this.origin || !this.doc) {this.offset = 0;return;}
     const points = trackUntil(this.doc, this.atMs), runs = phaseRuns(points, this.doc.phases);
@@ -965,8 +972,8 @@ export class Map3dView {
   /** The red line from the viewer to the rocket, as on the 2D map. */
   rebuildGuide() {
     if (!this.renderer) return;
-    if (this.guide) {this.world.remove(this.guide);disposeTree(this.guide);this.guide = null;}
-    if (this.dropGroup) {this.world.remove(this.dropGroup);disposeTree(this.dropGroup);this.dropGroup = null;}
+    if (this.guide) {this.world.remove(this.guide);retireTree(this.guide, this.retired);this.guide = null;}
+    if (this.dropGroup) {this.world.remove(this.dropGroup);retireTree(this.dropGroup, this.retired);this.dropGroup = null;}
     // A thin line down to the ground under the viewer and the live rocket when above it.
     const drops = [];
     const uh = this.userHeight(), lr = this.trackRocket ? null : this.rocketPosition();
@@ -997,7 +1004,7 @@ export class Map3dView {
 
   rebuildOverlays() {
     if (!this.renderer) return;
-    this.overlayGroup.children.slice().forEach(c => {this.overlayGroup.remove(c);disposeTree(c);});
+    this.overlayGroup.children.slice().forEach(c => {this.overlayGroup.remove(c);retireTree(c, this.retired);});
     this.overlayMarkers = [];
     if (!this.origin) return;
     const saved = this.markers;this.markers = this.overlayMarkers;
@@ -1058,7 +1065,7 @@ export class Map3dView {
   }
   rebuildStations() {
     if (!this.renderer) return;
-    this.stationGroup.children.slice().forEach(c => {this.stationGroup.remove(c);disposeTree(c);});
+    this.stationGroup.children.slice().forEach(c => {this.stationGroup.remove(c);retireTree(c, this.retired);});
     this.stationMarkers = [];this.stationStands = [];
     if (!this.origin) return;
     const saved = this.markers;this.markers = this.stationMarkers;
@@ -1320,7 +1327,7 @@ export class Map3dView {
     const pending = this.buildings?.update(this.target, this.distance);
     this.placeStations();
     setData(this.host, 'buildingsShown', String(this.buildings?.group.visible ? this.buildings.stats.shown : 0));
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);flushRetired(this.retired);
     this.renderLabels(w, h);
     // Frames drawn (renderCount); the attribute says only that one was, so a frame writes no DOM.
     this.renderCount = (this.renderCount || 0) + 1;setData(this.host, 'rendered', '1');
@@ -1427,7 +1434,7 @@ export class Map3dView {
     window.removeEventListener('gs26-map-markers', this.onMarkers);window.removeEventListener('gs26-user-heading', this.onHeading);
     this.resizeObserver?.disconnect();
     for (const g of [this.trackGroup, this.overlayGroup, this.stationGroup, this.guide, this.dropGroup]) disposeTree(g);
-    this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
+    flushRetired(this.retired);this.buildings?.dispose();this.terrain?.dispose();this.clipmap?.dispose();this.renderer?.dispose();this.renderer?.forceContextLoss?.();this.host.remove();if (this.container.__gs26Map3d === this) this.container.__gs26Map3d = null;
   }
 }
 

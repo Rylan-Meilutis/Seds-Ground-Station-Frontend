@@ -98,6 +98,13 @@ try{
  checks.legend=JSON.stringify(legend)===JSON.stringify(['pad','boost','coast','apogee','drogue','landed','flight_plan','los_prediction','search_coverage']);
  checks.overlays=host.dataset.overlayCount==='3'&&view.overlayGroup.children.some(c=>c.userData.dashed&&c.material.opacity===.55)&&view.overlayGroup.children.some(c=>c.name==='overlay-area-position_uncertainty'&&c.material.color.getHexString()==='f472b6');
  checks.stations=!!view.stationGroup.getObjectByName('station-gs')&&!!view.stationGroup.getObjectByName('pad-marker');
+ // A track update rebuilds the line and the markers with new materials, and the shader programs
+ // the old ones used stay for them: none is deleted and compiled again (seconds a time with
+ // software WebGL; the perf smoke's map-3d idle window drew while they compiled).
+ const programs=new Set(view.renderer.info.programs),drawn=view.renderCount;
+ view.setTrack(${JSON.stringify(trajectory)});
+ await wait(()=>view.renderCount>drawn);
+ checks.trackUpdateKeepsPrograms=[...programs].every(p=>view.renderer.info.programs.includes(p))&&view.retired.length===0;
  const wpos=o=>{const p=new o.position.constructor();o.getWorldPosition(p);return p;},standY=(x,z)=>{const a=view.standAt(x,z);return Math.max(a.ground,view.buildings.roofShown(a.roof)?a.roof.height:-Infinity);};
  const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(wpos(pad).y-1.5-standY(0,0))<1e-6&&pad.geometry.type==='RingGeometry';
  // A served pad moves the ring there and labels it with the station badge (saved style).
