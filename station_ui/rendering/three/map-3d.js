@@ -56,7 +56,10 @@ import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M, framePacer, whe
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
 export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING};
 import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, ImageryClipmap, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
-import {BuildingsLayer} from './buildings.js';
+import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith} from './buildings.js';
+export {markerStandHeight};
+/** A station's model (buildings.js stationModel) built with this view's three.js. */
+export const stationModel = (role, live = false) => stationModelWith(T, role, live);
 
 export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
 export const PHASE_LABELS = Object.freeze({pad: 'Pad', boost: 'Powered ascent', coast: 'Coast', apogee: 'Apogee', drogue: 'Drogue descent', main: 'Main descent', landed: 'Landed', unknown: 'Unknown'});
@@ -108,12 +111,6 @@ export function orbitAngles(theta, phi, dx, dy) {
 /** Two fingers sliding together by dy pixels (up is negative): up tilts towards the horizon. */
 export function tiltAngle(phi, dy) {return clampPhi(phi - dy * TILT_RAD_PER_PX);}
 
-/**
- * The height a station marker stands at: the roof of the building drawn under it when there is one
- * above the ground, else the ground (a point inside a footprint is on its roof or, under a pitched
- * roof's slope, inside the building). Never a GPS altitude: markers never float.
- */
-export function markerStandHeight(ground, roof) {return Number.isFinite(roof) && roof > ground ? roof : ground;}
 /** The camera distance kept within what the view can show (80 m to 250 km). */
 export const clampDistance = d => Math.max(80, Math.min(250000, d));
 const validRect = r => !!r && r.width > 0 && r.height > 0;
@@ -453,34 +450,6 @@ export function declutterLabels(items, obstacles = []) {
   return items;
 }
 
-/**
- * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
- * like its badge's glyph (STATION_GLYPHS): the ground station a hut with a dish on its roof, the
- * pad a launch tower with a rail, the RRLS (and any other station) a relay mast with an antenna.
- * Teal when the station's own GPS placed it (live), grey for a saved position.
- */
-export function stationModel(role, live = false) {
-  const g = new T.Group(), accent = new T.MeshLambertMaterial({color: live ? 0x0f766e : 0x64748b}), light = new T.MeshLambertMaterial({color: 0xe2e8f0});
-  const add = (geometry, material, x, y, z, rx = 0, rz = 0) => {const m = new T.Mesh(geometry, material);m.position.set(x, y, z);m.rotation.set(rx, 0, rz);g.add(m);return m;};
-  if (role === 'gs') {
-    add(new T.BoxGeometry(10, 5, 7), light, 0, 2.5, 0);
-    add(new T.BoxGeometry(10.6, 0.6, 7.6), accent, 0, 5.3, 0);
-    add(new T.CylinderGeometry(0.25, 0.25, 2.2, 6), accent, -1.5, 6.7, 0);
-    // The dish: an open bowl tilted up to the sky, its feed arm out of its middle.
-    add(new T.SphereGeometry(3, 16, 6, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), new T.MeshLambertMaterial({color: 0xf8fafc, side: T.DoubleSide}), -1.5, 10.6, 0, 0, -0.7);
-    add(new T.CylinderGeometry(0.12, 0.12, 2.6, 4), accent, -0.6, 8.9, 0, 0, -0.7);
-  } else if (role === 'pad') {
-    // A square lattice tower (four sides, tapering) and its launch rail.
-    add(new T.CylinderGeometry(0.9, 1.8, 24, 4, 1, true), new T.MeshLambertMaterial({color: 0x94a3b8, side: T.DoubleSide, wireframe: true}), -3, 12, 0);
-    add(new T.BoxGeometry(0.4, 22, 0.4), new T.MeshLambertMaterial({color: 0xcbd5e1}), -1.2, 11, 0);
-  } else {
-    add(new T.CylinderGeometry(0.25, 0.45, 18, 6), accent, 0, 9, 0);
-    for (const a of [0, 2.1, 4.2]) add(new T.CylinderGeometry(0.12, 0.12, 8.5, 4), accent, Math.cos(a) * 1.9, 3.6, Math.sin(a) * 1.9, Math.sin(a) * 0.46, -Math.cos(a) * 0.46);
-    add(new T.BoxGeometry(3.2, 0.25, 0.25), light, 0, 16.5, 0);add(new T.BoxGeometry(2.2, 0.25, 0.25), light, 0, 15, 0);
-  }
-  g.userData.role = role;
-  return g;
-}
 
 export class Map3dView {
   constructor(container, opts = {}) {

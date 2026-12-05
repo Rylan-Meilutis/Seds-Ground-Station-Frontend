@@ -2,7 +2,8 @@
 // OpenStreetMap footprints (GET /api/buildings, docs/backend-contract.md "3D buildings"), extruded
 // and stood on the terrain. Only the station's high-detail regions have buildings; elsewhere the
 // reply has no tiles and nothing is drawn. Nothing here knows any region: it draws what the
-// station sends.
+// station sends. The station markers that stand among the buildings (the ground station, RRLS and
+// pad models, stationModel, and the height they stand at, markerStandHeight) are built here too.
 //
 // Tile encodings (one z15 tile, base64 in the reply). The app asks for `encoding=gs26-bldg-v2`;
 // a station that predates it answers v1, and a v2 reply mixes both tile kinds:
@@ -584,6 +585,43 @@ diffuseColor.rgb *= gsColour;`);
   material.userData.uniforms = uniforms;
   material.userData.empty = empty;
   return material;
+}
+
+// ---- what stands on the ground besides buildings: station markers (the 3D map's stations and pad)
+/**
+ * The height a station marker stands at: the roof of the building drawn under it when there is one
+ * above the ground, else the ground (a point inside a footprint is on its roof or, under a pitched
+ * roof's slope, inside the building). Never a GPS altitude: markers never float.
+ */
+export function markerStandHeight(ground, roof) {return Number.isFinite(roof) && roof > ground ? roof : ground;}
+
+/**
+ * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
+ * like its badge's glyph (STATION_GLYPHS): the ground station a hut with a dish on its roof, the
+ * pad a launch tower with a rail, the RRLS (and any other station) a relay mast with an antenna.
+ * Teal when the station's own GPS placed it (live), grey for a saved position. T is three.js.
+ */
+export function stationModel(T, role, live = false) {
+  const g = new T.Group(), accent = new T.MeshLambertMaterial({color: live ? 0x0f766e : 0x64748b}), light = new T.MeshLambertMaterial({color: 0xe2e8f0});
+  const add = (geometry, material, x, y, z, rx = 0, rz = 0) => {const m = new T.Mesh(geometry, material);m.position.set(x, y, z);m.rotation.set(rx, 0, rz);g.add(m);return m;};
+  if (role === 'gs') {
+    add(new T.BoxGeometry(10, 5, 7), light, 0, 2.5, 0);
+    add(new T.BoxGeometry(10.6, 0.6, 7.6), accent, 0, 5.3, 0);
+    add(new T.CylinderGeometry(0.25, 0.25, 2.2, 6), accent, -1.5, 6.7, 0);
+    // The dish: an open bowl tilted up to the sky, its feed arm out of its middle.
+    add(new T.SphereGeometry(3, 16, 6, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), new T.MeshLambertMaterial({color: 0xf8fafc, side: T.DoubleSide}), -1.5, 10.6, 0, 0, -0.7);
+    add(new T.CylinderGeometry(0.12, 0.12, 2.6, 4), accent, -0.6, 8.9, 0, 0, -0.7);
+  } else if (role === 'pad') {
+    // A square lattice tower (four sides, tapering) and its launch rail.
+    add(new T.CylinderGeometry(0.9, 1.8, 24, 4, 1, true), new T.MeshLambertMaterial({color: 0x94a3b8, side: T.DoubleSide, wireframe: true}), -3, 12, 0);
+    add(new T.BoxGeometry(0.4, 22, 0.4), new T.MeshLambertMaterial({color: 0xcbd5e1}), -1.2, 11, 0);
+  } else {
+    add(new T.CylinderGeometry(0.25, 0.45, 18, 6), accent, 0, 9, 0);
+    for (const a of [0, 2.1, 4.2]) add(new T.CylinderGeometry(0.12, 0.12, 8.5, 4), accent, Math.cos(a) * 1.9, 3.6, Math.sin(a) * 1.9, Math.sin(a) * 0.46, -Math.cos(a) * 0.46);
+    add(new T.BoxGeometry(3.2, 0.25, 0.25), light, 0, 16.5, 0);add(new T.BoxGeometry(2.2, 0.25, 0.25), light, 0, 15, 0);
+  }
+  g.userData.role = role;
+  return g;
 }
 
 let facadeCache = null;
