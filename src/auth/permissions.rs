@@ -172,6 +172,25 @@ pub(super) fn can_send_command_for_status(status: &SessionStatus, cmd: &str) -> 
             .any(|item| item == permission)
 }
 
+/// May edit the simulator's weather inputs and settings (the station's
+/// `can_edit_simulator_settings`; an older station: `simulator_settings` or
+/// command permission). Grants no command.
+pub fn can_edit_simulator_settings() -> bool {
+    can_edit_simulator_settings_for(&current_status())
+}
+
+pub(crate) fn can_edit_simulator_settings_for(status: &SessionStatus) -> bool {
+    if status.signed_in_admin() {
+        return true;
+    }
+    status.authenticated
+        && !status.anonymous
+        && status.can_edit_simulator_settings.unwrap_or(
+            status.permissions.view_data
+                && (status.permissions.simulator_settings || status.permissions.send_commands),
+        )
+}
+
 pub fn can_view_data() -> bool {
     is_admin() || current_status().permissions.view_data
 }

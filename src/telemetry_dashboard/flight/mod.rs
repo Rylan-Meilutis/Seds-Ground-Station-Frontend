@@ -17,6 +17,7 @@ pub(super) mod los_prediction;
 pub(crate) mod mission_phase;
 pub(super) mod sim_weather_settings;
 pub(super) mod simulator_page;
+pub(super) mod simulator_weather;
 pub(crate) mod vehicle_bindings;
 pub(crate) mod vehicle_geometry;
 pub(super) mod vehicle_tab;

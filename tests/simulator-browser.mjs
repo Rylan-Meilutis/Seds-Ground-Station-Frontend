@@ -16,11 +16,12 @@ const module=process.env.PLAYWRIGHT_MODULE?pathToFileURL(path.resolve(process.en
 let fixture=source.slice(0,boundary).replace("process.env.PLAYWRIGHT_MODULE || 'playwright'",JSON.stringify(module));
 fixture=fixture.replace('let lists={',String.raw`
 const contract=name=>JSON.parse(fs.readFileSync('tests/fixtures/backend-contract/'+name+'.json','utf8'));
-const status=contract('live-prediction/status'),stored=contract('live-prediction/record');const writes=[],reads=[];
+const status=contract('live-prediction/status'),stored=contract('live-prediction/record'),simSettings=contract('simulator/settings-operator');const writes=[],reads=[],simWrites=[];
 let lists={`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",String.raw`
   if(req.method!=='GET'&&pathname.startsWith('/api/'))writes.push(pathname);
   if(pathname.startsWith('/api/live_prediction'))reads.push(pathname);
+  if(pathname==='/api/simulator/settings'){if(req.method==='PUT'){let b='';req.on('data',c=>b+=c);req.on('end',()=>{simWrites.push(JSON.parse(b));res.setHeader('Content-Type','application/json');res.end(JSON.stringify(simSettings));});return;}res.setHeader('Content-Type','application/json');res.end(JSON.stringify(simSettings));return;}
   if(pathname==='/api/live_prediction'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(status));return;}
   if(pathname.startsWith('/api/live_prediction/history/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(stored));return;}
   if(pathname==='/api/checklists'||`);
@@ -53,13 +54,31 @@ fixture+=String.raw`try {
    assert.equal(await page.locator('[data-sim-landing-source]').getAttribute('data-sim-landing-source'),status.landing.area.source);
    await page.getByText(status.landing.area.source_label,{exact:true}).waitFor();
    await page.locator('[data-predicted-label]').first().waitFor();
-   assert.match(await page.locator('[data-sim-input="Surface wind"]').innerText(),/forecast.*10 min old/s);
-   assert.match(await page.locator('[data-sim-input="Humidity"]').innerText(),/not available/);
-   await page.locator('[data-sim-winds]').first().waitFor();
+   // The weather in detail: every value and layer with its source and age.
+   assert.match(await page.locator('[data-sim-surface="Surface wind"]').first().innerText(),/forecast.*10 min old/s);
+   assert.match(await page.locator('[data-sim-surface="Humidity"]').first().innerText(),/assumption.*dry air/s);
+   assert.match(await page.locator('[data-sim-surface="Pressure"]').first().innerText(),/density altitude/);
+   await page.locator('[data-sim-layers] [data-sim-layer-source="forecast"]').first().waitFor();
+   assert.match(await page.locator('[data-sim-source="manual"]').first().innerText(),/available, not used/);
+   assert.match(await page.locator('[data-sim-collected-item="Loaded fill"]').innerText(),/8\.20 kg/);
+   assert.match(await page.locator('[data-sim-collected-item="Model"]').innerText(),/version 1/);
    const entries=page.locator('[data-sim-history-entry]');assert.equal(await entries.count(),status.history.length);
    await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
    await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
    assert.equal(await sim.locator('input,select,textarea').count(),0,'no inputs on the page');
+   // An editor (here an administrator) reaches the weather settings in a sheet.
+   if(viewport.width>1000){
+     await page.locator('[data-sim-edit-weather]').click();
+     const sheet=page.locator('[data-sim-weather-sheet]');await sheet.locator('[data-sim-settings-group]').first().waitFor();
+     assert.match(await sheet.locator('[data-sim-manual-entered]').innerText(),/Entered by operator/);
+     await sheet.locator('[data-sim-setting="source_manual"] input').click();
+     await sheet.locator('[data-sim-settings-save]').click();
+     await sheet.locator('[data-sim-settings-result="saved"]').waitFor();
+     assert.equal(simWrites.length,1);assert.equal(simWrites[0].values.source_manual,false);
+     await shot(page,'simulator-weather-sheet.png');
+     await sheet.getByRole('button',{name:'Close',exact:true}).last().click();
+     await sheet.waitFor({state:'detached'});
+   }
    for(const name of [/run/i,/start/i,/stop/i,/apply/i,/override/i,/reset/i])assert.equal(await sim.getByRole('button',{name}).count(),0,'no '+name+' control');
    const layers=await page.evaluate(()=>Object.keys(window.__gs26_pending_map_overlays||{}).concat(Object.keys(window.__gs26_map_overlays||{})));
    assert(layers.includes('landing_area')&&layers.includes('predicted_path'),'map layers: '+layers.join(','));
@@ -68,14 +87,20 @@ fixture+=String.raw`try {
    assert.deepEqual(commands,[],'no commands');
    await context.close();
  }
+ session.roles=[];session.permissions={view_data:true};
+ const viewer=await contextFor({width:1280,height:900});
+ await openSimulator(viewer.page);
+ assert.equal(await viewer.page.locator('[data-sim-edit-weather]').count(),0,'a viewer has no weather sheet');
+ await viewer.context.close();
  session.roles=['operator'];session.permissions={view_data:true,send_commands:true};
  const op=await contextFor({width:1280,height:900});
  await openSimulator(op.page);
  assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select').count(),0);
+ await op.page.locator('[data-sim-edit-weather]').waitFor();
  await op.context.close();
- assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')),[],'nothing written: '+writes.join(','));
+ assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')&&p!=='/api/simulator/settings'),[],'nothing written: '+writes.join(','));
  assert(reads.includes('/api/live_prediction'));
  assert.deepEqual(errors,[]);
- console.log('PASS Simulator: view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');
+ console.log('PASS Simulator: weather in detail (surface and layers with source and age, sources, density altitude), collected inputs, an editor\'s weather sheet saving a setting, none for a viewer; view-only page on a phone and a desktop with targets, the estimate from the loaded fill, the landing area, inputs with source and age (not available shown), winds aloft, history snapshots, map layers landing_area and predicted_path, no inputs or controls, no writes or commands; an operator sees the same');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}`;
 try{await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));}catch(error){console.error(error.name+': '+error.message);process.exitCode=1;}

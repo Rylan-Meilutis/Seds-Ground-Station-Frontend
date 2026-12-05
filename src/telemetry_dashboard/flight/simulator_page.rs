@@ -69,6 +69,14 @@ fn source_of(inputs: &Value, key: &str) -> (String, String, String) {
 /// source and age; a missing one says "not available" and the assumption.
 pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow> {
     let w = &inputs["weather"];
+    // With the weather in detail (its own table), the weather rows are not repeated here.
+    let detailed = inputs["weather_detail"].is_object();
+    const WEATHER_ROWS: [&str; 4] = [
+        "Surface wind",
+        "Surface temperature",
+        "Surface pressure",
+        "Humidity",
+    ];
     let pressure = w["surface_pressure_pa"]
         .as_f64()
         .map(|p| format!("{:.1} hPa", p / 100.0))
@@ -117,6 +125,7 @@ pub(in crate::telemetry_dashboard) fn input_rows(inputs: &Value) -> Vec<InputRow
     ];
     entries
         .into_iter()
+        .filter(|(name, _, _)| !(detailed && WEATHER_ROWS.contains(name)))
         .filter(|(_, key, value)| inputs["sources"].get(*key).is_some() || value != "—")
         .map(|(name, key, value)| {
             let (source, age, note) = source_of(inputs, key);
@@ -184,10 +193,16 @@ pub(in crate::telemetry_dashboard) fn headline(entry: &Value) -> String {
 #[component]
 fn InputsTable(theme: ThemeConfig, inputs: Value) -> Element {
     let rows = input_rows(&inputs);
-    let winds = wind_rows(&inputs);
+    let detailed = inputs["weather_detail"].is_object();
+    let winds = if detailed {
+        Vec::new()
+    } else {
+        wind_rows(&inputs)
+    };
     let aloft = source_of(&inputs, "winds_aloft");
     rsx! {
         div {"data-sim-inputs":"",style:"display:grid;gap:6px;min-width:0;",
+            if detailed { super::simulator_weather::WeatherSnapshot {theme:theme.clone(),inputs:inputs.clone()} }
             table {style:"border-collapse:collapse;font-size:13px;width:100%;",
                 thead {tr {th {style:"text-align:left;padding:2px 8px 2px 0;","Input"} th {style:"text-align:left;padding:2px 8px;","Value"} th {style:"text-align:left;padding:2px 0;","Source"}}}
                 tbody {
@@ -203,7 +218,8 @@ fn InputsTable(theme: ThemeConfig, inputs: Value) -> Element {
                     }
                 }
             }
-            if winds.is_empty() {
+            if detailed {
+            } else if winds.is_empty() {
                 p {"data-sim-winds":"none",style:"margin:0;font-size:13px;","Winds aloft: " strong {"not available"} if !aloft.2.is_empty() {" — {aloft.2}"}}
             } else {
                 table {"data-sim-winds":"",style:"border-collapse:collapse;font-size:13px;",
@@ -299,11 +315,19 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let area = &landing["area"];
     let current_inputs = if !landing.is_null() {
         landing["inputs"].clone()
+    } else if flight["inputs"].is_object() && s["stage_now"] == "in_flight" {
+        flight["inputs"].clone()
     } else if !estimate.is_null() {
         estimate["inputs"].clone()
     } else {
         targets["inputs"].clone()
     };
+    let current_collected = if !estimate.is_null() {
+        estimate["collected"].clone()
+    } else {
+        targets["collected"].clone()
+    };
+    let altitude = super::simulator_weather::altitude_text(&flight["altitude"]);
     let history: Vec<Value> = s["history"].as_array().cloned().unwrap_or_default();
     let has_map = !s["overlays"][LAYER_LANDING_AREA].is_null()
         || !s["overlays"][LAYER_PREDICTED_PATH].is_null();
@@ -359,6 +383,7 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                         {figure("Predicted landing", format!("{}, {}", num(&pred["landing"]["lat_deg"], 5, ""), num(&pred["landing"]["lon_deg"], 5, "")), "path-landing")}
                         {figure("Update", format!("#{} · {} µs", flight["seq"].as_u64().unwrap_or(0), flight["compute_us"].as_u64().unwrap_or(0)), "path-update")}
                     }
+                    if let Some(text) = altitude.clone() { p {"data-sim-altitude":"",style:"margin:0;font-size:13px;","{text}"} }
                     p {style:"margin:0;font-size:13px;","The predicted path starts at the rocket's newest position; behind it the flown track is the real one."}
                 }
             }
@@ -380,6 +405,12 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
             }
             Card {title:"Inputs used".to_string(),
                 if current_inputs.is_object() { InputsTable {theme:theme.clone(),inputs:current_inputs} } else { p {style:"margin:0;","No run yet."} }
+                super::simulator_weather::EditWeatherButton {theme:theme.clone()}
+            }
+            if current_collected.is_object() {
+                Card {title:"Collected inputs".to_string(),
+                    super::simulator_weather::CollectedInputs {collected:current_collected}
+                }
             }
             Card {title:"Run history".to_string(),
                 if history.is_empty() {
@@ -407,6 +438,8 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                             }
                             p {style:"margin:0;font-size:13px;color:var(--gs-text-muted);","Model version {r[\"model_version\"]} · {r[\"model_source\"].as_str().unwrap_or(\"\")}"}
                             InputsTable {theme:theme.clone(),inputs:r["inputs"].clone()}
+                            super::simulator_weather::CollectedInputs {collected:r["collected"].clone()}
+                            if let Some(text) = super::simulator_weather::altitude_text(&r["inputs"]["altitude"]) { p {style:"margin:0;font-size:13px;","{text}"} }
                         }
                     },
                 }
@@ -429,7 +462,14 @@ mod tests {
     #[test]
     fn inputs_show_value_source_and_age_and_say_not_available() {
         let status = fixture("live-prediction/status");
-        let inputs = &status["targets"]["inputs"];
+        // With the weather in detail, its rows are in the weather table only.
+        let detailed = input_rows(&status["targets"]["inputs"]);
+        assert!(detailed.iter().all(|r| r.name != "Surface wind"));
+        assert!(detailed.iter().any(|r| r.name == "Target apogee"));
+        // An older station (no detail): the rows and winds stay here.
+        let mut legacy = status["targets"]["inputs"].clone();
+        legacy.as_object_mut().unwrap().remove("weather_detail");
+        let inputs = &legacy;
         let rows = input_rows(inputs);
         let wind = rows.iter().find(|r| r.name == "Surface wind").unwrap();
         assert!(wind.value.contains("4.0 m/s from 300°"), "{wind:?}");
