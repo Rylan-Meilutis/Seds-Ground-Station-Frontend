@@ -503,6 +503,12 @@ fn VehicleView(frame: String, vehicle: FrameVehicle, geometry: Geometry) -> Elem
 /// panel, it scrolls.
 pub(crate) const READABLE_SCALE: f32 = 0.85;
 
+/// Full screen fits the whole diagram to the screen, down to this scale (the
+/// smallest text, 11 view-box units, at about 6 px; node labels about 8 px).
+/// On a screen too small for that (a phone) it keeps this scale and pans
+/// inside the screen instead (`--pid-fit-min-w`/`-h`, mod.rs `PAGE_CSS`).
+pub(crate) const FIT_MIN_SCALE: f32 = 0.55;
+
 /// The part of the view box this view draws now: the visible frames and
 /// elements (an IGT-only frame counts only in an integrated ground test),
 /// padded and kept inside the topology's view box. Empty margins and the
@@ -587,6 +593,10 @@ pub(crate) fn DiagramSvg(
     };
     let [min_x, min_y, width, height] = layout.content_box(&topology, igt);
     let readable_h = (height * READABLE_SCALE).round();
+    let (fit_w, fit_h) = (
+        (width * FIT_MIN_SCALE).round(),
+        (height * FIT_MIN_SCALE).round(),
+    );
     let paused = *store.paused().read();
     let geometry = if topology.frames.iter().any(|f| f.vehicle.is_some()) {
         Some(vehicle.unwrap_or_else(current))
@@ -596,7 +606,7 @@ pub(crate) fn DiagramSvg(
     rsx! {
         svg { class: "gs26-pid", "data-diagram": topology.id.clone(), view_box: "{min_x} {min_y} {width} {height}",
             preserve_aspect_ratio: "xMidYMid meet", role: "img", "aria-label": "{topology.title}",
-            "data-paused": paused.to_string(), style: "--pid-readable-h:{readable_h}px;",
+            "data-paused": paused.to_string(), style: "--pid-readable-h:{readable_h}px;--pid-fit-min-w:{fit_w}px;--pid-fit-min-h:{fit_h}px;",
             defs {
                 marker { id: "pid-arrow", view_box: "0 0 10 10", ref_x: "8", ref_y: "5", marker_width: "4", marker_height: "4", orient: "auto-start-reverse",
                     path { d: "M0 0 L10 5 L0 10 z", style: "fill:var(--pid-muted);" }

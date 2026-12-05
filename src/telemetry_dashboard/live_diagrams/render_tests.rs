@@ -150,6 +150,12 @@ fn each_view_is_cropped_to_what_it_draws_and_keeps_a_readable_floor() {
         "--pid-readable-h:{}px",
         (h * render::READABLE_SCALE).round()
     )));
+    // Full screen's floor: below it the diagram pans instead of shrinking.
+    assert!(html.contains(&format!(
+        "--pid-fit-min-w:{}px;--pid-fit-min-h:{}px",
+        (w * render::FIT_MIN_SCALE).round(),
+        (h * render::FIT_MIN_SCALE).round()
+    )));
     for (id, text) in topology::BUNDLED {
         let t = topology::parse(text).unwrap();
         for igt in [false, true] {
@@ -635,10 +641,16 @@ fn full_screen_button_and_overlay() {
     }
     // The overlay CSS: fixed over the viewport, the SVG filling it.
     assert!(PAGE_CSS.contains(".gs26-pid-wrap[data-full=true] { position:fixed; inset:0;"));
-    assert!(
-        PAGE_CSS
-            .contains(".gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }")
-    );
+    assert!(PAGE_CSS.contains(
+        ".gs26-pid-svg > .gs26-pid { width:max(100%, var(--pid-fit-min-w, 0px)); height:max(100%, var(--pid-fit-min-h, 0px)); max-height:none; }"
+    ));
+    // It fills the screen: the legend goes beside the diagram when that leaves
+    // it larger, decided on resize only (a ResizeObserver, no frame loop).
+    assert!(PAGE_CSS.contains(".gs26-pid-wrap[data-full=true][data-legend=side]"));
+    for needle in ["ResizeObserver", "ro.disconnect()", "dataset.legend"] {
+        assert!(FIT_JS.contains(needle), "{needle}");
+    }
+    assert!(!FIT_JS.contains("requestAnimationFrame") && !FIT_JS.contains("setInterval"));
     // The script: the Fullscreen API (and Safari's prefix) when present, Esc and the platform exit report back.
     for needle in [
         "requestFullscreen",

@@ -10,15 +10,21 @@
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const FLUIDS = ['#3987e5', '#d95926', '#199e70'];
+  // Full screen's floor (render.rs FIT_MIN_SCALE): smaller, the diagram pans.
+  const FIT_MIN_SCALE = 0.55;
   // Sizes, weights and stroke widths are the System overview's at broadcast
   // size (render.rs CSS): the placement (`place`) reserves room for them.
   const CSS = `
-.gs-pd{width:100%;height:100%;display:flex;flex-direction:column;background:#0b1220;color:#e5ecf2;font-family:system-ui,sans-serif;box-sizing:border-box;padding:2.2vh 2.4vw}
-.gs-pd-head{display:flex;gap:1.2vw;align-items:center;font-size:3.2vh;font-weight:700;white-space:nowrap;min-width:0}
+.gs-pd{width:100%;height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;column-gap:1.6vw;background:#0b1220;color:#e5ecf2;font-family:system-ui,sans-serif;box-sizing:border-box;padding:1.6vh 1.4vw}
+.gs-pd[data-legend=side]{grid-template-columns:minmax(0,var(--pd-fit-w,1fr)) auto;grid-template-rows:auto minmax(0,1fr);justify-content:center}
+.gs-pd-head{grid-column:1/-1;display:flex;gap:1.2vw;align-items:center;font-size:3.2vh;font-weight:700;white-space:nowrap;min-width:0}
 .gs-pd-title{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gs-pd-badge{font-size:1.7vh;letter-spacing:.06em;border:1px solid currentColor;border-radius:99px;padding:.2vh .8vw}
 .gs-pd-badge[data-sim=true]{color:#ff6b6b}
-.gs-pd svg{flex:1 1 auto;min-height:0;width:100%}
+.gs-pd-box{min-width:0;min-height:0;overflow:hidden}
+.gs-pd-box>svg{display:block;width:100%;height:100%}
+.gs-pd-full .gs-pd-box{overflow:auto;overscroll-behavior:contain}
+.gs-pd-full .gs-pd-box>svg{width:max(100%,var(--pd-min-w,0px));height:max(100%,var(--pd-min-h,0px))}
 .gs-pd svg text{fill:#e5ecf2}
 .gs-pd .pid-frame{fill:none;stroke:#3a4a5c;stroke-dasharray:6 6}.gs-pd .pid-frame-label{font-size:13px;fill:#9fb0c0;text-transform:uppercase;letter-spacing:.04em}
 .gs-pd .pid-edge{fill:none;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;transition:opacity .3s}
@@ -45,7 +51,8 @@
 .gs-pd-fs{margin-left:auto;font:inherit;font-size:1.6vh;font-weight:600;padding:.6vh 1vw;border-radius:1vh;border:1px solid #3a4a5c;background:#152132;color:#e5ecf2;cursor:pointer;opacity:0;transition:opacity .3s}
 .gs-pd.awake .gs-pd-fs,.gs-pd-fs:focus-visible{opacity:1}
 .gs-pd-full{position:fixed!important;inset:0!important;z-index:2147483000;display:block!important}
-.gs-pd-legend{display:flex;flex-wrap:wrap;gap:.6vh 1.6vw;font-size:1.6vh;color:#cbd5e1}
+.gs-pd-legend{display:flex;flex-wrap:wrap;gap:.6vh 1.6vw;font-size:1.6vh;color:#cbd5e1;padding-top:.6vh}
+.gs-pd[data-legend=side] .gs-pd-legend{grid-column:2;grid-row:2;flex-direction:column;flex-wrap:nowrap;align-self:center;max-width:18vw;max-height:100%;overflow:hidden;padding-top:0}
 .gs-pd-legend i{display:inline-block;width:2.4vw;height:.6vh;margin-right:.5vw;vertical-align:middle;border-radius:3px}
 @media (prefers-reduced-motion: reduce){.gs-pd .pid-flow.on,.gs-pd .pid-link-flow.on{animation:none}}`;
 
@@ -812,7 +819,11 @@
     const wake = () => { root.classList.add('awake'); clearTimeout(sleepTimer); sleepTimer = setTimeout(() => root.classList.remove('awake'), 2500); };
     root.addEventListener('pointermove', wake); root.addEventListener('pointerdown', wake); fs.addEventListener('focus', wake);
     const [x, y, w, h] = place.contentBox(topo, igt, L);
-    const svg = el('svg', {class: 'gs-pd-svg', viewBox: `${x} ${y} ${w} ${h}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': topo.title}, root);
+    // The SVG fills its box at its aspect ratio; in full screen never below
+    // FIT_MIN_SCALE (it pans instead), as the System overview's full screen.
+    const box = document.createElement('div'); box.className = 'gs-pd-box'; root.appendChild(box);
+    const svg = el('svg', {class: 'gs-pd-svg', viewBox: `${x} ${y} ${w} ${h}`, preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': topo.title,
+      style: `--pd-min-w:${Math.round(w * FIT_MIN_SCALE)}px;--pd-min-h:${Math.round(h * FIT_MIN_SCALE)}px`}, box);
     const marker = el('marker', {id: 'gs-pd-arrow', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto-start-reverse'}, el('defs', {}, svg));
     el('path', {d: 'M0 0 L10 5 L0 10 z', style: 'fill:#7b8a99'}, marker);
     const refs = {topo, igt, root, badge, svg, edges: {}, nodes: {}, valves: {}, readings: {}};
@@ -873,7 +884,29 @@
     const legend = document.createElement('div'); legend.className = 'gs-pd-legend'; root.appendChild(legend);
     for (const f of topo.fluids || []) { const s = document.createElement('span'); const i = document.createElement('i'); i.style.background = FLUIDS[f.slot - 1]; s.append(i, f.label + (f.dashed ? ' (dashed)' : '')); legend.appendChild(s); }
     if ((topo.valves || []).length) for (const t of ['Green: open', 'Hollow: closed', 'Amber dashed: commanded, pending', 'Grey dotted: stale or unknown', 'Moving dashes: flowing']) { const s = document.createElement('span'); s.textContent = t; legend.appendChild(s); }
+    refs.fit = fitLegend(root, box, w, h);
     return refs;
+  }
+
+  // The legend below the diagram or, where the height limits the diagram and
+  // a column beside it leaves the diagram larger, in that column. Decided by
+  // a ResizeObserver on the diagram's root, once per size change (never per
+  // redraw); returns its disconnect.
+  function fitLegend(root, box, w, h) {
+    if (typeof ResizeObserver === 'undefined') return () => {};
+    let seen = '';
+    const scale = () => Math.min(box.clientWidth / w, box.clientHeight / h);
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[entries.length - 1].contentRect, size = r.width + 'x' + r.height;
+      if (size === seen) return;
+      seen = size;
+      root.style.removeProperty('--pd-fit-w');
+      root.dataset.legend = 'side'; const side = scale();
+      root.dataset.legend = 'below'; const below = scale();
+      if (side > below * 1.02) { root.style.setProperty('--pd-fit-w', Math.ceil(w * side) + 'px'); root.dataset.legend = 'side'; }
+    });
+    ro.observe(root);
+    return () => ro.disconnect();
   }
 
   function update(refs, input) {
@@ -981,10 +1014,10 @@
       // The IGT flag decides which elements exist, and so where text goes.
       const igt = !!input?.status?.igt;
       const key = JSON.stringify(topology) + '|' + (window.gsProgramVehicle?.source?.hash || '') + '|' + igt;
-      if (!current || current.holder !== holder || current.key !== key) current = { holder, key, refs: build(holder, topology, igt) };
+      if (!current || current.holder !== holder || current.key !== key) { current?.refs.fit(); current = { holder, key, refs: build(holder, topology, igt) }; }
       update(current.refs, input || {});
     },
-    hide(holder) { if (full.holder === holder) leaveFull(); if (current && current.holder === holder) { holder.textContent = ''; delete holder.dataset.diagram; current = null; } },
+    hide(holder) { if (full.holder === holder) leaveFull(); if (current && current.holder === holder) { current.refs.fit(); holder.textContent = ''; delete holder.dataset.diagram; current = null; } },
     enterFull, leaveFull,
   };
 })();

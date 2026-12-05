@@ -400,7 +400,19 @@ pub(crate) const PAGE_CSS: &str = r#"
 .gs26-pid-wrap[data-program=false][data-full=false] .gs26-pid-svg > .gs26-pid { max-height:max(calc(100vh - 96px), var(--pid-readable-h, 0px)); }
 .gs26-pid-wrap[data-full=true] { position:fixed; inset:0; z-index:2147483000; width:auto; height:auto; max-width:none; aspect-ratio:auto; margin:0; border:0; border-radius:0; box-sizing:border-box;
   padding:max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); overflow:hidden; }
-.gs26-pid-wrap[data-full=true] .gs26-pid-svg > .gs26-pid { width:100%; height:100%; max-height:none; }
+/* Full screen fills the screen: the title row, then the diagram scaled to its
+   box at its aspect ratio (view box, xMidYMid meet), and the legend below it
+   or, where the height limits the diagram and a column beside it leaves the
+   diagram larger, in that column (data-legend, chosen on resize by FIT_JS). */
+.gs26-pid-wrap[data-full=true] { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; column-gap:16px; }
+.gs26-pid-wrap[data-full=true] > .gs26-pid-title { grid-column:1 / -1; }
+.gs26-pid-wrap[data-full=true] > .gs26-pid-svg { min-width:0; }
+.gs26-pid-wrap[data-full=true][data-legend=side] { grid-template-columns:minmax(0, var(--pid-fit-w, 1fr)) auto; grid-template-rows:auto minmax(0,1fr); justify-content:center; }
+.gs26-pid-wrap[data-full=true][data-legend=side] > .gs26-pid-legend { grid-column:2; grid-row:2; flex-direction:column; flex-wrap:nowrap; align-self:center; max-width:240px; max-height:100%; overflow:auto; padding-top:0; }
+/* Full screen fits the whole diagram, never below render::FIT_MIN_SCALE:
+   smaller than that (a phone), it keeps that scale and pans inside the screen. */
+.gs26-pid-wrap[data-full=true] .gs26-pid-svg { display:block; overflow:auto; overscroll-behavior:contain; }
+.gs26-pid-wrap[data-full=true] .gs26-pid-svg > .gs26-pid { width:max(100%, var(--pid-fit-min-w, 0px)); height:max(100%, var(--pid-fit-min-h, 0px)); max-height:none; }
 .gs26-pid-wrap:fullscreen { width:100vw; height:100vh; }
 .gs26-pid-legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--pid-text); padding-top:6px; }
 .gs26-pid-legend-item { display:inline-flex; align-items:center; gap:6px; }
@@ -448,6 +460,48 @@ fn use_narrow() -> Signal<bool> {
         document::eval(&format!("window.__gs26PidNarrow{id}?.()"));
     });
     narrow
+}
+
+/// Legend placement in full screen: a `ResizeObserver` on
+/// the panel (no per-frame work) compares the diagram's scale with the legend
+/// below and beside it, once per size change, and keeps the larger
+/// (`data-legend`). Removed with the panel or when it stops filling.
+const FIT_JS: &str = r#"
+const id = __ID__, key = '__gs26PidFit' + id;
+window[key]?.();
+const panel = document.querySelector('[data-fit-id="' + id + '"]');
+if (panel && __ON__ && window.ResizeObserver) {
+  let w = -1, h = -1;
+  let vb = null;
+  const scale = () => {
+    const box = panel.querySelector('.gs26-pid-svg');
+    vb = box?.querySelector('svg.gs26-pid')?.viewBox?.baseVal;
+    return vb && vb.width && vb.height ? Math.min(box.clientWidth / vb.width, box.clientHeight / vb.height) : 0;
+  };
+  const ro = new ResizeObserver((entries) => {
+    const r = entries[entries.length - 1].contentRect;
+    if (r.width === w && r.height === h) return;
+    w = r.width; h = r.height;
+    panel.style.removeProperty('--pid-fit-w');
+    panel.dataset.legend = 'side'; const side = scale();
+    panel.dataset.legend = 'below'; const below = scale();
+    if (side > below * 1.02) {
+      // The diagram's column is as wide as the diagram drawn, so the diagram
+      // and its legend sit together in the middle.
+      panel.style.setProperty('--pid-fit-w', Math.ceil(vb.width * side) + 'px');
+      panel.dataset.legend = 'side';
+    }
+  });
+  ro.observe(panel);
+  window[key] = () => { ro.disconnect(); delete panel.dataset.legend; panel.style.removeProperty('--pid-fit-w'); delete window[key]; };
+} else if (panel) { delete panel.dataset.legend; panel.style.removeProperty('--pid-fit-w'); }
+"#;
+static FIT_WATCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn fit_js(id: u32, on: bool) -> String {
+    FIT_JS
+        .replace("__ID__", &id.to_string())
+        .replace("__ON__", if on { "true" } else { "false" })
 }
 
 /// The panel shown full screen (`FULLSCREEN_JS`).
@@ -539,8 +593,18 @@ pub(crate) fn DiagramPanel(
 ) -> Element {
     let full = fullscreen.is_some_and(|f| *f.on.read());
     let narrow = *use_narrow().read();
+    // Full screen fills the screen; Mission Live's overview keeps the
+    // readable scale and scrolls instead (`PAGE_CSS`).
+    let fit_id = use_hook(|| FIT_WATCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    use_effect(use_reactive!(|full| {
+        document::eval(&fit_js(fit_id, full));
+    }));
+    use_drop(move || {
+        document::eval(&format!("window.__gs26PidFit{fit_id}?.()"));
+    });
     rsx! {
         div { class: "gs26-pid-wrap", id: PANEL_ID, tabindex: "-1", "data-program": program.to_string(), "data-full": full.to_string(),
+            "data-fit-id": "{fit_id}",
             "data-diagram-panel": topology.id.clone(), role: if full { "dialog" } else { "group" },
             "aria-label": "{topology.title}", "aria-modal": if full { "true" } else { "false" },
             onkeydown: move |e: KeyboardEvent| {

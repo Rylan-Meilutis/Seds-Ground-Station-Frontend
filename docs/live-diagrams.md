@@ -74,7 +74,8 @@ others.
   labels about 12 px, values about 14 px), it keeps that scale and the panel
   scrolls instead (the tab scrolls as a page; Mission Live scrolls the
   diagram inside the programme's video area, with the legend kept below).
-  Full screen and broadcast size still fit the whole diagram.
+  Full screen and broadcast size still fit the whole diagram
+  ([full screen](#full-screen)).
 - **Phones (640 px wide or less): a summary above the diagram.** It lists the
   station's link health (every reading bound to `link:<id>`, with its state
   and summary) and the view's key values: the readings the topology gives a
@@ -160,6 +161,22 @@ and broadcast size alike).
 - iPhone, or a webview that refuses the API: the panel covers the whole viewport (`data-full`, fixed, above everything, inside the safe areas).
 - **Esc**, the platform's own exit and **Exit full screen** leave.
 - The SVG fills the screen at its aspect ratio, so it stays crisp, and keeps updating (sampled at 10 Hz).
+  It is scaled to the area between the title row and the legend (view box,
+  `xMidYMid meet`, the SVG sized to that area by CSS), fitted to whichever
+  of width or height limits it, with no fixed maximum width. A view
+  squarer than the screen (flight on a 16:9 screen) is limited by the
+  height and leaves room at the sides: the legend then moves into a column
+  beside the diagram when that leaves the diagram larger (`data-legend`,
+  decided by a `ResizeObserver` on the panel once per size change, so an
+  iPad turned or a window resized re-fits it; nothing runs per frame).
+- **Readable floor.** Full screen never draws the diagram below 0.55 of its
+  view-box size (`render::FIT_MIN_SCALE`: the 11-unit text at about 6 px,
+  node labels about 8 px). On a screen too small for that (a phone) it keeps
+  that scale and pans inside the screen; the page itself never scrolls.
+- `tests/diagram-fill-browser.mjs` checks every view at 1920×1080, 1440×900,
+  1180×820, 820×1180 and 430×932: at least 95 % of the limiting dimension,
+  the aspect ratio kept, clear of the title row and the legend, no text
+  overlaps, no page scroll, the floor and its panning, and an iPad turned.
 
 The AV-bay and IGT views draw the station's vehicle true to scale from
 `GET /api/vehicle/geometry` (a frame's `vehicle` box); see [vehicle geometry](vehicle-geometry.md).
@@ -258,6 +275,11 @@ The Stream Manager camera layout and the rundown scene lists offer:
 A saved scene of the old set (`diagram-fill`, `-av_bay`, `-stand`) shows its
 successor. The programme page has the same full-screen button, shown only while
 the pointer moves (a captured programme never shows it); Esc leaves.
+The diagram fills the scene the same way as the System overview's full
+screen (fitted at its aspect ratio between the header and the legend, the
+legend beside it when that leaves it larger, decided on resize only). A
+broadcast always shows the whole diagram; only the page's own full screen
+keeps the readable floor and pans below it.
 
 The programme page draws them with `station_ui/scripts/program-diagram.js`,
 from the delayed programme snapshot, so the diagram stays in step with the
