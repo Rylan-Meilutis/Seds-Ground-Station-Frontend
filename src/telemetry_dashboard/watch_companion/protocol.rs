@@ -43,6 +43,11 @@ pub struct Station {
     /// Host (and port) of the station the phone uses; empty when none is
     /// chosen.
     pub address: String,
+    /// `scheme://host[:port]` of that station (no credentials, no path);
+    /// empty when none is chosen. A watch without a provisioned direct link
+    /// fetches its map tiles there (tiles need no login; docs/watch-companion.md
+    /// "Tile paths").
+    pub base: String,
     pub telemetry_age_ms: Option<i64>,
 }
 

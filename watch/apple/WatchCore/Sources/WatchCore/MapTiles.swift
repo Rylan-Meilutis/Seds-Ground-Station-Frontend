@@ -413,11 +413,16 @@ public enum MapTiles {
     }
 
     /// The watch settings' status line for the map tiles (`tile_status`).
-    public static func tileStatusText(enabled: Bool, manifest: MapManifest?, cached: Set<String>) -> String {
+    /// With nothing cached, `sources` names the missing paths
+    /// (`TileSources`, `tile_sources` vectors).
+    public static func tileStatusText(enabled: Bool, manifest: MapManifest?, cached: Set<String>,
+                                      sources: TileSources? = nil) -> String {
         let area = manifest.flatMap { areaText($0.centres) }
         switch tileState(enabled: enabled, manifest: manifest, cached: cached) {
         case .off: return "Map background off"
-        case .none: return "No map tiles yet · the phone sends them while it is connected to the station"
+        case .none:
+            if let sources { return "No map tiles yet · \(sources.text(detail: true))" }
+            return "No map tiles yet · the phone sends them while it is connected to the station"
         case .empty: return "The station has no map tiles" + (area.map { " for \($0)" } ?? "")
         case let .partial(have, total):
             return "Map tiles: \(have) of \(total) received" + (area.map { " · \($0)" } ?? "")
@@ -429,13 +434,15 @@ public enum MapTiles {
     /// The hint on the map when no tile lies under the view (`viewCovered`
     /// false; `at` the view centre): why there is no imagery, nil while
     /// tiles show (`tile_status` vectors).
+    /// With nothing cached, `sources` names the missing paths: "No map
+    /// tiles: phone not reachable, station not set up".
     public static func tileHint(enabled: Bool, manifest: MapManifest?, cached: Set<String>, viewCovered: Bool,
-                                at: LatLon?) -> String? {
+                                at: LatLon?, sources: TileSources? = nil) -> String? {
         guard enabled, !viewCovered else { return nil }
         let state = tileState(enabled: enabled, manifest: manifest, cached: cached)
         switch state {
         case .off: return nil
-        case .none: return "No map tiles yet"
+        case .none: return sources.map { "No map tiles: \($0.text(detail: false))" } ?? "No map tiles yet"
         case .empty: return "No map tiles from the station"
         case .partial, .ready: break
         }

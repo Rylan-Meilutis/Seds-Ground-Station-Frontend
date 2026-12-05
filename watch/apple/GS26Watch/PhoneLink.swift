@@ -63,8 +63,16 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private var directChanges: AnyCancellable?
     /// Map background tiles (from the phone, or the station in direct mode).
     let tiles = TileStore()
+    private var tileChanges: AnyCancellable?
     private var reportTimer: Timer?
     private var tileMisses: [String: Int64] = [:]
+    /// The station's last answer to a tile request (WatchCore
+    /// `TileFetchOutcome`), for the "No map tiles: ..." line; cleared when
+    /// the station tiles come from changes.
+    @Published private(set) var stationTileOutcome: TileFetchOutcome?
+    private var stationTileBase: String?
+    /// Why the last tile fetch was skipped, logged once per change.
+    private var tileSkipReason: String?
     /// Voice chat relayed by the phone (docs/watch-companion.md "Phone
     /// relay"): station messages arrive under `gs26_voice`.
     var voiceRelayHandler: (@MainActor (String) -> Void)?
@@ -76,6 +84,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             phoneReceivedAtMs = Int64(defaults.double(forKey: Keys.receivedAt))
         }
         directChanges = direct.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // Views read `link.tiles`; a new tile redraws them at once.
+        tileChanges = tiles.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -213,29 +223,76 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    /// Where tiles come from the station (WatchCore `TileSource`): the
+    /// provisioned direct link with its token, else the station named in
+    /// the phone's snapshot (`station.base`) without one (the station serves
+    /// tiles to anyone; the 4343920 simulator check had a 31 min old phone
+    /// snapshot and no provisioning, so no path was left and the map stayed
+    /// black). The phone's snapshot, not the direct status: only the phone
+    /// names the base.
+    var tileSource: TileSource? {
+        TileSource.of(provision: direct.provision, stationBase: phoneSnapshot?.station?.base)
+    }
+
+    /// Both tile paths for the map hint and the settings line ("No map
+    /// tiles: phone not reachable, station not set up").
+    func tileSources(nowMs: Int64) -> TileSources {
+        let fresh = phoneAge(nowMs).map { $0 <= phoneFreshMs(power) } ?? false
+        let phone = PhoneTilePath.of(reachable: phoneReachable, fresh: fresh,
+                                     stationLink: phoneSnapshot?.station?.link)
+        let source = tileSource
+        let last = source?.base == stationTileBase ? stationTileOutcome : nil
+        return TileSources(phone: phone, station: StationTilePath.of(source: source, last: last))
+    }
+
     /// Fetches up to six missing map tiles for the current view straight
-    /// from the station whenever the direct link is provisioned, the map is
-    /// on and the app is in front, whether or not the phone's data is fresh:
-    /// the phone's set covers only the rocket, the ground station and the
-    /// RRLS, and its file transfers can lag, so the view must not stay black
-    /// meanwhile. Fetched tiles go into the same cache (`TileStore`, least
-    /// recently used first out). A tile the station did not serve is not
-    /// asked for again for a minute.
+    /// from the station (`tileSource`) whenever the map is on and the app
+    /// is in front, whether or not the phone's data is fresh: the phone's
+    /// set covers only the rocket, the ground station and the RRLS, and its
+    /// file transfers can lag (or, in the simulators, may not arrive), so the
+    /// view must not stay black meanwhile. Fetched tiles go into the same
+    /// cache (`TileStore`, least recently used first out). A tile the
+    /// station did not serve is not asked for again for a minute. Every
+    /// step logs to Console (subsystem com.ubseds.gs26.watch, category
+    /// tiles): a skip once per reason, each request and its answer.
     func fetchMissingTiles(_ keys: [String]) {
-        guard settings?.map.enabled ?? true, let provision = direct.provision, provision.configured,
-              presence == .active
-        else { return }
+        let source = tileSource
+        let skip: String?
+        if !(settings?.map.enabled ?? true) {
+            skip = "map background off"
+        } else if presence != .active {
+            skip = "app not in front"
+        } else if source == nil {
+            skip = "no station: no direct link provisioned and no station base from the phone"
+        } else {
+            skip = nil
+        }
+        if skip != tileSkipReason {
+            tileSkipReason = skip
+            if let skip { tileLog.info("tile fetch skipped: \(skip, privacy: .public)") }
+        }
+        guard skip == nil, let source else { return }
+        if source.base != stationTileBase {
+            stationTileBase = source.base
+            stationTileOutcome = nil
+            tileMisses.removeAll()
+            tileLog.info("tile source: \(source.base, privacy: .public) \(source.token == nil ? "without a token (phone snapshot)" : "with the watch token", privacy: .public)")
+        }
         let now = currentTimeMs()
         let wanted = keys.filter { key in
             !tiles.has(key) && (tileMisses[key].map { now - $0 > 60_000 } ?? true)
         }.prefix(6)
         for key in wanted {
             tileMisses[key] = now // retried after a minute unless it arrives
-            direct.fetchTile(key) { [weak self] data in
+            tileLog.info("direct tile \(key, privacy: .public): requested")
+            direct.fetchTile(key, from: source) { [weak self] data, outcome in
                 // The watch's tile path, end to end (Console: category tiles).
-                let got = data.map { "\($0.count) bytes" } ?? "none"
+                let got = data.map { "\($0.count) bytes" } ?? "none (\(String(describing: outcome)))"
                 tileLog.info("direct tile \(key, privacy: .public): \(got, privacy: .public)")
-                guard let self, let data else { return }
+                guard let self, source.base == self.stationTileBase else { return }
+                // A tile beats an earlier miss or failure in the line.
+                if outcome == .tile || self.stationTileOutcome != .tile { self.stationTileOutcome = outcome }
+                guard let data else { return }
                 self.tiles.put(data, key: key, settingsCap: self.settings?.map.capBytes)
                 self.tileMisses[key] = nil
             }
@@ -454,6 +511,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     // MARK: WCSessionDelegate (callbacks arrive on a background queue)
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        tileLog.info("WCSession activation \(activationState.rawValue), reachable \(session.isReachable), companion installed \(session.isCompanionAppInstalled), error \(error?.localizedDescription ?? "none", privacy: .public)")
         guard activationState == .activated else { return }
         let context = session.receivedApplicationContext[phoneToWatchKey] as? String
         let reachable = session.isReachable
@@ -487,12 +545,15 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     /// by the phone with transferUserInfo.
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         if let json = userInfo[mapKey] as? String {
+            tileLog.info("map manifest from the phone (user info, \(json.count) bytes)")
             DispatchQueue.main.async {
                 self.tiles.apply(manifestJSON: json)
                 self.scheduleTileReport(after: 5)
             }
         }
         guard let json = userInfo[directKey] as? String else { return }
+        let configured = DirectProvision.parse(json)?.configured ?? false
+        tileLog.info("direct-link provisioning from the phone (configured \(configured))")
         DispatchQueue.main.async { self.direct.apply(provisionJSON: json) }
     }
 
@@ -504,6 +565,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             return
         }
         let adopted = tiles.adopt(fileAt: file.fileURL, key: key)
+        tileLog.info("phone tile \(key, privacy: .public): \(adopted ? "stored" : "rejected", privacy: .public)")
         guard adopted else { return }
         DispatchQueue.main.async {
             self.tiles.commit(settingsCap: self.settings?.map.capBytes)

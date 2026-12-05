@@ -129,7 +129,14 @@ sends to nodes advertising `gs26_phone`.
 * Map background: manifest DataItem `/gs26/map`, one DataItem per tile
   `/gs26/tile/{z}/{x}/{y}` (Asset `tile`). Tiles are copied to
   `filesDir/map_tiles` (capped at the size cap) and reported back with a
-  `tiles` message. The compass map takes a maps app's gestures (as the
+  `tiles` message. Missing view tiles also come straight from the station
+  (core `TileSource`: the direct link with the watch token, else the
+  station the phone's snapshot names, `station.base`, without one); with
+  nothing cached the map says which path is missing ("No map tiles: phone
+  not reachable, station not set up", core `TileSources`), and each fetch
+  logs under the tag `GsPhoneLink`. Scrolling lists fade out over their
+  last 12 dp (core `ScrollFade`, `Modifier.clearOfWatchChrome`) instead of
+  cutting the last row. The compass map takes a maps app's gestures (as the
   phone's maps and the Apple Watch): a one-finger drag pans and stops
   following, a swipe from the left or right edge (20 dp) changes page,
   rotary input zooms, a double tap zooms in at the finger (the tap for the

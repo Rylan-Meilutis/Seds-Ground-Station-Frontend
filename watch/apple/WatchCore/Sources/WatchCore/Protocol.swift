@@ -50,9 +50,13 @@ public struct Station: Decodable, Equatable {
     public var link: String
     /// Host[:port] of the phone's station; empty when none is chosen.
     public var address: String
+    /// `scheme://host[:port]` of the phone's station (no credentials, no
+    /// path); empty when none is chosen. The watch fetches map tiles there
+    /// without a token when the direct link is not provisioned (`TileSource`).
+    public var base: String
     public var telemetryAgeMs: Int64?
 
-    enum CodingKeys: String, CodingKey { case name, role, link, address, telemetryAgeMs = "telemetry_age_ms" }
+    enum CodingKeys: String, CodingKey { case name, role, link, address, base, telemetryAgeMs = "telemetry_age_ms" }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -60,6 +64,7 @@ public struct Station: Decodable, Equatable {
         role = c.soft(.role, "unknown")
         link = c.soft(.link, "offline")
         address = c.soft(.address, "")
+        base = c.soft(.base, "")
         telemetryAgeMs = c.softOptional(.telemetryAgeMs)
     }
 }

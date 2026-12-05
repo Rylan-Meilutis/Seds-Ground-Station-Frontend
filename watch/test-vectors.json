@@ -5569,5 +5569,408 @@
   {"cmd": "toggle-buzzer", "label": "", "text": "Toggle buzzer"},
   {"cmd": "Reinit2Sensors", "label": "", "text": "Reinit2 sensors"},
   {"cmd": "Abort", "label": "", "text": "Abort"}
+ ],
+ "_comment_tile_sources": "Where the watch's map tiles come from (docs/watch-companion.md \"Tile paths\"). phone: not_reachable when neither reachable nor fresh, else reachable when the snapshot's station link is \"connected\", else no_station (link null: no snapshot). fetch: a network error -> failed(error); 200 with 1..524288 bytes -> tile, other sizes -> failed(\"bad tile\"); 204/404 -> missing; 401/403 -> failed(\"not allowed\"); other status -> failed(\"HTTP <n>\"); no status -> failed(\"no answer\"). source: a configured provisioning (enabled, token, address) wins with its base, token and skip_tls; else the snapshot's station.base when it is http(s)://host[...] without credentials (trailing slashes dropped), no token, skip_tls false; else null. station: no source -> not_set_up, no answer yet -> loading, tile -> ok, missing -> no_tiles, failed -> failed(reason). text: with nothing cached and no manifest, the map hint is \"No map tiles: <phone>, <station>\" and the settings line \"No map tiles yet · <phone>, <station with the failure reason>\"; phone texts: reachable \"phone sent none yet\", not_reachable \"phone not reachable\", no_station \"phone not connected to a station\"; station texts: not_set_up \"station not set up\", loading/ok \"loading from the station\", no_tiles \"station has none here\", failed \"station unreachable\" (settings: \"station unreachable (<reason>)\").",
+ "tile_sources": {
+  "phone": [
+   {
+    "name": "nothing from the phone, not reachable",
+    "reachable": false,
+    "fresh": false,
+    "link": null,
+    "want": "not_reachable"
+   },
+   {
+    "name": "stale old snapshot of a connected phone",
+    "reachable": false,
+    "fresh": false,
+    "link": "connected",
+    "want": "not_reachable"
+   },
+   {
+    "name": "reachable, phone connected to its station",
+    "reachable": true,
+    "fresh": false,
+    "link": "connected",
+    "want": "reachable"
+   },
+   {
+    "name": "fresh data, phone connected",
+    "reachable": false,
+    "fresh": true,
+    "link": "connected",
+    "want": "reachable"
+   },
+   {
+    "name": "reachable, phone choosing a station",
+    "reachable": true,
+    "fresh": true,
+    "link": "offline",
+    "want": "no_station"
+   },
+   {
+    "name": "reachable, phone needs sign-in",
+    "reachable": true,
+    "fresh": false,
+    "link": "sign_in",
+    "want": "no_station"
+   },
+   {
+    "name": "reachable, no snapshot yet",
+    "reachable": true,
+    "fresh": false,
+    "link": null,
+    "want": "no_station"
+   }
+  ],
+  "fetch": [
+   {
+    "name": "a tile",
+    "status": 200,
+    "bytes": 20348,
+    "error": null,
+    "want": "tile"
+   },
+   {
+    "name": "empty body",
+    "status": 200,
+    "bytes": 0,
+    "error": null,
+    "want": "failed",
+    "reason": "bad tile"
+   },
+   {
+    "name": "too large",
+    "status": 200,
+    "bytes": 524289,
+    "error": null,
+    "want": "failed",
+    "reason": "bad tile"
+   },
+   {
+    "name": "largest accepted",
+    "status": 200,
+    "bytes": 524288,
+    "error": null,
+    "want": "tile"
+   },
+   {
+    "name": "station has none (GS answers 204)",
+    "status": 204,
+    "bytes": 0,
+    "error": null,
+    "want": "missing"
+   },
+   {
+    "name": "not found",
+    "status": 404,
+    "bytes": 9,
+    "error": null,
+    "want": "missing"
+   },
+   {
+    "name": "token refused",
+    "status": 401,
+    "bytes": 0,
+    "error": null,
+    "want": "failed",
+    "reason": "not allowed"
+   },
+   {
+    "name": "forbidden",
+    "status": 403,
+    "bytes": 0,
+    "error": null,
+    "want": "failed",
+    "reason": "not allowed"
+   },
+   {
+    "name": "server error",
+    "status": 500,
+    "bytes": 0,
+    "error": null,
+    "want": "failed",
+    "reason": "HTTP 500"
+   },
+   {
+    "name": "network error",
+    "status": null,
+    "bytes": 0,
+    "error": "timed out",
+    "want": "failed",
+    "reason": "timed out"
+   },
+   {
+    "name": "no reply at all",
+    "status": null,
+    "bytes": 0,
+    "error": null,
+    "want": "failed",
+    "reason": "no answer"
+   }
+  ],
+  "source": [
+   {
+    "name": "provisioned direct link wins",
+    "provision": {
+     "v": 1,
+     "type": "direct",
+     "enabled": true,
+     "addresses": [
+      "https://gs.local:3000/"
+     ],
+     "token": "gsw1.abc",
+     "username": "ada",
+     "station": "GroundStation",
+     "skip_tls": true,
+     "commands": []
+    },
+    "station_base": "http://10.0.0.5:3000",
+    "want": {
+     "base": "https://gs.local:3000",
+     "token": "gsw1.abc",
+     "skip_tls": true
+    }
+   },
+   {
+    "name": "no provisioning: the snapshot's station, no token",
+    "provision": null,
+    "station_base": "http://192.168.3.7:3000",
+    "want": {
+     "base": "http://192.168.3.7:3000",
+     "token": null,
+     "skip_tls": false
+    }
+   },
+   {
+    "name": "provisioning without a token does not count",
+    "provision": {
+     "v": 1,
+     "type": "direct",
+     "enabled": true,
+     "addresses": [
+      "https://gs.local:3000/"
+     ],
+     "token": null,
+     "username": "ada",
+     "station": "GroundStation",
+     "skip_tls": true,
+     "commands": []
+    },
+    "station_base": "http://192.168.3.7:3000/",
+    "want": {
+     "base": "http://192.168.3.7:3000",
+     "token": null,
+     "skip_tls": false
+    }
+   },
+   {
+    "name": "disabled provisioning, https station",
+    "provision": {
+     "v": 1,
+     "type": "direct",
+     "enabled": false,
+     "addresses": [
+      "https://gs.local:3000/"
+     ],
+     "token": "gsw1.abc",
+     "username": "ada",
+     "station": "GroundStation",
+     "skip_tls": true,
+     "commands": []
+    },
+    "station_base": "https://gs.example.org",
+    "want": {
+     "base": "https://gs.example.org",
+     "token": null,
+     "skip_tls": false
+    }
+   },
+   {
+    "name": "nothing known",
+    "provision": null,
+    "station_base": "",
+    "want": null
+   },
+   {
+    "name": "no snapshot",
+    "provision": null,
+    "station_base": null,
+    "want": null
+   },
+   {
+    "name": "host only (an old phone's address field) is not a base",
+    "provision": null,
+    "station_base": "192.168.3.7:3000",
+    "want": null
+   },
+   {
+    "name": "credentials are never used",
+    "provision": null,
+    "station_base": "http://ada:pw@gs.local:3000",
+    "want": null
+   },
+   {
+    "name": "no host",
+    "provision": null,
+    "station_base": "http://:3000",
+    "want": null
+   },
+   {
+    "name": "another scheme",
+    "provision": null,
+    "station_base": "ftp://gs.local",
+    "want": null
+   }
+  ],
+  "station": [
+   {
+    "name": "no source",
+    "source": false,
+    "last": null,
+    "want": "not_set_up"
+   },
+   {
+    "name": "no source, an old answer is ignored",
+    "source": false,
+    "last": "tile",
+    "want": "not_set_up"
+   },
+   {
+    "name": "asked, no answer yet",
+    "source": true,
+    "last": null,
+    "want": "loading"
+   },
+   {
+    "name": "served",
+    "source": true,
+    "last": "tile",
+    "want": "ok"
+   },
+   {
+    "name": "station has none",
+    "source": true,
+    "last": "missing",
+    "want": "no_tiles"
+   },
+   {
+    "name": "failed",
+    "source": true,
+    "last": "failed",
+    "reason": "timed out",
+    "want": "failed"
+   }
+  ],
+  "text": [
+   {
+    "name": "the 4343920 sim check: stale phone, no direct link",
+    "phone": "not_reachable",
+    "station": "not_set_up",
+    "hint": "No map tiles: phone not reachable, station not set up",
+    "text": "No map tiles yet · phone not reachable, station not set up"
+   },
+   {
+    "name": "phone open, set on its way, station being asked",
+    "phone": "reachable",
+    "station": "loading",
+    "hint": "No map tiles: phone sent none yet, loading from the station",
+    "text": "No map tiles yet · phone sent none yet, loading from the station"
+   },
+   {
+    "name": "phone not on a station, station unreachable",
+    "phone": "no_station",
+    "station": "failed",
+    "reason": "timed out",
+    "hint": "No map tiles: phone not connected to a station, station unreachable",
+    "text": "No map tiles yet · phone not connected to a station, station unreachable (timed out)"
+   },
+   {
+    "name": "station has none there",
+    "phone": "not_reachable",
+    "station": "no_tiles",
+    "hint": "No map tiles: phone not reachable, station has none here",
+    "text": "No map tiles yet · phone not reachable, station has none here"
+   }
+  ]
+ },
+ "_comment_scroll_fade": "Bottom fade of every scrolling watch list (docs/watch-companion.md \"Scrolling lists\"): fade = min(12, height/2) (0 for height <= 0); opaque_until = (height - fade)/height (1 for height <= 0); opacity at y = 1 for y <= height - fade, else max(0, (height - y)/fade). Tolerance 1e-9.",
+ "scroll_fade": [
+  {
+   "name": "46 mm dashboard list (242 pt minus the page dots)",
+   "height": 228,
+   "opaque_until": 0.9473684210526315,
+   "samples": [
+    [
+     0,
+     1
+    ],
+    [
+     216,
+     1
+    ],
+    [
+     222,
+     0.5
+    ],
+    [
+     228,
+     0
+    ],
+    [
+     230,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "41 mm list",
+   "height": 186,
+   "opaque_until": 0.9354838709677419,
+   "samples": [
+    [
+     174,
+     1
+    ],
+    [
+     177,
+     0.75
+    ],
+    [
+     186,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "short list: half its height",
+   "height": 16,
+   "opaque_until": 0.5,
+   "samples": [
+    [
+     8,
+     1
+    ],
+    [
+     12,
+     0.5
+    ],
+    [
+     16,
+     0
+    ]
+   ]
+  },
+  {
+   "name": "empty",
+   "height": 0,
+   "opaque_until": 1,
+   "samples": [
+    [
+     0,
+     1
+    ]
+   ]
+  }
  ]
 }

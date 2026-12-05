@@ -481,7 +481,8 @@ struct CompassPage: View {
         let status = CompassLayout.statusText(stale: t.stale, savedPosition: t.savedPosition, predicted: t.predicted)
         let tileHint = frame.flatMap { frame in
             MapTiles.tileHint(enabled: link.settings?.map.enabled ?? true, manifest: link.tiles.manifest,
-                              cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center)
+                              cached: link.tiles.keys, viewCovered: frame.covered, at: frame.center,
+                              sources: link.tileSources(nowMs: currentTimeMs()))
         }
         // On the map, one short line: why the map is black first (no tiles
         // for the view), else a hint that needs the user.

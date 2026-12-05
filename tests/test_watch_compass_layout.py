@@ -176,13 +176,58 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("delay(MAP_TILE_RETRY_MS)", wear)
         self.assertIn("viewTiles = keys", wear)
 
-    def test_watch_fetches_missing_tiles_whenever_the_direct_link_is_set_up(self):
+    def test_watch_fetches_missing_tiles_whenever_a_station_is_known(self):
+        """The direct link's token when provisioned, else the station the
+        phone's snapshot names (no token): the 4343920 sim check had neither a
+        fresh phone nor a provisioned direct link, and the map stayed black."""
         link = read(APPLE / "GS26Watch/PhoneLink.swift")
         fetch = link[link.index("func fetchMissingTiles("):link.index("// MARK: Watch -> phone")]
         self.assertNotIn("shouldPollDirect(", fetch)
-        self.assertIn("presence == .active", fetch)
+        self.assertNotIn("direct.provision", fetch)
+        self.assertIn("presence != .active", fetch)
+        self.assertIn("let source = tileSource", fetch)
+        self.assertIn("direct.fetchTile(key, from: source)", fetch)
         self.assertIn("self.tiles.put(data, key: key", fetch)
         self.assertIn('tileLog.info("direct tile', fetch)
+        self.assertIn('tileLog.info("tile fetch skipped:', fetch)
+        self.assertIn("TileSource.of(provision: direct.provision, stationBase: phoneSnapshot?.station?.base)", link)
+        direct = read(APPLE / "GS26Watch/DirectLink.swift")
+        tile = direct[direct.index("func fetchTile("):direct.index("// MARK: Actions")]
+        # The token only when the source has one; the outcome is classified in WatchCore.
+        self.assertIn("if let token = source.token {", tile)
+        self.assertIn("TileFetchOutcome.of(status: status", tile)
+        wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/PhoneLink.kt")
+        self.assertIn("TileSource.of(direct.state.value.provision, _state.value.snapshot?.station?.base)", wear)
+        wfetch = wear[wear.index("suspend fun fetchMissingTiles("):]
+        wfetch = wfetch[:wfetch.index("\n    }\n")]
+        self.assertIn("direct.fetchTile(key, source)", wfetch)
+        self.assertNotIn("direct.state.value.provision", wfetch)
+
+    def test_no_map_tiles_line_names_the_missing_path(self):
+        page = read(APPLE / "GS26Watch/CompassPage.swift")
+        self.assertIn("sources: link.tileSources(nowMs: currentTimeMs()))", page)
+        settings = read(APPLE / "GS26Watch/SettingsView.swift")
+        self.assertIn("sources: link.tileSources(nowMs: currentTimeMs())", settings)
+        self.assertIn("cached: tiles.keys, sources: sources)", settings)
+        wear = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")
+        self.assertIn("sources = tileSources,", wear)
+        wear_settings = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/SettingsScreen.kt")
+        self.assertIn("link.tileSources(System.currentTimeMillis())", wear_settings)
+        vectors = json.loads(read(ROOT / "watch/test-vectors.json"))
+        hints = [c["hint"] for c in vectors["tile_sources"]["text"]]
+        self.assertIn("No map tiles: phone not reachable, station not set up", hints)
+        swift_core = read(APPLE / "WatchCore/Sources/WatchCore/TileSources.swift")
+        kotlin_core = read(WEAR / "core/src/main/kotlin/com/ubseds/gs26/wear/core/TileSources.kt")
+        for text in ["phone sent none yet", "phone not reachable", "phone not connected to a station",
+                     "station not set up", "loading from the station", "station has none here",
+                     "station unreachable"]:
+            self.assertIn(f'"{text}', swift_core)
+            self.assertIn(f'"{text}', kotlin_core)
+        # Rust names the station base in every snapshot.
+        rust = read(ROOT / "src/telemetry_dashboard/watch_companion/protocol.rs")
+        self.assertIn("pub base: String,", rust)
+        self.assertIn("base: super::phone_status::station_base(",
+                      read(ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs"))
 
 
 if __name__ == "__main__":

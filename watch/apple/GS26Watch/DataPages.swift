@@ -19,6 +19,7 @@ struct ItemsPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollFade()
         }
     }
 }

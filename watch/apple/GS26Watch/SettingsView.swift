@@ -57,7 +57,7 @@ struct SettingsView: View {
                         }
                         NavigationLink("Targets (\(s.compass.targets.count))") { TargetsEditor() }
                         Toggle("Map background", isOn: binding(\.map.enabled, set: { $0.map.enabled = $1 }))
-                        MapTileStatus(tiles: link.tiles, enabled: s.map.enabled)
+                        MapTileStatus(tiles: link.tiles, enabled: s.map.enabled, sources: link.tileSources(nowMs: currentTimeMs()))
                     }
                     Section("Direct link") {
                         let row = directRow(s)
@@ -162,14 +162,16 @@ struct ActionsSettingsSection: View {
     }
 }
 
-/// The map tile cache (WatchCore `tileStatusText`): none yet, how many of
-/// the phone's set arrived, or how many and the area they cover.
+/// The map tile cache (WatchCore `tileStatusText`): none yet (and which
+/// tile paths are missing, `TileSources`), how many of the phone's set
+/// arrived, or how many and the area they cover.
 struct MapTileStatus: View {
     @ObservedObject var tiles: TileStore
     let enabled: Bool
+    let sources: TileSources
 
     var body: some View {
-        Text(MapTiles.tileStatusText(enabled: enabled, manifest: tiles.manifest, cached: tiles.keys))
+        Text(MapTiles.tileStatusText(enabled: enabled, manifest: tiles.manifest, cached: tiles.keys, sources: sources))
             .font(.footnote)
             .foregroundStyle(.secondary)
     }
@@ -261,6 +263,7 @@ struct PagesEditor: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .scrollFade()
         .navigationTitle("Tabs")
         .modifier(EditorToolbar(changed: start.map { $0 != shown } ?? false, what: "the tabs") {
             let ids = Set(tabPages.map(\.id))
@@ -320,6 +323,7 @@ struct CycleItemsEditor: View {
                 }
             }
         }
+        .scrollFade()
         .navigationTitle("Cycle items")
     }
 
@@ -343,6 +347,7 @@ struct TargetsEditor: View {
                 ))
             }
         }
+        .scrollFade()
         .navigationTitle("Targets")
     }
 }

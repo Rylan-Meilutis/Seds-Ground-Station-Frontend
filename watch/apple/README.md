@@ -11,7 +11,10 @@ the command; the actions but Abort are locked on every launch: the lock
 glyph at the start of each screen's title row asks "Unlock actions?", and
 they lock again after 60 s or in the background; Abort bypasses the lock), an
 auto-cycle page, a recovery compass over a cached station map (tiles sent
-by the phone with `transferFile`; as in a maps app: drag to pan, the
+by the phone with `transferFile`, or fetched from the station: with the
+watch token, or without one at the station the phone's snapshot names;
+"No map tiles: phone not reachable, station not set up" names a missing
+path; as in a maps app: drag to pan, the
 Digital Crown zooms, double tap to zoom in at the finger, a swipe from the
 screen edge changes page, and turning the map by hand with the orientation
 button stops following, while its tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
@@ -116,6 +119,14 @@ SIMCTL_CHILD_GS26_DEBUG_TAB=map \
 In Xcode: Product › Scheme › Edit Scheme › Run › Arguments › Environment
 Variables.
 
+The map's tile path is logged to Console (subsystem
+`com.ubseds.gs26.watch`, category `tiles`; with simctl:
+`xcrun simctl spawn booted log stream --level info --predicate
+'subsystem == "com.ubseds.gs26.watch" AND category == "tiles"'`):
+WatchConnectivity activation, manifest and tile files from the phone,
+provisioning, the tile source, skipped fetches and each station request
+with its answer (docs/watch-companion.md "Tile paths").
+
 ## Tests
 
 The core logic is a plain Swift package and runs on macOS or Linux:
@@ -185,8 +196,8 @@ when updates stop for `link_timeout_s`.
   app is active; they stop when you swipe away or lower your wrist.
 * Map tiles arrive in the background as queued file transfers and stay in
   Application Support/map_tiles (capped at the "Map background" size cap,
-  1–5 MB); the watch only fetches tiles itself in direct mode while the
-  compass is on screen.
+  1–5 MB); the watch fetches missing view tiles from the station itself
+  only while the compass is on screen and the app is in front.
 * `power = recovery`: `kCLLocationAccuracyBest`, 2 m distance filter.
   Otherwise `kCLLocationAccuracyNearestTenMeters`, 5 m filter.
   Heading filter 2°.
