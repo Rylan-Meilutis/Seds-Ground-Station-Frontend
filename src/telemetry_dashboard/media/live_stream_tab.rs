@@ -344,6 +344,11 @@ pub(crate) fn LiveStreamTab(
                     }
                 }
             }
+            // Mission Live for an operator: the motor prediction (a test fire
+            // against the live channels, a flight's burn and impulse).
+            if system_overview.is_some() && !manager_mode && !program_only {
+                super::motor_prediction_view::MissionMotorPanel { theme: theme.clone() }
+            }
             // Broadcast settings, audio, rundown, instant replay and roles.
             if manager_mode && cfg.can_manage_stream && *edit_mode.read() && !program_only {
                 div {class:"gs26-program-editor",

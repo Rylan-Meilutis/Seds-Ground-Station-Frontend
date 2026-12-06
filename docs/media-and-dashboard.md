@@ -37,6 +37,17 @@ below it. A camera that plays takes the area back. A station that serves no
 diagram of its own keeps the programme's artwork and valve panel. Streamer
 mode and stream viewers see the programme only.
 
+Below the programme an operator also gets the station's motor prediction
+(GroundStation26 `motor_prediction`, docs/live-prediction.md), drawn only while
+it is open. In a test fire (the station's run kind: the 1000 kg thrust cell
+live, Test Fire mode or the operator's choice) it opens by itself and shows the
+predicted thrust, tank-weight change and chamber pressure over the live
+channels the station names, aligned at ignition with the predicted
+liquid→vapour transition marked, the measured-thrust label and predicted
+against measured (impulse, burn time, liquid and vapour burn). In a flight it
+shows the impulse needed and the margin, the liquid and vapour burn times and
+the predicted apogee.
+
 ### Trajectory
 
 Once the rocket has left the ground, Mission Live shows the flight beside the

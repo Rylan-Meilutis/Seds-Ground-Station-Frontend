@@ -15,6 +15,7 @@ pub(super) mod igt_view;
 pub(super) mod launch_site;
 pub(super) mod los_prediction;
 pub(crate) mod mission_phase;
+pub(crate) mod motor_prediction_view;
 pub(super) mod sim_weather_settings;
 pub(super) mod simulator_page;
 pub(super) mod simulator_weather;

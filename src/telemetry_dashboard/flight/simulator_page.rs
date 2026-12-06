@@ -5,7 +5,10 @@
 //! source, age), and the run history. It has no inputs and no controls: the
 //! station runs the predictor on its own and nothing here can change an
 //! operation. Everything shown is a prediction, never measured or simulated
-//! data; where the real value exists (the actual apogee) it wins.
+//! data; where the real value exists (the actual apogee) it wins. The Motor
+//! section (`motor_prediction_view`) shows the station's motor prediction;
+//! its run kind select is the one control, a simulator setting that changes
+//! only what is put first.
 use super::layout::ThemeConfig;
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -317,11 +320,23 @@ pub(in crate::telemetry_dashboard) fn pre_fire_line(status: &Value) -> Option<St
 /// The pre-fire line in the Actions status area (read-only, a prediction).
 #[component]
 pub(in crate::telemetry_dashboard) fn PreFireEstimate() -> Element {
-    let line = STATUS.read().as_ref().and_then(pre_fire_line);
+    let status = STATUS.read();
+    let line = status.as_ref().and_then(pre_fire_line);
+    // The motor numbers join the line between the fill and the launch.
+    let motor = status
+        .as_ref()
+        .filter(|s| s["stage_now"] == "post_fill_estimate")
+        .and_then(super::motor_prediction_view::pre_fire_motor_text);
     rsx! {
         LivePredictionRuntime {}
         if let Some(text) = line {
             p { class: "gs26-status-line is-info", role: "status", "data-pre-fire-estimate": "",
+                span { class: "gs26-status-text", "{text}" }
+                span { class: "gs-badge gs-badge--warn", style: "margin-left:6px;", "Prediction" }
+            }
+        }
+        if let Some(text) = motor {
+            p { class: "gs26-status-line is-info", role: "status", "data-pre-fire-motor": "",
                 span { class: "gs26-status-text", "{text}" }
                 span { class: "gs-badge gs-badge--warn", style: "margin-left:6px;", "Prediction" }
             }
@@ -365,6 +380,9 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
     let has_map = !s["overlays"][LAYER_LANDING_AREA].is_null()
         || !s["overlays"][LAYER_PREDICTED_PATH].is_null();
     let admin = crate::auth::is_admin();
+    let motor = s["motor_prediction"].clone();
+    let motor_first = super::motor_prediction_view::motor_first(&motor);
+    let has_motor = motor.is_object();
     let band = |f: &Value| {
         let b = &f["apogee_band_m"];
         if b.is_object() {
@@ -385,6 +403,9 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 }
                 p {style:"margin:0;font-size:13px;","Now: " strong {"{stage_label(s[\"stage_now\"].as_str().unwrap_or(\"\"))}"} " · flight state {s[\"flight_state\"].as_str().unwrap_or(\"—\")}"}
             }
+            if has_motor && motor_first {
+                super::motor_prediction_view::MotorSection {theme:theme.clone(),block:motor.clone()}
+            }
             Card {title:"Targets and estimate".to_string(),
                 if t.is_object() || e.is_object() {
                     div {class:"gs26-sim-figures",
@@ -403,6 +424,9 @@ pub(in crate::telemetry_dashboard) fn SimulatorTab(theme: ThemeConfig) -> Elemen
                 } else {
                     p {style:"margin:0;","No targets yet: the station computes them from the apogee planner's settings and weather."}
                 }
+            }
+            if has_motor && !motor_first {
+                super::motor_prediction_view::MotorSection {theme:theme.clone(),block:motor.clone()}
             }
             if pred.is_object() {
                 Card {title:"In flight".to_string(),

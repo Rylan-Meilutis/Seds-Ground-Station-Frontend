@@ -6,7 +6,9 @@
 // history; a history entry opens its own input snapshot. It has no inputs or
 // run controls, sends no mode, command or settings request, and hands the
 // map the station's layers (landing_area, predicted_path). An operator sees
-// it the same way. GS_UI_ARTIFACTS saves screenshots.
+// it the same way. Its one control is the run kind select (the station's
+// simulator setting; motor-prediction-browser.mjs). GS_UI_ARTIFACTS saves
+// screenshots.
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -65,7 +67,8 @@ fixture+=String.raw`try {
    const entries=page.locator('[data-sim-history-entry]');assert.equal(await entries.count(),status.history.length);
    await page.locator('[data-sim-history-entry="'+stored.id+'"]').click();
    await page.locator('[data-sim-run="'+stored.id+'"] [data-sim-input="Target apogee"]').waitFor();
-   assert.equal(await sim.locator('input,select,textarea').count(),0,'no inputs on the page');
+   // The one control: the station's run kind select (what is put first).
+   assert.equal(await sim.locator('input,select:not([data-setting-select="run_kind"]),textarea').count(),0,'no inputs on the page');
    // An editor (here an administrator) reaches the weather settings in a sheet.
    if(viewport.width>1000){
      await page.locator('[data-sim-edit-weather]').click();
@@ -96,13 +99,15 @@ fixture+=String.raw`try {
  status.stage_now='post_fill_estimate';
  const op=await contextFor({width:1280,height:900});
  await openSimulator(op.page);
- assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select').count(),0);
+ assert.equal(await op.page.locator('[data-simulator-page] input,[data-simulator-page] select:not([data-setting-select="run_kind"])').count(),0);
  await op.page.locator('[data-sim-edit-weather]').waitFor();
  // The pre-fire line in the Actions status area, from the station's estimate.
  const rail=op.page.getByRole('navigation',{name:'Mission navigation',includeHidden:true});
  await rail.getByRole('link',{name:'Actions',exact:true}).click();
  const line=op.page.locator('[data-pre-fire-estimate]');await line.waitFor();
  assert.match(await line.innerText(),new RegExp('Est\\. apogee from current fill: '+e.apogee_m.toFixed(0)+' m \\(target 3048 m\\)'));
+ // Its motor numbers: impulse needed with the margin, liquid and vapour burn.
+ assert.match(await op.page.locator('[data-pre-fire-motor]').innerText(),/Impulse needed .* kN·s \(margin [+-].* %\) · liquid .* s · vapour .* s/);
  await shot(op.page,'actions-pre-fire.png');
  await op.context.close();
  assert.deepEqual(writes.filter(p=>!p.startsWith('/api/auth')&&p!=='/api/simulator/settings'),[],'nothing written: '+writes.join(','));
