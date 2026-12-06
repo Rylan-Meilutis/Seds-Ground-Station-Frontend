@@ -99,7 +99,7 @@ fixture+=String.raw`try {
  const charts=panel.locator('[data-review-chart]');assert.equal(await charts.count(),block.overlays.length);
  const thrust=panel.locator('[data-review-chart="'+block.overlays[0].label+'"]');
  assert.match(await thrust.innerText(),/liquid → vapour \(predicted\)/);
- assert.match(await thrust.innerText(),/live DAQ LOADCELL_WEIGHT_KG/);
+ assert.match(await thrust.innerText(),new RegExp(block.overlays[0].measured_label.replace(/[()]/g,'\\$&')),'the live series named by the station');
  assert.equal(await thrust.locator('polyline').count(),2,'predicted and live');
  assert.equal(await panel.locator('[data-measured-label]').innerText(),block.measured.label);
  await shot(op.page,'mission-motor.png');

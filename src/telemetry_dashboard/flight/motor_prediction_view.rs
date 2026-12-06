@@ -238,7 +238,7 @@ fn scalar_rows(list: &Value) -> Vec<(String, String, String)> {
 }
 
 fn figure(label: &str, value: String, test: &str) -> Element {
-    rsx! { div {class:"gs26-sim-figure","data-motor-figure":"{test}", span {"{label}"} strong {"{value}"}} }
+    rsx! { div {class:"gs26-sim-figure","data-motor-figure":"{test}",style:"display:grid;gap:2px;min-width:0;", span {style:"font-size:12px;color:var(--gs-text-muted);","{label}"} strong {"{value}"}} }
 }
 
 /// Predicted against measured, with the error (burn report, flight review,
@@ -484,12 +484,19 @@ fn overlay_charts(
                     let measured = pts("measured");
                     if !measured.is_empty() {
                         let ch = &o["channel"];
+                        // The station names the board the live series came from.
+                        let label = o["measured_label"]
+                            .as_str()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| {
+                                format!(
+                                    "live {} {}",
+                                    ch["sender_id"].as_str().unwrap_or(""),
+                                    ch["data_type"].as_str().unwrap_or("")
+                                )
+                            });
                         lines.push(ChartLine {
-                            label: format!(
-                                "live {} {}",
-                                ch["sender_id"].as_str().unwrap_or(""),
-                                ch["data_type"].as_str().unwrap_or("")
-                            ),
+                            label,
                             points: measured,
                             color: theme.info_accent.clone(),
                             dashed: false,
@@ -529,7 +536,7 @@ pub(in crate::telemetry_dashboard) fn MissionMotorPanel(theme: ThemeConfig) -> E
     rsx! {
         super::simulator_page::LivePredictionRuntime {}
         if block["available"] == true {
-            section {class:"gs-card","data-mission-motor":"","data-run-kind":"{block[\"run_kind\"][\"effective\"].as_str().unwrap_or(\"\")}",style:"display:grid;gap:6px;margin:8px 0;min-width:0;color:{theme.text_primary};",
+            section {class:"gs-card","data-mission-motor":"","data-run-kind":"{block[\"run_kind\"][\"effective\"].as_str().unwrap_or(\"\")}",style:"display:grid;gap:6px;margin:8px;min-width:0;flex:none;max-height:50vh;overflow:auto;box-sizing:border-box;color:{theme.text_primary};",
                 button {r#type:"button",class:"gs-btn gs-btn--ghost","data-mission-motor-toggle":"","aria-expanded":"{is_open}",style:"justify-self:start;",
                     onclick: move |_| {
                         crate::telemetry_dashboard::remembered_details::save(MISSION_SECTION, !is_open);

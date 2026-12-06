@@ -502,6 +502,12 @@ pub(crate) fn axis_text(v: f64, span: f64) -> String {
     } else {
         0
     };
+    // No "-0": a value that rounds to zero is zero.
+    let v = if v.abs() < 0.5 * 10f64.powi(-(digits as i32)) {
+        0.0
+    } else {
+        v
+    };
     format!("{v:.digits$}")
 }
 
