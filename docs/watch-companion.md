@@ -559,8 +559,21 @@ Snapshot (phone → watch), abridged:
  "catalog":{"items":[{"id":"altitude","label":"Altitude","group":"Trajectory"}],"pages":[...all pages...],"targets":[{"id":"rocket","label":"Rocket"}]},
  "actions":{"Abort":{"enabled":true}},
  "link_timeout_s":15,
- "phone_fix":{"lat":32.9871,"lon":-106.9712,"age_ms":1500}}
+ "phone_fix":{"lat":32.9871,"lon":-106.9712,"age_ms":1500},
+ "motor":{"required_impulse_ns":10400,"available_impulse_ns":11050,"margin_ns":650,"margin_pct":6.3,
+          "liquid_burn_s":4.6,"vapour_burn_s":1.4,"label":"Prediction (model estimate)"}}
 ```
+
+* `motor` is the station's motor prediction in numbers
+  (GroundStation26 `motor_prediction.summary`, docs/live-prediction.md
+  "Motor prediction"): the total impulse needed for the target apogee
+  (`required_impulse_ns`), the impulse the current or planned fill gives
+  (`available_impulse_ns`), the margin (`margin_ns`, `margin_pct`) and the
+  predicted liquid and vapour burn times (s). Any value may be null (no
+  target apogee, no physics motor). The phone sends it while it has the live
+  predictor's status; the station's direct status sends the same object.
+  Absent without a prediction. The watch apps show it as they choose (a
+  prediction, never a measurement).
 
 * A telemetry item older than its stale limit (10 s; 30 s for GPS and the
   AV battery) has `"text":"No data"`, no `value`, an empty `unit`,

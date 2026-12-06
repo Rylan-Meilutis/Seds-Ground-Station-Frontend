@@ -362,6 +362,7 @@ fn no_station_snapshot(
         catalog,
         policy: None,
         phone_fix: phone_fix(now),
+        motor: None,
     };
     snapshot::build(&input)
 }
@@ -621,6 +622,11 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                         catalog: &catalog,
                         policy: Some(&policy),
                         phone_fix: phone_fix(monotonic_now_ms()),
+                        motor: crate::telemetry_dashboard::simulator_page::STATUS
+                            .peek()
+                            .as_ref()
+                            .map(|s| s["motor_prediction"]["summary"].clone())
+                            .filter(serde_json::Value::is_object),
                     };
                     let snapshot = snapshot::build(&input);
                     super::map_sync::note_targets(&snapshot.targets);

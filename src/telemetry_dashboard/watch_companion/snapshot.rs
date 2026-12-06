@@ -133,6 +133,10 @@ pub struct Inputs<'a> {
     pub catalog: &'a super::actions::ActionCatalog,
     /// Live action policy for the page actions' enable state.
     pub policy: Option<&'a crate::telemetry_dashboard::ActionPolicyMsg>,
+    /// The station's motor prediction numbers (`motor_prediction.summary`:
+    /// required impulse and margin, liquid and vapour burn), when the phone
+    /// has the live predictor's status.
+    pub motor: Option<serde_json::Value>,
     /// The phone's own GPS fix, for the watch map while the watch has none.
     pub phone_fix: Option<PhoneFix>,
 }
@@ -430,6 +434,7 @@ pub fn build(input: &Inputs<'_>) -> Snapshot {
         actions,
         link_timeout_s: LINK_TIMEOUT_S,
         phone_fix: input.phone_fix.clone(),
+        motor: input.motor.clone(),
     }
 }
 
@@ -483,6 +488,7 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
         catalog: &super::actions::NO_ACTIONS,
         policy: None,
         phone_fix: None,
+        motor: None,
     };
     let mut snapshot = build(&input);
     let offsets = [
@@ -558,6 +564,7 @@ mod tests {
             catalog: &super::super::actions::NO_ACTIONS,
             policy: None,
             phone_fix: None,
+            motor: None,
         }
     }
 

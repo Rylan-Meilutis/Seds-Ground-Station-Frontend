@@ -237,6 +237,10 @@ pub struct Snapshot {
     /// without a recent one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phone_fix: Option<PhoneFix>,
+    /// The station's motor prediction numbers (GroundStation26
+    /// `motor_prediction.summary`), absent without them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motor: Option<serde_json::Value>,
 }
 
 fn shorten(text: &mut String, max_chars: usize) {
