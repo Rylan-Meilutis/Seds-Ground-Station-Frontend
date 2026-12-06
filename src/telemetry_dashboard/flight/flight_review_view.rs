@@ -492,6 +492,19 @@ pub(crate) fn chart_geometry(
     ((x0, x1, y0, y1), paths)
 }
 
+/// An axis value with the digits its span needs (an O/F of 5 or a flow of
+/// 0.9 kg/s keeps its decimals; thousands of newtons do not).
+pub(crate) fn axis_text(v: f64, span: f64) -> String {
+    let digits = if span.abs() < 2.0 {
+        2
+    } else if span.abs() < 20.0 {
+        1
+    } else {
+        0
+    };
+    format!("{v:.digits$}")
+}
+
 #[component]
 pub(crate) fn ReviewChart(
     title: String,
@@ -539,8 +552,8 @@ pub(crate) fn ReviewChart(
                     text { x: "0", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", "{x0:.1} s" }
                     text { x: "{w}", y: "{h + 16.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{x1:.1} s" }
                     text { x: "{w / 2.0}", y: "{h + 28.0}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "middle", "{x_label}" }
-                    text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{y1:.0} {unit}" }
-                    text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{y0:.0}" }
+                    text { x: "-6", y: "10", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y1, y1 - y0)} {unit}" }
+                    text { x: "-6", y: "{h}", fill: "{theme.text_muted}", font_size: "11", text_anchor: "end", "{axis_text(y0, y1 - y0)}" }
                 }
                 ul { style: "display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;",
                     for (i, (label, swatch)) in legend.iter().enumerate() {
@@ -619,7 +632,11 @@ pub(crate) fn MotorSection(
                             p { style: "margin:0;color:{theme.text_muted};", "Prediction: {p.label}" }
                         }
                         {rows_grid(rows)}
+                        if let Some(label) = m.report.as_ref().map(|r| r.measured_thrust_label.clone()).filter(|l| !l.is_empty()) {
+                            p { "data-measured-label": "", style: "margin:0;font-weight:700;", "{label}" }
+                        }
                         ReviewChart { title: "Thrust".to_owned(), unit: "N".to_owned(), x_label: x_label.clone(), lines: thrust, markers: markers.clone(), theme: theme.clone() }
+                        super::motor_prediction_view::ComparisonTable { rows: m.report.as_ref().map(|r| r.comparison.clone()).unwrap_or_default(), label: String::new(), theme: theme.clone() }
                         div { style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;",
                             ReviewChart { title: format!("Chamber PT ({})", source("chamber")), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "chamber pressure".into(), points: m.series.chamber_psi.clone(), color: theme.error_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }
                             ReviewChart { title: format!("Tank PT ({})", source("tank")), unit: "psi".to_owned(), x_label: x_label.clone(), lines: vec![ChartLine { label: "ox tank pressure".into(), points: m.series.tank_psi.clone(), color: theme.success_text.clone(), dashed: false }], markers: markers.clone(), theme: theme.clone() }

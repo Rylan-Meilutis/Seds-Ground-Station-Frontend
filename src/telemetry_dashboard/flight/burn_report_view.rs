@@ -380,6 +380,11 @@ pub(crate) struct Report {
     /// KG1000 alone, no fill reading or masses derived from it.
     pub kg50_absent: bool,
     pub trace_sources: TraceSources,
+    /// Where the measured thrust comes from and its label, and the model
+    /// prediction against the measured burn (GroundStation26 `comparison`).
+    pub measured_thrust_source: String,
+    pub measured_thrust_label: String,
+    pub comparison: Vec<super::motor_prediction_view::ComparisonRow>,
 }
 
 /// "Total impulse" text: a lower bound ("≥") when a thrust load cell was
@@ -709,7 +714,11 @@ fn BurnReportDetail(theme: super::layout::ThemeConfig, report: Report) -> Elemen
             if s.simulated {
                 p { role: "status", class: "gs-notice", style: "margin:0;", "Simulated data: excluded from the motor fit by default." }
             }
+            if !report.measured_thrust_label.is_empty() {
+                p { "data-measured-label": "", style: "margin:0;font-weight:700;", "{report.measured_thrust_label}" }
+            }
             ThrustPlot { curve: report.curve.clone(), theme: theme.clone(), markers: phase_markers(report.phases.as_ref()) }
+            super::motor_prediction_view::ComparisonTable { rows: report.comparison.clone(), label: String::new(), theme: theme.clone() }
             dl { style: "display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0;",
                 for (label, value) in rows {
                     div { key: "{label}", style: "display:contents;",

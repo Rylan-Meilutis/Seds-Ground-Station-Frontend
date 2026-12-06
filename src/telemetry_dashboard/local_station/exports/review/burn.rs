@@ -202,6 +202,135 @@ pub struct BurnReport {
     /// Which data source each trace came from.
     #[serde(default)]
     pub trace_sources: TraceSources,
+    /// Where the measured thrust comes from (`load_cell`) and its label.
+    #[serde(default)]
+    pub measured_thrust_source: String,
+    #[serde(default)]
+    pub measured_thrust_label: String,
+    /// The model prediction against the measured burn, with the error.
+    #[serde(default)]
+    pub comparison: Vec<ComparisonRow>,
+}
+
+/// GroundStation26 `motor_prediction::ComparisonRow`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ComparisonRow {
+    pub id: String,
+    pub label: String,
+    pub unit: String,
+    pub predicted: Option<f64>,
+    pub measured: Option<f64>,
+    /// measured − predicted.
+    pub error: Option<f64>,
+    pub error_pct: Option<f64>,
+}
+
+fn round_to(x: f64, digits: i32) -> f64 {
+    let k = 10f64.powi(digits);
+    (x * k).round() / k
+}
+
+/// GroundStation26 `motor_prediction::measured::comparison_row`.
+pub(crate) fn comparison_row(
+    id: &str,
+    label: &str,
+    unit: &str,
+    predicted: Option<f64>,
+    measured: Option<f64>,
+) -> ComparisonRow {
+    let error = match (predicted, measured) {
+        (Some(p), Some(m)) => Some(m - p),
+        _ => None,
+    };
+    let digits = if unit == "s" { 2 } else { 0 };
+    ComparisonRow {
+        id: id.into(),
+        label: label.into(),
+        unit: unit.into(),
+        predicted: predicted.map(|x| round_to(x, digits)),
+        measured: measured.map(|x| round_to(x, digits)),
+        error: error.map(|x| round_to(x, digits)),
+        error_pct: match (error, predicted) {
+            (Some(e), Some(p)) if p.abs() > 1e-9 => Some(round_to(100.0 * e / p, 1)),
+            _ => None,
+        },
+    }
+}
+
+impl BurnReport {
+    /// GroundStation26 `BurnReport::with_comparison`: the measured-thrust
+    /// label and the prediction against the measured burn.
+    pub(crate) fn with_comparison(mut self) -> Self {
+        self.measured_thrust_source = "load_cell".into();
+        self.measured_thrust_label = if self.kg50_absent {
+            "Measured: 1000 kg thrust cell (KG1000 alone)".into()
+        } else {
+            "Measured: load cells (KG1000 and the KG50 unloading)".into()
+        };
+        let Some(p) = &self.predicted else {
+            self.comparison = Vec::new();
+            return self;
+        };
+        let ph = self.phases.as_ref();
+        self.comparison = vec![
+            comparison_row(
+                "total_impulse_ns",
+                "Total impulse",
+                "N·s",
+                Some(p.impulse_ns),
+                Some(self.total_impulse_ns),
+            ),
+            comparison_row(
+                "burn_time_s",
+                "Burn time",
+                "s",
+                Some(p.burn_time_s),
+                Some(self.burn_time_s),
+            ),
+            comparison_row(
+                "liquid_burn_s",
+                "Liquid burn",
+                "s",
+                p.liquid_burn_s,
+                ph.and_then(|x| x.liquid_burn_s),
+            ),
+            comparison_row(
+                "vapour_burn_s",
+                "Vapour burn",
+                "s",
+                p.vapor_burn_s,
+                ph.and_then(|x| x.vapor_burn_s),
+            ),
+            comparison_row(
+                "transition_s",
+                "Liquid → vapour (from ignition)",
+                "s",
+                p.transition_s,
+                ph.and_then(|x| Some(x.transition_s? - x.ignition_s?)),
+            ),
+            comparison_row(
+                "peak_thrust_n",
+                "Peak thrust",
+                "N",
+                Some(p.peak_thrust_n),
+                Some(self.peak_thrust_n),
+            ),
+        ];
+        self
+    }
+}
+
+/// GroundStation26 `model_learning::burn_phases`: the model burn's liquid and
+/// vapour burn times, s (ignition and burnout at 5 % of peak thrust).
+fn model_phases(burn: &super::hybrid::Burn) -> Option<(f64, f64)> {
+    let s = &burn.samples;
+    let peak = s.iter().map(|x| x.thrust).fold(0.0, f64::max);
+    let on = s.iter().find(|x| x.thrust >= 0.05 * peak)?.t;
+    let off = s.iter().rev().find(|x| x.thrust >= 0.05 * peak)?.t;
+    let liquid_end = burn.summary.liquid_end_s;
+    (peak > 0.0 && liquid_end > on && off >= liquid_end)
+        .then(|| (liquid_end - on, off - liquid_end))
 }
 
 /// GroundStation26 `burn_report::Environment`.
@@ -319,6 +448,14 @@ pub struct Predicted {
     pub curve: Vec<[f64; 2]>,
     pub tank_curve: Vec<[f64; 2]>,
     pub chamber_curve: Vec<[f64; 2]>,
+    /// The model's liquid and vapour burn times and the liquid→vapour
+    /// transition from ignition (thrust 5 % of peak), s.
+    #[serde(default)]
+    pub liquid_burn_s: Option<f64>,
+    #[serde(default)]
+    pub vapor_burn_s: Option<f64>,
+    #[serde(default)]
+    pub transition_s: Option<f64>,
 }
 
 /// The calibrated model's burn for a fill reading and an ignition tank pressure (saturated N2O).
@@ -373,7 +510,12 @@ pub(crate) fn predict_for(
             })
             .collect()
     };
+    let phases = model_phases(&b);
+    let r2 = |x: f64| (x * 100.0).round() / 100.0;
     Some(Predicted {
+        liquid_burn_s: phases.map(|p| r2(p.0)),
+        vapor_burn_s: phases.map(|p| r2(p.1)),
+        transition_s: phases.map(|p| r2(p.0)),
         model: "hybrid_motor (calibrated)".into(),
         grain: grain.into(),
         fill_kg,
@@ -1111,7 +1253,11 @@ pub(crate) fn compute(inputs: &Inputs, meta: Meta) -> Result<BurnReport, String>
         chamber_secondary_curve,
         kg50_absent,
         trace_sources,
-    })
+        measured_thrust_source: String::new(),
+        measured_thrust_label: String::new(),
+        comparison: Vec::new(),
+    }
+    .with_comparison())
 }
 
 /// (N2O, fuel, O/F) from the fill reading at ignition and the propellant
