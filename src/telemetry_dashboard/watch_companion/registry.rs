@@ -142,6 +142,7 @@ pub const ITEMS: &[ItemDef] = &[
         group: "Trajectory",
         source: Source::Telemetry {
             channels: &[
+                ("GPS_NAV", None, 2),
                 ("GPS_DATA", None, 2),
                 ("GPS", None, 2),
                 ("ROCKET_GPS", None, 2),

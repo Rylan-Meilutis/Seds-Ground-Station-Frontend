@@ -13,7 +13,7 @@ use super::layout::{
 use std::sync::{PoisonError, RwLock};
 
 /// GPS fix types when the layout names none, in preference order.
-pub(crate) const BUILT_IN_GPS_TYPES: [&str; 3] = ["GPS_DATA", "GPS", "ROCKET_GPS"];
+pub(crate) const BUILT_IN_GPS_TYPES: [&str; 4] = ["GPS_NAV", "GPS_DATA", "GPS", "ROCKET_GPS"];
 /// Fill-target fluids (`/api/fill_targets` keys) when the layout names none.
 const BUILT_IN_FLUIDS: [(&str, &str); 2] = [("nitrogen", "Nitrogen"), ("nitrous", "Nitrous")];
 
@@ -224,7 +224,10 @@ mod tests {
 
     #[test]
     fn gps_binding_comes_from_the_layout_with_the_built_in_types_as_fallback() {
-        assert_eq!(gps_types_of(None), ["GPS_DATA", "GPS", "ROCKET_GPS"]);
+        assert_eq!(
+            gps_types_of(None),
+            ["GPS_NAV", "GPS_DATA", "GPS", "ROCKET_GPS"]
+        );
         assert_eq!(
             gps_indices_of(None),
             GpsIndices {
