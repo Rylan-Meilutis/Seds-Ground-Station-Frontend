@@ -31,7 +31,8 @@ fixture+=`try {
    run:c.querySelector('[data-live-status-run]')?.textContent??null}));
  }
  const ios=(os_version,in_build,availability)=>({platform:'ios',os_version,in_build,availability});
- const AUTO_HINT='Starts when an operation begins while this app is open: iOS can\'t start it from the background. "While connected" has it on the lock screen before the phone is locked.';
+ // (Inside the fixture's template literal: no backslash escapes.)
+ const AUTO_HINT="Starts when an operation begins while this app is open: iOS can't start it from the background. "+'"While connected" has it on the lock screen before the phone is locked.';
  const cases=[
   ['supported iPhone',ios('26.4',true,2),null,{pressed:['While connected'],disabled:[],note:null,kind:null,run:null}],
   ['iOS too old',ios('15.8',false,0),null,{pressed:['Off'],disabled:['While connected','During operations'],note:'Needs iOS 16.2 or later (this device runs iOS 15.8).',kind:'blocking',run:null}],
