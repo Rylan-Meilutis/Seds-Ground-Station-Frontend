@@ -7,7 +7,9 @@
 //               or a text run that meets a button, input or select it is not
 //               part of.
 // Text inside an open dialog, a <pre>/<code>/<textarea>, or an element marked
-// data-text-audit="skip" is ignored (logs, code and user-entered text).
+// data-text-audit="skip" is ignored (logs, code and user-entered text), and so
+// is text and a control under an overlay layer (an open navigation drawer, a
+// sheet): it is not on screen, so it overlaps nothing.
 export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
   const scope = typeof root === 'string' ? document.querySelector(root) : root;
   if (!scope) return {walls: [], overlaps: [], error: `no ${root}`};
@@ -17,6 +19,20 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
     if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
+  };
+  // Under an overlay layer (an open navigation drawer, a sheet, its veil): the
+  // element at the text's centre belongs to a positioned layer (fixed,
+  // absolute or sticky, z-index 100 or more) that does not contain the text.
+  // Not on screen, so not audited. A control merely overlapping text is not
+  // such a layer and is still reported; a point off the viewport is kept.
+  const covered = (el, r) => {
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return false;
+    for (let e = hit; e && !e.contains(el); e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (/fixed|absolute|sticky/.test(s.position) && Number(s.zIndex) >= 100) return true;
+    }
+    return false;
   };
   const label = (el) => (el.innerText || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   // Text runs: each text node's rendered boxes (one per line fragment).
@@ -39,6 +55,7 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
           if (r.right <= c.left + 1 || r.left >= c.right - 1 || r.bottom <= c.top + 1 || r.top >= c.bottom - 1) { clipped = true; break; }
         }
       }
+      if (!clipped && covered(el, r)) clipped = true;
       if (!clipped) runs.push({el, node, r});
     }
   }
@@ -82,7 +99,7 @@ export function auditText({root = 'body', maxLines = 3, tolerance = 2} = {}) {
       if (meet(a.r, b.r)) overlaps.push(`"${label(a.el)}" overlaps "${label(b.el)}"`);
     }
   }
-  const controls = [...scope.querySelectorAll('button,input:not([type=hidden]),select')].filter((c) => !skip(c) && shown(c));
+  const controls = [...scope.querySelectorAll('button,input:not([type=hidden]),select')].filter((c) => !skip(c) && shown(c) && !covered(c, c.getBoundingClientRect()));
   for (const {el, r} of runs) {
     for (const c of controls) {
       if (c.contains(el) || el.contains(c) || c.closest('label')?.contains(el)) continue;

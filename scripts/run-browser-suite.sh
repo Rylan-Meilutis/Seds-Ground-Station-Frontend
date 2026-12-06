@@ -22,7 +22,9 @@
 # Environment: PLAYWRIGHT_MODULE (path to playwright's index.mjs) and
 # CHROME_BINARY (a Chrome/Chromium executable) are required. With
 # CARGO_TARGET_DIR set (a target directory shared by worktrees) the bundles are
-# built and looked for there.
+# built and looked for there. WEBKIT_BINARY (optional, a Playwright WebKit
+# executable) is used by the tests that also run in WebKit; without it they try
+# Playwright's own WebKit and run Chromium only where none starts.
 set -uo pipefail
 
 ui=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,7 +38,7 @@ while [ $# -gt 0 ]; do
     --jobs) jobs=$2; shift ;;
     --skip-build) build=0 ;;
     --gs) gs=$2; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift

@@ -122,7 +122,13 @@ evaluate round trips under 50 ms; while hidden the map draws and uploads
 nothing; no texture canvas is read back while the views load; and the 3D view
 comes back. `MAP_TEARDOWN_BROWSER=webkit` runs it in Playwright's WebKit
 (`WEBKIT_BINARY` for its executable); `MAP_TEARDOWN_REPORT=1` prints every
-failed check and goes on (a before/after measurement). `tests/frame-pacer.test.mjs`
+failed check and goes on (a before/after measurement). `tests/drawer-navigation-browser.mjs` (same station, Chromium and Playwright's
+WebKit, with touch) leaves the Map in 2D, in 3D and after Mission Live's Back
+through the phone navigation drawer, as the iPhone audit does: the open drawer
+is the top layer over its whole panel (no page text, map or control drawn over
+it), the tap lands on the page's link, the new page is shown with the drawer
+closed and no map left within 1 s, and the page then answers evaluate round
+trips within 250 ms. `tests/frame-pacer.test.mjs`
 covers the pacing and `tests/terrain.test.mjs` the tile-based tones and the
 loads that wait while hidden and stop when the view goes away.
 

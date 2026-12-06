@@ -47,4 +47,10 @@ have no sample; the Data page shows the chart's empty state without a second
 `tests/lib/text-audit.mjs` (`auditText`, run in the page) reports blocks of
 running text taller than three lines and text that meets other text or a
 control it is not part of. Text in dialogs, `pre`/`code`, closed `details`
-and elements marked `data-text-audit="skip"` is ignored.
+and elements marked `data-text-audit="skip"` is ignored, and so is text (or a
+control) under an overlay layer such as the open phone navigation drawer: the
+element at its centre belongs to a positioned layer (fixed, absolute or
+sticky, z-index 100 or more) that does not contain it, so it is not on screen.
+An audit run with the drawer open therefore reports the drawer's own labels,
+not the page behind them. A control merely overlapping text is not such a
+layer and is still reported.
