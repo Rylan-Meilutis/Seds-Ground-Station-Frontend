@@ -24,6 +24,7 @@ pub(crate) struct StationTrust {
 }
 
 /// A 64-digit hex SHA-256.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn is_sha256_hex(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -41,6 +42,7 @@ pub(crate) fn cert_sha256_hex(der: &[u8]) -> String {
 /// What the watch gets for the station at `base`: nothing for plain HTTP or
 /// a station the phone verifies; the pinned fingerprint when the phone skips
 /// verification and has read the certificate; else `skip_tls`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn trust_for(base: &str, phone_skips_tls: bool, pinned: Option<&str>) -> StationTrust {
     let https = base
         .trim()
