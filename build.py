@@ -5402,6 +5402,33 @@ def _ios_simulator_rust_target() -> str:
     return "x86_64-apple-ios" if platform.machine().lower() in {"x86_64", "amd64"} else "aarch64-apple-ios-sim"
 
 
+def embed_sim_watch_app(frontend_dir: Path, app: Path, *, debug_mode: bool = False) -> Optional[Path]:
+    """Embeds the simulator watch app already built for this Mac (the
+    `watchos_sim_deploy` product, same Debug/Release) under the phone app's
+    Watch/ directory, as the device and release builds do, and re-signs both
+    ad hoc. Without it WatchConnectivity on the simulator reports
+    WCErrorCodeWatchAppNotInstalled. Nothing is built here: with no watch
+    product (or one for another phone bundle id) the phone app installs
+    without it, as before, and a note says how to build one. Returns the
+    embedded watch app, or None."""
+    from scripts import build_targets as bt, watch_deploy as wd
+    product = bt.watchos_product(frontend_dir, wd.simulator_target_name(platform.machine()), debug_mode)
+    if not product.is_dir():
+        print(f"Note: no simulator watch app at {product}; installing the phone app without one "
+              f"(build it with `build.py watchos_sim_deploy{' debug' if debug_mode else ''}`).")
+        return None
+    try:
+        wd.check_watch_app_bundle(product, _bundle_id_from_app(app))
+        embedded = bt.embed_watch_app(product, app)
+    except (wd.WatchDeployError, RuntimeError) as error:
+        print(f"Note: not embedding the simulator watch app: {error}")
+        return None
+    for command in bt.simulator_adhoc_sign_commands(app, embedded):
+        run(command, cwd=frontend_dir)
+    print(f"Embedded simulator watch app: {embedded}")
+    return embedded
+
+
 def ios_sim_deploy(frontend_dir: Path, debug_mode: bool = False) -> tuple[str, str]:
     if platform.system() != "Darwin":
         print("Error: iOS simulator deploy requires macOS.", file=sys.stderr)
@@ -5418,6 +5445,7 @@ def ios_sim_deploy(frontend_dir: Path, debug_mode: bool = False) -> tuple[str, s
         raise FileNotFoundError(f"Simulator app bundle not found: {app}")
     _ios_bundle_tools().validate_app(app, _ios_simulator_rust_target())
     patch_plist(frontend_dir, app, ios_target=_ios_simulator_rust_target())
+    embed_sim_watch_app(frontend_dir, app, debug_mode=debug_mode)
 
     udid = _simctl_booted_device_udid(frontend_dir)
     if not udid:
@@ -6896,7 +6924,8 @@ def print_usage(exit_code: int = 1) -> None:
     print("")
     print("Frontend packaging and deploy actions:")
     print(f"  {build_script} ios_deploy [debug] [existing]   # dev-sign/install on connected iPhone/iPad")
-    print(f"  {build_script} ios_sim_deploy [debug] [existing]")
+    print(f"  {build_script} ios_sim_deploy [debug] [existing]"
+          "   # embeds the built simulator watch app (watchos_sim_deploy) when there is one")
     print(f"  {build_script} watchos_deploy [debug] [existing] [watch=<name|udid>]"
           "   # dev-sign/install ONLY the Apple Watch app, directly on the watch")
     print(f"  {build_script} watchos_deploy with_ios [debug] [existing] [watch=<name|udid|skip>] [phone=<udid>]"
