@@ -210,7 +210,7 @@ on the phone.
   the shim's symbols and that it has no networking).
 - Recovery search in the background: Rust `recovery_search` tests (the
   gate, background fixes through the same outbox), `recovery_search_native`
-  (the native queue), `recovery_search_view` (the panel's note); Kotlin
+  (the native queue), `recovery_search_view` (the recovery search sheet's note); Kotlin
   `SearchTrackPolicyTest`; Python
   `tests/test_search_track_background_platform.py` (manifests, the services,
   the plists, the shim, that the native code starts only from the gate and
@@ -312,7 +312,7 @@ station's late-upload window).
 | Android | `SearchTrackBridge`, `SearchTrackService`: a foreground service of type `location` (fused location every 5 s / 5 m) started by Rust from the open app; stops when the user swipes the app away (`stopWithTask`, `onTaskRemoved`) and is never restarted. Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, FINE/COARSE, `POST_NOTIFICATIONS` (asked once on Android 13+ when sharing starts). No `ACCESS_BACKGROUND_LOCATION` is needed or asked for: a location service started while the app is in front keeps "while in use" access. | Ongoing notification "Recovery search: sharing your track" with "Stop sharing". Without the notification permission (Android 13+) the service still runs and shows in the task manager. |
 | Apple Watch | Background location updates (`UIBackgroundModes` `location` in the watch app), only while the watch records its shared track (docs/watch-companion.md, "Recovery search"). | The watch's "● SHARING TRACK" page and the system location indicator. |
 | Wear OS | `SearchTrackService` (watch app): a foreground service of type `location`, started from the open app while the watch records. | Ongoing "Recovery search" notification with "Stop sharing". |
-| macOS, Windows, Linux, web | No background recording: records while the app or page is open (the panel says so). | |
+| macOS, Windows, Linux, web | No background recording: records while the app or page is open (the recovery search sheet says so). | |
 
 Android may refuse to start the service when the app is not in front
 (Android 12+), for example after a restart in the background: the app then
@@ -330,12 +330,13 @@ Station: start a recovery search (Map tab). Phones signed in, location
    Background the app for 5 minutes and walk: no blue indicator (iOS), no
    "Recovery search" notification (Android), and the station lists no track
    for the device.
-2. **iOS**: "Share my track for this search…", confirm. The panel says it
-   keeps recording in the background. Lock the phone and walk 300 m: the
+2. **iOS**: tap the map's Recovery search button (or the "Search on" chip),
+   "Share my track for this search…", confirm. The sheet says it keeps
+   recording in the background. Lock the phone and walk 300 m: the
    blue indicator shows; the station's map draws the track as you walk (no
    app in front). Unlock: the track has no gap.
 3. **iOS, no signal**: walk out of coverage with the phone locked, come
-   back: the missing part uploads (the panel's "waiting for signal" count
+   back: the missing part uploads (the sheet's "waiting for signal" count
    falls to 0).
 4. **iOS, stop**: the station stops the search with the phone locked: the
    blue indicator goes away within a few seconds of the next status poll.
@@ -344,12 +345,12 @@ Station: start a recovery search (Map tab). Phones signed in, location
    "Recovery search: sharing your track" notification appears. Switch to
    another app, lock the screen, walk 300 m: the track appears on the
    station. "Stop sharing" in the notification: the notification goes, the
-   station shows the device no longer sharing, the app's panel agrees.
+   station shows the device no longer sharing, the app's recovery search sheet agrees.
 6. **Android, end**: share again, stop the search on the station with the
    app in the background: the notification goes after the next status poll.
 7. **Android, permissions**: deny notifications on Android 13+: sharing
    still records in the background (the service shows in the task manager).
-   Revoke location in Settings while sharing: recording stops; the panel
+   Revoke location in Settings while sharing: recording stops; the recovery search sheet
    asks to allow location.
 8. **Apple Watch**: share on the watch ("Share watch track…"). Lower the
    wrist and walk for 5 minutes: the watch keeps "fixes waiting" and the

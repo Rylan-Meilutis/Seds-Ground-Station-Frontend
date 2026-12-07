@@ -580,23 +580,105 @@ async fn operator_put(
     super::station_settings_request::put_captured::<_, Status>(SETTINGS_PATH, &body, owner).await
 }
 
-const RECOVERY_SEARCH_SECTION: &str = "recovery.search";
+/// The sheet's element id (the map's search button names it in `aria-controls`).
+pub(in crate::telemetry_dashboard) const SHEET_ID: &str = "gs26-map-search-sheet";
 
+/// Focus the sheet's first control when it opens.
+const FOCUS_FIRST_JS: &str = "setTimeout(function(){var s=document.getElementById('gs26-map-search-sheet');if(!s)return;var e=Array.from(s.querySelectorAll('button,input,select,textarea')).find(function(e){return !e.disabled&&e.getClientRects().length>0;});if(e)e.focus({preventScroll:true});},0);";
+/// Focus back on the map's search button when it closes.
+const RETURN_FOCUS_JS: &str = "setTimeout(function(){var b=document.querySelector('[data-map-search-button]');if(b)b.focus({preventScroll:true});},0);";
+
+/// What the map's search button and chip say about the search.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::telemetry_dashboard) struct Summary {
+    /// "on", "stopped" (a session that still takes late uploads) or "off".
+    pub state: &'static str,
+    /// "Covered 42.5%" once the search has a session.
+    pub covered: Option<String>,
+    /// This device sends its track.
+    pub sharing: bool,
+}
+
+impl Summary {
+    pub fn read() -> Self {
+        Self::of(STATUS.read().as_ref(), DEVICE.read().sharing)
+    }
+
+    pub fn of(status: Option<&Status>, sharing: bool) -> Self {
+        let active = status.is_some_and(|s| s.active);
+        let has_session = status.is_some_and(|s| s.session_id.is_some());
+        Self {
+            state: if active {
+                "on"
+            } else if has_session {
+                "stopped"
+            } else {
+                "off"
+            },
+            covered: status.filter(|s| s.session_id.is_some()).map(pct_text),
+            sharing,
+        }
+    }
+
+    /// The small chip over the map: only while a search runs or this device shares.
+    pub fn chip_text(&self) -> Option<String> {
+        if self.state != "on" && !self.sharing {
+            return None;
+        }
+        let mut text = if self.state == "on" {
+            "Search on".to_owned()
+        } else {
+            "Search".to_owned()
+        };
+        if let Some(covered) = &self.covered {
+            text.push_str(&format!(" · {covered}"));
+        }
+        if self.sharing {
+            text = format!("● Sharing · {text}");
+        }
+        Some(text)
+    }
+
+    /// The map button's accessible name.
+    pub fn button_label(&self) -> String {
+        match self.state {
+            "on" => "Recovery search (on)".to_owned(),
+            "stopped" => "Recovery search (stopped)".to_owned(),
+            _ => "Recovery search".to_owned(),
+        }
+    }
+}
+
+/// The recovery search's controls, in a sheet over the map opened from the map's search button
+/// (or its chip while a search runs): a bottom sheet on a phone, a popover beside the map's
+/// buttons on wider screens, like the Layers sheet. It stays mounted while closed (hidden), so a
+/// request in flight, the last note and a typed swath width survive closing it; the confirm
+/// dialogs sit outside the sheet so they cover the page as before.
 #[component]
-pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) -> Element {
+pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(
+    theme: ThemeConfig,
+    open: bool,
+    on_close: EventHandler<()>,
+) -> Element {
     let factory = super::station_settings_request::use_factory();
     let status = STATUS.read().clone();
     let device = DEVICE.read().clone();
     let local_on = *LOCAL_ON.read();
-    // Opened or closed as the operator last left it (remembered section).
-    let mut open =
-        use_signal(|| super::remembered_details::load(RECOVERY_SEARCH_SECTION).unwrap_or(false));
     let mut confirm_share = use_signal(|| false);
     let mut confirm_clear = use_signal(|| None::<super::searched_area::ClearTarget>);
     let mut delete_mine = use_signal(|| false);
     let mut busy = use_signal(|| false);
     let mut note = use_signal(|| None::<(bool, String)>);
     let mut swath = use_signal(String::new);
+    use_effect(use_reactive!(|open| {
+        if open {
+            super::js_eval(FOCUS_FIRST_JS);
+        }
+    }));
+    let close = move || {
+        on_close.call(());
+        super::js_eval(RETURN_FOCUS_JS);
+    };
     let session = crate::auth::current_status();
     let can_operate = session.authenticated
         && !session.anonymous
@@ -609,9 +691,6 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
     let signed_in = owner().is_some();
     let active = status.as_ref().is_some_and(|s| s.active);
     let has_session = status.as_ref().is_some_and(|s| s.session_id.is_some());
-    // Nothing to show until a search exists, unless the user wants to start
-    // one or draw their own track.
-    let expanded = open() || active || device.sharing;
     let mut run = move |work: std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<String, String>>>,
     >| {
@@ -625,217 +704,234 @@ pub(in crate::telemetry_dashboard) fn RecoverySearchPanel(theme: ThemeConfig) ->
             }));
         });
     };
-    let border = if device.sharing {
-        "#ef4444"
-    } else {
-        theme.border.as_str()
-    };
     rsx! {
-        section { "data-recovery-search": if active { "active" } else { "off" },
-            style: "margin:0 8px;padding:6px 10px;border-radius:10px;border:1px solid {border};background:{theme.panel_background};color:{theme.text_primary};font-size:0.8rem;display:grid;gap:6px;min-width:0;",
-            div { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0;",
-                button { r#type: "button", style: "background:none;border:none;color:inherit;font:inherit;font-weight:800;cursor:pointer;padding:0;",
-                    "aria-expanded": if expanded { "true" } else { "false" },
-                    onclick: move |_| {
-                        let next = !open();
-                        open.set(next);
-                        super::remembered_details::save(RECOVERY_SEARCH_SECTION, next);
-                    },
-                    "Recovery search"
+        if open {
+            div { class: "gs26-map-layers-backdrop", "data-map-search-backdrop": "", onclick: move |_| close() }
+        }
+        div {
+            id: SHEET_ID,
+            class: "gs26-map-layers-sheet gs26-map-search-sheet",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "gs26-map-search-title",
+            "data-map-search-sheet": if open { "open" } else { "closed" },
+            hidden: !open,
+            onkeydown: move |event: KeyboardEvent| match event.key() {
+                Key::Escape => {
+                    event.prevent_default();
+                    close();
                 }
-                if active {
-                    span { "data-search-state": "on", style: "padding:1px 8px;border-radius:999px;background:#14532d;color:#bbf7d0;font-weight:800;", "ON" }
-                } else if has_session {
-                    span { "data-search-state": "stopped", style: "color:{theme.text_muted};", "Stopped" }
-                } else {
-                    span { "data-search-state": "off", style: "color:{theme.text_muted};", "Off" }
+                Key::Tab => {
+                    event.prevent_default();
+                    super::board_recovery_panel::cycle_modal_focus(SHEET_ID, event.modifiers().contains(Modifiers::SHIFT));
                 }
-                if let Some(s) = status.as_ref().filter(|s| s.session_id.is_some()) {
-                    span { "data-search-percent": "{pct_text(s)}", style: "font-weight:800;", "Covered {pct_text(s)}" }
-                    span { style: "color:{theme.text_muted};", "Swath {s.settings.swath_width_m:.0} m · {s.stats.sharing} sharing · {s.stats.searchers} searchers" }
-                }
-                if device.sharing {
-                    span { "data-search-sharing": "true", role: "status",
-                        style: "padding:2px 8px;border-radius:999px;background:#7f1d1d;color:#fecaca;font-weight:800;",
-                        "● Sharing your location track"
+                _ => {}
+            },
+            section { "data-recovery-search": if active { "active" } else { "off" },
+                style: "color:{theme.text_primary};font-size:0.8rem;display:grid;gap:8px;min-width:0;",
+                div { class: "gs26-map-layers-head",
+                    h2 { id: "gs26-map-search-title", "Recovery search" }
+                    button { r#type: "button", class: "gs26-map-layers-close", "data-map-search-close": "",
+                        "aria-label": "Close recovery search", title: "Close",
+                        onclick: move |_| close(),
+                        "×"
                     }
                 }
-            }
-            if expanded {
-                // This device: sharing (opt-in), or a local-only track.
-                div { style: "display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;",
+                div { style: "display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0;",
+                    if active {
+                        span { "data-search-state": "on", style: "padding:1px 8px;border-radius:999px;background:#14532d;color:#bbf7d0;font-weight:800;", "ON" }
+                    } else if has_session {
+                        span { "data-search-state": "stopped", style: "color:{theme.text_muted};", "Stopped" }
+                    } else {
+                        span { "data-search-state": "off", style: "color:{theme.text_muted};", "Off" }
+                    }
+                    if let Some(s) = status.as_ref().filter(|s| s.session_id.is_some()) {
+                        span { "data-search-percent": "{pct_text(s)}", style: "font-weight:800;", "Covered {pct_text(s)}" }
+                        span { style: "color:{theme.text_muted};", "Swath {s.settings.swath_width_m:.0} m · {s.stats.sharing} sharing · {s.stats.searchers} searchers" }
+                    }
                     if device.sharing {
-                        span { "Your position goes to the station about every 5 m while the search is on. " }
-                        if let Some(note) = device.background_note {
-                            span { "data-search-background": "", style: "color:{theme.text_muted};", "{note} " }
+                        span { "data-search-sharing": "true", role: "status",
+                            style: "padding:2px 8px;border-radius:999px;background:#7f1d1d;color:#fecaca;font-weight:800;",
+                            "● Sharing your location track"
                         }
-                        if device.pending > 0 {
-                            span { "data-search-pending": "{device.pending}", style: "color:#fbbf24;font-weight:700;", "{device.pending} fixes waiting for signal" }
+                    }
+                }
+                div { style: "display:grid;gap:8px;min-width:0;",
+                    // This device: sharing (opt-in), or a local-only track.
+                    div { style: "display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;",
+                        if device.sharing {
+                            span { "Your position goes to the station about every 5 m while the search is on. " }
+                            if let Some(note) = device.background_note {
+                                span { "data-search-background": "", style: "color:{theme.text_muted};", "{note} " }
+                            }
+                            if device.pending > 0 {
+                                span { "data-search-pending": "{device.pending}", style: "color:#fbbf24;font-weight:700;", "{device.pending} fixes waiting for signal" }
+                            }
+                            label { style: "display:inline-flex;gap:4px;align-items:center;",
+                                input { r#type: "checkbox", checked: delete_mine(), onchange: move |e| delete_mine.set(e.checked()) }
+                                "also delete my uploaded track"
+                            }
+                            button { r#type: "button", "data-search-stop-sharing": "", disabled: busy(),
+                                style: "padding:4px 10px;border-radius:999px;border:1px solid #ef4444;background:#7f1d1d;color:#fff;font-weight:800;cursor:pointer;",
+                                onclick: move |_| {
+                                    let delete = delete_mine();
+                                    run(Box::pin(async move { stop_sharing(delete).await.map(|_| "You stopped sharing. Nothing more is sent.".to_string()) }));
+                                },
+                                "Stop sharing"
+                            }
+                        } else if active && signed_in {
+                            button { r#type: "button", "data-search-share": "", disabled: busy(),
+                                style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:{theme.button_background};color:{theme.button_text};font-weight:700;cursor:pointer;",
+                                onclick: move |_| confirm_share.set(true),
+                                "Share my track for this search…"
+                            }
+                        } else if active {
+                            span { style: "color:{theme.text_muted};", "Sign in to share your track." }
                         }
                         label { style: "display:inline-flex;gap:4px;align-items:center;",
-                            input { r#type: "checkbox", checked: delete_mine(), onchange: move |e| delete_mine.set(e.checked()) }
-                            "also delete my uploaded track"
+                            input { r#type: "checkbox", "data-search-local": "", checked: local_on,
+                                onchange: move |e| { *LOCAL_ON.write() = e.checked(); }
+                            }
+                            "Draw my track on this map only"
                         }
-                        button { r#type: "button", "data-search-stop-sharing": "", disabled: busy(),
-                            style: "padding:4px 10px;border-radius:999px;border:1px solid #ef4444;background:#7f1d1d;color:#fff;font-weight:800;cursor:pointer;",
-                            onclick: move |_| {
-                                let delete = delete_mine();
-                                run(Box::pin(async move { stop_sharing(delete).await.map(|_| "You stopped sharing. Nothing more is sent.".to_string()) }));
+                        if local_on {
+                            span { style: "color:{theme.text_muted};", "{device.local_points} fixes · {device.local_distance_m:.0} m" }
+                            button { r#type: "button", style: "padding:2px 8px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
+                                onclick: move |_| { if let Ok(mut rt) = RUNTIME.lock() { rt.local = LocalTrack::default(); rt.thinner.reset(); } },
+                                "Clear"
+                            }
+                        }
+                        if (device.sharing || local_on) && !device.has_fix {
+                            span { style: "color:#fbbf24;", "Waiting for this device's location…" }
+                        }
+                        if device.watch_pending > 0 {
+                            span { style: "color:{theme.text_muted};", "Watch: {device.watch_pending} fixes to relay" }
+                        }
+                    }
+                    if let Some(s) = status.as_ref().filter(|s| s.session_id.is_some()) {
+                        div { style: "display:flex;flex-wrap:wrap;gap:4px 14px;color:{theme.text_muted};",
+                            match s.target.as_ref() {
+                                Some(t) => rsx! { span { "Area: {t.label.clone().unwrap_or_else(|| \"predicted landing area\".into())} ({source_label(&t.source)})" } },
+                                None => rsx! { span { "No predicted landing area set: only the searched area is shown." } },
+                            }
+                            if let Some(t) = s.stats.target_m2 {
+                                span { "{area_text(s.stats.covered_in_target_m2.unwrap_or(0.0))} of {area_text(t)} searched" }
+                            }
+                            span { "Swept {area_text(s.stats.swath_m2)} · walked {s.stats.distance_m / 1000.0:.2} km" }
+                            if !s.active && s.accepting_uploads {
+                                span { "Late uploads from devices that were out of signal are still merged." }
+                            }
+                        }
+                        super::searched_area_view::SearchedAreaLegend { theme: theme.clone(), can_clear_all,
+                            on_clear: move |(id, username): (String, String)| {
+                                confirm_clear.set(Some(super::searched_area::ClearTarget::User { id, username }));
                             },
-                            "Stop sharing"
                         }
-                    } else if active && signed_in {
-                        button { r#type: "button", "data-search-share": "", disabled: busy(),
-                            style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:{theme.button_background};color:{theme.button_text};font-weight:700;cursor:pointer;",
-                            onclick: move |_| confirm_share.set(true),
-                            "Share my track for this search…"
+                        if let Some(link) = link.as_ref() {
+                            span { "data-search-primary-link": if link.linked { "linked" } else { "offline" },
+                                style: "color:{theme.text_muted};",
+                                {primary_link_text(link)}
+                            }
                         }
-                    } else if active {
-                        span { style: "color:{theme.text_muted};", "Sign in to share your track." }
-                    }
-                    label { style: "display:inline-flex;gap:4px;align-items:center;",
-                        input { r#type: "checkbox", "data-search-local": "", checked: local_on,
-                            onchange: move |e| { *LOCAL_ON.write() = e.checked(); }
+                        if can_clear_own || can_clear_all {
+                            div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
+                                if can_clear_own {
+                                    button { r#type: "button", "data-search-clear-own": "", disabled: busy(),
+                                        style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
+                                        onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::Own)),
+                                        "Clear my searched area…"
+                                    }
+                                }
+                                if can_clear_all {
+                                    button { r#type: "button", "data-search-clear": "", disabled: busy(),
+                                        style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
+                                        onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::All)),
+                                        "Clear all…"
+                                    }
+                                }
+                            }
                         }
-                        "Draw my track on this map only"
-                    }
-                    if local_on {
-                        span { style: "color:{theme.text_muted};", "{device.local_points} fixes · {device.local_distance_m:.0} m" }
-                        button { r#type: "button", style: "padding:2px 8px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
-                            onclick: move |_| { if let Ok(mut rt) = RUNTIME.lock() { rt.local = LocalTrack::default(); rt.thinner.reset(); } },
-                            "Clear"
-                        }
-                    }
-                    if (device.sharing || local_on) && !device.has_fix {
-                        span { style: "color:#fbbf24;", "Waiting for this device's location…" }
-                    }
-                    if device.watch_pending > 0 {
-                        span { style: "color:{theme.text_muted};", "Watch: {device.watch_pending} fixes to relay" }
-                    }
-                }
-                if let Some(s) = status.as_ref().filter(|s| s.session_id.is_some()) {
-                    div { style: "display:flex;flex-wrap:wrap;gap:4px 14px;color:{theme.text_muted};",
-                        match s.target.as_ref() {
-                            Some(t) => rsx! { span { "Area: {t.label.clone().unwrap_or_else(|| \"predicted landing area\".into())} ({source_label(&t.source)})" } },
-                            None => rsx! { span { "No predicted landing area set: only the searched area is shown." } },
-                        }
-                        if let Some(t) = s.stats.target_m2 {
-                            span { "{area_text(s.stats.covered_in_target_m2.unwrap_or(0.0))} of {area_text(t)} searched" }
-                        }
-                        span { "Swept {area_text(s.stats.swath_m2)} · walked {s.stats.distance_m / 1000.0:.2} km" }
-                        if !s.active && s.accepting_uploads {
-                            span { "Late uploads from devices that were out of signal are still merged." }
+                        if !s.searchers.is_empty() {
+                            ul { "data-search-searchers": "{s.searchers.len()}", style: "margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;",
+                                for searcher in s.searchers.iter().cloned() {
+                                    li { key: "{searcher.id}", style: "display:inline-flex;gap:4px;align-items:center;",
+                                        span { style: "width:10px;height:10px;border-radius:50%;background:{searcher.color};display:inline-block;" }
+                                        "{searcher.name} · {searcher.distance_m:.0} m"
+                                        if searcher.sharing { span { style: "color:#4ade80;", " · sharing" } }
+                                    }
+                                }
+                            }
                         }
                     }
-                    super::searched_area_view::SearchedAreaLegend { theme: theme.clone(), can_clear_all,
-                        on_clear: move |(id, username): (String, String)| {
-                            confirm_clear.set(Some(super::searched_area::ClearTarget::User { id, username }));
-                        },
-                    }
-                    if let Some(link) = link.as_ref() {
-                        span { "data-search-primary-link": if link.linked { "linked" } else { "offline" },
-                            style: "color:{theme.text_muted};",
-                            {primary_link_text(link)}
-                        }
-                    }
-                    if can_clear_own || can_clear_all {
+                    if can_operate {
                         div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
-                            if can_clear_own {
-                                button { r#type: "button", "data-search-clear-own": "", disabled: busy(),
-                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
-                                    onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::Own)),
-                                    "Clear my searched area…"
+                            if active {
+                                button { r#type: "button", "data-search-stop": "", disabled: busy(),
+                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.warning_border};background:{theme.warning_background};color:{theme.warning_text};cursor:pointer;",
+                                    onclick: move |_| run(Box::pin(async move {
+                                        let s = super::http_post_json::<_, Status>(STOP_PATH, &json!({})).await?;
+                                        apply_status(s);
+                                        Ok("Search stopped. Devices stop sharing.".to_string())
+                                    })),
+                                    "Stop search"
+                                }
+                            } else {
+                                button { r#type: "button", "data-search-start": "", disabled: busy(),
+                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:{theme.button_background};color:{theme.button_text};cursor:pointer;",
+                                    onclick: move |_| run(Box::pin(async move {
+                                        let s = super::http_post_json::<_, Status>(START_PATH, &json!({})).await?;
+                                        apply_status(s);
+                                        Ok("Search started. Searchers can opt in to share their track.".to_string())
+                                    })),
+                                    "Start search"
                                 }
                             }
-                            if can_clear_all {
-                                button { r#type: "button", "data-search-clear": "", disabled: busy(),
-                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.error_border};background:none;color:{theme.error_text};cursor:pointer;",
-                                    onclick: move |_| confirm_clear.set(Some(super::searched_area::ClearTarget::All)),
-                                    "Clear all…"
-                                }
+                            crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
+                                min: "2",
+                                max: "500",
+                                step: "1",
+                                placeholder: "swath m",
+                                aria_label: "Swath width (m)",
+                                input_style: "width:6em;",
+                                value: "{swath}",
+                                oninput: move |raw: String| swath.set(raw),
                             }
-                        }
-                    }
-                    if !s.searchers.is_empty() {
-                        ul { "data-search-searchers": "{s.searchers.len()}", style: "margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;",
-                            for searcher in s.searchers.iter().cloned() {
-                                li { key: "{searcher.id}", style: "display:inline-flex;gap:4px;align-items:center;",
-                                    span { style: "width:10px;height:10px;border-radius:50%;background:{searcher.color};display:inline-block;" }
-                                    "{searcher.name} · {searcher.distance_m:.0} m"
-                                    if searcher.sharing { span { style: "color:#4ade80;", " · sharing" } }
-                                }
+                            button { r#type: "button", disabled: busy() || swath().trim().is_empty(),
+                                style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
+                                onclick: move |_| {
+                                    let text = swath();
+                                    run(Box::pin(async move {
+                                        let width = parse_swath(&text)?;
+                                        apply_status(operator_put(factory, json!({"swath_width_m": width})).await?);
+                                        Ok(format!("Swath width set to {width:.0} m."))
+                                    }));
+                                },
+                                "Set swath"
                             }
-                        }
-                    }
-                }
-                if can_operate {
-                    div { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center;",
-                        if active {
-                            button { r#type: "button", "data-search-stop": "", disabled: busy(),
-                                style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.warning_border};background:{theme.warning_background};color:{theme.warning_text};cursor:pointer;",
-                                onclick: move |_| run(Box::pin(async move {
-                                    let s = super::http_post_json::<_, Status>(STOP_PATH, &json!({})).await?;
-                                    apply_status(s);
-                                    Ok("Search stopped. Devices stop sharing.".to_string())
-                                })),
-                                "Stop search"
-                            }
-                        } else {
-                            button { r#type: "button", "data-search-start": "", disabled: busy(),
-                                style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:{theme.button_background};color:{theme.button_text};cursor:pointer;",
-                                onclick: move |_| run(Box::pin(async move {
-                                    let s = super::http_post_json::<_, Status>(START_PATH, &json!({})).await?;
-                                    apply_status(s);
-                                    Ok("Search started. Searchers can opt in to share their track.".to_string())
-                                })),
-                                "Start search"
-                            }
-                        }
-                        crate::telemetry_dashboard::settings::form_controls::NumberWithUnit {
-                            min: "2",
-                            max: "500",
-                            step: "1",
-                            placeholder: "swath m",
-                            aria_label: "Swath width (m)",
-                            input_style: "width:6em;",
-                            value: "{swath}",
-                            oninput: move |raw: String| swath.set(raw),
-                        }
-                        button { r#type: "button", disabled: busy() || swath().trim().is_empty(),
-                            style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
-                            onclick: move |_| {
-                                let text = swath();
-                                run(Box::pin(async move {
-                                    let width = parse_swath(&text)?;
-                                    apply_status(operator_put(factory, json!({"swath_width_m": width})).await?);
-                                    Ok(format!("Swath width set to {width:.0} m."))
-                                }));
-                            },
-                            "Set swath"
-                        }
-                        button { r#type: "button", "data-search-use-prediction": "", disabled: busy(),
-                            style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
-                            onclick: move |_| run(Box::pin(async move {
-                                let (polygon, source, label) = predicted_area().await?;
-                                apply_status(operator_put(factory, json!({"target": {"polygon": polygon, "source": source, "label": label}})).await?);
-                                Ok(format!("Search area set from the {}.", source_label(source)))
-                            })),
-                            "Use predicted landing area"
-                        }
-                        if status.as_ref().is_some_and(|s| s.target.is_some()) {
-                            button { r#type: "button", disabled: busy(),
+                            button { r#type: "button", "data-search-use-prediction": "", disabled: busy(),
                                 style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
                                 onclick: move |_| run(Box::pin(async move {
-                                    apply_status(operator_put(factory, json!({"target": null})).await?);
-                                    Ok("Search area removed.".to_string())
+                                    let (polygon, source, label) = predicted_area().await?;
+                                    apply_status(operator_put(factory, json!({"target": {"polygon": polygon, "source": source, "label": label}})).await?);
+                                    Ok(format!("Search area set from the {}.", source_label(source)))
                                 })),
-                                "Remove area"
+                                "Use predicted landing area"
+                            }
+                            if status.as_ref().is_some_and(|s| s.target.is_some()) {
+                                button { r#type: "button", disabled: busy(),
+                                    style: "padding:4px 10px;border-radius:999px;border:1px solid {theme.button_border};background:none;color:inherit;cursor:pointer;",
+                                    onclick: move |_| run(Box::pin(async move {
+                                        apply_status(operator_put(factory, json!({"target": null})).await?);
+                                        Ok("Search area removed.".to_string())
+                                    })),
+                                    "Remove area"
+                                }
                             }
                         }
                     }
-                }
-                if let Some((ok, text)) = note() {
-                    div { role: "status", style: if ok { "color:#4ade80;" } else { "color:#f87171;" }, "{text}" }
+                    if let Some((ok, text)) = note() {
+                        div { role: "status", style: if ok { "color:#4ade80;" } else { "color:#f87171;" }, "{text}" }
+                    }
                 }
             }
         }
@@ -908,10 +1004,18 @@ mod tests {
     use super::*;
 
     fn render(status: Option<Status>, device: DeviceView) -> String {
-        fn app() -> Element {
-            rsx! { RecoverySearchPanel { theme: ThemeConfig::default() } }
+        render_sheet(status, device, true)
+    }
+
+    fn render_sheet(status: Option<Status>, device: DeviceView, open: bool) -> String {
+        #[derive(Props, Clone, PartialEq)]
+        struct AppProps {
+            open: bool,
         }
-        let mut dom = VirtualDom::new(app);
+        fn app(props: AppProps) -> Element {
+            rsx! { RecoverySearchPanel { theme: ThemeConfig::default(), open: props.open, on_close: |_| {} } }
+        }
+        let mut dom = VirtualDom::new_with_props(app, AppProps { open });
         dom.in_scope(ScopeId::ROOT, || {
             *STATUS.write() = status;
             *DEVICE.write() = device;
@@ -1000,5 +1104,63 @@ mod tests {
         );
         assert!(background.contains("data-search-background"));
         assert!(background.contains("in the background until you stop sharing or the search ends"));
+    }
+
+    #[test]
+    fn the_controls_are_a_sheet_over_the_map_not_a_card() {
+        // Closed: still mounted (a request in flight finishes) but hidden, with no backdrop.
+        let closed = render_sheet(Some(active()), DeviceView::default(), false);
+        assert!(
+            closed.contains("data-map-search-sheet=\"closed\""),
+            "{closed}"
+        );
+        assert!(closed.contains("hidden"), "{closed}");
+        assert!(!closed.contains("data-map-search-backdrop"));
+        // Open: a labelled modal dialog with a close button and the same controls as before.
+        let open = render_sheet(Some(active()), DeviceView::default(), true);
+        assert!(open.contains("data-map-search-sheet=\"open\""));
+        assert!(open.contains("role=\"dialog\"") && open.contains("aria-modal=\"true\""));
+        assert!(open.contains("aria-labelledby=\"gs26-map-search-title\""));
+        assert!(
+            open.contains("data-map-search-close")
+                && open.contains("aria-label=\"Close recovery search\"")
+        );
+        assert!(open.contains("data-map-search-backdrop"));
+        assert!(open.contains("id=\"gs26-map-search-sheet\""));
+        // Not the old full-width card: "Recovery search" is only the sheet's heading, and no
+        // card margin.
+        assert_eq!(open.matches("Recovery search").count(), 1, "{open}");
+        assert!(
+            open.contains("<h2 id=\"gs26-map-search-title\">Recovery search</h2>"),
+            "{open}"
+        );
+        assert!(!open.contains("margin:0 8px"));
+    }
+
+    #[test]
+    fn the_map_chip_and_button_follow_the_search() {
+        let off = Summary::of(None, false);
+        assert_eq!(off.state, "off");
+        assert_eq!(off.chip_text(), None, "no chip while no search runs");
+        assert_eq!(off.button_label(), "Recovery search");
+        let on = Summary::of(Some(&active()), false);
+        assert_eq!(on.state, "on");
+        assert_eq!(on.chip_text().as_deref(), Some("Search on · 42.5%"));
+        assert_eq!(on.button_label(), "Recovery search (on)");
+        let sharing = Summary::of(Some(&active()), true);
+        assert_eq!(
+            sharing.chip_text().as_deref(),
+            Some("● Sharing · Search on · 42.5%")
+        );
+        let mut stopped = active();
+        stopped.active = false;
+        let stopped = Summary::of(Some(&stopped), false);
+        assert_eq!(stopped.state, "stopped");
+        assert_eq!(
+            stopped.chip_text(),
+            None,
+            "a stopped search keeps only the button"
+        );
+        assert_eq!(stopped.button_label(), "Recovery search (stopped)");
     }
 }

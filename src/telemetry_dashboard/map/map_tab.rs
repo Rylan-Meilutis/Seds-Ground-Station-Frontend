@@ -66,6 +66,8 @@ pub fn MapTab(
     let _ = *user_gps.read();
     let mut is_fullscreen = use_signal(|| false);
     let mut layers_open = use_signal(|| false);
+    // The recovery search sheet (opened from its map button or the running search's chip).
+    let mut search_open = use_signal(|| false);
     // Both maps draw only the layers this device shows (map_layers.rs).
     super::map_layers::use_map_layers_sync();
     #[cfg(target_os = "ios")]
@@ -521,6 +523,17 @@ pub fn MapTab(
     let three_d = super::map_3d::view_is_3d();
     let fullscreen = *is_fullscreen.read();
     let layers_shown = *layers_open.read();
+    let search_shown = *search_open.read();
+    let search = super::recovery_search_view::Summary::read();
+    // One sheet at a time: opening one closes the other.
+    let toggle_search = move |_: MouseEvent| {
+        layers_open.set(false);
+        search_open.set(!search_shown);
+    };
+    let open_search = move |_: MouseEvent| {
+        layers_open.set(false);
+        search_open.set(true);
+    };
     let control_offset = map_control_offset_px(MAP_VIEW_BUTTONS);
     let meta_chip = map_meta_chip(
         if show_header_distance {
@@ -584,12 +597,11 @@ pub fn MapTab(
             super::igt_view::IgtMapTrack { theme: theme.clone() }
             super::flight_plans_view::PlanMapLegend { theme: theme.clone() }
             super::los_prediction::LosMapCard { theme: theme.clone(), viewer: rendered_user_coords, metric: distance_units_metric }
-            super::recovery_search_view::RecoverySearchPanel { theme: theme.clone() }
             div { class: "gs26-map-stage", role: "region", "aria-label": "{resolved_title}",
                 style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative; --gs26-map-ctrl-top:{control_offset}px;",
                 {map_canvas(&theme)}
                 {super::map_3d::map3d_layer()}
-                if meta_chip.is_some() || show_compass_chip {
+                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() {
                     div { class: "gs26-map-chips",
                         if let Some(text) = meta_chip.clone() {
                             span { class: "gs26-map-chip", "data-map-distance": "", "{text}" }
@@ -600,12 +612,17 @@ pub fn MapTab(
                                 "{translate_text(\"Enable Compass\")}"
                             }
                         }
+                        {search_chip(&search, EventHandler::new(open_search))}
                     }
                 }
-                {map_view_buttons(three_d, layers_shown, EventHandler::new(move |_| layers_open.set(!layers_shown)), fullscreen, EventHandler::new(on_toggle_fullscreen))}
+                {map_view_buttons(three_d, layers_shown, EventHandler::new(move |_| { search_open.set(false); layers_open.set(!layers_shown); }),
+                    SearchButton { open: search_shown, summary: search.clone(), on_click: EventHandler::new(toggle_search) },
+                    fullscreen, EventHandler::new(on_toggle_fullscreen))}
                 if layers_shown {
                     MapLayersSheet { on_close: move |_| layers_open.set(false) }
                 }
+                // Recovery search: its controls live in this sheet, not in a card above the map.
+                super::recovery_search_view::RecoverySearchPanel { theme: theme.clone(), open: search_shown, on_close: move |_| search_open.set(false) }
             }
         }
     }

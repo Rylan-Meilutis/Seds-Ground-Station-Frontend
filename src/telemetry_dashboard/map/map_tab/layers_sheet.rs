@@ -49,6 +49,8 @@ pub(super) const LAYERS_SHEET_CSS: &str = r#"
     .gs26-map-layer-row input:checked { background:#2563eb; border-color:#60a5fa; }
     .gs26-map-layer-row input:checked::after { transform:translateX(18px); }
     .gs26-map-layer-row input:focus-visible { outline:3px solid #57bde8; outline-offset:2px; }
+    /* The recovery search sheet (recovery_search_view.rs) has more to show: a little wider. */
+    .gs26-map-search-sheet { width:min(420px, calc(100% - 84px)); }
     /* A phone: a sheet from the bottom of the screen, over the page (and the full-screen map). */
     @media (max-width: 640px) {
       .gs26-map-layers-backdrop { position:fixed; z-index:10000; background:#0007; }

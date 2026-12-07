@@ -90,7 +90,10 @@ fixture+=String.raw`try {
  // 1. Setting off (the default) while recovery is active: nothing is sent.
  await control({start:true});
  await go('Recovery Map');
- await page.locator('[data-recovery-search="active"]').waitFor({timeout:30000});
+ // No card above the map: the search shows on the map's search button (and a small chip).
+ await page.locator('[data-map-search-button][data-search-state="on"]').waitFor({timeout:30000});
+ await page.locator('[data-map-search-chip="on"]').waitFor({timeout:30000});
+ assert.equal(await page.locator('[data-recovery-search]:visible').count(),0,'no recovery search card on the map');
  await walk(4);
  let seen=await control();
  assert.equal(seen.optIns.length,0,'no opt-in with the setting off');
@@ -119,7 +122,9 @@ fixture+=String.raw`try {
 
  // 3. On + recovery active: points go to the station.
  await go('Recovery Map');
- await page.locator('[data-search-sharing="true"]').waitFor({timeout:20000});
+ await page.locator('[data-map-search-chip][data-map-search-sharing="true"]').waitFor({timeout:20000});
+ await page.locator('[data-map-search-button]').click();
+ await page.locator('[data-map-search-sheet="open"] [data-search-sharing="true"]').waitFor({timeout:20000});
  await walk(5);
  for(let i=0;i<20&&!(seen=await control()).mine[0]?.seqs.length;i++)await page.waitForTimeout(500);
  const before=seen.mine[0].seqs.length;

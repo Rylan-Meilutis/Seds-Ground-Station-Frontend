@@ -1,7 +1,10 @@
-//! The map's on-map chrome: the view buttons (layers, 2D/3D, full screen) floating over the
+//! The map's on-map chrome: the view buttons (layers, recovery search, 2D/3D, full screen) floating over the
 //! map like a navigation app's, the distance/altitude chip and the map canvas. Nothing sits in a
 //! row above the map, so the map keeps the height.
 use super::*;
+use crate::telemetry_dashboard::recovery_search_view::{
+    SHEET_ID as SEARCH_SHEET_ID, Summary as SearchSummary,
+};
 
 /// Height of one floating button and the gap MapLibre leaves between control groups.
 const MAP_BUTTON_PX: u32 = 44;
@@ -61,6 +64,23 @@ pub(super) const MAP_CHROME_CSS: &str = r#"
     .gs26-map-view-buttons button:focus-visible { outline:2px solid #60a5fa; outline-offset:-3px; }
     .gs26-map-view-buttons button[aria-pressed="true"] { color:#60a5fa; }
     .gs26-map-view-buttons svg { width:20px; height:20px; display:block; }
+    /* A search running: a dot on the search icon (red while this device shares its track). */
+    .gs26-map-view-buttons button[data-map-search-button] { position:relative; }
+    .gs26-map-view-buttons button[data-search-state="on"]::after,
+    .gs26-map-view-buttons button[data-map-search-sharing="true"]::after {
+      content:""; position:absolute; top:8px; right:8px; width:8px; height:8px; border-radius:50%;
+      background:#22c55e; box-shadow:0 0 0 2px var(--gs26-button-background, #1e293b);
+    }
+    .gs26-map-view-buttons button[data-map-search-sharing="true"]::after { background:#ef4444; }
+    /* The running search's chip: a small pill, with a 44 px tall tap target around it. */
+    .gs26-map-search-chip {
+      pointer-events:auto; display:flex; align-items:center; min-height:44px; max-width:100%;
+      margin:-10px 0; padding:0; border:0; background:none; cursor:pointer; touch-action:manipulation;
+    }
+    .gs26-map-search-chip:focus-visible { outline:none; }
+    .gs26-map-search-chip:focus-visible .gs26-map-chip { outline:2px solid #60a5fa; outline-offset:1px; }
+    .gs26-map-search-chip .gs26-map-chip { color:#bbf7d0; border-color:#166534; background:#052e16; }
+    .gs26-map-search-chip[data-map-search-sharing="true"] .gs26-map-chip { color:#fecaca; border-color:#991b1b; background:#450a0a; }
     .gs26-map-chips {
       position:absolute; left:10px; top:10px; z-index:4; max-width:calc(100% - 84px);
       display:flex; flex-direction:column; align-items:flex-start; gap:6px; pointer-events:none;
@@ -83,6 +103,7 @@ pub(super) fn map_control_offset_px(buttons: u32) -> u32 {
 const ICON_ENTER_FULLSCREEN: &str = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5";
 const ICON_EXIT_FULLSCREEN: &str = "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5";
 const ICON_LAYERS: &str = "M12 3 21 8 12 13 3 8ZM3 12.5l9 5 9-5M3 17l9 5 9-5";
+const ICON_SEARCH: &str = "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0ZM15.2 15.2 20 20";
 
 fn icon(path: &'static str) -> Element {
     rsx! {
@@ -93,18 +114,28 @@ fn icon(path: &'static str) -> Element {
 }
 
 /// How many floating view buttons there are (`map_control_offset_px`).
-pub(super) const MAP_VIEW_BUTTONS: u32 = 3;
+pub(super) const MAP_VIEW_BUTTONS: u32 = 4;
+
+/// The recovery search button's state: its sheet is open, and what the search is doing.
+pub(super) struct SearchButton {
+    pub open: bool,
+    pub summary: SearchSummary,
+    pub on_click: EventHandler<MouseEvent>,
+}
 
 /// The floating view buttons, top right over both views: the Layers sheet (markers, paths,
-/// buildings and the 3D view, layers_sheet.rs), 2D/3D (labelled with the view it switches to, like
+/// buildings and the 3D view, layers_sheet.rs), the recovery search sheet (recovery_search_view.rs;
+/// a dot on the icon while a search runs), 2D/3D (labelled with the view it switches to, like
 /// a navigation app's; the sheet's 3D view toggle is the same switch) and full screen.
 pub(super) fn map_view_buttons(
     three_d: bool,
     layers_open: bool,
     on_layers: EventHandler<MouseEvent>,
+    search: SearchButton,
     fullscreen: bool,
     on_fullscreen: EventHandler<MouseEvent>,
 ) -> Element {
+    let search_label = search.summary.button_label();
     let (target, label) = if three_d {
         ("2d", "Show the 2D map")
     } else {
@@ -121,6 +152,13 @@ pub(super) fn map_view_buttons(
                 "aria-controls": "gs26-map-layers-sheet", title: "{translate_text(\"Map layers\")}", "aria-label": "{translate_text(\"Map layers\")}",
                 onclick: on_layers,
                 {icon(ICON_LAYERS)}
+            }
+            button { r#type: "button", "data-map-search-button": "", "data-search-state": "{search.summary.state}",
+                "data-map-search-sharing": "{search.summary.sharing}",
+                "aria-haspopup": "dialog", "aria-expanded": "{search.open}", "aria-controls": SEARCH_SHEET_ID,
+                title: "{search_label}", "aria-label": "{search_label}",
+                onclick: search.on_click,
+                {icon(ICON_SEARCH)}
             }
             button { r#type: "button", "data-map-view": "{target}", title: "{label}", "aria-label": "{label}",
                 onclick: move |_| super::super::map_3d::set_view_mode(!three_d),
@@ -160,6 +198,22 @@ pub(super) fn map_meta_chip(
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
+/// The running search's chip over the map (top left, under the distance chip): tap opens the
+/// recovery search sheet. Nothing while no search runs and this device does not share.
+pub(super) fn search_chip(summary: &SearchSummary, on_click: EventHandler<MouseEvent>) -> Element {
+    let Some(text) = summary.chip_text() else {
+        return rsx! {};
+    };
+    rsx! {
+        button { r#type: "button", class: "gs26-map-search-chip", "data-map-search-chip": "{summary.state}",
+            "data-map-search-sharing": "{summary.sharing}", "aria-haspopup": "dialog", "aria-controls": SEARCH_SHEET_ID,
+            "aria-label": "{text}. Open recovery search", title: "Open recovery search",
+            onclick: on_click,
+            span { class: "gs26-map-chip", "{text}" }
+        }
+    }
+}
+
 pub(super) fn map_canvas(theme: &ThemeConfig) -> Element {
     rsx! {
         div {
@@ -195,9 +249,75 @@ mod tests {
 
     #[test]
     fn control_stack_starts_below_the_view_buttons() {
-        // Three buttons (layers, 2D/3D, full screen): 10 + 3 x 45 + 1.
-        assert_eq!(map_control_offset_px(MAP_VIEW_BUTTONS), 146);
+        // Four buttons (layers, recovery search, 2D/3D, full screen): 10 + 4 x 45 + 1.
+        assert_eq!(map_control_offset_px(MAP_VIEW_BUTTONS), 191);
         assert_eq!(map_control_offset_px(2), 101);
+    }
+
+    fn render_buttons(summary: SearchSummary, open: bool) -> String {
+        #[derive(Props, Clone, PartialEq)]
+        struct P {
+            summary: SearchSummary,
+            open: bool,
+        }
+        fn app(p: P) -> Element {
+            rsx! {
+                {map_view_buttons(false, false, EventHandler::new(|_| {}),
+                    SearchButton { open: p.open, summary: p.summary.clone(), on_click: EventHandler::new(|_| {}) },
+                    false, EventHandler::new(|_| {}))}
+                {search_chip(&p.summary, EventHandler::new(|_| {}))}
+            }
+        }
+        let mut dom = VirtualDom::new_with_props(app, P { summary, open });
+        dom.rebuild_in_place();
+        dioxus::ssr::render(&dom)
+    }
+
+    #[test]
+    fn recovery_search_is_a_map_button_and_a_chip_while_running() {
+        let off = SearchSummary {
+            state: "off",
+            covered: None,
+            sharing: false,
+        };
+        let html = render_buttons(off, false);
+        // A labelled 44 px button in the control column that opens the sheet; no chip.
+        assert!(html.contains("data-map-search-button"), "{html}");
+        assert!(
+            html.contains("aria-label=\"Recovery search\"")
+                && html.contains("title=\"Recovery search\"")
+        );
+        assert!(
+            html.contains("aria-controls=\"gs26-map-search-sheet\"")
+                && html.contains("aria-haspopup=\"dialog\"")
+        );
+        assert!(html.contains("aria-expanded=\"false\""));
+        assert!(!html.contains("data-map-search-chip"));
+        assert_eq!(
+            html.matches("<button").count(),
+            4,
+            "layers, search, 2D/3D, full screen"
+        );
+        let on = SearchSummary {
+            state: "on",
+            covered: Some("42.5%".into()),
+            sharing: false,
+        };
+        let html = render_buttons(on, true);
+        assert!(
+            html.contains("aria-label=\"Recovery search (on)\"")
+                && html.contains("data-search-state=\"on\"")
+        );
+        assert!(html.contains("aria-expanded=\"true\""));
+        assert!(
+            html.contains("data-map-search-chip=\"on\"") && html.contains("Search on · 42.5%"),
+            "{html}"
+        );
+        // The chip's tap target is 44 px tall; the search button is a 44 px view button.
+        assert!(
+            MAP_CHROME_CSS.contains(".gs26-map-search-chip {")
+                && MAP_CHROME_CSS.contains("min-height:44px; max-width:100%;")
+        );
     }
 
     #[test]

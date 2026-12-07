@@ -1068,8 +1068,22 @@ Detail: [proximity-lock.md](proximity-lock.md).
 
 #### Recovery search
 
-The Map tab's recovery search panel (`recovery_search.rs`,
+The Map tab's recovery search controls (`recovery_search.rs`,
 `recovery_search_view.rs`; GroundStation26 `docs/backend/recovery-search.md`).
+They are not a card above the map: the **Recovery search** button (magnifier
+icon, in the map's floating button group under Map layers; its accessible name
+says "(on)" or "(stopped)", and a dot on the icon shows a running search, red
+while this device shares its track) opens the recovery search sheet, a bottom
+sheet on a phone and a popover beside the buttons on wider screens, like the
+Layers sheet (modal; Escape, the close button or a tap outside close it, and
+focus returns to the button). The sheet holds the same controls the card had:
+the state, coverage and searchers from the station, Start/Stop search, the swath
+width, the predicted landing area, "Share my track for this search…" and "Stop
+sharing" (with the same confirmations), "Draw my track on this map only" and
+the searched-area legend and clears. It stays mounted while closed, so a request
+in flight finishes. While a search runs (or this device shares) a small chip at
+the top left of the map reads "Search on · <covered>" ("● Sharing · …" while
+sharing); tapping it opens the sheet (`tests/recovery-search-control-browser.mjs`).
 The runtime is mounted once in the dashboard. It polls the status every 5 s
 while a search exists (every 20 s otherwise) and hands the `overlay` to the map
 with `window.setGroundMapOverlays?.("search", [overlay, local track])`. The
@@ -1723,7 +1737,7 @@ The map tab has a **2D / 3D** button floating over the map, top right, like a
 navigation app's (it reads "3D" in 2D and "2D" in 3D; 2D is the default and the
 fallback; the choice is remembered on the device). The same floating group holds
 **Map layers** (the Layers sheet below: markers, paths, buildings and the 3D
-view) and **Full screen**; nothing about the map sits in a row above it. Full screen covers the window (clear of a phone's notch and home
+view), **Recovery search** (its sheet; "Recovery search" below) and **Full screen**; nothing about the map sits in a row above it. Full screen covers the window (clear of a phone's notch and home
 indicator) in 2D and 3D, and the same button (**Exit Fullscreen**) puts the map
 back in the page; the full-screen look is a class on the map card
 (`gs26-map-card-fullscreen`), not an inline style, because Dioxus keeps inline

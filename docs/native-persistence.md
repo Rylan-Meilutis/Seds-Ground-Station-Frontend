@@ -30,7 +30,7 @@ native files.
 ## Remembered sections
 
 Every collapsible section (each `<details>` disclosure, and the Show/Hide
-sections such as the DAQ signal generator and Recovery search) keeps whether it
+sections such as the DAQ signal generator) keeps whether it
 is open across leaving and reopening its page and across app relaunch. One
 mechanism does it, `RememberedDetails` in
 `src/telemetry_dashboard/remembered_details.rs`; `tests/test_remembered_sections.py`
