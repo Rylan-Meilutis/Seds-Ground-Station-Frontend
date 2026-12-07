@@ -88,7 +88,7 @@ uses the same pacer at 30 fps on every device, gates its ground tiles with
 **Hidden** (tab or app in the background): no frame is drawn and no new imagery
 tile is asked for; a frame asked for meanwhile, and one more, are
 drawn when the page shows, and the loads continue where they were. A data
-update while hidden (a new flight track) only replaces its objects.
+update while hidden (a flight track that grows) only extends or replaces its objects.
 
 **Left** (another page opened): the 3D view is disposed: its frames, its ground
 and camera-detail tile loads (stopped, including a ground still loading; tile

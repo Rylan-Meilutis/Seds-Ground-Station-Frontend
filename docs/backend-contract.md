@@ -1671,7 +1671,12 @@ The 3D view (`station_ui/rendering/three/map-3d.js`, served at
 `/assets/three/map-3d.js`) drapes the map imagery over the station's terrain with
 `station_ui/rendering/three/terrain.js` (the terrain module the 3D replay also
 uses) and draws the rocket track coloured by flight phase, overlays, stations,
-the pad, the rocket and the viewer.
+the pad, the rocket and the viewer. Both maps draw the track's path with the
+shared flight path module (`/assets/three/trajectory-path.js`, `PhasedTrack`;
+the 2D map imports it on first use from the URL the app hands over with the
+track): the same smooth curve through the station's points as Mission Live's
+trajectory view, split into the station's phase runs, and extended as the
+track grows instead of rebuilt ([trajectory-paths.md](trajectory-paths.md#the-maps-flight-track-phasedtrack)).
 
 Both views take the same gestures, a navigation app's (Google Maps, Apple Maps);
 the 2D map gets them from MapLibre's own handlers, the 3D view from `map-3d.js`:
@@ -1785,8 +1790,11 @@ after 15 s. Imagery tiles are drawn into the ground as they arrive and redrawn
 together (the first at once, then at most every 250 ms), not one GPU upload
 and frame per tile. The view draws only on change (a move, a new fix, a tile
 batch) and writes the page only for what changed: an orbit turns the compass,
-not the locate button, and markers that stay put write nothing. A track,
-station or overlay update rebuilds those objects with new materials and frees
+not the locate button, and markers that stay put write nothing. A track
+that grows is appended to: each phase line is written and uploaded from its
+first changed vertex, earlier runs, the overlays and the stations are not
+touched. Another track (or a replay cursor moved back), a station or an
+overlay update rebuilds those objects with new materials and frees
 the old ones only after the next frame, so the shader programs they share stay
 compiled (disposed first, every track update compiled and linked the same
 programs again: seconds of main thread with software WebGL). The 2D map

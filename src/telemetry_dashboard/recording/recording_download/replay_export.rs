@@ -355,6 +355,9 @@ fn standalone_html_export_carries_terrain_and_imagery() {
     // three.js r180 -> r187: three.core.js and three.module.js grew by 133 KiB as the
     // JSON strings the file carries them in.
     let three_r187 = 136 * 1024;
+    // replay-scene.js took the 3D map's camera and view-switch math (out of map-3d.js, which
+    // was at the line limit): 4 KiB as a JSON string.
+    let map_view_math = 4 * 1024;
     assert!(
         html.len()
             < data.to_string().len()
@@ -365,6 +368,7 @@ fn standalone_html_export_carries_terrain_and_imagery() {
                 + clipmap
                 + tone_and_blend
                 + three_r187
+                + map_view_math
                 + 4096,
         "terrain stays within its cap: html {} data {}",
         html.len(),

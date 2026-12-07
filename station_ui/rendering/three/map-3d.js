@@ -1,5 +1,6 @@
 // The map tab's 3D view: the station's terrain and imagery (terrain.js, the same offline-cached
-// sources as the 2D map), the rocket track coloured by flight phase, map overlays (flight plans,
+// sources as the 2D map), the rocket track coloured by flight phase (the shared smooth path of
+// trajectory-path.js, as on the 2D map and Mission Live, appended to as it grows), map overlays (flight plans,
 // loss-of-signal predictions, search coverage), the stations and the pad. Phases, overlays and
 // stations all come from the station; nothing here derives physics or phases.
 //
@@ -59,14 +60,13 @@ import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M, framePacer, whe
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
 export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING};
 import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, ImageryClipmap, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
+import {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf, PhasedTrack} from './trajectory-path.js';
+export {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf};
 import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith} from './buildings.js';
 export {markerStandHeight};
 /** A station's model (buildings.js stationModel) built with this view's three.js. */
 export const stationModel = (role, live = false) => stationModelWith(T, role, live);
 
-export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
-export const PHASE_LABELS = Object.freeze({pad: 'Pad', boost: 'Powered ascent', coast: 'Coast', apogee: 'Apogee', drogue: 'Drogue descent', main: 'Main descent', landed: 'Landed', unknown: 'Unknown'});
-export const PHASE_ORDER = Object.freeze(['pad', 'boost', 'coast', 'apogee', 'drogue', 'main', 'landed']);
 export const LOS_COLOR = '#f472b6', PLAN_ELLIPSE_COLOR = '#a78bfa', SWATH_COLOR = '#22c55e', UNCOVERED_COLOR = '#ef4444';
 export const SEARCHER_COLORS = Object.freeze(['#0ea5e9', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']);
 const VIEWS = new Set();
@@ -94,60 +94,12 @@ export function stationGlyphSvg(role, size = 15) {
 }
 // The ground's and the buildings' light (terrain.js TERRAIN_LIGHT, shared with the 3D flight replay).
 export {TERRAIN_LIGHT};
-/** The tilt range: from nearly straight down to nearly level (radians from straight down). */
-export const PHI_MIN = 0.12, PHI_MAX = 1.52;
+import {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState} from './replay-scene.js';
+export {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState};
 const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
 
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
-export const normalizeDeg = d => ((d % 360) + 360) % 360;
-/** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
-export function bearingOfTheta(theta) {return normalizeDeg(deg(theta - Math.PI / 2));}
-export function thetaOfBearing(bearing) {return Math.PI / 2 + rad(bearing);}
-export const clampPhi = phi => Math.max(PHI_MIN, Math.min(PHI_MAX, phi));
-/**
- * Mouse turn and tilt: dragging right raises the bearing, as MapLibre's rotate does, so the ground
- * under the cursor follows it; dragging down tilts the view towards straight down.
- */
-export function orbitAngles(theta, phi, dx, dy) {
-  return {theta: theta + dx * ORBIT_RAD_PER_PX, phi: clampPhi(phi - dy * TILT_RAD_PER_PX)};
-}
-/** Two fingers sliding together by dy pixels (up is negative): up tilts towards the horizon. */
-export function tiltAngle(phi, dy) {return clampPhi(phi - dy * TILT_RAD_PER_PX);}
-
-/** The camera distance kept within what the view can show (80 m to 250 km). */
-export const clampDistance = d => Math.max(80, Math.min(250000, d));
 const validRect = r => !!r && r.width > 0 && r.height > 0;
-/** The locate button's next mode: off -> follow -> heading up (when a compass can answer) -> off. */
-export function nextFollowMode(mode, compass) {
-  if (mode === 'follow') return compass ? 'user-up' : 'idle';
-  return mode === 'user-up' ? 'idle' : 'follow';
-}
-/** What the locate button says in each mode (its label and tooltip). */
-export function locateLabel(mode, compass) {
-  if (mode === 'user-up') return 'Following your location, heading up. Tap to stop following';
-  if (mode === 'follow') return compass ? 'Following your location. Tap for heading up' : 'Following your location. Tap to stop following';
-  return 'Not following your location. Tap to follow';
-}
-
-// ---- keeping the view across the 2D/3D switch
-/** MapLibre's ground resolution (512 px tiles): metres per pixel at a latitude and zoom. */
-export function metresPerPixel(lat, zoom) {return 40075016.686 * Math.cos(rad(lat)) / (512 * 2 ** zoom);}
-/** The camera distance that shows the ground at the target at the 2D map's scale for that zoom. */
-export function distanceForZoom(zoom, lat, heightPx, fovDeg = 50) {
-  return metresPerPixel(lat, zoom) * heightPx / (2 * Math.tan(rad(fovDeg) / 2));
-}
-/** The 2D zoom with the ground scale the 3D camera shows at its target. */
-export function zoomForDistance(distance, lat, heightPx, fovDeg = 50) {
-  return Math.log2(40075016.686 * Math.cos(rad(lat)) * heightPx / (512 * 2 * Math.tan(rad(fovDeg) / 2) * distance));
-}
-const FOLLOW_MODES = new Set(['idle', 'follow', 'user-up']);
-/** A view state is {lat, lon, zoom, bearing, follow} (the 2D map's, or this view's); null when unusable. */
-export function normalizeViewState(state) {
-  if (!state || typeof state !== 'object') return null;
-  const lat = Number(state.lat), lon = Number(state.lon), zoom = Number(state.zoom), bearing = Number(state.bearing);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Number.isFinite(zoom)) return null;
-  return {lat, lon, zoom, bearing: Number.isFinite(bearing) ? normalizeDeg(bearing) : 0, follow: FOLLOW_MODES.has(state.follow) ? state.follow : 'idle'};
-}
 
 // ---- the 3D map's log (window.__gs26_map3d_log; map_3d.rs writes it to frontend.log)
 const REPORTED = new Map();
@@ -271,7 +223,7 @@ function ensureControlStyles() {
   if (typeof document === 'undefined' || document.getElementById('gs26-map3d-styles')) return;
   const style = document.createElement('style');style.id = 'gs26-map3d-styles';style.textContent = CONTROL_CSS;document.head.append(style);
 }
-const PREDICTED_OPACITY = 0.55, MAX_POINTS = 8192, MAX_OVERLAYS = 24, MAX_LABELS = 32, MAX_DROP_LINES = 24;
+const PREDICTED_OPACITY = 0.55, MAX_OVERLAYS = 24, MAX_LABELS = 32, MAX_DROP_LINES = 24;
 
 /**
  * The station's data version for cache keys, from GET /api/terrain/status: its DEM tile counts per
@@ -316,41 +268,6 @@ export function sameHeightmap(a, b) {
   return ['available', 'lat_deg', 'lon_deg', 'extent_m', 'size', 'zoom', 'base_m', 'scale_m', 'values'].every(k => a[k] === b[k]);
 }
 
-export function phaseColor(phase) {return PHASE_COLORS[phase] || PHASE_COLORS.unknown;}
-
-/** The phase at t: [start_ms, end_ms) segments; the last also holds its end; null before the first. */
-export function phaseAt(phases, t) {
-  if (!Array.isArray(phases) || !Number.isFinite(t)) return null;
-  let found = -1;
-  for (let i = 0; i < phases.length; i++) if (phases[i].start_ms <= t) found = i; else break;
-  if (found < 0) return null;
-  const s = phases[found], last = found === phases.length - 1;
-  if (Number.isFinite(s.end_ms) && (t > s.end_ms || (t === s.end_ms && !last))) return null;
-  return s.phase;
-}
-
-/** A point's phase: the station's per-point phase, else the segment it falls in, else unknown. */
-export function pointPhase(point, phases) {return (typeof point?.phase === 'string' && point.phase) || phaseAt(phases, point?.timestamp_ms) || 'unknown';}
-
-/** Contiguous runs of one phase; consecutive runs share their boundary point so the line is unbroken. */
-export function phaseRuns(points, phases) {
-  const runs = [];
-  for (const p of (Array.isArray(points) ? points : []).slice(0, MAX_POINTS)) {
-    if (!validGps([p?.latitude, p?.longitude, p?.altitude_m])) continue;
-    const phase = pointPhase(p, phases), last = runs[runs.length - 1];
-    if (p.break_before === true && last) {runs.push({phase, points: [p]}); continue;}
-    if (last && last.phase === phase) last.points.push(p);
-    else {if (last) runs.push({phase, points: [last.points[last.points.length - 1], p]}); else runs.push({phase, points: [p]});}
-  }
-  return runs;
-}
-
-/** The track up to the replay cursor (all of it when at_ms is not a number). */
-export function trackUntil(doc, atMs) {
-  const points = Array.isArray(doc?.points) ? doc.points : [];
-  return Number.isFinite(atMs) ? points.filter(p => p.timestamp_ms <= atMs) : points;
-}
-
 /** Legend rows for what is drawn: phases present (in order), the apogee marker and overlay kinds. */
 export function legendEntries(doc, overlays = [], atMs) {
   const present = new Set(phaseRuns(trackUntil(doc, atMs), doc?.phases).map(r => r.phase));
@@ -365,12 +282,6 @@ export function legendEntries(doc, overlays = [], atMs) {
   if (kinds.has('los_prediction')) rows.push({key: 'los_prediction', label: 'Predicted: no signal', color: LOS_COLOR, style: 'dashed'});
   if (kinds.has('search_coverage')) rows.push({key: 'search_coverage', label: 'Search coverage', color: SWATH_COLOR, style: 'area'});
   return rows.filter((r, i) => rows.findIndex(x => x.key === r.key) === i);
-}
-
-/** The apogee position: the station's apogee event (positioned), else none. */
-export function apogeeOf(doc, atMs) {
-  const e = (Array.isArray(doc?.events) ? doc.events : []).find(x => x?.kind === 'apogee' && Number.isFinite(x.latitude) && Number.isFinite(x.longitude) && Number.isFinite(x.altitude_m));
-  return e && (!Number.isFinite(atMs) || e.t_ms <= atMs) ? e : null;
 }
 
 /** Style of one overlay element (CONTRACT.md palette). */
@@ -398,6 +309,18 @@ function makeLine(positions, style) {
   const g = new T.BufferGeometry();g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   const line = new T.Line(g, lineMaterial(style));if (style.dashed) line.computeLineDistances();
   return line;
+}
+/** A line whose vertices grow at its end: vertices from `from` on are written (write(i, array, offset)) and only they are uploaded. */
+function growLine(line, count, from, write) {
+  let attr = line.geometry.getAttribute('position');
+  if (!attr || attr.count < count) {
+    const keep = attr ? Math.min(from, attr.count) : 0, array = new Float32Array(Math.max(64, 2 ** Math.ceil(Math.log2(count))) * 3);
+    if (attr) array.set(attr.array.subarray(0, keep * 3));
+    line.geometry.dispose();line.geometry = new T.BufferGeometry();
+    attr = new T.BufferAttribute(array, 3).setUsage(T.DynamicDrawUsage);line.geometry.setAttribute('position', attr);from = keep;
+  }
+  for (let i = from; i < count; i++) write(i, attr.array, i * 3);
+  attr.clearUpdateRanges();attr.addUpdateRange(from * 3, (count - from) * 3);attr.needsUpdate = true;line.geometry.setDrawRange(0, count);
 }
 // DOM writes only when the value changes: a frame that moves nothing on screen writes nothing,
 // so it adds no mutation and no style recalculation (the markers are placed at every frame).
@@ -594,7 +517,16 @@ export class Map3dView {
   }
 
   // ---- inputs
-  setTrack(doc, {at_ms} = {}) {this.doc = doc && typeof doc === 'object' ? doc : null;this.atMs = at_ms;this.rebuild();}
+  setTrack(doc, {at_ms} = {}) {
+    this.doc = doc && typeof doc === 'object' ? doc : null;this.atMs = at_ms;
+    // The same place and ground: only the track changes (appended to), and what stands on its offset.
+    const origin = this.pickOrigin(), offset = this.offset;
+    if (!this.origin || !origin || this.farFrom(origin) || !this.terrain || this.terrain.placeholder) {this.rebuild();return;}
+    this.updateTrack();if (offset !== this.offset) this.rebuildOverlays();
+    this.rebuildGuide();this.renderLegend();this.renderStatus();this.invalidate();
+  }
+  /** Whether a new origin is far enough from the current one (1.5 km) to place the scene again. */
+  farFrom(origin) {return Math.hypot(...(gpsToLocal([origin[0], origin[1], this.origin[2]], this.origin) || [1e9, 0, 0]).filter((_, i) => i !== 1)) > 1500;}
   setOverlays(list) {this.overlays = Array.isArray(list) ? list.slice(0, MAX_OVERLAYS) : [];this.rebuildOverlays();this.renderLegend();this.invalidate();}
   setStations(list) {this.stations = Array.isArray(list) ? list : [];if (!this.origin) {this.rebuild();return;}this.rebuildStations();this.invalidate();}
   /**
@@ -711,7 +643,7 @@ export class Map3dView {
   async rebuild() {
     if (!this.renderer || this.disposed) return;
     const origin = this.pickOrigin();
-    const moved = !this.origin || !origin || Math.hypot(...(gpsToLocal([origin[0], origin[1], this.origin[2]], this.origin) || [1e9, 0, 0]).filter((_, i) => i !== 1)) > 1500;
+    const moved = !this.origin || !origin || this.farFrom(origin);
     const groundReady = this.terrain && !this.terrain.placeholder;
     if (origin && (moved || !groundReady)) {
       const changed = !this.origin || origin.some((v, i) => v !== this.origin[i]);
@@ -888,39 +820,67 @@ export class Map3dView {
   heightAt(x, z) {return this.terrain ? this.terrain.heightAt(x, z) : 0;}
   local(lat, lon, alt) {return this.origin ? gpsToLocal([lat, lon, alt], this.origin) : null;}
 
-  rebuildTrack() {
-    if (!this.renderer) return;
+  /** The track drawn again from nothing (a new origin, ground, shadow or drop-line choice). */
+  rebuildTrack() {this.clearTrack();this.updateTrack();}
+  clearTrack(keepPath = false) {
     this.trackGroup.children.slice().forEach(c => {this.trackGroup.remove(c);retireTree(c, this.retired);});
-    this.markers = [];this.trackGroup.visible = this.shown('actual_path');
-    if (!this.origin || !this.doc) {this.offset = 0;return;}
-    const points = trackUntil(this.doc, this.atMs), runs = phaseRuns(points, this.doc.phases);
-    const all = runs.flatMap(r => r.points.map(p => this.local(p.latitude, p.longitude, p.altitude_m))).filter(Boolean);
-    this.offset = groundOffset(all, (x, z) => this.heightAt(x, z));
+    this.trackRuns = [];this.marks = null;this.marksKey = '';this.markers = [];this.trackRocket = null;this.offset = 0;
+    if (!keepPath) this.trackPath = null;
+  }
+  /**
+   * The flown track: trajectory-path.js PhasedTrack (the same smooth path as Mission Live's and the
+   * 2D map's), one line per phase run. A reply that only adds points appends to it: each line is
+   * written and uploaded from its first changed vertex on; earlier runs are not touched.
+   */
+  updateTrack() {
+    if (!this.renderer) return;
+    this.trackGroup.visible = this.shown('actual_path');
+    if (!this.origin || !this.doc) {this.clearTrack();return;}
+    const path = this.trackPath ||= new PhasedTrack({frame: {toLocal: (lat, lon, alt) => {const l = this.local(lat, lon, alt);return l && [l[0], -l[2], l[1]];}}});
+    if (path.sync(this.doc, this.atMs) === 'reset') this.clearTrack(true);
+    const runs = path.runs(), dirty = path.spans.map(sp => sp.track.buffer.take().from), drawn = this.trackRuns;
+    // The whole track is lifted so that its lowest sample stands on the ground (terrain.js groundOffset).
+    let low = null;for (const sp of path.spans) for (const q of sp.track.p) if (!low || q[2] < low[2]) low = q;
+    this.offset = low ? groundOffset([[low[0], low[2], -low[1]]], (x, z) => this.heightAt(x, z)) : 0;
+    const drop = d => {for (const o of [d?.line, d?.shadow]) if (o) {this.trackGroup.remove(o);retireTree(o, this.retired);}};
+    runs.forEach((run, k) => {
+      let d = drawn[k];
+      if (d && (d.phase !== run.phase || d.span !== run.span || d.from !== run.from)) {drop(d);d = null;}
+      d = drawn[k] = d || {phase: run.phase, span: run.span, from: run.from, count: 0, line: null, shadow: null};
+      const count = run.to - run.from + 1, start = Math.max(0, Math.min(d.count, dirty[run.span] - run.from)), v = path.spans[run.span].track.buffer.positions;
+      if (count < 2 || (start >= count && d.count === count)) return;
+      const at = (i, out, j) => {const q = (run.from + i) * 3;out[j] = v[q];out[j + 1] = v[q + 2];out[j + 2] = -v[q + 1];};
+      const line = (name, style) => {const l = new T.Line(new T.BufferGeometry(), lineMaterial(style));l.name = name;l.frustumCulled = false;this.trackGroup.add(l);return l;};
+      if (!d.line) {d.line = line('track-' + run.phase, {color: phaseColor(run.phase), opacity: 1});d.line.userData.phase = run.phase;}
+      growLine(d.line, count, start, at);
+      if (this.shadow) growLine(d.shadow ||= line('ground-track', {color: '#0f172a', opacity: 0.45}), count, start, (i, out, j) => {at(i, out, j);out[j + 1] = this.heightAt(out[j], out[j + 2]) + 1.5;});
+      d.count = count;
+    });
+    drawn.splice(runs.length).forEach(drop);
+    for (const d of drawn) if (d.line) d.line.position.y = this.offset;
     this.host.dataset.trackRuns = String(runs.length);this.host.dataset.trackPhases = [...new Set(runs.map(r => r.phase))].join(',');
-    for (const run of runs) {
-      const pos = run.points.flatMap(p => {const l = this.local(p.latitude, p.longitude, p.altitude_m);return l ? [l[0], l[1] + this.offset, l[2]] : [];});
-      if (pos.length < 6) continue;
-      const line = makeLine(pos, {color: phaseColor(run.phase), opacity: 1});line.name = 'track-' + run.phase;line.userData.phase = run.phase;this.trackGroup.add(line);
-      if (this.shadow) {
-        const ground = [];for (let i = 0; i < pos.length; i += 3) ground.push(pos[i], this.heightAt(pos[i], pos[i + 2]) + 1.5, pos[i + 2]);
-        const s = makeLine(ground, {color: '#0f172a', opacity: 0.45});s.name = 'ground-track';this.trackGroup.add(s);
-      }
-    }
-    if (this.dropLines && all.length) {
-      const step = Math.max(1, Math.ceil(points.length / MAX_DROP_LINES)), seg = [];
-      for (let i = 0; i < points.length; i += step) {
-        const l = this.local(points[i].latitude, points[i].longitude, points[i].altitude_m);if (!l) continue;
-        const y = l[1] + this.offset, g = this.heightAt(l[0], l[2]);if (y - g < 20) continue;
-        seg.push(l[0], y, l[2], l[0], g, l[2]);
-      }
-      if (seg.length) {const g = new T.BufferGeometry();g.setAttribute('position', new T.Float32BufferAttribute(seg, 3));const d = new T.LineSegments(g, new T.LineBasicMaterial({color: 0xe2e8f0, transparent: true, opacity: 0.25}));d.name = 'drop-lines';this.trackGroup.add(d);}
-    }
-    const apogee = apogeeOf(this.doc, this.atMs);
-    if (apogee) this.addMarker(this.trackGroup, apogee.latitude, apogee.longitude, apogee.altitude_m, PHASE_COLORS.apogee, `Apogee ${Math.round(apogee.altitude_m - (this.origin?.[2] ?? 0))} m AGL`, {outline: '#0f172a', size: 1.4, name: 'apogee-marker'});
-    // The rocket's last fix and its last movement (for the glyph's direction).
-    const fixes = points.filter(p => validGps([p.latitude, p.longitude, p.altitude_m])).slice(-64)
-      .map(p => this.local(p.latitude, p.longitude, p.altitude_m)).filter(Boolean).map(l => [l[0], l[1] + this.offset, l[2]]);
+    this.updateTrackMarks(path);
+  }
+  /** Drop lines, the apogee and the rocket's last fix (for its glyph and direction) from the track's samples. */
+  updateTrackMarks(path) {
+    const samples = path.spans.flatMap(sp => sp.track.p), apogee = apogeeOf(this.doc, this.atMs);
+    const three = q => [q[0], q[2] + this.offset, -q[1]];
+    const fixes = samples.slice(-64).map(three);
     this.trackRocket = fixes.length ? {position: fixes.at(-1), movement: lastMovement(fixes)} : null;
+    const key = `${samples.length}|${this.offset}|${apogee ? [apogee.latitude, apogee.longitude, apogee.altitude_m] : ''}`;
+    if (key === this.marksKey) return;
+    this.marksKey = key;
+    if (this.marks) {this.trackGroup.remove(this.marks);retireTree(this.marks, this.retired);}
+    this.marks = new T.Group();this.marks.name = 'path-marks';this.trackGroup.add(this.marks);this.markers = [];
+    if (this.dropLines && samples.length) {
+      const step = Math.max(1, Math.ceil(samples.length / MAX_DROP_LINES)), seg = [];
+      for (let i = 0; i < samples.length; i += step) {
+        const [x, y, z] = three(samples[i]), g = this.heightAt(x, z);if (y - g < 20) continue;
+        seg.push(x, y, z, x, g, z);
+      }
+      if (seg.length) {const g = new T.BufferGeometry();g.setAttribute('position', new T.Float32BufferAttribute(seg, 3));const d = new T.LineSegments(g, new T.LineBasicMaterial({color: 0xe2e8f0, transparent: true, opacity: 0.25}));d.name = 'drop-lines';this.marks.add(d);}
+    }
+    if (apogee) this.addMarker(this.marks, apogee.latitude, apogee.longitude, apogee.altitude_m, PHASE_COLORS.apogee, `Apogee ${Math.round(apogee.altitude_m - (this.origin?.[2] ?? 0))} m AGL`, {outline: '#0f172a', size: 1.4, name: 'apogee-marker'});
   }
 
   /** Where the rocket glyph goes: the track's last fix, else the live GPS fix on the ground. */

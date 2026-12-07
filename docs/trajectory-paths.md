@@ -71,3 +71,40 @@ apogee, separation and landing are the station's own observations.
 
 `trajectoryActive({phase, testFire, altitudeAbovePadM, liftoffAltitudeM})` is
 Mission Live's layout rule ([media-and-dashboard.md](media-and-dashboard.md#trajectory)).
+
+## The maps' flight track (`PhasedTrack`)
+
+The map tab's actual path (`GET /api/flight_phases`, and a recording's
+`GET /api/recordings/{id}/replay/trajectory` with the replay cursor) is drawn
+by both maps through `PhasedTrack`, so the 2D map, the 3D map and Mission Live
+show the same curve through the same samples (`tests/map-track-path.test.mjs`):
+
+- **One curve per recorded span.** Each span is a `FlownTrack` (the rules
+  above); a point with `break_before` (a gap in the recording) starts a new
+  one, so the path never joins across a gap. Points without a usable position
+  (`usableTrackPoint`) or out of time order are left out; at most the first
+  `MAX_TRACK_POINTS` (8192) points are drawn.
+- **The station's phases.** `runs()` splits the vertices exactly as
+  `phaseRuns` splits the points: the segment between two samples has the later
+  sample's phase (the station's per-point `phase`, else its `phases`
+  segments), consecutive runs share their boundary vertex, and each run is one
+  line in the phase's colour (`PHASE_COLORS`, the same palette the 2D map
+  carries).
+- **Appended, not rebuilt.** `sync(doc, atMs)` compares the reply with what is
+  drawn: the track drawn plus new points only adds those (`'appended'`: each
+  span's `PathBuffer` rewrites its unconfirmed tail and grows), the same reply
+  changes nothing (`'unchanged'`), and anything else starts again (`'reset'`:
+  another flight, the replay cursor moved back, a thinned track, or new phase
+  segments that recolour a drawn point; the live segment closing does not).
+- **Each map's frame.** The 2D map's `PhasedTrack` uses `localFrame` around the
+  first point and `geoRuns()` gives `[lon, lat]` lists for MapLibre, converting
+  only the vertices written since the last call. The 3D map passes the scene's
+  own frame (`gpsToLocal` around its origin, so the path sits on its terrain)
+  and writes each phase line from its first changed vertex into a growing GPU
+  buffer; earlier runs, the overlays and the stations are not touched. The
+  whole track is lifted so that its lowest sample stands on the ground.
+
+Overlay tracks (flight plans, the live predictor's `predicted_path`, loss of
+signal predictions, search coverage) carry no times, so there is no curve to
+fit: both maps draw them as lines through their points, as Mission Live draws
+a prediction between its points.

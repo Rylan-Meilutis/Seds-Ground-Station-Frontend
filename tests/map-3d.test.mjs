@@ -11,6 +11,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY,
   retireTree, flushRetired, RETIRED_MAX} from '../station_ui/rendering/three/map-3d.js';
 import * as T from '../station_ui/rendering/three/three.module.js';
+import {PhasedTrack} from '../station_ui/rendering/three/trajectory-path.js';
 
 const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-contract/${name}.json`, import.meta.url), 'utf8'));
 
@@ -87,15 +88,16 @@ console.log('PASS overlay styles and legend rows for a mock overlay');
 const source = (d => fs.readdirSync(d).sort().map(f => fs.readFileSync(new URL(f, d), 'utf8')).join(''))(new URL('../static/ground_map/', import.meta.url));
 const start = source.indexOf('const GS26_PHASE_COLORS'), end = source.indexOf('function syncGroundMapFlightTrack');
 const sandbox = {isUsableLatLng: (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0)};
-vm.runInNewContext(source.slice(start, end) + ';this.colors=GS26_PHASE_COLORS;this.fc=flightTrackFeatureCollection;this.at=flightTrackPhaseAt;', sandbox);
+vm.runInNewContext(source.slice(start, end) + ';this.colors=GS26_PHASE_COLORS;this.fc=flightTrackFeatureCollection;', sandbox);
 assert.deepEqual({...sandbox.colors}, {...PHASE_COLORS}, 'the 2D and 3D palettes are the same');
-for (const t of [-1, 0, 10, 20, 300, 301]) assert.equal(sandbox.at(phases, t), phaseAt(phases, t));
-const fc = sandbox.fc(trajectory);
+// The 2D map draws the shared module's PhasedTrack (tests/map-track-path.test.mjs checks the paths).
+const paths2d = new PhasedTrack();paths2d.sync(trajectory);
+const fc = sandbox.fc(trajectory, paths2d);
 const lines = fc.features.filter(f => f.geometry.type === 'LineString');
 assert.deepEqual(Array.from(lines, f => f.properties.phase), runs.map(r => r.phase));
 assert(lines.every(f => f.properties.color === PHASE_COLORS[f.properties.phase]));
 assert.equal(fc.features.filter(f => f.geometry.type === 'Point').length, 1, 'apogee point');
-assert.equal(sandbox.fc(null).features.length, 0);
+assert.equal(sandbox.fc(null, null).features.length, 0);
 console.log('PASS 2D track GeoJSON coloured by phase with the shared palette');
 
 // ---- one-finger orbit turns the way MapLibre rotates: dragging right raises the bearing

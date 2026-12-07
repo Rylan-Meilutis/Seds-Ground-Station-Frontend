@@ -5,6 +5,8 @@
 //! - The flight track with the station's phase segmentation (`GET /api/flight_phases`) feeds
 //!   both views: the 2D map draws it coloured by phase (`setGroundMapFlightTrack` in
 //!   static/ground_map/) and the 3D view (station_ui/rendering/three/map-3d.js) listens for it.
+//!   Both draw the path with the shared module (trajectory-path.js, docs/trajectory-paths.md),
+//!   the same curve as Mission Live's; `track_js` tells the 2D map where that module is.
 //! - In 3D the station's offline terrain (`GET /api/terrain/heightmap`, 12 km at ~94 m, plus
 //!   the inner 3 km again at ~23 m, ~47 m on phones, from the station's deepest DEM zoom there)
 //!   and coverage (`GET /api/terrain/status`) are fetched here, with the app's credentials, and
@@ -264,19 +266,30 @@ fn load_buildings_enabled() -> bool {
     })
 }
 
-fn module_url() -> String {
-    let path = "/assets/three/map-3d.js";
+/// A renderer module's URL: bundled in the native apps, else the station's copy.
+fn asset_url(path: &str) -> String {
     if let Some(local) = crate::native_assets::station_asset_url(path) {
         return local;
     }
     format!("{}{path}", UrlConfig::base_http())
 }
 
-/// The script that hands the flight track to the 2D map (and, through its event, the 3D view).
+fn module_url() -> String {
+    asset_url("/assets/three/map-3d.js")
+}
+
+/// The shared flight path module the 2D map draws the track with (the 3D view imports it itself).
+fn trajectory_path_url() -> String {
+    asset_url("/assets/three/trajectory-path.js")
+}
+
+/// The script that hands the flight track to the 2D map (and, through its event, the 3D view),
+/// with the URL of the path module the 2D map loads on first use.
 pub(crate) fn track_js(track: &FlightTrack) -> String {
     let json = serde_json::to_string(track).unwrap_or_else(|_| "null".into());
+    let path_url = serde_json::to_string(&trajectory_path_url()).unwrap_or_else(|_| "\"\"".into());
     format!(
-        "(function(){{try{{window.__gs26_flight_track={json};if(typeof window.setGroundMapFlightTrack===\"function\"){{window.setGroundMapFlightTrack(window.__gs26_flight_track);}}}}catch(e){{console.warn(\"setGroundMapFlightTrack threw:\",e);}}}})();"
+        "(function(){{try{{window.__gs26_trajectory_path_url={path_url};window.__gs26_flight_track={json};if(typeof window.setGroundMapFlightTrack===\"function\"){{window.setGroundMapFlightTrack(window.__gs26_flight_track);}}}}catch(e){{console.warn(\"setGroundMapFlightTrack threw:\",e);}}}})();"
     )
 }
 
@@ -956,6 +969,10 @@ mod tests {
         let js = track_js(&track);
         assert!(
             js.contains("window.setGroundMapFlightTrack(") && js.contains("\"phase\":\"boost\"")
+        );
+        assert!(
+            js.contains("window.__gs26_trajectory_path_url=") && js.contains("trajectory-path.js"),
+            "the 2D map is told where the shared path module is"
         );
         let js = view_js(true, false);
         assert!(js.contains("setMapViewMode(el,'3d'") && js.contains("map-3d.js"));

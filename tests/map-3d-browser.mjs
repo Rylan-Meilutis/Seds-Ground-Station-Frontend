@@ -105,6 +105,14 @@ try{
  view.setTrack(${JSON.stringify(trajectory)});
  await wait(()=>view.renderCount>drawn);
  checks.trackUpdateKeepsPrograms=[...programs].every(p=>view.renderer.info.programs.includes(p))&&view.retired.length===0;
+ // A grown track is appended to (trajectory-path.js PhasedTrack): the earlier runs keep their lines
+ // untouched, the newest run's line grows in place, a new phase adds its line.
+ const trackLines=()=>Object.fromEntries(view.trackGroup.children.filter(c=>c.name.startsWith('track-')).map(c=>[c.name,c]));
+ view.setTrack(${JSON.stringify({...trajectory, points: trajectory.points.slice(0, 90)})});
+ const early=trackLines(),earlyDrogue=early['track-drogue']?.geometry.drawRange.count||0,earlyPad=early['track-pad']?.geometry;
+ view.setTrack(${JSON.stringify(trajectory)});
+ const grown=trackLines();
+ checks.trackAppends=!early['track-landed']&&['track-pad','track-boost','track-coast','track-drogue'].every(n=>early[n]&&early[n]===grown[n])&&grown['track-pad'].geometry===earlyPad&&grown['track-drogue'].geometry.drawRange.count>earlyDrogue&&!!grown['track-landed']&&host.dataset.trackPhases==='pad,boost,coast,drogue,landed';
  const wpos=o=>{const p=new o.position.constructor();o.getWorldPosition(p);return p;},standY=(x,z)=>{const a=view.standAt(x,z);return Math.max(a.ground,view.buildings.roofShown(a.roof)?a.roof.height:-Infinity);};
  const pad=view.stationGroup.getObjectByName('pad-marker');checks.padOnTerrain=Math.abs(wpos(pad).y-1.5-standY(0,0))<1e-6&&pad.geometry.type==='RingGeometry';
  // A served pad moves the ring there and labels it with the station badge (saved style).

@@ -806,6 +806,58 @@ export const LOCATE_ICONS = Object.freeze({idle: LOCATE_ICON_IDLE, follow: LOCAT
 /** Following: white on a solid blue button with a light ring, in light and dark themes alike. */
 export const LOCATE_ACTIVE_BACKGROUND = '#1d4ed8', LOCATE_ACTIVE_TEXT = '#ffffff', LOCATE_ACTIVE_RING = '#93c5fd';
 
+// ---- the 3D map's camera and follow mode, and the view kept across the 2D/3D switch (map-3d.js)
+/** The tilt range: from nearly straight down to nearly level (radians from straight down). */
+export const PHI_MIN = 0.12, PHI_MAX = 1.52;
+export const normalizeDeg = d => ((d % 360) + 360) % 360;
+/** The camera's compass bearing (the direction it looks, degrees from north) for an orbit angle. */
+export function bearingOfTheta(theta) {return normalizeDeg(theta * 180 / Math.PI - 90);}
+export function thetaOfBearing(bearing) {return Math.PI / 2 + bearing * Math.PI / 180;}
+export const clampPhi = phi => Math.max(PHI_MIN, Math.min(PHI_MAX, phi));
+/**
+ * Mouse turn and tilt: dragging right raises the bearing, as MapLibre's rotate does, so the ground
+ * under the cursor follows it; dragging down tilts the view towards straight down.
+ */
+export function orbitAngles(theta, phi, dx, dy) {
+  return {theta: theta + dx * ORBIT_RAD_PER_PX, phi: clampPhi(phi - dy * TILT_RAD_PER_PX)};
+}
+/** Two fingers sliding together by dy pixels (up is negative): up tilts towards the horizon. */
+export function tiltAngle(phi, dy) {return clampPhi(phi - dy * TILT_RAD_PER_PX);}
+
+/** The camera distance kept within what the view can show (80 m to 250 km). */
+export const clampDistance = d => Math.max(80, Math.min(250000, d));
+/** The locate button's next mode: off -> follow -> heading up (when a compass can answer) -> off. */
+export function nextFollowMode(mode, compass) {
+  if (mode === 'follow') return compass ? 'user-up' : 'idle';
+  return mode === 'user-up' ? 'idle' : 'follow';
+}
+/** What the locate button says in each mode (its label and tooltip). */
+export function locateLabel(mode, compass) {
+  if (mode === 'user-up') return 'Following your location, heading up. Tap to stop following';
+  if (mode === 'follow') return compass ? 'Following your location. Tap for heading up' : 'Following your location. Tap to stop following';
+  return 'Not following your location. Tap to follow';
+}
+
+// ---- keeping the view across the 2D/3D switch
+/** MapLibre's ground resolution (512 px tiles): metres per pixel at a latitude and zoom. */
+export function metresPerPixel(lat, zoom) {return 40075016.686 * Math.cos(lat * Math.PI / 180) / (512 * 2 ** zoom);}
+/** The camera distance that shows the ground at the target at the 2D map's scale for that zoom. */
+export function distanceForZoom(zoom, lat, heightPx, fovDeg = 50) {
+  return metresPerPixel(lat, zoom) * heightPx / (2 * Math.tan(fovDeg * Math.PI / 360));
+}
+/** The 2D zoom with the ground scale the 3D camera shows at its target. */
+export function zoomForDistance(distance, lat, heightPx, fovDeg = 50) {
+  return Math.log2(40075016.686 * Math.cos(lat * Math.PI / 180) * heightPx / (512 * 2 * Math.tan(fovDeg * Math.PI / 360) * distance));
+}
+const FOLLOW_MODES = new Set(['idle', 'follow', 'user-up']);
+/** A view state is {lat, lon, zoom, bearing, follow} (the 2D map's, or this view's); null when unusable. */
+export function normalizeViewState(state) {
+  if (!state || typeof state !== 'object') return null;
+  const lat = Number(state.lat), lon = Number(state.lon), zoom = Number(state.zoom), bearing = Number(state.bearing);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || !Number.isFinite(zoom)) return null;
+  return {lat, lon, zoom, bearing: Number.isFinite(bearing) ? normalizeDeg(bearing) : 0, follow: FOLLOW_MODES.has(state.follow) ? state.follow : 'idle'};
+}
+
 /**
  * The gesture handling of the 3D map, on `el`, for any view that provides these steps (screen
  * points are client pixels, `rect` the element's box read when the gesture started):

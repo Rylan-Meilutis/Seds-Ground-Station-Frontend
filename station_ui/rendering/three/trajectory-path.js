@@ -23,6 +23,8 @@
 //                between deliveries, so the path grows smoothly instead of in steps.
 // TrajectoryModel the station's programme trajectory (GET /api/media-assets/program/state
 //                `trajectory`, docs/backend-contract.md): stages, tracks, events, the prediction.
+// PhasedTrack    the maps' flight track (GET /api/flight_phases, the replay trajectory): FlownTracks
+//                split into the station's phase runs, appended to as the track grows (2D and 3D map).
 
 const R_EARTH = 6378137;
 const D2R = Math.PI / 180;
@@ -443,5 +445,138 @@ export class TrajectoryModel {
       if (pos) out.push({id: 'predicted:' + stage + ':' + e.kind, kind: e.kind, label: 'Predicted ' + label(e.kind).toLowerCase(), stage_id: stage, state: 'predicted', t_ms: e.t_ms, pos});
     }
     return out;
+  }
+}
+
+// ---- the maps' flight track (GET /api/flight_phases, GET /api/recordings/{id}/replay/trajectory):
+// the station's phase segmentation, drawn as the same smooth path as Mission Live's (FlownTrack).
+
+/** The station's phase palette (docs/backend-contract.md), the same on the 2D and the 3D map. */
+export const PHASE_COLORS = Object.freeze({pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
+export const PHASE_LABELS = Object.freeze({pad: 'Pad', boost: 'Powered ascent', coast: 'Coast', apogee: 'Apogee', drogue: 'Drogue descent', main: 'Main descent', landed: 'Landed', unknown: 'Unknown'});
+export const PHASE_ORDER = Object.freeze(['pad', 'boost', 'coast', 'apogee', 'drogue', 'main', 'landed']);
+/** The most points of a track a map draws (the first ones). */
+export const MAX_TRACK_POINTS = 8192;
+export function phaseColor(phase) { return PHASE_COLORS[phase] || PHASE_COLORS.unknown; }
+
+/** The phase at t: [start_ms, end_ms) segments; the last also holds its end; null before the first. */
+export function phaseAt(phases, t) {
+  if (!Array.isArray(phases) || !finite(t)) return null;
+  let found = -1;
+  for (let i = 0; i < phases.length; i++) if (phases[i] && phases[i].start_ms <= t) found = i; else break;
+  if (found < 0) return null;
+  const s = phases[found], last = found === phases.length - 1;
+  if (finite(s.end_ms) && (t > s.end_ms || (t === s.end_ms && !last))) return null;
+  return s.phase;
+}
+
+/** A point's phase: the station's per-point phase, else the segment it falls in, else unknown. */
+export function pointPhase(point, phases) { return (typeof point?.phase === 'string' && point.phase) || phaseAt(phases, point?.timestamp_ms) || 'unknown'; }
+
+/** Whether a track point has a position to draw: latitude, longitude and altitude in range. */
+export function usableTrackPoint(p) {
+  const lat = p?.latitude, lon = p?.longitude, alt = p?.altitude_m;
+  return finite(lat) && finite(lon) && finite(alt) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && alt >= -20000 && alt <= 1e7;
+}
+
+/** Contiguous runs of one phase over the points; consecutive runs share their boundary point so the
+ * line is unbroken, and a point with `break_before` (a gap in the recording) starts a new run. */
+export function phaseRuns(points, phases) {
+  const runs = [];
+  for (const p of (Array.isArray(points) ? points : []).slice(0, MAX_TRACK_POINTS)) {
+    if (!usableTrackPoint(p)) continue;
+    const phase = pointPhase(p, phases), last = runs[runs.length - 1];
+    if (p.break_before === true && last) { runs.push({phase, points: [p]}); continue; }
+    if (last && last.phase === phase) last.points.push(p);
+    else runs.push({phase, points: last ? [last.points[last.points.length - 1], p] : [p]});
+  }
+  return runs;
+}
+
+/** The track up to the replay cursor (all of it when at_ms is not a number). */
+export function trackUntil(doc, atMs) {
+  const points = Array.isArray(doc?.points) ? doc.points : [];
+  return finite(atMs) ? points.filter(p => p?.timestamp_ms <= atMs) : points;
+}
+
+/** The apogee position: the station's apogee event (positioned), else none. */
+export function apogeeOf(doc, atMs) {
+  const e = (Array.isArray(doc?.events) ? doc.events : []).find(x => x?.kind === 'apogee' && finite(x.latitude) && finite(x.longitude) && finite(x.altitude_m));
+  return e && (!finite(atMs) || e.t_ms <= atMs) ? e : null;
+}
+
+const pointKey = p => p ? `${p.timestamp_ms}|${p.latitude}|${p.longitude}|${p.altitude_m}|${p.phase ?? ''}|${p.break_before === true}` : '';
+
+/** The station's flight track as the maps draw it: a FlownTrack per recorded span (a point with
+ * `break_before` starts a new one), split into runs of one phase exactly as phaseRuns splits the
+ * points. Feed it every reply (sync): a reply that is the track drawn plus new points only adds
+ * those (each span's PathBuffer rewrites its unconfirmed tail and grows at its end); anything else
+ * (another flight, a replay cursor moved back, a thinned track, a drawn point's phase changed)
+ * starts again. `frame` maps (lat, lon, alt) to [e, n, u] metres; without one it is localFrame
+ * around the first point. Points out of time order are left out. */
+export class PhasedTrack {
+  constructor({frame = null, track = {}} = {}) { this.fixedFrame = frame; this.options = track; this.version = 0; this.reset(); }
+  reset() {
+    this.frame = this.fixedFrame; this.spans = []; this.consumed = 0; this.phaseOf = [];
+    this.firstKey = ''; this.lastKey = ''; this.phasesKey = ''; this.version++;
+  }
+  /** Takes a reply ({points, phases}) and the replay cursor: 'unchanged', 'appended' or 'reset'
+   * (everything drawn before is gone; a renderer draws the spans again). */
+  sync(doc, atMs) {
+    const points = trackUntil(doc, atMs), phases = doc?.phases;
+    const n = Math.min(points.length, MAX_TRACK_POINTS);
+    const phasesKey = JSON.stringify(Array.isArray(phases) ? phases : null);
+    let reset = false;
+    if (this.consumed) {
+      reset = n < this.consumed || pointKey(points[0]) !== this.firstKey || pointKey(points[this.consumed - 1]) !== this.lastKey;
+      // New phase segments (the live segment closing) recolour the drawn path only when they move a drawn point.
+      for (let i = 0; !reset && phasesKey !== this.phasesKey && i < this.consumed; i++) reset = pointPhase(points[i], phases) !== this.phaseOf[i];
+    }
+    if (reset) this.reset();
+    this.phasesKey = phasesKey;
+    if (n === this.consumed) return reset ? 'reset' : 'unchanged';
+    for (let i = this.consumed; i < n; i++) this.#add(points[i], pointPhase(points[i], phases));
+    this.consumed = n; this.firstKey = pointKey(points[0]); this.lastKey = pointKey(points[n - 1]);
+    this.version++;
+    return reset ? 'reset' : 'appended';
+  }
+  #add(p, phase) {
+    this.phaseOf.push(phase);
+    if (!usableTrackPoint(p) || !finite(p.timestamp_ms)) return;
+    this.frame ||= localFrame({lat: p.latitude, lon: p.longitude, alt_m: p.altitude_m});
+    const pos = this.frame.toLocal(p.latitude, p.longitude, p.altitude_m);
+    if (!Array.isArray(pos)) return;
+    let span = this.spans[this.spans.length - 1];
+    if (!span || p.break_before === true) this.spans.push(span = {track: new FlownTrack(this.options), phases: [], geo: []});
+    if (span.track.length && p.timestamp_ms <= span.track.endT) return;
+    if (span.track.add({t_ms: p.timestamp_ms, pos, vel: sampleVelocity(p)}) === 'appended') span.phases.push(phase);
+  }
+  /** Samples drawn, over all spans. */
+  get sampleCount() { return this.spans.reduce((n, s) => n + s.track.length, 0); }
+  /** Runs of one phase: {phase, span, from, to}, vertex indices into spans[span].track.buffer (`to`
+   * included). Consecutive runs of a span share their boundary vertex; the segment between two
+   * samples has the later sample's phase. A run of one vertex draws nothing but names its phase. */
+  runs() {
+    const out = [];
+    this.spans.forEach((span, si) => {
+      const seg = span.track.segStart;
+      let run = null;
+      span.phases.forEach((phase, i) => {
+        if (run && run.phase === phase) { run.to = seg[i]; return; }
+        run = run ? {phase, span: si, from: seg[i - 1], to: seg[i]} : {phase, span: si, from: seg[0], to: seg[0]};
+        out.push(run);
+      });
+    });
+    return out;
+  }
+  /** The runs as [lon, lat] lists (GeoJSON's order) through the frame: {phase, coordinates}. Only the
+   * vertices written since the last call are converted (this takes the spans' buffers' changes). */
+  geoRuns() {
+    for (const span of this.spans) {
+      const buf = span.track.buffer, {from, count} = buf.take(), p = buf.positions;
+      span.geo.length = Math.min(span.geo.length, from, count);
+      for (let i = span.geo.length; i < count; i++) { const g = this.frame.toGeo(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); span.geo.push([g.lon, g.lat]); }
+    }
+    return this.runs().map(r => ({phase: r.phase, coordinates: this.spans[r.span].geo.slice(r.from, r.to + 1)}));
   }
 }
