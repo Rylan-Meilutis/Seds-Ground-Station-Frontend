@@ -692,7 +692,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | POST | `/api/recovery/reached` | `{launch_session}` → `Event` | recovery marker | send_commands | M |
 | GET | `/api/recovery/export.{kind}` | `kind` = `csv` or `json`: `/api/recovery/export.csv`, `/api/recovery/export.json` | Recordings → exports | view_data | M |
 | GET | `/api/flight_review/live` | → `LiveReview`; the simulated marking below | Flight review | view_data | M |
-| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview`; the simulated marking below | Flight review; flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
+| GET | `/api/flight_review/recording/{id}` | query `from_ms`, `to_ms` (optional window) → `RecordingReview`; the simulated marking below; without a window also `prediction_accuracy` (below; left out, not null, for a window) | Flight review (its "Prediction accuracy" section); flight replay events (`flight.events`, `flight.apogee`) | view_data | M |
 | GET | `/api/flight_review/recording/{id}/{kind}` | `kind` = `motor_export` or `flight_export`; query `from_ms`, `to_ms` (optional window), `raster` (default `true`; `false` leaves the PNG charts and PDF report out; the UI does not send it, and an offline replay answers as the station does with `false`); ZIP | Flight review | view_data | M |
 | GET | `/api/burn_reports` | → `List` | Burn reports | view_data | M |
 | GET | `/api/burn_reports/{id}` | → `Report`: the computed motor data, including `tank_psi_max`, `environment` `{fill_kg, tank_psi_at_ignition, n2o_temp_c, n2o_temp_source, ambient_c, ambient_pa, ambient_source}`, `phases` (see "Burn phases" below), `coverage.htfp_sd`/`htfp_rows` and `coverage.htfp_live`/`htfp_live_rows` (the HTFP live stream `HTFP_LIVE`: the lowest-priority load-cell source and the HTFP PT trace until the HTFP SD file is merged), `kg50_absent` (no calibrated KG50: thrust from KG1000 alone, `fill_at_ignition_kg`, `fill_after_kg`, `propellant_consumed_kg`, `isp_s`, the O/F split, `environment.fill_kg` and `predicted` null; flag `kg50_absent`), `trace_sources` `{kg1000, kg50, tank, chamber}` (each a list of `daq_sd\|htfp_sd\|daq_telemetry\|valve_board_telemetry\|htfp_live`; the view shows it as "Trace sources"), `tank_pressure_source` `{source: valve_board\|htfp\|none, reason, valve_board, htfp, secondary, tank_pt_suspect}` (health `healthy\|absent\|disabled_at_source\|sensor_fault\|railed\|floating\|flat`) and `tank_secondary_curve` (one tank PT per fire, the same rule and fields as the live ingest's `tank_pressure_source`; the capture manifest's `details.tank_pressure_source` repeats it and the Recordings panel shows it), `chamber_pressure_source` `{source: daq\|htfp\|none, reason, daq, htfp, secondary, chamber_pt_suspect}` (health `healthy\|absent\|not_installed\|disabled_at_source\|no_signal\|over_range\|invalid`) and `chamber_secondary_curve` (one chamber PT per fire: the DAQ's when installed and healthy, else the HTFP PT in its `chamber` role; `chamber`/`chamber_curve` come from the chosen one; `details.chamber_pressure_source` repeats it; the burn report view and the Recordings panel show it as the tank source is shown) ; `measured_thrust_source`, `measured_thrust_label` and `comparison` (the model prediction against the measured burn: total impulse, burn time, liquid and vapour burn, transition, peak thrust, each with `error` and `error_pct`; `predicted` also carries `liquid_burn_s`, `vapor_burn_s`, `transition_s`) | Burn reports; the Motor & flight tab (`/api/flight_review/...` carries the same `report`); both show the measured-thrust label and the comparison table | view_data | M |
@@ -711,6 +711,31 @@ never makes data simulated, so a HITL review on hardware has all of them false a
 notice. The UI renders the flags, the notice and the label as given and never checks
 a mode id for them (it shows the raw `mode` when `mode_label` is empty). Burn reports
 and fire archive entries carry `simulated` decided the same way.
+
+**Prediction accuracy** (GroundStation26 `backend/src/flight_review/accuracy.rs`,
+`docs/apogee-planner.md` section 10, `docs/live-prediction.md` "History";
+`src/telemetry_dashboard/flight/prediction_accuracy_view.rs`). A whole-recording
+`RecordingReview` carries `prediction_accuracy`: the live predictor's recorded stages
+matched to the flight by the station (by `flight_id` and time) and compared with the
+review's actuals, or in a test fire the burn report's motor comparison. Fields: `kind`
+(`flight` \| `motor`), `title`, `status` (`compared` \| `no_history` \| `no_match` \|
+`no_prediction`), `status_label` (shown as given), `flight_ids`, `records_matched`,
+`time_zero_ms`, `time_zero_label`, `actual` `{apogee_m, apogee_source, max_speed_mps,
+max_speed_source, landing_lat_deg, landing_lon_deg, landing_source}` (null: shown "not
+recorded"), `columns` `[{id, label, unit}]`, `stages` and `refinements` (rows `{record_id,
+stage, label, seq, created_ms, t_s, detail, metrics: [{id, label, unit, predicted,
+actual, error, error_pct, note}], landing: {predicted_lat_deg, predicted_lon_deg,
+distance_m, bearing_deg, note}}`; `error` = actual − predicted; `note` is the station's
+reason where there is no error), `apogee_chart` `{title, unit, x_label, points: [{t_s,
+value, stage, label, before_launch}], actual, actual_label}`, `landing_plot` `{title,
+reference, actual, pad, predicted: [{label, stage, lat_deg, lon_deg, east_m, north_m}]}`,
+`motor` `{prediction_label, measured_label, rows}` (the `ComparisonRow` list) and
+`notes`. The UI computes no error and fills in no actual: it renders the per-stage and
+in-flight tables (the columns as labelled), the apogee chart (points before the launch
+in a left panel in minutes, the rest in seconds, the actual apogee as a dashed reference
+line when not null) and the landing plot (east/north metres around the station's
+reference). Fixtures: `flight-review/prediction-accuracy` (a whole flight-capture
+review), `flight-review/prediction-accuracy-test-fire`.
 
 **Burn phases** (GroundStation26 `docs/apogee-planner.md` 8.1). `phases` on a burn report
 or an archived fire: `detector_version`; times in s from the ignition reference

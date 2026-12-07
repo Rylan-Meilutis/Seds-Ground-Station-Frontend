@@ -5,6 +5,10 @@
 //! recording from `/api/flight_review/recording/{id}`, with the motor and
 //! flight export bundles.
 //!
+//! A whole-recording review also renders the station's prediction accuracy
+//! (`prediction_accuracy_view`): its recorded prediction stages against the
+//! flight, or the motor prediction against a test fire's burn.
+//!
 //! The station decides what is SIMULATED (`simulated`, `motor_simulated`,
 //! `flight_simulated`), the notice text (`simulated_notice`) and the mode's
 //! name (`mode_label`); this view renders them as given and never decides
@@ -181,6 +185,8 @@ pub(crate) struct RecordingReview {
     pub data_to_ms: Option<i64>,
     pub motor: Option<MotorView>,
     pub flight: Option<FlightSummary>,
+    /// Whole-recording reviews only (the station leaves it out of a custom window).
+    pub prediction_accuracy: Option<super::prediction_accuracy_view::PredictionAccuracy>,
 }
 
 pub(crate) fn recording_path(id: &str) -> String {
@@ -864,7 +870,7 @@ pub(crate) fn ExportControls(
         div { "data-review-export": "{recording}", style: "display:grid;gap:6px;border-top:1px solid {theme.border_soft};padding-top:8px;",
             strong { "Export" }
             p { style: "margin:0;color:{theme.text_muted};font-size:12px;",
-                "Motor bundle: thrust curve, KG50/KG1000 raw and calibrated, chamber and tank PT, temperatures, valve events, merged DAQ SD data, charts (SVG, PNG), the computed values (JSON + text) and an HTML/PDF report. Flight bundle: the events table, altitude/velocity/GPS data and plots. Times in UTC." }
+                "Motor bundle: thrust curve, KG50/KG1000 raw and calibrated, chamber and tank PT, temperatures, valve events, merged DAQ SD data, charts (SVG, PNG), the computed values (JSON + text) and an HTML/PDF report. Flight bundle: the events table, altitude/velocity/GPS data and plots, and (default range) the prediction accuracy when the station has prediction history for the flight. Times in UTC." }
             label { style: "display:flex;gap:6px;align-items:center;",
                 input { r#type: "checkbox", checked: whole(), onchange: move |e| whole.set(e.checked()) }
                 if default_from_ms.is_some() { "Default range (motor: the burn window; flight: Launch to touchdown)" } else { "Whole recording" }
@@ -920,6 +926,9 @@ pub(crate) fn RecordingReviewView(
                             p { role: "status", "No motor or flight data in this recording." }
                         }
                         ReviewSections { theme: theme.clone(), show_motor: r.motor.is_some(), show_flight: r.flight.is_some(), igt: r.integrated_ground_test, motor_simulated: r.motor_simulated, flight_simulated: r.flight_simulated, motor: r.motor.clone(), flight: r.flight.clone() }
+                        if let Some(a) = r.prediction_accuracy.clone() {
+                            super::prediction_accuracy_view::PredictionAccuracySection { accuracy: a, theme: theme.clone() }
+                        }
                         if r.motor.is_some() || r.flight.is_some() {
                             ExportControls { key: "{r.id}", theme: theme.clone(), recording: r.id.clone(), default_from_ms: default_from, default_to_ms: default_to, motor: r.motor.is_some(), flight: r.flight.is_some() }
                         }

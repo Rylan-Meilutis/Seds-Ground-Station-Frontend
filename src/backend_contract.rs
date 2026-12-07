@@ -79,6 +79,10 @@ pub(crate) const COVERED: &[&str] = &[
     "los-prediction/simulate",
     // map_3d.rs: the live track, the recorded trajectory and terrain, with phases.
     "flight-phases/live",
+    // A whole-recording review's prediction accuracy (flight and test fire),
+    // rendered by flight/prediction_accuracy_view_tests.rs.
+    "flight-review/prediction-accuracy",
+    "flight-review/prediction-accuracy-test-fire",
     "network-diagnostics/fc-health-card",
     // backend_contract_tests.rs `link_health_decodes_and_covers_the_diagram_bindings`.
     "network-topology/link-health",
