@@ -43,6 +43,7 @@ pub const FULL_APP_ONLY: &[&str] = &[
     "RecoverStation",
     "IgtEnter",
     "IgtLivePyro",
+    "IgtThrust",
     "RadioRejectTest",
 ];
 

@@ -683,3 +683,32 @@ fn simulated_track_grows_until_gps_switches_back_to_real() {
     assert!(sim_track::points().is_empty());
     sim_track::reset_for_test();
 }
+
+#[test]
+fn thrust_source_is_ticketed_and_its_stream_rows_show_as_given() {
+    assert!(ticket_only("IgtThrust"));
+    assert_eq!(prepare_action("IgtThrust"), Some("enter_thrust"));
+    let s = status(json!({
+        "supported": true, "fc_mode": "sim",
+        "thrust_stream": {"state": "fallback", "state_label": "Fallback: predicted curve", "level": "warning",
+            "rows": [{"label": "Thrust stream", "value": "Fallback: predicted curve", "level": "warning"},
+                     {"label": "FC acked batch", "value": "41 (of 44 sent)", "level": "info"},
+                     {"label": "Odd\u{7}", "value": "x", "level": "bogus"}]}
+    }));
+    let stream = s.thrust_stream.clone().unwrap();
+    assert_eq!(stream.state, "fallback");
+    let rows = stream.display_rows();
+    assert_eq!(
+        rows[0],
+        (
+            "Thrust stream".into(),
+            "Fallback: predicted curve".into(),
+            "warning"
+        )
+    );
+    assert_eq!(rows[1].1, "41 (of 44 sent)");
+    // control characters dropped, unknown levels shown as info
+    assert_eq!(rows[2], ("Odd".into(), "x".into(), "info"));
+    // an older station sends none
+    assert!(status(json!({"supported": true})).thrust_stream.is_none());
+}

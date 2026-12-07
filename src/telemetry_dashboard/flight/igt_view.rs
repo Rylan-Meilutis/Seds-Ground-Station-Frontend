@@ -46,6 +46,11 @@ const BANNER_CSS: &str = "
 .gs26-igt-chip[data-pyro=\"live\"]{background:repeating-linear-gradient(135deg,#facc15 0 10px,#111 10px 20px);color:#fff;border:2px solid #facc15;text-shadow:0 0 3px #000,0 0 3px #000;font-size:13px;font-weight:900;animation:gs26-igt-live 1s steps(2,start) infinite;}
 .gs26-igt-banner[data-pyro=\"live\"]{border-color:#facc15;box-shadow:0 0 0 3px #111,0 0 0 6px #facc15;}
 .gs26-igt-banner p{margin:0;font-size:12px;}
+.gs26-igt-stream{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 10px;margin:0;padding:6px 8px;border-radius:8px;background:#7f1d1d;font-size:12px;min-width:0;}
+.gs26-igt-stream dt{font-weight:800;}
+.gs26-igt-stream dd{margin:0;min-width:0;overflow-wrap:anywhere;}
+.gs26-igt-stream dd[data-level=\"warning\"]{color:#fde68a;font-weight:900;}
+.gs26-igt-stream dd[data-level=\"ok\"]{color:#bbf7d0;}
 .gs26-igt-fault{padding:4px 8px;border-radius:6px;background:#fff;color:#991b1b;font-weight:900;}
 .gs26-igt-image-notice{flex-shrink:0;margin:0 0 8px;padding:8px 12px;border-radius:8px;box-sizing:border-box;min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4;}
 .gs26-igt-image-notice[data-level=\"warning\"]{border:2px solid #f59e0b;background:#451a03;color:#fde68a;font-weight:800;}
@@ -54,6 +59,25 @@ const BANNER_CSS: &str = "
 @keyframes gs26-igt-live{50%{filter:brightness(1.6);}}
 @media (prefers-reduced-motion: reduce){.gs26-igt-chip[data-pyro=\"live\"]{animation:none;}}
 ";
+
+/// The thrust source's stream status (station rows, shown as given).
+#[component]
+fn ThrustStreamRows(stream: igt::ThrustStream) -> Element {
+    let rows = stream.display_rows();
+    if rows.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        dl { class: "gs26-igt-stream", "data-igt-thrust-stream": "{stream.state}", "aria-label": "Thrust stream",
+            for (index, (label, value, level)) in rows.into_iter().enumerate() {
+                div { key: "{index}", style: "display:contents;",
+                    dt { "{label}" }
+                    dd { "data-level": level, "{value}" }
+                }
+            }
+        }
+    }
+}
 
 /// The FC image warning or note, in any station mode.
 #[component]
@@ -129,6 +153,9 @@ pub(in crate::telemetry_dashboard) fn IgtBanner() -> Element {
             for note in b.notes.iter() {
                 p { key: "{note}", "{note}" }
             }
+            if let Some(stream) = status.as_ref().and_then(|s| s.thrust_stream.clone()) {
+                ThrustStreamRows { stream }
+            }
         }
     }
 }
@@ -140,6 +167,10 @@ pub(in crate::telemetry_dashboard) fn IgtBanner() -> Element {
 /// What the operator reads after a ticketed request.
 pub(super) fn outcome_message(cmd: &str, result: &Result<(), String>) -> String {
     match (cmd, result) {
+        (igt::THRUST, Ok(())) => {
+            "Thrust ground test requested. The station uploads the vehicle and curve; wait for FC IGT Ready."
+                .into()
+        }
         (igt::ENTER, Ok(())) => {
             "Ground test requested. The FC validates its SD-card CSVs; wait for FC IGT Ready."
                 .into()
@@ -209,7 +240,14 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     let mut typed = use_signal(String::new);
     let mut result = use_signal(String::new);
     let live = cmd == igt::LIVE_PYRO;
-    let cmd: &'static str = if live { igt::LIVE_PYRO } else { igt::ENTER };
+    let thrust = cmd == igt::THRUST;
+    let cmd: &'static str = if live {
+        igt::LIVE_PYRO
+    } else if thrust {
+        igt::THRUST
+    } else {
+        igt::ENTER
+    };
     let reason = if inhibited {
         Some("Actions Disabled is on (header toggle).".to_string())
     } else {
@@ -219,11 +257,15 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     let phrase_ok = igt::live_pyro_phrase_ok(&typed.read());
     let (title, lines): (&str, &[&str]) = if live {
         (igt::LIVE_PYRO_TITLE, &igt::LIVE_PYRO_LINES)
+    } else if thrust {
+        (igt::THRUST_TITLE, &igt::THRUST_LINES)
     } else {
         (igt::ENTER_TITLE, &igt::ENTER_LINES)
     };
     let dialog_id = if live {
         "gs26-igt-live-pyro-confirm"
+    } else if thrust {
+        "gs26-igt-thrust-confirm"
     } else {
         "gs26-igt-enter-confirm"
     };
@@ -235,9 +277,9 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
     rsx! {
         div { class: "gs26-igt-control gs26-action-cell", "data-igt-action": cmd,
             button { r#type: "button", class: button_class, "data-dispatch-command": cmd, disabled,
-                title: reason.clone().unwrap_or_else(|| if live { "Arm the real drogue and main charges for this test (Admin, typed confirmation). Default is DRY-RUN.".into() } else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch. Pyros stay DRY-RUN.".into() }),
+                title: reason.clone().unwrap_or_else(|| if live { "Arm the real drogue and main charges for this test (Admin, typed confirmation). Default is DRY-RUN.".into() } else if thrust { "Put the FC into ground-test mode driven by the stand's measured thrust over the radio. Pyros stay DRY-RUN.".into() } else { "Put the FC into ground-test mode: it validates its SD-card flight and replays it after Launch. Pyros stay DRY-RUN.".into() }),
                 onclick: move |_| { result.set(String::new()); typed.set(String::new()); confirming.set(true); },
-                span { class: "gs26-action-name", if live { "LIVE PYRO…" } else { "Enter ground test…" } }
+                span { class: "gs26-action-name", if live { "LIVE PYRO…" } else if thrust { "Enter ground test (thrust)…" } else { "Enter ground test…" } }
                 span { class: "gs26-action-badge", "data-empty": if !disabled { "true" }, "Disabled" }
             }
             if let Some(reason) = reason.clone() { span { class: "gs-disabled-reason", "data-disabled-reason": "", hidden: true, "Unavailable: {reason}" } }
@@ -295,7 +337,7 @@ pub(in crate::telemetry_dashboard) fn IgtTicketControl(
                                     typed.set(String::new());
                                 });
                             },
-                            if sending() { "Sending…" } else if live { "Arm LIVE PYRO" } else { "Enter ground test" }
+                            if sending() { "Sending…" } else if live { "Arm LIVE PYRO" } else if thrust { "Enter ground test (thrust)" } else { "Enter ground test" }
                         }
                     }
                 }

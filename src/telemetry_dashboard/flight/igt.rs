@@ -20,13 +20,16 @@ pub(crate) const CONFIRM_PATH: &str = "/api/igt/confirm";
 /// Ticket-only actions: the plain command path refuses them.
 pub(crate) const ENTER: &str = "IgtEnter";
 pub(crate) const LIVE_PYRO: &str = "IgtLivePyro";
+/// Enter with the stand's thrust streamed to the FC (integrated ground test
+/// only); ticketed like Enter.
+pub(crate) const THRUST: &str = "IgtThrust";
 /// Plain command path (with `IgtDryRun`, which needs no dialog).
 pub(crate) const EXIT: &str = "IgtExit";
 pub(crate) const BANNER_TITLE: &str = "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA";
 
 /// Commands only the prepare/confirm routes may send.
 pub(crate) fn ticket_only(cmd: &str) -> bool {
-    matches!(cmd, ENTER | LIVE_PYRO)
+    matches!(cmd, ENTER | LIVE_PYRO | THRUST)
 }
 
 // ---------------------------------------------------------------------------
@@ -68,6 +71,46 @@ pub(crate) struct IgtStatus {
     pub sd_ready: Option<bool>,
     /// An `FcSdRetry` is waiting for the FC's SD task (word 6 bit 31).
     pub sd_retry_pending: bool,
+    /// The thrust source's stream (live / fallback / stopped, acked batch,
+    /// resends), as rows the station words; null unless the FC reports it.
+    pub thrust_stream: Option<ThrustStream>,
+}
+
+/// `thrust_stream`: the station's state and its rows, shown as given.
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct ThrustStream {
+    pub state: String,
+    pub state_label: String,
+    /// "ok" | "info" | "warning".
+    pub level: String,
+    pub rows: Vec<StatusRow>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub(crate) struct StatusRow {
+    pub label: String,
+    pub value: String,
+    pub level: String,
+}
+
+impl ThrustStream {
+    /// The rows to show: station text, cleaned and bounded.
+    pub(crate) fn display_rows(&self) -> Vec<(String, String, &'static str)> {
+        self.rows
+            .iter()
+            .take(12)
+            .map(|r| {
+                let level = match r.level.as_str() {
+                    "warning" => "warning",
+                    "ok" => "ok",
+                    _ => "info",
+                };
+                (clean(&r.label, 60), clean(&r.value, 120), level)
+            })
+            .collect()
+    }
 }
 
 /// `image_notice`: `{level: "warning" | "info", text}`.
@@ -554,6 +597,7 @@ pub(crate) fn prepare_action(cmd: &str) -> Option<&'static str> {
     match cmd {
         ENTER => Some("enter"),
         LIVE_PYRO => Some("live_pyro"),
+        THRUST => Some("enter_thrust"),
         _ => None,
     }
 }
@@ -673,6 +717,13 @@ pub(crate) const ENTER_LINES: [&str; 4] = [
     "After Launch the FC stops using its flight sensors and replays a recorded flight from the CSV files on its SD card. Its real estimator, state machine and deployment logic run on that replayed data.",
     "Pyro outputs start DRY-RUN: drogue and main events are logged, not fired. LIVE PYRO is a separate, typed confirmation.",
     "The FC must be in Startup. It validates the CSVs now; a CSV problem shows as a fault with its file and line.",
+];
+pub(crate) const THRUST_TITLE: &str = "Enter integrated ground test with the stand's thrust?";
+pub(crate) const THRUST_LINES: [&str; 4] = [
+    "This is a REAL fill and a REAL motor fire on the stand, with the whole rocket powered as for flight.",
+    "The station uploads the vehicle and the predicted thrust curve now. After Launch the FC flies a simulated flight driven by the stand's measured thrust, streamed over the radio a second behind; if the stream falls behind it uses the predicted curve.",
+    "Pyro outputs start DRY-RUN: drogue and main events are logged, not fired. Real motion of the vehicle ends the simulation at once.",
+    "The FC must be in Startup. Wait for FC IGT Ready (the upload complete) before Launch.",
 ];
 pub(crate) const LIVE_PYRO_TITLE: &str = "Arm LIVE PYRO on the stand?";
 pub(crate) const LIVE_PYRO_LINES: [&str; 3] = [

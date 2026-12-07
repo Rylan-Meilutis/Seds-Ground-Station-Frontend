@@ -305,7 +305,7 @@ Inbound (backend to UI), every variant the UI handles:
 | `MissionPhase` | `MissionPhaseView` | Mission-phase strip |
 | `FlightMaxima` | `FlightMaximaView` | Max altitude/velocity readouts |
 | `FcEstimator` | `FcEstimatorView` | Estimator notice |
-| `IgtStatus` | `igt::IgtStatus` (same as `GET /api/igt`) | Ground-test ticket panel |
+| `IgtStatus` | `igt::IgtStatus` (same as `GET /api/igt`); `thrust_stream` (`igt::ThrustStream`: `state`, `state_label`, `level`, `rows[{label, value, level}]` shown as given, plus counters) or null — GroundStation26 `docs/integrated-ground-test.md` 13.7 | Ground-test ticket panel, IGT banner (thrust stream rows) |
 | `ProximityLock` | `proximity_lock::Status` (same as `GET /api/proximity`) | One-shot proximity warnings, Settings → Ground Station → Safety status |
 | `LaunchClock` | same as `GET /api/launch_clock` | T-clock |
 | `Warning`, `Error` | `{timestamp_ms, message, condition?}` (`condition` flattened `ConditionLink`) | Alert lists, badges |
@@ -516,7 +516,7 @@ GroundStation26 detail: `docs/backend/station-positions.md`,
 | GET | `/api/gse/sequences/results/{backend_instance}/{reset_epoch}/{run_id}` | → result snapshot | sequence progress | view_data | M |
 | GET | `/api/safety/about` | → safety catalog | Settings → Safety | view_data | H |
 | GET | `/api/igt` | → `IgtStatus` | ground-test ticket panel | view_data | C |
-| POST | `/api/igt/prepare` | `{action}` → `Prepared` (challenge) | same | send_commands | M |
+| POST | `/api/igt/prepare` | `{action}` (`enter`, `live_pyro`, `enter_thrust`) → `Prepared` (challenge) | same | send_commands | M |
 | POST | `/api/igt/confirm` | confirm request (typed text) → any | same | send_commands | M |
 | PUT | `/api/igt/settings` | settings update → any | same | admin per backend | M |
 | GET | `/api/checklists` | → `Document` (revision, checklists, items) | Checklists ([checklist-signoff.md](checklist-signoff.md)) | view_data | M |
