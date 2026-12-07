@@ -28,7 +28,9 @@
 // The locate button's icons, labels and colours are the 2D map's (LOCATE_ICONS; tests/map-3d.test.mjs).
 // Switching 2D <-> 3D keeps the view: centre, zoom (as the camera distance at the same ground scale),
 // bearing and the follow mode pass between the views (viewState / setViewState, the 2D map's
-// getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres.
+// getGroundMapViewState / applyGroundMapViewState); only the locate button or R re-centres. A view
+// centred over VIEW_REACH_M from the scene (the 2D map's default view a continent away, say) shows
+// none of its data: the camera fits the scene (the track, plans and predictions) instead.
 // The ground follows the view: wantedTerrainCentre() tells the app (map_3d.rs) where to fetch the
 // station's heightmap next when the view moves away from the ground built so far: a ground built
 // before near there, else a centre on a 3 km grid, so revisits repeat the same (cached) requests.
@@ -175,6 +177,9 @@ export function hazeRange(distance, extent, height = distance * 0.5, coverage = 
   const near = Math.max(1500, Math.min(far * 0.6, distance * 0.9 + extent * 0.3));
   return {near, far: Math.max(far, near + 2000)};
 }
+/** Whether a view centred at local [x, y, z] is near enough the scene to show it (VIEW_REACH_M). */
+export const VIEW_REACH_M = 100000;
+export function viewInReach(l) {return Array.isArray(l) && Number.isFinite(l[0]) && Number.isFinite(l[2]) && Math.hypot(l[0], l[2]) <= VIEW_REACH_M;}
 /** The camera's clip planes for a height above the ground and the haze's end. */
 export function clipPlanes(height, hazeFar) {
   return {near: Math.max(5, Math.min(2000, (Number(height) || 0) * 0.02)), far: Math.min(2e6, Math.max(2e5, hazeFar * 1.5))};
@@ -489,13 +494,14 @@ export class Map3dView {
     this.follow = v.follow;this.bearing = v.bearing;this.northAnim = null;
     const heightPx = this.host?.clientHeight || 600;
     this.distance = Math.max(80, Math.min(250000, distanceForZoom(v.zoom, v.lat, heightPx, this.camera?.fov || 50)));
-    if (this.origin) this.placePendingView();
+    if (this.origin && !this.placePendingView() && !this.pendingView) this.fitCamera();
     this.updateControls();this.invalidate();
     return true;
   }
   placePendingView() {
     const v = this.pendingView;if (!v || !this.origin) return false;
     const l = this.local(v.lat, v.lon, this.origin[2]);if (!l) return false;
+    if (!viewInReach(l)) {this.pendingView = null;return false;}
     this.target.set(l[0], this.heightAt(l[0], l[2]), l[2]);this.pendingView = null;this.cameraPlaced = true;
     return true;
   }
@@ -1091,8 +1097,11 @@ export class Map3dView {
     this.host.dataset.track = this.doc?.points?.length ? 'true' : 'false';
   }
 
+  /** The camera over the scene: the track, the plans' and predictions' tracks and markers, the pad. */
   fitCamera() {
-    const pts = (this.doc?.points || []).map(p => this.local(p.latitude, p.longitude, p.altitude_m)).filter(Boolean);
+    const marks = this.overlays.flatMap(o => [...(o?.tracks || []).flatMap(t => (t?.points || []).slice(0, 4096)), ...(o?.markers || []).map(m => [m?.lat_deg, m?.lon_deg, m?.alt_msl_m])]);
+    const pts = [...(this.doc?.points || []).map(p => [p.latitude, p.longitude, p.altitude_m]), ...marks].filter(p => Array.isArray(p) && validLatLon(p[0], p[1]))
+      .map(p => this.local(p[0], p[1], Number.isFinite(p[2]) ? p[2] : this.origin[2])).filter(viewInReach);
     const box = new T.Box3(new T.Vector3(-800, this.heightAt(0, 0), -800), new T.Vector3(800, this.heightAt(0, 0) + 300, 800));
     for (const p of pts) box.expandByPoint(new T.Vector3(p[0], p[1] + (this.offset || 0), p[2]));
     box.getCenter(this.target);const size = box.getSize(new T.Vector3());

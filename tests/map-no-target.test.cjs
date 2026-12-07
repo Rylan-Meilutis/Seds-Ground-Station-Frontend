@@ -1,5 +1,5 @@
 // The 2D map with no tracked target: a lat/lon grid base under the tiles and
-// a one-time centre on the viewer's own position (static/ground_map/).
+// a one-time centre on the rocket's first fix, else the viewer's own position (static/ground_map/).
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -45,8 +45,19 @@ test('the first fix centres the map on the viewer when there is no target',()=>{
  assert.equal(jumps[0].zoom,13);
 });
 
-test('a target, a gesture or follow mode keeps the camera where it is',()=>{
- for(const setup of ['lastRocketLatLng=[31.7,-102.0];','mapMovedByViewer=true;','followUserEnabled=true;']){
+test('the target\'s first fix centres the map on it once, not on the viewer',()=>{
+ // The station's default view (map_config) a continent away showed none of the flight, in 2D
+ // and in the 3D view that takes the 2D map's view.
+ const c=runtime();const jumps=fakeMap(c);
+ vm.runInContext('lastUserLatLng=[43,-78.8];lastRocketLatLng=[31.7,-102.0];followUserEnabled=false;mapMovedByViewer=false;maybeAutoCenterOnUser();maybeAutoCenterOnUser();',c);
+ assert.equal(jumps.length,1,'only once per map');
+ assert.deepEqual(Array.from(jumps[0].center),[-102.0,31.7]);
+ vm.runInContext('lastRocketLatLng=null;maybeAutoCenterOnUser();',c);
+ assert.equal(jumps.length,1,'the viewer\'s fix does not move it again');
+});
+
+test('a gesture or follow mode keeps the camera where it is',()=>{
+ for(const setup of ['lastRocketLatLng=[31.7,-102.0];mapMovedByViewer=true;','mapMovedByViewer=true;','followUserEnabled=true;']){
   const c=runtime();const jumps=fakeMap(c);
   vm.runInContext(`lastRocketLatLng=null;followUserEnabled=false;mapMovedByViewer=false;${setup}lastUserLatLng=[43,-78.8];maybeAutoCenterOnUser();`,c);
   assert.equal(jumps.length,0,setup);

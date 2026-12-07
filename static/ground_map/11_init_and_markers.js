@@ -358,7 +358,7 @@ function applyGroundMapMarkers(rLat, rLon, uLat, uLon) {
     scheduleOverlaySourceSync();
     persistMapStateSoon();
     applyPendingCenterIfPossible();
-    if (hasUser) {
+    if (hasUser || hasRocket) {
         maybeAutoCenterOnUser();
     }
     applyMapOrientation();
@@ -447,13 +447,22 @@ function stationAutoCenterLatLng() {
     return null;
 }
 
-/// Centre on the viewer's position once when there is nothing else to show:
-/// no tracked target, no follow mode and no gesture since the map opened.
-/// Without a viewer fix it centres on the pad (or a station) instead, once,
-/// and the viewer's first real fix still centres on the viewer.
+/// Centre once on what the map is for, unless follow mode is on or the viewer
+/// moved the map since it opened: the tracked target's first fix (the rocket),
+/// else the viewer's position. Without either it centres on the pad (or a
+/// station) instead, once, and the viewer's first real fix still centres on
+/// the viewer. A map left at the station's default view (map_config) while
+/// the rocket is elsewhere showed none of the flight, and the 3D view, which
+/// takes the 2D map's view, showed it nowhere either.
 function maybeAutoCenterOnUser() {
     if (userAutoCenterDone || mapMovedByViewer || followUserEnabled) return;
-    if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) return;
+    if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) {
+        if (!usingRasterFallback() && !groundMap) return;
+        // The target's fix: the viewer's own fix no longer moves the map.
+        userAutoCenterDone = true;
+        centerGroundMapOn(lastRocketLatLng[0], lastRocketLatLng[1]);
+        return;
+    }
     const hasUser = Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]);
     const station = hasUser || stationAutoCenterDone ? null : stationAutoCenterLatLng();
     if (!hasUser && !station) return;

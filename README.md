@@ -465,6 +465,13 @@ same in both and in live view and replays:
 - Panning, turning or tilting stops following your location; zooming keeps it.
   The compass button puts north back up.
 
+The 2D map opens once on the rocket's first fix, else on your position, else
+on the pad, unless you moved it or follow mode is on. Switching to 3D keeps the
+2D map's centre, zoom, bearing and tilt; a 2D view more than 100 km from the
+flight (the station's default view, say) shows the flight instead: the track,
+the flight plan and the predictions, on flat ground when the station has no
+terrain.
+
 The **layers** button (top right, above the 2D/3D button) opens the map's
 Layers sheet: switch the 3D view and the buildings, each marker (the rocket,
 you, each station such as the ground station, RRLS and pad, the line from you
