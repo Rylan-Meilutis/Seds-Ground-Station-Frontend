@@ -7,8 +7,27 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The watch's Actions lock and the Actions screen layout (same cases as ActionsLockTests.swift). */
+/** The watch's Actions lock, the Actions screen layout and the map page's crown (same cases as ActionsLockTests.swift). */
 class ActionsLockTest {
+    /**
+     * The map page: rotary input zooms (with or without cached tiles), no
+     * scroll or position indicator is shown, and paging off it stays on the
+     * 20 dp edge strips and the page dots.
+     */
+    @Test
+    fun theMapPageRotaryZoomsWithNoScrollIndicator() {
+        assertTrue(MapCrown.zoomsMap(PageKind.COMPASS))
+        assertFalse(MapCrown.showsScrollIndicator(PageKind.COMPASS))
+        for (kind in listOf(PageKind.ITEMS, PageKind.CYCLE, PageKind.VOICE, PageKind.DASHBOARD, PageKind.ACTIONS, "later")) {
+            assertFalse(kind, MapCrown.zoomsMap(kind))
+            assertTrue(kind, MapCrown.showsScrollIndicator(kind))
+        }
+        assertEquals(20.0, MapDrag.PAGE_EDGE, 0.0)
+        assertEquals(MapDragRoute.PREVIOUS, MapDrag.route(5.0, 198.0, 40.0, 0.0))
+        assertEquals(MapDragRoute.NEXT, MapDrag.route(190.0, 198.0, -40.0, 0.0))
+        assertEquals(MapDragRoute.MAP, MapDrag.route(99.0, 198.0, 40.0, 0.0))
+    }
+
     @Test
     fun startsLockedAndRelocksAfterSixtySeconds() {
         val lock = ActionsLock()

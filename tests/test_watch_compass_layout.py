@@ -40,10 +40,11 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("Self.controls.rightMargin", page)
         self.assertIn("CGFloat(Self.controls.step) / 2", page)
 
-    def test_apple_map_pans_inside_and_the_crown_and_edges_page(self):
+    def test_apple_map_pans_inside_the_edges_page_and_the_crown_zooms(self):
         """a750ca3 Mac retest: the crown zoomed the map and every drag moved
-        it, so the map page could not be left. Now the crown always pages
-        (it does not zoom) and an edge swipe pages during the drag."""
+        it, so the map page could not be left. An edge swipe now pages
+        during the drag (and the page dots page), so the crown zooms again,
+        tiles cached or not, and never pages; no scroll or crown indicator."""
         page = read(APPLE / "GS26Watch/CompassPage.swift")
         # A drag inside the map pans it (no pan button or pan mode); an edge
         # swipe changes page through the root pager, once, while dragging.
@@ -57,23 +58,34 @@ class CompassLayoutUse(unittest.TestCase):
         root = read(APPLE / "GS26Watch/RootView.swift")
         self.assertIn("MapDrag.page(tabOrder, from: selection, step: step)", root)
         self.assertIn("CompassPage(visible: visible, actions: page.actions, turnPage: turnPage)", root)
-        # The crown pages, map or no map, with no indicator; it never zooms.
-        self.assertIn("let step = crownPager.turn(new - old)", page)
-        self.assertIn("if step != 0 && visible { turnPage(step) }", page)
-        self.assertIn("by: CrownPager.appleDetent", page)
-        self.assertIn(".digitalCrownAccessory(.hidden)", page)
+        # The crown zooms, whether or not tiles are cached (always focusable
+        # while on screen, the range from the zoom range), and never pages.
+        self.assertIn("@State private var crownOffset", page)
+        self.assertIn(".digitalCrownRotation($crownOffset, from: crown.lowerBound, through: crown.upperBound, by: 1,", page)
+        self.assertIn("MapCamera.crownOffset(crownOffset, fit: fittedZoom(nowMs: currentTimeMs()), range: zoomRange)", page)
+        self.assertIn("crownOffset = next", page)
         self.assertNotIn(".focusable(mapAllowed)", page)
-        self.assertNotIn("@State private var crownOffset", page)
-        self.assertNotIn("camera.zoomOffset = MapCamera.crownOffset(", page)
-        self.assertNotIn("from: crown.lowerBound", page)
-        self.assertNotIn("MapTiles.maxFitZoom,", page)
+        self.assertNotIn("CrownPager", page)
+        self.assertNotIn("crownPager", page)
+        # No scroll bar and no crown indicator on the map page.
+        self.assertIn("MapCrown.showsScrollIndicator(page: .compass)", page)
+        self.assertIn(".digitalCrownAccessory(Self.crownIndicator)", page)
+        self.assertIn(".scrollIndicators(Self.scrollIndicator)", page)
+        self.assertNotIn("ScrollView", page)
+        core = read(APPLE / "WatchCore/Sources/WatchCore/MapCamera.swift")
+        self.assertNotIn("CrownPager", core)
+        self.assertIn("public enum MapCrown", core)
         tests = read(APPLE / "WatchCore/Tests/WatchCoreTests/MapCameraTests.swift")
         self.assertIn("testCrownRangeHasNoDeadTravel", tests)
         self.assertIn("testMapDragPansAndEdgesChangePage", tests)
         self.assertIn("testMapDragRouteSendsEdgeSwipesToThePager", tests)
-        self.assertIn("testCrownPagerPagesOnceEveryThreshold", tests)
+        self.assertIn("testCrownZoomsTheMapWithOrWithoutTiles", tests)
+        self.assertIn("testPageCrownZoomsOnlyTheMapAndHidesItsIndicator", tests)
         self.assertIn('cases("map_drag_route")', tests)
-        self.assertIn('cases("crown_pager")', tests)
+        self.assertIn('cases("crown_zoom")', tests)
+        self.assertIn('cases("page_crown")', tests)
+        lock = read(APPLE / "WatchCore/Tests/WatchCoreTests/ActionsLockTests.swift")
+        self.assertIn("testTheMapPageCrownZoomsWithNoScrollIndicator", lock)
 
     def test_apple_double_tap_zooms_and_a_turn_by_hand_ends_follow(self):
         page = read(APPLE / "GS26Watch/CompassPage.swift")
@@ -108,18 +120,28 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertIn("MapCamera.DOUBLE_TAP_LEVELS", page)
         self.assertIn("camera.rotate(deg, headingTrue, center)", page)
         self.assertIn(".onRotaryScrollEvent", page)
-        # Rotary input pages (core CrownPager); it no longer zooms.
-        self.assertIn("val step = crownPager.turn(event.verticalScrollPixels.toDouble())", page)
-        self.assertNotIn("zoomBy(", page)
-        self.assertIn("onTurnPage = { step ->", read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/WatchApp.kt"))
-        self.assertIn("const val ROTARY_PAGE_PX = 60.0", read(core / "MapGesture.kt"))
+        # Rotary input zooms (core MapCrown), tiles cached or not; it never pages.
+        self.assertIn("if (visible) zoomBy(event.verticalScrollPixels.toDouble())", page)
+        self.assertIn("MapCrown.rotaryOffset(camera.zoomOffset, px, fitZoom, zoomRange)", page)
+        self.assertNotIn("CrownPager", page)
+        self.assertNotIn("onTurnPage", page)
+        app = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/WatchApp.kt")
+        self.assertNotIn("onTurnPage", app)
+        # No scroll or position indicator on the map page.
+        for text in (page, app):
+            self.assertNotIn("PositionIndicator", text)
+            self.assertNotIn("positionIndicator", text)
+        self.assertIn("const val ROTARY_PX_PER_LEVEL = 240.0", read(core / "MapGesture.kt"))
+        self.assertNotIn("CrownPager", read(core / "MapGesture.kt"))
         gesture = read(core / "MapGesture.kt")
         for needle in ["const val ROTATE_JOIN = 25.0", "const val ZOOM_JOIN_LOG2 = 0.1", "const val PAGE_EDGE = 20.0"]:
             self.assertIn(needle, gesture)
         tests = WEAR / "core/src/test/kotlin/com/ubseds/gs26/wear/core"
         self.assertIn('cases("map_drag")', read(tests / "MapViewVectorsTest.kt"))
         self.assertIn('cases("map_drag_route")', read(tests / "MapViewVectorsTest.kt"))
-        self.assertIn('cases("crown_pager")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn('cases("crown_zoom")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn('cases("page_crown")', read(tests / "MapViewVectorsTest.kt"))
+        self.assertIn("theMapPageRotaryZoomsWithNoScrollIndicator", read(tests / "ActionsLockTest.kt"))
         self.assertIn("aPinchTurnsOnlyPast25PxOfArc", read(tests / "MapGestureTest.kt"))
         # The Apple Watch uses the same edge width.
         self.assertIn("public static let pageEdge = 20.0", read(APPLE / "WatchCore/Sources/WatchCore/MapCamera.swift"))
@@ -133,9 +155,19 @@ class CompassLayoutUse(unittest.TestCase):
         self.assertTrue(block["map_drag"])
         routes = {c["route"] for c in block["map_drag_route"]}
         self.assertEqual(routes, {"map", "previous", "next", "none"})
-        self.assertEqual({c["threshold"] for c in block["crown_pager"]}, {1.0, 60.0})
-        for c in block["crown_pager"]:
-            self.assertEqual(len(c["deltas"]), len(c["steps"]), c["name"])
+        self.assertNotIn("crown_pager", block)
+        self.assertEqual({c["platform"] for c in block["crown_zoom"]}, {"apple", "wear"})
+        # Both watches zoom with nothing cached (the 10-17 range).
+        for platform in ("apple", "wear"):
+            self.assertTrue(any(c["platform"] == platform and c["min"] == 10.0 and c["max"] == 17.0
+                                for c in block["crown_zoom"]), platform)
+        kinds = {c["page"]: c for c in block["page_crown"]}
+        self.assertTrue(kinds["compass"]["zooms_map"])
+        self.assertFalse(kinds["compass"]["scroll_indicator"])
+        for name, c in kinds.items():
+            if name != "compass":
+                self.assertFalse(c["zooms_map"], name)
+                self.assertTrue(c["scroll_indicator"], name)
 
     def test_wear_page_places_every_line_in_its_row(self):
         page = read(WEAR / "app/src/main/kotlin/com/ubseds/gs26/wear/ui/CompassPage.kt")

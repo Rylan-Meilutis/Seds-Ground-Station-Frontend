@@ -73,35 +73,29 @@ enum class MapDragRoute(val key: String, val step: Int) {
 }
 
 /**
- * Rotary input (crown or bezel) on the map page changes page (the Apple
- * Watch's `CrownPager`, the `crown_pager` vectors): scroll adds up and every
- * [threshold] px ([ROTARY_PAGE_PX]) is one page, forward for a turn down
- * the list. A turn the other way starts over, so a wobble never pages, and
- * the sum starts over after each page. The map's zoom is not on the crown
- * (pinch or double tap; the locate button returns to the fitted zoom).
+ * What rotary input (crown or bezel; Apple Watch: the Digital Crown) does on
+ * a page, and whether the page may show a scroll or position indicator (the
+ * Apple Watch's `MapCrown`, the `page_crown` and `crown_zoom` vectors). On
+ * the map (compass) page rotary input zooms the map, whether or not tiles
+ * are cached (nothing cached: the 10-17 range), so the watch, the targets
+ * and the arrow scale with or without a background; it never changes page
+ * there (paging off the map page: the edge swipes, [MapDrag], and the page
+ * dots). The map page shows no scroll or position indicator. Other pages
+ * keep their own rotary use (scrolling, the Actions grid, volume).
  */
-class CrownPager(val threshold: Double = ROTARY_PAGE_PX) {
-    var accumulated = 0.0
-        private set
+object MapCrown {
+    /** Rotary px per zoom level (a haptic tick at every whole level). */
+    const val ROTARY_PX_PER_LEVEL = 240.0
 
-    /** Adds a turn of [delta]: +1 (next page), -1 (previous) or 0. */
-    fun turn(delta: Double): Int {
-        if (!delta.isFinite() || delta == 0.0) return 0
-        if (accumulated != 0.0 && (accumulated > 0) != (delta > 0)) accumulated = 0.0
-        accumulated += delta
-        return when {
-            accumulated >= threshold - 1e-9 -> { accumulated = 0.0; 1 }
-            accumulated <= -threshold + 1e-9 -> { accumulated = 0.0; -1 }
-            else -> 0
-        }
-    }
+    /** Rotary input zooms the map on this page (the compass page only). */
+    fun zoomsMap(kind: String): Boolean = kind == PageKind.COMPASS
 
-    fun reset() { accumulated = 0.0 }
+    /** This page may show a scroll or position indicator: every page but the map page. */
+    fun showsScrollIndicator(kind: String): Boolean = !zoomsMap(kind)
 
-    companion object {
-        /** Rotary px per page (the Actions grid pages at the same distance). */
-        const val ROTARY_PAGE_PX = 60.0
-    }
+    /** The zoom offset after [px] of rotary input, within [range] ([MapCamera.clampedOffset]). */
+    fun rotaryOffset(offset: Double, px: Double, fit: Double, range: ClosedFloatingPointRange<Double>): Double =
+        if (!px.isFinite()) offset else MapCamera.clampedOffset(offset + px / ROTARY_PX_PER_LEVEL, fit, range)
 }
 
 /**

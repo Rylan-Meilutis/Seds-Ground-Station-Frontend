@@ -63,7 +63,6 @@ import com.ubseds.gs26.wear.core.CompassLayout
 import com.ubseds.gs26.wear.core.CompassLine
 import com.ubseds.gs26.wear.core.CompassScreen
 import com.ubseds.gs26.wear.core.CompassTarget
-import com.ubseds.gs26.wear.core.CrownPager
 import com.ubseds.gs26.wear.core.Geodesy
 import com.ubseds.gs26.wear.core.LatLon
 import com.ubseds.gs26.wear.core.MapTiles
@@ -78,6 +77,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalView
 import com.ubseds.gs26.wear.core.MapCamera
+import com.ubseds.gs26.wear.core.MapCrown
 import com.ubseds.gs26.wear.core.OrientationButton
 import com.ubseds.gs26.wear.core.OrientationTap
 import com.ubseds.gs26.wear.core.MapGeometry
@@ -108,10 +108,14 @@ import kotlinx.coroutines.delay
  * app's, as on the phone and the Apple Watch: a one-finger drag starting
  * inside the map pans it and stops following; a swipe starting within 20 dp
  * of the left or right edge changes page (core `MapDrag`; the map leaves it
- * to the pager, which follows the finger); rotary input (crown or bezel)
- * always changes page here, map or no map (core `CrownPager`, 60 px per
- * page; the pager itself does not take rotary input), so zoom is on the
- * fingers only: two fingers pinch and twist
+ * to the pager, which follows the finger; paging off the map is the edge
+ * swipes and the page dots); rotary input (crown or bezel) zooms the map,
+ * whether or not tiles are cached (core `MapCrown`: 240 px per level, a
+ * tick at every whole level, within the cached levels, 10-17 with nothing
+ * cached), so the watch, the targets and the arrow scale with or without a
+ * background, and it never changes page. The page shows no scroll or
+ * position indicator (`MapCrown.showsScrollIndicator`; the app's Scaffold
+ * draws none). Two fingers pinch and twist
  * about their midpoint (core `TwoFingers`: a pinch turns only past 25 dp of
  * arc, a twist zooms only past a 7% spread; a twist stops following, a
  * pinch keeps it); a double tap zooms in one level at the finger, so a
@@ -144,8 +148,6 @@ fun CompassPage(
     banners: List<Pair<String, Color>> = emptyList(),
     footer: @Composable () -> Unit = {},
     hasFooter: Boolean = false,
-    /** Changes page by -1 / +1 (rotary input). */
-    onTurnPage: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val snapshot = state.snapshot ?: return
@@ -208,7 +210,7 @@ fun CompassPage(
         settings, state.receivedAtMs, now,
     )
 
-    // Map background: the camera (follow, orientation, pan, pinch zoom).
+    // Map background: the camera (follow, orientation, pan, rotary and pinch zoom).
     val cachedKeys by link.tiles.keys.collectAsStateWithLifecycle()
     val manifest by link.tiles.manifest.collectAsStateWithLifecycle()
     // Read so the "No map tiles: ..." line follows the tile paths.
@@ -246,10 +248,15 @@ fun CompassPage(
         }
     }
     val haptics = LocalView.current
-    // Rotary input pages (core `CrownPager`); a fresh sum on each visit.
-    val crownPager = remember { CrownPager() }
-    LaunchedEffect(visible) { crownPager.reset() }
-    val turnPage by rememberUpdatedState(onTurnPage)
+    // Rotary input zooms the map, tiles cached or not (core `MapCrown`):
+    // a tick at every whole zoom level. It never changes page.
+    fun zoomBy(px: Double) {
+        val before = camera.viewZoom(fitZoom, zoomRange)
+        camera = camera.copy(zoomOffset = MapCrown.rotaryOffset(camera.zoomOffset, px, fitZoom, zoomRange))
+        if (floor(before) != floor(camera.viewZoom(fitZoom, zoomRange))) {
+            haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
     // With TalkBack its own swipes page: one finger never moves the map.
     val talkBack = rememberTouchExploration()
     // The gesture handlers read the camera state when they run, so every
@@ -276,11 +283,7 @@ fun CompassPage(
     Box(
         Modifier.fillMaxSize()
             .onRotaryScrollEvent { event ->
-                val step = crownPager.turn(event.verticalScrollPixels.toDouble())
-                if (step != 0 && visible) {
-                    haptics.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    turnPage(step)
-                }
+                if (visible) zoomBy(event.verticalScrollPixels.toDouble())
                 true
             }
             .focusRequester(focus)

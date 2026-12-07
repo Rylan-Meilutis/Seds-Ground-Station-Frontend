@@ -1227,27 +1227,32 @@ settings) but never got a tile.
     either watch (Wear OS had one, with a pan mode, until the map panned
     directly).
   * Zoom, within the cached tile levels (`zoom_range`: half a level below
-    the lowest to two above the highest, 10–17 with nothing cached): a
-    double tap zooms in one level at the finger, in whole levels from the
-    fitted zoom up to the deepest level (`MapCamera.crownOffset` /
-    `crownRange`: no step that moves nothing); the locate button (while
-    following) returns to the fitted zoom, as does switching target; Wear
-    OS also pinches both ways. The zoom is not on the crown.
-  * Digital Crown (Wear OS: rotary input, crown or bezel): on the compass
-    page it always changes page, map or no map (`CrownPager` in both
-    cores, `crown_pager` vectors): turns add up and one Apple Watch crown
-    detent (`digitalCrownRotation(by: 1)`, sensitivity low, haptic detents,
-    indicator hidden) or 60 rotary px on Wear OS is one page, forward for a
-    turn up (Wear: down the list), back the other way; a turn the other
-    way starts the sum over, so a wobble never pages. Neither system pager
-    pages with the crown by itself (watchOS `TabView(.page)`, Compose
-    `HorizontalPager`), so the page asks the root pager (Apple Watch
-    `turnPage`, Wear `onTurnPage`). The compass page takes crown focus only
-    while it is on screen, so the other pages keep their crown scrolling
-    and the cycle page its crown. Mac retest of a750ca3 (Series 11 46 mm):
-    the crown zoomed the map and every interior drag moved it, so nothing
-    left the map page; the crown zoom was dropped for paging rather than
-    a tap-to-zoom mode, the simplest rule: the crown always pages here.
+    the lowest to two above the highest, 10–17 with nothing cached): the
+    Digital Crown (below), a double tap one level in at the finger, in
+    whole levels from the fitted zoom up to the deepest level
+    (`MapCamera.crownOffset` / `crownRange`: no step that moves nothing);
+    the locate button (while following) returns to the fitted zoom, as
+    does switching target; Wear OS also pinches both ways.
+  * Digital Crown (Wear OS: rotary input, crown or bezel): on the map
+    (compass) page it zooms the map, whether or not tiles are cached
+    (`MapCrown` in both cores, `crown_zoom` and `page_crown` vectors), so
+    the watch dot, the targets and the arrow scale with or without a
+    background (nothing cached: the 10–17 range). Apple Watch: one detent
+    per zoom level (`digitalCrownRotation` over `crownRange`, by 1,
+    sensitivity low, haptic detents), the crown kept in step with a double
+    tap, locate and a new target. Wear OS: 240 rotary px per level
+    (`MapCrown.rotaryOffset`), a tick at every whole level. The crown never
+    changes page here: paging off the map page is the 20 pt/dp edge swipes
+    and the page dots. The map page shows no scroll bar and no crown or
+    position indicator (`MapCrown.showsScrollIndicator` false for the
+    compass page only; Apple Watch `.digitalCrownAccessory(.hidden)` and
+    `.scrollIndicators(.hidden)`, Wear OS draws no `PositionIndicator`).
+    The compass page takes crown focus only while it is on screen, so the
+    other pages keep their crown scrolling and the cycle page its crown.
+    History: build 620055b made the crown page from the map (`CrownPager`)
+    after the a750ca3 Mac retest could not leave the map page; with the
+    edge swipes now paging during the drag, the crown zooms again
+    (2026-12-07), also without tiles.
   * Gestures, both watches, as in a maps app (Google Maps, Apple Maps) and
     the phone's maps:
 
@@ -1255,7 +1260,7 @@ settings) but never got a tile.
     | --- | --- | --- |
     | One-finger drag starting inside the map | Pans (the map moves with the finger) and stops following | Same |
     | Swipe starting within 20 pt/dp of the left or right edge | Changes page once, as soon as it has gone 24 pt sideways (`MapDrag.route`; the page asks the root pager) | Changes page once (`MapDrag`; the map leaves the touch to the pager, which follows the finger) |
-    | Digital Crown / rotary input (bezel) | Changes page, one detent per page (`CrownPager`) | Changes page, 60 px per page, a tick each (`CrownPager`) |
+    | Digital Crown / rotary input (bezel) | Zooms, one detent per level, tiles cached or not (`MapCrown`); never pages | Zooms, 240 px per level, a tick at each whole level, tiles cached or not (`MapCrown`); never pages |
     | Double tap | Zooms in one level at the finger | Same |
     | Tap | Next target (after the double-tap time) | Same |
     | Pinch | — (watchOS has none) | Zooms about the fingers' midpoint; turns too only past 25 dp of arc |

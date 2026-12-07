@@ -278,24 +278,42 @@ final class MapCameraTests: XCTestCase {
         }
     }
 
-    /// The crown pages from the map page: one detent (Wear OS: 60 rotary
-    /// px) is one page, a turn back starts over, and nothing is zoomed.
-    func testCrownPagerPagesOnceEveryThreshold() throws {
-        let all = try cases("crown_pager")
+    /// On the map page the crown zooms, one detent per level, whether or
+    /// not tiles are cached (nothing cached: the 10-17 range); it never pages.
+    func testCrownZoomsTheMapWithOrWithoutTiles() throws {
+        let all = try cases("crown_zoom").filter { $0["platform"] as? String == "apple" }
         XCTAssertFalse(all.isEmpty)
         for c in all {
             let name = c["name"] as? String ?? ""
-            var pager = CrownPager(threshold: d(c["threshold"]))
-            let deltas = (c["deltas"] as? [NSNumber] ?? []).map(\.doubleValue)
-            let steps = (c["steps"] as? [NSNumber] ?? []).map(\.intValue)
-            XCTAssertEqual(deltas.map { pager.turn($0) }, steps, name)
+            let range = d(c["min"])...d(c["max"])
+            XCTAssertEqual(MapCamera.crownOffset(d(c["crown"]), fit: d(c["fit"]), range: range), d(c["zoom_offset"]),
+                           accuracy: 1e-9, name)
         }
-        var pager = CrownPager()
-        XCTAssertEqual(pager.threshold, CrownPager.appleDetent)
-        XCTAssertEqual(pager.turn(0.5), 0)
-        pager.reset()
-        XCTAssertEqual(pager.accumulated, 0)
-        XCTAssertEqual(pager.turn(.nan), 0)
+        // Nothing cached: the crown still has a range to zoom over.
+        let empty = MapTiles.viewZoomRange(keys: [String]())
+        XCTAssertEqual(empty, MapTiles.minViewZoom...MapTiles.maxViewZoom)
+        let crown = MapCamera.crownRange(fit: 15, range: empty)
+        XCTAssertLessThan(crown.lowerBound, 0)
+        XCTAssertGreaterThan(crown.upperBound, 0)
+        XCTAssertEqual(MapCamera(zoomOffset: MapCamera.crownOffset(1, fit: 15, range: empty))
+                        .viewZoom(fit: 15, range: empty), 16, accuracy: 1e-9)
+    }
+
+    /// The crown zooms the map on the compass page only, and that page
+    /// shows no scroll bar or crown indicator (`page_crown` vectors).
+    func testPageCrownZoomsOnlyTheMapAndHidesItsIndicator() throws {
+        let kinds: [String: PageKind] = ["items": .items, "cycle": .cycle, "compass": .compass, "voice": .voice,
+                                         "dashboard": .dashboard, "actions": .actions]
+        let all = try cases("page_crown")
+        XCTAssertFalse(all.isEmpty)
+        for c in all {
+            let raw = c["page"] as? String ?? ""
+            let kind = kinds[raw] ?? .unknown(raw)
+            XCTAssertEqual(MapCrown.zoomsMap(page: kind), c["zooms_map"] as? Bool, raw)
+            XCTAssertEqual(MapCrown.showsScrollIndicator(page: kind), c["scroll_indicator"] as? Bool, raw)
+        }
+        XCTAssertTrue(MapCrown.zoomsMap(page: .compass))
+        XCTAssertFalse(MapCrown.showsScrollIndicator(page: .compass))
     }
 
     /// A drag on the map pans it and leaves follow mode; one from the left or

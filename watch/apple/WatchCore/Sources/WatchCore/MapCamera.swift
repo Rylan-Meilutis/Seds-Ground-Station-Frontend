@@ -35,7 +35,7 @@ public struct UserPosition: Equatable {
 /// panning stops it, the locate button starts it again. `heldRotationDeg`
 /// is the rotation while free, and the rotation kept while heading-up
 /// without follow (panned away). `zoomOffset` is zoom levels from the
-/// zoom fitted to the target (the crown changes it).
+/// zoom fitted to the target (the crown changes it, `MapCrown`).
 ///
 /// What a tap on the map's orientation button did.
 public enum OrientationTap: String, Equatable {
@@ -77,7 +77,8 @@ public enum OrientationButton: String, Equatable {
 /// and turning by hand stop following; zooming keeps it (about the watch,
 /// which stays in the middle); switching orientation with the button keeps
 /// it. A one-finger drag pans directly and an edge swipe changes page
-/// (`MapDrag`); a double tap zooms in at the finger (`moveAbout`).
+/// (`MapDrag`); the crown zooms (`MapCrown`, `crownRange`) and a double
+/// tap zooms in at the finger (`moveAbout`).
 public struct MapCamera: Equatable {
     public var follow: Bool
     public var orientation: MapOrientation
@@ -347,40 +348,27 @@ public enum MapDragRoute: Equatable {
     case nothing
 }
 
-/// The Digital Crown (Wear OS: rotary input) on the map page changes page:
-/// turns add up and every `threshold` (one crown detent on the Apple Watch,
-/// `ROTARY_PAGE_PX` on Wear OS) is one page, forward for a turn up. A turn
-/// the other way starts over, so a small wobble never pages, and the sum
-/// starts over after each page. The map's zoom is not on the crown (double
-/// tap zooms in, the locate button returns to the fitted zoom).
-public struct CrownPager: Equatable {
-    /// One detent of `digitalCrownRotation(by: 1)`.
-    public static let appleDetent = 1.0
-
-    public let threshold: Double
-    public private(set) var accumulated = 0.0
-
-    public init(threshold: Double = CrownPager.appleDetent) {
-        self.threshold = threshold
+/// What the Digital Crown (Wear OS: rotary input) does on a page, and
+/// whether the page may show a scroll or crown indicator (`page_crown`
+/// vectors). On the map (compass) page the crown zooms the map, whether or
+/// not tiles are cached (`MapCamera.crownRange`: one detent per level;
+/// nothing cached, the 10-17 range), so the watch, the targets and the
+/// arrow scale with or without a background; it never changes page there
+/// (paging off the map page: the edge swipes, `MapDrag`, and the page
+/// dots). The map page shows no scroll bar and no crown indicator. Other
+/// pages keep their own crown use (scrolling, the Actions grid, volume).
+public enum MapCrown {
+    /// The crown zooms the map on this page (the compass page only).
+    public static func zoomsMap(page: PageKind) -> Bool {
+        page == .compass
     }
 
-    /// Adds a turn of `delta`: +1 (next page), -1 (previous) or 0.
-    public mutating func turn(_ delta: Double) -> Int {
-        guard delta.isFinite, delta != 0 else { return 0 }
-        if accumulated != 0 && (accumulated > 0) != (delta > 0) { accumulated = 0 }
-        accumulated += delta
-        if accumulated >= threshold - 1e-9 {
-            accumulated = 0
-            return 1
-        }
-        if accumulated <= -threshold + 1e-9 {
-            accumulated = 0
-            return -1
-        }
-        return 0
+    /// This page may show a scroll or crown indicator: every page but the
+    /// map page (the views hide it there: `.scrollIndicators(.hidden)`,
+    /// `.digitalCrownAccessory(.hidden)`).
+    public static func showsScrollIndicator(page: PageKind) -> Bool {
+        !zoomsMap(page: page)
     }
-
-    public mutating func reset() { accumulated = 0 }
 }
 
 extension MapTiles {

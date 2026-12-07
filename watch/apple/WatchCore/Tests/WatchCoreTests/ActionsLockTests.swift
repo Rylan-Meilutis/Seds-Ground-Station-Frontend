@@ -329,6 +329,22 @@ final class ActionsLockTests: XCTestCase {
         }
     }
 
+    /// The map page: the crown zooms (with or without cached tiles), no
+    /// scroll bar or crown indicator is shown, and paging off it stays on
+    /// the 20 pt edge strips and the page dots.
+    func testTheMapPageCrownZoomsWithNoScrollIndicator() {
+        XCTAssertTrue(MapCrown.zoomsMap(page: .compass))
+        XCTAssertFalse(MapCrown.showsScrollIndicator(page: .compass))
+        for kind: PageKind in [.items, .cycle, .voice, .dashboard, .actions, .unknown("later")] {
+            XCTAssertFalse(MapCrown.zoomsMap(page: kind), "\(kind)")
+            XCTAssertTrue(MapCrown.showsScrollIndicator(page: kind), "\(kind)")
+        }
+        XCTAssertEqual(MapDrag.pageEdge, 20)
+        XCTAssertEqual(MapDrag.route(startX: 5, width: 198, dx: 40, dy: 0), .page(-1))
+        XCTAssertEqual(MapDrag.route(startX: 190, width: 198, dx: -40, dy: 0), .page(1))
+        XCTAssertEqual(MapDrag.route(startX: 99, width: 198, dx: 40, dy: 0), .map)
+    }
+
     func testTheMapShowsOneShortStatusLineAtMost() {
         let statusLines: [CompassLine] = [.hint, .status, .bearing]
         for banner in [true, false] {

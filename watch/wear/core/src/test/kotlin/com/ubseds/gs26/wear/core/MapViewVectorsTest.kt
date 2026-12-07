@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -257,23 +256,34 @@ class MapViewVectorsTest {
         assertEquals(MapDragRoute.MAP, MapDrag.route(99.0, 198.0, 0.0, 60.0))
     }
 
-    /** Rotary input pages from the map page: every 60 px is one page, a turn back starts over (Apple Watch CrownPager). */
+    /** Rotary input zooms the map page, 240 px per level, with or without cached tiles (Apple Watch: one detent per level). */
     @Test
-    fun crownPagerPagesOnceEveryThreshold() {
-        val all = cases("crown_pager")
+    fun rotaryZoomsTheMapWithOrWithoutTiles() {
+        val all = cases("crown_zoom").filter { it["platform"]!!.jsonPrimitive.content == "wear" }
         assertTrue(all.isNotEmpty())
         for (c in all) {
-            val pager = CrownPager(c["threshold"]!!.d())
-            val deltas = c["deltas"]!!.jsonArray.map { it.d() }
-            val steps = c["steps"]!!.jsonArray.map { it.jsonPrimitive.int }
-            assertEquals(c.name(), steps, deltas.map { pager.turn(it) })
+            val range = c["min"]!!.d()..c["max"]!!.d()
+            val got = MapCrown.rotaryOffset(c["start_offset"]!!.d(), c["px"]!!.d(), c["fit"]!!.d(), range)
+            assertEquals(c.name(), c["zoom_offset"]!!.d(), got, 1e-9)
         }
-        val pager = CrownPager()
-        assertEquals(CrownPager.ROTARY_PAGE_PX, pager.threshold, 0.0)
-        assertEquals(0, pager.turn(30.0))
-        pager.reset()
-        assertEquals(0.0, pager.accumulated, 0.0)
-        assertEquals(0, pager.turn(Double.NaN))
+        // Nothing cached: there is still a range to zoom over.
+        val empty = MapGeometry.viewZoomRange(emptyList())
+        assertEquals(1.0, MapCrown.rotaryOffset(0.0, MapCrown.ROTARY_PX_PER_LEVEL, 15.0, empty), 1e-9)
+        assertEquals(0.5, MapCrown.rotaryOffset(0.5, Double.NaN, 15.0, empty), 0.0)
+    }
+
+    /** Rotary input zooms the compass page only, and that page shows no scroll or position indicator. */
+    @Test
+    fun pageCrownZoomsOnlyTheMapAndHidesItsIndicator() {
+        val all = cases("page_crown")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val kind = c["page"]!!.jsonPrimitive.content
+            assertEquals(kind, c["zooms_map"]!!.jsonPrimitive.boolean, MapCrown.zoomsMap(kind))
+            assertEquals(kind, c["scroll_indicator"]!!.jsonPrimitive.boolean, MapCrown.showsScrollIndicator(kind))
+        }
+        assertTrue(MapCrown.zoomsMap(PageKind.COMPASS))
+        assertFalse(MapCrown.showsScrollIndicator(PageKind.COMPASS))
     }
 
     /**

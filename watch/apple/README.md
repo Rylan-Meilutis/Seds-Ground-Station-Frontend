@@ -25,8 +25,10 @@ struck through and a tap says "No compass · drag to turn"), the target
 name alone (the distance moves under it only when the distance line has
 no room); as in a maps app: drag inside the map to pan, double tap to
 zoom in at the finger (locate returns to the fitted zoom), a swipe from
-within 20 pt of the left or right edge changes page, the Digital Crown
-always changes page (one detent, one page; it does not zoom), and turning
+within 20 pt of the left or right edge (or the page dots) changes page,
+the Digital Crown zooms the map, one detent per level, tiles cached or
+not (WatchCore `MapCrown`; it never pages, and the map page shows no
+scroll bar or crown indicator), and turning
 the map by hand with the orientation button stops following, while its
 tap keeps it) and voice. The dashboard, cards and tabs can be rearranged on
 the watch (touch and hold, drag), and the watch settings edited. Data comes from the
