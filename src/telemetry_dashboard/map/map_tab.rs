@@ -23,6 +23,8 @@ mod config;
 use config::*;
 mod layers_sheet;
 use layers_sheet::*;
+mod tiles_notice;
+use tiles_notice::*;
 
 const RESIZE_DEBOUNCE_MS: u64 = 250;
 const FULLSCREEN_REINIT_DELAY_MS: u64 = 0;
@@ -70,6 +72,8 @@ pub fn MapTab(
     let mut search_open = use_signal(|| false);
     // Both maps draw only the layers this device shows (map_layers.rs).
     super::map_layers::use_map_layers_sync();
+    // "No map tiles from the station" over the map when the station has none (tiles_notice.rs).
+    let no_tiles = use_no_tiles_notice();
     #[cfg(target_os = "ios")]
     let mut show_enable_compass = use_signal(|| false);
     #[cfg(not(target_os = "ios"))]
@@ -553,6 +557,7 @@ pub fn MapTab(
         show_header_altitude,
     );
     let show_compass_chip = cfg!(target_os = "ios") && *show_enable_compass.read();
+    let no_tiles_text = *no_tiles.read();
     // The card's look is in classes (MAP_CHROME_CSS); the style holds only the theme's colours,
     // the same properties in and out of full screen. Dioxus keeps an inline property the new style
     // string leaves out (so a script's `--gs26-map-max` survives a re-render), so toggling a
@@ -605,8 +610,11 @@ pub fn MapTab(
                 style: "flex:1 1 auto; min-height:0; width:100%; overflow:hidden; position:relative; --gs26-map-ctrl-top:{control_offset}px;",
                 {map_canvas(&theme)}
                 {super::map_3d::map3d_layer()}
-                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() {
+                if meta_chip.is_some() || show_compass_chip || search.chip_text().is_some() || no_tiles_text.is_some() {
                     div { class: "gs26-map-chips",
+                        if let Some(text) = no_tiles_text {
+                            {no_tiles_chip(text, &theme)}
+                        }
                         if let Some(text) = meta_chip.clone() {
                             span { class: "gs26-map-chip", "data-map-distance": "", "{text}" }
                         }
