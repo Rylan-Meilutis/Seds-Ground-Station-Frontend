@@ -340,10 +340,10 @@ fn layout_actions() -> Vec<actions::LayoutAction> {
 /// disabled with the reason (`actions::with_layout`).
 pub(crate) fn catalog_actions() -> actions::ActionCatalog {
     let key = account_key();
-    let mode = super::action_sections::OperatingMode::from_effective(
-        super::station_mode::OPERATING_MODE.peek()["effective_mode"].as_str(),
-        false,
-    );
+    let mode = super::action_sections::OperatingMode::from_snapshot(
+        &super::station_mode::OPERATING_MODE.peek(),
+    )
+    .unwrap_or_else(super::action_sections::OperatingMode::unknown);
     let listed = ACTION_CATALOG
         .lock()
         .ok()
@@ -355,7 +355,7 @@ pub(crate) fn catalog_actions() -> actions::ActionCatalog {
         (Some(_), None) => actions::Access::Loading,
         (Some(_), Some(catalog)) => actions::Access::Listed(catalog),
     };
-    actions::with_layout(access, &layout_actions()).arranged(mode)
+    actions::with_layout(access, &layout_actions()).arranged(&mode)
 }
 
 /// Full cached catalog (with exclusions) for the Settings section.

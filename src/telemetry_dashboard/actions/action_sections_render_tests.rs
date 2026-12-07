@@ -207,7 +207,7 @@ fn actions_tab_groups_every_control_into_mode_ordered_collapsible_sections() {
         (ActionSection::Safety, false),
     ] {
         super::super::remembered_details::save(
-            &sections::section_id(None, sections::OperatingMode::Normal, section),
+            &sections::section_id(None, sections::OperatingMode::unknown().id(), section),
             open,
         );
     }
@@ -398,7 +398,7 @@ fn the_radio_test_is_listed_under_testing_with_its_variant_time_left_and_stop() 
     super::super::remembered_details::save(
         &sections::section_id(
             None,
-            sections::OperatingMode::Normal,
+            sections::OperatingMode::unknown().id(),
             ActionSection::Testing,
         ),
         true,

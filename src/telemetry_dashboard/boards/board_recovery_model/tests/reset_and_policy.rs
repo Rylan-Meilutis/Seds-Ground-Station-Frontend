@@ -146,6 +146,34 @@ fn all_compiled_modes_can_reset_without_optimistic_mode_switch_or_clock_claim() 
     }
 }
 
+#[test]
+fn the_reset_policy_mode_is_an_opaque_key_the_station_lists() {
+    let policy = |mode: &str| -> ResetStartupPolicy {
+        serde_json::from_value(serde_json::json!({
+            "version":1,"global_startup_best_effort":true,"mode":mode,
+            "base_required_boards":[],"optional_proofs":true
+        }))
+        .unwrap()
+    };
+    let capability = |current: &str, supported: &[&str]| ModeCapability {
+        current: current.into(),
+        build_mode: current.into(),
+        supported_modes: supported.iter().map(|m| (*m).into()).collect(),
+        ..Default::default()
+    };
+    // A mode this UI has never heard of: valid when the station lists it.
+    assert!(
+        policy("cold_flow_bench").valid_for(&capability("cold_flow_bench", &["cold_flow_bench"]))
+    );
+    // A familiar id the station does not list as supported: not valid.
+    assert!(
+        !policy("integrated_ground_test")
+            .valid_for(&capability("integrated_ground_test", &["normal"]))
+    );
+    assert!(!policy("hitl").valid_for(&capability("normal", &["normal", "hitl"])));
+    assert!(!policy("").valid_for(&capability("", &[""])));
+}
+
 pub(super) fn scoped_reset(mode: &str) -> (Status, Challenge) {
     let mut status = all_boards();
     status.mode_capability.current = mode.into();

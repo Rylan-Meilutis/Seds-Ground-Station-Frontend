@@ -155,6 +155,8 @@ pub(crate) const COVERED: &[&str] = &[
     "station-parameters/put-invalid",
     "station-parameters/put-saved",
     "station-mode/status",
+    // Saved-data replay view names and tabs (saved_replay/tests.rs).
+    "replay-context/view-profiles",
     // Settings > Ground Station > Station pairing
     // (admin/station_pairing_admin.rs).
     "station-pairing/primary-attempt-failed",

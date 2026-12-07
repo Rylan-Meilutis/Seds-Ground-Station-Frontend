@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) mod mode_live_view;
+pub(super) mod mode_profile;
 pub(super) mod station_mode;
 pub(super) mod station_mode_contract;
 #[cfg(all(test, not(target_arch = "wasm32")))]

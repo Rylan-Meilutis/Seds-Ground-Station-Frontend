@@ -68,7 +68,9 @@ fn OwnedBoardAbortReadiness(show_hitl_interlocks: bool) -> Element {
     let _ = tick();
     let current = report.read().clone();
     let mode = super::station_mode::current_snapshot();
-    let hitl = mode["effective_mode"].as_str() == Some("hitl");
+    // The primary enforces bench interlocks in this mode (served profile).
+    let hitl = super::mode_profile::ModeProfile::of_snapshot(&mode)
+        .is_some_and(|profile| profile.primary_interlocks);
     let synchronized = mode["synchronized"].as_bool() == Some(true);
     let rendered_source = (UrlConfig::base_http(), crate::auth::current_token());
     let history_unknown = BOARD_ABORT_SIGNAL.read().history_unknown_boards.join(", ");

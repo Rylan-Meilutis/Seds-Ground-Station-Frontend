@@ -337,24 +337,22 @@ impl LocalStation {
     /// `GET /api/station_mode`: the recorded mode, as a station reports its own.
     pub(super) fn station_mode(&self) -> Value {
         let id = self.recorded_mode_id();
+        let profile = super::mode_profiles::profile(&id);
         json!({"authority": "local_primary", "effective_mode": id, "error": null, "execution_mode": "compiled_mode", "local_build_mode": id,
             "local_capabilities_match": true, "output_domain": "build_defined", "persisted": false, "primary_station": null,
-            "retained_configuration": null, "synchronized": true})
+            "retained_configuration": null, "synchronized": true, "mode_profile": profile})
     }
 
     /// `GET /api/station-modes`: the recorded mode as the only one; changing
     /// mode needs a station.
     pub(super) fn station_modes(&self) -> Value {
         let id = self.recorded_mode_id();
-        let label = match id.as_str() {
-            "normal" => "Normal",
-            "test_fire" => "Test fire",
-            "testing" => "Testing",
-            "hitl" => "HITL",
-            "integrated_ground_test" => "Integrated ground test",
-            other => other,
-        }
-        .to_owned();
+        let profile = super::mode_profiles::profile(&id);
+        let label = profile
+            .as_ref()
+            .and_then(|p| p["label"].as_str())
+            .unwrap_or(&id)
+            .to_owned();
         let what = if self.session.is_demo() {
             "Demo mode"
         } else {
@@ -364,7 +362,7 @@ impl LocalStation {
             "revision": "local", "policy_epoch": null, "authority_current": true, "valid_for_ms": 30_000, "epoch_fencing_supported": false,
             "control_origin_required": false, "admissions_open": true,
             "current": {"id": id, "mode_id": id, "label": format!("{label} · recorded"), "simulation": false, "output_domain": "Recorded data on this device", "firmware_sim": false},
-            "modes": [{"id": id, "label": label}], "permissions": {"can_change": false, "can_cancel_transition": false},
+            "modes": [{"id": id, "label": label, "profile": profile}], "permissions": {"can_change": false, "can_cancel_transition": false},
             "change_supported": false, "cancel_supported": false, "options": [], "transition": null,
             "reason": format!("{what} shows the mode the data was recorded in; changing mode needs a Ground Station.")})
     }

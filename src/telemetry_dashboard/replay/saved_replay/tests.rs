@@ -6,6 +6,7 @@ fn ctx(mode: &str, provenance: &str, extra: Value) -> ReplayContext {
         "recorded_mode": mode, "mode_source": "recording_rows", "provenance": provenance,
         "firmware_sim": provenance == "firmware_sim", "hitl": mode == "hitl", "igt": mode == "integrated_ground_test",
         "test_fire": mode == "test_fire", "default_view": mode, "live_station_mode": "normal",
+        "view_profiles": crate::backend_contract::fixture("replay-context/view-profiles"),
         "start_ms": 1000, "end_ms": 9000, "upper_id": 9,
         "series": [
             {"data_type": "LOADCELL_WEIGHT_KG", "sender_id": "DAQ", "rows": 3},
@@ -95,7 +96,7 @@ fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
         assert!(page.contains("data-replay-banner=\"replay\""), "{mode}");
         assert!(page.contains("REPLAY — saved data, not live"), "{mode}");
         assert!(
-            page.contains(&format!("Recorded in {} mode", view_label(mode))),
+            page.contains(&format!("Recorded in {} mode", c.view_label(mode))),
             "{mode}"
         );
         assert!(page.contains("unchanged by this replay"));
@@ -104,7 +105,8 @@ fn every_mode_opens_in_its_recorded_layout_under_a_replay_banner() {
             page[first_banner..].starts_with("data-replay-banner=\"replay\""),
             "REPLAY first"
         );
-        let tabs: Vec<&str> = tabs_for(mode).iter().map(|t| t.0).collect();
+        let tabs: Vec<String> = c.tabs_for(mode).into_iter().map(|t| t.0).collect();
+        let tabs: Vec<&str> = tabs.iter().map(String::as_str).collect();
         for t in &tabs {
             assert!(
                 page.contains(&format!("data-replay-tab=\"{t}\"")),
@@ -236,12 +238,10 @@ fn test_fire_replay_shows_the_stand_with_its_thrust_overlay_and_sd_rows_labelled
 
 #[test]
 fn hitl_view_picker_redraws_only_the_replay_and_says_so() {
-    let c = ctx(
-        "hitl",
-        "hardware",
-        serde_json::json!({"view_options": VIEWS}),
-    );
-    for view in VIEWS {
+    let c = ctx("hitl", "hardware", Value::Null);
+    let views = c.view_ids();
+    assert_eq!(views.len(), 5, "every station view is offered");
+    for view in views.iter().map(String::as_str) {
         let page = stage(&c, view, "overview", Frame::default(), Value::Null);
         assert!(page.contains(&format!("data-replay-stage=\"{view}\"")));
         assert!(
@@ -332,4 +332,74 @@ fn frames_take_the_latest_sample_per_series_and_ids_name_composed_sources() {
     let groups = fetch_groups(&c, "data");
     assert!(groups.iter().all(|g| g.len() <= TYPES_PER_REQUEST));
     assert_eq!(groups.concat().len(), 6, "distinct types");
+}
+
+#[test]
+fn views_are_presented_from_the_served_view_profiles_not_their_ids() {
+    // The served profiles keep each view as it was: names and tabs.
+    let c = ctx("hitl", "hardware", Value::Null);
+    for (view, label, first_tabs) in [
+        (
+            "normal",
+            "Flight (normal)",
+            &["overview", "data", "map"][..],
+        ),
+        (
+            "test_fire",
+            "Test fire",
+            &["overview", "data", "gse", "thrust"],
+        ),
+        ("testing", "Testing", &["overview", "data", "map"]),
+        (
+            "hitl",
+            "HITL",
+            &["overview", "data", "map", "estimator", "recovery", "hitl"],
+        ),
+        (
+            "integrated_ground_test",
+            "Integrated ground test",
+            &["overview", "stand", "rocket"],
+        ),
+    ] {
+        assert_eq!(c.view_label(view), label);
+        let tabs: Vec<String> = c.tabs_for(view).into_iter().map(|t| t.0).collect();
+        assert_eq!(&tabs[..first_tabs.len()], first_tabs, "{view}");
+        assert_eq!(tabs.last().map(String::as_str), Some("alerts"), "{view}");
+        assert_eq!(c.splits_bodies(view), view == "integrated_ground_test");
+    }
+    // A view the UI has never heard of: its served label, tabs and body split.
+    let custom = ctx(
+        "cold_flow_bench",
+        "hardware",
+        serde_json::json!({"view_options": ["cold_flow_bench"], "view_profiles": [
+            {"id": "cold_flow_bench", "label": "Cold-flow bench", "tabs": ["overview", "gse", "alerts"], "split_bodies": true}]}),
+    );
+    assert_eq!(custom.view_ids(), ["cold_flow_bench"]);
+    let page = stage(
+        &custom,
+        "cold_flow_bench",
+        "overview",
+        Frame::default(),
+        Value::Null,
+    );
+    assert!(page.contains("Recorded in Cold-flow bench mode"), "{page}");
+    assert!(
+        page.contains("data-replay-banner=\"igt\""),
+        "body split shows the split banner"
+    );
+    assert!(page.contains("data-replay-tab=\"gse\"") && !page.contains("data-replay-tab=\"map\""));
+    assert_eq!(
+        origin_label(&custom, "cold_flow_bench", "FC", "SIM_SAMPLE"),
+        "Rocket flight (replayed) · SIMULATED"
+    );
+    // A known id the station does not describe is not guessed at.
+    let bare = ctx("hitl", "hardware", serde_json::json!({"view_profiles": []}));
+    assert_eq!(bare.view_label("hitl"), "Unknown mode");
+    assert!(!bare.splits_bodies("integrated_ground_test"));
+    let tabs: Vec<String> = bare
+        .tabs_for("test_fire")
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
+    assert_eq!(tabs, DEFAULT_TABS);
 }

@@ -68,7 +68,7 @@ use mode::station_mode_contract;
 #[cfg(test)]
 use mode::station_mode_transport;
 use mode::{
-    mode_live_view, station_mode, station_mode_observer, station_mode_settings,
+    mode_live_view, mode_profile, station_mode, station_mode_observer, station_mode_settings,
     station_policy_context,
 };
 #[cfg(test)]

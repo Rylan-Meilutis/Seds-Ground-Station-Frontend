@@ -14,6 +14,15 @@ backend readback changes the reported mode. Simulation means incoming telemetry
 and actions use an isolated simulated domain, with physical transport and outputs
 excluded by the backend. Failure must not fall back to hardware.
 
+Each mode in `modes[]` also carries `profile`, the properties that decide how
+the client presents it (Actions section order and defaults, where the
+ground-test presentation applies, the ground-test settings offered, whether the
+primary enforces bench interlocks, the label and the switch note); each option
+carries that mode's `switch_note`, shown in the switch review. The current
+mode's profile also arrives as `/api/station_mode` `mode_profile`. The client
+never branches on a mode id; see
+[backend-contract.md, "Mode profile"](backend-contract.md#mode-profile).
+
 ## Optional V2 capability
 
 `GET /api/station-modes` is an authenticated observation. See

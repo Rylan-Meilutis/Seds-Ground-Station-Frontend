@@ -28,7 +28,7 @@ async function open(capable){
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});
  await context.routeWebSocket(url=>url.pathname==='/ws',socket=>{
   sockets.add(socket);socket.onClose(()=>sockets.delete(socket));
-  if(capable)socket.send(JSON.stringify({ty:'ResourceSnapshot',data:{version:1,paths:PUSHED,resources:[item('/api/gse/status',gse()),item('/api/station_mode',session.operating_mode||{effective_mode:'normal',synchronized:true})]}}));
+  if(capable)socket.send(JSON.stringify({ty:'ResourceSnapshot',data:{version:1,paths:PUSHED,resources:[item('/api/gse/status',gse()),item('/api/station_mode',(b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})(session.operating_mode||{effective_mode:'normal',synchronized:true}))]}}));
  });
  const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.goto(origin+'/dashboard');await page.getByRole('navigation',{name:'Mission navigation'}).waitFor();

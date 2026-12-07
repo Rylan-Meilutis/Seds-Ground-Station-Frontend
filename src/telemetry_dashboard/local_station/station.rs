@@ -19,6 +19,7 @@ use std::collections::VecDeque;
 mod wire;
 pub(crate) use wire::*;
 mod frames;
+mod mode_profiles;
 mod queries;
 mod requests;
 

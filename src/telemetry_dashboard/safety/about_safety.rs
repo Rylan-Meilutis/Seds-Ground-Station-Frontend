@@ -45,16 +45,20 @@ pub(super) struct Section {
 pub(super) struct Catalog {
     pub version: u16,
     pub build_mode: String,
+    /// The station's name for `build_mode`.
+    #[serde(default)]
+    pub build_label: String,
     #[serde(default)]
     pub sections: Vec<Section>,
 }
 
-fn mode_label(mode: &str) -> &'static str {
-    match mode {
-        "hitl" => "HITL",
-        "test_fire" => "Test fire",
-        super::igt::MODE | "igt" => super::igt::MODE_LABEL,
-        _ => "Flight",
+/// The build's name as the station serves it (`build_label`); a catalog
+/// saved without one (an older replay bundle) shows its build id.
+fn mode_label(catalog: &Catalog) -> String {
+    if catalog.build_label.trim().is_empty() {
+        catalog.build_mode.replace('_', " ")
+    } else {
+        catalog.build_label.clone()
     }
 }
 fn modes_text(modes: &Modes) -> String {
@@ -89,7 +93,7 @@ fn value_text(value: &serde_json::Value) -> String {
 
 #[component]
 pub(super) fn AboutSafetyView(catalog: Catalog) -> Element {
-    let mode = mode_label(&catalog.build_mode);
+    let mode = mode_label(&catalog);
     rsx! {
         section {class:"gs26-about-safety",style:"display:grid;gap:14px;min-width:0;","data-build-mode":"{catalog.build_mode}",
             h3 {style:"margin:0;","About safety"}
@@ -153,6 +157,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "version": 1,
             "build_mode": "test_fire",
+            "build_label": "Test fire",
             "sections": [
                 {"id":"tank","title":"Tank pressure","summary":"Overpressure relief and abort.","rules":[
                     {"id":"overpressure-relief","title":"Tank overpressure relief","summary":"At or above 850 psi the station closes Nitrous and Nitrogen and opens Dump and Vent.",
@@ -222,9 +227,15 @@ mod tests {
             modes_text(&m(serde_json::json!({"flight":true,"igt":true}))),
             "Flight · Integrated ground test"
         );
-        assert_eq!(
-            mode_label("integrated_ground_test"),
-            "Integrated ground test"
-        );
+        // The build name is the station's label, never derived from the id.
+        let mut catalog = fixture();
+        catalog.build_mode = "igt".into();
+        catalog.build_label = "Integrated ground test".into();
+        assert_eq!(mode_label(&catalog), "Integrated ground test");
+        catalog.build_mode = "cold_flow".into();
+        catalog.build_label = "Cold-flow bench".into();
+        assert!(html(catalog.clone()).contains("runs the Cold-flow bench build"));
+        catalog.build_label.clear();
+        assert_eq!(mode_label(&catalog), "cold flow");
     }
 }

@@ -8,7 +8,8 @@
 //! live telemetry stores, charts, alerts, notifications or safety logic, and
 //! it has no way to send a command. The live station mode is shown for
 //! information and never changed; the HITL view picker changes only how the
-//! replay is drawn.
+//! replay is drawn. Each view's name, tabs and body split come from the
+//! station's `view_profiles`; a view id is only an opaque key.
 use super::layout::{LayoutConfig, ThemeConfig};
 use super::recording_download::{ExportOwner, saved_json};
 use super::recording_store_view::{duration_label, utc_label};
@@ -22,13 +23,8 @@ use std::collections::BTreeMap;
 const WINDOW_MS: i64 = 29_999;
 const TYPES_PER_REQUEST: usize = 32;
 const TICK_MS: u32 = 250;
-pub(super) const VIEWS: [&str; 5] = [
-    "normal",
-    "test_fire",
-    "testing",
-    "hitl",
-    "integrated_ground_test",
-];
+/// Tabs of a view the station describes none for.
+const DEFAULT_TABS: [&str; 6] = ["overview", "data", "map", "estimator", "recovery", "alerts"];
 const ROCKET_SENDERS: [&str; 4] = ["FC", "RF", "PB", "FC_SD"];
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -50,6 +46,18 @@ pub(super) struct Body {
     pub senders: Vec<String>,
     pub simulated_types: Vec<String>,
     pub note: String,
+}
+
+/// One replay view as the station describes it (`view_profiles`): the view
+/// id is an opaque key; its label, tabs and body split come from here.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub(super) struct ViewProfile {
+    pub id: String,
+    pub label: String,
+    pub tabs: Vec<String>,
+    /// Series are labelled per body (stand real, rocket replayed).
+    pub split_bodies: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -81,6 +89,7 @@ pub(super) struct ReplayContext {
     pub test_fire: bool,
     pub default_view: String,
     pub view_options: Vec<String>,
+    pub view_profiles: Vec<ViewProfile>,
     pub bodies: Vec<Body>,
     pub series: Vec<SeriesInfo>,
     pub sim_sample_rows: i64,
@@ -117,14 +126,41 @@ struct Page {
     seeds: Vec<Sample>,
 }
 
-pub(super) fn view_label(view: &str) -> &'static str {
-    match view {
-        "test_fire" => "Test fire",
-        "testing" => "Testing",
-        "hitl" => "HITL",
-        "integrated_ground_test" => "Integrated ground test",
-        "normal" => "Flight (normal)",
-        _ => "Unknown mode",
+impl ReplayContext {
+    fn view(&self, view: &str) -> Option<&ViewProfile> {
+        self.view_profiles.iter().find(|v| v.id == view)
+    }
+    /// The station's name for a view (or recorded mode).
+    pub(super) fn view_label(&self, view: &str) -> String {
+        self.view(view)
+            .map(|v| v.label.clone())
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or_else(|| "Unknown mode".into())
+    }
+    /// Series are labelled per body in this view.
+    pub(super) fn splits_bodies(&self, view: &str) -> bool {
+        self.view(view).is_some_and(|v| v.split_bodies)
+    }
+    /// The views the picker offers: the served options, else every described view.
+    pub(super) fn view_ids(&self) -> Vec<String> {
+        if self.view_options.is_empty() {
+            self.view_profiles.iter().map(|v| v.id.clone()).collect()
+        } else {
+            self.view_options.clone()
+        }
+    }
+    /// The tabs a replay in `view` shows, as the station lists them.
+    pub(super) fn tabs_for(&self, view: &str) -> Vec<(String, &'static str)> {
+        match self.view(view) {
+            Some(v) if !v.tabs.is_empty() => v.tabs.clone(),
+            _ => DEFAULT_TABS.iter().map(|t| (*t).to_owned()).collect(),
+        }
+        .into_iter()
+        .map(|k| {
+            let label = tab_label(&k);
+            (k, label)
+        })
+        .collect()
     }
 }
 
@@ -161,7 +197,7 @@ pub(super) struct Banner {
 /// What the replay announces, first to last. The REPLAY banner is always
 /// first: nothing in this view is live.
 pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
-    let recorded = view_label(&ctx.recorded_mode);
+    let recorded = ctx.view_label(&ctx.recorded_mode);
     let mut out = vec![Banner {
         kind: "replay",
         text: format!(
@@ -174,7 +210,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
             }
         ),
     }];
-    if ctx.igt || view == "integrated_ground_test" {
+    if ctx.igt || ctx.splits_bodies(view) {
         out.push(Banner { kind: "igt", text: "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA (replayed). Stand (real) and Rocket flight (replayed) are shown separately.".into() });
     }
     if ctx.hitl {
@@ -203,7 +239,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
             kind: "view",
             text: format!(
                 "Shown in the {} view; recorded in {recorded} mode.",
-                view_label(view)
+                ctx.view_label(view)
             ),
         });
     }
@@ -211,7 +247,7 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         let changes: Vec<String> = ctx
             .mode_timeline
             .iter()
-            .map(|s| format!("{} from {}", view_label(&s.mode), utc_label(s.from_ms)))
+            .map(|s| format!("{} from {}", ctx.view_label(&s.mode), utc_label(s.from_ms)))
             .collect();
         out.push(Banner {
             kind: "mode_change",
@@ -222,35 +258,6 @@ pub(super) fn banners(ctx: &ReplayContext, view: &str) -> Vec<Banner> {
         });
     }
     out
-}
-
-/// The tabs a replay in `view` shows (the backend's `tabs_for`).
-pub(super) fn tabs_for(view: &str) -> Vec<(&'static str, &'static str)> {
-    let keys: &[&str] = match view {
-        "test_fire" => &["overview", "data", "gse", "thrust", "alerts"],
-        "integrated_ground_test" => &[
-            "overview",
-            "stand",
-            "rocket",
-            "data",
-            "map",
-            "estimator",
-            "recovery",
-            "thrust",
-            "alerts",
-        ],
-        "hitl" => &[
-            "overview",
-            "data",
-            "map",
-            "estimator",
-            "recovery",
-            "hitl",
-            "alerts",
-        ],
-        _ => &["overview", "data", "map", "estimator", "recovery", "alerts"],
-    };
-    keys.iter().map(|k| (*k, tab_label(k))).collect()
 }
 
 fn tab_label(key: &str) -> &'static str {
@@ -292,7 +299,8 @@ pub(super) fn origin_label(
             .iter()
             .any(|b| b.simulated_types.iter().any(|t| t == data_type));
     let mut parts: Vec<&str> = Vec::new();
-    if view == "integrated_ground_test" {
+    let split = ctx.splits_bodies(view);
+    if split {
         if rocket_sender(sender) {
             parts.push(if simulated_type {
                 "Rocket flight (replayed) · SIMULATED"
@@ -309,7 +317,7 @@ pub(super) fn origin_label(
         parts.push("SIMULATED FIRMWARE");
     } else if ctx.provenance == "internal_flight_sim" {
         parts.push("SIMULATED");
-    } else if ctx.hitl && rocket_sender(sender) && view != "integrated_ground_test" {
+    } else if ctx.hitl && rocket_sender(sender) && !split {
         parts.push("HITL");
     }
     if sender.ends_with("_SD") {
@@ -529,7 +537,7 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
         theme,
     } = props;
     let banners = banners(&ctx, &view);
-    let tabs = tabs_for(&view);
+    let tabs = ctx.tabs_for(&view);
     let series = tab_series(&ctx, &tab);
     let lines = series_lines(&ctx, &view, &series, &frame, &labels);
     let body = |key: &str| ctx.bodies.iter().find(|b| b.key == key).cloned();
@@ -543,18 +551,18 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
             }
             nav { role: "tablist", "aria-label": "Replay views", style: "display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;",
                 for (key, label) in tabs.iter() {
-                    span { key: "{key}", role: "tab", "data-replay-tab": "{key}", "aria-selected": if *key == tab.as_str() { "true" } else { "false" },
+                    span { key: "{key}", role: "tab", "data-replay-tab": "{key}", "aria-selected": if *key == tab { "true" } else { "false" },
                         style: "padding:4px 8px;border:1px solid {theme.border};border-radius:6px;", "{label}" }
                 }
             }
             if tab == "overview" {
                 dl { "data-replay-overview": "true",
                     dt { "Recording" } dd { "{ctx.recording} ({ctx.source_kind})" }
-                    dt { "Recorded mode" } dd { "{view_label(&ctx.recorded_mode)}" }
+                    dt { "Recorded mode" } dd { "{ctx.view_label(&ctx.recorded_mode)}" }
                     dt { "Data source" } dd { "{provenance_label(&ctx.provenance)}" }
                     if !ctx.data_source.label.is_empty() { dt { "Replayed from" } dd { "data-replay-source": "{ctx.data_source.kind}", "{ctx.data_source.label}" } }
                     if let (Some(a), Some(b)) = (ctx.start_ms, ctx.end_ms) { dt { "Span" } dd { "{utc_label(a)} · {duration_label(b - a)}" } }
-                    dt { "Live station" } dd { "{view_label(&ctx.live_station_mode)} — unchanged by this replay" }
+                    dt { "Live station" } dd { "{ctx.view_label(&ctx.live_station_mode)} — unchanged by this replay" }
                     if !ctx.board_sd.is_empty() { dt { "Board SD files" } dd { "{ctx.board_sd.len()} attached (replay with the merged or SD-only source)" } }
                     if let Some(c) = ctx.compatibility.get("loadcell_units").and_then(|v| v.as_str()) { dt { "Load cells" } dd { "{c}" } }
                 }
@@ -573,7 +581,7 @@ pub(super) fn ReplayStage(props: StageProps) -> Element {
             if tab == "hitl" {
                 ul { "data-replay-hitl": "true",
                     for span in ctx.mode_timeline.iter() {
-                        li { key: "{span.from_ms}", "{view_label(&span.mode)} from {utc_label(span.from_ms)}"
+                        li { key: "{span.from_ms}", "{ctx.view_label(&span.mode)} from {utc_label(span.from_ms)}"
                             if span.hitl_replay { " · ground-test replay on" }
                             if span.mock_wet_dress { " · mock wet dress" } }
                     }
@@ -892,11 +900,8 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                     latest: BTreeMap::new(),
                 });
             let current_view = view();
-            let options: Vec<String> = if c.view_options.is_empty() {
-                VIEWS.iter().map(|s| s.to_string()).collect()
-            } else {
-                c.view_options.clone()
-            };
+            let options: Vec<String> = c.view_ids();
+            let offered = options.clone();
             rsx! {
                 div { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;", role: "group", "aria-label": "Replay controls",
                     button { disabled: span == 0, onclick: move |_| playing.set(!playing()), if playing() { "Pause" } else { "Play" } }
@@ -908,8 +913,8 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                     }
                     label { if c.hitl { "HITL view " } else { "View " }
                         select { "aria-label": "Replay view (changes only this replay, never the station mode)", value: "{current_view}",
-                            onchange: move |e| { let v = e.value(); if VIEWS.contains(&v.as_str()) { view.set(v); tab.set("overview".into()); buffer.set(None); } },
-                            for v in options.iter() { option { key: "{v}", value: "{v}", "{view_label(v)}" if *v == c.default_view { " (recorded)" } } }
+                            onchange: move |e| { let v = e.value(); if offered.contains(&v) { view.set(v); tab.set("overview".into()); buffer.set(None); } },
+                            for v in options.iter() { option { key: "{v}", value: "{v}", "{c.view_label(v)}" if *v == c.default_view { " (recorded)" } } }
                         }
                     }
                     span { style: "font-variant-numeric:tabular-nums;", "{utc_label(at)} · {duration_label(position())} / {duration_label(span)}" }
@@ -918,8 +923,8 @@ pub(in crate::telemetry_dashboard) fn SavedReplayView(
                 input { r#type: "range", "aria-label": "Replay position", min: "0", max: "{span}", step: "100", value: "{position()}", style: "width:100%;",
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { position.set((v as i64).clamp(0, span)); } }
                 nav { style: "display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;",
-                    for (key, label) in tabs_for(&current_view) {
-                        button { key: "{key}", "aria-pressed": if tab() == key { "true" } else { "false" }, onclick: move |_| { tab.set(key.to_string()); }, "{label}" }
+                    for (key, label) in c.tabs_for(&current_view) {
+                        button { key: "{key}", "aria-pressed": if tab() == key { "true" } else { "false" }, onclick: { let key = key.clone(); move |_| { tab.set(key.clone()); } }, "{label}" }
                     }
                 }
                 ReplayStage { ctx: c.clone(), view: current_view.clone(), tab: tab(), frame, labels: labels(), overlay: overlay(), alerts: alerts(), theme: theme.clone() }

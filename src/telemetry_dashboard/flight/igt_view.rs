@@ -463,7 +463,7 @@ pub(in crate::telemetry_dashboard) fn SdState(view: igt::SdView) -> Element {
 /// The settings and state above the Ground test section's controls.
 #[component]
 pub(super) fn GroundTestPanelView(
-    effective_mode: Option<String>,
+    profile: Option<super::mode_profile::ModeProfile>,
     status: Option<IgtStatus>,
     toggle_reason: Option<String>,
     retry_in_section: bool,
@@ -473,14 +473,28 @@ pub(super) fn GroundTestPanelView(
     let sd = igt::sd_view(status.as_ref());
     let toggles: Vec<igt::Toggle> = [igt::Toggle::MockWetDress, igt::Toggle::HitlReplay]
         .into_iter()
-        .filter(|t| t.offered(effective_mode.as_deref()))
+        .filter(|t| t.offered(profile.as_ref()))
         .collect();
+    // A mode that shows the ground test only with the replay on, while it is off.
+    let replay_hint = profile
+        .as_ref()
+        .filter(|p| {
+            p.ground_test == super::mode_profile::GroundTest::WithReplay
+                && !status.as_ref().is_some_and(|s| s.igt_active)
+        })
+        .map(|p| {
+            let setting = toggles.first().map_or("ground-test replay", |t| t.label());
+            format!(
+                "{}: turn on the {setting} (Admin) to use the ground-test controls below.",
+                p.label
+            )
+        });
     rsx! {
         div { class: "gs26-igt-panel", "data-igt-panel": "", style: "display:grid;gap:var(--gs-space-3);min-width:0;",
             LaunchLatchNotice { reason: latch }
             ImageNoticeBar { notice }
-            if effective_mode.as_deref() == Some(igt::HITL_MODE) && !status.as_ref().is_some_and(|s| s.igt_active) {
-                p { class: "gs-notice", style: "margin:0;", "HITL: turn on the HITL ground-test replay (Admin) to use the ground-test controls below." }
+            if let Some(hint) = replay_hint {
+                p { class: "gs-notice", style: "margin:0;", "{hint}" }
             }
             for toggle in toggles {
                 SettingsToggle { key: "{toggle.id()}", toggle, value: igt::Toggle::value(toggle, status.as_ref()), disabled_reason: toggle_reason.clone() }
@@ -502,14 +516,12 @@ pub(in crate::telemetry_dashboard) fn GroundTestPanel(
     retry_in_section: bool,
 ) -> Element {
     let status = IGT_STATUS.read().clone();
-    let effective_mode = super::station_mode::current_snapshot()["effective_mode"]
-        .as_str()
-        .map(str::to_owned);
+    let profile = super::mode_profile::current();
     let rrls = crate::auth::current_status().station_role.as_deref() == Some("rrls");
     let connected = *super::WS_CONNECTED_SIGNAL.read();
     let toggle_reason =
         igt::toggle_disabled_reason(crate::auth::is_admin(), connected, rrls, inhibited);
-    rsx! { GroundTestPanelView { effective_mode, status, toggle_reason, retry_in_section } }
+    rsx! { GroundTestPanelView { profile, status, toggle_reason, retry_in_section } }
 }
 
 // ---------------------------------------------------------------------------
@@ -698,7 +710,7 @@ mod tests {
             (mode.to_owned(), status, reason),
             |(mode, status, reason)| {
                 rsx! {
-                    GroundTestPanelView { effective_mode: Some(mode), status: Some(status), toggle_reason: reason, retry_in_section: true }
+                    GroundTestPanelView { profile: Some(super::super::mode_profile::test_support::served(&mode)), status: Some(status), toggle_reason: reason, retry_in_section: true }
                 }
             },
         )

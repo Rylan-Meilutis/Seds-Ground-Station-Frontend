@@ -43,13 +43,10 @@ pub(in crate::telemetry_dashboard) struct ResetStartupPolicy {
 impl ResetStartupPolicy {
     fn valid_for(&self, mode: &ModeCapability) -> bool {
         // A reset covers whichever boards are available, so none are required.
-        if !matches!(
-            self.mode.as_str(),
-            "normal" | "testing" | "test_fire" | "hitl" | super::igt::MODE
-        ) {
-            return false;
-        }
-        self.version == 1
+        // The policy's mode is an opaque key: it must be the station's current
+        // and build mode and one the station lists as supported.
+        !self.mode.trim().is_empty()
+            && self.version == 1
             && self.global_startup_best_effort
             && self.optional_proofs
             && self.mode == mode.current

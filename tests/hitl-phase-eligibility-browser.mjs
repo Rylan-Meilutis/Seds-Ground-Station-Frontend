@@ -11,7 +11,7 @@ fixture=fixture.replace('let lists={',`let boardAbort={version:10,active_errors:
 fixture=fixture.replace("let actionPolicy=example('action-policy');",`let actionPolicy={key_enabled:true,software_buttons_enabled:true,local_phase_controls:true,controls:['Launch','GroundStationLaunch','AdvanceFlightState','RewindFlightState'].map(cmd=>({cmd,enabled:true,blink:'none',actuated:null}))};`);
 fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const dashboardLayout=example('layout.full');dashboardLayout.actions_tab.actions=['Launch','GroundStationLaunch','AdvanceFlightState','RewindFlightState'].map(cmd=>({cmd,label:cmd,group:'Flight controls',border:'#53657c',bg:'#142033',fg:'#ffffff'}));`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='/api/board_abort'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(boardAbort));return;}
-  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({local_build_mode:'hitl',effective_mode:'hitl',synchronized:true,primary:true}));return;}
+  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify((b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})({effective_mode:'hitl',synchronized:true,local_build_mode:'hitl',primary:true})));return;}
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const context=await browser.newContext({viewport:{width:1280,height:900}});

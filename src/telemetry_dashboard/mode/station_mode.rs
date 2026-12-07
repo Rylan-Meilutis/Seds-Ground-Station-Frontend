@@ -53,16 +53,12 @@ fn is_flight_sim(mode: &Value) -> bool {
 pub(in crate::telemetry_dashboard) fn description(mode: &Value, observer: bool) -> String {
     let simulated_flight = is_flight_sim(mode);
     let name = if simulated_flight {
-        "FlightSim · simulated outputs"
+        "FlightSim · simulated outputs".to_owned()
     } else {
-        match mode["effective_mode"].as_str() {
-            Some("normal") => "Normal",
-            Some("hitl") => "HITL",
-            Some("test_fire") => "Test fire",
-            Some("testing") => "Testing",
-            Some(super::igt::MODE) => super::igt::MODE_LABEL,
-            _ => "unavailable",
-        }
+        super::mode_profile::ModeProfile::of_snapshot(mode)
+            .map(|profile| profile.label)
+            .filter(|label| !label.trim().is_empty())
+            .unwrap_or_else(|| "unavailable".into())
     };
     let scope = if observer {
         "Primary operating mode"
@@ -94,8 +90,11 @@ pub(in crate::telemetry_dashboard) fn configuration_setting(
     index: usize,
 ) -> Option<bool> {
     let configuration = &mode["retained_configuration"];
-    if mode["effective_mode"].as_str() != Some("hitl")
-        || configuration["mode"].as_str() != Some("hitl")
+    // Only a mode whose bench interlocks the primary enforces has them, and
+    // only that mode's own retained values apply.
+    if !super::mode_profile::ModeProfile::of_snapshot(mode).is_some_and(|p| p.primary_interlocks)
+        || !configuration["mode"].is_string()
+        || configuration["mode"] != mode["effective_mode"]
         || !matches!(
             configuration["status"].as_str(),
             Some("current" | "last_known" | "disconnected")
@@ -213,10 +212,23 @@ pub(in crate::telemetry_dashboard) fn OperatingModeNotice(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telemetry_dashboard::mode_profile::test_support::served_value;
+    /// `mode` with the profile the backend serves for its effective mode.
+    fn served(mut mode: Value) -> Value {
+        let id = mode["effective_mode"].as_str().unwrap().to_owned();
+        mode["mode_profile"] = served_value(&id);
+        mode
+    }
+    fn set_mode(mode: &mut Value, id: &str) {
+        mode["effective_mode"] = Value::String(id.into());
+        mode["mode_profile"] = served_value(id);
+    }
     #[test]
     fn one_failed_poll_keeps_the_synchronized_mode_until_the_grace_expires() {
-        let mode = serde_json::json!({"effective_mode":"test_fire","synchronized":true,
-            "retained_configuration":{"mode":"test_fire","status":"current"}});
+        let mode = served(
+            serde_json::json!({"effective_mode":"test_fire","synchronized":true,
+            "retained_configuration":{"mode":"test_fire","status":"current"}}),
+        );
         let held = after_failed_poll(mode.clone(), Some(10_000.0), 10_000.0 + MODE_SYNC_GRACE_MS);
         assert_eq!(held, mode);
         assert_eq!(description(&held, false), "Operating mode: Test fire");
@@ -237,7 +249,9 @@ mod tests {
     }
     #[test]
     fn retained_settings_are_labeled_and_never_inherited_by_another_mode() {
-        let mut mode = serde_json::json!({"effective_mode":"hitl","retained_configuration":{"mode":"hitl","status":"current","settings":[false,true,null,false],"source_revision":9,"record_generation":2}});
+        let mut mode = served(
+            serde_json::json!({"effective_mode":"hitl","retained_configuration":{"mode":"hitl","status":"current","settings":[false,true,null,false],"source_revision":9,"record_generation":2}}),
+        );
         assert_eq!(configuration_setting(&mode, 0), Some(false));
         assert_eq!(configuration_setting(&mode, 2), None);
         assert!(configuration_description(&mode).contains("Current"));
@@ -258,7 +272,16 @@ mod tests {
             );
         }
         mode["retained_configuration"]["status"] = serde_json::json!("disconnected");
-        mode["effective_mode"] = serde_json::json!("normal");
+        // The retained values follow the served profile, never the id: a
+        // mode without primary interlocks has none, even under the same id.
+        let mut renamed = mode.clone();
+        renamed["mode_profile"]["primary_interlocks"] = Value::Bool(false);
+        assert_eq!(configuration_setting(&renamed, 0), None);
+        let mut bench = mode.clone();
+        bench["effective_mode"] = serde_json::json!("cold_flow_bench");
+        bench["retained_configuration"]["mode"] = serde_json::json!("cold_flow_bench");
+        assert_eq!(configuration_setting(&bench, 0), Some(false));
+        set_mode(&mut mode, "normal");
         assert_eq!(configuration_setting(&mode, 0), None);
         assert!(configuration_description(&mode).contains("Unknown"));
         assert!(configuration_description(&mode).contains("do not authorize"));
@@ -269,12 +292,14 @@ mod tests {
     #[test]
     fn observer_mode_never_guesses_normal_or_claims_local_hitl_capabilities() {
         assert!(description(&Value::Null, true).contains("unavailable"));
-        let mut mode = serde_json::json!({"effective_mode":"hitl","local_build_mode":"normal","synchronized":true});
+        let mut mode = served(
+            serde_json::json!({"effective_mode":"hitl","local_build_mode":"normal","synchronized":true}),
+        );
         let text = description(&mode, true);
         assert!(text.contains("Primary operating mode: HITL"));
         assert!(!text.contains("Local build"));
         assert!(text.contains("read-only"));
-        mode["effective_mode"] = Value::String("testing".into());
+        set_mode(&mut mode, "testing");
         assert!(description(&mode, true).contains("Primary operating mode: Testing"));
         mode["synchronized"] = Value::Bool(false);
         assert!(description(&mode, true).contains("last known; not synchronized"));
@@ -288,7 +313,7 @@ mod tests {
     }
     #[test]
     fn flight_sim_notice_requires_both_current_execution_domain_fields() {
-        let legacy = serde_json::json!({"effective_mode":"testing","synchronized":true});
+        let legacy = served(serde_json::json!({"effective_mode":"testing","synchronized":true}));
         assert!(description(&legacy, false).contains("Operating mode: Testing"));
         let mut mode = legacy.clone();
         mode["execution_mode"] = serde_json::json!("flight_sim");
@@ -311,5 +336,27 @@ mod tests {
         mode["execution_mode"] = serde_json::json!("compiled_mode");
         assert!(description(&mode, false).contains("Operating mode: Testing"));
         assert!(!is_flight_sim(&mode));
+    }
+    #[test]
+    fn the_mode_name_is_the_served_label_never_the_id() {
+        let mut mode = served(serde_json::json!({"effective_mode":"hitl","synchronized":true}));
+        mode["effective_mode"] = serde_json::json!("cold_flow_bench");
+        mode["mode_profile"]["label"] = serde_json::json!("Cold-flow bench");
+        assert_eq!(description(&mode, false), "Operating mode: Cold-flow bench");
+        mode["mode_profile"] = Value::Null;
+        assert_eq!(description(&mode, false), "Operating mode: unavailable");
+        for (id, label) in [
+            ("normal", "Normal"),
+            ("hitl", "HITL"),
+            ("test_fire", "Test fire"),
+            ("testing", "Testing"),
+            ("integrated_ground_test", "Integrated ground test"),
+        ] {
+            let mode = served(serde_json::json!({"effective_mode":id,"synchronized":true}));
+            assert_eq!(
+                description(&mode, false),
+                format!("Operating mode: {label}")
+            );
+        }
     }
 }

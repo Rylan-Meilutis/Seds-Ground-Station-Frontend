@@ -23,7 +23,7 @@ fixture+=`try {
   const context=await browser.newContext({viewport:{width:1280,height:1000},...(state?{storageState:state}:{})});
   await context.addInitScript(({session,origin})=>{localStorage.setItem('navigation-style','sidebar');localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session,remember_me:true}}]}));},{session,origin});
   await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
-  await context.route(u=>u.pathname==='/api/station_mode',async route=>{await new Promise(f=>setTimeout(f,modeDelay));await route.fulfill({contentType:'application/json',body:JSON.stringify({effective_mode:'test_fire',configured_mode:'test_fire',synchronized:true})}).catch(()=>{});});
+  await context.route(u=>u.pathname==='/api/station_mode',async route=>{await new Promise(f=>setTimeout(f,modeDelay));await route.fulfill({contentType:'application/json',body:JSON.stringify((b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})({effective_mode:'test_fire',synchronized:true,configured_mode:'test_fire'}))}).catch(()=>{});});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin+'/dashboard');
   await page.getByRole('navigation',{name:'Mission navigation'}).waitFor({timeout:60000});
@@ -60,10 +60,10 @@ fixture+=`try {
  assert.deepEqual(await actions(page),chosen,'Actions choice kept after leaving the page');
  await go(page,'Sequence history');
  assert.equal(await isOpen(page,'sequence.history.about'),true,'Sequence history section kept after leaving the page');
- const stored=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('gs26_section_open_v1.')||k.startsWith('gs26_actions_last_mode_v1.')).map(k=>[k,localStorage.getItem(k)])));
+ const stored=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('gs26_section_open_v1.')||k.startsWith('gs26_actions_last_mode_v2.')).map(k=>[k,localStorage.getItem(k)])));
  assert.equal(stored['gs26_section_open_v1.actions.user_ui-test.mode_test_fire.'+first],chosen[first]?'1':'0',JSON.stringify(stored));
  assert.equal(stored['gs26_section_open_v1.sequence.history.about'],'1');
- assert(Object.keys(stored).some(k=>k.startsWith('gs26_actions_last_mode_v1.')&&stored[k]==='test_fire'),'the station mode is remembered');
+ assert(Object.keys(stored).some(k=>k.startsWith('gs26_actions_last_mode_v2.')&&JSON.parse(stored[k]).id==='test_fire'&&JSON.parse(stored[k]).profile.label==='Test fire'),'the station mode is remembered with its served profile');
 
  // 2. Reload with a slow mode answer: the remembered mode and choices show at once, and a
  // choice made before the mode answers sticks once it does.

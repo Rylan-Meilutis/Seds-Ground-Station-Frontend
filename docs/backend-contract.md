@@ -663,7 +663,7 @@ and GroundStation26 `docs/backend/paired-calibration.md` and
 | GET | `/api/recordings/{id}/replay/window` | query `upper_id`, `after_id`, `start_ms`, `end_ms`, `types` (≤32 types, ≤30 s) → rows | saved replay, vehicle replay, diagnostics | view_data | M |
 | GET | `/api/recordings/flights` | → `Flights` `{flights: [{capture_id, label, event_type, station_mode, simulated, window_start_ms, window_end_ms, replay_id, data_source, alternatives: [{replay_id, data_source}]}], can_broadcast}`: saved launch/HITL captures, newest first, each with the station's best source first (the capture merged with its board SD files once they reached the station, else the capture). `data_source` is `{kind, label, boards}` (`board_sd_merged`, `board_sd`, `ground_station`, `attachment`, `fire_archive`); the UI shows `label` as it is. `can_broadcast` = stream-manager access | recorded broadcast (Stream Manager), `replay/vehicle_replay.rs` `Flights` | view_data | K (the recording list alone) |
 | GET | `/api/recordings/{id}/replay/flight` | → `{start_ms?, end_ms?, upper_id, data_source}` | recorded broadcast | view_data | M |
-| GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans, `data_source`) | saved replay (overview: Replayed from) | view_data | M |
+| GET | `/api/recordings/{id}/replay/context` | → `ReplayContext` (series, mode spans, `data_source`, `view_profiles`: each view's `label`, `tabs` and `split_bodies`; the replay names views and lists tabs from these only) | saved replay (overview: Replayed from) | view_data | M |
 | GET | `/api/recordings/{id}/replay/overlays` | → overlays | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/alerts` | → alerts | saved replay | view_data | K |
 | GET | `/api/recordings/{id}/replay/layout` | query `view` (`normal`, `test_fire`, `testing`, `hitl`, `integrated_ground_test`) → `LayoutConfig` | saved replay | view_data | M |
@@ -944,8 +944,8 @@ and `drogue_delay_s`.
 
 | Method | Path | Body / response | Used by | Permission | On failure |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/api/station_mode` | → mode status (`mode`, `label`, ...) | header mode label (`station_mode.rs`) | view_data | H |
-| GET | `/api/station-modes` | → mode capabilities V2 ([station-modes.md](station-modes.md), [example](api-examples/station-modes.custom.json)) | Settings → Mode | view_data | C |
+| GET | `/api/station_mode` | → mode status (`effective_mode`, `synchronized`, ..., `mode_profile`: what the effective mode means, below) | header mode label (`station_mode.rs`), Actions sections (`action_sections.rs`), ground-test presentation (`igt.rs`, `igt_view.rs`), HITL interlocks (`board_abort_readiness.rs`) | view_data | H |
+| GET | `/api/station-modes` | → mode capabilities V2 ([station-modes.md](station-modes.md), [example](api-examples/station-modes.custom.json)); `modes[].profile` per mode, `options[].switch_note` (shown in the switch review) | Settings → Mode | view_data | C |
 | POST | `/api/station-modes/prepare` | option → challenge | same | admin per backend | M |
 | POST | `/api/station-modes/confirm` | challenge answer → accepted | same | admin per backend | M |
 | GET | `/api/mission-settings` | → paired settings `Status`; the `mission/gse_limits` summary adds "Launch mass window" (`launch_mass_min_kg` to `launch_mass_max_kg`) only when the document has both | Settings → Network (paired settings) | view_data | M |
@@ -973,6 +973,39 @@ and `drogue_delay_s`.
 | POST | `/api/pairing/device-codes` | `{kind, label?, ttl_hours}` → `{id, code, kind, label, expires_at_ms, expires_in_ms, ttl_hours, instructions}` (code shown once) | same | admin | M |
 | GET | `/api/pairing/device-codes/{id}` | → `{id, kind, label, state, expires_at_ms, expires_in_ms, device_name, claimed_at_ms, token_id, reason}` (`state`: waiting, claimed, expired, cancelled) | same (polled once a second while a code waits) | admin | M |
 | POST | `/api/pairing/device-codes/{id}/cancel` | `{}` → the status above | same | admin | M |
+
+#### Mode profile
+
+The UI never branches on a station mode id (`normal`, `hitl`, ...). It
+presents a mode from the properties the station serves for it
+(`mode/mode_profile.rs`; GroundStation26 `backend/src/station_mode/profile.rs`),
+so a mode the station adds needs no UI change. A mode id is used only as an
+opaque key: the remembered Actions-section choices
+(`actions.user_<operator>.mode_<id>.<section>`), the station's last mode
+(`gs26_actions_last_mode_v2.<station>`, which stores the id with its profile)
+and equality with the current mode. Contract fixture `station-modes/snapshot`
+(`modes[].profile`); `station-mode/status` (`mode_profile`).
+
+| Property | UI decision |
+| --- | --- |
+| `label` | The mode name in the operating-mode notice. |
+| `action_sections` | Actions-tab section order and default open state after Safety (`[{section, open}]`). A section holding a control that is not listed is appended open; Safety always leads. |
+| `ground_test` | `always`: the Ground test section always shows and leads, its commands show, the SIMULATED FLIGHT DATA banner and stand panels apply. `with_replay`: the same only while `/api/igt` reports `igt_active` (otherwise the section is listed last and closed, without commands, with the hint to turn on the replay). `never`: none of it. |
+| `ground_test_settings` | The `/api/igt/settings` toggles shown in the Ground test panel (`mock_wet_dress`, `hitl_replay`). |
+| `primary_interlocks` | Launch readiness shows "HITL enforcement at the primary" and the retained interlock configuration applies. |
+| `switch_note` | Shown in the station mode switch review (also served per option as `options[].switch_note`). |
+
+Without a served profile (an effective mode without one, or no mode read
+yet) the Actions page uses the station's last remembered mode, else the
+launch-path-first order with every section open but Testing; no ground-test
+presentation, no interlocks and the mode name "unavailable" are shown.
+
+Related served names: `/api/safety/about` `build_label` (the About safety
+build name) and `/api/recordings/{id}/replay/context` `view_profiles`
+(each replay view's `label`, `tabs` and `split_bodies`; contract fixture
+`replay-context/view-profiles`). The offline workspace's station
+(`local_station/station/mode_profiles.rs`) serves the same profiles, checked
+against the contract fixture.
 
 GroundStation26 detail: `docs/backend/station-modes.md`,
 `docs/backend/client-settings.md`, `docs/backend/host-power.md`,
@@ -1322,7 +1355,9 @@ for another vehicle should only need to supply different data on these routes.
 | Vehicle geometry | `GET /api/vehicle/geometry`, generated by the station from its OpenRocket design; see GroundStation26 `docs/vehicle-geometry.md` |
 | System overview diagrams (topology, nodes, bindings) | `/api/diagrams`, re-read when `/api/definitions/version` `diagrams` changes |
 | Map centre, zoom limits, titles, tiles | `/api/map_config`, `/tiles/...` |
-| Station modes and labels, simulation pairing | `/api/station-modes`, `/api/station_mode` |
+| Station modes and labels, simulation pairing; per-mode Actions sections, ground-test presentation and settings, HITL interlocks, switch notes | `/api/station-modes` (`modes[].profile`), `/api/station_mode` (`mode_profile`) |
+| Saved-data replay view names and tabs | `/api/recordings/{id}/replay/context` `view_profiles` |
+| About safety build name | `/api/safety/about` `build_label` |
 | Fill targets, flight setup, GSE sequence parameters | `/api/fill_targets`, `/api/flight_setup`, `/api/gse/config`, `/api/gse/status` |
 | Which Ground Station settings each account may change (each setting's required permission and the account's answer) | `/api/station/settings/access`; contract fixtures `settings-access/*` |
 | Equipment values set ahead of time (regulator set pressures, N2 bottle pressure): ids, labels, sections, cards, units, ranges, defaults (today N2 regulator 1000 psi, N2O regulator 750 psi, N2 bottle 2200 psi), help and who may edit; which set points are above their regulator and the warning text | `/api/station/parameters` (the UI has no list of its own: a parameter the station adds appears in Settings → Ground Station without a UI change); contract fixtures `station-parameters/*` |

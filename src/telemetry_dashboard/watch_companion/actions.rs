@@ -240,7 +240,7 @@ impl ActionCatalog {
     /// Grouped like the phone's Actions tab for `mode`: sections in
     /// `action_sections::arrange` order (Safety first), the station's order
     /// within a section.
-    pub fn arranged(mut self, mode: OperatingMode) -> Self {
+    pub fn arranged(mut self, mode: &OperatingMode) -> Self {
         let present: std::collections::BTreeSet<ActionSection> = self
             .actions
             .iter()
@@ -605,7 +605,10 @@ mod tests {
         let cmds = |c: &ActionCatalog| c.actions.iter().map(|a| a.cmd.clone()).collect::<Vec<_>>();
         // Normal: Safety, Sequences, Flight computer, Fill system, then Other.
         assert_eq!(
-            cmds(&catalog.clone().arranged(OperatingMode::Normal)),
+            cmds(&catalog.clone().arranged(&OperatingMode::new(
+                "normal",
+                crate::telemetry_dashboard::mode_profile::test_support::served("normal")
+            ))),
             vec![
                 "Abort",
                 "StartSequence",
@@ -617,7 +620,10 @@ mod tests {
         );
         // Test fire: the fill system before the flight computer.
         assert_eq!(
-            cmds(&catalog.arranged(OperatingMode::TestFire)),
+            cmds(&catalog.arranged(&OperatingMode::new(
+                "test_fire",
+                crate::telemetry_dashboard::mode_profile::test_support::served("test_fire")
+            ))),
             vec![
                 "Abort",
                 "StartSequence",

@@ -229,8 +229,9 @@ pub fn ActionsTab(
     // station's last mode is shown, not Normal's defaults.
     let operating_mode = sections::display_mode(
         &super::UrlConfig::base_http(),
-        super::station_mode::current_snapshot()["effective_mode"].as_str(),
+        &super::station_mode::current_snapshot(),
     );
+    let mode_key = operating_mode.id().to_owned();
     let operator = auth::current_status().username;
     // Sections latched open by activity are per operator and mode too.
     let latch_scope = format!(
@@ -251,7 +252,7 @@ pub fn ActionsTab(
         // HITL lists the ground-test commands; they apply (and show) only
         // with the HITL ground-test replay on.
         if section == ActionSection::GroundTest
-            && !sections::ground_test_controls_shown(operating_mode, igt_active)
+            && !sections::ground_test_controls_shown(&operating_mode, igt_active)
         {
             continue;
         }
@@ -314,7 +315,7 @@ pub fn ActionsTab(
                     .any(|action| action.cmd == super::igt::SD_RETRY)
             });
     let section_views: Vec<(ActionSection, bool, SectionSummary, Vec<ActionLayoutRow>)> =
-        sections::arrange_for(operating_mode, &present, igt_active)
+        sections::arrange_for(&operating_mode, &present, igt_active)
             .into_iter()
             .map(|(section, default_open)| {
                 let mut summary = summaries.get(&section).copied().unwrap_or_default();
@@ -327,7 +328,7 @@ pub fn ActionsTab(
                 let open = sections::is_open(
                     section,
                     default_open,
-                    sections::explicit(operator.as_deref(), operating_mode, section),
+                    sections::explicit(operator.as_deref(), &mode_key, section),
                     active,
                 );
                 let rows = by_section
@@ -407,7 +408,8 @@ pub fn ActionsTab(
                                     let section = *section;
                                     let open = *open;
                                     let operator = operator.clone();
-                                    move |_| sections::toggle(operator.as_deref(), operating_mode, section, open)
+                                    let mode_key = mode_key.clone();
+                                    move |_| sections::toggle(operator.as_deref(), &mode_key, section, open)
                                 },
                                 span { "aria-hidden": "true", style: "flex:0 0 auto; width:1em;", if *open { "▾" } else { "▸" } }
                                 span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }

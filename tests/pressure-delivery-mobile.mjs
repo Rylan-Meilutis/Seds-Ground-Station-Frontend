@@ -13,7 +13,7 @@ const extras=fixture.indexOf("for(const id of ['LOADCELL','DAQ'])"),serverStart=
 if(extras>=0&&serverStart>extras)fixture=fixture.slice(0,extras)+fixture.slice(serverStart);
 fixture=fixture.replace("  if(pathname.startsWith('/api/')){",`  if(pathname==='/api/recent'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(pressureRows));return;}
   if(pathname==='/api/recovery'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({recovery_marker_supported:true,clock:{session:'fixture',t0_utc_ms:null},synchronized:true,station:'primary',events:[]}));return;}
-  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({effective_mode:'test_fire',synchronized:true}));return;}
+  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify((b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})({effective_mode:'test_fire',synchronized:true})));return;}
   if(pathname.startsWith('/api/')){`);
 fixture+=`
 try {

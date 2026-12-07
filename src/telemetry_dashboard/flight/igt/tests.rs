@@ -1,4 +1,5 @@
 use super::*;
+use crate::telemetry_dashboard::mode_profile::test_support::{served, snapshot};
 use serde_json::json;
 
 fn status(value: Value) -> IgtStatus {
@@ -6,15 +7,13 @@ fn status(value: Value) -> IgtStatus {
 }
 
 #[test]
-fn mode_string_and_ticket_only_commands() {
-    assert!(is_mode(Some("integrated_ground_test")));
-    assert!(!is_mode(Some("test_fire")) && !is_mode(None));
+fn mode_label_and_ticket_only_commands() {
     assert!(ticket_only("IgtEnter") && ticket_only("IgtLivePyro"));
     assert!(!ticket_only("IgtDryRun") && !ticket_only("IgtExit"));
     assert_eq!(prepare_action("IgtEnter"), Some("enter"));
     assert_eq!(prepare_action("IgtLivePyro"), Some("live_pyro"));
     assert_eq!(prepare_action("IgtExit"), None);
-    let mode = json!({"effective_mode": "integrated_ground_test", "synchronized": true});
+    let mode = snapshot("integrated_ground_test");
     assert_eq!(
         super::super::station_mode::description(&mode, false),
         "Operating mode: Integrated ground test"
@@ -75,8 +74,8 @@ fn igt_status_websocket_frame_decodes_like_fc_estimator() {
 
 #[test]
 fn banner_only_in_igt_and_says_dry_run_live_and_fault() {
-    let igt = json!({"effective_mode": "integrated_ground_test"});
-    let fire = json!({"effective_mode": "test_fire"});
+    let igt = snapshot("integrated_ground_test");
+    let fire = snapshot("test_fire");
     let ready = status(
         json!({"supported": true, "fc_mode": "ready", "station_mode_igt": true, "updated_ms": 1}),
     );
@@ -217,7 +216,7 @@ fn igt_status_decodes_the_round_two_fields() {
 
 #[test]
 fn ground_test_presentation_keys_off_igt_active() {
-    let hitl = json!({"effective_mode": "hitl"});
+    let hitl = snapshot("hitl");
     let replay = status(
         json!({"supported": true, "igt_active": true, "hitl_replay": true, "updated_ms": 1}),
     );
@@ -226,21 +225,36 @@ fn ground_test_presentation_keys_off_igt_active() {
     assert!(!active(&hitl, Some(&plain)) && !active(&hitl, None));
     assert!(banner(active(&hitl, Some(&replay)), Some(&replay)).is_some());
     assert!(
-        active(
-            &json!({"effective_mode": "integrated_ground_test"}),
-            Some(&plain)
-        ),
+        active(&snapshot("integrated_ground_test"), Some(&plain)),
         "the IGT mode always"
     );
     for mode in ["normal", "test_fire", "testing"] {
         assert!(
-            !active(&json!({"effective_mode": mode}), Some(&replay)),
+            !active(&snapshot(mode), Some(&replay)),
             "{mode}: a stale status never wins"
         );
     }
     assert!(
         active(&Value::Null, Some(&replay)),
         "no mode read yet: the status decides"
+    );
+    // The decision is the served profile's, not the mode id's: a mode the UI
+    // does not know follows its `ground_test`, and a known id with no profile
+    // shows nothing.
+    let mut bench = snapshot("hitl");
+    bench["effective_mode"] = json!("cold_flow_bench");
+    assert!(active(&bench, Some(&replay)) && !active(&bench, Some(&plain)));
+    bench["mode_profile"]["ground_test"] = json!("always");
+    assert!(active(&bench, None));
+    let mut igt_never = snapshot("integrated_ground_test");
+    igt_never["mode_profile"]["ground_test"] = json!("never");
+    assert!(!active(&igt_never, Some(&replay)));
+    assert!(
+        !active(
+            &json!({"effective_mode": "integrated_ground_test"}),
+            Some(&replay)
+        ),
+        "a known mode without a served profile shows nothing"
     );
     // Enter is open in HITL with the replay (the caller passes `active`).
     assert_eq!(
@@ -375,15 +389,17 @@ fn settings_toggles_are_admin_only_and_send_one_field() {
     assert!(toggle_disabled_reason(true, false, false, false).is_some());
     assert!(toggle_disabled_reason(true, true, true, false).is_some());
     assert!(toggle_disabled_reason(true, true, false, true).is_some());
-    assert!(
-        Toggle::MockWetDress.offered(Some("integrated_ground_test"))
-            && !Toggle::MockWetDress.offered(Some("hitl"))
+    let (igt, hitl, normal) = (
+        served("integrated_ground_test"),
+        served("hitl"),
+        served("normal"),
     );
-    assert!(
-        Toggle::HitlReplay.offered(Some("hitl"))
-            && !Toggle::HitlReplay.offered(Some("integrated_ground_test"))
-    );
-    assert!(!Toggle::HitlReplay.offered(Some("normal")) && !Toggle::MockWetDress.offered(None));
+    assert!(Toggle::MockWetDress.offered(Some(&igt)) && !Toggle::MockWetDress.offered(Some(&hitl)));
+    assert!(Toggle::HitlReplay.offered(Some(&hitl)) && !Toggle::HitlReplay.offered(Some(&igt)));
+    assert!(!Toggle::HitlReplay.offered(Some(&normal)) && !Toggle::MockWetDress.offered(None));
+    let mut both = normal.clone();
+    both.ground_test_settings = vec!["mock_wet_dress".into(), "hitl_replay".into()];
+    assert!(Toggle::MockWetDress.offered(Some(&both)) && Toggle::HitlReplay.offered(Some(&both)));
     let s = status(json!({"mock_wet_dress": true, "hitl_replay": false}));
     assert_eq!(
         (

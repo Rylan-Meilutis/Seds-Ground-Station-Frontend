@@ -15,7 +15,7 @@ const pairing=(rr)=>({installation_id:'mode-fixture',station_id:rr?'rrls':'gs',v
 let primaryOffline=false,modeUnavailable=false;
 let relayMode={effective_mode:'hitl',local_build_mode:'normal',primary_station:'gs',synchronized:true,persisted:true,local_capabilities_match:false,authority:'paired_signature',error:null};
 const primaryMode={...relayMode,local_build_mode:'hitl',authority:'local_primary',local_capabilities_match:true};
-const stationSession=rr=>({...session,station_role:rr?'rrls':'primary',station_pairing:pairing(rr),operating_mode:rr?relayMode:primaryMode});
+const stationSession=rr=>({...session,station_role:rr?'rrls':'primary',station_pairing:pairing(rr),operating_mode:(b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})(rr?relayMode:primaryMode)});
 try {
  const context=await browser.newContext({viewport:{width:1440,height:1000}});
  await context.addInitScript(({origin,relayOrigin,primary,relay})=>localStorage.setItem('auth_session_v1',JSON.stringify({entries:[{host_scope:origin,updated_at_ms:Date.now(),session:{token:'ui-token',session:primary,remember_me:true}},{host_scope:relayOrigin,updated_at_ms:Date.now(),session:{token:'ui-token',session:relay,remember_me:true}}]})),{origin,relayOrigin,primary:stationSession(false),relay:stationSession(true)});
@@ -27,7 +27,7 @@ try {
   await route.fulfill({json:{payload,signature}});
  });
  await context.route('**/api/auth/session',route=>route.fulfill({json:stationSession(new URL(route.request().url()).origin===relayOrigin)}));
- await context.route('**/api/station_mode',route=>modeUnavailable?route.fulfill({status:503,body:'fixture offline'}):route.fulfill({json:new URL(route.request().url()).origin===relayOrigin?relayMode:primaryMode}));
+ await context.route('**/api/station_mode',route=>modeUnavailable?route.fulfill({status:503,body:'fixture offline'}):route.fulfill({json:(b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})(new URL(route.request().url()).origin===relayOrigin?relayMode:primaryMode)}));
  await context.routeWebSocket(url=>url.pathname==='/_dioxus',()=>{});await context.routeWebSocket(url=>url.pathname==='/ws',s=>s.onMessage(()=>{}));
  const page=await context.newPage(),errors=[],posts=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',request=>{if(request.method()==='POST')posts.push(new URL(request.url()).pathname);});
  await page.goto(origin+'/dashboard');

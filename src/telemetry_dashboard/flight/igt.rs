@@ -3,7 +3,8 @@
 //! `docs/integrated-ground-test.md`).
 //!
 //! This module is the client's single binding to the station's IGT contract:
-//! the station mode string, the `IgtStatus` frame and `GET /api/igt`, the
+//! where the station mode serves the ground-test presentation
+//! (`mode_profile.ground_test`), the `IgtStatus` frame and `GET /api/igt`, the
 //! prepare/confirm ticket routes, and how replayed (`SIM_SAMPLE`) data and the
 //! `simulated` flag reach the UI. Everything here is presentation: the station
 //! and the FC decide what is sent, accepted and fired.
@@ -11,9 +12,6 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The station mode id (`/api/station_mode` `effective_mode`, wire code 4).
-pub(crate) const MODE: &str = "integrated_ground_test";
-pub(crate) const MODE_LABEL: &str = "Integrated ground test";
 /// The phrase the operator types to arm LIVE PYRO (the station checks it too).
 pub(crate) const LIVE_PYRO_PHRASE: &str = "LIVE PYRO";
 pub(crate) const STATUS_PATH: &str = "/api/igt";
@@ -25,10 +23,6 @@ pub(crate) const LIVE_PYRO: &str = "IgtLivePyro";
 /// Plain command path (with `IgtDryRun`, which needs no dialog).
 pub(crate) const EXIT: &str = "IgtExit";
 pub(crate) const BANNER_TITLE: &str = "INTEGRATED GROUND TEST — SIMULATED FLIGHT DATA";
-
-pub(crate) fn is_mode(effective_mode: Option<&str>) -> bool {
-    effective_mode == Some(MODE)
-}
 
 /// Commands only the prepare/confirm routes may send.
 pub(crate) fn ticket_only(cmd: &str) -> bool {
@@ -154,20 +148,18 @@ pub(crate) fn reason_label(code: u8) -> Option<&'static str> {
     })
 }
 
-/// Ground-test presentation applies in integrated_ground_test, and in HITL
-/// when the station reports the HITL ground-test replay on (`igt_active`).
-/// Any other station mode wins over a stale status; with no mode read yet the
-/// status decides.
+/// Ground-test presentation applies where the station's mode profile says
+/// (`ground_test`: `always`, or `with_replay` while the station reports the
+/// ground-test replay on, `igt_active`). A known mode wins over a stale
+/// status; with no mode read yet the status decides.
 pub(crate) fn active(mode_snapshot: &Value, status: Option<&IgtStatus>) -> bool {
-    match mode_snapshot["effective_mode"].as_str() {
-        Some(MODE) => true,
-        Some(HITL_MODE) => status.is_some_and(|s| s.igt_active),
-        Some(_) => false,
-        None => status.is_some_and(|s| s.igt_active || s.station_mode_igt),
+    if mode_snapshot["effective_mode"].is_string() {
+        super::mode_profile::ModeProfile::of_snapshot(mode_snapshot)
+            .is_some_and(|p| p.ground_test_applies(status.is_some_and(|s| s.igt_active)))
+    } else {
+        status.is_some_and(|s| s.igt_active || s.station_mode_igt)
     }
 }
-
-pub(crate) const HITL_MODE: &str = "hitl";
 
 pub(crate) fn current_active() -> bool {
     active(
@@ -438,12 +430,10 @@ impl Toggle {
             }
         }
     }
-    /// The station modes that offer this toggle.
-    pub(crate) fn offered(self, effective_mode: Option<&str>) -> bool {
-        match self {
-            Self::MockWetDress => effective_mode == Some(MODE),
-            Self::HitlReplay => effective_mode == Some(HITL_MODE),
-        }
+    /// Whether the station's mode offers this toggle
+    /// (`mode_profile.ground_test_settings`).
+    pub(crate) fn offered(self, profile: Option<&super::mode_profile::ModeProfile>) -> bool {
+        profile.is_some_and(|p| p.offers_setting(self.id()))
     }
     pub(crate) fn value(self, status: Option<&IgtStatus>) -> Option<bool> {
         let s = status?;

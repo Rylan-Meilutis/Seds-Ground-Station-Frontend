@@ -17,7 +17,7 @@ const hitlLive={mode:'hitl',mode_label:'HITL',igt_active:false,firmware_sim:fals
 let liveReview=hitlLive;
 let lists={`);
 fixture=fixture.replace("  if(pathname==='/api/checklists'||",`  if(pathname==='/api/flight_review/live'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(liveReview));return;}
-  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({local_build_mode:'hitl',effective_mode:'hitl',synchronized:true,primary:true}));return;}
+  if(pathname==='/api/station_mode'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify((b=>b&&typeof b.effective_mode==='string'?{...b,mode_profile:JSON.parse(process.getBuiltinModule('node:fs').readFileSync('tests/fixtures/backend-contract/station-modes/snapshot.json','utf8')).modes.find(m=>m.id===b.effective_mode)?.profile??null}:{...b,mode_profile:null})({effective_mode:'hitl',synchronized:true,local_build_mode:'hitl',primary:true})));return;}
   if(pathname==='/api/checklists'||`);
 fixture+=`try {
  const context=await browser.newContext({viewport:{width:1280,height:900}});

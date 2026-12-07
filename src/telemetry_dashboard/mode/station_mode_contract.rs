@@ -54,6 +54,10 @@ pub(in crate::telemetry_dashboard) struct OptionEntry {
     /// The mode against simulated board firmware (GS docs/firmware-sim.md). Absent on older backends.
     #[serde(default)]
     pub firmware_sim: bool,
+    /// What the review shows before switching into this option's mode (the
+    /// mode profile's `switch_note`), if anything.
+    #[serde(default)]
+    pub switch_note: Option<String>,
 }
 impl OptionEntry {
     /// The backend fences this switch itself and needs no per-request epoch
@@ -179,6 +183,7 @@ impl Snapshot {
                     && matches!(o.transition_kind.as_str(), "in_place" | "restart")
                     && self.modes.iter().any(|m| m.id == o.mode_id)
                     && o.reason.as_ref().is_none_or(|v| prose(v, 4096))
+                    && o.switch_note.as_ref().is_none_or(|v| prose(v, 4096))
                     && !self.options[..i].iter().any(|p| {
                         p.id == o.id
                             || (p.mode_id == o.mode_id
