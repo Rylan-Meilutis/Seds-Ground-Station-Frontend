@@ -1,7 +1,7 @@
 use super::*;
 #[test]
 fn confirmed_off_is_not_illuminated_by_action_availability() {
-    let class = |enabled, observed| action_card_class("#1f2937", enabled, observed, false);
+    let class = |enabled, observed| action_card_class(false, enabled, observed, false);
     assert!(class(true, Some(true)).contains("is-on"));
     assert!(!class(true, Some(false)).contains("is-on"));
     assert!(!class(true, None).contains("is-on"));

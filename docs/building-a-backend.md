@@ -564,7 +564,7 @@ source.
 Buttons are made from three things:
 
 1. **The layout** (`actions_tab.actions`) says which buttons exist, their
-   labels, colours and order.
+   labels, colour roles and order.
 2. **The action policy** (`GET /api/action_policy` and the `ActionPolicy`
    WebSocket message) says, right now, which are enabled and why not.
 3. **The session** says whether this user may send commands at all.
@@ -578,9 +578,20 @@ Buttons are made from three things:
 ```
 
 `label`, `cmd`, `border`, `bg` and `fg` are required. `cmd` is the name you
-receive. Optional extras: `confirm`, `group`, `section`, `illuminated`, and
-row/spacing hints (`new_row_before`, `spacer_after` and friends). Order in
-the list is the order on screen.
+receive. Optional extras: `confirm`, `group`, `section`, `role`,
+`illuminated`, and row/spacing hints (`new_row_before`, `spacer_after` and
+friends). Order in the list is the order on screen.
+
+A button's colours come from its `role`, a key of the app's one colour table
+(`watch/action-roles.json`, shared by the phone, web app and both watches):
+`danger` (Abort: the most prominent), `valve_dump`, `valve_vent`,
+`valve_pilot`, `valve_nitrogen`, `valve_nitrous`, `fill_lines`,
+`fill_sequence`, `ignition`, `fc`, `av_bay`, `recovery`, `testing` or
+`neutral`. Serve only the key; without one (or with a key the app does not
+know) the button takes its `section`'s role. Each role has a full-brightness
+look for an enabled button and the same hue dimmed for a disabled one, in
+dark and light themes. `border`, `bg` and `fg` are still required but no
+longer colour the Actions tab.
 
 Each Actions-tab section (`section`) is laid out as one continuous grid in
 list order: as many buttons per row as the width allows (two on a phone),

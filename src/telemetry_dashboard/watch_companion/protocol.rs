@@ -147,6 +147,13 @@ pub struct PageAction {
     /// (`section_label`, else the mode profile's `section_labels`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// The button's colour role, already resolved (the station's role, else
+    /// its section's; `actions::tile_style`): a key of the shared table
+    /// `watch/action-roles.json`, which both watches carry. An older watch
+    /// ignores it; a newer watch without it (an older phone) uses `neutral`,
+    /// `danger` for Abort.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     /// Confirmation text the watch shows in the confirm step: the station
     /// layout's, else the phone's own copy for the commands it confirms.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -174,18 +181,34 @@ impl PageAction {
             label: a.label.clone(),
             abort: a.cmd == "Abort",
             section: Some(a.section_title()),
+            role: Some(
+                crate::telemetry_dashboard::tile_style::resolve_role(
+                    a.role.as_deref(),
+                    Some(a.action_section()),
+                )
+                .to_owned(),
+            ),
             confirm,
             unavailable: a.unavailable.clone(),
         }
     }
 }
 
-/// The GS's enable state for one page action.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// The GS's enable state for one page action, and how its button shows it
+/// (the Actions tab's rule, `actions::tile_style::tile_state`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct ActionState {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Lit: the output is confirmed on/open, or its sequence runs, paused or
+    /// completed. Absent when not (and from an older phone).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
+    /// The badge the Actions tab shows on this button ("Complete",
+    /// "Unconfirmed", "Disabled", ...), absent when it shows none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -22,6 +22,8 @@ dependencies {
 tasks.test {
     // Shared vectors live next to this Gradle project: ui/watch/test-vectors.json.
     systemProperty("gs26.testVectors", rootProject.file("../test-vectors.json").absolutePath)
+    // The one Actions colour table (phone, web app, Apple Watch, Wear OS).
+    systemProperty("gs26.actionRoles", rootProject.file("../action-roles.json").absolutePath)
     // Every label the station can put on the watch (GroundStation26 contract fixture, UI copy).
     systemProperty(
         "gs26.actionLabels",

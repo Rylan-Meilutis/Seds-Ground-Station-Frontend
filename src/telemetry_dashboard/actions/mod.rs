@@ -16,3 +16,4 @@ pub(super) mod launch_zero_notice;
 pub(super) mod neutral_request_owner;
 pub(super) mod plumbing_drive;
 pub(super) mod self_test_confirmation;
+pub(super) mod tile_style;

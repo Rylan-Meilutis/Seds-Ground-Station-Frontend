@@ -75,6 +75,12 @@ pub struct ActionSpec {
     /// header); `None` from an older station.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_label: Option<String>,
+    /// The button's colour role the backend serves (GroundStation
+    /// `sequences::control_role`); the colours come from the shared table
+    /// `watch/action-roles.json` (`actions::tile_style`). `None` from an
+    /// older station: the section's role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     /// The confirmation the backend asks for before this command is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<ActionConfirm>,

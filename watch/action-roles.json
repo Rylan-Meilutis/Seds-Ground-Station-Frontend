@@ -1,0 +1,451 @@
+{
+  "about": "The one colour table for Actions buttons on the phone/web app (actions/tile_style.rs) and both watches (WatchCore ActionRoles.swift, Wear core ActionRoles.kt). The station serves only the role key per action (GroundStation26 sequences::control_role); colours live here. Each platform's copy is checked against this file by tests (tile_style_tests.rs, ActionRolesTests.swift, ActionRolesTest.kt). 'dark' applies to dark themes, 'light' to light ones; 'disabled' is the same hue dimmed. Abort (danger) is never dimmed.",
+  "section_roles": {
+    "safety": "danger",
+    "ground_test": "testing",
+    "fill_system": "neutral",
+    "sequences": "neutral",
+    "flight_computer": "fc",
+    "av_bay": "av_bay",
+    "recovery": "recovery",
+    "testing": "testing",
+    "other": "neutral"
+  },
+  "neighbours": [
+    [
+      "valve_dump",
+      "valve_vent",
+      "valve_pilot",
+      "valve_nitrogen",
+      "valve_nitrous",
+      "fill_lines",
+      "neutral"
+    ],
+    [
+      "fill_sequence",
+      "ignition",
+      "testing",
+      "neutral"
+    ],
+    [
+      "fc",
+      "recovery",
+      "neutral"
+    ],
+    [
+      "av_bay",
+      "recovery",
+      "testing",
+      "neutral",
+      "fc"
+    ]
+  ],
+  "roles": [
+    {
+      "role": "danger",
+      "label": "Abort",
+      "border_width": 2,
+      "dark": {
+        "enabled": {
+          "fill": "#c51e21",
+          "border": "#fe655a",
+          "text": "#feedeb"
+        },
+        "disabled": {
+          "fill": "#c51e21",
+          "border": "#fe655a",
+          "text": "#feedeb"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#cc2827",
+          "border": "#94020d",
+          "text": "#fffbfa"
+        },
+        "disabled": {
+          "fill": "#cc2827",
+          "border": "#94020d",
+          "text": "#fffbfa"
+        }
+      }
+    },
+    {
+      "role": "valve_dump",
+      "label": "Dump valve",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#6c3d56",
+          "border": "#fdadd5",
+          "text": "#ffecf5"
+        },
+        "disabled": {
+          "fill": "#201018",
+          "border": "#654555",
+          "text": "#ad97a2"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#dea9c3",
+          "border": "#953e6f",
+          "text": "#381629"
+        },
+        "disabled": {
+          "fill": "#fdf1f7",
+          "border": "#d0b5c2",
+          "text": "#7a656f"
+        }
+      }
+    },
+    {
+      "role": "valve_vent",
+      "label": "Vent valve",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#5d3213",
+          "border": "#f38e45",
+          "text": "#ffeee4"
+        },
+        "disabled": {
+          "fill": "#211209",
+          "border": "#664835",
+          "text": "#ae9a8d"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#eab99a",
+          "border": "#b2601e",
+          "text": "#3a1a03"
+        },
+        "disabled": {
+          "fill": "#fef3ec",
+          "border": "#d1b8a9",
+          "text": "#7a675c"
+        }
+      }
+    },
+    {
+      "role": "valve_pilot",
+      "label": "Pilot (main) valve",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#57430a",
+          "border": "#b68d01",
+          "text": "#f9f1df"
+        },
+        "disabled": {
+          "fill": "#1c1505",
+          "border": "#5c4e2f",
+          "text": "#a69e8a"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#ccb785",
+          "border": "#533f06",
+          "text": "#2f2201"
+        },
+        "disabled": {
+          "fill": "#f9f5ea",
+          "border": "#c7bda5",
+          "text": "#736b58"
+        }
+      }
+    },
+    {
+      "role": "valve_nitrogen",
+      "label": "Nitrogen supply",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#055556",
+          "border": "#06999b",
+          "text": "#e0f7f7"
+        },
+        "disabled": {
+          "fill": "#031a1a",
+          "border": "#2b5859",
+          "text": "#8aa5a4"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#7abfc0",
+          "border": "#128b8d",
+          "text": "#002a2b"
+        },
+        "disabled": {
+          "fill": "#eaf8f8",
+          "border": "#a5c5c5",
+          "text": "#587171"
+        }
+      }
+    },
+    {
+      "role": "valve_nitrous",
+      "label": "Nitrous supply",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#2d476f",
+          "border": "#a0c6fe",
+          "text": "#eaf2ff"
+        },
+        "disabled": {
+          "fill": "#0d1624",
+          "border": "#3f516b",
+          "text": "#939fb2"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#9fbce7",
+          "border": "#386bb6",
+          "text": "#102441"
+        },
+        "disabled": {
+          "fill": "#f0f6ff",
+          "border": "#b0bfd5",
+          "text": "#616d7e"
+        }
+      }
+    },
+    {
+      "role": "fill_lines",
+      "label": "Fill lines / QD",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#244721",
+          "border": "#90e487",
+          "text": "#e9f6e7"
+        },
+        "disabled": {
+          "fill": "#0e190d",
+          "border": "#40573d",
+          "text": "#94a392"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#9abf96",
+          "border": "#488c41",
+          "text": "#112b0e"
+        },
+        "disabled": {
+          "fill": "#f0f8ef",
+          "border": "#b2c4af",
+          "text": "#627060"
+        }
+      }
+    },
+    {
+      "role": "fill_sequence",
+      "label": "Fill sequence",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#2b5f41",
+          "border": "#53d08b",
+          "text": "#e5f7eb"
+        },
+        "disabled": {
+          "fill": "#0a1a10",
+          "border": "#395844",
+          "text": "#90a497"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#9ed0af",
+          "border": "#056b3e",
+          "text": "#032c17"
+        },
+        "disabled": {
+          "fill": "#eef8f1",
+          "border": "#adc5b4",
+          "text": "#5e7165"
+        }
+      }
+    },
+    {
+      "role": "ignition",
+      "label": "Ignition and launch",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#563804",
+          "border": "#ffcf8c",
+          "text": "#fcf0e0"
+        },
+        "disabled": {
+          "fill": "#1e1406",
+          "border": "#604c30",
+          "text": "#aa9c8a"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#d1b185",
+          "border": "#95650b",
+          "text": "#331f01"
+        },
+        "disabled": {
+          "fill": "#fbf4ea",
+          "border": "#cbbba5",
+          "text": "#766a59"
+        }
+      }
+    },
+    {
+      "role": "fc",
+      "label": "Flight computer",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#4f3f6b",
+          "border": "#9e76db",
+          "text": "#f4effe"
+        },
+        "disabled": {
+          "fill": "#181322",
+          "border": "#544a67",
+          "text": "#a19aaf"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#cdbced",
+          "border": "#644394",
+          "text": "#291c3c"
+        },
+        "disabled": {
+          "fill": "#f7f3fe",
+          "border": "#c1b9d1",
+          "text": "#6e687b"
+        }
+      }
+    },
+    {
+      "role": "av_bay",
+      "label": "AV bay",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#603757",
+          "border": "#c96bb5",
+          "text": "#fdecf8"
+        },
+        "disabled": {
+          "fill": "#1f111b",
+          "border": "#61455b",
+          "text": "#ab98a6"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#daacce",
+          "border": "#9b4d8b",
+          "text": "#35182f"
+        },
+        "disabled": {
+          "fill": "#fcf1f9",
+          "border": "#cdb6c7",
+          "text": "#776573"
+        }
+      }
+    },
+    {
+      "role": "recovery",
+      "label": "Recovery",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#064f3b",
+          "border": "#139d78",
+          "text": "#e3f8ee"
+        },
+        "disabled": {
+          "fill": "#071a13",
+          "border": "#33594a",
+          "text": "#8da59b"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#a4e0c8",
+          "border": "#034c38",
+          "text": "#012c1f"
+        },
+        "disabled": {
+          "fill": "#ecf9f3",
+          "border": "#a9c5b9",
+          "text": "#5b7268"
+        }
+      }
+    },
+    {
+      "role": "testing",
+      "label": "Tests and bench",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#01485e",
+          "border": "#02bdf1",
+          "text": "#e1f6ff"
+        },
+        "disabled": {
+          "fill": "#051920",
+          "border": "#305665",
+          "text": "#8ca3ad"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#90cbe4",
+          "border": "#1786aa",
+          "text": "#012836"
+        },
+        "disabled": {
+          "fill": "#ebf7fd",
+          "border": "#a7c3cf",
+          "text": "#5a7079"
+        }
+      }
+    },
+    {
+      "role": "neutral",
+      "label": "Other",
+      "border_width": 1,
+      "dark": {
+        "enabled": {
+          "fill": "#363e48",
+          "border": "#dce6f2",
+          "text": "#eaf3ff"
+        },
+        "disabled": {
+          "fill": "#10171f",
+          "border": "#49515b",
+          "text": "#969fab"
+        }
+      },
+      "light": {
+        "enabled": {
+          "fill": "#b9c3cf",
+          "border": "#363e48",
+          "text": "#1e252e"
+        },
+        "disabled": {
+          "fill": "#eff6ff",
+          "border": "#b5bfcb",
+          "text": "#646d78"
+        }
+      }
+    }
+  ]
+}

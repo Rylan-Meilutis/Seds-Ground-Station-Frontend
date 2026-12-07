@@ -148,7 +148,7 @@ pub fn ActionsTab(
             if !operational_status.peek().is_null() {
                 operational_status.set(serde_json::Value::Null);
             }
-            let next = sequence_indicators(&serde_json::Value::Null, u64::MAX, false);
+            let next = observed_indicators(&observation, current_source, now);
             if *displayed_sequence.peek() != next {
                 displayed_sequence.set(next);
             }
@@ -170,11 +170,7 @@ pub fn ActionsTab(
             operational_status.set(status.clone());
         }
         let recovery = auth::current_status().station_role.as_deref() == Some("rrls");
-        let indicators = sequence_indicators(
-            status,
-            super::board_recovery_guard::status_age_ms(observation.requested_at_ms, now),
-            recovery,
-        );
+        let indicators = observed_indicators(&observation, current_source, now);
         if *displayed_sequence.peek() != indicators {
             displayed_sequence.set(indicators);
         }
@@ -196,6 +192,7 @@ pub fn ActionsTab(
     });
     let mut all_actions = layout.actions.clone();
     ensure_sequence_actions(&mut all_actions, &theme, &action_policy.read());
+    let theme_light = super::tile_style::theme_is_light(&theme.app_background);
     all_actions
         .retain(|action| !redundant_supply_close(&action.cmd) && action.cmd != "AutoColdFlow");
     // Recover station is listed only while the station reports its own Abort latch.
@@ -587,33 +584,26 @@ pub fn ActionsTab(
                                                         let sequence = SEQUENCE_INDICATOR_COMMANDS.iter().position(|command| *command==action.cmd)
                                                             .and_then(|index| displayed_sequence.read()[index]);
                                                         let blink = action_blink(&action.cmd, control.as_ref(), sequence);
-                                                        let actuated = sequence.map(|state| state.illuminated()).or_else(|| merged_actuated(
-                                                            action.cmd.as_str(),
-                                                            control.as_ref().and_then(|c| c.actuated),
-                                                        )).or_else(|| cosmetic_confirmed(
-                                                            action.cmd.as_str(),
-                                                            control.as_ref().and_then(|c| c.requested),
-                                                            control.as_ref().and_then(|c| c.actuated),
-                                                        ));
-                                                        // A timed operation the backend reports (the QD retraction):
-                                                        // pulse and count down while it runs, then its outcome.
-                                                        let progress = super::control_progress::view(control.as_ref().and_then(|c| c.progress.as_ref()));
-                                                        let actuated = progress.as_ref().and_then(|p| p.illuminated).or(actuated);
-                                                        let unconfirmed = (physical_output_action(&action.cmd) || cosmetic_output_action(&action.cmd)) && actuated.is_none() && progress.is_none();
+                                                        // The one state rule the watch also uses (tile_style).
+                                                        let tile = super::tile_style::tile_state(&action.cmd, enabled, control.as_ref(), sequence, command_feedback_active(&action.cmd));
+                                                        let actuated = tile.actuated;
+                                                        let unconfirmed = tile.unconfirmed;
+                                                        let progress = tile.progress.clone();
                                                         let requested = cosmetic_requested(&action.cmd, control.as_ref().and_then(|c| c.requested), control.as_ref().and_then(|c| c.actuated));
                                                         let requested_label = match requested { Some(true) => "Requested: On", Some(false) => "Requested: Off", None => "Requested: unknown" };
                                                         let network_note = control.as_ref().filter(|_| cosmetic_output_action(&action.cmd)).and_then(|c| c.network_note.as_deref());
-                                                        let (network_label, unconfirmed_badge) = cosmetic_network_labels(actuated.is_some(), network_note);
-                                                        let sequence_label = sequence.map(|state| state.label()).unwrap_or("");
-                                                        let sequence_label = progress.as_ref().map(|p| p.badge).filter(|_| sequence_label.is_empty()).unwrap_or(sequence_label);
-                                                        let badge_visibility = if !sequence_label.is_empty() || !enabled || unconfirmed { "visible" } else { "hidden" };
-                                                        let badge_label = if !sequence_label.is_empty() { sequence_label } else if unconfirmed { unconfirmed_badge } else { "Disabled" };
+                                                        let (network_label, _) = cosmetic_network_labels(actuated.is_some(), network_note);
+                                                        let sequence_label = tile.sequence_label;
+                                                        let badge_visibility = if tile.badge.is_some() { "visible" } else { "hidden" };
+                                                        let badge_label = tile.badge.unwrap_or("Disabled");
+                                                        let role = super::tile_style::ROLE_TABLE.resolve(action.role.as_deref(), action.section);
+                                                        let role_style = super::tile_style::card_style(role, theme_light, enabled);
                                                         let progress_animation = progress.as_ref().map(|p| p.animation).unwrap_or("");
                                                         let progress_state = progress.as_ref().map(|p| p.state).unwrap_or("");
                                                         let progress_detail = progress.as_ref().map(|p| p.detail.clone()).unwrap_or_default();
                                                         let progress_busy = progress.as_ref().is_some_and(|p| p.busy);
                                                         let command_source = format!("action:{}", action.cmd);
-                                                        let card_class = action_card_class(&action.bg, enabled, actuated, sequence.is_some() || progress_busy);
+                                                        let card_class = action_card_class(role.is_danger(), enabled, actuated, sequence.is_some() || progress_busy);
                                                         let animation = action_animation_style(enabled, blink, actuated);
                                                         rsx! {
                                                           div { class: "gs26-action-cell",
@@ -621,7 +611,8 @@ pub fn ActionsTab(
                                                             button {
                                                                 r#type: "button",
                                                                 class: "gs26-action-control {card_class}",
-                                                                style: "{animation} {progress_animation}",
+                                                                style: "{role_style} {animation} {progress_animation}",
+                                                                "data-role": "{role.role}",
                                                                 disabled: !enabled,
                                                                 title: "{disabled_reason.unwrap_or(\"\")}",
                                                                 "data-locked": if locked { "true" } else { "false" },

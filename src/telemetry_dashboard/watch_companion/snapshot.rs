@@ -133,6 +133,9 @@ pub struct Inputs<'a> {
     pub catalog: &'a super::actions::ActionCatalog,
     /// Live action policy for the page actions' enable state.
     pub policy: Option<&'a crate::telemetry_dashboard::ActionPolicyMsg>,
+    /// The GSE sequence indicators the Actions tab shows (their badges and
+    /// lit state go to the watch with each action's state).
+    pub sequence: crate::telemetry_dashboard::actions_tab::SequenceIndicators,
     /// The station's motor prediction numbers (`motor_prediction.summary`:
     /// required impulse and margin, liquid and vapour burn), when the phone
     /// has the live predictor's status.
@@ -414,7 +417,12 @@ pub fn targets(input: &Inputs<'_>) -> Vec<Target> {
 pub fn build(input: &Inputs<'_>) -> Snapshot {
     let targets = targets(input);
     let pages = resolved_pages(input.settings, input.catalog);
-    let actions = super::actions::states(&pages, input.policy, input.mode != Mode::NoStation);
+    let actions = super::actions::states_with(
+        &pages,
+        input.policy,
+        input.mode != Mode::NoStation,
+        &|cmd| crate::telemetry_dashboard::actions_tab::sequence_for(&input.sequence, cmd),
+    );
     let rocket = targets.iter().find(|t| t.id == "rocket");
     let items: BTreeMap<_, _> = registry::ITEMS
         .iter()
@@ -487,6 +495,7 @@ pub fn demo(seq: u64, now_ms: i64, settings: &WatchSettings, account: Account) -
         settings,
         catalog: &super::actions::NO_ACTIONS,
         policy: None,
+        sequence: Default::default(),
         phone_fix: None,
         motor: None,
     };
@@ -563,6 +572,7 @@ mod tests {
             settings,
             catalog: &super::super::actions::NO_ACTIONS,
             policy: None,
+            sequence: Default::default(),
             phone_fix: None,
             motor: None,
         }

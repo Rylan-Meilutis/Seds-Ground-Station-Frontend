@@ -66,6 +66,10 @@ pub struct CatalogAction {
     /// The station's label for `section` (the watch's Actions header).
     #[serde(default)]
     pub section_label: Option<String>,
+    /// The button's colour role (GS `sequences::control_role`); absent
+    /// from an older station: the section's role.
+    #[serde(default)]
+    pub role: Option<String>,
     #[serde(default)]
     pub abort: bool,
     #[serde(default)]
@@ -90,6 +94,7 @@ pub struct LayoutAction {
     pub label: String,
     pub section: Option<ActionSection>,
     pub section_label: Option<String>,
+    pub role: Option<String>,
     pub confirm: Option<ActionConfirm>,
 }
 
@@ -100,6 +105,7 @@ impl LayoutAction {
             label: spec.label.clone(),
             section: spec.section,
             section_label: spec.section_label.clone(),
+            role: spec.role.clone(),
             confirm: spec.confirm.clone(),
         }
     }
@@ -163,6 +169,7 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
                 .and_then(|s| serde_json::to_value(s).ok())
                 .and_then(|v| v.as_str().map(str::to_owned)),
             section_label: entry.section_label.clone(),
+            role: entry.role.clone(),
             abort: entry.cmd == "Abort",
             confirm: entry.confirm.clone(),
             unavailable: Some(reason.to_owned()),
@@ -343,7 +350,7 @@ pub fn state_from_policy(cmd: &str, policy: &ActionPolicyMsg) -> ActionState {
     if cmd == "Abort" {
         return ActionState {
             enabled: true,
-            reason: None,
+            ..ActionState::default()
         };
     }
     let control = policy.controls.iter().find(|c| c.cmd == cmd);
@@ -359,40 +366,63 @@ pub fn state_from_policy(cmd: &str, policy: &ActionPolicyMsg) -> ActionState {
                 }
             })
     });
-    ActionState { enabled, reason }
+    ActionState {
+        enabled,
+        reason,
+        ..ActionState::default()
+    }
 }
 
 /// Enable state of every action on `pages`. An action the account may not
 /// send is disabled with its reason (Abort too: the press would be refused).
 /// Without a policy, `station_connected` picks the reason.
+#[cfg(test)]
 pub fn states(
     pages: &[Page],
     policy: Option<&ActionPolicyMsg>,
     station_connected: bool,
 ) -> BTreeMap<String, ActionState> {
+    states_with(pages, policy, station_connected, &|_| None)
+}
+
+/// [`states`] with each button's lit state and badge from the one rule the
+/// Actions tab uses (`actions::tile_style::tile_state`), given the GSE
+/// sequence indicators (`sequence`, by command) the phone shows.
+pub(in crate::telemetry_dashboard) fn states_with(
+    pages: &[Page],
+    policy: Option<&ActionPolicyMsg>,
+    station_connected: bool,
+    sequence: &dyn Fn(&str) -> Option<crate::telemetry_dashboard::sequence_indicator::Progress>,
+) -> BTreeMap<String, ActionState> {
     pages
         .iter()
         .flat_map(|p| p.actions.iter())
         .map(|a| {
-            let state = match policy {
-                _ if a.unavailable.is_some() => ActionState {
-                    enabled: false,
-                    reason: a.unavailable.clone(),
-                },
+            let disabled = |reason: String| ActionState {
+                enabled: false,
+                reason: Some(reason),
+                ..ActionState::default()
+            };
+            let mut state = match policy {
+                _ if a.unavailable.is_some() => disabled(a.unavailable.clone().unwrap_or_default()),
                 Some(policy) => state_from_policy(&a.cmd, policy),
                 None if a.abort => ActionState {
                     enabled: true,
-                    reason: None,
+                    ..ActionState::default()
                 },
-                None if !station_connected => ActionState {
-                    enabled: false,
-                    reason: Some(REASON_NO_STATION.into()),
-                },
-                None => ActionState {
-                    enabled: false,
-                    reason: Some("Waiting for the station's action policy.".into()),
-                },
+                None if !station_connected => disabled(REASON_NO_STATION.into()),
+                None => disabled("Waiting for the station's action policy.".into()),
             };
+            let control = policy.and_then(|p| p.controls.iter().find(|c| c.cmd == a.cmd));
+            let tile = crate::telemetry_dashboard::tile_style::tile_state(
+                &a.cmd,
+                state.enabled,
+                control,
+                sequence(&a.cmd),
+                false,
+            );
+            state.active = tile.actuated == Some(true);
+            state.badge = tile.badge.map(str::to_owned);
             (a.cmd.clone(), state)
         })
         .collect()
@@ -769,7 +799,10 @@ mod tests {
             states["Dump"],
             ActionState {
                 enabled: false,
-                reason: Some("Fill in progress.".into())
+                reason: Some("Fill in progress.".into()),
+                active: false,
+                // Nothing confirmed the valve's position.
+                badge: Some("Unconfirmed".into()),
             }
         );
         assert!(states["ToggleFlightBuzzer"].enabled);
@@ -788,6 +821,7 @@ mod tests {
                 label: format!("{cmd} button"),
                 section: *section,
                 section_label: None,
+                role: None,
                 confirm: None,
             })
             .collect()
@@ -830,7 +864,9 @@ mod tests {
             state["Abort"],
             ActionState {
                 enabled: false,
-                reason: Some(REASON_SIGN_IN.into())
+                reason: Some(REASON_SIGN_IN.into()),
+                active: false,
+                badge: Some("Disabled".into()),
             }
         );
         assert!(token_commands(&s, &merged).is_empty());

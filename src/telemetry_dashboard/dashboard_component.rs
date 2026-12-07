@@ -245,7 +245,6 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     });
     let flight_state = use_signal(|| "Startup".to_string());
     let board_status = use_signal(Vec::<BoardStatusEntry>::new);
-    watch_companion::use_live_publisher(flight_state, launch_clock, board_status, network_time);
     live_activity::use_live_activity(flight_state, launch_clock, network_time);
     let network_topology = use_signal(NetworkTopologyMsg::default);
     let frontend_network_metrics = use_signal(FrontendNetworkMetrics::default);
@@ -385,6 +384,14 @@ pub(super) fn TelemetryDashboardInner() -> Element {
     let sequence_status = use_signal(sequence_progress_host::StatusObservation::default);
     let mut sequence_result_request = use_signal(|| None::<sequence_progress_model::RunKey>);
     use_context_provider(|| sequence_status);
+    // The watch gets the Actions tab's sequence badges from the same status.
+    watch_companion::use_live_publisher(
+        flight_state,
+        launch_clock,
+        board_status,
+        network_time,
+        Some(sequence_status),
+    );
 
     let mut return_main_tab = use_signal(|| {
         let current = main_tab_from_str(st_main_tab.read().as_str());

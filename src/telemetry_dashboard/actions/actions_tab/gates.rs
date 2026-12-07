@@ -14,7 +14,45 @@ pub(super) const SEQUENCE_INDICATOR_COMMANDS: [&str; 6] = [
     "Turbocharge",
 ];
 
-pub(super) type SequenceIndicators = [Option<super::super::sequence_indicator::Progress>; 6];
+pub(in crate::telemetry_dashboard) type SequenceIndicators =
+    [Option<super::super::sequence_indicator::Progress>; 6];
+
+/// The sequence indicators the Actions tab shows for the shared GSE status
+/// observation: none from another connection, "Status unavailable" once a
+/// failing read has outlived the freshness window. The watch companion
+/// sends the same ones ([`sequence_for`]).
+pub(in crate::telemetry_dashboard) fn observed_indicators(
+    observation: &crate::telemetry_dashboard::sequence_progress_host::StatusObservation,
+    current_epoch: u64,
+    now: f64,
+) -> SequenceIndicators {
+    if observation.source_epoch != current_epoch {
+        return sequence_indicators(&serde_json::Value::Null, u64::MAX, false);
+    }
+    let age = crate::telemetry_dashboard::board_recovery_guard::status_age_ms(
+        observation.requested_at_ms,
+        now,
+    );
+    let unavailable = serde_json::json!({"unavailable": true});
+    let status = if observation.error.is_some() && age > STATUS_FRESH_MS {
+        &unavailable
+    } else {
+        &observation.value
+    };
+    let rrls = crate::auth::current_status().station_role.as_deref() == Some("rrls");
+    sequence_indicators(status, age, rrls)
+}
+
+/// One command's indicator in `indicators`.
+pub(in crate::telemetry_dashboard) fn sequence_for(
+    indicators: &SequenceIndicators,
+    cmd: &str,
+) -> Option<super::super::sequence_indicator::Progress> {
+    SEQUENCE_INDICATOR_COMMANDS
+        .iter()
+        .position(|command| *command == cmd)
+        .and_then(|index| indicators[index])
+}
 
 pub(super) fn sequence_indicators(
     status: &serde_json::Value,

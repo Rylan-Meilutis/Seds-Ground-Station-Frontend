@@ -88,20 +88,23 @@ class Actions(unittest.TestCase):
         grid per face, the same on every screen."""
         source = read(APP / "ui/Actions.kt")
         tile = source[source.index("private fun ActionTile("):source.index("/** The expanded step:")]
-        self.assertEqual(tile.count("Text("), 1)
-        self.assertIn("BasicText(\n                action.title,", tile)
-        self.assertIn("maxLines = lines", tile)
+        # The name, and the phone's state badge on its own line only where it
+        # costs the name nothing (core ActionTileText.tile stateBadge).
+        self.assertEqual(tile.count("Text("), 2)
+        self.assertIn("BasicText(\n                    action.title,", tile)
+        self.assertIn("maxLines = if (look.badge != null) maxOf(1, lines - 1) else lines", tile)
+        self.assertIn("actionTileLook(action.colourRole, state", tile)
         self.assertIn("lines: Int = 1", tile)
         self.assertIn("ActionTileMetrics.MINIMUM_SCALE", tile)
         self.assertIn("size.dp.toSp()", tile)
-        self.assertIn("state.locked && (fit?.badge ?: true)", tile)
+        self.assertIn("look.lockBadge && (fit?.badge ?: true)", tile)
         self.assertNotIn("FONT_SIZE.sp", tile)
-        self.assertNotIn("state.note", tile.split("modifier = modifier.semantics")[0])
+        self.assertNotIn("state.note", tile.split(".semantics {")[0])
         self.assertNotIn("enabled = state.enabled", tile)
         grid = source[source.index("fun ActionsGrid("):source.index("private fun ActionTile(")]
         self.assertIn("ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())", grid)
         self.assertIn("padding(top = grid.top.dp)", grid)
-        self.assertIn("ActionTileText.tile(action.title, room, grid.lines, state.locked)", grid)
+        self.assertIn("ActionTileText.tile(action.title, room, grid.lines, state.locked, live?.badge)", grid)
         self.assertIn("grid.lines, text) { tap(action) }", grid)
         self.assertIn("Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp)", grid)
         self.assertIn("Modifier.weight(1f).height(LIST_ROW_HEIGHT)", grid)

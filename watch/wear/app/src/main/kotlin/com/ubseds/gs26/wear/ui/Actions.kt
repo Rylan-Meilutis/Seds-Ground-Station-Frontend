@@ -2,6 +2,7 @@ package com.ubseds.gs26.wear.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -67,6 +70,7 @@ import com.ubseds.gs26.wear.core.ActionGridPage
 import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
+import com.ubseds.gs26.wear.core.ActionState
 import com.ubseds.gs26.wear.core.ActionTileMetrics
 import com.ubseds.gs26.wear.core.ActionTileText
 import com.ubseds.gs26.wear.core.ActionGridLayout
@@ -79,6 +83,7 @@ import com.ubseds.gs26.wear.core.Page
 import com.ubseds.gs26.wear.core.PageAction
 import com.ubseds.gs26.wear.core.WatchState
 import com.ubseds.gs26.wear.core.actionButton
+import com.ubseds.gs26.wear.core.actionTileLook
 import com.ubseds.gs26.wear.core.actionGridPages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -101,10 +106,12 @@ class PageActions(
 
     fun state(action: PageAction): ActionButtonState =
         actionButton(action.abort, view.snapshot?.actions?.get(action.cmd), fresh, direct.configured, action.unavailable, actionsUnlocked)
+
+    /** The phone's (or station's) live state for [action]: lit, badge. */
+    fun live(action: PageAction): ActionState? = view.snapshot?.actions?.get(action.cmd)
 }
 
 private val AbortRed = Color(0xFFD32F2F)
-private val TileBlue = Color(0xFF263D52)
 private val ConfirmOrange = Color(0xFFEF6C00)
 private val PanelGrey = Color(0xFF1E2327)
 private val Ok = Color(0xFF66BB6A)
@@ -260,8 +267,9 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
                             for (index in cells) {
                                 val action = actions[index]
                                 val state = ctx.state(action)
-                                val text = ActionTileText.tile(action.title, room, grid.lines, state.locked)
-                                ActionTile(action, state, Modifier.weight(1f).fillMaxHeight(), grid.lines, text) { tap(action) }
+                                val live = ctx.live(action)
+                                val text = ActionTileText.tile(action.title, room, grid.lines, state.locked, live?.badge)
+                                ActionTile(action, state, live, Modifier.weight(1f).fillMaxHeight(), grid.lines, text) { tap(action) }
                             }
                         }
                     }
@@ -272,7 +280,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
                 for (pair in actions.chunked(GRID_COLUMNS)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
                         for (action in pair) {
-                            ActionTile(action, ctx.state(action), Modifier.weight(1f).height(LIST_ROW_HEIGHT)) { tap(action) }
+                            ActionTile(action, ctx.state(action), ctx.live(action), Modifier.weight(1f).height(LIST_ROW_HEIGHT)) { tap(action) }
                         }
                         if (pair.size < GRID_COLUMNS) Spacer(Modifier.weight(1f))
                     }
@@ -299,6 +307,7 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
 private fun ActionTile(
     action: PageAction,
     state: ActionButtonState,
+    live: ActionState?,
     modifier: Modifier,
     lines: Int = 1,
     fit: ActionTileText? = null,
@@ -309,51 +318,95 @@ private fun ActionTile(
     val fontSize = with(density) { size.dp.toSp() }
     val minFontSize = with(density) { (size * if (fit != null) 0.9 else ActionTileMetrics.MINIMUM_SCALE).dp.toSp() }
     val lineHeight = with(density) { (ActionTileMetrics.LINE_HEIGHT * (fit?.scale ?: 1.0)).dp.toSp() }
-    val tint = if (action.abort) AbortRed else TileBlue
+    // Colours: the action's role, full brightness enabled, the same hue
+    // dimmed disabled, slightly dimmed while the Actions lock holds it (core
+    // `actionTileLook`, the phone's shared table). The badge (the phone's
+    // state) only where it costs the name nothing (`fit.stateBadge`).
+    val look = actionTileLook(action.colourRole, state, live?.active ?: false, fit?.stateBadge)
+    val textColour = rgb(look.text)
+    val shape = RoundedCornerShape(12.dp)
     Button(
         onClick = tap,
-        shape = RoundedCornerShape(12.dp),
+        shape = shape,
         colors = ButtonDefaults.buttonColors(
-            backgroundColor = if (state.enabled) tint else tint.copy(alpha = 0.4f),
-            contentColor = Color.White,
+            backgroundColor = rgb(look.fill),
+            contentColor = textColour,
         ),
-        modifier = modifier.semantics {
-            contentDescription = action.title +
-                when {
-                    state.enabled -> ", opens Confirm and Cancel"
-                    state.locked -> ", locked, asks to unlock actions"
-                    else -> ", ${state.note ?: "not available"}, shows why it cannot be sent"
+        modifier = modifier
+            .alpha(look.opacity.toFloat())
+            .border(look.borderWidth.dp, rgb(look.border), shape)
+            .drawWithContent {
+                drawContent()
+                // Lit: an inner ring in the border colour.
+                if (look.ring) {
+                    val inset = (look.borderWidth + 1).dp.toPx()
+                    drawRoundRect(
+                        color = rgb(look.border).copy(alpha = 0.7f),
+                        topLeft = Offset(inset, inset),
+                        size = Size(this.size.width - 2 * inset, this.size.height - 2 * inset),
+                        cornerRadius = CornerRadius((12.dp.toPx() - inset).coerceAtLeast(0f)),
+                        style = Stroke(1.dp.toPx()),
+                    )
                 }
-        },
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = ActionTileMetrics.TEXT_INSET.dp, vertical = ActionTileMetrics.VERTICAL_INSET.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.locked && (fit?.badge ?: true)) {
-                LockGlyph(locked = true, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(LOCK_BADGE))
-                Spacer(Modifier.size(3.dp))
             }
-            BasicText(
-                action.title,
-                Modifier.weight(1f, fill = false),
-                style = TextStyle(
-                    color = if (state.enabled) Color.White else Color.White.copy(alpha = 0.45f),
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                ),
-                maxLines = lines,
-                overflow = TextOverflow.Ellipsis,
-                // Only a safety margin for a text measure a little off the
-                // core's estimate: the size itself comes from `fit`.
-                autoSize = TextAutoSize.StepBased(minFontSize = minFontSize, maxFontSize = fontSize, stepSize = 0.25.sp),
-            )
+            .semantics {
+                contentDescription = action.title +
+                    when {
+                        state.enabled -> ", opens Confirm and Cancel" + (live?.badge?.let { ", $it" } ?: "")
+                        state.locked -> ", locked, asks to unlock actions"
+                        else -> ", ${state.note ?: "not available"}, shows why it cannot be sent"
+                    }
+            },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = ActionTileMetrics.TEXT_INSET.dp, vertical = ActionTileMetrics.VERTICAL_INSET.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (look.lockBadge && (fit?.badge ?: true)) {
+                    LockGlyph(locked = true, color = textColour, modifier = Modifier.size(LOCK_BADGE))
+                    Spacer(Modifier.size(3.dp))
+                }
+                BasicText(
+                    action.title,
+                    Modifier.weight(1f, fill = false),
+                    style = TextStyle(
+                        color = textColour,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = if (look.badge != null) maxOf(1, lines - 1) else lines,
+                    overflow = TextOverflow.Ellipsis,
+                    // Only a safety margin for a text measure a little off the
+                    // core's estimate: the size itself comes from `fit`.
+                    autoSize = TextAutoSize.StepBased(minFontSize = minFontSize, maxFontSize = fontSize, stepSize = 0.25.sp),
+                )
+            }
+            look.badge?.let { badge ->
+                BasicText(
+                    badge.uppercase(),
+                    style = TextStyle(
+                        color = textColour,
+                        fontSize = with(density) { ActionTileMetrics.BADGE_FONT_SIZE.dp.toSp() },
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    ),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
+
+/** A colour from 0xRRGGBB (core `ActionRoles`). */
+private fun rgb(value: Int): Color = Color(0xFF000000.toInt() or value)
 
 /** The expanded step: the action's name and the exact command, then Cancel and Confirm (or the station's answer and Done). No description text. */
 @Composable

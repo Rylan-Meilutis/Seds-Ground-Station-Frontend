@@ -268,19 +268,26 @@ public struct PageAction: Decodable, Equatable, Identifiable {
     /// Shown but not sendable from this account (not signed in, no
     /// permission), with the reason the disabled button shows. Abort too.
     public var unavailable: String?
+    /// The colour role (a key of `ActionRoles.all`), resolved by the phone;
+    /// nil from an older phone (`ActionRoles.role` falls back).
+    public var role: String?
     public var id: String { cmd }
 
     public init(cmd: String, label: String, abort: Bool, section: String? = nil, confirm: ActionConfirm? = nil,
-                unavailable: String? = nil) {
+                unavailable: String? = nil, role: String? = nil) {
         self.cmd = cmd
         self.label = actionDisplayLabel(cmd: cmd, label: label)
         self.abort = abort
         self.section = section
         self.confirm = confirm
         self.unavailable = unavailable
+        self.role = role
     }
 
-    enum CodingKeys: String, CodingKey { case cmd, label, abort, section, confirm, unavailable }
+    /// The button's colour role.
+    public var colourRole: ActionRole { ActionRoles.role(role, abort: abort) }
+
+    enum CodingKeys: String, CodingKey { case cmd, label, abort, section, confirm, unavailable, role }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -290,6 +297,7 @@ public struct PageAction: Decodable, Equatable, Identifiable {
         section = c.softOptional(.section)
         confirm = c.softOptional(.confirm)
         unavailable = c.softOptional(.unavailable)
+        role = c.softOptional(.role)
     }
 }
 
@@ -342,18 +350,28 @@ public func humanizedCommand(_ cmd: String) -> String {
 public struct ActionState: Decodable, Equatable {
     public var enabled: Bool
     public var reason: String?
+    /// Lit: output confirmed on/open, or its sequence running or done
+    /// (phone, and the station's direct status). False when absent.
+    public var active: Bool
+    /// The phone's Actions-tab badge ("Complete", "Unconfirmed",
+    /// "Disabled", ...); nil when none (and on the direct link).
+    public var badge: String?
 
-    public init(enabled: Bool, reason: String? = nil) {
+    public init(enabled: Bool, reason: String? = nil, active: Bool = false, badge: String? = nil) {
         self.enabled = enabled
         self.reason = reason
+        self.active = active
+        self.badge = badge
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, reason }
+    enum CodingKeys: String, CodingKey { case enabled, reason, active, badge }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = c.soft(.enabled, false)
         reason = c.softOptional(.reason)
+        active = c.soft(.active, false)
+        badge = c.softOptional(.badge)
     }
 }
 

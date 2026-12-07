@@ -113,6 +113,9 @@ public enum ActionTileMetrics {
     /// font size (`ActionTileText.tile`); the dimming and the header's
     /// lock glyph say "locked" either way.
     public static let lockBadgeWidth = 13.0
+    /// The phone's state badge ("COMPLETE") on its own line under a name,
+    /// at this size (`ActionTileText.tile(_:room:lines:locked:stateBadge:)`).
+    public static let badgeFontSize = 10.0
     /// The most lines a name wraps onto inside its button.
     public static let maxLines = 3
     /// Text inset from the button's left and right edges.
@@ -255,6 +258,10 @@ public struct ActionTileText: Equatable {
     public var width: Double
     /// A locked button shows the lock badge in front of the name.
     public var badge = false
+    /// The phone's state badge, on its own line under the name; nil where
+    /// it would cost the name a line or any size (the tile's colours still
+    /// show the state).
+    public var stateBadge: String? = nil
 
     /// The name wrapped onto at most `lines` lines `room` wide: whole at
     /// the fixed font size when it fits, else shrunk in small steps (to
@@ -282,6 +289,22 @@ public struct ActionTileText: Equatable {
         guard !badged.truncated, badged.scale >= plain.scale - 1e-9 else { return plain }
         badged.badge = true
         return badged
+    }
+
+    /// `tile(_:room:lines:locked:)` plus the phone's state badge on a line
+    /// of its own, only where the name stays whole at the same size on one
+    /// line fewer and the badge fits the width: a badge never truncates or
+    /// shrinks a name.
+    public static func tile(_ label: String, room: Double, lines: Int, locked: Bool,
+                            stateBadge: String?) -> ActionTileText {
+        var text = tile(label, room: room, lines: lines, locked: locked)
+        guard let badge = stateBadge, !badge.isEmpty, lines >= 2 else { return text }
+        let nameRoom = text.badge ? max(0, room - ActionTileMetrics.lockBadgeWidth) : room
+        let shorter = layout(label, room: nameRoom, lines: lines - 1)
+        let badgeWidth = ActionTileMetrics.estimatedWidth(badge.uppercased(), fontSize: ActionTileMetrics.badgeFontSize)
+        guard !shorter.truncated, shorter.scale >= text.scale - 1e-9, badgeWidth <= room + 1e-9 else { return text }
+        text.stateBadge = badge
+        return text
     }
 
     /// One line in a two-column button on a `screenWidth` screen.

@@ -479,6 +479,41 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   glyph say "locked" either way. A disabled button is dimmed and carries no
   reason; tapping it opens the confirm step, which shows the reason with
   Confirm disabled, and the step's send refuses a disabled action again.
+* **Button colours.** The watch tiles use the phone's Actions-tab
+  colours and states (Apple and Wear alike). Colour: each action's role
+  (GroundStation26 `sequences::control_role`, served per action as `role`;
+  the phone resolves it, falling back to the section's role, and sends it
+  as the page action's `role`) looked up in the one shared table
+  `watch/action-roles.json`: `danger` (Abort), one role per valve by
+  function (`valve_dump`, `valve_vent`, `valve_pilot`, `valve_nitrogen`,
+  `valve_nitrous`, `fill_lines`), `fill_sequence`, `ignition`, `fc`,
+  `av_bay`, `recovery`, `testing`, `neutral`. The phone and web app read
+  that file (`actions/tile_style.rs`); WatchCore `ActionRoles.swift` and
+  Wear core `ActionRoles.kt` hold a copy line for line, which the phone's
+  `tile_style_tests.rs` checks (printing the lines to paste after a change)
+  and `ActionRolesTests` / `ActionRolesTest` read the file again. State:
+  an enabled tile has its role's full fill, border and text; a disabled one
+  the same hue dimmed (darker fill, border and text, never opacity alone);
+  a lit tile (`active`: output confirmed on/open, sequence running or done,
+  the phone's `tile_style::tile_state`, also on the direct link) has a
+  wider border and an inner ring; Abort keeps a wider border and is never
+  dimmed. While the Actions lock holds a button it keeps its enabled
+  colours at 0.8 opacity with the lock badge, so locked never looks like
+  disabled (`actionTileLook`). The phone's state badge (`badge`) goes on
+  its own line under the name, in the tile's text colour, only where the
+  name stays whole at the same size on one line fewer
+  (`ActionTileText.tile(…stateBadge:)`; `ActionLabelFitTests` /
+  `ActionLabelFitTest` check every station label with every badge at
+  40 mm and 192 dp): a badge never cuts or shrinks a name. Watches use the
+  table's dark colours. Thresholds the tests enforce (on the shared table,
+  so for the phone, web app and both watches): text on its tile ≥ 4.5:1
+  enabled and disabled; enabled border ≥ 3:1 against every built-in theme
+  surface of its kind; enabled vs disabled WCAG luminance ratio fill ≥
+  1.35, border ≥ 2.0, text ≥ 2.3, disabled toward the page; CIE76 ΔE ≥ 8
+  between roles shown side by side (and Abort against every role) under
+  normal vision and simulated protanopia, deuteranopia and tritanopia
+  (Machado 2009); Abort the widest border and the fill that stands off the
+  page most. Section headers are unchanged.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the name and "Sends
   <command>" (the exact GS command name); the Confirm button carries the
@@ -578,7 +613,7 @@ Snapshot (phone → watch), abridged:
           "t_clock":{"label":"T-clock","text":"T+ 01:23","unit":"","age_ms":0,"stale":false,"level":"normal","clock":{"kind":"tplus","ms":83000}},
           "altitude":{"label":"Altitude","text":"1234","value":1234.0,"unit":"m","age_ms":200,"stale":false,"level":"normal"}},
  "pages":[{"id":"flight","kind":"items","title":"Flight","items":["flight_state","t_clock","altitude","velocity"],
-           "actions":[{"cmd":"Abort","label":"Abort","abort":true}]},
+           "actions":[{"cmd":"Abort","label":"Abort","abort":true,"role":"danger"}]},
           {"id":"cycle","kind":"cycle","title":"Cycle","items":[]},
           {"id":"compass","kind":"compass","title":"Recovery","items":[]}],
  "targets":[{"id":"rocket","label":"Rocket","lat":32.99,"lon":-106.97,"alt_m":1401.0,"age_ms":3000,"stale":false,"source":"Rocket GPS","fallback":false,"predicted":false},
@@ -615,9 +650,14 @@ Snapshot (phone → watch), abridged:
   status from the station never has it.
 
 * `pages` are the enabled pages in order with the user's rows and the
-  permitted actions (`cmd`, `label`, `abort`, `section` label, optional
-  `confirm:{title, message, button}`); `actions` holds the station's enable
-  state (and `reason` when disabled) of every action on them. Both are
+  permitted actions (`cmd`, `label`, `abort`, `section` label, `role`,
+  optional `confirm:{title, message, button}`); `actions` holds the station's enable
+  state (and `reason` when disabled) of every action on them, with
+  `active: true` while the button is lit and the Actions tab's `badge`
+  ("Complete", "Unconfirmed", "Disabled", ...) when it shows one (both
+  absent otherwise; see "Button colours"). An older watch ignores `role`,
+  `active` and `badge`; a newer watch reading an older phone colours by
+  `abort` alone (`danger` / `neutral`) and shows no badge. Both are
   absent/empty when no page has actions. The dashboard page carries its
   resolved highlights (the user's or the station's defaults); the Actions
   page carries every watch action that is not hidden, the ones the account
@@ -1788,7 +1828,13 @@ phone actions they mirror, the device actions only install: `watchos_deploy`
 behaves like `ios_deploy` (no launch) and the Wear actions like
 `android_install`, so open GS26 from the watch's app list. `watchos_sim_deploy`
 launches what it installs, like `ios_sim_deploy`. The Apple Watch actions install
-only the watch app unless `with_ios` is given. Each action
+only the watch app unless `with_ios` is given. `ios_sim_deploy` embeds the
+simulator watch app under the phone app's `Watch/` (as the device and release
+builds do) when `watchos_sim_deploy` has built one for this Mac in the same
+Debug/Release configuration, so WatchConnectivity on the simulator finds its
+companion instead of reporting `WCErrorCodeWatchAppNotInstalled`; it builds
+no watch app itself and, without one, installs the phone app alone with a
+note (`embed_sim_watch_app`, `tests/test_ios_sim_watch_embed.py`). Each action
 builds first; add `existing` to reuse the last build and `debug` for a debug
 build. A debug Apple Watch build opens a given tab and Actions screen at
 launch from `GS26_DEBUG_TAB` / `GS26_DEBUG_SUB` (simulator audits; `watch/apple/README.md`

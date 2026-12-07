@@ -165,9 +165,14 @@ data class PageAction(
      * permission), with the reason the disabled button shows. Abort too.
      */
     val unavailable: String? = null,
+    /** The colour role (a key of [ActionRoles.all]), resolved by the phone; null from an older phone. */
+    val role: String? = null,
 ) {
     /** The name the watch shows: the label, else the command name made readable ([actionDisplayLabel]). */
     val title: String get() = actionDisplayLabel(cmd, label)
+
+    /** The button's colour role ([ActionRoles.role]). */
+    val colourRole: ActionRole get() = ActionRoles.role(role, abort)
 }
 
 /**
@@ -221,9 +226,20 @@ fun humanizedCommand(raw: String): String {
     }.joinToString(" ")
 }
 
-/** The station's enable state for one page action. */
+/**
+ * The station's enable state for one page action, and how the phone's
+ * Actions tab shows it: [active] lit (output confirmed on/open, sequence
+ * running or done; also from the station's direct status), [badge] the
+ * phone's badge ("Complete", "Unconfirmed", "Disabled", ...; null on the
+ * direct link).
+ */
 @Serializable
-data class ActionState(val enabled: Boolean = false, val reason: String? = null)
+data class ActionState(
+    val enabled: Boolean = false,
+    val reason: String? = null,
+    val active: Boolean = false,
+    val badge: String? = null,
+)
 
 @Serializable
 data class Station(

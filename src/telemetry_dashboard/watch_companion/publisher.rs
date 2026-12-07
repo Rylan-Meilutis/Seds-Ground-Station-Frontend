@@ -361,6 +361,7 @@ fn no_station_snapshot(
         settings,
         catalog,
         policy: None,
+        sequence: Default::default(),
         phone_fix: phone_fix(now),
         motor: None,
     };
@@ -472,6 +473,9 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
     launch_clock: Signal<Option<LaunchClockMsg>>,
     board_status: Signal<Vec<BoardStatusEntry>>,
     network_time: Signal<Option<NetworkTimeSync>>,
+    sequence_status: Option<
+        Signal<crate::telemetry_dashboard::sequence_progress_host::StatusObservation>,
+    >,
 ) {
     use_drop(publish_no_station);
     let _mounted = use_hook(|| std::rc::Rc::new(ScreenPublisher::mount()));
@@ -621,6 +625,13 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
                         settings: &settings,
                         catalog: &catalog,
                         policy: Some(&policy),
+                        sequence: sequence_status.map_or_else(Default::default, |status| {
+                            crate::telemetry_dashboard::actions_tab::observed_indicators(
+                                &status.peek(),
+                                *crate::telemetry_dashboard::WS_EPOCH.peek(),
+                                monotonic_now_ms(),
+                            )
+                        }),
                         phone_fix: phone_fix(monotonic_now_ms()),
                         motor: crate::telemetry_dashboard::simulator_page::STATUS
                             .peek()

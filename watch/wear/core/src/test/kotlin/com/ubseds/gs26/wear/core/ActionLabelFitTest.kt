@@ -115,6 +115,37 @@ class ActionLabelFitTest {
         }
     }
 
+    /**
+     * The phone's state badges (`tile_style::tile_state`) go on a line of
+     * their own under a name only where the name stays whole at the same size
+     * on one line fewer: a badge never cuts or shrinks a name.
+     */
+    @Test
+    fun aStateBadgeNeverCutsOrShrinksAName() {
+        val badges = listOf(
+            "Disabled", "Unconfirmed", "Complete", "In progress", "Paused", "Status unavailable",
+            "Sending", "Retracting", "Retracting?", "Retracted", "Failed",
+        )
+        assertTrue(ActionTileMetrics.BADGE_FONT_SIZE * 1.2 <= ActionTileMetrics.LINE_HEIGHT)
+        for (size in sizes) {
+            val area = ActionsTabLayout.area(size)
+            val shape = area.shape
+            val lines = minOf(ActionGridArea.WRAP_LINES, area.lines(shape))
+            val room = area.textWidth(shape)
+            var shown = 0
+            for (action in actions) for (badge in badges) for (locked in listOf(false, true)) {
+                val plain = ActionTileText.tile(action.label, room, lines, locked)
+                val text = ActionTileText.tile(action.label, room, lines, locked, badge)
+                val what = "${action.label} / $badge on $size dp"
+                assertEquals(what, plain.scale, text.scale, 1e-9)
+                assertEquals(what, plain.truncated, text.truncated)
+                assertEquals(what, plain.badge, text.badge)
+                if (text.stateBadge != null) shown++
+            }
+            assertTrue("no badge shown on $size dp", shown > 0)
+        }
+    }
+
     @Test
     fun theCheckCatchesALabelThatIsTooLong() {
         val size = sizes.first()

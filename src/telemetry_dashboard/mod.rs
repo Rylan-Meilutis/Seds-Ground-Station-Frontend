@@ -23,7 +23,7 @@ mod settings;
 mod transport;
 use actions::{
     action_sections, actions_tab, auto_vent_notice, command_confirmation, command_owner,
-    disabled_reason, gse_panel, launch_zero_notice, neutral_request_owner,
+    disabled_reason, gse_panel, launch_zero_notice, neutral_request_owner, tile_style,
 };
 use admin::{
     admin_console, host_power_admin, physical_panel_admin, sequence_access_admin,

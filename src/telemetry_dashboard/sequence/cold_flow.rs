@@ -158,8 +158,15 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
     } else {
         "visible"
     };
-    let _ = &theme;
-    let class = super::actions_tab::action_card_class("", enabled, progress.map(|_| true), working);
+    // Coloured like its layout action (GroundStation `control_role`: testing).
+    let role = super::tile_style::ROLE_TABLE.resolve(Some("testing"), None);
+    let role_style = super::tile_style::card_style(
+        role,
+        super::tile_style::theme_is_light(&theme.app_background),
+        enabled,
+    );
+    let class =
+        super::actions_tab::action_card_class(false, enabled, progress.map(|_| true), working);
     let title = if enabled {
         "Pressurizes with nitrogen to its own Cold Flow target, then isolates and waits. No ignition or countdown.".to_string()
     } else {
@@ -167,7 +174,7 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
     };
     rsx! {
         div {class:"gs26-cold-flow-start gs26-action-cell",
-            button {r#type:"button",disabled:!enabled,class:"gs26-action-control {class}",title:"{title}","data-sequence-command":"AutoColdFlow","data-sequence-state":progress.unwrap_or(""),aria_busy:working || progress.is_some(),onclick:move|_|{
+            button {r#type:"button",disabled:!enabled,class:"gs26-action-control {class}",style:"{role_style}","data-role":"{role.role}",title:"{title}","data-sequence-command":"AutoColdFlow","data-sequence-state":progress.unwrap_or(""),aria_busy:working || progress.is_some(),onclick:move|_|{
                 let current=status();let epoch=*WS_EPOCH.read();
                 if !requests.current()||disabled||!*super::WS_CONNECTED_SIGNAL.peek()||!current.current_binding()||busy()||pending().is_some()||!available(&current.value,current.requested_at_ms,current.source_epoch,epoch,super::monotonic_now_ms(),auth::can_send_command("AutoColdFlow"),auth::current_status().station_role.as_deref()!=Some("rrls")){return;}
                 let backend=UrlConfig::base_http();let token=auth::current_token();let identity=current.identity.clone();

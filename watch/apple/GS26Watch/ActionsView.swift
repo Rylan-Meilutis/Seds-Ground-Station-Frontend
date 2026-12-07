@@ -71,7 +71,8 @@ struct ActionsGrid: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: Self.columns),
                               spacing: Self.spacing) {
                         ForEach(actions) { action in
-                            ActionTile(action: action, state: buttonState(action, fresh: fresh)) { tap(action, fresh: fresh) }
+                            ActionTile(action: action, state: buttonState(action, fresh: fresh),
+                                       live: link.actionState(action.cmd)) { tap(action, fresh: fresh) }
                                 .frame(height: Self.rowHeight)
                         }
                     }
@@ -122,9 +123,11 @@ struct ActionsGrid: View {
                             let state = buttonState(action, fresh: fresh)
                             let text = ActionTileText.tile(action.label,
                                                            room: grid.textWidth(width: width, perRow: cells.count),
-                                                           lines: grid.lines, locked: state.locked)
-                            ActionTile(action: action, state: state, lines: grid.lines, scale: text.scale,
-                                       badge: text.badge) {
+                                                           lines: grid.lines, locked: state.locked,
+                                                           stateBadge: link.actionState(action.cmd)?.badge)
+                            ActionTile(action: action, state: state, live: link.actionState(action.cmd),
+                                       lines: grid.lines, scale: text.scale,
+                                       badge: text.badge, stateBadge: text.stateBadge) {
                                 tap(action, fresh: fresh)
                             }
                         }
@@ -214,6 +217,8 @@ struct ActionsGrid: View {
 struct ActionTile: View {
     let action: PageAction
     let state: ActionButtonState
+    /// The phone's (or station's) state for this action: lit, badge.
+    var live: ActionState? = nil
     /// Lines the name may take (1 in the dashboard's and the cards' rows).
     var lines: Int = 1
     /// Font scale from WatchCore `ActionTileText` (1 = the fixed size); nil
@@ -222,49 +227,80 @@ struct ActionTile: View {
     /// Whether a locked button shows its lock badge (Actions tab: only where
     /// it costs the name no size, WatchCore `ActionTileText.tile`).
     var badge = true
+    /// The phone's state badge under the name, where it costs the name
+    /// nothing (WatchCore `ActionTileText.tile(...stateBadge:)`).
+    var stateBadge: String? = nil
     let tap: () -> Void
 
     var body: some View {
+        // Colours: the action's role, full brightness enabled, the same hue
+        // dimmed disabled, slightly dimmed while the Actions lock holds it
+        // (WatchCore `actionTileLook`, the phone's shared table).
+        let look = actionTileLook(role: action.colourRole, state: state, active: live?.active ?? false,
+                                  badge: stateBadge)
         Button(action: tap) {
-            HStack(spacing: 3) {
-                if state.locked && badge {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.8))
+            VStack(spacing: 1) {
+                HStack(spacing: 3) {
+                    if look.lockBadge && badge {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color(rgb: look.text))
+                    }
+                    Text(action.label)
+                        .font(.system(size: CGFloat(ActionTileMetrics.fontSize * (scale ?? 1)), weight: .semibold))
+                        .lineLimit(look.badge == nil ? lines : max(1, lines - 1))
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(CGFloat(scale.map { max(ActionTileMetrics.minimumScale / $0, 0.85) }
+                            ?? ActionTileMetrics.minimumScale))
+                        .foregroundStyle(Color(rgb: look.text))
                 }
-                Text(action.label)
-                    .font(.system(size: CGFloat(ActionTileMetrics.fontSize * (scale ?? 1)), weight: .semibold))
-                    .lineLimit(lines)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(CGFloat(scale.map { max(ActionTileMetrics.minimumScale / $0, 0.85) }
-                        ?? ActionTileMetrics.minimumScale))
-                    .foregroundStyle(state.enabled ? Color.white : Color.white.opacity(0.45))
+                if let text = look.badge {
+                    Text(text.uppercased())
+                        .font(.system(size: CGFloat(ActionTileMetrics.badgeFontSize), weight: .bold))
+                        .lineLimit(1)
+                        .foregroundStyle(Color(rgb: look.text))
+                }
             }
             .padding(.horizontal, CGFloat(ActionTileMetrics.textInset))
             .padding(.vertical, CGFloat(ActionTileMetrics.verticalInset))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .buttonStyle(ActionTileStyle(tint: action.abort ? Color.red : Color.accentColor, enabled: state.enabled))
+        .buttonStyle(ActionTileStyle(look: look))
         .accessibilityLabel(action.label)
-        .accessibilityValue(state.enabled ? "" : (state.note ?? "Not available"))
+        .accessibilityValue(state.enabled ? (live?.badge ?? "") : (state.note ?? "Not available"))
         .accessibilityHint(state.enabled ? "Opens Confirm and Cancel"
                            : state.locked ? "Asks to unlock actions" : "Shows why it cannot be sent")
     }
 }
 
-/// The tile's rounded background: the action's tint, darker while disabled,
-/// brighter while pressed.
+/// The tile's rounded background in its role's colours (WatchCore
+/// `ActionTileLook`): fill, border (wider for Abort and while lit, with an
+/// inner ring while lit), dimmed while locked, brighter while pressed.
 struct ActionTileStyle: ButtonStyle {
-    let tint: Color
-    let enabled: Bool
+    let look: ActionTileLook
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let border = Color(rgb: look.border)
         return configuration.label
-            .background(shape.fill(tint.opacity(enabled ? (configuration.isPressed ? 0.5 : 0.3) : 0.12)))
-            .overlay(shape.strokeBorder(tint.opacity(enabled ? 0.6 : 0.25), lineWidth: 1))
+            .background(shape.fill(Color(rgb: look.fill)).brightness(configuration.isPressed ? 0.12 : 0))
+            .overlay(shape.strokeBorder(border, lineWidth: CGFloat(look.borderWidth)))
+            .overlay {
+                if look.ring {
+                    shape.inset(by: CGFloat(look.borderWidth) + 1).strokeBorder(border.opacity(0.7), lineWidth: 1)
+                }
+            }
+            .opacity(look.opacity)
             .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
+    }
+}
+
+extension Color {
+    /// A colour from 0xRRGGBB (WatchCore `ActionRoles`).
+    init(rgb: UInt32) {
+        self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+                  blue: Double(rgb & 0xFF) / 255)
     }
 }
 

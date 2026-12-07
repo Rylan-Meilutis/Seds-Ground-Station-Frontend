@@ -1,7 +1,7 @@
 //! Card classes, cosmetic/physical output feedback and action rows.
 use super::*;
 
-pub(super) fn cosmetic_output_action(cmd: &str) -> bool {
+pub(in crate::telemetry_dashboard) fn cosmetic_output_action(cmd: &str) -> bool {
     matches!(cmd, "ToggleAvBayUnderglow" | "ToggleFlightBuzzer")
 }
 
@@ -18,7 +18,7 @@ pub(super) fn cosmetic_requested(
 /// A backend that reports `requested` sends `actuated` only once the network
 /// carries that request. Older backends sent their stored request as
 /// `actuated`, which is never network feedback.
-pub(super) fn cosmetic_confirmed(
+pub(in crate::telemetry_dashboard) fn cosmetic_confirmed(
     cmd: &str,
     requested: Option<bool>,
     actuated: Option<bool>,
@@ -48,7 +48,7 @@ pub(super) fn cosmetic_network_labels<'a>(
     }
 }
 
-pub(super) fn physical_output_action(cmd: &str) -> bool {
+pub(in crate::telemetry_dashboard) fn physical_output_action(cmd: &str) -> bool {
     matches!(
         cmd,
         "Dump"
@@ -63,7 +63,7 @@ pub(super) fn physical_output_action(cmd: &str) -> bool {
     )
 }
 
-pub(super) fn merge_command_feedback(
+pub(in crate::telemetry_dashboard) fn merge_command_feedback(
     cmd: &str,
     observed: Option<bool>,
     sent: bool,
@@ -76,11 +76,6 @@ pub(super) fn merge_command_feedback(
         return observed;
     }
     observed.or(sent.then_some(true))
-}
-
-pub(super) fn merged_actuated(cmd: &str, control_actuated: Option<bool>) -> Option<bool> {
-    let local_active = command_feedback_active(cmd);
-    merge_command_feedback(cmd, control_actuated, local_active)
 }
 
 #[derive(Clone, Copy)]
@@ -178,17 +173,17 @@ pub(super) fn packed_items<'a>(rows: &[ActionLayoutRow<'a>]) -> Vec<PackedItem<'
     items
 }
 
-/// The card's classes: one card for every action. The station's colour for
-/// an action selects only the danger variant (a red colour); it never tints
-/// the card otherwise.
+/// The card's classes: one card for every action. Its colours come from its
+/// role (`tile_style::card_style`); `danger` (Abort) adds the most prominent
+/// variant.
 pub(in crate::telemetry_dashboard) fn action_card_class(
-    station_bg: &str,
+    danger: bool,
     enabled: bool,
     actuated: Option<bool>,
     pending: bool,
 ) -> String {
     let mut class = String::from("gs26-action-card");
-    if is_red(station_bg) {
+    if danger {
         class.push_str(" is-danger");
     }
     // A confirmed On output shows as on whatever the permissions or gates
@@ -203,57 +198,17 @@ pub(in crate::telemetry_dashboard) fn action_card_class(
     class
 }
 
-/// A clearly red colour (#rgb or #rrggbb): hue within 20° of red, saturated.
-pub(in crate::telemetry_dashboard) fn is_red(colour: &str) -> bool {
-    let hex = colour.trim().trim_start_matches('#');
-    let channel = |s: &str| u8::from_str_radix(s, 16).ok().map(f64::from);
-    let (r, g, b) = match hex.len() {
-        6 => match (
-            channel(&hex[0..2]),
-            channel(&hex[2..4]),
-            channel(&hex[4..6]),
-        ) {
-            (Some(r), Some(g), Some(b)) => (r, g, b),
-            _ => return false,
-        },
-        3 => {
-            let one = |i: usize| channel(&hex[i..i + 1]).map(|v| v * 17.0);
-            match (one(0), one(1), one(2)) {
-                (Some(r), Some(g), Some(b)) => (r, g, b),
-                _ => return false,
-            }
-        }
-        _ => return false,
-    };
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    if max <= 0.0 || (max - min) / max < 0.45 || max != r {
-        return false;
-    }
-    // Hue in degrees, red at 0.
-    let hue = 60.0 * ((g - b) / (max - min));
-    hue.abs() <= 20.0 || hue >= 340.0
-}
-
 #[cfg(test)]
 mod card_class_tests {
     use super::*;
     #[test]
-    fn only_red_station_colours_become_the_danger_variant() {
-        for red in ["#b91c1c", "#ef4444", "#f00", "#7f1d1d"] {
-            assert!(is_red(red), "{red}");
-        }
-        for other in [
-            "#7c4a1e", "#6b21a8", "#1f2937", "#f59e0b", "#2563eb", "", "red", "#zzz",
-        ] {
-            assert!(!is_red(other), "{other}");
-        }
+    fn danger_and_state_classes() {
         assert_eq!(
-            action_card_class("#1f2937", true, None, false),
+            action_card_class(false, true, None, false),
             "gs26-action-card"
         );
         assert_eq!(
-            action_card_class("#b91c1c", true, Some(true), true),
+            action_card_class(true, true, Some(true), true),
             "gs26-action-card is-danger is-on is-pending"
         );
     }

@@ -127,6 +127,8 @@ object ActionTileMetrics {
      * say "locked" either way.
      */
     const val LOCK_BADGE_WIDTH = 12.0
+    /** The phone's state badge ("COMPLETE") on its own line under a name, at this size ([ActionTileText.tile]). */
+    const val BADGE_FONT_SIZE = 9.0
     /** The most lines a name wraps onto inside its button. */
     const val MAX_LINES = 3
     /** Text inset from the button's left and right edges. */
@@ -225,6 +227,12 @@ data class ActionTileText(
     val width: Double,
     /** A locked button shows the lock badge in front of the name. */
     val badge: Boolean = false,
+    /**
+     * The phone's state badge, on its own line under the name; null where it
+     * would cost the name a line or any size (the tile's colours still show
+     * the state).
+     */
+    val stateBadge: String? = null,
 ) {
     companion object {
         /**
@@ -254,6 +262,21 @@ data class ActionTileText(
             if (!locked) return plain
             val badged = layout(label, max(0.0, room - ActionTileMetrics.LOCK_BADGE_WIDTH), lines)
             return if (!badged.truncated && badged.scale >= plain.scale - 1e-9) badged.copy(badge = true) else plain
+        }
+
+        /**
+         * [tile] plus the phone's state badge on a line of its own, only
+         * where the name stays whole at the same size on one line fewer and
+         * the badge fits the width: a badge never truncates or shrinks a name.
+         */
+        fun tile(label: String, room: Double, lines: Int, locked: Boolean, stateBadge: String?): ActionTileText {
+            val text = tile(label, room, lines, locked)
+            if (stateBadge.isNullOrEmpty() || lines < 2) return text
+            val nameRoom = if (text.badge) max(0.0, room - ActionTileMetrics.LOCK_BADGE_WIDTH) else room
+            val shorter = layout(label, nameRoom, lines - 1)
+            val badgeWidth = ActionTileMetrics.estimatedWidth(stateBadge.uppercase(), ActionTileMetrics.BADGE_FONT_SIZE)
+            if (shorter.truncated || shorter.scale < text.scale - 1e-9 || badgeWidth > room + 1e-9) return text
+            return text.copy(stateBadge = stateBadge)
         }
 
         /** One line in a two-column button on a [screenWidth] screen. */

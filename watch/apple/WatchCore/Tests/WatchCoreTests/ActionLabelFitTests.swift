@@ -103,6 +103,38 @@ final class ActionLabelFitTests: XCTestCase {
         }
     }
 
+    /// The phone's state badges (`tile_style::tile_state`, the timed
+    /// operation's and the sequence's labels) go on a line of their own under
+    /// a name only where the name stays whole at the same size on one line
+    /// fewer: a badge never cuts or shrinks a name.
+    func testAStateBadgeNeverCutsOrShrinksAName() throws {
+        let all = Self.actions(try Self.loadFixture())
+        let badges = ["Disabled", "Unconfirmed", "Complete", "In progress", "Paused", "Status unavailable",
+                      "Sending", "Retracting", "Retracting?", "Retracted", "Failed"]
+        XCTAssertLessThanOrEqual(ActionTileMetrics.badgeFontSize * 1.2, ActionTileMetrics.lineHeight)
+        for s in ActionsLockTests.screens {
+            let area = ActionsTabLayout.area(screen: screen(s))
+            let shape = area.shape
+            let lines = min(ActionGridArea.wrapLines, area.lines(shape))
+            let room = area.textWidth(shape)
+            var shown = 0
+            for action in all {
+                for badge in badges {
+                    for locked in [false, true] {
+                        let plain = ActionTileText.tile(action.label, room: room, lines: lines, locked: locked)
+                        let text = ActionTileText.tile(action.label, room: room, lines: lines, locked: locked,
+                                                       stateBadge: badge)
+                        XCTAssertEqual(text.scale, plain.scale, "\(action.label) \(badge) \(s.name)")
+                        XCTAssertEqual(text.truncated, plain.truncated, "\(action.label) \(badge) \(s.name)")
+                        XCTAssertEqual(text.badge, plain.badge, "\(action.label) \(badge) \(s.name)")
+                        if text.stateBadge != nil { shown += 1 }
+                    }
+                }
+            }
+            XCTAssertGreaterThan(shown, 0, s.name)
+        }
+    }
+
     func testTheHeaderWrapsBeforeItCutsAndTheCheckCatchesATooLongLabel() {
         // 40 mm: about 53 pt of title. "Safety / Abort" needs two lines there.
         let safety = ActionHeaderText.layout("Safety / Abort", room: 53)

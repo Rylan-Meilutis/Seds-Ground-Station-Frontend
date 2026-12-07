@@ -440,16 +440,22 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         needs more lines than the row holds; never cut), in rows of fixed
         height, so text never overlaps; the reason is shown by the confirm
         step (WatchCore ActionTileMetrics, ActionGridArea, ActionLayoutTests).
-        The lock badge goes in front of a name only where it costs it no size."""
+        The lock badge goes in front of a name only where it costs it no size;
+        the phone's state badge is the only other text, on its own line where
+        it costs the name nothing (WatchCore ActionTileText.tile stateBadge),
+        and the colours come from the shared role table (actionTileLook)."""
         grid = read(APP / "ActionsView.swift")
         tile = grid[grid.index("struct ActionTile: View"):grid.index("struct ConfirmPanel")]
-        self.assertEqual(tile.count("Text("), 1)
+        self.assertEqual(tile.count("Text("), 2)
         self.assertIn("Text(action.label)", tile)
-        self.assertIn(".lineLimit(lines)", tile)
+        self.assertIn("Text(text.uppercased())", tile)
+        self.assertIn(".lineLimit(look.badge == nil ? lines : max(1, lines - 1))", tile)
+        self.assertIn("actionTileLook(role: action.colourRole", tile)
+        self.assertIn("stateBadge: link.actionState(action.cmd)?.badge", grid)
         self.assertIn("var lines: Int = 1", tile)
         self.assertIn("ActionTileMetrics.fontSize * (scale ?? 1)", tile)
         self.assertIn("ActionTileMetrics.minimumScale", tile)
-        self.assertIn("if state.locked && badge {", tile)
+        self.assertIn("if look.lockBadge && badge {", tile)
         self.assertIn("lines: grid.lines, scale: text.scale", grid)
         self.assertNotIn("Text(note)", tile)
         self.assertNotIn(".disabled(", tile)

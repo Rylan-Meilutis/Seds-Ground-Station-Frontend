@@ -27,8 +27,9 @@ fixture=fixture.replace("const dashboardLayout=example('layout.full');",`const d
  for(const a of station.actions_tab.actions){actions.push(a);if(a.cmd==='Launch')actions.push(spec('GroundStationLaunch','GS Launch',a.group));if(a.cmd==='Igniter')actions.push(spec('IgniterSequence','Igniter Seq',a.group));}
  actions.push(spec('ResetTClock','Reset T-clock','Operator recovery'));
  const section=cmd=>cmd==='Abort'?'safety':['Dump','NormallyOpen','Pilot','Nitrogen','Nitrous','RetractPlumbing'].includes(cmd)?'fill_system':['Postinit'].includes(cmd)?'flight_computer':'sequences';
- dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}`);
-fixture=fixture.replace("dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}",`dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd)}));}{
+ const roles={Abort:'danger',Dump:'valve_dump',NormallyOpen:'valve_vent',Pilot:'valve_pilot',Nitrogen:'valve_nitrogen',Nitrous:'valve_nitrous',RetractPlumbing:'fill_lines',Launch:'ignition',GroundStationLaunch:'ignition',Igniter:'ignition',IgniterSequence:'ignition',StartFill:'fill_sequence',PauseFill:'fill_sequence',CancelFill:'fill_sequence',Turbocharge:'fill_sequence',NitrogenTest:'testing',ValveSelfTest:'testing'};
+ dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd),...(roles[a.cmd]?{role:roles[a.cmd]}:{})}));}`);
+fixture=fixture.replace("dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd),...(roles[a.cmd]?{role:roles[a.cmd]}:{})}));}",`dashboardLayout.actions_tab.actions=actions.map(a=>({...a,section:section(a.cmd),...(roles[a.cmd]?{role:roles[a.cmd]}:{})}));}{
  const names=new Set(dashboardLayout.actions_tab.actions.map(a=>a.cmd).concat(['StartFill','ContinueFillSequence','PauseFill','CancelFill','ValveSelfTest','NitrogenTest','Turbocharge','NitrogenClose','NitrousClose']));
  actionPolicy.controls=[...names].map(cmd=>({cmd,enabled:true,blink:'none',actuated:null}));
  const set=(cmd,extra)=>Object.assign(actionPolicy.controls.find(c=>c.cmd===cmd),extra);
@@ -81,6 +82,18 @@ fixture+=`try {
    }
    // Text never spills out of its card.
    assert.deepEqual(await body.locator('.gs26-action-card').evaluateAll(list=>list.filter(c=>c.offsetParent&&c.scrollWidth>c.clientWidth+1).map(c=>c.textContent)),[],label+': no text overflow');
+   // Colour roles (actions/tile_style.rs, watch/action-roles.json): each card is tinted by
+   // the station's role; the six valves all differ; a disabled card keeps its hue, dimmed
+   // (disabled Launch vs enabled Igniter, one role); only a danger card (an Abort the
+   // station lists as an action; the header ABORT is its own button) has the wider border.
+   const tint=await body.locator('.gs26-action-card[data-role]').evaluateAll(l=>l.filter(c=>c.offsetParent).map(c=>{const s=getComputedStyle(c);return {cmd:(c.dataset.dispatchCommand||c.dataset.sequenceCommand||'').replace(/Close$/,''),role:c.dataset.role,bg:s.backgroundColor,bw:parseFloat(s.borderTopWidth),disabled:c.disabled};}));
+   const tinted=cmd=>tint.find(t=>t.cmd===cmd);
+   const valves=['Dump','NormallyOpen','Pilot','Nitrogen','Nitrous','RetractPlumbing'].map(tinted);
+   assert(valves.every(Boolean),label+': every valve card has a role');
+   assert.equal(new Set(valves.map(v=>v.bg)).size,6,label+': each valve its own tint');
+   if(tinted('Abort'))assert.equal(tinted('Abort').role,'danger',label+': Abort is the danger role');
+   assert(tint.length>=8&&tint.every(t=>t.role==='danger'?t.bw>=2:t.bw<2),label+': only danger has the wider border');
+   if(tinted('Launch')?.disabled&&tinted('Igniter')&&!tinted('Igniter').disabled)assert.notEqual(tinted('Launch').bg,tinted('Igniter').bg,label+': a disabled card is dimmed');
    // No empty sections.
    assert.deepEqual(await page.locator('.gs26-action-section-count').evaluateAll(l=>l.map(e=>e.textContent).filter(t=>/^0 of 0/.test(t))),[],label+': no empty section');
    if(baseline&&baseline[width+'x'+height])assert.deepEqual(measured[width+'x'+height],baseline[width+'x'+height],label+': ABORT keeps its place and size');
