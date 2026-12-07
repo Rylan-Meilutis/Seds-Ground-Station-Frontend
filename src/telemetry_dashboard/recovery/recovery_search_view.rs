@@ -331,7 +331,7 @@ fn current_fix(user_gps: Option<(f64, f64)>, manual: bool) -> Option<(f64, f64, 
     if manual {
         return None;
     }
-    user_gps.map(|(lat, lon)| (lat, lon, None, now_ms()))
+    crate::geo_position::valid_position(user_gps).map(|(lat, lon)| (lat, lon, None, now_ms()))
 }
 
 /// Stops the native background recorder (if this loop started it) and

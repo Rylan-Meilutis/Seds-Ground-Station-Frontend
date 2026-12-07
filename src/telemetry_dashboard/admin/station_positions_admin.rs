@@ -254,6 +254,11 @@ impl Form {
                 "{station}: latitude must be within ±90° and longitude within ±180°."
             ));
         }
+        if !crate::geo_position::valid_lat_lon(latitude, longitude) {
+            return Err(format!(
+                "{station}: 0, 0 is what a receiver without a fix reports; enter the real position or Clear it."
+            ));
+        }
         let altitude_m = if self.altitude.trim().is_empty() {
             None
         } else {
@@ -383,10 +388,7 @@ async fn device_location_bounded() -> LocationResult {
     }
 }
 fn valid_position(latitude: f64, longitude: f64) -> bool {
-    latitude.is_finite()
-        && longitude.is_finite()
-        && (-90.0..=90.0).contains(&latitude)
-        && (-180.0..=180.0).contains(&longitude)
+    crate::geo_position::valid_lat_lon(latitude, longitude)
 }
 /// Fills the draft from a measured position, marking it unsaved.
 fn fill_measured(form: &mut Form, coordinate: Coordinate, source: &str) {

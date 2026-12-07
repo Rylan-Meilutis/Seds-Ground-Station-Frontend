@@ -1,6 +1,9 @@
 //! Deterministic browser preview of the real health cards, with no hardware actions.
 #![allow(dead_code)]
 use dioxus::prelude::*;
+#[path = "../src/geo_position.rs"]
+#[allow(dead_code)]
+mod geo_position;
 /// The app's remembered-section mechanism, with a preview store.
 #[path = "preview_support/persist.rs"]
 mod persist;

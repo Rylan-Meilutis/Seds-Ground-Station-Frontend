@@ -746,8 +746,8 @@ pub(crate) fn VehicleTab(theme: ThemeConfig) -> Element {
                 div {style:if available{"height:100%;visibility:visible"}else{"height:100%;visibility:hidden"},dangerous_inner_html:viewer_html}
                 div {style:"position:absolute;left:12px;top:12px;right:12px;pointer-events:none;font:12px ui-monospace,monospace;",{format!("Roll {} · Pitch {} · Yaw {}",roll.map(|v|format!("{v:.1}°")).unwrap_or_else(||"—".into()),pitch.map(|v|format!("{v:.1}°")).unwrap_or_else(||"—".into()),yaw.map(|v|format!("{v:.1}°")).unwrap_or_else(||"—".into()))}}
                 div {style:"position:absolute;left:12px;right:12px;bottom:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;",
-                    {position_card(&theme,"Latitude",gps.map(|v|format!("{:.6}°",v.0)).unwrap_or_else(||"—".into()))}
-                    {position_card(&theme,"Longitude",gps.map(|v|format!("{:.6}°",v.1)).unwrap_or_else(||"—".into()))}
+                    {position_card(&theme,"Latitude",crate::geo_position::format_coordinate_deg(gps.map(|v|(v.0,v.1)),false,6))}
+                    {position_card(&theme,"Longitude",crate::geo_position::format_coordinate_deg(gps.map(|v|(v.0,v.1)),true,6))}
                     {position_card(&theme,"Altitude",gps.map(|v|format!("{:.1} m",v.2)).unwrap_or_else(||"—".into()))}
                 }
             }

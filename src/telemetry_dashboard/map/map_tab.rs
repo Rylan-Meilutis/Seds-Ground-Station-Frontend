@@ -396,17 +396,20 @@ pub fn MapTab(
     // Effective user GPS:
     // native prefers the parent/native GPS signal, web prefers browser geolocation.
     #[cfg(not(target_arch = "wasm32"))]
-    let effective_user = move || -> Option<(f64, f64)> { *user_gps.read() };
+    let effective_user =
+        move || -> Option<(f64, f64)> { crate::geo_position::valid_position(*user_gps.read()) };
     #[cfg(target_arch = "wasm32")]
-    let effective_user = move || -> Option<(f64, f64)> { *browser_user_gps.read() };
+    let effective_user = move || -> Option<(f64, f64)> {
+        crate::geo_position::valid_position(*browser_user_gps.read())
+    };
+    // No fix is no position: no marker, guide line, distance or altitude from it.
+    let rocket_fix = move || crate::geo_position::valid_position(*rocket_gps.read());
     let rendered_user_coords = effective_user();
-    let distance_text = format_distance_label(
-        *rocket_gps.read(),
-        rendered_user_coords,
-        distance_units_metric,
-    );
-    let rocket_altitude_value =
-        sanitize_altitude_m(rocket_altitude_m.as_ref().and_then(|signal| *signal.read()));
+    let distance_text =
+        format_distance_label(rocket_fix(), rendered_user_coords, distance_units_metric);
+    let rocket_altitude_value = rocket_fix().and_then(|_| {
+        sanitize_altitude_m(rocket_altitude_m.as_ref().and_then(|signal| *signal.read()))
+    });
     let user_altitude_value =
         sanitize_altitude_m(user_altitude_m.as_ref().and_then(|signal| *signal.read()));
     let rocket_elevation_text = format_elevation(rocket_altitude_value, distance_units_metric);
@@ -458,7 +461,7 @@ pub fn MapTab(
         // the first render would never update, so the viewer's own position
         // would not reach the map.
         use_effect(move || {
-            let r = *rocket_gps.read();
+            let r = rocket_fix();
             let u = effective_user();
 
             let (r_lat, r_lon) = r.unwrap_or((f64::NAN, f64::NAN));
@@ -477,8 +480,9 @@ pub fn MapTab(
             let user_altitude =
                 sanitize_altitude_m(user_altitude_m.as_ref().and_then(|signal| *signal.read()));
             let user_altitude = user_altitude.filter(|_| !user_location_manual);
-            let rocket_altitude =
-                sanitize_altitude_m(rocket_altitude_m.as_ref().and_then(|signal| *signal.read()));
+            let rocket_altitude = rocket_fix().and_then(|_| {
+                sanitize_altitude_m(rocket_altitude_m.as_ref().and_then(|signal| *signal.read()))
+            });
             js_eval(&marker_altitudes_js(
                 user_altitude,
                 user_altitude_reference(),

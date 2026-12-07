@@ -54,7 +54,7 @@
 // No attribution or status text is drawn on the map: the station's credits (GET /api/credits) and
 // its offline coverage (GET /api/terrain/status) are on the About page.
 import * as T from './three.module.js';
-import {gpsToLocal, validGps, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
+import {gpsToLocal, validGps, validLatLon, attachMapGestures, EARTH_RADIUS_M, framePacer, whenVisible, pageHidden, PHONE_FRAME_MS} from './replay-scene.js';
 // The gestures' constants and pure helpers and the locate button's icons live in replay-scene.js,
 // shared with the replay views; they are this module's API too.
 import {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROTATE_JOIN_PX, ZOOM_JOIN_LOG2, TAP_SLOP_PX, TAP_MAX_MS, DOUBLE_TAP_MS, DOUBLE_TAP_PX, TAP_DRAG_PX_PER_LEVEL, ZOOM_EASE_MS, WHEEL_PX_PER_LEVEL, PINCH_WHEEL_PX_PER_LEVEL, WHEEL_ROTATE_DEG_PER_PX, FLING, fingerPair, twoFingerMotion, isTiltSlide, classifyTwoFinger, twoFingerJoins, gestureSettled, isDoubleTap, wheelZoomFactor, tapDragZoomFactor, releaseVelocity, flingOffset, flingMoving, rayGround, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ICONS, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING} from './replay-scene.js';
@@ -559,7 +559,7 @@ export class Map3dView {
   setBuildingsEnabled(on) {this.buildingsEnabled = !!on;this.buildings?.setEnabled(this.buildingsEnabled);if (this.host) this.host.dataset.buildingsEnabled = String(this.buildingsEnabled);this.rebuildStations();this.invalidate();}
   /** The viewer's and the live rocket's positions from the window (Rust's js_update_markers). */
   readPositions() {
-    const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lat, lon] : null;};
+    const pair = (a, b) => {const lat = Number(window[a]), lon = Number(window[b]);return window[a] != null && window[b] != null && validLatLon(lat, lon) ? [lat, lon] : null;};
     const user = pair('__gs26_user_lat', '__gs26_user_lon'), rocket = pair('__gs26_rocket_lat', '__gs26_rocket_lon');
     const userAlt = user ? orthometricHeight(window.__gs26_user_alt, window.__gs26_user_alt_ref, user[0], user[1]) : null;
     const rocketAlt = rocket ? orthometricHeight(window.__gs26_rocket_alt, window.__gs26_rocket_alt_ref, rocket[0], rocket[1]) : null;
@@ -634,10 +634,10 @@ export class Map3dView {
    * site), else the station's saved pad, else the viewer. Never 0,0: a missing point is no origin.
    */
   pickOrigin() {
-    const first = (this.doc?.points || []).find(p => validGps([p.latitude, p.longitude, p.altitude_m]));
+    const first = (this.doc?.points || []).find(p => validLatLon(p.latitude, p.longitude) && validGps([p.latitude, p.longitude, p.altitude_m]));
     if (first) return [first.latitude, first.longitude, first.altitude_m];
     const alt = () => Number.isFinite(this.heightmap?.min_m) ? this.heightmap.min_m : 0;
-    const usable = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+    const usable = validLatLon;
     const f = this.fallbackOrigin;
     if (Array.isArray(f) && usable(f[0], f[1])) return [f[0], f[1], Number.isFinite(f[2]) ? f[2] : alt()];
     const pad = this.stations.find(s => s?.role === 'pad' && usable(Number(s.lat), Number(s.lon)));
@@ -969,7 +969,7 @@ export class Map3dView {
       each('track', tracks, (track, i) => {
         const style = overlayStyle(overlay, track, i), pos = [];
         for (const p of (track.points || []).slice(0, 4096)) {
-          if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) continue;
+          if (!Array.isArray(p) || !validLatLon(p[0], p[1])) continue;
           const msl = Number.isFinite(p[2]), l = this.local(p[0], p[1], msl ? p[2] : this.origin[2]);if (!l) continue;
           pos.push(l[0], msl ? l[1] + (this.offset || 0) : this.heightAt(l[0], l[2]) + 3, l[2]);
         }
@@ -977,7 +977,7 @@ export class Map3dView {
       });
       each('area', areas, area => this.addArea(area, overlayStyle(overlay, area), overlay));
       each('marker', markers, m => {
-        if (!Number.isFinite(m?.lat_deg) || !Number.isFinite(m?.lon_deg)) return;
+        if (!validLatLon(m?.lat_deg, m?.lon_deg)) return;
         const style = overlayStyle(overlay, m), fill = m.kind === 'apogee' ? PHASE_COLORS.apogee : overlay.kind === 'flight_plan' && m.kind === 'landing' ? PLAN_ELLIPSE_COLOR : style.color;
         const label = overlay.kind === 'los_prediction' ? `Predicted: no signal · ${m.label || m.kind}` : (m.label || m.kind);
         this.addMarker(this.overlayGroup, m.lat_deg, m.lon_deg, m.kind === 'landing' ? null : m.alt_msl_m, fill, label, {ring: style.ring || overlay.predicted !== false && m.kind !== 'last_fix', outline: m.kind === 'apogee' ? '#0f172a' : null, name: `overlay-marker-${m.kind}`});
@@ -1037,7 +1037,7 @@ export class Map3dView {
     };
     // The pad: a flat ring at the station's saved pad (its badge comes with the stations below),
     // else at the scene origin with a plain label (the rocket glyph marks the rocket).
-    const served = this.stations.find(s => s?.role === 'pad' && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon)));
+    const served = this.stations.find(s => s?.role === 'pad' && s.lat != null && s.lon != null && validLatLon(Number(s.lat), Number(s.lon)));
     const padAt = (served && this.local(Number(served.lat), Number(served.lon), this.origin[2])) || null;
     const [padX, padZ] = padAt ? [padAt[0], padAt[2]] : [0, 0];
     const padStand = stand(padX, padZ, 'pad-stand');
@@ -1049,7 +1049,7 @@ export class Map3dView {
     // the marker; the pad's badge sits over its ring.
     this.stationLabelData = [];
     for (const s of this.stations.slice(0, 8)) {
-      const lat = Number(s?.lat), lon = Number(s?.lon);if (!Number.isFinite(lat) || !Number.isFinite(lon) || !this.shown('station.' + (s.role || 'station'))) continue;
+      const lat = Number(s?.lat), lon = Number(s?.lon);if (s?.lat == null || s?.lon == null || !validLatLon(lat, lon) || !this.shown('station.' + (s.role || 'station'))) continue;
       const l = this.local(lat, lon, this.origin[2]);if (!l) continue;
       const role = s.role || 'station', name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
       const g = s.role === 'pad' && padAt ? padStand : stand(l[0], l[2], 'stand-' + role);

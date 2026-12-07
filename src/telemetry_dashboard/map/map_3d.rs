@@ -352,11 +352,7 @@ pub(crate) fn near_js(near: &serde_json::Value, centre: (f64, f64)) -> String {
 
 /// A real position: finite, in range and not the 0,0 a missing fix decodes to.
 fn usable_point(lat: f64, lon: f64) -> bool {
-    lat.is_finite()
-        && lon.is_finite()
-        && lat.abs() <= 90.0
-        && lon.abs() <= 180.0
-        && (lat != 0.0 || lon != 0.0)
+    crate::geo_position::valid_lat_lon(lat, lon)
 }
 
 /// What the open view reports: its queued log lines, where it wants the ground and where it

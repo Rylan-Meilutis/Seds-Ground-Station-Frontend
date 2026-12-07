@@ -43,9 +43,7 @@ const PHONE_FIX_MAX_AGE_MS: f64 = 120_000.0;
 /// Notes the phone's GPS position (None: no fix, or a manual position)
 /// for the watch's compass map while the watch has no fix of its own.
 pub(crate) fn note_phone_location(fix: Option<(f64, f64)>) {
-    let valid = fix.filter(|(lat, lon)| {
-        lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0
-    });
+    let valid = crate::geo_position::valid_position(fix);
     if let Ok(mut slot) = LAST_PHONE_FIX.lock() {
         *slot = valid.map(|(lat, lon)| (lat, lon, monotonic_now_ms()));
     }
@@ -841,6 +839,17 @@ mod tests {
         assert_eq!((fix.lat, fix.lon, fix.age_ms), (32.99, -106.97, 1_500));
         assert!(phone_fix_at(32.99, -106.97, PHONE_FIX_MAX_AGE_MS).is_some());
         assert!(phone_fix_at(32.99, -106.97, PHONE_FIX_MAX_AGE_MS + 1.0).is_none());
+    }
+
+    #[test]
+    fn the_watch_never_gets_a_phone_fix_without_a_fix() {
+        for fix in [Some((0.0, 0.0)), Some((f64::NAN, 1.0)), None] {
+            note_phone_location(fix);
+            assert!(phone_fix(monotonic_now_ms()).is_none(), "{fix:?}");
+        }
+        note_phone_location(Some((42.999_982_9, -78.791_513_3)));
+        assert!(phone_fix(monotonic_now_ms()).is_some());
+        note_phone_location(None);
     }
 
     #[test]

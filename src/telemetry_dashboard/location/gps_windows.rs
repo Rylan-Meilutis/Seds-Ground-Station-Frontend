@@ -52,7 +52,7 @@ fn read_location_once_blocking() -> Result<Option<(f64, f64, Option<f64>)>, Stri
     let altitude = basic.Altitude;
     let altitude = altitude.is_finite().then_some(altitude);
 
-    if lat.is_finite() && lon.is_finite() && !(lat.abs() < 0.000_001 && lon.abs() < 0.000_001) {
+    if crate::geo_position::valid_lat_lon(lat, lon) {
         Ok(Some((lat, lon, altitude)))
     } else {
         Ok(None)

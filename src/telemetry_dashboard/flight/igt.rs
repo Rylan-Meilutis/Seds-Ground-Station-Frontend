@@ -789,12 +789,7 @@ pub(crate) fn sim_gps(data_type: &str, values: &[Option<f32>]) -> Option<(f64, f
     };
     let lat = values.get(start).copied().flatten()? as f64;
     let lon = values.get(start + 1).copied().flatten()? as f64;
-    (lat.is_finite()
-        && lon.is_finite()
-        && lat.abs() <= 90.0
-        && lon.abs() <= 180.0
-        && (lat, lon) != (0.0, 0.0))
-        .then_some((lat, lon))
+    crate::geo_position::valid_lat_lon(lat, lon).then_some((lat, lon))
 }
 
 /// A series label for a data type: replayed types say SIMULATED.

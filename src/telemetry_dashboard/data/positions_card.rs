@@ -25,7 +25,10 @@ pub(crate) fn position_rows(snapshot: &Snapshot) -> Vec<(&'static str, String, S
             .unwrap_or_default();
         Some((
             name,
-            format!("{:.5}, {:.5}{altitude}", fix.latitude, fix.longitude),
+            format!(
+                "{}{altitude}",
+                crate::geo_position::format_lat_lon(Some((fix.latitude, fix.longitude)), 5)
+            ),
             fix.provenance(),
         ))
     })

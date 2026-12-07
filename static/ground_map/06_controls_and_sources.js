@@ -554,6 +554,7 @@ function setGroundMapStations(list) {
         renderRasterFallbackMap();
     }
     scheduleOverlaySourceSync();
+    maybeAutoCenterOnUser();
     try {
         window.dispatchEvent(new CustomEvent("gs26-map-stations"));
     } catch (e) {

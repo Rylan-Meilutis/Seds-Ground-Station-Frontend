@@ -50,13 +50,7 @@ fn fixes(document: &Value) -> Vec<(f64, f64)> {
                 .is_some_and(super::vehicle_bindings::is_gps_type)
         })
         .filter_map(|s| Some((s["values"][at.lat].as_f64()?, s["values"][at.lon].as_f64()?)))
-        .filter(|(lat, lon)| {
-            lat.is_finite()
-                && lon.is_finite()
-                && lat.abs() <= 90.0
-                && lon.abs() <= 180.0
-                && (lat.abs() > 1e-4 || lon.abs() > 1e-4)
-        })
+        .filter(|&(lat, lon)| crate::geo_position::valid_lat_lon(lat, lon))
         .collect()
 }
 

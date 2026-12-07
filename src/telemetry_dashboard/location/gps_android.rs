@@ -118,11 +118,7 @@ pub fn latest_heading_deg() -> Option<f64> {
 pub fn latest_location() -> Option<(f64, f64)> {
     let lat = f64::from_bits(LAT_BITS.load(Ordering::Relaxed));
     let lon = f64::from_bits(LON_BITS.load(Ordering::Relaxed));
-    if lat.is_finite() && lon.is_finite() {
-        Some((lat, lon))
-    } else {
-        None
-    }
+    crate::geo_position::valid_position(Some((lat, lon)))
 }
 
 /// The latest location from the app's own location listener, if it was
@@ -182,7 +178,8 @@ pub extern "system" fn Java_com_ubseds_gs26_LocationShim_nativeOnLocationUpdate(
     accuracy_m: jdouble,
     fix_time_ms: jlong,
 ) {
-    if lat.is_finite() && lon.is_finite() {
+    // A location without a fix (0, 0 or not a number) never replaces the last fix.
+    if crate::geo_position::valid_lat_lon(lat, lon) {
         LAT_BITS.store(lat.to_bits(), Ordering::Relaxed);
         LON_BITS.store(lon.to_bits(), Ordering::Relaxed);
         ACCURACY_BITS.store(accuracy_m.to_bits(), Ordering::Relaxed);

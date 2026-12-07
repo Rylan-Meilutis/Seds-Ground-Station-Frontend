@@ -46,6 +46,11 @@ fn build_apple_objc(manifest_dir: &Path, target: &str) {
 
     let src = manifest_dir.join("assets/LocationShim.m");
     println!("cargo:rerun-if-changed={}", src.display());
+    // The position rule the location shims share.
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("assets/GS26GeoPosition.h").display()
+    );
     if !src.exists() {
         panic!("ObjC shim not found: {}", src.display());
     }

@@ -1070,6 +1070,17 @@ target:
 * `predicted_target` vectors cover parsing, the relayed target and the
   compass order, staleness and age line.
 
+### No fix is no position
+
+Both watch apps apply the app's one position rule (WatchCore `isValidLatLon`,
+wear core `isValidLatLon`; the phone's is `src/geo_position.rs`): finite,
+|lat| ≤ 90, |lon| ≤ 180 and not (0, 0), which is what a receiver without a fix
+reports. An invalid or missing watch fix, `phone_fix` or target gives no
+marker, distance, bearing or arrow; the compass shows `--`. The phone never
+sends a `phone_fix` or a station/rocket target at (0, 0). Example targets
+(`demo_offset`) are checked after the offset is applied to a valid watch fix.
+Coordinate text reads "No fix" (`formatCoordinate`).
+
 ## Map background
 
 The compass draws the station's map under it, so it reads like a map; with

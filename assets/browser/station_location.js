@@ -24,7 +24,9 @@ await new Promise(done => {
       source: 'device_location'},
     age_ms: Number.isFinite(at) ? Math.max(0, Date.now() - at) : null,
   });
-  const valid = c => c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude);
+  // Not a number or 0, 0 (a receiver without a fix) is no position (geo_position.rs).
+  const valid = c => c && Number.isFinite(c.latitude) && Number.isFinite(c.longitude)
+    && !(Math.abs(c.latitude) < 1e-6 && Math.abs(c.longitude) < 1e-6);
   try {
     const watched = window.__gs26_device_fix;
     if (valid(watched) && Number.isFinite(watched.at) && Date.now() - watched.at <= MAX_AGE_MS) {

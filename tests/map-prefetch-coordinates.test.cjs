@@ -36,6 +36,8 @@ function call(r,rocket,ground,radius='1609.344',tiles='http://station.test/tiles
  js=js.replaceAll('{{','{').replaceAll('}}','}');
  vm.runInContext(js,r.context);
 }
+// About a metre from (0, 0): the same tiles as (0, 0) at every zoom the tests use, but a real fix.
+const NEAR=[-0.00001,0.00001];
 const settle=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
 test('literal Dashboard absent caller starts no prefetch or size-sample request',async()=>{
  const r=runtime();call(r,null,null);await settle();
@@ -58,9 +60,14 @@ test('empty and non-number fixes never become real locations',async()=>{
   assert.deepEqual(checked.read('[prefetchRocketLatLng,prefetchUserLatLng]'),[null,null]);assert.equal(checked.requests.length,0);
  }
 });
-test('real numeric Null Island remains a valid rocket and ground location',()=>{
- const r=runtime();call(r,[0,0],[0,0]);
- assert.deepEqual(r.read('[prefetchRocketLatLng,prefetchUserLatLng]'),[[0,0],[0,0]]);
+test('numeric (0, 0) is no fix for either source',async()=>{
+ const zero=runtime();call(zero,[0,0],[0,0]);await settle();
+ assert.deepEqual(zero.read('[prefetchRocketLatLng,prefetchUserLatLng]'),[null,null]);
+ assert.equal(zero.read('buildHighResPrefetchPlan().coords.length'),0);assert.equal(zero.requests.length,0);
+});
+test('a real position next to (0, 0) remains a valid rocket and ground location',()=>{
+ const r=runtime();call(r,NEAR,NEAR);
+ assert.deepEqual(r.read('[prefetchRocketLatLng,prefetchUserLatLng]'),[NEAR,NEAR]);
  const plan=r.read('buildHighResPrefetchPlan()');assert.equal(plan.coords.length,1152);
  const expected=[];for(let z=12;z>=5;z--){const middle=2**(z-1);for(let x=middle-6;x<=middle+5;x++)for(let y=middle-6;y<=middle+5;y++)expected.push({x,y,z});}
  assert.deepEqual(plan.coords,expected,'exact original1152tile order and5tilebuffer');
@@ -70,10 +77,10 @@ test('real numeric Null Island remains a valid rocket and ground location',()=>{
 test('later real rocket-only or ground-only fix starts normal prefetch',async()=>{
  for(const which of ['rocket','ground']){
   const r=runtime();call(r,null,null);await settle();assert.equal(r.requests.length,0);
-  call(r,which==='rocket'?[0,0]:null,which==='ground'?[0,0]:null);
+  call(r,which==='rocket'?NEAR:null,which==='ground'?NEAR:null);
   assert.equal(r.read('buildHighResPrefetchPlan().coords.length'),1152);
   assert.notEqual(r.read('precacheStartTimer'),null,'valid later source queues the pre-cache');
-  assert.deepEqual(r.read('[prefetchRocketLatLng,prefetchUserLatLng]'),which==='rocket'?[[0,0],null]:[null,[0,0]]);
+  assert.deepEqual(r.read('[prefetchRocketLatLng,prefetchUserLatLng]'),which==='rocket'?[NEAR,null]:[null,NEAR]);
  }
 });
 test('invalid later input does not create a replacement coordinate or mutate telemetry/markers',()=>{
@@ -89,14 +96,15 @@ test('common location validators and persisted absent ground values reject coerc
   assert.equal(r.read('isUsableLatLng('+expression+','+expression+')'),false);
   assert.equal(r.read('isUsableUserLatLng('+expression+','+expression+')'),false);
  }
- assert.equal(r.read('isUsableLatLng(0,0)'),true);assert.equal(r.read('isUsableUserLatLng(0,0)'),true);
+ assert.equal(r.read('isUsableLatLng(0,0)'),false);assert.equal(r.read('isUsableUserLatLng(0,0)'),false);
+ assert.equal(r.read('isUsableLatLng(-0.00001,0.00001)'),true);assert.equal(r.read('isUsableLatLng(0,32.5)'),true);
  const storageKey=r.read('MAP_STATE_STORAGE_KEY');let reads=0,stored={userLat:null,userLon:null};
  r.context.window.localStorage.getItem=key=>{if(key!==storageKey)return null;reads++;return JSON.stringify(stored)};
  vm.runInContext('loadPersistedMapState()',r.context);
  assert.equal(reads,1,'actual current persisted-state key was read');
  assert.equal(r.read('lastUserLatLng'),null);
  stored={userLat:0,userLon:0};vm.runInContext('loadPersistedMapState()',r.context);
- assert.equal(reads,2);assert.deepEqual(r.read('lastUserLatLng'),[0,0],'real persisted numeric zero remains usable');
+ assert.equal(reads,2);assert.equal(r.read('lastUserLatLng'),null,'a persisted (0, 0) is no fix');
 });
 // Runs every queued timer/idle callback until the job settles.
 async function drive(r,until,steps=20000,any=false){
@@ -117,15 +125,15 @@ const tileUrl=c=>`http://station.test/tiles/${c.z}/${c.x}/${c.y}.jpg`;
 const state=r=>r.read('tilePrefetchState');
 const ready=r=>()=>state(r).state==='ready';
 const copyStore=(from,to)=>{for(const [k,v] of from.store)to.store.set(k,v);};
-// A page load that already cached everything for [0,0] with the default radius.
-async function warmed(at=[0,0]){
+// A page load that already cached everything for NEAR with the default radius.
+async function warmed(at=NEAR){
  const r=runtime();call(r,at,null);enable(r);
  await drive(r,ready(r));
  assert.equal(state(r).state,'ready',JSON.stringify(state(r)));
  return r;
 }
 test('initial load caches the opening view, then the whole radius, paced',async()=>{
- const r=runtime();call(r,[0,0],null);enable(r);
+ const r=runtime();call(r,NEAR,null);enable(r);
  const opening=r.read('buildPrecachePlan()'),area=r.read('buildPrecacheAreaPlan()');
  assert(opening.coords.length>0&&opening.coords.length<=r.read('PRECACHE_MAX_TILES'),String(opening.coords.length));
  assert.equal(area.coords.length,1152,'the whole configured radius at every zoom, as Prefetch Map Tiles');
@@ -162,10 +170,10 @@ test('a later load with the same station and plan does nothing',async()=>{
 test('a changed radius, moved pad, new station or cleared cache plans the area again',async()=>{
  const r=await warmed();
  const cases={
-  radius:x=>call(x,[0,0],null,'3000'),
+  radius:x=>call(x,NEAR,null,'3000'),
   pad:x=>call(x,[0.2,0.2],null),
-  station:x=>{vm.runInContext("setGroundMapStationLink(true,'http://other.test')",x.context);call(x,[0,0],null);},
-  cleared:x=>{vm.runInContext('forgetPrecacheDone()',x.context);call(x,[0,0],null);},
+  station:x=>{vm.runInContext("setGroundMapStationLink(true,'http://other.test')",x.context);call(x,NEAR,null);},
+  cleared:x=>{vm.runInContext('forgetPrecacheDone()',x.context);call(x,NEAR,null);},
  };
  for(const [name,change] of Object.entries(cases)){
   const x=runtime();copyStore(r,x);change(x);enable(x);
@@ -179,7 +187,7 @@ test('a changed radius, moved pad, new station or cleared cache plans the area a
 });
 test('an interrupted area run resumes where it stopped on the next load',async()=>{
  const cache=new Map();
- const r=runtime({cache});call(r,[0,0],null);enable(r);
+ const r=runtime({cache});call(r,NEAR,null);enable(r);
  await drive(r,()=>state(r).phase==='area'&&state(r).completed>=200,20000,true);
  // The app goes to the background and is closed there.
  r.setHidden(true);
@@ -189,7 +197,7 @@ test('an interrupted area run resumes where it stopped on the next load',async()
  const stored=JSON.parse([...r.store].find(([k])=>k.startsWith('gs26_map_area_v1:'))[1]);
  assert.equal(stored.progress.key,area.key);
  assert.equal(stored.progress.index,r.read('precacheRun.index'));
- const next=runtime({cache:new Map()});copyStore(r,next);call(next,[0,0],null);enable(next);
+ const next=runtime({cache:new Map()});copyStore(r,next);call(next,NEAR,null);enable(next);
  await drive(next,ready(next));
  assert.equal(state(next).state,'ready');
  const fetched=gets(next);
@@ -198,7 +206,7 @@ test('an interrupted area run resumes where it stopped on the next load',async()
  assert(next.read('precacheAreaDone(precacheAreaAnchors().key)'));
 });
 test('the pre-cache waits while the page is hidden, with no timers',async()=>{
- const r=runtime();call(r,[0,0],null);enable(r);
+ const r=runtime();call(r,NEAR,null);enable(r);
  r.setHidden(true);
  await drive(r,()=>state(r).state==='paused',200);
  assert.equal(state(r).state,'paused');
@@ -210,7 +218,7 @@ test('the pre-cache waits while the page is hidden, with no timers',async()=>{
  await drive(r,ready(r));
  assert.equal(state(r).state,'ready');
  // Hidden again in the middle of the area phase.
- const s=runtime();call(s,[0,0],null);enable(s);
+ const s=runtime();call(s,NEAR,null);enable(s);
  await drive(s,()=>state(s).phase==='area'&&state(s).completed>=100,20000,true);
  s.setHidden(true);await drive(s,()=>state(s).state==='paused',200);
  assert.equal(state(s).state,'paused');assert.equal(state(s).phase,'area');
@@ -220,7 +228,7 @@ test('the pre-cache waits while the page is hidden, with no timers',async()=>{
  s.setHidden(false);await drive(s,ready(s));assert.equal(state(s).state,'ready');
 });
 test('the pre-cache waits while the station is disconnected and resumes on reconnect',async()=>{
- const r=runtime();call(r,[0,0],null);enable(r);
+ const r=runtime();call(r,NEAR,null);enable(r);
  vm.runInContext("setGroundMapStationLink(false,'http://station.test')",r.context);
  await drive(r,()=>state(r).state==='paused',200);
  assert.equal(state(r).detail,'waiting for the station');
@@ -242,7 +250,7 @@ test('the pre-cache waits while the station is disconnected and resumes on recon
 });
 test('an unreachable station is retried, not counted, and most-failed runs are not remembered',async()=>{
  let down=true;
- const r=runtime({fetch:async()=>{if(down)throw new TypeError('Failed to fetch');}});call(r,[0,0],null);enable(r);
+ const r=runtime({fetch:async()=>{if(down)throw new TypeError('Failed to fetch');}});call(r,NEAR,null);enable(r);
  await drive(r,()=>state(r).detail==='the station is not answering',500,true);
  assert.equal(state(r).completed,0,'failed batches are retried, not counted');
  down=false;
@@ -250,7 +258,7 @@ test('an unreachable station is retried, not counted, and most-failed runs are n
  assert.equal(state(r).state,'ready');assert.equal(state(r).failed,0);
  // A station answering only a third of the requests.
  const bad=runtime({fetch:async url=>{const x=Number(url.split('/').at(-2));if(x%3!==0)return new Response('',{status:500});}});
- call(bad,[0,0],null);enable(bad);
+ call(bad,NEAR,null);enable(bad);
  await drive(bad,ready(bad));
  assert.equal(state(bad).state,'ready');
  assert(state(bad).failed*2>state(bad).completed);
@@ -259,19 +267,19 @@ test('an unreachable station is retried, not counted, and most-failed runs are n
  assert(!stored.progress,'starts over next time');
  // Tiles the station does not have are not failures.
  const sparse=runtime({fetch:async url=>{const z=Number(url.split('/').at(-3));if(z>=10)return new Response(null,{status:204});}});
- call(sparse,[0,0],null);enable(sparse);await drive(sparse,ready(sparse));
+ call(sparse,NEAR,null);enable(sparse);await drive(sparse,ready(sparse));
  assert.equal(state(sparse).failed,0);
  assert(sparse.read('precacheAreaDone(precacheAreaAnchors().key)'));
 });
 test('the pre-cache skips on data saver, and waits while the map is open',async()=>{
- const r=runtime();r.context.navigator.connection={saveData:true};call(r,[0,0],null);enable(r);
+ const r=runtime();r.context.navigator.connection={saveData:true};call(r,NEAR,null);enable(r);
  await drive(r,()=>state(r).state==='skipped',200);
  assert.equal(state(r).state,'skipped');
  assert.equal(gets(r).length,0);
  assert(![...r.store.keys()].some(k=>k.startsWith('gs26_map_precache_v1:')||k.startsWith('gs26_map_area_v1:')),'tried again next time');
  // The map tab is on screen: the opening view is left to the map and the
  // area waits, with no requests, timers or layout reads, until it is left.
- const visible=runtime();call(visible,[0,0],null);enable(visible);
+ const visible=runtime();call(visible,NEAR,null);enable(visible);
  let layoutReads=0;vm.runInContext('isGroundMapVisibleForPrefetch',visible.context);
  visible.context.__countRead=()=>{layoutReads++;return true};
  vm.runInContext('isGroundMapVisibleForPrefetch=()=>__countRead();setGroundMapRuntimeActive(true)',visible.context);
@@ -280,7 +288,7 @@ test('the pre-cache skips on data saver, and waits while the map is open',async(
  assert.equal(state(visible).phase,'area');
  assert.equal(gets(visible).length,0,'nothing fetched while the map is open');
  assert.equal(visible.timers.length,0,'nothing scheduled while the map is open');
- call(visible,[0,0],null);call(visible,[0,0],null);
+ call(visible,NEAR,null);call(visible,NEAR,null);
  assert.equal(visible.timers.length,0,'new fixes do not restart it');
  assert.equal(layoutReads,0,'the map tab state needs no layout read');
  vm.runInContext('setGroundMapRuntimeActive(false)',visible.context);
@@ -290,7 +298,7 @@ test('the pre-cache skips on data saver, and waits while the map is open',async(
  assert(![...visible.store.keys()].some(k=>k.startsWith('gs26_map_precache_v1:')),'the opening view was left to the map');
 });
 test('opening the map in the middle of the area pauses it; leaving resumes where it was',async()=>{
- const r=runtime();call(r,[0,0],null);enable(r);
+ const r=runtime();call(r,NEAR,null);enable(r);
  await drive(r,()=>state(r).phase==='area'&&state(r).completed>=100,20000,true);
  vm.runInContext('setGroundMapRuntimeActive(true)',r.context);
  await drive(r,()=>state(r).state==='paused',200);
@@ -307,38 +315,38 @@ test('opening the map in the middle of the area pauses it; leaving resumes where
 test('low battery pauses until charging; the switch off runs nothing',async()=>{
  const listeners={};
  const battery={charging:false,level:0.1,addEventListener:(t,f)=>{(listeners[t]||=[]).push(f)},removeEventListener:(t,f)=>{listeners[t]=(listeners[t]||[]).filter(x=>x!==f)}};
- const r=runtime();r.context.navigator.getBattery=async()=>battery;call(r,[0,0],null);enable(r);await settle();
+ const r=runtime();r.context.navigator.getBattery=async()=>battery;call(r,NEAR,null);enable(r);await settle();
  await drive(r,()=>state(r).state==='paused',200);
  assert.equal(state(r).detail,'the battery is low');
  assert.equal(r.timers.length,0);assert.equal(gets(r).length,0);
  battery.charging=true;for(const f of [...(listeners.chargingchange||[])])f();
  await drive(r,ready(r));assert.equal(state(r).state,'ready');
- const off=runtime();call(off,[0,0],null);
+ const off=runtime();call(off,NEAR,null);
  vm.runInContext(enabledRaw.replaceAll('{enabled}','false').replaceAll('{{','{').replaceAll('}}','}'),off.context);
  vm.runInContext('window.localStorage.setItem("gs_map_prefetch_enabled","off");scheduleHighResTilePrefetch()',off.context);
  await drive(off,()=>true,200);
  assert.equal(gets(off).length,0);assert.equal(off.read('precacheStartTimer'),null);
 });
 test('the Dashboard caller keeps the station highest zoom',()=>{
- const r=runtime();r.context.window.__gs26_max_native_zoom=16;call(r,[0,0],null);
+ const r=runtime();r.context.window.__gs26_max_native_zoom=16;call(r,NEAR,null);
  assert.equal(r.read('window.__gs26_max_native_zoom'),16,'null is not zoom 0');
  assert.equal(r.read('effectivePrefetchMaxNativeZoom(effectivePrefetchTilesUrl())'),16);
  assert.equal(r.read('buildPrecacheAreaPlan().coords.at(-1).z'),16,'the area reaches the highest zoom');
 });
 test('an area larger than the cache budget is not downloaded and shows budget low',async()=>{
- const r=runtime();r.context.window.__gs26_cache_budget_bytes=1024*1024;call(r,[0,0],null,'20000');enable(r);
+ const r=runtime();r.context.window.__gs26_cache_budget_bytes=1024*1024;call(r,NEAR,null,'20000');enable(r);
  const opening=r.read('buildPrecachePlan()');
  assert.equal(r.read('buildPrecacheAreaPlan().tooLarge===true'),true);
  await drive(r,()=>state(r).state==='budget-low');
  assert.equal(state(r).state,'budget-low');
  assert.equal(new Set(gets(r)).size,opening.coords.length,'only the opening view');
- call(r,[0,0],null,'20000');await drive(r,()=>true,50);
+ call(r,NEAR,null,'20000');await drive(r,()=>true,50);
  assert.equal(state(r).state,'budget-low','stays until the next start');
 });
 test('native apps without the Cache API cache through the app tile handler',async()=>{
  const r=runtime({noCaches:true,protocol:'dioxus:'});
  vm.runInContext("setGroundMapStationLink(true,'https://pad.test')",r.context);
- call(r,[0,0],null,'1609.344','gs26://local/tiles/{z}/{x}/{y}.jpg');enable(r);
+ call(r,NEAR,null,'1609.344','gs26://local/tiles/{z}/{x}/{y}.jpg');enable(r);
  assert(r.read('precacheAreaAnchors().key').includes('https://pad.test'),'the station keys the plan (the tile URL is the same for every station)');
  await drive(r,ready(r));
  assert.equal(state(r).state,'ready');
@@ -419,7 +427,7 @@ test('native apps refresh an old disk copy through the tile handler',async()=>{
  assert.equal(gets(fresh).length,1,'a fresh disk copy is not fetched again');
 });
 test('Prefetch Map Tiles still caches the whole configured radius (1152 tiles)',async()=>{
- const r=runtime();call(r,[0,0],null);enable(r);
+ const r=runtime();call(r,NEAR,null);enable(r);
  vm.runInContext('prefetchGroundMapTilesNow()',r.context);
  // The pre-cache started by the fix is replaced by the explicit download.
  assert.equal(r.read('precacheStartTimer'),null);

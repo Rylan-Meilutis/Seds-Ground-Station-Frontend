@@ -226,12 +226,14 @@ fn summary(key: &str, value: &Value) -> Vec<(String, String)> {
                 .into_iter()
                 .map(|(key, label)| {
                     let coordinate = &value[key];
-                    let text = coordinate["latitude"]
+                    let position = coordinate["latitude"]
                         .as_f64()
-                        .zip(coordinate["longitude"].as_f64())
-                        .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
-                        .map(|(lat, lon)| format!("{lat:.6}, {lon:.6}"))
-                        .unwrap_or_else(|| "Not saved".into());
+                        .zip(coordinate["longitude"].as_f64());
+                    let text = if crate::geo_position::valid_position(position).is_some() {
+                        crate::geo_position::format_lat_lon(position, 6)
+                    } else {
+                        "Not saved".into()
+                    };
                     (label.into(), text)
                 })
                 .collect();

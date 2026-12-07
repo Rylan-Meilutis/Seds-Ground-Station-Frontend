@@ -43,10 +43,7 @@ pub(crate) const STATUS_PATH: &str = "/api/antenna/status";
 
 impl StationFix {
     pub(crate) fn usable(&self) -> bool {
-        self.latitude.is_finite()
-            && self.longitude.is_finite()
-            && (-90.0..=90.0).contains(&self.latitude)
-            && (-180.0..=180.0).contains(&self.longitude)
+        crate::geo_position::valid_lat_lon(self.latitude, self.longitude)
     }
     /// A fresh GPS solution, not a saved fallback or an old fix.
     pub(crate) fn live(&self) -> bool {
@@ -82,5 +79,23 @@ pub(crate) fn format_age(age_ms: u64) -> String {
         0..=119 => format!("{seconds} s"),
         120..=7199 => format!("{} min", seconds / 60),
         _ => format!("{} h", seconds / 3600),
+    }
+}
+
+#[cfg(test)]
+mod no_fix_tests {
+    use super::*;
+
+    #[test]
+    fn a_station_served_at_zero_or_not_a_number_is_not_usable() {
+        let at = |latitude, longitude| StationFix {
+            latitude,
+            longitude,
+            ..Default::default()
+        };
+        assert!(at(43.001_93, -78.787_07).usable());
+        assert!(!at(0.0, 0.0).usable());
+        assert!(!at(f64::NAN, -78.0).usable());
+        assert!(!StationFix::default().usable(), "a defaulted fix is no fix");
     }
 }

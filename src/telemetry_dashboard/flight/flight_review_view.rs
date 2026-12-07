@@ -428,9 +428,8 @@ pub(crate) fn flight_rows(f: &FlightSummary) -> Vec<(String, String)> {
         rows.push((
             "Landing (GPS)".to_owned(),
             format!(
-                "{:.5}, {:.5}{}",
-                l.lat,
-                l.lon,
+                "{}{}",
+                crate::geo_position::format_lat_lon(Some((l.lat, l.lon)), 5),
                 f.landing_distance_m.map_or_else(String::new, |d| format!(
                     " · {d:.0} m from the pad, bearing {:.0}°",
                     f.landing_bearing_deg.unwrap_or_default()

@@ -83,6 +83,27 @@ object Geodesy {
 }
 
 data class LatLon(val lat: Double, val lon: Double) {
-    fun valid(): Boolean =
-        lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
+    /** See [isValidLatLon]. */
+    fun valid(): Boolean = isValidLatLon(lat, lon)
+
+    /** This point when it is a usable position ([isValidLatLon]), else null. */
+    fun validOrNull(): LatLon? = takeIf { it.valid() }
 }
+
+/**
+ * The one position rule on the watch, as on the phone and the station:
+ * finite, |lat| <= 90, |lon| <= 180 and not (0, 0). A GPS without a fix
+ * reports 0, 0 (or a missing value decoded as 0), so that point is never a
+ * position: no marker, distance, bearing or guide is drawn from it.
+ */
+fun isValidLatLon(lat: Double, lon: Double): Boolean =
+    lat.isFinite() && lon.isFinite() && abs(lat) <= 90.0 && abs(lon) <= 180.0 &&
+        !(abs(lat) < 1e-6 && abs(lon) < 1e-6)
+
+/** Shown wherever a position is missing. */
+const val NO_FIX_TEXT = "No fix"
+
+/** Text for a position: [NO_FIX_TEXT] when absent or invalid ([isValidLatLon]), never "0.000000, 0.000000". */
+fun formatCoordinate(lat: Double?, lon: Double?): String =
+    if (lat == null || lon == null || !isValidLatLon(lat, lon)) NO_FIX_TEXT
+    else String.format(java.util.Locale.ROOT, "%.6f, %.6f", lat, lon)

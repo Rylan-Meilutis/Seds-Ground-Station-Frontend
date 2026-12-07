@@ -363,7 +363,10 @@ pub(crate) fn plan_rows(plan: &Plan, unit: &str) -> Vec<(String, String)> {
                 .unwrap_or_default();
             rows.push((
                 "Predicted landing".to_owned(),
-                format!("{:.5}, {:.5}{zone}", l.lat_deg, l.lon_deg),
+                format!(
+                    "{}{zone}",
+                    crate::geo_position::format_lat_lon(Some((l.lat_deg, l.lon_deg)), 5)
+                ),
             ));
         }
     }

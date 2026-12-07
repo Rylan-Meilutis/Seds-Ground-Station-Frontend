@@ -51,13 +51,8 @@ pub(super) fn is_usable_persisted_user_latlon(lat: Option<f64>, lon: Option<f64>
     let (Some(lat), Some(lon)) = (lat, lon) else {
         return false;
     };
-    if !lat.is_finite() || !lon.is_finite() {
-        return false;
-    }
-    if lat.abs() > 85.051_128_78 || lon.abs() > 180.0 {
-        return false;
-    }
-    !(lat.abs() < 0.000_001 && lon.abs() < 0.000_001)
+    // The map's Web Mercator stops at ±85.05°.
+    crate::geo_position::valid_lat_lon(lat, lon) && lat.abs() <= 85.051_128_78
 }
 
 pub(super) fn js_hydrate_persisted_map_max_zoom() {
@@ -306,6 +301,9 @@ pub(super) fn _js_setup_js_geolocation_watch() {
             navigator.geolocation.watchPosition(
               (pos) => {
                 const c = pos.coords;
+                // No fix (not a number, or 0, 0) is no position.
+                if (!c || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)
+                    || (Math.abs(c.latitude) < 1e-6 && Math.abs(c.longitude) < 1e-6)) return;
                 window.__gs26_user_lat = c.latitude;
                 window.__gs26_user_lon = c.longitude;
                 // Timestamped copy for the station location form's

@@ -31,10 +31,13 @@ function distanceMetersBetween(a, b) {
     return 2.0 * r * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0.0, 1.0 - h)));
 }
 
+/// The app's one position rule (src/geo_position.rs; validLatLon in the 3D
+/// view's replay-scene.js): finite, in range (here also inside Web Mercator's
+/// ±85.05°) and not (0, 0), which is what a receiver without a fix reports.
 function isUsableLatLng(lat, lon) {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
     if (Math.abs(lat) > 85.05112878 || Math.abs(lon) > 180.0) return false;
-    return true;
+    return !(Math.abs(lat) < 1e-6 && Math.abs(lon) < 1e-6);
 }
 
 function isUsableUserLatLng(lat, lon) {
@@ -189,6 +192,9 @@ function simTrackDataKey(track) {
 /// device hid; null draws everything.
 function overlayFeatureCollection(rocketLatLng, userLatLng, headingDeg, stations, simTrackPoints, rocketCourse = NaN, show = null) {
     const features = [];
+    // No fix is no point: no marker and no guide line from (0, 0) or a missing value.
+    if (!Array.isArray(rocketLatLng) || !isUsableLatLng(rocketLatLng[0], rocketLatLng[1])) rocketLatLng = null;
+    if (!Array.isArray(userLatLng) || !isUsableUserLatLng(userLatLng[0], userLatLng[1])) userLatLng = null;
     const track = Array.isArray(simTrackPoints) ? simTrackPoints : [];
     if (track.length >= 2) {
         features.push({

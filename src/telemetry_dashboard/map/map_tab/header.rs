@@ -188,8 +188,11 @@ pub(super) fn map_meta_chip(
         parts.push(format!("Dist {distance}"));
     }
     if show_altitude {
+        // Without a rocket fix the altitude reads as no fix, never 0.00 ft.
         if rocket_altitude_value.is_some() {
             parts.push(format!("Rocket alt {rocket_elevation_text}"));
+        } else {
+            parts.push(format!("Rocket alt {}", crate::geo_position::NO_FIX_TEXT));
         }
         if user_altitude_value.is_some() {
             parts.push(format!("My alt {user_elevation_text}"));
@@ -332,7 +335,12 @@ mod tests {
                 true,
                 true
             ),
-            Some("Dist 0.4 mi".into())
+            Some("Dist 0.4 mi · Rocket alt No fix".into())
+        );
+        assert_eq!(
+            map_meta_chip(None, "0.00 ft", "", None, None, false, true),
+            Some("Rocket alt No fix".into()),
+            "no rocket fix never reads 0.00 ft"
         );
         assert_eq!(
             map_meta_chip(
@@ -346,6 +354,6 @@ mod tests {
             ),
             Some("Rocket alt 100 ft".into())
         );
-        assert_eq!(map_meta_chip(None, "", "", None, None, true, true), None);
+        assert_eq!(map_meta_chip(None, "", "", None, None, true, false), None);
     }
 }

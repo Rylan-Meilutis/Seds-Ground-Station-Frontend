@@ -530,7 +530,8 @@ function currentUserVisualOrLastLatLng() {
 }
 
 function currentUserAnchorLatLng() {
-    return currentUserMarkerVisualLatLng() || userMarkerDisplayedLatLng || lastUserLatLng || null;
+    const latLng = currentUserMarkerVisualLatLng() || userMarkerDisplayedLatLng || lastUserLatLng || null;
+    return Array.isArray(latLng) && isUsableUserLatLng(latLng[0], latLng[1]) ? latLng : null;
 }
 
 function headingDataKey(latLng, bearingDeg) {

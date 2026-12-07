@@ -10,7 +10,7 @@ fn haversine_vectors() {
     // Spherical (IUGG mean radius) haversine, the same function the watch
     // compass uses (watch/test-vectors.json "geodesy").
     for ((a, b), want, tol) in [
-        (((0.0, 0.0), (0.0, 1.0)), 111_195.080, 0.01),
+        (((0.0, 10.0), (0.0, 11.0)), 111_195.080, 0.01),
         (((42.0, -78.0), (42.001, -78.0)), 111.195, 0.001),
         (((42.0, -78.0), (42.0, -77.999)), 82.634, 0.001),
         (((32.99, -106.975), (32.9905, -106.9745)), 72.565, 0.001),
@@ -26,7 +26,10 @@ fn haversine_vectors() {
         assert!(close(d, want, tol), "{a:?} -> {b:?}: {d} vs {want}");
     }
     assert!(distance_m(LatLon::new(91.0, 0.0), LatLon::new(0.0, 0.0)).is_none());
-    assert!(distance_m(LatLon::new(f64::NAN, 0.0), LatLon::new(0.0, 0.0)).is_none());
+    assert!(distance_m(LatLon::new(f64::NAN, 0.0), LatLon::new(0.0, 10.0)).is_none());
+    // (0, 0) is a receiver without a fix: no distance from or to it.
+    assert!(distance_m(LatLon::new(0.0, 0.0), LatLon::new(0.0, 1.0)).is_none());
+    assert!(distance_m(LatLon::new(42.0, -78.0), LatLon::new(0.0, 0.0)).is_none());
 }
 
 const FENCE: Geofence = Geofence {

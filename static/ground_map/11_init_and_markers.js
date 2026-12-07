@@ -166,6 +166,7 @@ function initGroundMap(tilesUrl, centerLat, centerLon, zoom, maxNativeZoom, asse
     }
     resetMapObjects({clearTileRuntimeCache: previousTilesUrl && previousTilesUrl !== currentTilesUrl});
     userAutoCenterDone = false;
+    stationAutoCenterDone = false;
     mapMovedByViewer = false;
     scheduleCachedZoomDiscoveryAfterStartup(currentTilesUrl);
     if (!shouldUseNativeTileTemplate(currentTilesUrl)) {
@@ -436,12 +437,32 @@ function updateGraticule() {
     }
 }
 
+/// The pad, else the GroundStation, else the RRLS: where the map opens while
+/// neither the rocket nor the viewer has a fix.
+function stationAutoCenterLatLng() {
+    for (const role of ["pad", "gs", "rrls"]) {
+        const station = (Array.isArray(stationMarkers) ? stationMarkers : []).find(s => s && s.role === role);
+        if (station && isUsableLatLng(station.latLng[0], station.latLng[1])) return station.latLng;
+    }
+    return null;
+}
+
 /// Centre on the viewer's position once when there is nothing else to show:
 /// no tracked target, no follow mode and no gesture since the map opened.
+/// Without a viewer fix it centres on the pad (or a station) instead, once,
+/// and the viewer's first real fix still centres on the viewer.
 function maybeAutoCenterOnUser() {
     if (userAutoCenterDone || mapMovedByViewer || followUserEnabled) return;
     if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) return;
-    if (!Array.isArray(lastUserLatLng) || !isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1])) return;
+    const hasUser = Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]);
+    const station = hasUser || stationAutoCenterDone ? null : stationAutoCenterLatLng();
+    if (!hasUser && !station) return;
+    if (!hasUser) {
+        if (!usingRasterFallback() && !groundMap) return;
+        stationAutoCenterDone = true;
+        centerGroundMapOn(station[0], station[1]);
+        return;
+    }
     const [lat, lon] = lastUserLatLng;
     if (usingRasterFallback()) {
         userAutoCenterDone = true;
@@ -504,7 +525,7 @@ function setGroundMapPrefetchContext(tilesUrl, maxNativeZoom, rocketLat, rocketL
 
     // This boundary receives numeric fixes or null from the Dashboard. Never
     // turn absent/non-number values into a fix through Number(null/"") === 0.
-    // Numeric (0, 0) is a real geographic location for either source.
+    // Numeric (0, 0) is no fix either (isUsableLatLng).
     const stableRocket = isUsableLatLng(rocketLat, rocketLon)
         ? stabilizeLatLng("rocket", rocketLat, rocketLon) : null;
     const stableUser = isUsableUserLatLng(userLat, userLon)

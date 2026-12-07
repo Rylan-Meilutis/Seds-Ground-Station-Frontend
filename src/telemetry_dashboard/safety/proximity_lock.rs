@@ -301,13 +301,7 @@ pub(crate) struct OwnFix {
 /// real position is ignored. Freshness is then judged once, by [`evaluate`].
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub(crate) fn newest_fix(a: Option<OwnFix>, b: Option<OwnFix>) -> Option<OwnFix> {
-    let real = |f: &OwnFix| {
-        f.lat.is_finite()
-            && f.lon.is_finite()
-            && f.lat.abs() <= 90.0
-            && f.lon.abs() <= 180.0
-            && (f.lat != 0.0 || f.lon != 0.0)
-    };
+    let real = |f: &OwnFix| crate::geo_position::valid_lat_lon(f.lat, f.lon);
     match (a.filter(real), b.filter(real)) {
         (Some(a), Some(b)) => Some(if b.at_ms > a.at_ms { b } else { a }),
         (a, b) => a.or(b),

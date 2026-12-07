@@ -25,10 +25,14 @@ static FIX_SEQ: AtomicU64 = AtomicU64::new(0);
 const ONE_SHOT_MAX_AGE_S: f64 = 60.0;
 
 extern "C" fn on_loc(lat: f64, lon: f64, alt_m: f64) {
-    if lat.is_finite() && lon.is_finite() {
-        LAT_BITS.store(lat.to_bits(), Ordering::Relaxed);
-        LON_BITS.store(lon.to_bits(), Ordering::Relaxed);
+    // CoreLocation without a fix (kCLLocationCoordinate2DInvalid, a zeroed
+    // coordinate) is no position: it neither replaces the last fix nor
+    // reaches the map.
+    if !crate::geo_position::valid_lat_lon(lat, lon) {
+        return;
     }
+    LAT_BITS.store(lat.to_bits(), Ordering::Relaxed);
+    LON_BITS.store(lon.to_bits(), Ordering::Relaxed);
     if alt_m.is_finite() {
         GPS_ALT_BITS.store(alt_m.to_bits(), Ordering::Relaxed);
     } else {
@@ -78,11 +82,7 @@ pub fn stop() {
 pub fn latest_location() -> Option<(f64, f64)> {
     let lat = f64::from_bits(LAT_BITS.load(Ordering::Relaxed));
     let lon = f64::from_bits(LON_BITS.load(Ordering::Relaxed));
-    if lat.is_finite() && lon.is_finite() {
-        Some((lat, lon))
-    } else {
-        None
-    }
+    crate::geo_position::valid_position(Some((lat, lon)))
 }
 
 /// The dashboard's latest CoreLocation fix (the one the map draws):

@@ -357,6 +357,8 @@ object LocationShim : LocationListener, SensorEventListener {
 
     /// Passes the fix time so a cached last-known location is never mistaken for a fresh one.
     private fun emitLocation(location: Location) {
+        // A location without a fix (0, 0 or not a number) is no position.
+        if (!GeoPosition.isValidLatLon(location.latitude, location.longitude)) return
         nativeOnLocationUpdate(
             location.latitude,
             location.longitude,

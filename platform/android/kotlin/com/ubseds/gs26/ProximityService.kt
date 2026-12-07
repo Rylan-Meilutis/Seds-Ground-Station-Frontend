@@ -125,6 +125,8 @@ class ProximityService : Service() {
     }
     private fun forward(location: Location) {
         showNotificationOnceAllowed()
+        // A location without a fix (0, 0 or not a number) is no position.
+        if (!GeoPosition.isValidLatLon(location.latitude, location.longitude)) return
         try {
             LocationShim.nativeOnLocationUpdate(
                 location.latitude,

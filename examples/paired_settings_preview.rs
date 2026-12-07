@@ -2,6 +2,9 @@
 #![allow(dead_code)]
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+#[path = "../src/geo_position.rs"]
+#[allow(dead_code)]
+mod geo_position;
 #[path = "../src/telemetry_dashboard/page_layout/layout.rs"]
 mod layout;
 #[path = "../src/telemetry_dashboard/settings/paired_settings.rs"]

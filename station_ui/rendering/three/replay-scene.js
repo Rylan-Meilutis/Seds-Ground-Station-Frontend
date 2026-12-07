@@ -1,5 +1,12 @@
 // Recorded GPS uses a mean-radius Earth reference; this is not a terrain survey.
 export const EARTH_RADIUS_M = 6371008.8;
+// The app's one position rule (src/geo_position.rs; isUsableLatLng in static/ground_map/):
+// finite, within ±90/±180 and not (0, 0), which is what a receiver without a fix reports.
+export function validLatLon(lat,lon) {
+ return typeof lat==='number'&&typeof lon==='number'&&Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180&&!(Math.abs(lat)<1e-6&&Math.abs(lon)<1e-6);
+}
+// Geometry only (any finite point, the local frame's maths): where a position enters from a
+// receiver or the station, validLatLon decides whether it is a fix at all.
 export function validGps(p) {
  return Array.isArray(p)&&p.length>=3&&p.slice(0,3).every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180&&p[2]>=-20000&&p[2]<=10000000;
 }

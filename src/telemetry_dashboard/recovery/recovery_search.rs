@@ -334,11 +334,7 @@ pub(crate) fn distance_m(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 pub(crate) fn usable(lat: f64, lon: f64, acc_m: Option<f64>) -> bool {
-    lat.is_finite()
-        && lon.is_finite()
-        && lat.abs() <= 90.0
-        && lon.abs() <= 180.0
-        && !(lat.abs() < 1e-6 && lon.abs() < 1e-6)
+    crate::geo_position::valid_lat_lon(lat, lon)
         && acc_m.is_none_or(|a| a.is_finite() && (0.0..=MAX_ACCURACY_M).contains(&a))
 }
 

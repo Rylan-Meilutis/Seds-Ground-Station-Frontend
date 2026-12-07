@@ -37,7 +37,7 @@ pub(super) fn MaximaCard(card: Card) -> Element {
 /// most every 2 s, only when they change and the page is visible.
 pub(super) const MINI_MAP_JS: &str = r#"(function(){if(window.gs26MiniMap)return;
 const maps=new Map();const colors={rocket:'#f97316',ground_station:'#38bdf8',rrls:'#facc15'};
-const ok=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
+const ok=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180&&!(Math.abs(p.lat)<1e-6&&Math.abs(p.lon)<1e-6);
 const dist=(a,b)=>{const R=6371000,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));};
 function create(id){const st=maps.get(id),el=document.getElementById(id);if(!st||!el||st.map||!st.visible)return;
  if(!window.maplibregl){el.dataset.miniMapState='no-library';return;}
@@ -82,10 +82,11 @@ pub(super) fn mini_map_snapshot(
 ) -> String {
     let point = |p: &Option<StationPoint>| {
         p.as_ref()
+            .filter(|p| crate::geo_position::valid_lat_lon(p.latitude, p.longitude))
             .map(|p| serde_json::json!({"lat":p.latitude,"lon":p.longitude,"stale":p.stale}))
     };
     serde_json::json!({
-        "rocket": rocket.map(|(lat, lon)| serde_json::json!({"lat":lat,"lon":lon,"alt":altitude_m})),
+        "rocket": crate::geo_position::valid_position(rocket).map(|(lat, lon)| serde_json::json!({"lat":lat,"lon":lon,"alt":altitude_m})),
         "ground_station": point(&stations.ground_station),
         "rrls": point(&stations.rrls),
     }).to_string()
@@ -132,9 +133,10 @@ pub(super) fn MiniMapCard(card: Card, dom_id: String) -> Element {
                             "window.gs26MiniMap&&window.gs26MiniMap.update({id:?},{snapshot});"
                         ));
                         last_sent = snapshot;
-                        let text = match rocket {
-                            Some((lat, lon)) => format!(
-                                "Rocket {lat:.5}°, {lon:.5}°{}",
+                        let text = match crate::geo_position::valid_position(rocket) {
+                            Some(at) => format!(
+                                "Rocket {}{}",
+                                crate::geo_position::format_lat_lon_deg(Some(at), 5),
                                 altitude.map(|a| format!(" · {a:.0} m")).unwrap_or_default()
                             ),
                             None => "Waiting for rocket GPS".to_string(),

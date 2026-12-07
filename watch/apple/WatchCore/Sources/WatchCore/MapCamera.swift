@@ -448,7 +448,7 @@ extension Compass {
     /// most `phoneFixMaxAgeMs` old (`received` when the snapshot arrived).
     public static func userPosition(watch: LatLon?, phoneFix: PhoneFix?, receivedAtMs: Int64,
                                     nowMs: Int64) -> UserPosition? {
-        if let watch { return UserPosition(position: watch, source: .watch) }
+        if let watch = watch?.valid { return UserPosition(position: watch, source: .watch) }
         guard let fix = phoneFix else { return nil }
         let position = LatLon(lat: fix.lat, lon: fix.lon)
         let age = max(0, fix.ageMs) + max(0, nowMs - receivedAtMs)

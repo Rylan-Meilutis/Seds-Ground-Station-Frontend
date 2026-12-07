@@ -32,6 +32,7 @@
 // asking for a snapshot or a settings sync, docs/watch-companion.md) never
 // starts it: a start requested before the user opens the app waits for that.
 
+#include "GS26GeoPosition.h"
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -229,7 +230,8 @@ static NSObject *g_fix_lock;
 
 - (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
   CLLocation *loc = locations.lastObject;
-  if (!loc || loc.horizontalAccuracy < 0) {
+  if (!loc || loc.horizontalAccuracy < 0 ||
+      !gs26_valid_lat_lon(loc.coordinate.latitude, loc.coordinate.longitude)) {
     return;
   }
   @synchronized(g_fix_lock) {

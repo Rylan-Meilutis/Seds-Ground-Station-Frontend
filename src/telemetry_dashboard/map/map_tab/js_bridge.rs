@@ -177,7 +177,7 @@ pub(super) fn js_set_user_heading(deg: f64) {
 pub(super) fn js_read_user_latlon_from_window() -> Option<(f64, f64)> {
     let lat = js_read_window_f64("__gs26_user_lat")?;
     let lon = js_read_window_f64("__gs26_user_lon")?;
-    Some((lat, lon))
+    crate::geo_position::valid_position(Some((lat, lon)))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

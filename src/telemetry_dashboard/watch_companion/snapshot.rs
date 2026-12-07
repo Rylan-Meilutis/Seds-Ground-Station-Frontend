@@ -190,6 +190,16 @@ fn unknown(label: &'static str) -> ItemValue {
 fn item_value(def: &registry::ItemDef, input: &Inputs<'_>, rocket: Option<&Target>) -> ItemValue {
     let metric = input.settings.metric();
     match def.source {
+        // A GPS altitude without a live rocket fix (a no-fix receiver sends
+        // zeros) is no altitude; GroundStation26 watch.rs does the same.
+        Source::Telemetry { .. }
+            if def.id == "gps_altitude" && !rocket.is_some_and(|t| !t.fallback) =>
+        {
+            ItemValue {
+                text: crate::geo_position::NO_FIX_TEXT.into(),
+                ..unknown(def.label)
+            }
+        }
         Source::FlightState => {
             if input.flight_state.is_empty() {
                 return unknown(def.label);
@@ -604,6 +614,9 @@ mod tests {
         assert_eq!(text("boards"), "5/6");
         assert_eq!(text("station_link"), "OK · 0s");
         assert_eq!(text("gps_sats"), "--");
+        // No rocket fix: the GPS altitude says so instead of a number.
+        assert_eq!(text("gps_altitude"), "No fix");
+        assert_eq!(s.items["gps_altitude"].value, None);
         // Same ids, in the same order, as the GS mirror and the vectors.
         let raw = include_str!("../../../watch/test-vectors.json");
         let v: serde_json::Value = serde_json::from_str(raw).unwrap();

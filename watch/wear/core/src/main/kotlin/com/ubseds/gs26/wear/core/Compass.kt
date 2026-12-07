@@ -147,8 +147,9 @@ object Compass {
 
     /** Target position; demo targets sit at the watch position plus their offset. */
     fun position(target: Target, watch: LatLon?): LatLon? = when {
-        target.demoOffset != null -> watch?.let { Geodesy.offset(it, target.demoOffset.northM, target.demoOffset.eastM) }
-        else -> LatLon(target.lat, target.lon).takeIf { it.valid() }
+        target.demoOffset != null -> watch?.validOrNull()
+            ?.let { Geodesy.offset(it, target.demoOffset.northM, target.demoOffset.eastM).validOrNull() }
+        else -> LatLon(target.lat, target.lon).validOrNull()
     }
 
     /** Age at send time plus the time since the snapshot arrived. */

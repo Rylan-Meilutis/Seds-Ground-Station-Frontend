@@ -31,9 +31,7 @@ object SearchTrackPolicy {
         sdkInt >= SDK_NOTIFICATION_PERMISSION && !granted && !askedBefore
 
     /** A fix worth handing to Rust (Rust checks accuracy and thinning again). */
-    fun usable(lat: Double, lon: Double): Boolean =
-        !lat.isNaN() && !lon.isNaN() && lat in -90.0..90.0 && lon in -180.0..180.0 &&
-            !(kotlin.math.abs(lat) < 1e-6 && kotlin.math.abs(lon) < 1e-6)
+    fun usable(lat: Double, lon: Double): Boolean = GeoPosition.isValidLatLon(lat, lon)
 
     const val CHANNEL_NAME = "Recovery search"
     const val NOTIFICATION_TITLE = "Recovery search: sharing your track"

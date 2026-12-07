@@ -162,7 +162,7 @@ impl LosState {
 // ------------------------------------------------------------ text
 
 fn valid(lat: f64, lon: f64) -> bool {
-    lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0
+    crate::geo_position::valid_lat_lon(lat, lon)
 }
 
 /// Initial great-circle bearing, degrees from true north in [0, 360).
@@ -335,7 +335,10 @@ pub(crate) fn card_rows(
         } else {
             rows.push((
                 "Predicted landing".to_owned(),
-                format!("{:.5}°, {:.5}°{area}", l.lat_deg, l.lon_deg),
+                format!(
+                    "{}{area}",
+                    crate::geo_position::format_lat_lon_deg(Some((l.lat_deg, l.lon_deg)), 5)
+                ),
             ));
         }
     }

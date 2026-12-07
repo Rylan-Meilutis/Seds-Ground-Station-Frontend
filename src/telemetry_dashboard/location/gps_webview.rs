@@ -30,6 +30,10 @@ const GEOLOCATION_WATCH_JS: &str = r#"
     window.__gs26_geo_error = "";
     window.__gs26_geo_watch_id = navigator.geolocation.watchPosition(
       function(pos) {
+        var c = pos && pos.coords;
+        // No fix (not a number, or 0, 0) is no position (geo_position.rs).
+        if (!c || !isFinite(c.latitude) || !isFinite(c.longitude)
+            || (Math.abs(c.latitude) < 1e-6 && Math.abs(c.longitude) < 1e-6)) return;
         window.__gs26_user_lat = pos.coords.latitude;
         window.__gs26_user_lon = pos.coords.longitude;
         window.__gs26_geo_error = "";
@@ -64,10 +68,7 @@ pub async fn run(mut user_gps: Signal<Option<(f64, f64)>>) {
 
     loop {
         if let Some((lat, lon)) = read_user_latlon_from_window().await {
-            if lat.is_finite()
-                && lon.is_finite()
-                && !(lat.abs() < 0.000_001 && lon.abs() < 0.000_001)
-            {
+            if crate::geo_position::valid_lat_lon(lat, lon) {
                 user_gps.set(Some((lat, lon)));
             }
         } else if let Some(message) = read_window_string("__gs26_geo_error").await

@@ -269,6 +269,19 @@ received with it (at most 500 ms earlier) has a labelled value, the label
 (e.g. "No sensor") is shown instead of the number. GroundStation26
 `/api/watch/status` applies the same stale rule.
 
+### 3.4 No fix is no position
+
+A receiver without a fix, an unset field or a zeroed buffer reads exactly
+(0, 0), so the station and the app treat (0, 0), non-finite and out-of-range
+coordinates as no position (GroundStation26 `backend/src/geo_valid.rs`, the
+app's `src/geo_position.rs`). The station serves such a position absent or
+null, never `0, 0`: the `GET /api/antenna/status` roles, `GET /api/gps`,
+`GET /api/watch/status` targets (whose `gps_altitude` item then reads
+"No fix" with no `value`, as the phone's snapshot does), live flight tracks,
+replay trajectories and recovery tracks. Saving a (0, 0) station position or
+launch site is refused (400). Exports leave a no-fix coordinate empty and
+text reads "No fix". The app still checks every position it receives.
+
 ---
 
 ## 4. WebSocket channels
@@ -410,7 +423,7 @@ schema. Where the path is built at run time, the variable segment is shown as
 | POST | `/api/auth/login` | `{username, challenge_id, client_nonce_b64, proof_b64, remember_me}` → `{token, session}` ([detail](backend-api.md#post-apiauthlogin)) | `auth.rs` | none | M |
 | POST | `/api/auth/logout` | empty → any | `auth.rs` | session | local session cleared anyway |
 | GET | `/api/station/discovery` | query `nonce` → signed station identity (Ed25519 over nonce) | `native_station.rs`, `static/station_discovery.js` (paired failover) | none | candidate ignored |
-| GET | `/api/gps` | → rocket GPS seed or null ([detail](backend-api.md#get-apigps)) | connect test only | view_data | P |
+| GET | `/api/gps` | → rocket GPS seed or null (null also for a no-fix row: (0, 0), not a number, or a `GPS_NAV` fix type 0/1) ([detail](backend-api.md#get-apigps)) | connect test only | view_data | P |
 | GET | `/tiles` | probe only (any of 200/403/404) | connect test | none | P |
 
 ### 5.2 Live telemetry, history, alerts and notifications
@@ -456,8 +469,8 @@ schema. Where the path is built at run time, the variable segment is shown as
 | GET | `/api/terrain/status` | query `lat`, `lon`, `radius_m` (default: launch site, 6 km) → `{dem, imagery, check, buildings?, download_hint?}` coverage | Map tab 3D view (the fallback centre when there is no track); About page "Offline map data on the ground station" | view_data | no About section |
 | GET | `/api/flight_phases` | → `{source, window_start_ms, current_phase, phases, events, source_sender_id, points, sampled}` ([section 12](#12-terrain-and-the-3d-map)) | Map tab: the rocket track coloured by phase (2D and 3D), polled every 2 s | view_data | no track |
 | GET | `/api/station_positions` | → `{revision, ground_station, rrls, pad, rocket, rocket_mode, updated_at_ms, updated_by, launch_site?, launch_site_supported?}` document; `rocket_mode` is `auto` (GPS, else the manual rocket position), `manual` or `gps`; `launch_site` is the configured FC launch site `Site` (null: the FC's compiled default), `launch_site_supported` is false on the RRLS (no Launch site row) | Admin → Station locations (GroundStation, RRLS, Pad, Launch site, Rocket rows; each with "Use this device’s location") | admin | M |
-| POST | `/api/station_positions` | `Update` = `{expected_revision, ground_station, rrls, pad, rocket, rocket_mode, launch_site?}` (every row; an omitted row clears; `launch_site` only when the Launch site row changed: a `Site`, or `null` to reset to the compiled default, sent after a confirmation that names the source and accuracy) → document | Admin → Station locations | admin (a launch site change: admin on the primary station; 403/400 before anything is saved) | M |
-| GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}` | Map markers (2D and 3D, incl. the pad), Data tab "Positions" card (rocket, pad, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
+| POST | `/api/station_positions` | `Update` = `{expected_revision, ground_station, rrls, pad, rocket, rocket_mode, launch_site?}` (every row; an omitted row clears; a (0, 0) row or launch site is refused with 400; `launch_site` only when the Launch site row changed: a `Site`, or `null` to reset to the compiled default, sent after a confirmation that names the source and accuracy) → document | Admin → Station locations | admin (a launch site change: admin on the primary station; 403/400 before anything is saved) | M |
+| GET | `/api/antenna/status` | → `{rocket?: StationFix, ground_station?: StationFix, rrls?: StationFix, pad?: StationFix, ...rssi}` (`rocket` follows `rocket_mode`: `manual: true` when it is the manual position; `pad` is the saved pad, always `manual`); `StationFix` = `{latitude, longitude, altitude_m?, altitude_reference?, accuracy_m?, age_ms, stale, source, manual}`; a role without a real position (no fix, (0, 0), not a number) is absent/null, never `0, 0` (see [No fix is no position](#34-no-fix-is-no-position)) | Map markers (2D and 3D, incl. the pad), Data tab "Positions" card (rocket, pad, GS and RRLS coordinates with provenance, on the layout's GPS category or the first one), antenna aiming, system overview, custom dashboard, watch, flight replay ground-station camera | view_data | K |
 | GET | `/api/fc/launch-site` | → `{configured?: Site, compiled_default?: Site, fc_reported?: Site, confirmed, pending}`; `Site` = `{lat_deg, lon_deg, alt_msl_m}` | Admin → Station locations → Launch site row (the FC's state, compiled default and reported site; re-read every 5 s) | view_data | M |
 | PUT | `/api/fc/launch-site` | `Site` or `{reset: true}` → the status | not used by the UI (the row saves through `POST /api/station_positions`) | admin | — |
 | GET | `/api/station/settings/access` | → `{version, settings:[{id, section, label, requires:[[need]], editable}]}`; needs `signed_in`, `send_commands`, `command:<name>`, `calibration_view`, `calibration_edit`, `set_system_time`, `admin`; `parameter:<id>` entries for the station parameters; the administration categories are sections `users`, `pairing`, `locations`, `sequence_access`, `physical_panel`, `power` | Settings → Ground Station: only settings with `editable` are shown and a section with none is not listed (administrators: everything); no read-only, disabled or "needs permission" copies. Read again when the account or its permissions change, and on Reload | view_data | H (while reading: a status line; an error: the reason and "Try again", no settings) |

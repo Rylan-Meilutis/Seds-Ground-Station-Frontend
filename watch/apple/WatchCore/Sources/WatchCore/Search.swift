@@ -116,8 +116,7 @@ public struct SearchRecorder: Codable, Equatable {
     /// Offers one fix; returns true when it was kept.
     @discardableResult
     public mutating func record(lat: Double, lon: Double, accuracyM: Double?, tMs: Int64, info: SearchInfo?) -> Bool {
-        guard recording(info), lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180,
-              !(abs(lat) < 1e-6 && abs(lon) < 1e-6) else { return false }
+        guard recording(info), isValidLatLon(lat, lon) else { return false }
         if let a = accuracyM, !(a >= 0 && a <= SearchLimits.maxAccuracyM) { return false }
         if let l = last {
             let moved = distanceM(LatLon(lat: l.lat, lon: l.lon), LatLon(lat: lat, lon: lon)) ?? 0

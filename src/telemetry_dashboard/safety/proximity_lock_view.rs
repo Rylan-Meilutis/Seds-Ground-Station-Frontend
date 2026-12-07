@@ -729,7 +729,7 @@ fn PadLine(pad: Option<Pad>, admin: bool) -> Element {
     rsx! {
         div { "data-proximity-pad": if pad.is_some() { "set" } else { "unset" }, style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;",
             if let Some(p) = pad {
-                span { strong { "Pad: " } "{p.lat_deg:.5}, {p.lon_deg:.5}" }
+                span { strong { "Pad: " } {crate::geo_position::format_lat_lon(Some((p.lat_deg, p.lon_deg)), 5)} }
             } else {
                 span { strong { "Pad: " } "not set. Warning only: distance can't be checked, so devices near the pad are not detected and nothing is refused for proximity." }
             }

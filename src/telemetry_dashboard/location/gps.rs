@@ -21,11 +21,7 @@ pub struct DeviceFix {
 impl DeviceFix {
     /// Rejects non-finite, out-of-range and null-island (0, 0) readings.
     pub fn checked(self) -> Option<Self> {
-        let usable = self.latitude.is_finite()
-            && self.longitude.is_finite()
-            && (-90.0..=90.0).contains(&self.latitude)
-            && (-180.0..=180.0).contains(&self.longitude)
-            && !(self.latitude.abs() < 0.000_001 && self.longitude.abs() < 0.000_001);
+        let usable = crate::geo_position::valid_lat_lon(self.latitude, self.longitude);
         usable.then_some(Self {
             // GeoClue reports an unknown altitude as -DBL_MAX.
             altitude_m: self
@@ -108,7 +104,8 @@ pub fn GpsDriver(
             if let Ok(pos) = geo() {
                 let lat = pos.latitude;
                 let lon = pos.longitude;
-                if lat.is_finite() && lon.is_finite() {
+                // No fix is no position: never a (0, 0) placeholder.
+                if crate::geo_position::valid_lat_lon(lat, lon) {
                     user_gps.set(Some((lat, lon)));
                 }
                 let _ = user_altitude_m;

@@ -195,11 +195,8 @@ impl Frame {
         let lat = row.values.get(at.lat).copied().flatten()? as f64;
         let lon = row.values.get(at.lon).copied().flatten()? as f64;
         let alt = row.values.get(at.alt).copied().flatten()? as f64;
-        (lat.is_finite()
-            && lon.is_finite()
+        (crate::geo_position::valid_lat_lon(lat, lon)
             && alt.is_finite()
-            && lat.abs() <= 90.
-            && lon.abs() <= 180.
             && (-20_000.0..=10_000_000.0).contains(&alt))
         .then_some((lat, lon, alt))
     }

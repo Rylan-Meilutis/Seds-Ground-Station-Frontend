@@ -14,6 +14,7 @@
 //  - iOS only: UIKit.framework
 //
 
+#include "GS26GeoPosition.h"
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
 #import <Network/Network.h>
@@ -187,6 +188,9 @@ static volatile double g_gs26_last_location_unix_s = NAN;
   (void)manager;
   CLLocation *last = locations.lastObject;
   if (!last || !self.cb)
+    return;
+  // No fix (an invalid or zeroed coordinate) is no position.
+  if (!gs26_valid_lat_lon(last.coordinate.latitude, last.coordinate.longitude))
     return;
   g_gs26_location_callback_seen = 1;
   g_gs26_last_horizontal_accuracy =

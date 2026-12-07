@@ -192,13 +192,8 @@ pub(super) fn stored_prefetch_radius_m(key: &str) -> u32 {
 pub(super) fn parse_manual_user_coords_strings(lat: &str, lon: &str) -> Option<(f64, f64)> {
     let lat = lat.trim().parse::<f64>().ok()?;
     let lon = lon.trim().parse::<f64>().ok()?;
-    if !lat.is_finite() || !lon.is_finite() {
-        return None;
-    }
-    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
-        return None;
-    }
-    Some((lat, lon))
+    // A manual (0, 0) is the same as no position.
+    crate::geo_position::valid_position(Some((lat, lon)))
 }
 
 pub(super) fn parse_manual_heading_string(value: &str) -> Option<f64> {

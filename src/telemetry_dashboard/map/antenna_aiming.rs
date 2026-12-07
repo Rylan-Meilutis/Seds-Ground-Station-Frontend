@@ -262,7 +262,7 @@ pub fn AntennaAiming(
     let coordinates = source
         .as_ref()
         .filter(|_| aim.is_some())
-        .map(|f| format!("{:.5}, {:.5}", f.latitude, f.longitude))
+        .map(|f| crate::geo_position::format_lat_lon(Some((f.latitude, f.longitude)), 5))
         .unwrap_or_else(|| "No GPS fix".into());
     let range_label = map_range
         .map(|v| {

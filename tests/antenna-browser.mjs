@@ -8,10 +8,10 @@ try {
  const page=await browser.newPage({viewport:{width:390,height:844}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let offline=false;
  const fix=(latitude,longitude,altitude,source)=>({latitude,longitude,altitude_m:altitude,altitude_reference:'mean_sea_level',age_ms:0,stale:false,source});
- await page.route('**/__antenna_fixture',route=>offline?route.fulfill({status:503,body:'offline'}):route.fulfill({json:{rocket:fix(.01,0,1000,'RF fixture'),ground_station:fix(0,0,0,'GS fixture'),rrls:null,rssi:{value:-75,unit:'dBm',source:'Provided fixture'}}}));
+ await page.route('**/__antenna_fixture',route=>offline?route.fulfill({status:503,body:'offline'}):route.fulfill({json:{rocket:fix(.01,10,1000,'RF fixture'),ground_station:fix(0,10,0,'GS fixture'),rrls:null,rssi:{value:-75,unit:'dBm',source:'Provided fixture'}}}));
  await page.addInitScript(()=>{
   window.__clearedWatches=[];
-  Object.defineProperty(navigator,'geolocation',{value:{watchPosition(cb){window.__gpsCallback=cb;cb({timestamp:Date.now(),coords:{latitude:0,longitude:0,altitude:50}});return 7},clearWatch(id){window.__clearedWatches.push(id)}}});
+  Object.defineProperty(navigator,'geolocation',{value:{watchPosition(cb){window.__gpsCallback=cb;cb({timestamp:Date.now(),coords:{latitude:0,longitude:10,altitude:50}});return 7},clearWatch(id){window.__clearedWatches.push(id)}}});
   DeviceOrientationEvent.requestPermission=async()=> 'granted';
   setInterval(()=>window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute',{alpha:0,beta:90,gamma:0,absolute:true})),100);
  });
@@ -62,7 +62,7 @@ try {
  assert.equal(await page.locator('.vertical .aim-rocket').count(),0,'ellipsoid and sea-level heights must not be mixed');
  await page.getByLabel('Geoid separation (m)').fill('50');
  await page.locator('.vertical .aim-rocket').waitFor();
- await page.evaluate(()=>window.__gpsCallback({timestamp:Date.now()-20000,coords:{latitude:0,longitude:0,altitude:50}}));
+ await page.evaluate(()=>window.__gpsCallback({timestamp:Date.now()-20000,coords:{latitude:0,longitude:10,altitude:50}}));
  await page.getByText('Waiting for position / compass',{exact:true}).waitFor();
  await page.getByLabel('GPS origin').selectOption('gs');offline=true;
  await page.getByText('Waiting for position / compass',{exact:true}).waitFor();assert.equal(await page.locator('.horizontal .aim-rocket').count(),0);

@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.abs
 
 /**
  * Recovery search on the watch (docs/watch-companion.md "Recovery search").
@@ -78,8 +77,7 @@ data class SearchRecorder(
 
     /** Offers one fix; returns the recorder with it kept, or this one unchanged. */
     fun record(lat: Double, lon: Double, accuracyM: Double?, tMs: Long, info: SearchInfo?): SearchRecorder {
-        if (!recording(info) || !lat.isFinite() || !lon.isFinite() || abs(lat) > 90 || abs(lon) > 180) return this
-        if (abs(lat) < 1e-6 && abs(lon) < 1e-6) return this
+        if (!recording(info) || !isValidLatLon(lat, lon)) return this
         if (accuracyM != null && !(accuracyM >= 0 && accuracyM <= SearchLimits.MAX_ACCURACY_M)) return this
         last?.let { l ->
             val moved = Geodesy.distanceM(LatLon(l.lat, l.lon), LatLon(lat, lon)) ?: 0.0

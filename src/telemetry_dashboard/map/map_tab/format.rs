@@ -20,8 +20,8 @@ pub(super) fn format_distance_label(
     user: Option<(f64, f64)>,
     metric: bool,
 ) -> Option<String> {
-    let (rocket_lat, rocket_lon) = rocket?;
-    let (user_lat, user_lon) = user?;
+    let (rocket_lat, rocket_lon) = crate::geo_position::valid_position(rocket)?;
+    let (user_lat, user_lon) = crate::geo_position::valid_position(user)?;
     let meters = haversine_meters(rocket_lat, rocket_lon, user_lat, user_lon);
     Some(format_human_distance(meters, metric))
 }
@@ -102,4 +102,20 @@ pub(crate) fn format_elevation(meters: Option<f64>, metric: bool) -> String {
 
 pub(crate) fn sanitize_altitude_m(meters: Option<f64>) -> Option<f64> {
     meters.filter(|value| value.is_finite())
+}
+
+#[cfg(test)]
+mod no_fix_tests {
+    use super::*;
+
+    #[test]
+    fn no_distance_from_or_to_a_position_without_a_fix() {
+        let cooke = Some((42.999_982_9, -78.791_513_3));
+        let furnas = Some((43.001_93, -78.787_07));
+        assert!(format_distance_label(furnas, cooke, true).is_some());
+        for missing in [None, Some((0.0, 0.0)), Some((f64::NAN, 1.0))] {
+            assert_eq!(format_distance_label(furnas, missing, true), None);
+            assert_eq!(format_distance_label(missing, cooke, false), None);
+        }
+    }
 }

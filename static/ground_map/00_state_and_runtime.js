@@ -114,6 +114,7 @@ let mapReady = false;
 // The first fix of the viewer centres the map once per map instance, unless a
 // tracked target exists, the viewer already moved the map, or follow is on.
 let userAutoCenterDone = false;
+let stationAutoCenterDone = false;
 let mapMovedByViewer = false;
 let mapRuntimeActive = true;
 // The map tab asks for the runtime (setGroundMapRuntimeActive); the 3D view

@@ -256,7 +256,7 @@ object MapGeometry {
 
     /** The watch's own fix, else the phone's relayed one while it is at most [PHONE_FIX_MAX_AGE_MS] old. */
     fun userPosition(watch: LatLon?, phoneFix: PhoneFix?, receivedAtMs: Long, nowMs: Long): UserPosition? {
-        if (watch != null) return UserPosition(watch, PositionSource.WATCH)
+        watch?.validOrNull()?.let { return UserPosition(it, PositionSource.WATCH) }
         val fix = phoneFix ?: return null
         val pos = LatLon(fix.lat, fix.lon)
         val age = fix.ageMs.coerceAtLeast(0) + (nowMs - receivedAtMs).coerceAtLeast(0)

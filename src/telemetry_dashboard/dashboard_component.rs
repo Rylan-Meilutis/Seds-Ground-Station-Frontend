@@ -811,10 +811,7 @@ pub(super) fn TelemetryDashboardInner() -> Element {
             let user_radius = clamp_prefetch_radius_m(*map_prefetch_user_radius_m.read());
             let rocket_radius = clamp_prefetch_radius_m(*map_prefetch_rocket_radius_m.read());
             let coord_js = |value: Option<(f64, f64)>| -> (String, String) {
-                if let Some((lat, lon)) = value
-                    && lat.is_finite()
-                    && lon.is_finite()
-                {
+                if let Some((lat, lon)) = crate::geo_position::valid_position(value) {
                     return (lat.to_string(), lon.to_string());
                 }
                 ("null".to_string(), "null".to_string())

@@ -5,6 +5,7 @@ mod auth;
 #[cfg(test)]
 mod backend_contract;
 mod debug_log;
+mod geo_position;
 mod ground_map_js;
 mod log_redaction;
 mod native_assets;

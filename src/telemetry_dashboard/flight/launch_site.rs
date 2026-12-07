@@ -20,9 +20,14 @@ pub(crate) struct Site {
 
 impl Site {
     pub(crate) fn label(&self) -> String {
+        let position = Some((self.lat_deg, self.lon_deg));
+        if crate::geo_position::valid_position(position).is_none() {
+            return crate::geo_position::NO_FIX_TEXT.to_string();
+        }
         format!(
-            "{:.6}°, {:.6}°, {:.1} m MSL",
-            self.lat_deg, self.lon_deg, self.alt_msl_m
+            "{}, {:.1} m MSL",
+            crate::geo_position::format_lat_lon_deg(position, 6),
+            self.alt_msl_m
         )
     }
 }
@@ -60,6 +65,9 @@ pub(crate) fn validate(site: &Site) -> Result<(), String> {
     }
     if !(site.alt_msl_m.is_finite() && (ALT_MIN_M..=ALT_MAX_M).contains(&site.alt_msl_m)) {
         return Err("Altitude must be between -500 and 9000 m MSL.".into());
+    }
+    if !crate::geo_position::valid_lat_lon(site.lat_deg, site.lon_deg) {
+        return Err("0, 0 is what a receiver without a fix reports; enter the launch site.".into());
     }
     Ok(())
 }
@@ -133,6 +141,12 @@ mod tests {
         assert!(validate(&site(31.758, -102.046, 890.016)).is_ok());
         assert!(validate(&site(90.0, 180.0, 9000.0)).is_ok());
         assert!(validate(&site(-90.0, -180.0, -500.0)).is_ok());
+        assert!(
+            validate(&site(0.0, 0.0, 100.0))
+                .unwrap_err()
+                .contains("without a fix")
+        );
+        assert_eq!(site(0.0, 0.0, 100.0).label(), "No fix");
         assert!(
             validate(&site(90.01, 0.0, 0.0))
                 .unwrap_err()

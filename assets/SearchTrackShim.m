@@ -26,6 +26,7 @@
 // by the Apple Watch (a sync) never starts it; a start requested then waits
 // for the user to open the app (tests/test_background_launch_policy.py).
 
+#include "GS26GeoPosition.h"
 #import <CoreLocation/CoreLocation.h>
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -134,7 +135,8 @@ static NSObject *g_search_lock;
   }
   @synchronized(g_search_lock) {
     for (CLLocation *loc in locations) {
-      if (loc.horizontalAccuracy < 0 || !CLLocationCoordinate2DIsValid(loc.coordinate)) {
+      if (loc.horizontalAccuracy < 0 || !CLLocationCoordinate2DIsValid(loc.coordinate) ||
+          !gs26_valid_lat_lon(loc.coordinate.latitude, loc.coordinate.longitude)) {
         continue;
       }
       int slot;

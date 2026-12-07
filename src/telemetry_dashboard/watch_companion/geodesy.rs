@@ -22,10 +22,7 @@ impl LatLon {
         Self { lat, lon }
     }
     pub fn valid(self) -> bool {
-        self.lat.is_finite()
-            && self.lon.is_finite()
-            && (-90.0..=90.0).contains(&self.lat)
-            && (-180.0..=180.0).contains(&self.lon)
+        crate::geo_position::valid_lat_lon(self.lat, self.lon)
     }
 }
 

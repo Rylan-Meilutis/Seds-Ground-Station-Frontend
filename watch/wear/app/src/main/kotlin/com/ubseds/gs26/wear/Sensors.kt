@@ -23,6 +23,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.ubseds.gs26.wear.core.isValidLatLon
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,10 +50,10 @@ fun WatchLocationEffect(active: Boolean, recovery: Boolean, permitted: Boolean, 
         }
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                result.lastLocation?.let { holder.value = it }
+                result.lastLocation?.takeIf { isValidLatLon(it.latitude, it.longitude) }?.let { holder.value = it }
             }
         }
-        client.lastLocation.addOnSuccessListener { loc -> if (loc != null && holder.value == null) holder.value = loc }
+        client.lastLocation.addOnSuccessListener { loc -> if (loc != null && holder.value == null && isValidLatLon(loc.latitude, loc.longitude)) holder.value = loc }
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())
         onDispose { client.removeLocationUpdates(callback) }
     }

@@ -119,9 +119,9 @@ public enum Compass {
 
     /// Target position; demo targets sit at the watch position plus offset.
     public static func position(of target: Target, watch: LatLon?) -> LatLon? {
-        guard let offset = target.demoOffset else { return LatLon(lat: target.lat, lon: target.lon) }
-        guard let watch else { return nil }
-        return displaced(watch, northM: offset.northM, eastM: offset.eastM)
+        guard let offset = target.demoOffset else { return LatLon(lat: target.lat, lon: target.lon).valid }
+        guard let watch = watch?.valid else { return nil }
+        return displaced(watch, northM: offset.northM, eastM: offset.eastM).valid
     }
 
     /// Point `northM`/`eastM` metres from `p` on the mean sphere.
@@ -142,7 +142,7 @@ public enum Compass {
         let stale = target.stale || (!target.predicted && ageMs > Int64(settings.compass.staleAfterS) * 1000)
         var distance: Double?
         var bearing: Double?
-        if let watch = reading.position, let pos = position(of: target, watch: watch) {
+        if let watch = reading.position?.valid, let pos = position(of: target, watch: watch) {
             distance = distanceM(watch, pos)
             bearing = initialBearingDeg(watch, pos)
         }

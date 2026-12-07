@@ -34,7 +34,7 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
 
     var reading: CompassReading {
         CompassReading(
-            position: location.map { LatLon(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude) },
+            position: location.flatMap { LatLon(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude).valid },
             trueHeading: trueHeading,
             declination: declination
         )

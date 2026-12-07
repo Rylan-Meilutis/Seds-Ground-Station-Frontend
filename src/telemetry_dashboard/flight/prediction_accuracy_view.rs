@@ -456,7 +456,7 @@ pub(crate) fn PredictionAccuracySection(
                     dt { style: "font-weight:700;", "Actual landing" }
                     dd { style: "margin:0;",
                         match (a.actual.landing_lat_deg, a.actual.landing_lon_deg) {
-                            (Some(lat), Some(lon)) => rsx! { "{lat:.5}, {lon:.5} ({a.actual.landing_source})" },
+                            (Some(lat), Some(lon)) => rsx! { "{crate::geo_position::format_lat_lon(Some((lat, lon)), 5)} ({a.actual.landing_source})" },
                             _ => rsx! { "{NOT_RECORDED}" },
                         }
                     }

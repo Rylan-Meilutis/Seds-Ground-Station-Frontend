@@ -1,6 +1,9 @@
 //! Isolated administrator form fixture; serves only a fake positions API.
 use dioxus::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
+#[path = "../src/geo_position.rs"]
+#[allow(dead_code)]
+mod geo_position;
 // The shared numeric field, at the path the dashboard code names it by.
 #[allow(dead_code)]
 #[path = "../src/telemetry_dashboard"]

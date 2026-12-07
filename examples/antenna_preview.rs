@@ -1,6 +1,9 @@
 //! Deterministic preview of the real antenna component; no hardware commands.
 //! Build with `dx build --example antenna_preview --platform web`.
 use dioxus::prelude::*;
+#[path = "../src/geo_position.rs"]
+#[allow(dead_code)]
+mod geo_position;
 /// The app's remembered-section mechanism, with a preview store.
 #[path = "preview_support/persist.rs"]
 mod persist;

@@ -133,7 +133,7 @@ mod imp {
         if unsafe { gs26_proximity_last_fix(&mut lat, &mut lon, &mut acc, &mut at) } == 0 {
             return None;
         }
-        (lat.is_finite() && lon.is_finite() && at.is_finite()).then(|| OwnFix {
+        (crate::geo_position::valid_lat_lon(lat, lon) && at.is_finite()).then(|| OwnFix {
             lat,
             lon,
             accuracy_m: acc.is_finite().then_some(acc).filter(|a| *a >= 0.0),

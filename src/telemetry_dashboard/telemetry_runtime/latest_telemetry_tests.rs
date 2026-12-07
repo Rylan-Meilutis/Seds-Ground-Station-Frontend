@@ -155,6 +155,28 @@ fn history_indexes_follow_replacement_expiry_and_reset() {
 }
 
 #[test]
+fn rocket_gps_without_a_fix_is_no_position_and_no_altitude() {
+    let mut store = super::UiTelemetryStore::default();
+    for (time, values) in [
+        (1000, vec![Some(0.0), Some(0.0), Some(0.0)]),
+        (2000, vec![Some(f32::NAN), Some(-78.0), Some(100.0)]),
+        (3000, vec![Some(43.0), Some(f32::INFINITY), Some(100.0)]),
+    ] {
+        store.apply_rows([indexed_test_row(time, "GPS", "RF", values)]);
+        assert_eq!(store.latest_rocket_gps(), None, "{time}");
+        assert_eq!(store.latest_rocket_gps_altitude_m(), None, "{time}");
+    }
+    store.apply_rows([indexed_test_row(
+        4000,
+        "GPS",
+        "RF",
+        vec![Some(43.0), Some(-78.8), Some(180.0)],
+    )]);
+    assert_eq!(store.latest_rocket_gps().map(|p| p.0.round()), Some(43.0));
+    assert_eq!(store.latest_rocket_gps_altitude_m(), Some(180.0));
+}
+
+#[test]
 fn fill_only_long_history_has_constant_size_gps_lookup() {
     let mut store = super::UiTelemetryStore::default();
     // Twenty minutes at 100 rows/second; every drain queries GPS even when

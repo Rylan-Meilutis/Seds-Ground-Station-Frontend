@@ -90,14 +90,17 @@ fn decodes_the_backend_fixtures() {
 #[test]
 fn bearing_and_distance_text() {
     assert_eq!(
-        bearing_deg((0.0, 0.0), (1.0, 0.0)).map(|b| b.round()),
+        bearing_deg((0.0, 10.0), (1.0, 10.0)).map(|b| b.round()),
         Some(0.0)
     );
     assert_eq!(
-        bearing_deg((0.0, 0.0), (0.0, 1.0)).map(|b| b.round()),
+        bearing_deg((0.0, 10.0), (0.0, 11.0)).map(|b| b.round()),
         Some(90.0)
     );
-    assert_eq!(bearing_deg((0.0, 0.0), (0.0, 0.0)), None);
+    assert_eq!(bearing_deg((0.0, 10.0), (0.0, 10.0)), None);
+    // No bearing from or to (0, 0), a receiver without a fix.
+    assert_eq!(bearing_deg((0.0, 0.0), (1.0, 0.0)), None);
+    assert_eq!(bearing_deg((43.0, -78.8), (0.0, 0.0)), None);
     assert_eq!(cardinal(70.0), "ENE");
     assert_eq!(cardinal(359.0), "N");
     assert_eq!(distance_text(1500.0, true), "1.50 km");

@@ -17,10 +17,31 @@ public struct LatLon: Equatable {
         self.lon = lon
     }
 
-    public var isValid: Bool {
-        lat.isFinite && lon.isFinite && (-90.0...90.0).contains(lat) && (-180.0...180.0).contains(lon)
-    }
+    /// See `isValidLatLon`.
+    public var isValid: Bool { isValidLatLon(lat, lon) }
+
+    /// This point when it is a usable position (`isValidLatLon`), else nil.
+    public var valid: LatLon? { isValid ? self : nil }
 }
+
+/// The one position rule on the watch, as on the phone and the station:
+/// finite, |lat| <= 90, |lon| <= 180 and not (0, 0). A GPS without a fix
+/// reports 0, 0 (or a missing value decoded as 0), so that point is never a
+/// position: no marker, distance, bearing or guide is drawn from it.
+public func isValidLatLon(_ lat: Double, _ lon: Double) -> Bool {
+    lat.isFinite && lon.isFinite && abs(lat) <= 90 && abs(lon) <= 180
+        && !(abs(lat) < 1e-6 && abs(lon) < 1e-6)
+}
+
+/// Text for a position: "No fix" when absent or invalid (`isValidLatLon`),
+/// never "0.000000, 0.000000".
+public func formatCoordinate(_ lat: Double?, _ lon: Double?) -> String {
+    guard let lat, let lon, isValidLatLon(lat, lon) else { return noFixText }
+    return String(format: "%.6f, %.6f", lat, lon)
+}
+
+/// Shown wherever a position is missing.
+public let noFixText = "No fix"
 
 // Same constant ordering as Rust's f64::to_radians / to_degrees.
 @inline(__always) func radians(_ deg: Double) -> Double { deg * (Double.pi / 180.0) }

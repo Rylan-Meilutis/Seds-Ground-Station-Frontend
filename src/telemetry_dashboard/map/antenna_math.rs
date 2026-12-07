@@ -15,10 +15,7 @@ pub struct Position {
 }
 impl Position {
     pub fn valid(self) -> bool {
-        self.latitude.is_finite()
-            && self.longitude.is_finite()
-            && (-90.0..=90.0).contains(&self.latitude)
-            && (-180.0..=180.0).contains(&self.longitude)
+        crate::geo_position::valid_lat_lon(self.latitude, self.longitude)
             && self.altitude_m.is_none_or(f64::is_finite)
     }
     fn ecef(self, height: f64) -> [f64; 3] {
@@ -115,12 +112,12 @@ mod tests {
     #[test]
     fn cardinal_directions_and_date_line_use_short_path() {
         for (target, expected) in [
-            (p(0.01, 0.0, 0.0), 0.0),
-            (p(0.0, 0.01, 0.0), 90.0),
-            (p(-0.01, 0.0, 0.0), 180.0),
-            (p(0.0, -0.01, 0.0), 270.0),
+            (p(0.01, 10.0, 0.0), 0.0),
+            (p(0.0, 10.01, 0.0), 90.0),
+            (p(-0.01, 10.0, 0.0), 180.0),
+            (p(0.0, 9.99, 0.0), 270.0),
         ] {
-            let aim = direction(p(0.0, 0.0, 0.0), target).unwrap();
+            let aim = direction(p(0.0, 10.0, 0.0), target).unwrap();
             assert!(
                 signed_error(expected, aim.bearing_deg.unwrap())
                     .unwrap()
@@ -138,18 +135,21 @@ mod tests {
         assert_eq!(signed_error(359.0, 1.0), Some(-2.0));
         assert_eq!(signed_error(360.0, 0.0), Some(0.0));
         assert_eq!(signed_error(f64::NAN, 0.0), None);
-        assert!(direction(p(91.0, 0.0, 0.0), p(0.0, 0.0, 0.0)).is_none());
+        assert!(direction(p(91.0, 0.0, 0.0), p(0.0, 10.0, 0.0)).is_none());
+        // (0, 0) is a receiver without a fix: no aim from or to it.
+        assert!(direction(p(0.0, 0.0, 0.0), p(43.0, -78.0, 0.0)).is_none());
+        assert!(direction(p(43.0, -78.0, 0.0), p(0.0, 0.0, 0.0)).is_none());
     }
     #[test]
     fn altitude_datums_must_match_for_vertical_guidance() {
-        let mut target = p(0.01, 0.0, 1000.0);
+        let mut target = p(0.01, 10.0, 1000.0);
         target.altitude_reference = AltitudeReference::Ellipsoid;
-        let aim = direction(p(0.0, 0.0, 0.0), target).unwrap();
+        let aim = direction(p(0.0, 10.0, 0.0), target).unwrap();
         assert!(aim.bearing_deg.is_some());
         assert_eq!(aim.elevation_deg, None);
         target.altitude_reference = AltitudeReference::Unknown;
         assert_eq!(
-            direction(p(0.0, 0.0, 0.0), target).unwrap().elevation_deg,
+            direction(p(0.0, 10.0, 0.0), target).unwrap().elevation_deg,
             None
         );
     }
@@ -165,7 +165,7 @@ mod tests {
     }
     #[test]
     fn distant_same_height_target_is_below_geometric_horizon() {
-        let aim = direction(p(0.0, 0.0, 100.0), p(0.0, 1.0, 100.0)).unwrap();
+        let aim = direction(p(0.0, 10.0, 100.0), p(0.0, 11.0, 100.0)).unwrap();
         assert!((aim.elevation_deg.unwrap() + 0.5).abs() < 0.01);
     }
     #[test]

@@ -93,9 +93,11 @@ pub fn DetailedTab(
     let errors_count = errors.read().len();
     let notifications_count = notifications.read().len();
     let now_ms = current_wallclock_ms();
-    let rocket_coords = *rocket_gps.read();
-    let user_coords = *user_gps.read();
-    let rocket_altitude = super::map_tab::sanitize_altitude_m(*rocket_altitude_m.read());
+    // No fix is no position: no coordinates, distance or rocket altitude from it.
+    let rocket_coords = crate::geo_position::valid_position(*rocket_gps.read());
+    let user_coords = crate::geo_position::valid_position(*user_gps.read());
+    let rocket_altitude =
+        rocket_coords.and_then(|_| super::map_tab::sanitize_altitude_m(*rocket_altitude_m.read()));
     let user_altitude = super::map_tab::sanitize_altitude_m(*user_altitude_m.read());
     let precise_distance_to_rocket = match (rocket_coords, user_coords) {
         (Some((rocket_lat, rocket_lon)), Some((user_lat, user_lon))) => {
@@ -472,7 +474,7 @@ pub fn DetailedTab(
                         "Rocket elevation".to_string(),
                         rocket_altitude
                             .map(|value| format_elevation(Some(value), distance_units_metric))
-                            .unwrap_or_else(|| "Not available".to_string()),
+                            .unwrap_or_else(|| crate::geo_position::NO_FIX_TEXT.to_string()),
                     ),
                     ("User coordinates".to_string(), format_coords(user_coords)),
                     (
@@ -740,10 +742,7 @@ fn human_bytes_f64(bytes: f64) -> String {
 }
 
 fn format_coords(coords: Option<(f64, f64)>) -> String {
-    let Some((lat, lon)) = coords else {
-        return "--".to_string();
-    };
-    format!("{lat:.6}, {lon:.6}")
+    crate::geo_position::format_lat_lon(coords, 6)
 }
 
 fn section_style(theme: &ThemeConfig) -> String {

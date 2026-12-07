@@ -10,15 +10,17 @@ pub(in crate::telemetry_dashboard) fn row_to_gps(row: &TelemetryRow) -> Option<(
         return None;
     }
     let at = vehicle_bindings::gps_indices();
-    Some((
+    // A receiver without a fix sends zeros: no rocket position, not (0, 0).
+    crate::geo_position::valid_position(Some((
         row.values.get(at.lat).copied().flatten()? as f64,
         row.values.get(at.lon).copied().flatten()? as f64,
-    ))
+    )))
 }
 
 pub(in crate::telemetry_dashboard) fn row_to_gps_altitude_m(row: &TelemetryRow) -> Option<f64> {
     if !vehicle_bindings::is_gps_type(&row.data_type)
         || !vehicle_bindings::gps_row_has_altitude(&row.data_type, &row.values)
+        || row_to_gps(row).is_none()
     {
         return None;
     }
