@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -63,6 +66,19 @@ data class MapView(
     val headingTrueDeg: Double? = null,
     val userFromPhone: Boolean = false,
 )
+
+/**
+ * The stations' icons, as the phone map's badges: the ground station a laptop, the RRLS a
+ * backpack (Material Icons `Laptop` and `Backpack`, Apache 2.0, 24 x 24; the Apple Watch draws the
+ * SF Symbols `laptopcomputer` and `backpack.fill`).
+ */
+internal val StationIconPaths = mapOf(
+    "ground_station" to "M20,18c1.1,0 1.99,-0.9 1.99,-2L22,6c0,-1.1 -0.9,-2 -2,-2H4c-1.1,0 -2,0.9 -2,2v10c0,1.1 " +
+        "0.9,2 2,2H0v2h24v-2h-4zM4,6h16v10H4V6z",
+    "rrls" to "M20,8v12c0,1.1 -0.9,2 -2,2H6c-1.1,0 -2,-0.9 -2,-2V8c0,-1.86 1.28,-3.41 3,-3.86V2h3v2h4V2h3v2.14" +
+        "C18.72,4.59 20,6.14 20,8zM6,12v2h10v2h2v-4H6z",
+)
+private val StationIcons = StationIconPaths.mapValues { PathParser().parsePathString(it.value).toPath() }
 
 private val MarkerColors = mapOf(
     "rocket" to Color(0xFFFF7043),
@@ -178,6 +194,18 @@ private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
         return
     }
     val color = (MarkerColors[m.id] ?: Color.White).let { if (m.stale) it.copy(alpha = 0.5f) else it }
+    StationIcons[m.id]?.let { icon ->
+        // A station: its icon on its colour, fitted inside the disc.
+        val disc = (if (m.selected) 10f else 8.5f).dp.toPx()
+        drawCircle(Color.Black, disc + 1.5.dp.toPx(), at)
+        drawCircle(color, disc, at)
+        if (m.selected) drawCircle(Color.White, disc, at, style = Stroke(1.5.dp.toPx()))
+        val side = disc * 1.3f
+        translate(at.x - side / 2, at.y - side / 2) {
+            scale(side / 24f, side / 24f, pivot = Offset.Zero) { drawPath(icon, Color.White) }
+        }
+        return
+    }
     val radius = (if (m.selected) 6 else 4).dp.toPx()
     drawCircle(Color.Black, radius + 1.5.dp.toPx(), at)
     drawCircle(color, radius, at)

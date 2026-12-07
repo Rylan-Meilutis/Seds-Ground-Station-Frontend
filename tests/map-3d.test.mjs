@@ -168,9 +168,11 @@ for (const role of ['gs', 'pad', 'rrls']) {
   assert(/^<svg viewBox="0 0 24 24"[^>]*stroke="currentColor"/.test(stationGlyphSvg(role)), `${role} glyph is a stroked 24 px SVG`);
 }
 assert.notEqual(STATION_GLYPHS.gs, STATION_GLYPHS.pad, 'the ground station is not drawn as the launch tower');
-assert(/A6\.2 6\.2/.test(STATION_GLYPHS.gs), 'the GS glyph has its dish (an arc)');
+assert(/H18A1\.5 1\.5/.test(STATION_GLYPHS.gs) && /H22L20\.5 15\.5/.test(STATION_GLYPHS.gs), 'the GS glyph is a laptop: a screen over a keyboard base');
+assert(/A7\.5 7\.5/.test(STATION_GLYPHS.rrls) && /V15H16/.test(STATION_GLYPHS.rrls), 'the RRLS glyph is a backpack: a rounded body with a front pocket');
+assert(!/A8\.8 8\.8/.test(STATION_GLYPHS.rrls), 'not the radio mast it looked like');
 assert.equal(stationGlyphSvg('weather'), '', 'another station kind: its name only');
-console.log('PASS station badges: dish on a building for the GS, tower for the pad, relay mast for RRLS; 2D and 3D share them');
+console.log('PASS station badges: a laptop for the GS, the tower for the pad, a backpack for the RRLS; 2D and 3D share them');
 
 // ---- compass heading from device orientation (static/ground_map/08): iOS heading, else 360 - alpha, plus the screen's rotation
 const hStart = source.indexOf('/**\n * The compass heading of the top of the screen'), hEnd = source.indexOf('function screenRotationDeg');

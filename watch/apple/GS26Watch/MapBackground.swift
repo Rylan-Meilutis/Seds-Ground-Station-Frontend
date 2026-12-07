@@ -90,6 +90,10 @@ struct MapBackground: View {
         .onChange(of: keys) { onVisible(keys) }
     }
 
+    /// The stations' SF Symbols, as the phone map's badges: the ground station a laptop, the RRLS
+    /// a backpack (Wear OS: the same Material icons, MapLayer.kt).
+    static let stationSymbols = ["ground_station": "laptopcomputer", "rrls": "backpack.fill"]
+
     private func color(_ id: String) -> Color {
         switch id {
         case "rocket": return Color(red: 1.0, green: 0.44, blue: 0.26)
@@ -176,6 +180,23 @@ struct MapBackground: View {
             let ring = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
             context.stroke(ring, with: .color(.black.opacity(0.6)), lineWidth: 3)
             context.stroke(ring, with: .color(Color.predicted), style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+            return
+        }
+        if let symbol = Self.stationSymbols[m.id] {
+            // A station: its icon (the phone map's badges: a laptop, a backpack) on its colour.
+            let radius: CGFloat = m.selected ? 10 : 8.5
+            let outer = radius + 1.5
+            context.fill(Path(ellipseIn: CGRect(x: at.x - outer, y: at.y - outer, width: outer * 2, height: outer * 2)),
+                         with: .color(.black))
+            let disc = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
+            context.fill(disc, with: .color(color(m.id).opacity(m.stale ? 0.5 : 1)))
+            if m.selected { context.stroke(disc, with: .color(.white), lineWidth: 1.5) }
+            var icon = context.resolve(Image(systemName: symbol))
+            icon.shading = .color(.white)
+            // Fitted inside the disc, its own proportions kept.
+            let natural = icon.size, fit = radius * 1.3 / max(natural.width, natural.height, 1)
+            let w = natural.width * fit, h = natural.height * fit
+            context.draw(icon, in: CGRect(x: at.x - w / 2, y: at.y - h / 2, width: w, height: h))
             return
         }
         let radius: CGFloat = m.selected ? 6 : 4

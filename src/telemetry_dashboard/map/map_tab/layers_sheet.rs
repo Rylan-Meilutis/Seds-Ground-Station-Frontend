@@ -36,6 +36,9 @@ pub(super) const LAYERS_SHEET_CSS: &str = r#"
     }
     .gs26-map-layer-row:last-child { border-bottom:0; }
     .gs26-map-layer-row span { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+    /* The layer's icon as the maps draw it (layer_icons.rs): a fixed slot, so the labels line up. */
+    .gs26-map-layer-row span.gs26-map-layer-icon { flex:0 0 24px; display:grid; place-items:center; width:24px; height:22px; color:var(--gs26-app-text, #e2e8f0); }
+    .gs26-map-layer-row span.gs26-map-layer-icon svg { display:block; }
     .gs26-map-layer-row input {
       appearance:none; -webkit-appearance:none; flex:0 0 auto; position:relative; margin:0;
       width:44px; height:26px; border-radius:999px; cursor:pointer;
@@ -137,6 +140,7 @@ fn layer_toggle(id: String, label: String) -> Element {
     let input_id = format!("gs26-map-layer-{}", id.replace(['.', ':'], "-"));
     rsx! {
         label { key: "{id}", class: "gs26-map-layer-row", r#for: "{input_id}",
+            {super::layer_icons::layer_icon(&id)}
             span { "{translate_text(&label)}" }
             input {
                 id: "{input_id}",

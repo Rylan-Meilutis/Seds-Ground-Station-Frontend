@@ -597,20 +597,29 @@ export function markerStandHeight(ground, roof) {return Number.isFinite(roof) &&
 
 /**
  * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
- * like its badge's glyph (STATION_GLYPHS): the ground station a hut with a dish on its roof, the
- * pad a launch tower with a rail, the RRLS (and any other station) a relay mast with an antenna.
- * Teal when the station's own GPS placed it (live), grey for a saved position. T is three.js.
+ * like its badge's glyph (STATION_GLYPHS), at a marker's size: the ground station an open laptop,
+ * the pad a launch tower with a rail, the RRLS a backpack (the relay is carried), any other station
+ * a relay mast with an antenna. Teal when the station's own GPS placed it (live), grey for a saved
+ * position. T is three.js.
  */
 export function stationModel(T, role, live = false) {
   const g = new T.Group(), accent = new T.MeshLambertMaterial({color: live ? 0x0f766e : 0x64748b}), light = new T.MeshLambertMaterial({color: 0xe2e8f0});
   const add = (geometry, material, x, y, z, rx = 0, rz = 0) => {const m = new T.Mesh(geometry, material);m.position.set(x, y, z);m.rotation.set(rx, 0, rz);g.add(m);return m;};
   if (role === 'gs') {
-    add(new T.BoxGeometry(10, 5, 7), light, 0, 2.5, 0);
-    add(new T.BoxGeometry(10.6, 0.6, 7.6), accent, 0, 5.3, 0);
-    add(new T.CylinderGeometry(0.25, 0.25, 2.2, 6), accent, -1.5, 6.7, 0);
-    // The dish: an open bowl tilted up to the sky, its feed arm out of its middle.
-    add(new T.SphereGeometry(3, 16, 6, 0, Math.PI * 2, Math.PI * 0.62, Math.PI * 0.38), new T.MeshLambertMaterial({color: 0xf8fafc, side: T.DoubleSide}), -1.5, 10.6, 0, 0, -0.7);
-    add(new T.CylinderGeometry(0.12, 0.12, 2.6, 4), accent, -0.6, 8.9, 0, 0, -0.7);
+    // A laptop: the keyboard base and, hinged at its back edge and leaning back, the lid with its
+    // screen (the accent) facing the front.
+    add(new T.BoxGeometry(10, 0.8, 7), light, 0, 0.4, 0);
+    add(new T.BoxGeometry(7, 0.12, 3.6), accent, 0, 0.86, 0.6);
+    const lean = -0.28, h = 6.6;
+    add(new T.BoxGeometry(10, h, 0.5), light, 0, 0.8 + Math.cos(lean) * h / 2, -3.5 + Math.sin(lean) * h / 2, lean);
+    add(new T.BoxGeometry(9, h - 1, 0.1), accent, 0, 0.8 + Math.cos(lean) * h / 2, -3.5 + Math.sin(lean) * h / 2 + 0.3, lean);
+  } else if (role === 'rrls') {
+    // A backpack: its body with a rounded top, a front pocket with its flap, the carry handle.
+    add(new T.BoxGeometry(5, 6, 3), accent, 0, 3, 0);
+    add(new T.CylinderGeometry(2.5, 2.5, 3, 16, 1, false, -Math.PI / 2, Math.PI), accent, 0, 6, 0, -Math.PI / 2);
+    add(new T.BoxGeometry(3.6, 2.8, 0.8), light, 0, 1.9, 1.8);
+    add(new T.BoxGeometry(3.8, 0.5, 1), accent, 0, 3.4, 1.8);
+    add(new T.TorusGeometry(0.8, 0.18, 6, 12, Math.PI), light, 0, 8.4, 0);
   } else if (role === 'pad') {
     // A square lattice tower (four sides, tapering) and its launch rail.
     add(new T.CylinderGeometry(0.9, 1.8, 24, 4, 1, true), new T.MeshLambertMaterial({color: 0x94a3b8, side: T.DoubleSide, wireframe: true}), -3, 12, 0);

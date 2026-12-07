@@ -25,6 +25,7 @@ mod layers_sheet;
 use layers_sheet::*;
 mod tiles_notice;
 use tiles_notice::*;
+mod layer_icons;
 
 const RESIZE_DEBOUNCE_MS: u64 = 250;
 const FULLSCREEN_REINIT_DELAY_MS: u64 = 0;

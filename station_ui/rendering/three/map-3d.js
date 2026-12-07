@@ -92,12 +92,12 @@ export function guideLineStyle(doc = globalThis.document) {
 }
 // The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
 // (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
-// stay identical): the ground station is a dish on a small building, the pad a launch tower with
-// its rocket, the RRLS a relay mast. A role without one (another station kind) has its name only.
+// stay identical): the ground station is a laptop, the pad a launch tower with its rocket, the RRLS
+// a backpack (the relay is carried). A role without one (another station kind) has its name only.
 export const STATION_GLYPHS = Object.freeze({
-  gs: 'M2.5 21.5H21.5M4.5 21.5V14.5H15.5V21.5M9 21.5V18.2H11V21.5M7 12.6V14.5M6 5A6.2 6.2 0 0 0 14.5 13.5ZM10.3 9.2L16 3.5M17.2 2.4h0.01',
+  gs: 'M4.5 15.5V6A1.5 1.5 0 0 1 6 4.5H18A1.5 1.5 0 0 1 19.5 6V15.5M2 18.5H22L20.5 15.5H3.5ZM10.5 17H13.5',
   pad: 'M3.5 21.5H20.5M7 21.5L9 3.5H11L13 21.5M8.4 9H11.6M7.7 15H12.3M12 11H15.4M17 6.5C18.3 7.8 18.6 9.5 18.6 11.5V18.5H15.4V11.5C15.4 9.5 15.7 7.8 17 6.5ZM15.4 16.5L14.2 18.8M18.6 16.5L19.8 18.8',
-  rrls: 'M12 9.5V21.5M7.5 21.5L12 12.5L16.5 21.5M8.6 18.2H15.4M12 7.2h0.01M8.2 3.6A5.6 5.6 0 0 0 8.2 10.8M15.8 3.6A5.6 5.6 0 0 1 15.8 10.8M5.4 1.8A8.8 8.8 0 0 0 5.4 12.6M18.6 1.8A8.8 8.8 0 0 1 18.6 12.6',
+  rrls: 'M4.5 21.5V11.5A7.5 7.5 0 0 1 19.5 11.5V21.5ZM9.5 4.6V2.5H14.5V4.6M8 21.5V15H16V21.5M8 18H16M10 10.5H14',
 });
 /** A station's glyph as inline SVG ('' for a role without one). */
 export function stationGlyphSvg(role, size = 15) {

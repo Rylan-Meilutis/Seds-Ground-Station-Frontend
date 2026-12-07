@@ -1337,7 +1337,11 @@ settings) but never got a tile.
   Missing levels are cut from the nearest cached ancestor (`ancestor`
   vectors), so zooms between and beyond the sent levels still show
   imagery. Markers: rocket orange, ground station green, RRLS blue (dimmed
-  when stale; the selected one larger with a white ring), the predicted
+  when stale; the selected one larger with a white ring), the ground station
+  and the RRLS as a disc with their icon in white, as on the phone map's
+  badges (a laptop and a backpack: SF Symbols `laptopcomputer` and
+  `backpack.fill` on watchOS, Material `Laptop` and `Backpack` on Wear OS,
+  `stationSymbols` / `StationIconPaths`), the predicted
   rocket position as a hollow dashed pink ring, a landing target
   (`landing_planned`, any id starting with "landing": `Compass.isLandingTarget`
   in both cores) as a lavender `#d8b4fe` point with a dark `#0f172a` outline
