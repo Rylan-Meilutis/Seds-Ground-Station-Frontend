@@ -109,8 +109,13 @@ try {
         if (shots) await page.screenshot({path: `${shots}/diagram-fill-overview-${width}x${height}.png`});
       }
       if (m.pans) {
-        // It pans: the scroll box moves, the page does not.
-        const moved = await page.locator('#gs26-pid-panel .gs26-pid-svg').evaluate((b) => { b.scrollLeft = 120; return b.scrollLeft; });
+        // It pans along whichever side overflows (a tall view, such as the
+        // ground test with the vehicle, pans down): the scroll box moves, the page does not.
+        const moved = await page.locator('#gs26-pid-panel .gs26-pid-svg').evaluate((b) => {
+          if (b.scrollWidth > b.clientWidth + 1) b.scrollLeft = 120;
+          else b.scrollTop = 120;
+          return b.scrollLeft + b.scrollTop;
+        });
         assert(moved > 0, `${label}: pans`);
       }
       // The exit button stays on top and reachable.
