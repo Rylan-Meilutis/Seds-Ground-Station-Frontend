@@ -46,6 +46,13 @@ object Compass {
     const val PREDICTED_ROCKET_ID = "rocket_predicted"
 
     /**
+     * A landing target (the station's `landing_planned`, any id starting
+     * with "landing"): drawn on the map in the landing area's colours
+     * (docs/watch-companion.md "Map background"), not as a pink prediction.
+     */
+    fun isLandingTarget(id: String): Boolean = id.startsWith("landing")
+
+    /**
      * Snapshot targets in the order configured in settings, skipping ones the
      * phone did not send. The predicted rocket position is never in settings
      * and follows `rocket`.

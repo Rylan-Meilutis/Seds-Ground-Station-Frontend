@@ -95,7 +95,7 @@ try{
  checks.apogeeMarker=!!view.trackGroup.getObjectByName('apogee-marker');
  checks.dropLinesAndShadow=!!view.trackGroup.getObjectByName('drop-lines')&&!!view.trackGroup.getObjectByName('ground-track');
  const legend=[...host.querySelectorAll('.gs26-map3d-legend [data-key]')].map(n=>n.dataset.key);
- checks.legend=JSON.stringify(legend)===JSON.stringify(['pad','boost','coast','apogee','drogue','landed','flight_plan','los_prediction','search_coverage']);
+ checks.legend=JSON.stringify(legend)===JSON.stringify(['pad','boost','coast','apogee','drogue','landed','flight_plan','los_prediction','search_coverage','landing_area']);
  checks.overlays=host.dataset.overlayCount==='3'&&view.overlayGroup.children.some(c=>c.userData.dashed&&c.material.opacity===.55)&&view.overlayGroup.children.some(c=>c.name==='overlay-area-position_uncertainty'&&c.material.color.getHexString()==='f472b6');
  checks.stations=!!view.stationGroup.getObjectByName('station-gs')&&!!view.stationGroup.getObjectByName('pad-marker');
  // A track update rebuilds the line and the markers with new materials, and the shader programs

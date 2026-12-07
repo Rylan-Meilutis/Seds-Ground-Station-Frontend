@@ -72,6 +72,11 @@ public enum Compass {
     /// The station's predicted rocket position while the rocket is silent.
     public static let predictedRocketId = "rocket_predicted"
 
+    /// A landing target (the station's `landing_planned`, any id starting
+    /// with "landing"): drawn on the map in the landing area's colours
+    /// (docs/watch-companion.md "Map background"), not as a pink prediction.
+    public static func isLandingTarget(_ id: String) -> Bool { id.hasPrefix("landing") }
+
     /// Whether the compass shows target `id` for the configured target ids:
     /// the predicted rocket position is never in settings and rides on
     /// `rocket`.

@@ -1338,7 +1338,11 @@ settings) but never got a tile.
   vectors), so zooms between and beyond the sent levels still show
   imagery. Markers: rocket orange, ground station green, RRLS blue (dimmed
   when stale; the selected one larger with a white ring), the predicted
-  rocket position as a hollow dashed pink ring, the watch as a blue dot.
+  rocket position as a hollow dashed pink ring, a landing target
+  (`landing_planned`, any id starting with "landing": `Compass.isLandingTarget`
+  in both cores) as a lavender `#d8b4fe` point with a dark `#0f172a` outline
+  (the phone map's landing area colours; its arrow is lavender too), the
+  watch as a blue dot.
 * Direction cue (`map_cue` vectors, `Compass.mapCue` / `cueLengthPx` in
   both cores): on the watch dot, a blue wedge (±28°) for the way the watch
   faces at `heading + map rotation` (to the top while heading-up), only with

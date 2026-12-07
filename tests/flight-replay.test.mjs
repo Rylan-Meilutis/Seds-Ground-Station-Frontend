@@ -134,7 +134,7 @@ console.log('PASS camera modes: follow, chase, pad, station (pad fallback), free
 const overlay={id:'flight_plan:x',kind:'flight_plan',label:'Predicted: test',predicted:true,tracks:[{id:'boost',phase:'boost',style:'predicted',points:[[31.758,-102.046,890],[31.759,-102.046,2000]]},{id:'bad',points:[[1,2,3]]}],markers:[{id:'landing',kind:'landing',label:'Predicted landing',lat_deg:31.76,lon_deg:-102.03,alt_msl_m:890}],areas:[{id:'e',kind:'landing_ellipse',polygon:[[31.76,-102.03],[31.761,-102.031],[31.761,-102.029]]}]};
 const og=scene.overlayGeometry([overlay],[31.758,-102.046,890],()=>5,0);
 assert.equal(og.tracks.length,1);assert.equal(og.tracks[0].dashed,true);assert.equal(og.tracks[0].opacity,.55);assert.equal(og.tracks[0].color,'#f97316');
-assert.equal(og.markers[0].position[1],5,'the landing marker sits on the ground');assert.ok(og.areas[0].ring.every(p=>p[1]===5),'areas drape on heightAt');assert.equal(og.areas[0].color,'#a78bfa');
+assert.equal(og.markers[0].position[1],5,'the landing marker sits on the ground');assert.ok(og.areas[0].ring.every(p=>p[1]===5),'areas drape on heightAt');assert.equal(og.areas[0].color,'#d8b4fe');assert.equal(og.areas[0].fillColor,'#a855f7','the landing area as on the Map tab');
 assert.equal(scene.overlayGeometry([{...overlay,kind:'los_prediction'}],[31.758,-102.046,890]).tracks[0].color,'#f472b6','LOS prediction is pink');
 const group=scene.buildOverlayGroup(T,[overlay],[31.758,-102.046,890],()=>0);
 assert.ok(group.children.some(n=>n.name==='OverlayTrack'&&n.material.isLineDashedMaterial&&n.material.opacity===.55));assert.ok(group.children.some(n=>n.name==='OverlayAreaFill'&&n.userData.kind==='landing_ellipse'));

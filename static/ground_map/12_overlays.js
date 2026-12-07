@@ -103,6 +103,11 @@ function normalizeMapOverlays(list, provider = "") {
     return out;
 }
 
+/// A landing area's kind (its ellipse, zone or area): drawn in the landing colours.
+function mapOverlayIsLanding(kind) {
+    return kind === "landing_ellipse" || kind === "landing_area" || kind === "landing_zone";
+}
+
 /// Colour, opacity and dash of one overlay element, from the shared palette.
 function mapOverlayElementStyle(overlay, part, element, index) {
     const los = overlay.kind === "los_prediction";
@@ -123,6 +128,9 @@ function mapOverlayElementStyle(overlay, part, element, index) {
         if (element.kind === "searched_area") return {color: element.color || MAP_OVERLAY_SEARCH_COVERED_COLOR, fillOpacity: 0.32, opacity: 0, dashed: false};
         if (element.kind === "uncovered") return {color: MAP_OVERLAY_SEARCH_UNCOVERED_COLOR, fillOpacity: 0.25, opacity: 0.9, dashed: false};
         if (los) return {color: MAP_OVERLAY_LOS_COLOR, fillOpacity: 0.15, opacity: 0.9, dashed: true};
+        if (mapOverlayIsLanding(element.kind)) {
+            return {color: MAP_OVERLAY_LANDING_COLOR, fillColor: MAP_OVERLAY_LANDING_FILL, casing: MAP_OVERLAY_LANDING_CASING, fillOpacity: 0.22, opacity: 1, dashed: true};
+        }
         return {color: MAP_OVERLAY_PLAN_AREA_COLOR, fillOpacity: 0.12, opacity: 0.9, dashed: overlay.predicted || element.kind === "landing_ellipse"};
     }
     // Markers.
@@ -132,7 +140,7 @@ function mapOverlayElementStyle(overlay, part, element, index) {
         if (element.kind === "last_fix") return {color: "#111827", fill: MAP_OVERLAY_LOS_COLOR, fillOpacity: 1, radius: 5, strokeWidth: 2};
         return {color: "#111827", fill: MAP_OVERLAY_LOS_COLOR, fillOpacity: 0.85, radius: 7, strokeWidth: 2};
     }
-    if (element.kind === "landing") return {color: "#111827", fill: MAP_OVERLAY_PLAN_AREA_COLOR, fillOpacity: 0.95, radius: 7, strokeWidth: 2};
+    if (element.kind === "landing") return {color: MAP_OVERLAY_LANDING_CASING, fill: MAP_OVERLAY_LANDING_COLOR, fillOpacity: 1, radius: 7, strokeWidth: 2.5};
     if (element.kind === "predicted_position") return {color: MAP_OVERLAY_PLAN_AREA_COLOR, fill: MAP_OVERLAY_PLAN_AREA_COLOR, fillOpacity: 0, radius: 8, strokeWidth: 3};
     return {color: "#111827", fill: "#cbd5e1", fillOpacity: 0.9, radius: 5, strokeWidth: 2};
 }
@@ -169,7 +177,7 @@ function mapOverlayFeatureCollection(overlays) {
             features.push({
                 type: "Feature",
                 geometry: {type: "Polygon", coordinates: [ring]},
-                properties: {role: MAP_OVERLAY_ROLE_AREA, overlay: overlay.id, id: area.id, kind: area.kind, color: style.color, opacity: style.opacity, fillOpacity: style.fillOpacity, dashed: style.dashed},
+                properties: {role: MAP_OVERLAY_ROLE_AREA, overlay: overlay.id, id: area.id, kind: area.kind, color: style.color, fillColor: style.fillColor || style.color, opacity: style.opacity, fillOpacity: style.fillOpacity, dashed: style.dashed, ...(style.casing ? {casing: style.casing} : {})},
             });
             const label = area.label || overlay.kind === "los_prediction" ? mapOverlayElementLabel(overlay, area) : "";
             if (label) labels.push({latLng: mapOverlayAreaLabelPoint(area.polygon), text: label, color: style.color, kind: "area", role: area.kind, overlay: overlay.id});
@@ -229,7 +237,11 @@ function mapOverlayLayerSpecs() {
     const dashed = ["==", ["get", "dashed"], true];
     return [{
         id: MAP_OVERLAYS_AREA_FILL_LAYER_ID, type: "fill", source: src, filter: role(MAP_OVERLAY_ROLE_AREA),
-        paint: {"fill-color": ["get", "color"], "fill-opacity": ["get", "fillOpacity"]},
+        paint: {"fill-color": ["get", "fillColor"], "fill-opacity": ["get", "fillOpacity"]},
+    }, {
+        // A dark casing under a landing area's outline: it stands out where the imagery is light.
+        id: MAP_OVERLAYS_AREA_CASING_LAYER_ID, type: "line", source: src, filter: ["all", role(MAP_OVERLAY_ROLE_AREA), ["has", "casing"]],
+        paint: {"line-color": ["get", "casing"], "line-opacity": ["get", "opacity"], "line-width": 4.5},
     }, {
         id: MAP_OVERLAYS_AREA_LINE_LAYER_ID, type: "line", source: src, filter: ["all", role(MAP_OVERLAY_ROLE_AREA), ["!", dashed]],
         paint: {"line-color": ["get", "color"], "line-opacity": ["get", "opacity"], "line-width": 2},
@@ -575,8 +587,17 @@ function rasterFallbackOverlaySvg(project, width, height) {
         }
         const el = document.createElementNS(ns, "path");
         const area = p.role === MAP_OVERLAY_ROLE_AREA;
-        el.setAttribute("d", path(area ? feature.geometry.coordinates[0] : feature.geometry.coordinates, area));
-        el.setAttribute("fill", area ? p.color : "none");
+        const d = path(area ? feature.geometry.coordinates[0] : feature.geometry.coordinates, area);
+        if (area && p.casing) {
+            const casing = document.createElementNS(ns, "path");
+            casing.setAttribute("d", d);
+            casing.setAttribute("fill", "none");
+            casing.setAttribute("stroke", p.casing);
+            casing.setAttribute("stroke-width", "4.5");
+            svg.appendChild(casing);
+        }
+        el.setAttribute("d", d);
+        el.setAttribute("fill", area ? p.fillColor || p.color : "none");
         if (area) el.setAttribute("fill-opacity", String(p.fillOpacity));
         el.setAttribute("stroke", p.color);
         el.setAttribute("stroke-opacity", String(p.opacity));

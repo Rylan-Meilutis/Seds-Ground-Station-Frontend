@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries, overlayStyle, apogeeOf, trackUntil, phaseColor,
-  LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
+  LOS_COLOR, LANDING_COLOR, LANDING_FILL, LANDING_CASING, SWATH_COLOR, UNCOVERED_COLOR, SEARCHER_COLORS, ROCKET_PATH, ROCKET_FILL, ROCKET_STROKE, ROCKET_WINDOW,
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
@@ -17,7 +17,7 @@ const fixture = name => JSON.parse(fs.readFileSync(new URL(`./fixtures/backend-c
 
 // ---- the CONTRACT.md palette
 assert.deepEqual({...PHASE_COLORS}, {pad: '#94a3b8', boost: '#f97316', coast: '#facc15', apogee: '#ffffff', drogue: '#38bdf8', main: '#22c55e', landed: '#a78bfa', unknown: '#64748b'});
-assert.deepEqual([LOS_COLOR, PLAN_ELLIPSE_COLOR, SWATH_COLOR, UNCOVERED_COLOR], ['#f472b6', '#a78bfa', '#22c55e', '#ef4444']);
+assert.deepEqual([LOS_COLOR, LANDING_COLOR, LANDING_FILL, LANDING_CASING, SWATH_COLOR, UNCOVERED_COLOR], ['#f472b6', '#d8b4fe', '#a855f7', '#0f172a', '#22c55e', '#ef4444']);
 assert.deepEqual([...SEARCHER_COLORS], ['#0ea5e9', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']);
 assert.equal(phaseColor('nonsense'), '#64748b');
 console.log('PASS phase palette matches CONTRACT.md');
@@ -74,14 +74,20 @@ const los = {id: 'los', kind: 'los_prediction', label: 'Predicted: no signal', p
   markers: [{id: 'n', kind: 'predicted_position', lat_deg: 31.7591, lon_deg: -102.039}, {id: 'f', kind: 'last_fix', lat_deg: 31.759, lon_deg: -102.04}], areas: [{id: 'u', kind: 'position_uncertainty', polygon: []}]};
 const search = {id: 'search', kind: 'search_coverage', tracks: [{id: 'a', style: 'search', points: []}, {id: 'b', style: 'search', points: []}], areas: [{kind: 'search_swath'}, {kind: 'uncovered'}]};
 assert.deepEqual(overlayStyle(plan, plan.tracks[0]), {color: '#f97316', opacity: 0.55, dashed: true}, 'predicted plan tracks: phase colour, dashed, 55 %');
-assert.deepEqual(overlayStyle(plan, plan.areas[0]), {color: '#a78bfa', fill: 0.12, dashed: true, opacity: 0.9});
+assert.deepEqual(overlayStyle(plan, plan.areas[0]), {color: LANDING_COLOR, fillColor: LANDING_FILL, fill: 0.25, dashed: true, opacity: 1}, 'the landing area: lavender outline, purple tint');
+assert.deepEqual(overlayStyle(plan, plan.markers[0]), {color: LANDING_COLOR, opacity: 1, dashed: false, outline: LANDING_CASING}, 'the landing point: lavender with a dark outline, not grey');
+const liveLanding = {id: 'landing_area', kind: 'landing_area', predicted: true, markers: [{id: 'predicted_landing', kind: 'landing', lat_deg: 31.76, lon_deg: -102.03, alt_msl_m: null}], areas: [{id: 'e', kind: 'landing_ellipse', polygon: []}]};
+assert.equal(overlayStyle(liveLanding, liveLanding.markers[0]).color, LANDING_COLOR, 'the live predictor\'s landing point (it has no phase) is not the unknown grey');
+assert.equal(overlayStyle(liveLanding, liveLanding.areas[0]).color, LANDING_COLOR);
+assert.equal(overlayStyle(los, {kind: 'landing_ellipse'}).color, LOS_COLOR, 'a loss-of-signal prediction stays pink');
 assert.equal(overlayStyle(los, los.tracks[0]).color, '#f472b6');assert.equal(overlayStyle(los, los.tracks[0]).dashed, true);
 assert.equal(overlayStyle(los, los.markers[0]).ring, true, 'the predicted position is a hollow ring');
 assert.equal(overlayStyle(los, los.markers[1]).dashed, false, 'the last real fix stays solid');
 assert.equal(overlayStyle(los, los.areas[0]).fill, 0.15);
 assert.deepEqual([overlayStyle(search, search.areas[0]).fill, overlayStyle(search, search.areas[1]).color], [0.30, '#ef4444']);
 assert.deepEqual([overlayStyle(search, search.tracks[0], 0).color, overlayStyle(search, search.tracks[1], 1).color], ['#0ea5e9', '#eab308']);
-assert.deepEqual(legendEntries(trajectory, [plan, los, search]).slice(-3).map(r => r.key), ['flight_plan', 'los_prediction', 'search_coverage']);
+assert.deepEqual(legendEntries(trajectory, [plan, los, search]).slice(-4).map(r => r.key), ['flight_plan', 'los_prediction', 'search_coverage', 'landing_area']);
+assert(!legendEntries(trajectory, [los, search]).some(r => r.key === 'landing_area'), 'no landing row without a landing area');
 console.log('PASS overlay styles and legend rows for a mock overlay');
 
 // ---- the 2D map uses the same palette and segments the same way (static/ground_map/, one classic script in parts)
@@ -198,6 +204,22 @@ for (const [theme, button, panel] of [['dark', '#111827', '#0b1220'], ['light', 
   assert(contrast(LOCATE_ACTIVE_BACKGROUND, panel) >= 3 || contrast(LOCATE_ACTIVE_RING, panel) >= 3, `${theme}: the following button stands out from the map controls' panel`);
 }
 console.log('PASS locate icons, colours and labels shared by both maps, with contrast in light and dark themes');
+// ---- the landing area's colours: the same on both maps, and seen on any imagery and legend panel.
+// Imagery runs from dark forest and water to bright fields, sand and snow; the legends sit on the
+// 3D map's dark plate and on the app's light and dark panels. The light outline and its dark
+// casing (or the point's dark outline) are drawn together: on every background one of them keeps
+// 3:1 (WCAG non-text contrast), and the two keep 3:1 between them so the outline reads as a line.
+assert(source.includes(`MAP_OVERLAY_LANDING_COLOR = "${LANDING_COLOR}", MAP_OVERLAY_LANDING_FILL = "${LANDING_FILL}", MAP_OVERLAY_LANDING_CASING = "${LANDING_CASING}"`), 'the 2D map has the same landing colours');
+const backgrounds = {forest: '#1f2a1a', water: '#16222c', 'dark field': '#3b4a2c', field: '#6b7a4c', 'dry grass': '#8a7a5c', sand: '#c8b890', concrete: '#bcbcb4', snow: '#f1f5f9',
+  '3D legend': '#0f172a', 'dark panel': '#0b1220', 'dark card': '#142033', 'light panel': '#ffffff', 'light card': '#f1f5f9'};
+assert(contrast(LANDING_COLOR, LANDING_CASING) >= 3, 'the outline stands out from its casing');
+for (const [name, bg] of Object.entries(backgrounds)) {
+  const best = Math.max(contrast(LANDING_COLOR, bg), contrast(LANDING_CASING, bg));
+  assert(best >= 3, `landing area on ${name} (${bg}): ${best.toFixed(2)}:1`);
+}
+assert(contrast(LANDING_FILL, '#0b1220') >= 3 && contrast(LANDING_FILL, '#ffffff') >= 3, 'the tint colour itself reads on the dark and the light panels');
+for (const other of [LOS_COLOR, PHASE_COLORS.unknown, PHASE_COLORS.pad]) assert.notEqual(LANDING_COLOR, other, 'not the LOS pink nor a grey');
+console.log('PASS landing area colours: 2D and 3D alike, 3:1 on dark and light imagery and on light and dark panels');
 
 // ---- the view across the 2D/3D switch: zoom <-> camera distance at the same ground scale
 assert(Math.abs(metresPerPixel(0, 0) - 78271.517) < 0.01, "MapLibre's 512 px tiles");

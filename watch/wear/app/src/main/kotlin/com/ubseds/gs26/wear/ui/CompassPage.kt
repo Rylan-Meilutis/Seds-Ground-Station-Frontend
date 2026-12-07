@@ -329,7 +329,10 @@ fun CompassPage(
         if (showMap) {
             val markers = targets.mapNotNull { t ->
                 Compass.position(t, userPos)?.let {
-                    MapMarker(t.id, it, t.id == targets[selected].id, t.stale, predicted = t.predicted)
+                    MapMarker(
+                        t.id, it, t.id == targets[selected].id, t.stale,
+                        predicted = t.predicted, landing = Compass.isLandingTarget(t.id),
+                    )
                 }
             }
             MapLayer(

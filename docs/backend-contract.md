@@ -807,8 +807,13 @@ read where shown and otherwise ignored; null strings read as empty.
 dark outline, drogue `#38bdf8`, main `#22c55e`, landed `#a78bfa`, unknown
 `#64748b`. Predicted plan tracks use the same colours, dashed, 55 % opacity.
 LOS data is pink `#f472b6` (dashed path, hollow predicted-position ring,
-areas filled 15 % with a dashed outline). The plan landing ellipse is
-`#a78bfa`, dashed, 12 % fill. Search coverage: covered `#22c55e` 30 %,
+areas filled 15 % with a dashed outline). A landing area (a plan's or the
+live predictor's `landing_ellipse`, `landing_area` or `landing_zone`, and its
+`landing` marker; not a LOS prediction's, which stays pink) is lavender
+`#d8b4fe` over a dark `#0f172a` casing (the 2D outline is a 2 px dashed line on
+a 4.5 px casing; the point is lavender with a dark outline), its area tinted
+`#a855f7` at 22 % (25 % in 3D): on every imagery and on light and dark legend
+panels one of the pair keeps 3:1 (`tests/map-3d.test.mjs`). Search coverage: covered `#22c55e` 30 %,
 uncovered `#ef4444` 25 %, searcher tracks `#0ea5e9 #eab308 #ec4899 #14b8a6
 #f97316 #8b5cf6`.
 

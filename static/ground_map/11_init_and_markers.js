@@ -571,6 +571,7 @@ function setGroundMapPrefetchContext(tilesUrl, maxNativeZoom, rocketLat, rocketL
 // ---------------------------------------------------------------------------
 const MAP_OVERLAYS_SOURCE_ID = "gs26-map-overlays-source";
 const MAP_OVERLAYS_AREA_FILL_LAYER_ID = "gs26-map-overlays-area-fill";
+const MAP_OVERLAYS_AREA_CASING_LAYER_ID = "gs26-map-overlays-area-casing";
 const MAP_OVERLAYS_AREA_LINE_LAYER_ID = "gs26-map-overlays-area-line";
 const MAP_OVERLAYS_AREA_DASH_LAYER_ID = "gs26-map-overlays-area-dash";
 const MAP_OVERLAYS_TRACK_LAYER_ID = "gs26-map-overlays-track";
@@ -591,6 +592,11 @@ const MAP_OVERLAY_PHASE_COLORS = {
 };
 const MAP_OVERLAY_LOS_COLOR = "#f472b6";
 const MAP_OVERLAY_PLAN_AREA_COLOR = "#a78bfa";
+// The landing area (the plan's and the live predictor's ellipse and landing point), shared with the
+// 3D map (map-3d.js LANDING_*; tests/map-3d.test.mjs checks both and their contrast): a light
+// lavender outline and point over a dark casing (one of the two stands out on any imagery, light
+// or dark, and on the legends' light and dark panels), the area tinted in a deeper purple.
+const MAP_OVERLAY_LANDING_COLOR = "#d8b4fe", MAP_OVERLAY_LANDING_FILL = "#a855f7", MAP_OVERLAY_LANDING_CASING = "#0f172a";
 const MAP_OVERLAY_SEARCH_COVERED_COLOR = "#22c55e";
 const MAP_OVERLAY_SEARCH_UNCOVERED_COLOR = "#ef4444";
 const MAP_OVERLAY_SEARCHER_COLORS = ["#0ea5e9", "#eab308", "#ec4899", "#14b8a6", "#f97316", "#8b5cf6"];

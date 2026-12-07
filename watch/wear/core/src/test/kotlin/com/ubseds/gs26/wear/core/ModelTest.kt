@@ -284,6 +284,15 @@ class ModelTest {
 
     /** `predicted_target` vectors (CompassTests.swift checks the same ones). */
     @Test
+    fun landingTargets() {
+        assertTrue(Compass.isLandingTarget("landing_planned"))
+        assertTrue(Compass.isLandingTarget("landing"))
+        for (id in listOf("rocket", Compass.PREDICTED_ROCKET_ID, "ground_station", "rrls", "pad_landing")) {
+            assertFalse(id, Compass.isLandingTarget(id))
+        }
+    }
+
+    @Test
     fun predictedTargetVectors() {
         val v = Json.parseToJsonElement(vectorFile().readText()).jsonObject["predicted_target"]!!.jsonObject
         fun target(e: JsonElement) = Protocol.json.decodeFromJsonElement(Target.serializer(), e)

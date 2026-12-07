@@ -164,6 +164,14 @@ final class CompassTests: XCTestCase {
         }
     }
 
+    func testLandingTargets() {
+        XCTAssertTrue(Compass.isLandingTarget("landing_planned"))
+        XCTAssertTrue(Compass.isLandingTarget("landing"))
+        for id in ["rocket", Compass.predictedRocketId, "ground_station", "rrls", "pad_landing"] {
+            XCTAssertFalse(Compass.isLandingTarget(id), id)
+        }
+    }
+
     func testPredictedTargetRidesOnRocket() {
         XCTAssertTrue(Compass.wants("rocket_predicted", wanted: ["rocket"]))
         XCTAssertTrue(Compass.wants("rocket_predicted", wanted: []))

@@ -349,7 +349,7 @@ struct CompassPage: View {
             guard Compass.wants(t.id, wanted: wanted), let p = Compass.position(of: t, watch: user?.position)
             else { return nil }
             return MapMarker(id: t.id, position: p, selected: t.id == selected.id, stale: t.stale,
-                             predicted: t.predicted)
+                             predicted: t.predicted, landing: Compass.isLandingTarget(t.id))
         }
         let pivot = CGPoint(x: size.width / 2, y: size.height / 2 + centerOffsetY)
         let fit = fittedZoom(distanceM: selected.distanceM, user: user)
@@ -753,6 +753,9 @@ private struct HintText: View {
 extension Color {
     /// Loss-of-signal prediction pink (#f472b6), shared with the station map.
     static let predicted = Color(red: 244.0 / 255, green: 114.0 / 255, blue: 182.0 / 255)
+    /// The landing area's colours (the phone's map: `#d8b4fe` over `#0f172a`).
+    static let landing = Color(red: 216.0 / 255, green: 180.0 / 255, blue: 254.0 / 255)
+    static let landingCasing = Color(red: 15.0 / 255, green: 23.0 / 255, blue: 42.0 / 255)
     /// Secondary text on a map plate (lighter than `.secondary`, which is
     /// for black backgrounds).
     static let onPlateSecondary = Color(white: 0.82)

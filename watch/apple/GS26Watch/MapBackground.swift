@@ -10,6 +10,9 @@ struct MapMarker: Equatable {
     var stale: Bool
     /// The station's predicted position (no signal): a dashed pink ring.
     var predicted = false
+    /// A landing target (WatchCore `Compass.isLandingTarget`): a lavender
+    /// point with a dark outline, the landing area's colours on the phone's map.
+    var landing = false
 }
 
 /// What the map shows: centre, zoom, rotation (degrees clockwise; the
@@ -156,6 +159,17 @@ struct MapBackground: View {
     private static let wedgeHalfDeg = 28.0
 
     private func drawMarker(_ context: inout GraphicsContext, _ m: MapMarker, at: CGPoint) {
+        if m.landing {
+            // Lavender over a dark outline: one of the two stands out on any imagery.
+            let radius: CGFloat = m.selected ? 6 : 4.5
+            let outer = radius + 2
+            context.fill(Path(ellipseIn: CGRect(x: at.x - outer, y: at.y - outer, width: outer * 2, height: outer * 2)),
+                         with: .color(Color.landingCasing))
+            let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
+            context.fill(dot, with: .color(Color.landing.opacity(m.stale ? 0.6 : 1)))
+            if m.selected { context.stroke(dot, with: .color(.white), lineWidth: 1.5) }
+            return
+        }
         if m.predicted {
             // Hollow dashed ring: an estimate, not a fix.
             let radius: CGFloat = m.selected ? 7 : 5
@@ -207,7 +221,7 @@ struct MapBackground: View {
         arrowHead.addLine(to: point(length - head, half))
         arrowHead.addLine(to: point(length - head, -half))
         arrowHead.closeSubpath()
-        let fill: Color = marker.predicted ? .predicted : .white.opacity(marker.stale ? 0.6 : 1)
+        let fill: Color = marker.landing ? .landing : marker.predicted ? .predicted : .white.opacity(marker.stale ? 0.6 : 1)
         let outline = Color.black.opacity(0.6)
         if length > head + 8 {
             var shaft = Path()

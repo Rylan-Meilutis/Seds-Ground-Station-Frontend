@@ -69,7 +69,11 @@ export {markerStandHeight};
 /** A station's model (buildings.js stationModel) built with this view's three.js. */
 export const stationModel = (role, live = false) => stationModelWith(T, role, live);
 
-export const LOS_COLOR = '#f472b6', PLAN_ELLIPSE_COLOR = '#a78bfa', SWATH_COLOR = '#22c55e', UNCOVERED_COLOR = '#ef4444';
+export const LOS_COLOR = '#f472b6', SWATH_COLOR = '#22c55e', UNCOVERED_COLOR = '#ef4444';
+// The landing area (2D map: MAP_OVERLAY_LANDING_*): a light lavender outline, point and legend over a
+// dark casing or outline, the area tinted a deeper purple; one of the pair stands out on any imagery.
+export const LANDING_COLOR = '#d8b4fe', LANDING_FILL = '#a855f7', LANDING_CASING = '#0f172a';
+const isLanding = (overlay, e) => overlay?.kind !== 'los_prediction' && ['landing_ellipse', 'landing_area', 'landing_zone', 'landing'].includes(e?.kind);
 export const SEARCHER_COLORS = Object.freeze(['#0ea5e9', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#8b5cf6']);
 const VIEWS = new Set();
 /** The 3D tilt last used, so switching back to 3D keeps it (the 2D map has none). */
@@ -292,6 +296,7 @@ export function legendEntries(doc, overlays = [], atMs) {
   if (kinds.has('flight_plan')) rows.push({key: 'flight_plan', label: 'Predicted flight plan', color: PHASE_COLORS.boost, style: 'dashed'});
   if (kinds.has('los_prediction')) rows.push({key: 'los_prediction', label: 'Predicted: no signal', color: LOS_COLOR, style: 'dashed'});
   if (kinds.has('search_coverage')) rows.push({key: 'search_coverage', label: 'Search coverage', color: SWATH_COLOR, style: 'area'});
+  if ((Array.isArray(overlays) ? overlays : []).some(o => [...(o?.areas || []), ...(o?.markers || [])].some(e => isLanding(o, e)))) rows.push({key: 'landing_area', label: 'Landing area', color: LANDING_COLOR, fill: LANDING_FILL, style: 'area'});
   return rows.filter((r, i) => rows.findIndex(x => x.key === r.key) === i);
 }
 
@@ -304,7 +309,7 @@ export function overlayStyle(overlay, element = {}, index = 0) {
     if (element.kind === 'uncovered') return {color: UNCOVERED_COLOR, fill: 0.25, dashed: false, opacity: 0.9};
     return {color: SEARCHER_COLORS[index % SEARCHER_COLORS.length], opacity: 1, dashed: false};
   }
-  if (element.kind === 'landing_ellipse') return {color: PLAN_ELLIPSE_COLOR, fill: 0.12, dashed: true, opacity: 0.9};
+  if (isLanding(overlay, element)) return element.kind === 'landing' ? {color: LANDING_COLOR, opacity: 1, dashed: false, outline: LANDING_CASING} : {color: LANDING_COLOR, fillColor: LANDING_FILL, fill: 0.25, dashed: true, opacity: 1};
   const predicted = overlay?.predicted !== false || element.style === 'predicted';
   return {color: phaseColor(element.phase), opacity: predicted ? PREDICTED_OPACITY : 1, dashed: predicted};
 }
@@ -984,9 +989,9 @@ export class Map3dView {
       each('area', areas, area => this.addArea(area, overlayStyle(overlay, area), overlay));
       each('marker', markers, m => {
         if (!validLatLon(m?.lat_deg, m?.lon_deg)) return;
-        const style = overlayStyle(overlay, m), fill = m.kind === 'apogee' ? PHASE_COLORS.apogee : overlay.kind === 'flight_plan' && m.kind === 'landing' ? PLAN_ELLIPSE_COLOR : style.color;
+        const style = overlayStyle(overlay, m), fill = m.kind === 'apogee' ? PHASE_COLORS.apogee : style.color;
         const label = overlay.kind === 'los_prediction' ? `Predicted: no signal · ${m.label || m.kind}` : (m.label || m.kind);
-        this.addMarker(this.overlayGroup, m.lat_deg, m.lon_deg, m.kind === 'landing' ? null : m.alt_msl_m, fill, label, {ring: style.ring || overlay.predicted !== false && m.kind !== 'last_fix', outline: m.kind === 'apogee' ? '#0f172a' : null, name: `overlay-marker-${m.kind}`});
+        this.addMarker(this.overlayGroup, m.lat_deg, m.lon_deg, m.kind === 'landing' ? null : m.alt_msl_m, fill, label, {ring: !style.outline && (style.ring || overlay.predicted !== false && m.kind !== 'last_fix'), outline: m.kind === 'apogee' ? '#0f172a' : style.outline, name: `overlay-marker-${m.kind}`});
       });
       if (overlay.label) this.markers.push({position: this.firstOverlayPosition(overlay), label: overlay.label, color: overlay.kind === 'los_prediction' ? LOS_COLOR : '#e2e8f0'});
     });
@@ -1011,7 +1016,7 @@ export class Map3dView {
     const pos = ring.flatMap(l => [l[0], this.heightAt(l[0], l[2]) + 4, l[2]]);
     if (faces.length) {
       const g = new T.BufferGeometry();g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));g.setIndex(faces.flat());
-      const fill = new T.Mesh(g, new T.MeshBasicMaterial({color: color(style.color), transparent: true, opacity: style.fill ?? 0.15, depthWrite: false, side: T.DoubleSide}));
+      const fill = new T.Mesh(g, new T.MeshBasicMaterial({color: color(style.fillColor || style.color), transparent: true, opacity: style.fill ?? 0.15, depthWrite: false, side: T.DoubleSide}));
       fill.name = `overlay-area-${area.kind}`;fill.userData = {overlay: overlay.id, kind: area.kind};fill.renderOrder = 2;this.overlayGroup.add(fill);
     }
     const outline = makeLine([...pos, ...pos.slice(0, 3)], {color: style.color, opacity: style.opacity ?? 0.9, dashed: style.dashed});outline.name = `overlay-outline-${area.kind}`;this.overlayGroup.add(outline);
@@ -1083,7 +1088,7 @@ export class Map3dView {
     this.legend.replaceChildren(...rows.map(r => {
       const item = document.createElement('span');item.setAttribute('role', 'listitem');item.dataset.key = r.key;item.style.cssText = 'display:inline-flex;align-items:center;gap:5px;white-space:nowrap';
       const sw = document.createElement('span');
-      sw.style.cssText = r.style === 'marker' ? `width:9px;height:9px;border-radius:50%;background:${r.color};border:2px solid #0f172a;box-shadow:0 0 0 1px #fff` : r.style === 'area' ? `width:12px;height:9px;background:${r.color}4d;border:1px solid ${r.color}` : `width:16px;height:0;border-top:3px ${r.style === 'dashed' ? 'dashed' : 'solid'} ${r.color}`;
+      sw.style.cssText = r.style === 'marker' ? `width:9px;height:9px;border-radius:50%;background:${r.color};border:2px solid #0f172a;box-shadow:0 0 0 1px #fff` : r.style === 'area' ? `width:12px;height:9px;background:${r.fill || r.color}${r.fill ? '80' : '4d'};border:1px solid ${r.color};box-shadow:0 0 0 1px #0f172a` : `width:16px;height:0;border-top:3px ${r.style === 'dashed' ? 'dashed' : 'solid'} ${r.color}`;
       item.append(sw, document.createTextNode(r.label));return item;
     }));
     this.legend.style.display = rows.length ? 'flex' : 'none';

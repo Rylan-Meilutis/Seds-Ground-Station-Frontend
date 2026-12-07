@@ -41,6 +41,11 @@ data class MapMarker(
     val stale: Boolean,
     /** The station's predicted position (no signal): a dashed pink ring. */
     val predicted: Boolean = false,
+    /**
+     * A landing target (core `Compass.isLandingTarget`): a lavender point with
+     * a dark outline, the landing area's colours on the phone's map.
+     */
+    val landing: Boolean = false,
 )
 
 /**
@@ -149,7 +154,19 @@ private val UserBlue = Color(0xFF4FC3F7)
 /** The dot while it shows the phone's location (the watch has no fix). */
 private val PhoneGrey = Color(0xFF9E9E9E)
 
+/** The landing area's colours (the phone's map: `#d8b4fe` over `#0f172a`). */
+internal val Landing = Color(0xFFD8B4FE)
+private val LandingCasing = Color(0xFF0F172A)
+
 private fun DrawScope.drawMarker(m: MapMarker, at: Offset) {
+    if (m.landing) {
+        // Lavender over a dark outline: one of the two stands out on any imagery.
+        val radius = (if (m.selected) 6f else 4.5f).dp.toPx()
+        drawCircle(LandingCasing, radius + 2.dp.toPx(), at)
+        drawCircle(if (m.stale) Landing.copy(alpha = 0.6f) else Landing, radius, at)
+        if (m.selected) drawCircle(Color.White, radius, at, style = Stroke(1.5.dp.toPx()))
+        return
+    }
     if (m.predicted) {
         // Hollow dashed ring: an estimate, not a fix.
         val ring = (if (m.selected) 7 else 5).dp.toPx()
@@ -207,6 +224,7 @@ private fun DrawScope.directionCue(user: Offset, target: Offset?, view: MapView,
         close()
     }
     val color = when {
+        marker.landing -> Landing
         marker.predicted -> Predicted
         marker.stale -> Color.White.copy(alpha = 0.6f)
         else -> Color.White

@@ -47,7 +47,7 @@ test('normalisation keeps valid parts, drops invalid points and repeated ring cl
  assert.equal(vm.runInContext('normalizeMapOverlays([{id:"a"},{id:"a"},null,{id:"b"}]).length',c),2);
 });
 
-test('flight-plan overlay: phase colours, dashed and lighter tracks, purple dashed landing ellipse',()=>{
+test('flight-plan overlay: phase colours, dashed and lighter tracks, a lavender dashed landing ellipse over a dark casing',()=>{
  const c=runtime();c.plan=plan;
  const {collection,labels}=JSON.parse(JSON.stringify(vm.runInContext('mapOverlayFeatureCollection(normalizeMapOverlays([plan.overlay]))',c)));
  const tracks=collection.features.filter(f=>f.properties.role==='ov-track');
@@ -57,7 +57,13 @@ test('flight-plan overlay: phase colours, dashed and lighter tracks, purple dash
  // GeoJSON is lon,lat.
  assert.equal(tracks[0].geometry.coordinates[0][0],plan.overlay.tracks[0].points[0][1]);
  const area=collection.features.find(f=>f.properties.role==='ov-area');
- assert.equal(area.properties.color,'#a78bfa');assert.equal(area.properties.fillOpacity,0.12);assert.equal(area.properties.dashed,true);
+ assert.equal(area.properties.color,'#d8b4fe');assert.equal(area.properties.fillColor,'#a855f7');assert.equal(area.properties.casing,'#0f172a');
+ assert.equal(area.properties.fillOpacity,0.22);assert.equal(area.properties.dashed,true);
+ const landing=collection.features.find(f=>f.properties.kind==='landing');
+ assert.equal(landing.properties.fill,'#d8b4fe');assert.equal(landing.properties.color,'#0f172a');assert.equal(landing.properties.fillOpacity,1);
+ // The casing is drawn under the outline (its own layer, before the outline's).
+ const ids=vm.runInContext('mapOverlayLayerSpecs()',c).map(l=>l.id);
+ assert(ids.indexOf('gs26-map-overlays-area-casing')>=0&&ids.indexOf('gs26-map-overlays-area-casing')<ids.indexOf('gs26-map-overlays-area-dash'));
  const ring=area.geometry.coordinates[0];assert.deepEqual(ring[0],ring[ring.length-1],'GeoJSON polygons are closed');
  const apogee=collection.features.find(f=>f.properties.kind==='apogee');
  assert.equal(apogee.properties.fill,'#ffffff');assert.equal(apogee.properties.color,'#111827');

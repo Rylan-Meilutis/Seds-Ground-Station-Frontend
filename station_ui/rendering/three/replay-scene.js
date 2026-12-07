@@ -280,6 +280,8 @@ export function mountReplayCanvas(T,SoftwareRenderer,container,mode,onStatus=()=
 // shared flight-plan contract (docs/recorded-vehicle-replay.md, "Flight state").
 // The vehicle always comes from the station geometry; nothing here names one.
 export const FLIGHT_PHASES=['pad','boost','coast','drogue','main','landed'];
+// The landing area as on the Map tab (map-3d.js LANDING_COLOR / LANDING_FILL): a lavender outline and point, a purple tint.
+const LANDING_COLOR='#d8b4fe',LANDING_FILL='#a855f7';
 export const PHASE_COLORS={pad:'#94a3b8',boost:'#f97316',coast:'#facc15',apogee:'#ffffff',drogue:'#38bdf8',main:'#22c55e',landed:'#a78bfa',unknown:'#64748b'};
 // FLIGHT_STATE numbers (network values plus the FC's detailed values).
 export const FLIGHT_STATE_NAMES=['Startup','Idle','PreFill','FillTest','NitrogenFill','NitrousFill','Armed','Launch','Ascent','Coast','Apogee','Descent','Reefing','Landed','Recovery','Aborted','InFlight'];
@@ -384,10 +386,10 @@ export function overlayGeometry(overlays,origin,heightAt=()=>0,offset=0){
    if(points.length<2)continue;
    out.tracks.push({id:String(track.id??''),phase:track.phase||'unknown',label:String(track.label||overlay.label||''),overlay:String(overlay.id??''),color:los?'#f472b6':PHASE_COLORS[track.phase]||PHASE_COLORS.unknown,dashed:predicted||track.style==='predicted',opacity:predicted?.55:1,points});
   }
-  for(const m of (Array.isArray(overlay.markers)?overlay.markers:[]).slice(0,32)){const p=m&&local(m.lat_deg,m.lon_deg,m.kind==='apogee'?m.alt_msl_m:null);if(p)out.markers.push({id:String(m.id??''),kind:m.kind||'event',label:String(m.label||''),color:los?'#f472b6':m.kind==='apogee'?PHASE_COLORS.apogee:m.kind==='landing'?PHASE_COLORS.landed:'#e2e8f0',position:p});}
+  for(const m of (Array.isArray(overlay.markers)?overlay.markers:[]).slice(0,32)){const p=m&&local(m.lat_deg,m.lon_deg,m.kind==='apogee'?m.alt_msl_m:null);if(p)out.markers.push({id:String(m.id??''),kind:m.kind||'event',label:String(m.label||''),color:los?'#f472b6':m.kind==='apogee'?PHASE_COLORS.apogee:m.kind==='landing'?LANDING_COLOR:'#e2e8f0',position:p});}
   for(const a of (Array.isArray(overlay.areas)?overlay.areas:[]).slice(0,16)){
    const ring=(Array.isArray(a?.polygon)?a.polygon:[]).slice(0,72).map(p=>Array.isArray(p)?local(p[0],p[1],null):null).filter(Boolean);
-   if(ring.length<3)continue;out.areas.push({id:String(a.id??''),kind:a.kind||'area',label:String(a.label||''),color:los?'#f472b6':a.kind==='landing_ellipse'?PHASE_COLORS.landed:a.kind==='search_swath'?'#22c55e':a.kind==='uncovered'?'#ef4444':'#a78bfa',fill:los?.15:a.kind==='landing_ellipse'?.12:a.kind==='search_swath'?.3:.25,ring});
+   if(ring.length<3)continue;out.areas.push({id:String(a.id??''),kind:a.kind||'area',label:String(a.label||''),color:los?'#f472b6':a.kind==='landing_ellipse'?LANDING_COLOR:a.kind==='search_swath'?'#22c55e':a.kind==='uncovered'?'#ef4444':'#a78bfa',fillColor:!los&&a.kind==='landing_ellipse'?LANDING_FILL:null,fill:los?.15:a.kind==='landing_ellipse'?.25:a.kind==='search_swath'?.3:.25,ring});
   }
  }
  return out;
@@ -420,7 +422,7 @@ export function buildOverlayGroup(T,overlays,origin,heightAt,offset=0){
   const ring=a.ring.map(p=>[p[0],p[1]+.6,p[2]]),outline=lineSegmentsFrom(T,[...ring,ring[0]],{color:hexColor(T,a.color),dashed:true,opacity:.9});outline.name='OverlayAreaOutline';outline.userData={kind:a.kind};group.add(outline);
   const c=ring.reduce((s,p)=>add(s,p,1/ring.length),[0,0,0]),pos=[];for(let i=0;i<ring.length;i++){const b=ring[(i+1)%ring.length];pos.push(...c,...ring[i],...b);}
   const geom=new T.BufferGeometry();geom.setAttribute('position',new T.Float32BufferAttribute(pos,3));geom.computeVertexNormals();
-  const fill=new T.Mesh(geom,new T.MeshBasicMaterial({color:hexColor(T,a.color),transparent:true,opacity:a.fill,side:T.DoubleSide,depthWrite:false}));fill.name='OverlayAreaFill';fill.userData={kind:a.kind,overlayArea:true};group.add(fill);
+  const fill=new T.Mesh(geom,new T.MeshBasicMaterial({color:hexColor(T,a.fillColor||a.color),transparent:true,opacity:a.fill,side:T.DoubleSide,depthWrite:false}));fill.name='OverlayAreaFill';fill.userData={kind:a.kind,overlayArea:true};group.add(fill);
  }
  for(const m of g.markers){
   const marker=new T.Mesh(new T.SphereGeometry(1,12,8),new T.MeshBasicMaterial({color:hexColor(T,m.color),transparent:true,opacity:.75}));marker.name='OverlayMarker';marker.position.set(...m.position);marker.userData={kind:m.kind,scaleWithDistance:.006};group.add(marker);
