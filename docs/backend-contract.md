@@ -579,8 +579,9 @@ The command vocabulary is backend-defined (`layout.actions_tab`,
 
 DAQ DAC output limit: the limit is at the P10 connector. `GET /api/daq/dac`
 serves `connector_range_v` (currently 0.10-2.00 V), `buffer_gain` (connector
-volts per DAC-pin volt, currently 2) and `dac_pin_range_v` (derived:
-connector range / gain, currently 0.05-1.00 V); the UI reads them from there
+volts per DAC-pin volt, currently 1: the DAQ hardware is unreworked, so P10
+follows the DAC pin) and `dac_pin_range_v` (derived: connector range / gain,
+currently 0.10-2.00 V); the UI reads them from there, never assumes a gain,
 and every request is in connector volts. `POST /api/daq/dac/config` and
 `/preview` refuse a voltage request outside that limit (DC: offset;
 otherwise offset +/- amplitude) with `400 {"error": "..."}` naming the

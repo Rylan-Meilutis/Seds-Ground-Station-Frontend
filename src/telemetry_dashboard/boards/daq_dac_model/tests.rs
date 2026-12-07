@@ -4,7 +4,7 @@ const STATUS: &str = r#"{
       "allowed": false,
       "refusal": "Flight state is Fill; DAC output is allowed only in Startup or Idle.",
       "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
-      "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.05, 1.0],
+      "any_active": true, "buffer_gain": 1.0, "dac_pin_range_v": [0.1, 2.0],
       "connector_range_v": [0.1, 2.0],
       "channels": [{"channel": 0, "label": "OUT1 -> P10 pin 5 (PA5, DAC1 OUT2)",
         "desired": {"channel": 0, "waveform": "sine", "amplitude_v": 1.0, "offset_v": 2.0,

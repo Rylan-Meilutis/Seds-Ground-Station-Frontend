@@ -4,7 +4,7 @@ fn status() -> DacStatus {
     serde_json::from_value(serde_json::json!({
         "allowed": false, "refusal": "Flight state is Fill; DAC output is allowed only in Startup or Idle.",
         "flight_state": "Fill", "daq_flight_state": 3, "status_age_ms": 420, "status_fresh": true,
-        "any_active": true, "buffer_gain": 2.0, "dac_pin_range_v": [0.05, 1.0], "connector_range_v": [0.1, 2.0],
+        "any_active": true, "buffer_gain": 1.0, "dac_pin_range_v": [0.1, 2.0], "connector_range_v": [0.1, 2.0],
         "channels": [{"channel": 0, "label": "OUT1 -> P10 pin 5 (PA5, DAC1 OUT2)", "active": true, "waveform": "staircase", "amplitude_v": 1.0,
             "offset_v": 2.0, "steps": 8, "dwell_ms": 500, "clamped": ["dwell"], "output_v": 2.5,
             "readback_v": 2.49, "last_result": "ok", "disable_reason": "none", "sequence": 17}],
@@ -39,7 +39,7 @@ fn active_banner_and_refusal_render_with_disable_still_enabled() {
     );
     assert!(html.contains("Flight state is Fill"));
     assert!(
-        html.contains("Reachable at P10: 0.10 to 2.00 V (DAC pin 0.05 to 1.00 V"),
+        html.contains("Reachable at P10: 0.10 to 2.00 V (DAC pin 0.10 to 2.00 V"),
         "{html}"
     );
     assert!(html.contains("DAQ status 0.4 s old"));
