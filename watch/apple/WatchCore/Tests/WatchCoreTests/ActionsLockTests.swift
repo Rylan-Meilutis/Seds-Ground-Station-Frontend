@@ -116,6 +116,49 @@ final class ActionsLockTests: XCTestCase {
         XCTAssertTrue(ActionGridShape.ladder.allSatisfy { $0.columns == 2 })
     }
 
+    func testAnOddLastButtonSpansBothColumnsAtTheRowHeight() {
+        let w = 180.0
+        let sp = ActionTileMetrics.spacing
+        let half = (w - sp) / 2
+        // Even pages: full rows of two, equal halves.
+        for count in [2, 4, 6] {
+            let grid = ActionGridLayout.of(shape: .sixUp, count: count, height: 128)
+            let cells = grid.rowCells(count: count)
+            XCTAssertEqual(cells, stride(from: 0, to: count, by: 2).map { [$0, $0 + 1] }, "\(count)")
+            for tile in grid.tiles(x: 0, y: 0, width: w, count: count) {
+                XCTAssertEqual(tile.width, half, accuracy: 1e-9, "\(count)")
+            }
+        }
+        // Odd pages: the last button alone in its row, full width, as tall as the others.
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 3, height: 128).rowCells(count: 3), [[0, 1], [2]])
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 5, height: 128).rowCells(count: 5), [[0, 1], [2, 3], [4]])
+        XCTAssertEqual(ActionGridLayout.of(shape: .fourUp, count: 3, height: 128).rowCells(count: 3), [[0, 1], [2]])
+        let odd: [(ActionGridShape, Int)] = [(.sixUp, 3), (.sixUp, 5), (.fourUp, 3)]
+        for (shape, count) in odd {
+            let grid = ActionGridLayout.of(shape: shape, count: count, height: 128)
+            let tiles = grid.tiles(x: 4, y: 10, width: w, count: count)
+            XCTAssertEqual(tiles.count, count)
+            let last = tiles[count - 1]
+            XCTAssertEqual(last.x, 4, accuracy: 1e-9)
+            XCTAssertEqual(last.width, w, accuracy: 1e-9)
+            XCTAssertEqual(last.height, tiles[0].height, accuracy: 1e-9)
+            XCTAssertEqual(last.height, grid.rowHeight, accuracy: 1e-9)
+            XCTAssertEqual(last.maxY, 10 + 128, accuracy: 1e-9)
+            for tile in tiles.dropLast() { XCTAssertEqual(tile.width, half, accuracy: 1e-9) }
+            for (a, b) in zip(tiles, tiles.dropFirst()) where a.y == b.y { XCTAssertEqual(b.x - a.maxX, sp, accuracy: 1e-9) }
+            // Its name gets the full width's room.
+            XCTAssertEqual(grid.textWidth(width: w, perRow: 1), w - 2 * ActionTileMetrics.textInset, accuracy: 1e-9)
+            XCTAssertEqual(grid.textWidth(width: w), half - 2 * ActionTileMetrics.textInset, accuracy: 1e-9)
+        }
+        // A lone button (its own one-column layout) and none.
+        let one = ActionGridLayout.of(shape: .sixUp, count: 1, height: 128)
+        XCTAssertEqual(one.rowCells(count: 1), [[0]])
+        XCTAssertEqual(one.tiles(x: 0, y: 0, width: w, count: 1).first?.width ?? 0, w, accuracy: 1e-9)
+        XCTAssertEqual(ActionGridLayout.of(shape: .sixUp, count: 0, height: 128).rowCells(count: 0), [])
+        // Never more than the grid holds.
+        XCTAssertEqual(ActionGridLayout.of(shape: .fourUp, count: 4, height: 128).rowCells(count: 7), [[0, 1], [2, 3]])
+    }
+
     /// Apple Watch screens (points) and safe insets SwiftUI has reported:
     /// the `compass_layout` sizes (41, 45, 46, 49 mm) plus 42 mm (Series 10)
     /// and the 40 / 44 mm watches that run watchOS 10. The last row is the
@@ -228,6 +271,13 @@ final class ActionsLockTests: XCTestCase {
                             XCTAssertEqual(layout.tiles.last?.maxY ?? 0, layout.grid.maxY, accuracy: 1e-9, at)
                             XCTAssertEqual(layout.tiles[0].width, layout.tiles[1].width, accuracy: 1e-9, at)
                             XCTAssertLessThan(layout.tiles[0].width, layout.grid.width / 2, at)
+                        }
+                        if count > 1 && count % 2 == 1 {
+                            // An odd last button: both columns, the same row height.
+                            let last = layout.tiles[count - 1]
+                            XCTAssertEqual(last.x, layout.grid.x, accuracy: 1e-9, at)
+                            XCTAssertEqual(last.width, layout.grid.width, accuracy: 1e-9, at)
+                            XCTAssertEqual(last.height, layout.tiles[0].height, accuracy: 1e-9, at)
                         }
                         if count == 1 {
                             // A lone Abort: full width, as tall as a row of a

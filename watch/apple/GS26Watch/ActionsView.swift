@@ -32,7 +32,8 @@ struct ActionsGrid: View {
     let actions: [PageAction]
     /// The Actions tab's grid for this screen, filling the available height
     /// (WatchCore `ActionGridLayout`: a short last screen has fewer, taller
-    /// rows; a lone Abort is one large full-width button, centred); nil
+    /// rows; an odd last button spans both columns; a lone Abort is one
+    /// large full-width button, centred); nil
     /// gives fixed rows (cards inside a scroll view).
     var shape: ActionGridShape? = nil
     /// The grid is on screen; leaving it closes an open confirm step.
@@ -101,8 +102,9 @@ struct ActionsGrid: View {
     /// The buttons fill the area in the watch's grid (WatchCore
     /// `ActionGridLayout`): rows all the same height, never below one line's
     /// row, so a name can never push a row into the next. A short last
-    /// screen has fewer, taller rows that still reach the bottom of the area
-    /// (an odd button leaves its neighbour's cell empty). A lone button
+    /// screen has fewer, taller rows that still reach the bottom of the area;
+    /// an odd last button spans both columns at the same row height
+    /// (`ActionGridLayout.rowCells`), so no cell is left empty. A lone button
     /// (Abort) is full width and as tall as a row of a two-row grid, centred:
     /// large, not the whole screen. Each name's font size comes from WatchCore
     /// `ActionTileText` for the button's real width and lines.
@@ -110,22 +112,20 @@ struct ActionsGrid: View {
         GeometryReader { geo in
             let grid = ActionGridLayout.of(shape: shape, count: actions.count, height: Double(geo.size.height))
             let width = Double(geo.size.width)
+            let rows = grid.rowCells(count: actions.count)
             VStack(spacing: Self.spacing) {
-                ForEach(0..<grid.rows, id: \.self) { row in
+                ForEach(0..<rows.count, id: \.self) { row in
+                    let cells = rows[row]
                     HStack(spacing: Self.spacing) {
-                        ForEach(0..<grid.columns, id: \.self) { column in
-                            let index = row * grid.columns + column
-                            if index < actions.count {
-                                let action = actions[index]
-                                let state = buttonState(action, fresh: fresh)
-                                let text = ActionTileText.tile(action.label, room: grid.textWidth(width: width),
-                                                               lines: grid.lines, locked: state.locked)
-                                ActionTile(action: action, state: state, lines: grid.lines, scale: text.scale,
-                                           badge: text.badge) {
-                                    tap(action, fresh: fresh)
-                                }
-                            } else {
-                                Color.clear
+                        ForEach(cells, id: \.self) { index in
+                            let action = actions[index]
+                            let state = buttonState(action, fresh: fresh)
+                            let text = ActionTileText.tile(action.label,
+                                                           room: grid.textWidth(width: width, perRow: cells.count),
+                                                           lines: grid.lines, locked: state.locked)
+                            ActionTile(action: action, state: state, lines: grid.lines, scale: text.scale,
+                                       badge: text.badge) {
+                                tap(action, fresh: fresh)
                             }
                         }
                     }

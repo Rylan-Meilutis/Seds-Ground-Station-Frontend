@@ -137,8 +137,9 @@ private val Ok = Color(0xFF66BB6A)
  * step (Confirm live at once), and the send passes `commandGate` locked or not.
  *
  * [shape]: the Actions tab's grid for this screen, filling its area (core
- * `ActionGridLayout`: a short last screen has fewer, taller rows; a lone
- * Abort is one large full-width button, centred, not the whole screen); null
+ * `ActionGridLayout`: a short last screen has fewer, taller rows; an odd
+ * last button spans both columns; a lone Abort is one large full-width
+ * button, centred, not the whole screen); null
  * lays the buttons out in rows of
  * [LIST_ROW_HEIGHT] (dashboard and cards, inside a scrolling list).
  */
@@ -243,25 +244,24 @@ fun ActionsGrid(actions: List<PageAction>, ctx: PageActions, active: Boolean, sh
             // The buttons fill the area in the watch's grid (core
             // `ActionGridLayout`): rows all the same height, never below one
             // line's row, so a name never pushes into the next; a short last
-            // screen has fewer, taller rows down to the bottom of the area; a
+            // screen has fewer, taller rows down to the bottom of the area; an
+            // odd last button spans both columns at the same row height
+            // (`ActionGridLayout.rowCells`), leaving no empty cell; a
             // lone Abort is full width, as tall as a row of a two-row grid,
             // centred. Each name's size comes from core `ActionTileText` for
             // the button's real width and lines.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val grid = ActionGridLayout.of(shape, actions.size, maxHeight.value.toDouble())
-                val room = grid.textWidth(maxWidth.value.toDouble())
+                val width = maxWidth.value.toDouble()
                 Column(Modifier.fillMaxWidth().padding(top = grid.top.dp), verticalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
-                    for (row in 0 until grid.rows) {
+                    for (cells in grid.rowCells(actions.size)) {
+                        val room = grid.textWidth(width, cells.size)
                         Row(Modifier.fillMaxWidth().height(grid.rowHeight.dp), horizontalArrangement = Arrangement.spacedBy(GRID_SPACING)) {
-                            for (column in 0 until grid.columns) {
-                                val action = actions.getOrNull(row * grid.columns + column)
-                                if (action != null) {
-                                    val state = ctx.state(action)
-                                    val text = ActionTileText.tile(action.title, room, grid.lines, state.locked)
-                                    ActionTile(action, state, Modifier.weight(1f).fillMaxHeight(), grid.lines, text) { tap(action) }
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                            for (index in cells) {
+                                val action = actions[index]
+                                val state = ctx.state(action)
+                                val text = ActionTileText.tile(action.title, room, grid.lines, state.locked)
+                                ActionTile(action, state, Modifier.weight(1f).fillMaxHeight(), grid.lines, text) { tap(action) }
                             }
                         }
                     }
@@ -447,6 +447,7 @@ private fun ResultText(result: ActionResult) {
  * 2 x 3 where its rows hold two lines of a name (213 and 227 dp), else 2 x 2
  * (core `ActionGridArea`); names wrap at spaces, and only one that still
  * does not fit shrinks slightly. A short last screen has fewer, taller rows;
+ * an odd last button spans both columns (full width, same row height);
  * a lone Abort is one large full-width button, not the whole screen. More actions, or the next section, are on the next screen
  * (vertical pager: rotary input or swipe). Nothing is drawn over anything
  * else (core `ActionsTabLayout`). Logic: core `actionGridPages`,

@@ -171,9 +171,11 @@ public struct ActionGridArea: Equatable {
 /// the rows the screen uses (never below `ActionTileMetrics.rowHeight`). A
 /// full screen has the grid's rows; a short last screen has fewer, taller
 /// rows that still reach down to just above the page dots (the buttons
-/// grow, no empty space under them). A screen with a single button (Abort
-/// on the Safety screen) gets one full-width button as tall as a row of a
-/// two-row grid, centred in the area: large, not the whole screen.
+/// grow, no empty space under them). An odd last button spans both columns
+/// (full width, the same row height), so no cell is left empty. A screen
+/// with a single button (Abort on the Safety screen) gets one full-width
+/// button as tall as a row of a two-row grid, centred in the area: large,
+/// not the whole screen.
 public struct ActionGridLayout: Equatable {
     public var columns: Int
     public var rows: Int
@@ -204,20 +206,34 @@ public struct ActionGridLayout: Equatable {
         return ActionGridLayout(columns: columns, rows: rows, rowHeight: max(minRow, fill))
     }
 
+    /// The buttons of each row (indices into the screen's `count` buttons,
+    /// reading order): full rows of `columns`, then a short last row (an odd
+    /// button) whose buttons share the full width.
+    public func rowCells(count: Int) -> [[Int]] {
+        let cols = max(1, columns)
+        let shown = max(0, min(count, cols * rows))
+        return stride(from: 0, to: shown, by: cols).map { Array($0..<min($0 + cols, shown)) }
+    }
+
     /// The buttons' rectangles in an area starting at (`x`, `y`), `width`
-    /// wide, in reading order.
+    /// wide, in reading order. Every row is `rowHeight` tall; a short last
+    /// row's buttons widen to fill it.
     public func tiles(x: Double, y: Double, width: Double, count: Int) -> [LayoutRect] {
         let spacing = ActionTileMetrics.spacing
-        let w = max(0, (width - spacing * Double(columns - 1)) / Double(columns))
-        return (0..<min(count, columns * rows)).map { i in
-            LayoutRect(x: x + Double(i % columns) * (w + spacing), y: y + top + Double(i / columns) * (rowHeight + spacing),
-                       width: w, height: rowHeight)
+        return rowCells(count: count).enumerated().flatMap { row, cells -> [LayoutRect] in
+            let n = Double(cells.count)
+            let w = max(0, (width - spacing * (n - 1)) / n)
+            return cells.indices.map { k in
+                LayoutRect(x: x + Double(k) * (w + spacing), y: y + top + Double(row) * (rowHeight + spacing),
+                           width: w, height: rowHeight)
+            }
         }
     }
 
-    /// Width a name may take in one of these buttons, `width` the area's.
-    public func textWidth(width: Double) -> Double {
-        let cols = Double(max(1, columns))
+    /// Width a name may take in one of these buttons, `width` the area's,
+    /// in a row of `perRow` buttons (nil: a full row of `columns`).
+    public func textWidth(width: Double, perRow: Int? = nil) -> Double {
+        let cols = Double(max(1, perRow ?? columns))
         return max(0, (width - ActionTileMetrics.spacing * (cols - 1)) / cols - 2 * ActionTileMetrics.textInset)
     }
 }

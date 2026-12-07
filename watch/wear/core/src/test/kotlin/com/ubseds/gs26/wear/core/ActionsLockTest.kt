@@ -112,6 +112,46 @@ class ActionsLockTest {
         assertTrue(ActionGridShape.LADDER.all { it.columns == 2 })
     }
 
+    @Test
+    fun anOddLastButtonSpansBothColumnsAtTheRowHeight() {
+        val w = 180.0
+        val sp = ActionTileMetrics.SPACING
+        val half = (w - sp) / 2
+        // Even pages: full rows of two, equal halves.
+        for (count in listOf(2, 4, 6)) {
+            val grid = ActionGridLayout.of(ActionGridShape.SIX_UP, count, 107.0)
+            assertEquals("$count", (0 until count step 2).map { listOf(it, it + 1) }, grid.rowCells(count))
+            for (t in grid.tiles(0.0, 0.0, w, count)) assertEquals("$count", half, t.width, 1e-9)
+        }
+        // Odd pages: the last button alone in its row, full width, as tall as the others.
+        assertEquals(listOf(listOf(0, 1), listOf(2)), ActionGridLayout.of(ActionGridShape.SIX_UP, 3, 107.0).rowCells(3))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3), listOf(4)), ActionGridLayout.of(ActionGridShape.SIX_UP, 5, 107.0).rowCells(5))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), ActionGridLayout.of(ActionGridShape.FOUR_UP, 3, 107.0).rowCells(3))
+        for ((shape, count) in listOf(ActionGridShape.SIX_UP to 3, ActionGridShape.SIX_UP to 5, ActionGridShape.FOUR_UP to 3)) {
+            val grid = ActionGridLayout.of(shape, count, 107.0)
+            val tiles = grid.tiles(4.0, 10.0, w, count)
+            assertEquals(count, tiles.size)
+            val last = tiles.last()
+            assertEquals(4.0, last.x, 1e-9)
+            assertEquals(w, last.width, 1e-9)
+            assertEquals(tiles[0].height, last.height, 1e-9)
+            assertEquals(grid.rowHeight, last.height, 1e-9)
+            assertEquals(10.0 + 107.0, last.maxY, 1e-9)
+            for (t in tiles.dropLast(1)) assertEquals(half, t.width, 1e-9)
+            for ((a, b) in tiles.zipWithNext()) if (a.y == b.y) assertEquals(sp, b.x - a.maxX, 1e-9)
+            // Its name gets the full width's room.
+            assertEquals(w - 2 * ActionTileMetrics.TEXT_INSET, grid.textWidth(w, 1), 1e-9)
+            assertEquals(half - 2 * ActionTileMetrics.TEXT_INSET, grid.textWidth(w), 1e-9)
+        }
+        // A lone button (its own one-column layout) and none.
+        val one = ActionGridLayout.of(ActionGridShape.SIX_UP, 1, 107.0)
+        assertEquals(listOf(listOf(0)), one.rowCells(1))
+        assertEquals(w, one.tiles(0.0, 0.0, w, 1).single().width, 1e-9)
+        assertEquals(emptyList<List<Int>>(), ActionGridLayout.of(ActionGridShape.SIX_UP, 0, 107.0).rowCells(0))
+        // Never more than the grid holds.
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), ActionGridLayout.of(ActionGridShape.FOUR_UP, 4, 107.0).rowCells(7))
+    }
+
     /** Round Wear OS screens (dp): the `compass_layout` sizes in watch/test-vectors.json. */
     private val screens = listOf(192.0, 213.0, 227.0)
 
@@ -186,6 +226,13 @@ class ActionsLockTest {
                         assertEquals(where, layout.grid.maxY, layout.tiles.last().maxY, 1e-9)
                         assertEquals(where, layout.tiles[0].width, layout.tiles[1].width, 1e-9)
                         assertTrue(where, layout.tiles[0].width < layout.grid.width / 2)
+                    }
+                    if (count > 1 && count % 2 == 1) {
+                        // An odd last button: both columns, the same row height.
+                        val last = layout.tiles.last()
+                        assertEquals(where, layout.grid.x, last.x, 1e-9)
+                        assertEquals(where, layout.grid.width, last.width, 1e-9)
+                        assertEquals(where, layout.tiles[0].height, last.height, 1e-9)
                     }
                     if (count == 1) {
                         // A lone Abort: full width, as tall as a row of a two-row grid, centred.

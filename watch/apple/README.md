@@ -7,7 +7,8 @@ watch action the station offers (one two-column grid on every screen:
 2 x 3 on 41-49 mm, 2 x 2 on 40 mm, the full width from under the time to
 the page dots; the lock glyph and section title beside the time; one page
 indicator, the system's dots; each button the whole name,
-wrapped at spaces; a short last screen with fewer, taller rows; a lone
+wrapped at spaces; a short last screen with fewer, taller rows; an odd
+last button full width (both columns, same row height); a lone
 Abort one large button; each with a Confirm/Cancel step that shows
 the command; the actions but Abort are locked on every launch: the lock
 glyph at the start of each screen's header asks "Unlock actions?", and

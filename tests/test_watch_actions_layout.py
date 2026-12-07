@@ -132,11 +132,18 @@ class ActionsTab(unittest.TestCase):
         # has fewer, taller rows; a lone Abort is centred (`grid.top`).
         self.assertIn("ActionGridLayout.of(shape: shape, count: actions.count, height:", fixed)
         self.assertIn(".padding(.top, CGFloat(grid.top))", fixed)
-        self.assertIn("ActionTileText.tile(action.label, room: grid.textWidth(width: width)", fixed)
+        # An odd last button spans both columns at the row height: rows come
+        # from `rowCells`, its name gets the room of its row, no empty cell.
+        self.assertIn("let rows = grid.rowCells(count: actions.count)", fixed)
+        self.assertIn("room: grid.textWidth(width: width, perRow: cells.count)", fixed)
+        self.assertIn(".frame(height: CGFloat(grid.rowHeight))", fixed)
+        self.assertNotIn("Color.clear", fixed)
         layout = lock[lock.index("public struct ActionGridLayout"):lock.index("// MARK: System chrome")]
         self.assertIn("if count == 1 {", layout)
         self.assertIn("(height - ActionTileMetrics.spacing) / 2", layout)
         self.assertIn("(count + columns - 1) / columns", layout)
+        self.assertIn("public func rowCells(count: Int) -> [[Int]]", layout)
+        self.assertIn("rowCells(count: count)", layout[layout.index("public func tiles("):])
         tests = read(CORE_TESTS / "ActionsLockTests.swift")
         self.assertIn("testTheActionsAreaComesFromTheScreenNotTheSafeArea", tests)
         self.assertIn('("46 mm sim", 208, 248, 53, 36)', tests)
@@ -145,6 +152,7 @@ class ActionsTab(unittest.TestCase):
         self.assertIn('XCTAssertEqual(pages.filter { $0.section == "Flight computer" }.map(\\.actions.count), [6, 5])',
                       layout_tests)
         self.assertIn("testAShortLastScreenGrowsItsRows", layout_tests)
+        self.assertIn("testAnOddLastButtonSpansBothColumnsAtTheRowHeight", tests)
 
     def test_confirm_step_is_the_only_sender(self):
         grid = read(APP / "ActionsView.swift")

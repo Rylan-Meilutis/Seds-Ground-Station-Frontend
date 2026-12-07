@@ -153,26 +153,44 @@ data class ActionGridArea(val width: Double, val height: Double) {
  * the rows the screen uses (never below [ActionTileMetrics.ROW_HEIGHT]). A
  * full screen has the grid's rows; a short last screen has fewer, taller
  * rows that still reach down to the bottom of the area (the buttons grow,
- * no empty space under them). A screen with a single button (Abort on the
- * Safety screen) gets one full-width button as tall as a row of a two-row
- * grid, centred in the area: large, not the whole screen.
+ * no empty space under them). An odd last button spans both columns (full
+ * width, the same row height), so no cell is left empty. A screen with a
+ * single button (Abort on the Safety screen) gets one full-width button as
+ * tall as a row of a two-row grid, centred in the area: large, not the
+ * whole screen.
  */
 data class ActionGridLayout(val columns: Int, val rows: Int, val rowHeight: Double, val top: Double = 0.0) {
     /** Lines of a name each button holds. */
     val lines: Int get() = ActionTileMetrics.lines(rowHeight)
 
-    /** The buttons' rectangles in an area starting at ([x], [y]), [width] wide, in reading order. */
+    /**
+     * The buttons of each row (indices into the screen's [count] buttons,
+     * reading order): full rows of [columns], then a short last row (an odd
+     * button) whose buttons share the full width.
+     */
+    fun rowCells(count: Int): List<List<Int>> {
+        val cols = maxOf(1, columns)
+        val shown = count.coerceIn(0, cols * rows)
+        return (0 until shown step cols).map { start -> (start until min(start + cols, shown)).toList() }
+    }
+
+    /**
+     * The buttons' rectangles in an area starting at ([x], [y]), [width] wide,
+     * in reading order. Every row is [rowHeight] tall; a short last row's
+     * buttons widen to fill it.
+     */
     fun tiles(x: Double, y: Double, width: Double, count: Int): List<LayoutRect> {
         val spacing = ActionTileMetrics.SPACING
-        val w = max(0.0, (width - spacing * (columns - 1)) / columns)
-        return (0 until min(count, columns * rows)).map { i ->
-            LayoutRect(x + (i % columns) * (w + spacing), y + top + (i / columns) * (rowHeight + spacing), w, rowHeight)
+        return rowCells(count).flatMapIndexed { row, cells ->
+            val n = cells.size
+            val w = max(0.0, (width - spacing * (n - 1)) / n)
+            cells.indices.map { k -> LayoutRect(x + k * (w + spacing), y + top + row * (rowHeight + spacing), w, rowHeight) }
         }
     }
 
-    /** Width a name may take in one of these buttons, [width] the area's. */
-    fun textWidth(width: Double): Double {
-        val cols = maxOf(1, columns)
+    /** Width a name may take in one of these buttons, [width] the area's, in a row of [perRow] buttons. */
+    fun textWidth(width: Double, perRow: Int = columns): Double {
+        val cols = maxOf(1, perRow)
         return max(0.0, (width - ActionTileMetrics.SPACING * (cols - 1)) / cols - 2 * ActionTileMetrics.TEXT_INSET)
     }
 

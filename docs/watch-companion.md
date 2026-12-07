@@ -342,7 +342,10 @@ the largest size at which it fits (`ActionTileText`, at most to 0.6 / 0.75
 of its size), and the view sets that size itself, so a word shrinks rather
 than breaking between letters. No name is cut short. A short last screen
 keeps the two columns and has fewer, taller rows that still reach down to
-the page dots (the buttons grow; no empty space under them). A screen with
+the page dots (the buttons grow; no empty space under them). An odd last
+button (3 or 5 on a screen) spans both columns: full width, the same row
+height as the rest, so no cell is left empty (`ActionGridLayout.rowCells`;
+its name gets the full width's room). A screen with
 one button (Abort on the Safety screen) gets one full-width button as tall
 as a row of a two-row grid, centred: large, not the whole screen. The
 Apple Watch grid has the same width on every screen, one or several; all
@@ -358,7 +361,8 @@ fell back to 1 x 3. `ActionsTabLayout` models the screen (time, glyph,
 title, buttons, both page indicators) and the tests fail on any overlap,
 a header outside the strip left of the time or into the time, a counter,
 a grid narrower than the full width or that stops short of the page dots
-(a short screen too), a grid other than the watch's, a lone Abort that is not
+(a short screen too), a grid other than the watch's, an odd last button
+that is not full width at its row's height, a lone Abort that is not
 a two-row grid's row, or a cut name: Apple Watch 40, 41, 42, 44, 45, 46 and
 49 mm, plus the 46 mm simulator's insets (`ActionsLockTests`,
 `ActionLayoutTests`), Wear OS 192, 213 and 227 dp round faces, where the

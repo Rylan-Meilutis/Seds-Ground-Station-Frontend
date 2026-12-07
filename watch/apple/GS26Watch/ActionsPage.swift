@@ -17,7 +17,8 @@ import WatchCore
 /// lines of a name (41-49 mm), else 2 x 2 (WatchCore `ActionGridArea`);
 /// names wrap at spaces, and only one that still does not fit shrinks
 /// slightly. A short last screen has fewer, taller rows down to the page
-/// dots; a lone Abort is one large full-width button, not the whole
+/// dots; an odd last button spans both columns (full width, same row
+/// height); a lone Abort is one large full-width button, not the whole
 /// screen. More actions, or the next section, are on the next screen
 /// (vertical paging, Digital Crown or swipe). Each button has the confirm
 /// step of `ActionsGrid`.

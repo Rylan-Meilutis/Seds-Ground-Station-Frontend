@@ -113,7 +113,8 @@ sends to nodes advertising `gs26_phone`.
   `ActionGridLayout`): one two-column grid per face on every screen (2 x 3
   where its rows hold two lines of a name, 2 x 2 on 192 dp; core
   `ActionGridArea`), names wrapped at spaces and shrunk slightly only when
-  they still do not fit, a short last screen with fewer, taller rows, and a
+  they still do not fit, a short last screen with fewer, taller rows, an
+  odd last button full width (both columns, same row height), and a
   lone Abort as one large full-width button, not the whole screen; text
   sizes in dp, so the system font size moves nothing; nothing overlaps
   (core `ActionsTabLayout`, `ActionsLockTest`); a disabled one is dimmed and
