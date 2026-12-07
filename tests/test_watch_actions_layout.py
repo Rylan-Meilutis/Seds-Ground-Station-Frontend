@@ -149,7 +149,7 @@ class ActionsTab(unittest.TestCase):
         self.assertIn('("46 mm sim", 208, 248, 53, 36)', tests)
         layout_tests = read(CORE_TESTS / "ActionLayoutTests.swift")
         self.assertIn("testEveryScreenOfAWatchHasTheSameTwoColumnGrid", layout_tests)
-        self.assertIn('XCTAssertEqual(pages.filter { $0.section == "Flight computer" }.map(\\.actions.count), [6, 5])',
+        self.assertIn('XCTAssertEqual(pages.filter { $0.section == "FC" }.map(\\.actions.count), [6, 5])',
                       layout_tests)
         self.assertIn("testAShortLastScreenGrowsItsRows", layout_tests)
         self.assertIn("testAnOddLastButtonSpansBothColumnsAtTheRowHeight", tests)
@@ -298,6 +298,10 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn(".frame(width: CGFloat(header.width), height: CGFloat(header.height))", row)
         self.assertIn(".offset(x: CGFloat(header.x), y: CGFloat(header.y))", row)
         self.assertIn(".truncationMode(.tail)", row)
+        # Size and lines from WatchCore ActionHeaderText: a long title wraps
+        # onto two lines before anything is cut (ActionLabelFitTests).
+        self.assertIn("let titleText = layout.titleText(screen.title)", screen)
+        self.assertIn(".lineLimit(titleText.lines)", row)
         grid = screen[screen.index("ActionsGrid("):]
         self.assertIn(".frame(width: CGFloat(grid.width), height: CGFloat(grid.height))", grid)
         self.assertIn(".offset(x: CGFloat(grid.x), y: CGFloat(grid.y))", grid)
@@ -334,9 +338,11 @@ class ActionsLockAndPlainButtons(unittest.TestCase):
         self.assertIn("ActionsTabLayout.gridBottom(size)", screen)
         # Wear: no room beside TimeText on a round face; the header row keeps
         # the screen's position (the one page indicator of the Actions screens).
-        self.assertIn('"${screen.title} · ${screen.id + 1}/$count"', screen)
+        self.assertIn("ActionsTabLayout.screenTitle(screen, count)", screen)
+        self.assertIn("ActionsTabLayout.titleScale(title, size)", screen)
         self.assertNotIn("VerticalPageIndicator", wear)
         wear_core = read(ROOT / "watch/wear/core/src/main/kotlin/com/ubseds/gs26/wear/core/ActionsLock.kt")
+        self.assertIn('"${page.title} · ${page.id + 1}/$count"', wear_core)
         self.assertIn("fun headerBesideTime(size: Double): Boolean", wear_core)
         self.assertIn("fun headerBesideTheTimeOnlyWhereTheFaceHasRoom()",
                       read(ROOT / "watch/wear/core/src/test/kotlin/com/ubseds/gs26/wear/core/ActionsLockTest.kt"))

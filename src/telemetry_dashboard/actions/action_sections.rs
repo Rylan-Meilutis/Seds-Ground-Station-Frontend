@@ -27,17 +27,20 @@ impl ActionSection {
         section.unwrap_or(Self::Other)
     }
 
+    /// Fallback only: the label shown when the station served none
+    /// (`mode_profile.section_labels`, `section_label` on an action). Every
+    /// client shows the station's label ([`ModeProfile::section_label`]).
     pub fn label(self) -> &'static str {
         match self {
             Self::Safety => "Safety / Abort",
             Self::FillSystem => "Fill system",
-            Self::Sequences => "Sequences & launch",
-            Self::FlightComputer => "Flight computer",
+            Self::Sequences => "Launch",
+            Self::FlightComputer => "FC",
             Self::AvBay => "AV bay",
-            Self::Recovery => "Recovery / reset",
-            Self::Testing => "Testing / HITL",
+            Self::Recovery => "Recovery",
+            Self::Testing => "Testing",
             Self::GroundTest => "Ground test",
-            Self::Other => "Other controls",
+            Self::Other => "Other",
         }
     }
 

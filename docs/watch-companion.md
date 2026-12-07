@@ -311,9 +311,11 @@ policy or stale data, disabled only when the account cannot send it at all
 **Actions screen layout.** Apple Watch: the header (the lock glyph and the
 section title at a fixed 13 pt, 22 pt high) sits in the strip left of the
 time, level with it, from inside the screen's rounded corner to 4 pt
-before the time (`ActionsTabLayout.header`; the title shrinks to 0.7, then
-is cut short with an ellipsis, never into the time: about 53 pt of title
-on 40 mm, 86 pt on 46 mm), so it takes no row; the buttons fill everything
+before the time (`ActionsTabLayout.header`; about 53 pt of title on 40 mm,
+63 pt on 41 mm, 86 pt on 46 mm; WatchCore `ActionHeaderText`: the title
+shrinks to 0.7 on one line, else wraps at its spaces onto two lines at that
+size, "Safety /" over "Abort" on 40 mm, and only a title that does not fit
+even then is cut with an ellipsis, never into the time), so it takes no row; the buttons fill everything
 from under the time (42 pt) down to just above the page dots, the full
 width (9 pt in from each side), the same full-screen rule as the other
 tabs. One page indicator: the system's vertical dots (watchOS cannot move
@@ -371,6 +373,26 @@ just above the page dots or, where the face closes in first (all three
 sizes today), where their corners still lie inside the face
 (`ActionsLockTest`, `ActionLayoutTest`).
 
+**Station labels fit the smallest watches.** The group titles and button
+names come from the station (section labels: GroundStation26
+`ControlSection::label`, served as `section_labels` / `section_label`;
+button names: its layouts and catalog). `ActionLabelFitTests` (WatchCore)
+and `ActionLabelFitTest` (Wear core) read every label a watch can show from
+the contract fixture `watch/action-labels` (tests/fixtures/backend-contract)
+and lay them all out at once, so the page counts in the titles are more
+than any one mode has. They fail when a header title, with its "n/m" part
+(and on Wear OS the " · i/count" indicator), would be cut on Apple Watch 40
+to 49 mm (`ActionHeaderText`: one line down to 0.7, else two lines at 0.7)
+or on one line of a 192, 200, 213 or 227 dp round face
+(`ActionsTabLayout.titleScale`, 11 dp down to 0.75), or when a button name
+needs more than two lines of its button's text width at the smallest size
+it may shrink to (`ActionTileText`: 0.6 Apple Watch, 0.75 Wear OS). Width
+model (conservative: a little wide for San Francisco and Roboto semibold),
+per character in em: i I l j . , : ; ' | ! and space 0.28; f t r J ( ) - /
+0.40; m w 0.86; M W 0.94; other capitals 0.68; digits 0.62; anything else
+0.58 (`ActionTileMetrics.estimatedWidth`). Section labels: Safety / Abort,
+Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
+
 * The Actions tab is always there (on by default; only the user's own
   Tabs setting takes it away). It lists every watch action of the
   station's Actions tab (the served layout's `actions_tab.actions`, minus
@@ -397,7 +419,9 @@ sizes today), where their corners still lie inside the face
   ordered like the phone's Actions tab: sections in
   `action_sections::arrange` order for the station's current mode (Safety
   first), the layout's order within a section (`ActionCatalog::arranged`).
-  Each carries its section label and its confirmation text: the layout's
+  Each carries its section label (the station's: `section_label` on the
+  action, else the mode profile's `section_labels`; `ActionSection::label`
+  only for a station that serves none) and its confirmation text: the layout's
   `confirm`, else the phone's own copy for the commands it confirms itself
   (`command_confirmation::copy`). Its name is the station's label
   (GroundStation26 labels the commands its layout does not list, e.g.

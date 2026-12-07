@@ -129,6 +129,12 @@ public enum ActionTileMetrics {
     /// square at its start) and the section title (fixed font size). It
     /// takes no row of the button area (`ActionsTabLayout.header`).
     public static let titleHeight = 22.0
+    /// The section title's font size, the smallest scale it shrinks to on
+    /// one line, and the most lines it wraps onto (at that smallest size,
+    /// two lines still fit `titleHeight`): `ActionHeaderText`.
+    public static let titleFontSize = 13.0
+    public static let titleMinimumScale = 0.7
+    public static let titleMaxLines = 2
 
     /// Width of one button on a screen `screenWidth` points wide (the grid
     /// runs the full width, `screenMargin` in from each side).
@@ -206,6 +212,35 @@ public enum ActionTileMetrics {
             }
         }
         return em * fontSize
+    }
+}
+
+/// How the section title is drawn in the Actions header beside the time:
+/// whole on one line at the fixed size, else shrunk in small steps to
+/// `titleMinimumScale`, else wrapped at its spaces onto two lines at that
+/// size ("Safety /" over "Abort" on 40 mm). Never cut short for a station
+/// label (UI tests check every served label on the smallest watches).
+public struct ActionHeaderText: Equatable {
+    public var scale: Double
+    public var lines: Int
+    /// Does not fit even on two lines (cut with an ellipsis).
+    public var truncated: Bool
+
+    public static func layout(_ title: String, room: Double) -> ActionHeaderText {
+        let m = ActionTileMetrics.self
+        var scale = 1.0
+        while scale >= m.titleMinimumScale - 1e-9 {
+            if m.estimatedWidth(title, fontSize: m.titleFontSize * scale) <= room + 1e-9 {
+                return ActionHeaderText(scale: scale, lines: 1, truncated: false)
+            }
+            scale -= 0.05
+        }
+        let size = m.titleFontSize * m.titleMinimumScale
+        let tallEnough = Double(m.titleMaxLines) * size * 1.2 <= m.titleHeight + 1e-9
+        if tallEnough, let n = m.wrappedLines(title, width: room, fontSize: size), n <= m.titleMaxLines {
+            return ActionHeaderText(scale: m.titleMinimumScale, lines: n, truncated: false)
+        }
+        return ActionHeaderText(scale: m.titleMinimumScale, lines: m.titleMaxLines, truncated: true)
     }
 }
 

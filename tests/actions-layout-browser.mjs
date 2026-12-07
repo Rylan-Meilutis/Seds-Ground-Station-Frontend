@@ -93,7 +93,7 @@ fixture+=`try {
  // same number of cards and the last row's cards share the full width (a lone last card
  // spans it) at every column count. Section headers stay as they were.
  const order={sequences:['StartFill','PauseFill','CancelFill','NitrogenTest','Turbocharge','ValveSelfTest','AutoColdFlow','Launch','GroundStationLaunch','ResetTClock','Igniter','IgniterSequence'],fill_system:['RetractPlumbing','Dump','Pilot','NormallyOpen','Nitrogen','Nitrous']};
- const headers=[['safety','Safety / Abort'],['sequences','Sequences & launch'],['flight_computer','Flight computer'],['fill_system','Fill system']];
+ const headers=[['safety','Safety / Abort'],['sequences','Launch'],['flight_computer','FC'],['fill_system','Fill system']];
  for(const [width,height] of [[430,932],[820,1180],[1180,820],[1440,900]]){
   const label=width+'x'+height;
   const {context,page,errors}=await open(width,height,'default');

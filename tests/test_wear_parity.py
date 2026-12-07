@@ -48,7 +48,7 @@ class Core(unittest.TestCase):
 
     def test_core_tests_use_the_swift_vectors(self):
         tests = read(CORE_TESTS / "ActionLayoutTest.kt")
-        for vector in ['"Safety / Abort", "Fill system 1/2", "Fill system 2/2", "Flight computer"',
+        for vector in ['"Safety / Abort", "Fill system 1/2", "Fill system 2/2", "FC"',
                        '"Stop the filter?", "The FC stops its Kalman filter.", "Stop filter"',
                        '"dashboard", "health", "flight", "actions", "propulsion", "compass"']:
             self.assertIn(vector, tests)

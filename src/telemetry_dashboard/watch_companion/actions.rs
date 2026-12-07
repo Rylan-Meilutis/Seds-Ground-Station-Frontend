@@ -63,6 +63,9 @@ pub struct CatalogAction {
     pub label: String,
     #[serde(default)]
     pub section: Option<String>,
+    /// The station's label for `section` (the watch's Actions header).
+    #[serde(default)]
+    pub section_label: Option<String>,
     #[serde(default)]
     pub abort: bool,
     #[serde(default)]
@@ -86,6 +89,7 @@ pub struct LayoutAction {
     pub cmd: String,
     pub label: String,
     pub section: Option<ActionSection>,
+    pub section_label: Option<String>,
     pub confirm: Option<ActionConfirm>,
 }
 
@@ -95,6 +99,7 @@ impl LayoutAction {
             cmd: spec.cmd.clone(),
             label: spec.label.clone(),
             section: spec.section,
+            section_label: spec.section_label.clone(),
             confirm: spec.confirm.clone(),
         }
     }
@@ -157,6 +162,7 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
                 .section
                 .and_then(|s| serde_json::to_value(s).ok())
                 .and_then(|v| v.as_str().map(str::to_owned)),
+            section_label: entry.section_label.clone(),
             abort: entry.cmd == "Abort",
             confirm: entry.confirm.clone(),
             unavailable: Some(reason.to_owned()),
@@ -176,6 +182,16 @@ pub fn with_layout(access: Access<'_>, layout: &[LayoutAction]) -> ActionCatalog
 }
 
 impl CatalogAction {
+    /// The section's label: the station's, else this client's fallback.
+    pub fn section_title(&self) -> String {
+        self.section_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.action_section().label().to_owned())
+    }
+
     /// The Actions-tab section (unknown or missing: Other).
     pub fn action_section(&self) -> ActionSection {
         self.section
@@ -239,8 +255,17 @@ impl ActionCatalog {
 
     /// Grouped like the phone's Actions tab for `mode`: sections in
     /// `action_sections::arrange` order (Safety first), the station's order
-    /// within a section.
+    /// within a section. An entry without the station's section label gets
+    /// the one the mode profile serves (`section_labels`).
     pub fn arranged(mut self, mode: &OperatingMode) -> Self {
+        for a in &mut self.actions {
+            if a.section_label
+                .as_deref()
+                .is_none_or(|l| l.trim().is_empty())
+            {
+                a.section_label = Some(mode.profile.section_label(a.action_section()));
+            }
+        }
         let present: std::collections::BTreeSet<ActionSection> = self
             .actions
             .iter()
@@ -603,7 +628,7 @@ mod tests {
             with("StartSequence", "sequences"),
         ]);
         let cmds = |c: &ActionCatalog| c.actions.iter().map(|a| a.cmd.clone()).collect::<Vec<_>>();
-        // Normal: Safety, Sequences, Flight computer, Fill system, then Other.
+        // Normal: Safety, Launch, FC, Fill system, then Other.
         assert_eq!(
             cmds(&catalog.clone().arranged(&OperatingMode::new(
                 "normal",
@@ -696,6 +721,7 @@ mod tests {
         let catalog = catalog_of(vec![
             CatalogAction {
                 section: Some("flight_computer".into()),
+                section_label: Some("FC (served)".into()),
                 confirm: Some(confirm.clone()),
                 ..entry("KalmanStop")
             },
@@ -708,13 +734,14 @@ mod tests {
         let pages = resolved_pages(&WatchSettings::default(), &catalog);
         let page = pages.iter().find(|p| p.id == "actions").unwrap();
         assert_eq!(page.actions[0].confirm.as_ref(), Some(&confirm));
-        assert_eq!(page.actions[0].section.as_deref(), Some("Flight computer"));
+        // The station's label wins; without one, the client's fallback.
+        assert_eq!(page.actions[0].section.as_deref(), Some("FC (served)"));
         // The phone's own confirmation copy covers commands it confirms itself.
         assert_eq!(
             page.actions[1].confirm.as_ref().unwrap().button,
             "Confirm reset"
         );
-        assert_eq!(page.actions[2].section.as_deref(), Some("Other controls"));
+        assert_eq!(page.actions[2].section.as_deref(), Some("Other"));
         assert!(page.actions[2].confirm.is_none());
     }
 
@@ -760,6 +787,7 @@ mod tests {
                 cmd: (*cmd).into(),
                 label: format!("{cmd} button"),
                 section: *section,
+                section_label: None,
                 confirm: None,
             })
             .collect()
@@ -902,6 +930,43 @@ mod tests {
                 .iter()
                 .all(|p| p.id != "actions")
         );
+    }
+
+    /// Contract fixture `watch/action-labels`: every label a watch can show
+    /// decodes as catalog entries, each section has the station's label,
+    /// and this client's fallback labels are the station's.
+    #[test]
+    fn the_stations_watch_labels_decode_and_match_the_fallbacks() {
+        let fixture = crate::backend_contract::fixture("watch/action-labels");
+        let actions: Vec<CatalogAction> =
+            serde_json::from_value(fixture["actions"].clone()).unwrap();
+        assert!(actions.len() >= 20);
+        let labels: BTreeMap<ActionSection, String> = fixture["section_labels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                (
+                    serde_json::from_value(l["section"].clone()).unwrap(),
+                    l["label"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        for section in ActionSection::ALL {
+            assert_eq!(
+                labels.get(&section).map(String::as_str),
+                Some(section.label())
+            );
+        }
+        for a in &actions {
+            assert_eq!(display_label(&a.cmd, &a.label), a.label, "{}", a.cmd);
+            assert_ne!(a.action_section(), ActionSection::Other, "{}", a.cmd);
+            assert!(
+                !never_on_watch(&a.cmd, Some(a.action_section())),
+                "{}",
+                a.cmd
+            );
+        }
     }
 
     #[test]

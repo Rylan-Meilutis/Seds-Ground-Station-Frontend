@@ -6,10 +6,42 @@
 //! fixture.
 use serde_json::{Value, json};
 
+/// Every section's operator label, as the station serves them
+/// (`section_labels`; GroundStation26 `ControlSection::label`).
+const SECTION_LABELS: [(&str, &str); 9] = [
+    ("safety", "Safety / Abort"),
+    ("ground_test", "Ground test"),
+    ("fill_system", "Fill system"),
+    ("sequences", "Launch"),
+    ("flight_computer", "FC"),
+    ("av_bay", "AV bay"),
+    ("recovery", "Recovery"),
+    ("testing", "Testing"),
+    ("other", "Other"),
+];
+
+fn label_of(section: &str) -> &'static str {
+    SECTION_LABELS
+        .iter()
+        .find(|(id, _)| *id == section)
+        .map_or("Other", |(_, label)| label)
+}
+
 fn sections(list: &[(&str, bool)]) -> Value {
     Value::Array(
         list.iter()
-            .map(|(section, open)| json!({"section": section, "open": open}))
+            .map(|(section, open)| {
+                json!({"section": section, "label": label_of(section), "open": open})
+            })
+            .collect(),
+    )
+}
+
+fn section_labels() -> Value {
+    Value::Array(
+        SECTION_LABELS
+            .iter()
+            .map(|(section, label)| json!({"section": section, "label": label}))
             .collect(),
     )
 }
@@ -92,6 +124,7 @@ pub(super) fn profile(mode_id: &str) -> Option<Value> {
     Some(json!({
         "label": label,
         "action_sections": sections(order),
+        "section_labels": section_labels(),
         "ground_test": ground_test,
         "ground_test_settings": settings,
         "primary_interlocks": mode_id == "hitl",

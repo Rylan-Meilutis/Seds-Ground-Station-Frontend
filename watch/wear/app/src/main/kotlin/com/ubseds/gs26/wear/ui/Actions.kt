@@ -613,15 +613,28 @@ private fun ActionScreen(screen: ActionGridPage, count: Int, ctx: PageActions, a
         ) {
             LockButton(ctx.actionsUnlocked, glyph)
             Spacer(Modifier.width(ActionsTabLayout.LOCK_GAP.dp))
-            Text(
-                if (count > 1) "${screen.title} · ${screen.id + 1}/$count" else screen.title,
-                // In dp: the system font size never pushes the title into the grid.
-                fontSize = with(density) { 11.dp.toSp() },
-                lineHeight = with(density) { ActionTileMetrics.TITLE_HEIGHT.dp.toSp() },
-                fontWeight = FontWeight.SemiBold,
-                color = Dim,
+            val title = ActionsTabLayout.screenTitle(screen, count)
+            // The core's size for a title that is whole on one line (the
+            // station's section labels all are: ActionLabelFitTest); in dp,
+            // so the system font size never pushes it into the grid.
+            val titleSize = ActionsTabLayout.TITLE_FONT_SIZE *
+                (ActionsTabLayout.titleScale(title, size) ?: ActionsTabLayout.TITLE_MINIMUM_SCALE)
+            BasicText(
+                title,
+                style = TextStyle(
+                    color = Dim,
+                    fontSize = with(density) { titleSize.dp.toSp() },
+                    lineHeight = with(density) { ActionTileMetrics.TITLE_HEIGHT.dp.toSp() },
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // Only a safety margin for a text measure a little off the estimate.
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = with(density) { (titleSize * 0.9).dp.toSp() },
+                    maxFontSize = with(density) { titleSize.dp.toSp() },
+                    stepSize = 0.25.sp,
+                ),
             )
         }
         Spacer(Modifier.height(3.dp))

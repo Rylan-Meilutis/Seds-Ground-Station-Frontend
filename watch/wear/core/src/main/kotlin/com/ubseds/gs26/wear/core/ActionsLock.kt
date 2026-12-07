@@ -255,6 +255,37 @@ data class ActionsTabLayout(
         const val DOTS_HEIGHT = 12.0
         const val DOTS_BOTTOM = 6.0
 
+        /** The header title's font size (dp) and the smallest scale it shrinks to. */
+        const val TITLE_FONT_SIZE = 11.0
+        const val TITLE_MINIMUM_SCALE = 0.75
+
+        /**
+         * The header title of [page], one of [count] Actions screens: the
+         * section label (with its "n/m" part), then " · i/count", the one
+         * page indicator of the Actions screens.
+         */
+        fun screenTitle(page: ActionGridPage, count: Int): String =
+            if (count > 1) "${page.title} · ${page.id + 1}/$count" else page.title
+
+        /** Width the title may take beside the lock glyph on a round face [size] dp across. */
+        fun titleRoom(size: Double): Double = max(0.0, headerRoom(size) - LOCK_SIZE - LOCK_GAP)
+
+        /**
+         * Font scale at which [title] fits whole on one line of [titleRoom]
+         * (1 at full size, in 0.05 steps down to [TITLE_MINIMUM_SCALE]); null
+         * when it does not fit even then (it would be cut with an ellipsis).
+         * Uses the [ActionTileMetrics.estimatedWidth] table.
+         */
+        fun titleScale(title: String, size: Double): Double? {
+            val room = titleRoom(size)
+            var scale = 1.0
+            while (scale >= TITLE_MINIMUM_SCALE - 1e-9) {
+                if (ActionTileMetrics.estimatedWidth(title, TITLE_FONT_SIZE * scale) <= room + 1e-9) return scale
+                scale -= 0.05
+            }
+            return null
+        }
+
         /** The least title width worth moving the header beside the time for. */
         const val MIN_BESIDE_TITLE = 40.0
 

@@ -10,10 +10,10 @@ final class ActionLayoutTests: XCTestCase {
     func testGridPagesHoldSixAndStartANewPageForEachSection() {
         let safety = [action("Abort", "Safety / Abort")]
         let fill = (1...8).map { action("Fill\($0)", "Fill system") }
-        let fc = (1...2).map { action("Fc\($0)", "Flight computer") }
+        let fc = (1...2).map { action("Fc\($0)", "FC") }
         let pages = actionGridPages(safety + fill + fc)
         XCTAssertEqual(pages.map(\.actions.count), [1, 6, 2, 2])
-        XCTAssertEqual(pages.map(\.title), ["Safety / Abort", "Fill system 1/2", "Fill system 2/2", "Flight computer"])
+        XCTAssertEqual(pages.map(\.title), ["Safety / Abort", "Fill system 1/2", "Fill system 2/2", "FC"])
         XCTAssertEqual(pages.map(\.id), [0, 1, 2, 3])
         XCTAssertTrue(pages.allSatisfy { $0.actions.count <= actionsPerGridPage })
         // No sections (older phone): plain pages of six titled "Actions".
@@ -112,12 +112,12 @@ final class ActionLayoutTests: XCTestCase {
     /// sections only), in the station's order.
     static let sections: [(section: String, names: [String])] = [
         ("Safety / Abort", ["Abort"]),
-        ("Sequences & launch", ["Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge",
+        ("Launch", ["Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge",
                                 "Valve self-test", "Reset T-clock", "Continue fill"]),
         ("Fill system", ["Fill Lines", "Dump", "Pilot", "Vent", "Nitrogen", "Nitrous"]),
-        ("Flight computer", flightComputer),
+        ("FC", flightComputer),
         ("AV bay", ["AV Bay Underglow", "Flight Buzzer"]),
-        ("Recovery / reset", ["Reset flight state to Idle"]),
+        ("Recovery", ["Reset flight state to Idle"]),
         ("Ground test", ["Dry-run", "Exit ground test"]),
     ]
     /// The flight computer's section as the HITL station serves it.
@@ -160,7 +160,7 @@ final class ActionLayoutTests: XCTestCase {
             let pages = actionGridPages(all, area: area)
             XCTAssertTrue(pages.allSatisfy { $0.shape == shape && $0.actions.count <= shape.capacity }, s.name)
             XCTAssertEqual(pages.flatMap(\.actions).map(\.cmd), all.map(\.cmd), s.name)
-            let fc = pages.filter { $0.section == "Flight computer" }
+            let fc = pages.filter { $0.section == "FC" }
             XCTAssertEqual(fc.count, (Self.flightComputer.count + shape.capacity - 1) / shape.capacity, s.name)
             // Sections never share a screen; a lone Abort keeps its own.
             XCTAssertEqual(pages[0].actions.map(\.cmd), ["Abort"], s.name)
@@ -168,8 +168,8 @@ final class ActionLayoutTests: XCTestCase {
         }
         let area46 = ActionsTabLayout.area(screen: screen(ActionsLockTests.screens[5]))
         let pages = actionGridPages(all, area: area46)
-        XCTAssertEqual(pages.filter { $0.section == "Flight computer" }.map(\.actions.count), [6, 5])
-        XCTAssertEqual(pages.filter { $0.section == "Sequences & launch" }.map(\.actions.count), [6, 2])
+        XCTAssertEqual(pages.filter { $0.section == "FC" }.map(\.actions.count), [6, 5])
+        XCTAssertEqual(pages.filter { $0.section == "Launch" }.map(\.actions.count), [6, 2])
         XCTAssertEqual(pages.count, 9)
         // The names never pick the grid.
         XCTAssertEqual(actionGridPages(actions([("X", ["Supercalifragilisticexpialidocious", "A"])]), area: area46)[0].shape,

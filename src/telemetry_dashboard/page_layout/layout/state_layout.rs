@@ -71,6 +71,10 @@ pub struct ActionSpec {
     /// Actions-tab section the backend assigns this command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<ActionSection>,
+    /// The section's operator label the backend serves with it (the watch
+    /// header); `None` from an older station.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_label: Option<String>,
     /// The confirmation the backend asks for before this command is sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm: Option<ActionConfirm>,

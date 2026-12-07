@@ -6,7 +6,7 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 
-/// The Actions-tab entry the station's layout lists in "Recovery / reset".
+/// The Actions-tab entry the station's layout lists in its Recovery section.
 pub(in crate::telemetry_dashboard) const COMMAND: &str = "RecoverStation";
 const PATH: &str = "/api/board-recovery/recover-station";
 

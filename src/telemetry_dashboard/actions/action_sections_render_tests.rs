@@ -153,7 +153,7 @@ fn actions_tab_groups_every_control_into_mode_ordered_collapsible_sections() {
         "{html}"
     );
     assert!(
-        !html.contains("Recovery / reset"),
+        !html.contains("gs26-actions-section-recovery-heading"),
         "a section without controls has no header"
     );
     let block = |id: &str| shown.iter().find(|(s, _)| s == id).unwrap().1.clone();
@@ -482,7 +482,7 @@ fn SplitSequenceHarness() -> Element {
         .unwrap()
     });
     // An older custom layout: its valve test has no section, while the added
-    // Turbocharge button belongs to Sequences & launch.
+    // Turbocharge button belongs to the Launch (sequences) section.
     let mut valve_test = spec("ValveSelfTest", None);
     valve_test["group"] = serde_json::json!(GSE_SEQUENCE_GROUP);
     let layout: ActionsTabLayout = serde_json::from_value(

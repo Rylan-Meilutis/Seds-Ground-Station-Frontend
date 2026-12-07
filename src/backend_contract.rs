@@ -239,6 +239,9 @@ pub(crate) const COVERED: &[&str] = &[
     // tests/trajectory-path.test.mjs into the page's TrajectoryModel.
     "program/trajectory",
     "program/trajectory-two-stage",
+    // Every label a watch can show (watch_companion::actions tests; the
+    // watch label-fit tests in watch/apple and watch/wear read it too).
+    "watch/action-labels",
 ];
 
 fn json_files(root: &Path, dir: &Path, out: &mut Vec<String>) {

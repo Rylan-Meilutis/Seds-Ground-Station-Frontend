@@ -171,13 +171,16 @@ struct ActionScreen: View {
                                             shape: screen.shape)
         let header = layout.header
         let grid = layout.grid
+        let titleText = layout.titleText(screen.title)
         ZStack(alignment: .topLeading) {
             HStack(spacing: CGFloat(ActionsTabLayout.lockGap)) {
                 ActionsLockButton()
+                // WatchCore's size and lines (`ActionHeaderText`); the small
+                // scale factor only covers a text measure a little off the estimate.
                 Text(screen.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .font(.system(size: CGFloat(ActionTileMetrics.titleFontSize * titleText.scale), weight: .semibold))
+                    .lineLimit(titleText.lines)
+                    .minimumScaleFactor(0.9)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

@@ -22,5 +22,10 @@ dependencies {
 tasks.test {
     // Shared vectors live next to this Gradle project: ui/watch/test-vectors.json.
     systemProperty("gs26.testVectors", rootProject.file("../test-vectors.json").absolutePath)
+    // Every label the station can put on the watch (GroundStation26 contract fixture, UI copy).
+    systemProperty(
+        "gs26.actionLabels",
+        rootProject.file("../../tests/fixtures/backend-contract/watch/action-labels.json").absolutePath,
+    )
     testLogging { events("failed"); showStandardStreams = false }
 }

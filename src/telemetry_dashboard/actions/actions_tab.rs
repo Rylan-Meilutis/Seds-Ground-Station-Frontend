@@ -342,6 +342,11 @@ pub fn ActionsTab(
             .filter(|(section, _, _, rows)| !rows.is_empty() || *section == ActionSection::Safety)
             .collect();
     let gse_status_section = gse_status_section(&section_views);
+    // Section headers: the station's labels (mode profile `section_labels`).
+    let section_labels: std::collections::BTreeMap<ActionSection, String> = section_views
+        .iter()
+        .map(|(section, ..)| (*section, operating_mode.profile.section_label(*section)))
+        .collect();
     let rrls = auth::current_status().station_role.as_deref() == Some("rrls");
     let recording_ok = super::recording_store_view::indicator_text(&recording_status.read()).0;
     let proxy_status = super::COMMAND_PROXY_STATUS.read().clone();
@@ -412,7 +417,7 @@ pub fn ActionsTab(
                                     move |_| sections::toggle(operator.as_deref(), &mode_key, section, open)
                                 },
                                 span { "aria-hidden": "true", style: "flex:0 0 auto; width:1em;", if *open { "▾" } else { "▸" } }
-                                span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }
+                                span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(&section_labels[section])}" }
                                 span { class: "gs26-action-section-count", "{summary.count_label()}" }
                                 if let Some(badge) = summary.badge() {
                                     span { class: "gs26-action-section-badge gs-badge gs-badge--warn", "{translate_text(badge)}" }
@@ -423,7 +428,7 @@ pub fn ActionsTab(
                         // Not collapsible: the same header, without the toggle.
                         h3 { id: "gs26-actions-section-{section.id()}-heading",
                             div { class: "gs26-action-section-toggle", style: "cursor:default;",
-                                span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(section.label())}" }
+                                span { style: "flex:1 1 auto; min-width:0; overflow-wrap:anywhere;", "{translate_text(&section_labels[section])}" }
                                 if !rows.is_empty() {
                                     span { class: "gs26-action-section-count", "{summary.count_label()}" }
                                 }

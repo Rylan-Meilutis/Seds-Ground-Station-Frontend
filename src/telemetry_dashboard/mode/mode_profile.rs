@@ -30,6 +30,13 @@ pub struct SectionDefault {
     pub open: bool,
 }
 
+/// The operator label the station serves for one Actions section.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SectionLabel {
+    pub section: ActionSection,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct ModeProfile {
@@ -39,6 +46,11 @@ pub struct ModeProfile {
     /// malformed entry is skipped.
     #[serde(deserialize_with = "known_sections")]
     pub action_sections: Vec<SectionDefault>,
+    /// The station's label for every section it may show (Safety, Ground
+    /// test and Other included). Read through [`ModeProfile::section_label`];
+    /// an unknown section name or a blank label is skipped.
+    #[serde(deserialize_with = "known_labels")]
+    pub section_labels: Vec<SectionLabel>,
     pub ground_test: GroundTest,
     /// The `/api/igt/settings` toggles the mode offers.
     pub ground_test_settings: Vec<String>,
@@ -61,7 +73,32 @@ fn known_sections<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SectionDefault>
         .collect())
 }
 
+fn known_labels<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SectionLabel>, D::Error> {
+    let raw = Vec::<Value>::deserialize(d)?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|entry| {
+            let section = serde_json::from_value(entry.get("section")?.clone()).ok()?;
+            let label = entry.get("label")?.as_str()?.trim();
+            (!label.is_empty()).then(|| SectionLabel {
+                section,
+                label: label.to_string(),
+            })
+        })
+        .collect())
+}
+
 impl ModeProfile {
+    /// The label to show for `section`: the station's, else this client's
+    /// fallback ([`ActionSection::label`], for a station that serves none).
+    pub fn section_label(&self, section: ActionSection) -> String {
+        self.section_labels
+            .iter()
+            .find(|l| l.section == section)
+            .map(|l| l.label.clone())
+            .unwrap_or_else(|| section.label().to_string())
+    }
+
     /// The profile a mode snapshot (`/api/station_mode`) serves for its
     /// effective mode; `None` while the mode is unknown or none was served.
     pub(crate) fn of_snapshot(snapshot: &Value) -> Option<Self> {
@@ -138,6 +175,16 @@ mod tests {
         ] {
             let p = test_support::served(id);
             assert!(!p.label.is_empty() && !p.action_sections.is_empty(), "{id}");
+            // Every section's label comes from the station, Safety and Other too.
+            for section in ActionSection::ALL {
+                assert!(
+                    p.section_labels.iter().any(|l| l.section == section),
+                    "{id} serves no label for {section:?}"
+                );
+            }
+            assert_eq!(p.section_label(ActionSection::Sequences), "Launch");
+            assert_eq!(p.section_label(ActionSection::FlightComputer), "FC");
+            assert_eq!(p.section_label(ActionSection::Safety), "Safety / Abort");
         }
         let p = ModeProfile::from_value(&serde_json::json!({"label":"Bench","ground_test":"sometimes",
             "action_sections":[{"section":"no_such_section","open":true},{"section":"testing","open":false}]}))
@@ -156,6 +203,11 @@ mod tests {
                 }
             ],
             "an unknown section name is Other, as for a control"
+        );
+        assert_eq!(
+            p.section_label(ActionSection::Testing),
+            ActionSection::Testing.label(),
+            "no served label: the client's fallback"
         );
         assert_eq!(
             ModeProfile::of_snapshot(&serde_json::json!({"mode_profile":{"label":"x"}})),

@@ -15,10 +15,10 @@ class ActionLayoutTest {
     fun gridPagesHoldSixAndStartANewPageForEachSection() {
         val safety = listOf(action("Abort", "Safety / Abort"))
         val fill = (1..8).map { action("Fill$it", "Fill system") }
-        val fc = (1..2).map { action("Fc$it", "Flight computer") }
+        val fc = (1..2).map { action("Fc$it", "FC") }
         val pages = actionGridPages(safety + fill + fc)
         assertEquals(listOf(1, 6, 2, 2), pages.map { it.actions.size })
-        assertEquals(listOf("Safety / Abort", "Fill system 1/2", "Fill system 2/2", "Flight computer"), pages.map { it.title })
+        assertEquals(listOf("Safety / Abort", "Fill system 1/2", "Fill system 2/2", "FC"), pages.map { it.title })
         assertEquals(listOf(0, 1, 2, 3), pages.map { it.id })
         assertTrue(pages.all { it.actions.size <= ActionLayout.PER_GRID_PAGE })
         // No sections (older phone): plain pages of six titled "Actions".
@@ -41,17 +41,17 @@ class ActionLayoutTest {
      */
     private val sections = listOf(
         "Safety / Abort" to listOf("Abort"),
-        "Sequences & launch" to listOf(
+        "Launch" to listOf(
             "Start fill", "Pause fill", "Cancel fill", "Nitrogen test", "Turbocharge", "Valve self-test",
             "Reset T-clock", "Continue fill",
         ),
         "Fill system" to listOf("Fill Lines", "Dump", "Pilot", "Vent", "Nitrogen", "Nitrous"),
-        "Flight computer" to listOf(
+        "FC" to listOf(
             "Postinit", "State +1", "State -1", "Reinit Sensors", "Reinit Barometer", "Reinit IMU", "Disable IMU",
             "Kalman: stop", "Kalman: reset", "Kalman: start (HITL)", "Retry FC SD",
         ),
         "AV bay" to listOf("AV Bay Underglow", "Flight Buzzer"),
-        "Recovery / reset" to listOf("Reset flight state to Idle"),
+        "Recovery" to listOf("Reset flight state to Idle"),
         "Ground test" to listOf("Dry-run", "Exit ground test"),
     )
 
@@ -83,7 +83,7 @@ class ActionLayoutTest {
             val pages = actionGridPages(all, area)
             assertTrue(name, pages.all { it.shape == shape && it.actions.size <= shape.capacity })
             assertEquals(name, all.map { it.cmd }, pages.flatMap { it.actions }.map { it.cmd })
-            val fc = pages.filter { it.section == "Flight computer" }
+            val fc = pages.filter { it.section == "FC" }
             assertEquals(name, (11 + shape.capacity - 1) / shape.capacity, fc.size)
             assertEquals(name, listOf("Abort"), pages[0].actions.map { it.cmd })
             assertEquals(name, sections.size, pages.map { it.section }.toSet().size)

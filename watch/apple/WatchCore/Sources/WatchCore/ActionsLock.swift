@@ -362,10 +362,16 @@ public struct ActionsTabLayout {
         return LayoutRect(x: x, y: y, width: AppleWatchChrome.clockWidth, height: AppleWatchChrome.clockHeight)
     }
 
+    /// How `title` is drawn in this layout's title rect (`ActionHeaderText`).
+    public func titleText(_ title: String) -> ActionHeaderText {
+        ActionHeaderText.layout(title, room: self.title.width)
+    }
+
     /// The header on `screen`: in the strip above the buttons, level with
     /// the time, from inside the rounded corner to `clockGap` before the
     /// time. The title takes what the lock glyph leaves; a long one shrinks
-    /// slightly, then is cut short with an ellipsis, never into the time.
+    /// slightly, then wraps onto two lines (`ActionHeaderText`), never into
+    /// the time.
     public static func header(screen: CompassScreen) -> LayoutRect {
         let clock = Self.clock(screen: screen)
         let h = ActionTileMetrics.titleHeight

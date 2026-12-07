@@ -143,8 +143,8 @@ pub struct PageAction {
     pub label: String,
     /// Abort: never disabled on the watch, and its Confirm needs no wait.
     pub abort: bool,
-    /// Actions-tab section label ("Fill system"), as the phone's Actions tab
-    /// groups it.
+    /// Actions-tab section label ("Fill system"), as the station serves it
+    /// (`section_label`, else the mode profile's `section_labels`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
     /// Confirmation text the watch shows in the confirm step: the station
@@ -173,7 +173,7 @@ impl PageAction {
             cmd: a.cmd.clone(),
             label: a.label.clone(),
             abort: a.cmd == "Abort",
-            section: Some(a.action_section().label().to_string()),
+            section: Some(a.section_title()),
             confirm,
             unavailable: a.unavailable.clone(),
         }
