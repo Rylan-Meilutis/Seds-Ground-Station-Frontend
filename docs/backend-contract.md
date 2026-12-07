@@ -2153,7 +2153,7 @@ everything shown in 2D; `gs26_map_layer_v1._ids` lists the ids stored):
 | `rocket` | Rocket | the rocket glyph (and its line to the ground in 3D) |
 | `me` | Me | the viewer's position and heading |
 | `station.<role>` | Ground station, RRLS station, Pad, ... | one per station role in the station markers (`gs`, `rrls`, `pad`; the 3D pad ring and tower with `pad`) |
-| `guide` | Line from me to the rocket | the red guide line |
+| `guide` | Line from me to the rocket | the guide line: the theme's accent (`--gs26-info-accent`, not a status red), thin, rounded and softly dashed; on the 2D map over a wider blurred halo in the page background colour (`gs26-guide-halo-layer`) so it reads over satellite imagery, re-coloured when the theme changes; in the 3D view the same accent, dashed and fading toward the viewer (WebGL draws 1 px lines, so no halo there) |
 | `searchers` | Search teams' tracks | search coverage tracks (each searcher's, and this device's own) |
 | `sim_track` | Simulated GPS track | a ground test's replayed GPS track |
 | `flight_plan` | Flight plan | a flight plan's planned trajectory and apogee (`flight_plan` overlays) |

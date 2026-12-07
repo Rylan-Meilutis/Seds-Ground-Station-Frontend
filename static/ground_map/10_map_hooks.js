@@ -255,6 +255,8 @@ function installMapHooks() {
         ensureMapMarkerImages();
         mapReady = true;
         applyGroundMapLayerStyles();
+        guideLineThemeKey = "";
+        applyGuideLineTheme();
         restorePendingZoomIfPossible();
         updateZoomControlAppearance();
         syncOverlaySourcesNow();

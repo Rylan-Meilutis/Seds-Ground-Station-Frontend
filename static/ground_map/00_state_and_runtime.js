@@ -306,6 +306,12 @@ const USER_AUTO_CENTER_ZOOM = 13;
 const MAP_BACKGROUND_COLOR = "#111827";
 const OVERLAY_SOURCE_ID = "gs26-overlay-source";
 const GUIDE_LAYER_ID = "gs26-guide-layer";
+// The guide line (viewer to rocket) is drawn over a soft halo so it reads over satellite imagery.
+const GUIDE_HALO_LAYER_ID = "gs26-guide-halo-layer";
+// Its colours come from the theme (--gs26-info-accent, the halo --gs26-app-background); these are
+// the defaults when the theme has not set them yet. Not a status red: it is a pointer, not an alarm.
+const GUIDE_FALLBACK_ACCENT = "#7cc6ff";
+const GUIDE_FALLBACK_HALO = "#0b1220";
 const USER_LAYER_ID = "gs26-user-layer";
 const ROCKET_LAYER_ID = "gs26-rocket-layer";
 const USER_HEADING_LAYER_ID = "gs26-user-heading-layer";

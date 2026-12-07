@@ -99,3 +99,25 @@ test('the visibility a style layer starts with follows the choices',()=>{
  assert.equal(run(c,'styleLayerMapLayerId({id:"x",metadata:{"gs26:layer":"predicted_path"}})'),'predicted_path');
  assert.equal(run(c,'styleLayerMapLayerId({id:"gs26-raster-layer"})'),'','the base map is never hidden');
 });
+
+test('the guide line is a thin rounded accent line over a soft halo, recoloured with the theme',()=>{
+ const c=runtime();
+ const guide=run(c,'makeMapStyle("https://t/{z}/{x}/{y}.png",12).layers.filter(l=>l.id==="gs26-guide-halo-layer"||l.id==="gs26-guide-layer")');
+ assert.deepEqual(guide.map(l=>l.id),['gs26-guide-halo-layer','gs26-guide-layer'],'the halo under the line');
+ const [halo,line]=guide;
+ for(const l of guide){assert.equal(l.layout['line-cap'],'round');assert.equal(l.layout['line-join'],'round');assert.equal(l.layout.visibility,'visible');}
+ assert.equal(line.paint['line-color'],'#7cc6ff','the default accent (no theme yet), not a status red');
+ assert.ok(line.paint['line-width']<=2,'thin');
+ assert.ok(Array.isArray(line.paint['line-dasharray']),'softly dashed');
+ assert.ok(halo.paint['line-width']>line.paint['line-width']&&halo.paint['line-blur']>0&&halo.paint['line-opacity']<1,'a wider, blurred, translucent halo');
+ assert.equal(run(c,'styleLayerMapLayerId({id:"gs26-guide-halo-layer"})'),'guide','the halo hides with the guide switch');
+ // The theme's colours: the accent and the page background as the halo.
+ const themed=runtime();
+ themed.getComputedStyle=()=>({getPropertyValue:n=>({'--gs26-info-accent':' #1d4ed8','--gs26-app-background':'#f8fafc '})[n]||''});
+ themed.document.documentElement={};
+ const colours=run(themed,'guideLineColors()');
+ assert.deepEqual(colours,{accent:'#1d4ed8',halo:'#f8fafc'});
+ // A theme change re-colours the drawn line.
+ const painted=run(themed,`(()=>{const out=[];groundMap={getLayer:()=>true,setPaintProperty:(id,k,v)=>out.push(id+"."+k+"="+v)};guideLineThemeKey="";applyGuideLineTheme();applyGuideLineTheme();return out;})()`);
+ assert.deepEqual(painted,['gs26-guide-layer.line-color=#1d4ed8','gs26-guide-halo-layer.line-color=#f8fafc'],'once per change');
+});

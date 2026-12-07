@@ -23,6 +23,60 @@ function worldPointToLatLonAtZoom(x, y, zoom) {
     return [clampLat(lat), clampLon(lon)];
 }
 
+/** The guide line's colours from the theme: the accent over a halo of the page background. */
+function guideLineColors() {
+    let accent = "", halo = "";
+    try {
+        const css = getComputedStyle(document.documentElement);
+        accent = css.getPropertyValue("--gs26-info-accent").trim();
+        halo = css.getPropertyValue("--gs26-app-background").trim();
+    } catch (_) {
+        // No document (tests) or no styles yet: the defaults.
+    }
+    return {accent: accent || GUIDE_FALLBACK_ACCENT, halo: halo || GUIDE_FALLBACK_HALO};
+}
+
+/** The guide line from the viewer to the rocket: a thin, rounded, softly dashed line in the theme's
+ *  accent over a wider blurred halo, so it reads over satellite imagery in light and dark themes
+ *  (the 3D view draws the same, station_ui/rendering/three/map-3d.js guideLineStyle). */
+function guideLineLayerSpecs() {
+    const colors = guideLineColors();
+    const common = {
+        type: "line",
+        source: OVERLAY_SOURCE_ID,
+        filter: ["==", ["get", "role"], OVERLAY_ROLE_GUIDE],
+    };
+    return [{
+        ...common,
+        id: GUIDE_HALO_LAYER_ID,
+        layout: {visibility: mapLayerVisibility("guide"), "line-cap": "round", "line-join": "round"},
+        paint: {"line-color": colors.halo, "line-width": 5, "line-blur": 1.5, "line-opacity": 0.55},
+    }, {
+        ...common,
+        id: GUIDE_LAYER_ID,
+        layout: {visibility: mapLayerVisibility("guide"), "line-cap": "round", "line-join": "round"},
+        paint: {"line-color": colors.accent, "line-width": 2, "line-opacity": 0.9, "line-dasharray": [2, 1.6]},
+    }];
+}
+
+let guideLineThemeKey = "";
+let guideLineThemeObserved = false;
+
+/** Re-colour the guide line when the theme changes (its CSS variables on the page). */
+function applyGuideLineTheme() {
+    if (!guideLineThemeObserved && typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
+        guideLineThemeObserved = true;
+        new MutationObserver(() => applyGuideLineTheme()).observe(document.documentElement, {attributes: true, attributeFilter: ["style", "class", "data-theme"]});
+    }
+    if (!groundMap || !groundMap.getLayer || !groundMap.getLayer(GUIDE_LAYER_ID)) return;
+    const colors = guideLineColors();
+    const key = colors.accent + "|" + colors.halo;
+    if (key === guideLineThemeKey) return;
+    guideLineThemeKey = key;
+    groundMap.setPaintProperty(GUIDE_LAYER_ID, "line-color", colors.accent);
+    if (groundMap.getLayer(GUIDE_HALO_LAYER_ID)) groundMap.setPaintProperty(GUIDE_HALO_LAYER_ID, "line-color", colors.halo);
+}
+
 function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
     const rasterTemplate = shouldUseNativeTileTemplate(tilesUrl) ? String(tilesUrl || "") : tileProtocolTemplate();
     const sourceMaxZoom = Math.max(effectiveMinZoom(), MAX_NATIVE_ZOOM_LIMIT);
@@ -54,16 +108,7 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             id: TILE_LAYER_ID, type: "raster", source: TILE_SOURCE_ID, paint: {
                 "raster-opacity": 1,
             },
-        }, {
-            id: GUIDE_LAYER_ID,
-            type: "line",
-            source: OVERLAY_SOURCE_ID,
-            filter: ["==", ["get", "role"], OVERLAY_ROLE_GUIDE],
-            layout: {visibility: mapLayerVisibility("guide")},
-            paint: {
-                "line-color": "#ef4444", "line-width": 3, "line-opacity": 0.95,
-            },
-        }, ...mapOverlayLayerSpecs(), {
+        }, ...guideLineLayerSpecs(), ...mapOverlayLayerSpecs(), {
             id: SIM_TRACK_LAYER_ID,
             type: "line",
             source: OVERLAY_SOURCE_ID,

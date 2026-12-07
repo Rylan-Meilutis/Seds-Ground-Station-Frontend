@@ -9,7 +9,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
   sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY,
-  retireTree, flushRetired, RETIRED_MAX} from '../station_ui/rendering/three/map-3d.js';
+  retireTree, flushRetired, RETIRED_MAX, guideLineStyle, GUIDE_FALLBACK_ACCENT} from '../station_ui/rendering/three/map-3d.js';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {PhasedTrack} from '../station_ui/rendering/three/trajectory-path.js';
 
@@ -142,6 +142,20 @@ vm.runInNewContext(source.slice(courseStart, courseEnd) + ';this.course=rocketCo
 assert(Math.abs(courseBox.course([[31, -102], [31, -101.999]]) - 90) < 0.5, 'moving east: course 90');
 assert(Number.isNaN(courseBox.course([[31, -102], [31, -102.0000001]])), 'not moving: no course (upright)');
 console.log('PASS 2D and 3D markers share the rocket glyph, colours and course');
+// ---- the guide line (viewer to rocket): the theme's accent, not a status red, the same in 2D and 3D
+{
+  const themed = {documentElement: {}};
+  const realGcs = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = () => ({getPropertyValue: n => (n === '--gs26-info-accent' ? ' #1d4ed8 ' : '')});
+  try {
+    assert.deepEqual(guideLineStyle(themed), {color: '#1d4ed8', dashed: true, fade: [0.35, 0.9]}, 'the theme\'s accent (a light theme), dashed, fading');
+  } finally {globalThis.getComputedStyle = realGcs;}
+  assert.equal(guideLineStyle(undefined).color, GUIDE_FALLBACK_ACCENT, 'no page styles: the default accent');
+  assert.notEqual(GUIDE_FALLBACK_ACCENT.toLowerCase(), '#ef4444');
+  assert(source.includes(`GUIDE_FALLBACK_ACCENT = "${GUIDE_FALLBACK_ACCENT}"`), 'the 2D map has the same default accent');
+  assert(!/"line-color": "#ef4444"/.test(source), 'no red guide line on the 2D map');
+}
+console.log('PASS the guide line uses the theme accent in 2D and 3D');
 // ---- the station badges' glyphs: the GS a dish on a building (not the pad's tower), the same in 2D
 for (const role of ['gs', 'pad', 'rrls']) {
   assert(source.includes(`${role}: "${STATION_GLYPHS[role]}"`), `2D GS26_STATION_GLYPHS.${role} matches the 3D map`);

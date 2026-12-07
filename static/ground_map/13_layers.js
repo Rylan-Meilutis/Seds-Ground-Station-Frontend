@@ -28,7 +28,7 @@ const MAP_LAYER_STABLE_IDS = ["rocket", "me", "guide", "actual_path", "flight_pl
 const MAP_LAYER_STYLE_LAYERS = {
     [ROCKET_LAYER_ID]: "rocket", [ROCKET_LAYER_ID + "-course"]: "rocket",
     [USER_LAYER_ID]: "me", [USER_HEADING_LAYER_ID]: "me",
-    [GUIDE_LAYER_ID]: "guide",
+    [GUIDE_LAYER_ID]: "guide", [GUIDE_HALO_LAYER_ID]: "guide",
     [SIM_TRACK_LAYER_ID]: "sim_track", [SIM_TRACK_HEAD_LAYER_ID]: "sim_track",
     [FLIGHT_TRACK_LAYER_ID]: "actual_path", [FLIGHT_TRACK_MARKER_LAYER_ID]: "actual_path",
 };

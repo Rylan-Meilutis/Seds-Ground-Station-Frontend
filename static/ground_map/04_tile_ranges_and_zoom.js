@@ -369,7 +369,8 @@ function refreshRasterTileSourceForZoom() {
             minzoom: effectiveMinZoom(),
             maxzoom: Math.max(effectiveMinZoom(), MAX_NATIVE_ZOOM_LIMIT),
         });
-        const beforeLayer = groundMap.getLayer && groundMap.getLayer(GUIDE_LAYER_ID) ? GUIDE_LAYER_ID : undefined;
+        const beforeLayer = groundMap.getLayer && groundMap.getLayer(GUIDE_HALO_LAYER_ID) ? GUIDE_HALO_LAYER_ID
+            : groundMap.getLayer && groundMap.getLayer(GUIDE_LAYER_ID) ? GUIDE_LAYER_ID : undefined;
         groundMap.addLayer({
             id: TILE_LAYER_ID, type: "raster", source: TILE_SOURCE_ID, paint: {
                 "raster-opacity": 1,

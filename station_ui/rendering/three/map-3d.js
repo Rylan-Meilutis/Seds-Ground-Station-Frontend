@@ -77,7 +77,13 @@ let lastTilt = null;
 export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15.2 20.6H8.8L5.2 22.5V19L8 16.4V11.2C8 7.2 9.3 3.7 12 1.5Z';
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
-export const GUIDE_COLOR = '#ef4444';
+// The guide line (viewer to rocket), as on the 2D map (static/ground_map/09_style_and_raster_fallback.js
+// guideLineLayerSpecs): the theme's accent (--gs26-info-accent), not a status red; dashed, fading toward the viewer.
+export const GUIDE_FALLBACK_ACCENT = '#7cc6ff';
+export function guideLineStyle(doc = globalThis.document) {
+  let accent = '';try {accent = getComputedStyle(doc.documentElement).getPropertyValue('--gs26-info-accent').trim();} catch {/* no page styles */}
+  return {color: accent || GUIDE_FALLBACK_ACCENT, dashed: true, fade: [0.35, 0.9]};
+}
 // The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
 // (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
 // stay identical): the ground station is a dish on a small building, the pad a launch tower with
@@ -909,7 +915,7 @@ export class Map3dView {
     const m = markerHeight(y, ground);
     return {position: [flat[0], m.aboveGround > 0 ? m.height : ground + lift, flat[2]], ground, aboveGround: m.aboveGround, clamped: m.clamped};
   }
-  /** The red line from the viewer to the rocket, as on the 2D map. */
+  /** The guide line from the viewer to the rocket, as on the 2D map (guideLineStyle). */
   rebuildGuide() {
     if (!this.renderer) return;
     if (this.guide) {this.world.remove(this.guide);retireTree(this.guide, this.retired);this.guide = null;}
@@ -927,7 +933,12 @@ export class Map3dView {
     }
     const u = this.userPosition(), r = this.rocketPosition();
     if (!u || !r || !this.shown('guide')) return;
-    this.guide = makeLine([...u, ...r.position], {color: GUIDE_COLOR, opacity: 0.95});this.guide.name = 'guide-line';this.world.add(this.guide);
+    const style = guideLineStyle(), c = color(style.color);
+    this.guide = makeLine([...u, ...r.position], {...style, opacity: 0.99});this.guide.name = 'guide-line';this.guide.renderOrder = 2;
+    // Fades from the viewer to the rocket (per-vertex alpha).
+    this.guide.geometry.setAttribute('color', new T.Float32BufferAttribute([c.r, c.g, c.b, style.fade[0], c.r, c.g, c.b, style.fade[1]], 4));
+    this.guide.material.vertexColors = true;this.guide.material.color.set('#ffffff');this.guide.material.transparent = true;this.guide.material.depthWrite = false;
+    this.world.add(this.guide);
   }
 
   /** A sphere (or ring) marker with an HTML label; msl altitude uses the track offset, null drapes it on the ground. */
