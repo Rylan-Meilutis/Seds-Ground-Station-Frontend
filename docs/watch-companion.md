@@ -400,7 +400,11 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   hidden (`hidden_actions`, "Hide actions" below), whatever the account
   may do (`actions::with_layout`):
   * the ones the GS lists for the account in `GET /api/watch/actions` can
-    be pressed (still subject to the station's policy, as below);
+    be pressed (still subject to the station's policy, as below). The GS
+    lists every watch-eligible button of its served Actions tab that
+    `POST /api/command` accepts in its mode (the GSE sequences Start fill,
+    Valve self-test, ... included), so for an account that may send
+    everything no button is marked not permitted;
   * the others are shown disabled, with a short reason (shown in the
     confirm step) sent as the page action's `unavailable`: "Sign in on the phone" (no named account),
     "Checking your permissions" (signed in, list not loaded yet) or "Not
@@ -551,7 +555,11 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   `enabled:false` without a token makes the watch forget its token. iOS sends
   it with `transferUserInfo` (key `gs26_direct`), which is delivered even
   after the phone app is suspended and is never put in the application
-  context; Android puts it in the DataItem `/gs26/direct`. The Apple Watch
+  context, and, while the watch app is reachable, also at once with
+  `sendMessage` (same key): a queued transfer can wait a long time and in
+  the simulators may never arrive, which left the watch saying "Direct link
+  not set up on the phone" while the phone held a token. The watch applies
+  either copy the same way; Android puts it in the DataItem `/gs26/direct`. The Apple Watch
   keeps the token in its keychain (this device only); the Wear watch keeps it
   encrypted with an Android Keystore key. Neither stores it anywhere else.
 * A watch that holds no token says so in its `hello` (`"direct":false`,

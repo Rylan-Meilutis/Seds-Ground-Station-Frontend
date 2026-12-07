@@ -544,7 +544,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         if message[voicePhoneToWatchKey] != nil || message[phoneToWatchKey] != nil
-            || message[mapKey] != nil || message[tileKey] != nil {
+            || message[mapKey] != nil || message[tileKey] != nil || message[directKey] != nil {
             DispatchQueue.main.async { self.notePhoneHeardLive() }
         }
         // The map set and its tiles, sent live while this app is reachable
@@ -566,8 +566,21 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         if let voice = message[voicePhoneToWatchKey] as? String {
             Task { @MainActor in self.voiceRelayHandler?(voice) }
         }
+        // Direct-link provisioning, sent live while this app is reachable
+        // (the queued user-info copy below is the fallback).
+        if let json = message[directKey] as? String {
+            applyProvision(json, via: "live")
+        }
         guard let json = message[phoneToWatchKey] as? String else { return }
         DispatchQueue.main.async { self.receive(json) }
+    }
+
+    /// Direct-link provisioning (station address and watch token), from a
+    /// live message or the phone's queued transferUserInfo.
+    private func applyProvision(_ json: String, via: String) {
+        let configured = DirectProvision.parse(json)?.configured ?? false
+        tileLog.info("direct-link provisioning from the phone (\(via, privacy: .public), configured \(configured))")
+        DispatchQueue.main.async { self.direct.apply(provisionJSON: json) }
     }
 
     /// Direct-link provisioning (station address and watch token), queued
@@ -581,9 +594,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             }
         }
         guard let json = userInfo[directKey] as? String else { return }
-        let configured = DirectProvision.parse(json)?.configured ?? false
-        tileLog.info("direct-link provisioning from the phone (configured \(configured))")
-        DispatchQueue.main.async { self.direct.apply(provisionJSON: json) }
+        applyProvision(json, via: "user info")
     }
 
     /// One map tile from the phone (`transferFile`). The file is deleted when

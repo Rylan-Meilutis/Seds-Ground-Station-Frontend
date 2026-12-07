@@ -3,10 +3,12 @@
 // moves strings between WCSession and a small queue. It never interprets them.
 //
 // Direct-link provisioning (station address + scoped watch token, key
-// "gs26_direct") goes out with transferUserInfo only: iOS delivers it even
-// after this app is suspended (or when the watch app next launches), and the
-// watch moves the token into its keychain. It is kept out of the application
-// context so no second copy of the token is stored.
+// "gs26_direct") goes out with transferUserInfo: iOS delivers it even after
+// this app is suspended (or when the watch app next launches), and the
+// watch moves the token into its keychain. While the watch app is reachable
+// it also goes out at once with sendMessage (queued transfers may never
+// arrive in the simulators). It is kept out of the application context so
+// no stored copy of the token stays in it.
 //
 // Map background (docs/watch-companion.md "Map background"): the tile-set
 // manifest goes out with transferUserInfo (key "gs26_map", replacing an
@@ -144,6 +146,20 @@ static const CFAbsoluteTime kReachableHoldSeconds = 5.0;
   }
   for (WCSessionUserInfoTransfer *transfer in session.outstandingUserInfoTransfers) {
     if (transfer.userInfo[@"gs26_direct"] != nil) [transfer cancel];
+  }
+  // Also at once while the watch app is reachable: a queued transfer can
+  // wait a long time (and in the simulators may never arrive), which left
+  // the watch saying "Direct link not set up on the phone" although the
+  // phone held a token. The queued copy stays as the fallback (the watch
+  // applies the same provisioning twice harmlessly).
+  if (session.isReachable) {
+    NSLog(@"GS26 watch: direct-link provisioning sent live");
+    [session sendMessage:@{@"gs26_direct" : provision}
+            replyHandler:nil
+            errorHandler:^(NSError *error) {
+              NSLog(@"GS26 watch: live provisioning failed (%@); queued copy stays",
+                    error.localizedDescription);
+            }];
   }
   [session transferUserInfo:@{@"gs26_direct" : provision}];
 }

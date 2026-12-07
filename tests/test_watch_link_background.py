@@ -113,6 +113,32 @@ class WatchMapTileDelivery(unittest.TestCase):
         self.assertIn("MapTiles.keyOfFileName(name)", cache)
 
 
+class DirectLinkProvisioningDelivery(unittest.TestCase):
+    """Test station report: the phone held a watch token (the station logged
+    it issued) but the watch said "Direct link not set up on the phone". The
+    provisioning went out only with transferUserInfo, which can wait a long
+    time and in the simulators may never arrive (docs/watch-companion.md
+    "Direct link")."""
+
+    def test_ios_sends_the_provisioning_live_while_reachable(self):
+        bridge = (ROOT / "assets/WatchBridge.m").read_text(encoding="utf-8")
+        start = bridge.index("- (void)flushProvision:")
+        body = bridge[start:bridge.index("\n}\n", start)]
+        self.assertIn("if (session.isReachable)", body)
+        self.assertIn('sendMessage:@{@"gs26_direct" : provision}', body)
+        # The queued copy stays, sent after the live one.
+        self.assertLess(body.index("sendMessage:"), body.index('transferUserInfo:@{@"gs26_direct"'))
+
+    def test_the_watch_applies_live_and_queued_provisioning_alike(self):
+        link = read("PhoneLink.swift")
+        live = link[link.index("didReceiveMessage message"):link.index("didReceiveUserInfo")]
+        self.assertIn("message[directKey] as? String", live)
+        self.assertIn('applyProvision(json, via: "live")', live)
+        queued = link[link.index("didReceiveUserInfo"):]
+        self.assertIn('applyProvision(json, via: "user info")', queued[:queued.index("didReceive file")])
+        self.assertEqual(link.count("self.direct.apply(provisionJSON: json)"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
 
