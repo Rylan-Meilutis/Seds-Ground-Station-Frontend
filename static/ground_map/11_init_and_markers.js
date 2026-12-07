@@ -456,23 +456,19 @@ function stationAutoCenterLatLng() {
 /// takes the 2D map's view, showed it nowhere either.
 function maybeAutoCenterOnUser() {
     if (userAutoCenterDone || mapMovedByViewer || followUserEnabled) return;
-    if (Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1])) {
-        if (!usingRasterFallback() && !groundMap) return;
-        // The target's fix: the viewer's own fix no longer moves the map.
-        userAutoCenterDone = true;
-        centerGroundMapOn(lastRocketLatLng[0], lastRocketLatLng[1]);
-        return;
-    }
-    const hasUser = Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]);
-    const station = hasUser || stationAutoCenterDone ? null : stationAutoCenterLatLng();
-    if (!hasUser && !station) return;
-    if (!hasUser) {
+    // The target's fix first: the viewer's own fix then no longer moves the map.
+    const rocket = Array.isArray(lastRocketLatLng) && isUsableLatLng(lastRocketLatLng[0], lastRocketLatLng[1]) ? lastRocketLatLng : null;
+    const hasUser = !rocket && Array.isArray(lastUserLatLng) && isUsableUserLatLng(lastUserLatLng[0], lastUserLatLng[1]);
+    const station = rocket || hasUser || stationAutoCenterDone ? null : stationAutoCenterLatLng();
+    if (!rocket && !hasUser && !station) return;
+    if (station) {
         if (!usingRasterFallback() && !groundMap) return;
         stationAutoCenterDone = true;
         centerGroundMapOn(station[0], station[1]);
         return;
     }
-    const [lat, lon] = lastUserLatLng;
+    // At street zoom (or closer, as it was): the station's default zoom shows a region.
+    const [lat, lon] = rocket || lastUserLatLng;
     if (usingRasterFallback()) {
         userAutoCenterDone = true;
         centerGroundMapOn(lat, lon);

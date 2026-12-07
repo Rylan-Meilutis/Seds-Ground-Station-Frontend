@@ -52,6 +52,7 @@ test('the target\'s first fix centres the map on it once, not on the viewer',()=
  vm.runInContext('lastUserLatLng=[43,-78.8];lastRocketLatLng=[31.7,-102.0];followUserEnabled=false;mapMovedByViewer=false;maybeAutoCenterOnUser();maybeAutoCenterOnUser();',c);
  assert.equal(jumps.length,1,'only once per map');
  assert.deepEqual(Array.from(jumps[0].center),[-102.0,31.7]);
+ assert.equal(jumps[0].zoom,13,'at street zoom, not the default view\'s');
  vm.runInContext('lastRocketLatLng=null;maybeAutoCenterOnUser();',c);
  assert.equal(jumps.length,1,'the viewer\'s fix does not move it again');
 });

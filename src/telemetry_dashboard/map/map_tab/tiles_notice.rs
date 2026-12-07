@@ -65,10 +65,7 @@ mod tests {
     fn a_station_without_imagery_says_so() {
         // The backend's own reply for a station with no map data.
         let empty = fixture("terrain/status-empty.json");
-        assert_eq!(
-            no_tiles_text(&empty),
-            Some("No map tiles from the station")
-        );
+        assert_eq!(no_tiles_text(&empty), Some("No map tiles from the station"));
     }
 
     #[test]
