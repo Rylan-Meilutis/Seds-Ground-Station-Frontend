@@ -49,7 +49,6 @@ pub(super) const LAYERS_SHEET_CSS: &str = r#"
     .gs26-map-layer-row input:checked { background:#2563eb; border-color:#60a5fa; }
     .gs26-map-layer-row input:checked::after { transform:translateX(18px); }
     .gs26-map-layer-row input:focus-visible { outline:3px solid #57bde8; outline-offset:2px; }
-    .gs26-map-layers-note { margin:10px 0 0; font-size:0.78rem; color:var(--gs26-muted-text, #94a3b8); }
     /* A phone: a sheet from the bottom of the screen, over the page (and the full-screen map). */
     @media (max-width: 640px) {
       .gs26-map-layers-backdrop { position:fixed; z-index:10000; background:#0007; }
@@ -94,9 +93,6 @@ pub(super) fn MapLayersSheet(on_close: EventHandler<()>) -> Element {
     };
     let rows = sheet_rows(&present.read(), &map_layers::stored_ids());
     let sections = [Section::View, Section::Markers, Section::Paths];
-    let note = translate_text(
-        "A hidden layer is only not drawn: tracking, recording and searching go on. Remembered on this device.",
-    );
     rsx! {
         div { class: "gs26-map-layers-backdrop", "data-map-layers-backdrop": "", onclick: move |_| close() }
         div {
@@ -129,9 +125,6 @@ pub(super) fn MapLayersSheet(on_close: EventHandler<()>) -> Element {
                         }
                     }
                 }
-            }
-            p { class: "gs26-map-layers-note",
-                "{note}"
             }
         }
     }
