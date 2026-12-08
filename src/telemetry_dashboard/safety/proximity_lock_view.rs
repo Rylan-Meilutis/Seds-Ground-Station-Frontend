@@ -26,6 +26,10 @@ pub(crate) struct OwnView {
     pub reference: ReferencePoint,
     pub background: bool,
     pub last_error: Option<String>,
+    /// This device takes part but has had no current fix for
+    /// [`model::OWN_FIX_WARN_AFTER_MS`]: the station sees it as unknown,
+    /// which only warns, so the app says so ([`own_location_warning`]).
+    pub location_warning: bool,
 }
 
 impl Default for OwnView {
@@ -37,6 +41,7 @@ impl Default for OwnView {
             reference: ReferencePoint::None,
             background: false,
             last_error: None,
+            location_warning: false,
         }
     }
 }
@@ -301,6 +306,8 @@ struct Reporter {
     /// which always applies its decision.
     background: Option<Background>,
     retry_after_ms: i64,
+    /// Since when this participating device has had no current fix.
+    no_fix_since_ms: Option<i64>,
 }
 
 /// The reporting loop: evaluates every second, sends on change and every
@@ -313,6 +320,7 @@ async fn reporter() {
         seq: 0,
         background: None,
         retry_after_ms: 0,
+        no_fix_since_ms: None,
     };
     loop {
         tick(&mut r).await;
@@ -357,6 +365,7 @@ async fn tick(r: &mut Reporter) {
     let result = participation
         .participating()
         .then(|| model::evaluate(&geofence, r.previous, fix, reference, now));
+    r.no_fix_since_ms = no_fix_since(r.no_fix_since_ms, result, now);
     if let Some(Ok(inside)) = result {
         r.previous = Some(inside);
     } else if !participation.participating() {
@@ -440,6 +449,9 @@ async fn tick(r: &mut Reporter) {
         reference,
         background,
         last_error: error,
+        location_warning: r
+            .no_fix_since_ms
+            .is_some_and(|since| now.saturating_sub(since) >= model::OWN_FIX_WARN_AFTER_MS),
     };
     if *OWN.peek() != view {
         *OWN.write() = view;
@@ -503,18 +515,49 @@ const CSS: &str = r#"
 .gs26-prox-ask{margin:6px 8px;padding:10px 12px;border-radius:10px;border:1px solid var(--gs-info-line,#2563eb);display:grid;gap:8px}
 "#;
 
-/// Only this device's location request while its answer is pending (it must
-/// explain what is sent before the prompt). Nothing else about the lock is
-/// shown proactively: a refused command says why where it was tried.
+/// This device's location request while its answer is pending (it must
+/// explain what is sent before the prompt), and the warning while this
+/// device takes part without a current location fix (the station then sees
+/// it as unknown, which only warns: the lock does not block because of it,
+/// so it must not pass silently). Nothing else about the lock is shown
+/// proactively: a refused command says why where it was tried.
 #[component]
 pub(in crate::telemetry_dashboard) fn ProximityBanner() -> Element {
     let own = OWN.read().clone();
+    let warning = own_location_warning(&own);
     rsx! {
         if show_ask(&own, explained()) {
             style { {CSS} }
             PermissionAsk { own }
+        } else if let Some(text) = warning {
+            p { role: "status", class: "gs-notice gs-notice--warn", "data-proximity-own-stale": "", style: "margin:6px 8px;", "{text}" }
         }
     }
+}
+
+/// When this participating device's own fix went missing or out of date
+/// (`None` while it has a current one): the start of the run of "no fix"
+/// evaluations, kept until a current fix returns.
+fn no_fix_since(
+    since: Option<i64>,
+    result: Option<Result<bool, Unknown>>,
+    now: i64,
+) -> Option<i64> {
+    match result {
+        Some(Err(Unknown::NoFix)) => Some(since.unwrap_or(now)),
+        _ => None,
+    }
+}
+
+/// The warning while this device takes part without a current fix. Stale is
+/// warn only (the station's default `stale_policy: warn`): this device is
+/// shown as unknown everywhere and the lock does not block because of it.
+pub(crate) fn own_location_warning(own: &OwnView) -> Option<String> {
+    (own.location_warning && own.participation == Participation::Participating).then(|| {
+        "Proximity lock: this device has no current location fix, so the station cannot tell whether you are near the pad. \
+         It only warns about unknown devices and does not block: stay clear of the pad until location returns."
+            .to_owned()
+    })
 }
 
 /// Ask (with the explanation) while the first permission answer is pending,

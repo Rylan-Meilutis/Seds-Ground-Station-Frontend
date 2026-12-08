@@ -663,3 +663,46 @@ fn a_stationary_browser_refreshes_its_fix_long_before_it_ages_out() {
         }
     }
 }
+
+#[test]
+fn a_device_whose_fix_stops_arriving_goes_stale_after_the_window() {
+    let geofence = Geofence::of(&Settings::default());
+    let pad = ReferencePoint::Pad(LatLon::new(43.0, -78.8));
+    let last = 1_800_000_000_000;
+    let fix = OwnFix {
+        lat: 43.0,
+        lon: -78.8,
+        accuracy_m: Some(10.0),
+        at_ms: last,
+    };
+    // The last fix still counts for the whole window ...
+    assert_eq!(
+        evaluate(
+            &geofence,
+            Some(true),
+            Some(fix),
+            pad,
+            last + OWN_FIX_FRESH_MS
+        ),
+        Ok(true)
+    );
+    // ... and no longer once refreshes have stopped for longer: "cannot tell",
+    // the same as no fix at all. The window is the fix's age, never how long
+    // the position has stayed the same (the stationary case above).
+    assert_eq!(
+        evaluate(
+            &geofence,
+            Some(true),
+            Some(fix),
+            pad,
+            last + OWN_FIX_FRESH_MS + 1
+        ),
+        Err(Unknown::NoFix)
+    );
+    assert_eq!(
+        evaluate(&geofence, Some(true), None, pad, last),
+        Err(Unknown::NoFix)
+    );
+    // The on-screen warning comes after a short grace, well inside the window.
+    assert!(OWN_FIX_WARN_AFTER_MS < OWN_FIX_FRESH_MS);
+}

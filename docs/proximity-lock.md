@@ -53,6 +53,26 @@ This page covers what the app does on each device.
   station names each unknown device with its reason ("no report for over
   60 s", "cannot tell: no pad location set at the station"); the Settings device table shows the station's
   `unknown_reason` as given.
+- **a held fix is never stale for standing still**: the 5 minutes are the age
+  of the newest fix the operating system delivered, never how long the
+  position stayed the same. Every source below refreshes a held fix on a
+  timer whether or not the device moves (iOS and the browser every 60 s,
+  Android every 10 s), so a device with a working fix that stays put stays
+  current. A device is stale ("cannot tell: no recent location fix") only
+  when fixes stop arriving (location off, no signal) or the permission is
+  lost. Tests: `safety/proximity_lock/tests.rs` (a stationary device
+  refreshed for an hour stays in range; one whose fixes stop goes stale just
+  after 5 minutes), `tests/test_proximity_fresh_fix.py` (each platform's
+  refresh), and on the station a device re-reporting the same flag for 12
+  minutes stays current.
+- **stale is warn only** (decision 2026-12-08; the station's default
+  `stale_policy: warn`): an unknown device does not block. It must not pass
+  silently, so a participating device without a current fix for 30 s
+  (`OWN_FIX_WARN_AFTER_MS`) shows a warning on its own screen ("this device
+  has no current location fix … It only warns about unknown devices and does
+  not block: stay clear of the pad until location returns",
+  `data-proximity-own-stale`), and the station lists it as unknown with that
+  reason in its warning.
 
 The reporter (`proximity_lock_view::ProximityRuntime`, mounted once at the
 dashboard's root, outside every view, so antenna aiming, stream mode or a
@@ -77,11 +97,11 @@ and backs off 5 s after an error.
 
 | Platform | How | In the background |
 | --- | --- | --- |
-| iOS | `assets/ProximityShim.m`: its own CLLocationManager (the device uses the newer of its fix and the dashboard's own CoreLocation fix, the one the map draws, under the same 5-minute freshness, so it can tell in the foreground while the shim's background location is off); "When In Use" then "Always" on request; while taking part: standard location updates that continue in the background (`UIBackgroundModes` `location`, `allowsBackgroundLocationUpdates`, no automatic pausing, blue indicator). No significant-change, region, visit or condition monitoring (they relaunch a closed app). Battery: ~100 m accuracy and a 50 m distance filter while more than 1 km outside the lockout radius plus exit margin, ~10 m and 5 m near it. Location runs while taking part even without a pad. | Yes while the app runs (backgrounded, not closed): "Always" or "While Using" (started in the open app). Closing the app stops it; nothing relaunches it. |
-| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, ongoing notification "Proximity lock", `stopWithTask`, `START_NOT_STICKY`): fused location every 10 s into the same Rust fix the map uses. No geofence. The service runs while taking part even without a pad. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings), so the service can still get location when Rust starts it with the app in the background. | Yes while the app runs (the service keeps the process alive). Swiping the app away stops the service; it is never restarted. |
+| iOS | `assets/ProximityShim.m`: its own CLLocationManager (the device uses the newer of its fix and the dashboard's own CoreLocation fix, the one the map draws, under the same 5-minute freshness, so it can tell in the foreground while the shim's background location is off); "When In Use" then "Always" on request; while taking part: standard location updates that continue in the background (`UIBackgroundModes` `location`, `allowsBackgroundLocationUpdates`, no automatic pausing, blue indicator). The distance filter delivers only movement, so a 60 s timer (`kFixRefreshS`, the same as `FOREGROUND_FIX_REFRESH_MS`, 10 s tolerance) lifts the filter until the next update, refreshing a held fix on a phone that stays put; the timer runs only while location does. No significant-change, region, visit or condition monitoring (they relaunch a closed app). Battery: ~100 m accuracy and a 50 m distance filter while more than 1 km outside the lockout radius plus exit margin, ~10 m and 5 m near it. Location runs while taking part even without a pad. | Yes while the app runs (backgrounded, not closed): "Always" or "While Using" (started in the open app). Closing the app stops it; nothing relaunches it. |
+| Android | `ProximityBridge`, `ProximityService` (foreground service type `location`, ongoing notification "Proximity lock", `stopWithTask`, `START_NOT_STICKY`): fused location every 10 s, time-based (no minimum distance, so a phone that stays put keeps a current fix), into the same Rust fix the map uses. No geofence. The service runs while taking part even without a pad. Permissions: FINE/COARSE first, then ACCESS_BACKGROUND_LOCATION after an in-app rationale (Android 11+ opens Settings), so the service can still get location when Rust starts it with the app in the background. | Yes while the app runs (the service keeps the process alive). Swiping the app away stops the service; it is never restarted. |
 | macOS, Windows, Linux | The desktop location (CoreLocation, Windows location, GeoClue) every 15 s while the app is open. | No: best effort while open. |
 | Web | `navigator.geolocation.watchPosition` while the page is open, plus a fresh `getCurrentPosition` every minute (`FOREGROUND_FIX_REFRESH_MS`): a watch reports only movement, so on a browser that stays put the fix aged past 5 minutes and the device reported "cannot tell" (which does not block under the default warn policy) for about a second every 5 minutes, unlocking every proximity-locked command for that second. | No: browsers throttle or stop hidden pages. |
-| Watches | Do not take part. | |
+| Watches | Do not take part (they send no proximity report; their own fix is not judged stale while their location runs). | |
 
 When a device stops reporting, the station's stale policy decides (warn or
 block); see the station doc.

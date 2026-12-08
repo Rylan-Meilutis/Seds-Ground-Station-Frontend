@@ -32,9 +32,13 @@ pub(crate) const IGNORE_END_PATH: &str = "/api/proximity/ignore/end";
 /// An accuracy the device did not report is taken as this (metres): wide,
 /// so an unknown accuracy errs towards "in range".
 pub(crate) const UNKNOWN_ACCURACY_M: f64 = 100.0;
-/// The device's own fix is used while this fresh. The operating system
-/// delivers a new fix when the device moves, so a stationary device keeps a
-/// valid older one.
+/// The device's own fix is used while this fresh: the age of the newest fix
+/// the operating system delivered, never how long the position has stayed
+/// the same. Every location source refreshes a held fix well inside this
+/// whether or not the device moves (the browser and the iOS shim every
+/// [`FOREGROUND_FIX_REFRESH_MS`], Android's fused updates every 10 s), so a
+/// device that stays put with a working fix never ages into "cannot tell";
+/// only a fix that stops arriving, or a lost permission, does.
 pub(crate) const OWN_FIX_FRESH_MS: i64 = 300_000;
 pub(crate) const HEARTBEAT_MS: i64 = 15_000;
 /// How often the browser asks for a fresh fix besides its position watch,
@@ -42,6 +46,10 @@ pub(crate) const HEARTBEAT_MS: i64 = 15_000;
 /// that stays put never ages into "cannot tell".
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) const FOREGROUND_FIX_REFRESH_MS: i64 = 60_000;
+/// A participating device without a current fix for this long shows its own
+/// warning (`own_location_warning`): longer than a fresh start takes to get
+/// a first fix, so opening the app does not flash it.
+pub(crate) const OWN_FIX_WARN_AFTER_MS: i64 = 30_000;
 
 // ---------------------------------------------------------------------------
 // Wire: the station's status (GET /api/proximity, websocket ProximityLock)

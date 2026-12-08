@@ -14,6 +14,15 @@
 //  * battery: far from the pad (beyond 1 km past the fence) it asks for
 //    ~100 m accuracy and a 50 m distance filter; near it, ~10 m and 5 m. The
 //    decision near the fence edge is what needs precision;
+//  * a held fix never ages out because the phone stays put: the distance
+//    filter delivers only movement, so while location runs a timer lifts the
+//    filter every kFixRefreshS (60 s, FOREGROUND_FIX_REFRESH_MS in Rust) until
+//    the next update arrives, which refreshes the fix's timestamp. GPS is
+//    already on for the standard updates, so this costs one extra callback a
+//    minute, not a radio wake. The timer runs only while location does (stop
+//    ends both), so a device that is not taking part does no location work.
+//    "Stale" then means refreshes stopped (no fix, services off, permission
+//    lost), never "the position did not change";
 //  * keeps the latest fix for Rust, which decides in range / out of range
 //    and sends only that flag. Nothing here sends a location anywhere.
 //
@@ -48,6 +57,9 @@ static atomic_int g_state = 0;
 static atomic_int g_last_error = -1;
 static double g_lat = NAN, g_lon = NAN, g_acc = NAN, g_unix_s = NAN;
 static NSObject *g_fix_lock;
+// How often a held fix is refreshed without movement (Rust
+// proximity_lock::FOREGROUND_FIX_REFRESH_MS; well inside OWN_FIX_FRESH_MS).
+static const NSTimeInterval kFixRefreshS = 60.0;
 
 @interface GS26ProximityShim : NSObject <CLLocationManagerDelegate>
 @property(nonatomic, strong) CLLocationManager *mgr;
@@ -56,6 +68,10 @@ static NSObject *g_fix_lock;
 @property(nonatomic, assign) CLLocationCoordinate2D centre;
 @property(nonatomic, assign) double fenceRadius;
 @property(nonatomic, assign) BOOL hasCentre;
+// The periodic fresh-fix request while location runs (see the header).
+@property(nonatomic, strong) NSTimer *refreshTimer;
+// The distance filter is lifted until the next update (a refresh is due).
+@property(nonatomic, assign) BOOL refreshing;
 // A start requested before the user opened the app: applied on open.
 @property(nonatomic, assign) BOOL pendingStart;
 @property(nonatomic, assign) double pendingLat;
@@ -144,6 +160,7 @@ static NSObject *g_fix_lock;
     [m startUpdatingLocation];
     self.running = YES;
   }
+  [self startFixRefresh];
   BOOL hasCentre = !isnan(lat) && !isnan(lon) && CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat, lon));
   self.hasCentre = hasCentre;
   if (hasCentre) {
@@ -164,7 +181,8 @@ static NSObject *g_fix_lock;
     far = NO;  // no fix yet: be precise until one says otherwise
   }
   CLLocationAccuracy accuracy = far ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters;
-  CLLocationDistance filter = far ? 50.0 : 5.0;
+  // While a refresh is due every update passes, so the next one arrives.
+  CLLocationDistance filter = self.refreshing ? kCLDistanceFilterNone : (far ? 50.0 : 5.0);
   if (self.mgr.desiredAccuracy != accuracy) {
     self.mgr.desiredAccuracy = accuracy;
   }
@@ -173,9 +191,44 @@ static NSObject *g_fix_lock;
   }
 }
 
+// A fresh fix every kFixRefreshS while location runs, moving or not.
+- (void)startFixRefresh {
+  if (self.refreshTimer) {
+    return;
+  }
+  __weak GS26ProximityShim *weakSelf = self;
+  self.refreshTimer = [NSTimer scheduledTimerWithTimeInterval:kFixRefreshS
+                                                      repeats:YES
+                                                        block:^(NSTimer *timer) {
+                                                          [weakSelf requestFreshFix];
+                                                        }];
+  // Let iOS group the wake with others (power).
+  self.refreshTimer.tolerance = 10.0;
+}
+
+- (void)stopFixRefresh {
+  [self.refreshTimer invalidate];
+  self.refreshTimer = nil;
+  self.refreshing = NO;
+}
+
+// Lift the distance filter until the next update (didUpdateLocations puts it
+// back): a stationary phone then delivers its current fix with a new
+// timestamp. requestLocation is not used: it is meant for apps without
+// standard updates running.
+- (void)requestFreshFix {
+  if (!self.running || !self.mgr) {
+    [self stopFixRefresh];
+    return;
+  }
+  self.refreshing = YES;
+  self.mgr.distanceFilter = kCLDistanceFilterNone;
+}
+
 - (void)stop {
   self.pendingStart = NO;
   atomic_store(&g_state, 0);
+  [self stopFixRefresh];
   if (!self.mgr) {
     return;
   }
@@ -240,6 +293,8 @@ static NSObject *g_fix_lock;
     g_acc = loc.horizontalAccuracy;
     g_unix_s = loc.timestamp.timeIntervalSince1970;
   }
+  // The refresh got its fix: back to the movement filter.
+  self.refreshing = NO;
   [self adaptAccuracy:loc];
 }
 

@@ -529,3 +529,50 @@ fn the_reporter_applies_its_first_decision_and_stops_location_with_the_runtime()
     assert!(source.contains("use_drop(|| native::set_background(Background::Off));"));
     assert!(!source.contains("take_wake"), "no OS wake-ups are used");
 }
+
+/// Stale is warn only: a participating device without a current fix is not
+/// a silent unlock on that device. After a short grace it shows a warning
+/// that the station cannot tell and does not block; a current fix clears it.
+#[test]
+fn a_device_without_a_current_fix_warns_on_screen() {
+    let t0 = 1_700_000_000_000;
+    // A run of "no fix" keeps its start; a fix (or not taking part) ends it.
+    let since = no_fix_since(None, Some(Err(Unknown::NoFix)), t0);
+    assert_eq!(since, Some(t0));
+    assert_eq!(
+        no_fix_since(since, Some(Err(Unknown::NoFix)), t0 + 60_000),
+        Some(t0)
+    );
+    assert_eq!(no_fix_since(since, Some(Ok(false)), t0 + 61_000), None);
+    assert_eq!(
+        no_fix_since(since, Some(Err(Unknown::NoReference)), t0 + 61_000),
+        None
+    );
+    assert_eq!(no_fix_since(since, None, t0 + 61_000), None);
+    let own = OwnView {
+        participation: Participation::Participating,
+        permission: Permission::Background,
+        result: Some(Err(Unknown::NoFix)),
+        location_warning: true,
+        ..OwnView::default()
+    };
+    let text = own_location_warning(&own).expect("warning");
+    assert!(
+        text.contains("no current location fix") && text.contains("does not block"),
+        "{text}"
+    );
+    let page = render(Some(enabled()), own.clone());
+    assert!(page.contains("data-proximity-own-stale"), "{page}");
+    // Not before the grace, and not on a device that does not take part.
+    let fresh = OwnView {
+        location_warning: false,
+        ..own.clone()
+    };
+    assert_eq!(own_location_warning(&fresh), None);
+    assert!(!render(Some(enabled()), fresh).contains("data-proximity-own-stale"));
+    let opted_out = OwnView {
+        participation: Participation::OptedOut,
+        ..own
+    };
+    assert_eq!(own_location_warning(&opted_out), None);
+}

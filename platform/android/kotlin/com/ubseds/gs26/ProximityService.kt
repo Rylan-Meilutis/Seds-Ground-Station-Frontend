@@ -90,8 +90,15 @@ class ProximityService : Service() {
         if (fused != null || !hasLocation()) return
         val client = LocationServices.getFusedLocationProviderClient(this)
         fused = client
+        // Time-based, never distance-based: a fix every UPDATE_MS whether or
+        // not the phone moves (no minimum distance), so a phone that stays put
+        // keeps a current fix and never ages into "cannot tell" (stale means
+        // fixes stopped arriving or permission was lost, not "did not move").
+        // The service runs only while this phone takes part, so nothing polls
+        // otherwise.
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, UPDATE_MS)
             .setMinUpdateIntervalMillis(MIN_UPDATE_MS)
+            .setMinUpdateDistanceMeters(0f)
             .build()
         try {
             client.requestLocationUpdates(request, callback, Looper.getMainLooper())
