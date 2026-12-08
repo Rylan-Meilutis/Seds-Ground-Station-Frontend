@@ -21,20 +21,35 @@ object LocationModePolicy {
     const val STILL_AFTER_MS = 20_000L
 
     /**
-     * Location request per mode: GPS min time (ms); the minimum distance is
-     * always 0, so every mode is time-based and a phone that stays put keeps a
-     * current fix. Moving: about one fix a second (the dot moves smoothly).
-     * Still: every 5 s. Hidden: every 60 s (other parts of the app, the
-     * station link and the proximity lock's foreground fallback, still read
-     * the device position), and no heading sensor.
+     * Location request per mode: the min time (ms) of the continuous request.
+     * Moving: about one fix a second from GPS and network (the dot moves
+     * smoothly). Still: every 5 s, time-based (no minimum distance). Hidden
+     * (no location view on screen, also in the background; other parts of the
+     * app, the station link and the proximity lock's foreground fallback,
+     * still read the device position): the network provider only (Wi-Fi and
+     * cell, Android's balanced-power source; no GPS) with a [minDistanceM] of
+     * 5 m, its min time only a hint, plus one fresh fix every [refreshMs]
+     * (a single request, not a stream), so a held fix is never older than
+     * 10 s or 5 m, whichever comes first. No heading sensor.
      */
     fun minTimeMs(mode: Mode): Long = when (mode) {
         Mode.MOVING -> 1_000L
         Mode.STILL -> 5_000L
-        Mode.HIDDEN -> 60_000L
+        Mode.HIDDEN -> 2_000L
     }
 
-    const val MIN_DISTANCE_M = 0.0f
+    /** Hidden: the continuous request's distance filter; the other modes are time-based. */
+    const val HIDDEN_MIN_DISTANCE_M = 5.0f
+
+    fun minDistanceM(mode: Mode): Float = if (mode == Mode.HIDDEN) HIDDEN_MIN_DISTANCE_M else 0.0f
+
+    /** Hidden: one fresh single fix this long after the last fix; null when the stream is time-based. */
+    const val HIDDEN_REFRESH_MS = 10_000L
+
+    fun refreshMs(mode: Mode): Long? = if (mode == Mode.HIDDEN) HIDDEN_REFRESH_MS else null
+
+    /** GPS runs only with a view on screen; hidden uses the network provider (balanced power). */
+    fun gps(mode: Mode): Boolean = mode != Mode.HIDDEN
 
     /** The rotation-vector (heading) sensor runs only while a view is on screen. */
     fun headingSensor(mode: Mode): Boolean = mode != Mode.HIDDEN

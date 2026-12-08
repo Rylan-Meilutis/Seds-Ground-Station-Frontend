@@ -5,8 +5,11 @@ docs/native-map-and-gse.md "Location modes". The phones' map location
 watches (watch/apple/GS26Watch/LocationService.swift,
 watch/wear/app/.../Sensors.kt) switch on the app's view and the fixes' own
 speed, never by polling: every fix at about one a second while a location
-view is on screen and the user moves; a 5 m filter (iOS) or 5 s (Android)
-while still; a cheap 60 s refresh with no heading while no view is on screen.
+view is on screen and the user moves; a 5 m filter plus a 10 s single-fix
+refresh (iOS) or 5 s (Android) while still; with no view on screen (also in
+the background) 5 m or 10 s, whichever comes first, at a cheap accuracy (iOS
+ten-metre, Android network provider) with one single fix per refresh and no
+heading.
 Each fix keeps its speed and course for the map's smoothing. The rule itself
 is unit-tested: Android LocationModePolicyTest, Wear core LocationModeTest,
 WatchCore LocationModeTests (Mac).
@@ -26,6 +29,12 @@ GPS = ROOT / "src/telemetry_dashboard/location/gps.rs"
 def method(source, signature):
     start = source.index(signature)
     return source[start:source.index("\n}\n", start)]
+
+
+def member(source, signature):
+    """A Kotlin member function (four-space indent) up to its closing brace."""
+    start = source.index(signature)
+    return source[start:source.index("\n    }\n", start)]
 
 
 def thresholds(source, moving, still, after):
@@ -53,7 +62,18 @@ class LocationModes(unittest.TestCase):
         self.assertIn("kCLLocationAccuracyBest", apply)
         self.assertIn("CLActivityTypeOtherNavigation", apply)
         self.assertIn("stopUpdatingHeading", apply, "no heading while no view is on screen")
-        self.assertIn("scheduledTimerWithTimeInterval:kFixRefreshS", apply, "still or hidden: a fresh fix every minute")
+        self.assertIn("scheduledTimerWithTimeInterval:kFixRefreshS", apply, "still or hidden: a fresh fix every 10 s")
+        self.assertEqual(float(re.search(r"kFixRefreshS = ([\d.]+);", source).group(1)), 10.0)
+        self.assertEqual(float(re.search(r"kHiddenFilterM = ([\d.]+);", source).group(1)), 5.0)
+        tolerance = float(re.search(r"refreshTimer\.tolerance = ([\d.]+);", apply).group(1))
+        self.assertLessEqual(tolerance, 1.0, "the refresh stays near 10 s")
+        # Hidden: no hundred-metre accuracy or 50 m filter any more; the filter
+        # is lifted only while one refresh fix is due (noteSpeed puts it back).
+        self.assertNotIn("kCLLocationAccuracyHundredMeters", apply)
+        self.assertNotIn("50.0", apply)
+        self.assertIn("(fast || self.refreshing) ? kCLDistanceFilterNone : kHiddenFilterM", apply)
+        self.assertIn("fast ? kCLLocationAccuracyBest : kCLLocationAccuracyNearestTenMeters", apply)
+        self.assertIn("#if !TARGET_OS_OSX\n    [self.mgr stopUpdatingHeading];", apply, "macOS has no stopUpdatingHeading")
         self.assertIn("[self.refreshTimer invalidate]", apply)
         speed = method(source, "- (void)noteSpeed:(CLLocation *)loc {")
         self.assertIn("loc.speed >= 0 && loc.speedAccuracy >= 0", speed)
@@ -71,9 +91,22 @@ class LocationModes(unittest.TestCase):
     def test_android_switches_on_the_view_and_the_fix_speed(self):
         source = (ANDROID / "LocationShim.kt").read_text()
         self.assertIn("LocationModePolicy.minTimeMs(mode.mode)", source)
-        self.assertIn("LocationModePolicy.MIN_DISTANCE_M", source)
+        self.assertIn("LocationModePolicy.minDistanceM(mode.mode)", source)
+        self.assertIn("LocationModePolicy.gps(mode.mode)", source)
+        # Hidden: one single fix per refresh (never a stream), rescheduled by every fix.
+        refresh = member(source, "    private fun refreshFix() {")
+        self.assertIn("getCurrentLocation(provider", refresh)
+        self.assertIn("requestSingleUpdate(provider, SingleFix", refresh)
+        self.assertNotIn("requestLocationUpdates", refresh)
+        self.assertIn("LocationManager.NETWORK_PROVIDER", refresh)
+        self.assertIn("LocationModePolicy.refreshMs(mode.mode)", member(source, "    private fun scheduleRefresh() {"))
+        policy = (ANDROID / "LocationModePolicy.kt").read_text()
+        self.assertIn("HIDDEN_MIN_DISTANCE_M = 5.0f", policy)
+        self.assertIn("HIDDEN_REFRESH_MS = 10_000L", policy)
+        self.assertNotIn("60_000", policy)
         changed = method(source, "    override fun onLocationChanged(location: Location) {")
         self.assertIn("location.hasSpeed()", changed)
+        self.assertIn("scheduleRefresh()", changed, "every fix pushes the hidden refresh 10 s out")
         self.assertIn("LocationModePolicy.next(", changed)
         self.assertIn("LocationModePolicy.headingSensor(mode.mode)", source)
         self.assertIn("unregisterListener(this, it)", source)

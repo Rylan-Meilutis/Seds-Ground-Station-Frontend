@@ -18,9 +18,14 @@
 //    otherNavigation, about one a second, so the user dot moves smoothly;
 //  - view on screen and still: ten-metre accuracy with a 5 m distance filter
 //    (walking again wakes it and its speed switches back);
-//  - no view on screen: hundred-metre accuracy, 50 m filter, no heading.
-//  Still or hidden, a 60 s timer lifts the filter until the next fix
-//  (kFixRefreshS), so a held fix stays current on a phone that stays put.
+//  - no view on screen (hidden, also in the background): ten-metre accuracy,
+//    5 m filter (kHiddenFilterM), no heading.
+//  Still or hidden, a 10 s timer (kFixRefreshS) lifts the filter for one fix:
+//  the next fix puts it back (noteSpeed), so a held fix is never older than
+//  10 s or 5 m, whichever comes first, without a continuous stream.
+//  Ten-metre accuracy is the cheapest setting a 5 m filter means anything
+//  with (hundred-metre fixes jitter by more than 5 m); kCLLocationAccuracyBest
+//  runs only while moving with a view on screen.
 //  Heading: 1 degree filter, only while a view is on screen.
 // Each fix keeps its speed and course for the map's smoothing
 // (gs26_last_speed_mps, gs26_last_course_deg; NAN when not known).
@@ -63,7 +68,9 @@ static volatile int g_gs26_view_active = 1;
 static const double kMovingSpeedMps = 0.8;
 static const double kStillSpeedMps = 0.4;
 static const NSTimeInterval kStillAfterS = 20.0;
-static const NSTimeInterval kFixRefreshS = 60.0;
+static const NSTimeInterval kFixRefreshS = 10.0;
+// Still and hidden: the distance filter between refreshes.
+static const CLLocationDistance kHiddenFilterM = 5.0;
 static const CLLocationDirection kHeadingFilterDeg = 1.0;
 
 @interface GS26LocationShim : NSObject <CLLocationManagerDelegate>
@@ -118,10 +125,8 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
 - (void)applyMode {
   BOOL visible = g_gs26_view_active != 0;
   BOOL fast = visible && self.moving;
-  CLLocationAccuracy accuracy = fast ? kCLLocationAccuracyBest
-                               : visible ? kCLLocationAccuracyNearestTenMeters
-                                         : kCLLocationAccuracyHundredMeters;
-  CLLocationDistance filter = (fast || self.refreshing) ? kCLDistanceFilterNone : visible ? 5.0 : 50.0;
+  CLLocationAccuracy accuracy = fast ? kCLLocationAccuracyBest : kCLLocationAccuracyNearestTenMeters;
+  CLLocationDistance filter = (fast || self.refreshing) ? kCLDistanceFilterNone : kHiddenFilterM;
   if (self.mgr.desiredAccuracy != accuracy)
     self.mgr.desiredAccuracy = accuracy;
   if (self.mgr.distanceFilter != filter)
@@ -143,7 +148,8 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
     [self.mgr startUpdatingHeading];
     g_gs26_heading_started = 1;
   }
-  // A fresh fix every kFixRefreshS while the filter holds updates back.
+  // One fresh fix every kFixRefreshS while the filter holds updates back:
+  // the timer lifts the filter, the next fix (noteSpeed) puts it back.
   if (fast || !g_gs26_location_started) {
     [self.refreshTimer invalidate];
     self.refreshTimer = nil;
@@ -156,7 +162,7 @@ static const CLLocationDirection kHeadingFilterDeg = 1.0;
                                                             s.refreshing = YES;
                                                             [s applyMode];
                                                           }];
-    self.refreshTimer.tolerance = 10.0;
+    self.refreshTimer.tolerance = 1.0;
   }
 }
 

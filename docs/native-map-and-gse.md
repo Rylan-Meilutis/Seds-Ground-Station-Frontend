@@ -71,8 +71,23 @@ core `LocationMode.kt`):
 | Mode | When | iOS / macOS (`LocationShim.m`) | Android (`LocationShim.kt`) | Watches |
 | --- | --- | --- | --- | --- |
 | Moving | a location view (Recovery Map, recovery search) is on screen and the fixes say ≥ 0.8 m/s, until they have said < 0.4 m/s for 20 s | every fix (`kCLDistanceFilterNone`), best accuracy, `otherNavigation`: about one a second | GPS and network every 1 s | Apple Watch: every fix, best accuracy, `fitness`; Wear OS: fused high accuracy every 1 s |
-| Still | a location view is on screen, not moving | ten-metre accuracy, 5 m filter (walking again wakes it), and a fresh fix every 60 s | every 5 s | Apple Watch: 5 m filter; Wear OS: balanced power every 5 s |
-| Hidden | no location view on screen | hundred-metre accuracy, 50 m filter, a fresh fix every 60 s, no heading | every 60 s, no heading sensor | off (the watch location runs only on the compass page or while recording a search track) |
+| Still | a location view is on screen, not moving | ten-metre accuracy, 5 m filter (walking again wakes it), and one fresh fix every 10 s | GPS and network every 5 s | Apple Watch: 5 m filter; Wear OS: balanced power every 5 s |
+| Hidden | no location view on screen (also with the app in the background; never turned off) | ten-metre accuracy, 5 m filter, and one fresh fix every 10 s: whichever comes first; no heading | network provider only (Wi-Fi and cell, balanced power, no GPS stream) with a 5 m minimum distance, and one single fix (`getCurrentLocation`, `requestSingleUpdate` before Android 11) 10 s after the last fix: whichever comes first; no heading sensor | off (the watch location runs only on the compass page or while recording a search track; no hidden mode) |
+
+Hidden and still keep a held fix no older than 10 s or 5 m without a
+continuous high-accuracy stream. The 10 s refresh is one fix: on iOS the
+`kFixRefreshS` timer (1 s tolerance) lifts the distance filter and the next
+fix puts it back; on Android a single request that ends with its fix (any fix,
+from the stream or the refresh, pushes the next refresh 10 s out). The
+accuracy is the cheapest that makes a 5 m filter mean anything: iOS
+`kCLLocationAccuracyNearestTenMeters` (Wi-Fi, cell and GPS only as needed;
+hundred-metre fixes jitter by more than 5 m and would trip the filter on
+noise, while best accuracy keeps GPS on); Android's network provider is its
+balanced-power source (`PRIORITY_BALANCED_POWER_ACCURACY` under Google Play
+services, typically tens of metres from Wi-Fi), so the GPS stays off while
+hidden. A phone without a network provider takes the 10 s single fix from
+GPS and has no stream between refreshes. The proximity lock's own location
+(`docs/proximity-lock.md`) is separate and keeps its own cadence.
 
 Rust tells the native side which view is on screen (`gps::use_location_view`,
 mounted by the map tab, which also holds the recovery search sheet; `gs26_location_set_view_active`

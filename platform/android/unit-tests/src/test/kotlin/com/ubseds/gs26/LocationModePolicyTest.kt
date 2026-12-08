@@ -4,6 +4,7 @@ import com.ubseds.gs26.LocationModePolicy.Mode
 import com.ubseds.gs26.LocationModePolicy.State
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,9 +33,23 @@ class LocationModePolicyTest {
     }
 
     @Test
-    fun everyModeIsTimeBasedWellInsideTheFixFreshness() {
-        assertEquals(0.0f, LocationModePolicy.MIN_DISTANCE_M)
+    fun visibleModesAreTimeBasedOnGpsAndNetwork() {
         assertEquals(1_000L, LocationModePolicy.minTimeMs(Mode.MOVING))
-        for (mode in Mode.entries) assertTrue(LocationModePolicy.minTimeMs(mode) <= 60_000L)
+        assertEquals(5_000L, LocationModePolicy.minTimeMs(Mode.STILL))
+        for (mode in listOf(Mode.MOVING, Mode.STILL)) {
+            assertEquals(0.0f, LocationModePolicy.minDistanceM(mode))
+            assertNull(LocationModePolicy.refreshMs(mode))
+            assertTrue(LocationModePolicy.gps(mode))
+        }
+    }
+
+    @Test
+    fun hiddenIsFiveMetresOrTenSecondsWithoutGps() {
+        // Balanced power (network provider) with a 5 m filter between refreshes,
+        // and one single fix 10 s after the last fix: whichever comes first.
+        assertEquals(5.0f, LocationModePolicy.minDistanceM(Mode.HIDDEN))
+        assertEquals(10_000L, LocationModePolicy.refreshMs(Mode.HIDDEN))
+        assertFalse(LocationModePolicy.gps(Mode.HIDDEN))
+        assertTrue(LocationModePolicy.minTimeMs(Mode.HIDDEN) < LocationModePolicy.refreshMs(Mode.HIDDEN)!!)
     }
 }

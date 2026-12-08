@@ -12,7 +12,9 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
@@ -52,6 +54,10 @@ object LocationShim : LocationListener, SensorEventListener {
     private var mode = LocationModePolicy.State()
     private var requestedMode: LocationModePolicy.Mode? = null
     private var headingRegistered = false
+    // Hidden: one fresh single fix LocationModePolicy.refreshMs after the last
+    // fix (a single request, never a stream; refreshFix).
+    private val refreshRunnable = Runnable { refreshFix() }
+    private var singleFixCancel: CancellationSignal? = null
     private val rotationMatrix = FloatArray(9)
 
     @JvmStatic
@@ -131,6 +137,7 @@ object LocationShim : LocationListener, SensorEventListener {
                 locationManager?.removeUpdates(this)
                 sensorManager?.unregisterListener(this)
                 started = false
+                cancelRefresh()
                 requestedMode = null
                 headingRegistered = false
                 smoothedHeadingDeg = null
@@ -141,6 +148,7 @@ object LocationShim : LocationListener, SensorEventListener {
             locationManager?.removeUpdates(this)
             sensorManager?.unregisterListener(this)
             started = false
+            cancelRefresh()
             requestedMode = null
             headingRegistered = false
             smoothedHeadingDeg = null
@@ -201,16 +209,24 @@ object LocationShim : LocationListener, SensorEventListener {
     }
 
     /**
-     * (Re)requests GPS and network updates at the mode's interval, time-based
-     * (no minimum distance). False when the permission was refused.
+     * (Re)requests the mode's continuous updates: GPS and network,
+     * time-based, with a view on screen; hidden, the network provider only
+     * (balanced power) with a 5 m minimum distance, plus the single-fix
+     * refresh (LocationModePolicy). False when the permission was refused.
      */
     private fun requestUpdates(locationManager: LocationManager): Boolean {
         val minTime = LocationModePolicy.minTimeMs(mode.mode)
+        val minDistance = LocationModePolicy.minDistanceM(mode.mode)
         locationManager.removeUpdates(this)
         var providers = 0
-        for ((provider, code) in listOf(LocationManager.GPS_PROVIDER to PROVIDER_GPS, LocationManager.NETWORK_PROVIDER to PROVIDER_NETWORK)) {
+        val wanted = if (LocationModePolicy.gps(mode.mode)) {
+            listOf(LocationManager.GPS_PROVIDER to PROVIDER_GPS, LocationManager.NETWORK_PROVIDER to PROVIDER_NETWORK)
+        } else {
+            listOf(LocationManager.NETWORK_PROVIDER to PROVIDER_NETWORK)
+        }
+        for ((provider, code) in wanted) {
             try {
-                locationManager.requestLocationUpdates(provider, minTime, LocationModePolicy.MIN_DISTANCE_M, this)
+                locationManager.requestLocationUpdates(provider, minTime, minDistance, this)
                 providers = providers or code
             } catch (_: SecurityException) {
                 logEvent(EVENT_PERMISSION_REFUSED, code)
@@ -221,7 +237,72 @@ object LocationShim : LocationListener, SensorEventListener {
         // Logged on the first start, not on each mode change.
         if (requestedMode == null) logEvent(EVENT_STARTED, providers)
         requestedMode = mode.mode
+        scheduleRefresh()
         return true
+    }
+
+    /** Hidden: the next single fix [LocationModePolicy.refreshMs] from now; none in the other modes. */
+    private fun scheduleRefresh() {
+        mainHandler.removeCallbacks(refreshRunnable)
+        val delay = LocationModePolicy.refreshMs(mode.mode) ?: return cancelSingleFix()
+        if (started) mainHandler.postDelayed(refreshRunnable, delay)
+    }
+
+    private fun cancelRefresh() {
+        mainHandler.removeCallbacks(refreshRunnable)
+        cancelSingleFix()
+    }
+
+    private fun cancelSingleFix() {
+        singleFixCancel?.cancel()
+        singleFixCancel = null
+        locationManager?.removeUpdates(SingleFix)
+    }
+
+    /**
+     * One fresh fix (hidden): a single request from the network provider
+     * (balanced power; GPS only on a phone without one), never a stream. A
+     * fix that arrives (either way) schedules the next refresh.
+     */
+    private fun refreshFix() {
+        val locationManager = locationManager ?: return
+        if (!started || LocationModePolicy.refreshMs(mode.mode) == null) return
+        cancelSingleFix()
+        val provider = if (locationManager.allProviders.contains(LocationManager.NETWORK_PROVIDER) &&
+            locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        ) LocationManager.NETWORK_PROVIDER else LocationManager.GPS_PROVIDER
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val cancel = CancellationSignal()
+                singleFixCancel = cancel
+                locationManager.getCurrentLocation(provider, cancel, { mainHandler.post(it) }) { location ->
+                    if (singleFixCancel === cancel) singleFixCancel = null
+                    if (location != null && started) onLocationChanged(location)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                locationManager.requestSingleUpdate(provider, SingleFix, Looper.getMainLooper())
+            }
+        } catch (_: SecurityException) {
+            logEvent(EVENT_PERMISSION_REFUSED, providerCode(provider))
+        } catch (_: IllegalArgumentException) {
+        }
+        // No fix (none possible now): try again after the same interval.
+        scheduleRefresh()
+    }
+
+    /** The single-fix listener before Android 11 (a separate listener keeps the stream's request). */
+    private object SingleFix : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            if (started) LocationShim.onLocationChanged(location)
+        }
+
+        override fun onProviderEnabled(provider: String) {}
+
+        override fun onProviderDisabled(provider: String) {}
+
+        @Deprecated("Deprecated in Android framework; kept for compatibility with older LocationListener APIs.")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
     /** The rotation-vector sensor only while a location view is on screen. */
@@ -298,7 +379,7 @@ object LocationShim : LocationListener, SensorEventListener {
         val next = LocationModePolicy.next(mode, viewActive, speed, System.currentTimeMillis())
         val changed = next.mode != mode.mode
         mode = next
-        if (changed) applyMode()
+        if (changed) applyMode() else if (started) scheduleRefresh()
     }
 
     override fun onProviderEnabled(provider: String) {
