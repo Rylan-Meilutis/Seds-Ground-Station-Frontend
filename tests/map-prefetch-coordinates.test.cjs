@@ -416,6 +416,34 @@ test('the pre-cache refreshes old cached tiles while the station is up and keeps
  await vm.runInContext(`prefetchTileToPersistentCache(__name,'${urlOld}')`,r.context);
  assert.equal(gets(r).length,1);
 });
+test('a tile the station made up from a coarser one is shown but never kept',async()=>{
+ // The station cuts and scales an ancestor where it has no tile yet (a download running):
+ // kept, it stood in for the real tile after the download (an olive 3D ground, roofs lost in it).
+ const cache=new Map();let made=true;
+ const r=runtime({cache,fetch:async()=>new Response(r.context.png,{headers:{'Content-Type':'image/png','x-gs26-tile-source':made?'fallback:12':'exact'}})});
+ vm.runInContext("setGroundMapStationLink(true,'http://station.test');currentTilesUrl='http://station.test/tiles/{z}/{x}/{y}.jpg'",r.context);
+ const url='http://station.test/tiles/17/1/1.jpg',name=r.read("tileCacheName('http://station.test/tiles/{z}/{x}/{y}.jpg')");
+ r.context.__name=name;
+ assert(name.startsWith('gs26-tiles-v3:'),'a new store: older ones may hold made-up tiles and are swept');
+ const shown=await vm.runInContext(`fetchAndCacheTileArrayBuffer(__name,'${url}',{skipCacheLookup:true})`,r.context);
+ assert(shown&&shown.byteLength>0,'shown');
+ await vm.runInContext(`prefetchTileToPersistentCache(__name,'${url}')`,r.context);
+ await vm.runInContext(`fetchAndCacheTileArrayBuffer(__name,'${url}')`,r.context);
+ await settle();
+ assert.equal(cache.size,0,'not stored');
+ assert.equal(r.read(`!!readTileMemoryCache(__name,'${url}')`),false,'not kept in memory either');
+ const asked=gets(r).length;
+ made=false;
+ await vm.runInContext(`fetchAndCacheTileArrayBuffer(__name,'${url}',{skipCacheLookup:true})`,r.context);
+ await settle();
+ assert.equal(gets(r).length,asked+1,'asked again');
+ assert(cache.has(url),'the real tile is kept');
+ // An iOS WebView (no Cache API): the memory cache keeps no made-up tile either.
+ const n=runtime({noCaches:true,protocol:'dioxus:',fetch:async()=>new Response(n.context.png,{headers:{'Content-Type':'image/png','x-gs26-tile-source':'fallback:9'}})});
+ await vm.runInContext("fetchAndCacheTileArrayBuffer('n','gs26://local/tiles/17/1/1.jpg')",n.context);
+ await vm.runInContext("fetchAndCacheTileArrayBuffer('n','gs26://local/tiles/17/1/1.jpg')",n.context);
+ assert.equal(gets(n).length,2);
+});
 test('native apps refresh an old disk copy through the tile handler',async()=>{
  const old=String(Date.now()-8*24*3600*1000);
  const r=runtime({noCaches:true,protocol:'dioxus:',fetch:async url=>url.includes('refresh=1')?null:new Response(r.context.png,{headers:{'Content-Type':'image/png','x-gs26-cached-at':old}})});

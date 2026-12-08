@@ -316,7 +316,7 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
             }
             await yieldBrowserTileWork();
             const data = await response.arrayBuffer();
-            writeTileMemoryCache(cacheName, url, data);
+            if (!tileIsApproximate(response)) writeTileMemoryCache(cacheName, url, data);
             return cloneTileArrayBuffer(data);
         });
         return cloneTileArrayBuffer(data);
@@ -343,8 +343,9 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
             await yieldBrowserTileWork();
             const data = await response.arrayBuffer();
             await yieldBrowserTileWork();
-            writeTileMemoryCache(cacheName, url, data);
             forgetMissingTile(cacheName, url);
+            if (tileIsApproximate(response)) return cloneTileArrayBuffer(data);
+            writeTileMemoryCache(cacheName, url, data);
             if (data.byteLength <= TILE_CACHE_MAX_TILE_BYTES) {
                 const headers = stampedTileHeaders(response);
                 const cacheResponse = new Response(cloneTileArrayBuffer(data), {
@@ -412,8 +413,9 @@ async function fetchAndCacheTileArrayBuffer(cacheName, url, options = {}) {
         const data = await response.arrayBuffer();
         await yieldBrowserTileWork();
         rememberTileSizeSample(data.byteLength);
-        writeTileMemoryCache(cacheName, url, data);
         forgetMissingTile(cacheName, url);
+        if (tileIsApproximate(response)) return cloneTileArrayBuffer(data);
+        writeTileMemoryCache(cacheName, url, data);
         if (data.byteLength <= TILE_CACHE_MAX_TILE_BYTES) {
             const headers = stampedTileHeaders(response);
             const cacheResponse = new Response(cloneTileArrayBuffer(data), {
@@ -479,6 +481,8 @@ async function prefetchTileToPersistentCache(cacheName, url) {
         if (Number.isFinite(contentLength) && contentLength > TILE_CACHE_MAX_TILE_BYTES) {
             return;
         }
+        // A made-up tile (the station has none there yet) is not pre-cached.
+        if (tileIsApproximate(response)) return;
         try {
             const data = await response.arrayBuffer();
             const stamped = new Response(data, {status: response.status, statusText: response.statusText, headers: stampedTileHeaders(response)});

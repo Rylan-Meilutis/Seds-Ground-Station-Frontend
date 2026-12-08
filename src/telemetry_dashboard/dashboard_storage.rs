@@ -441,7 +441,7 @@ pub(super) fn clear_browser_tile_and_data_caches() {
               const keys = await caches.keys();
               await Promise.all(
                 keys
-                  .filter((key) => key.startsWith("gs26-tiles-v1:") || key.startsWith("gs26-tiles-v2:"))
+                  .filter((key) => /^gs26-tiles-v[0-9]+:/.test(key))
                   .map((key) => caches.delete(key))
               );
             }

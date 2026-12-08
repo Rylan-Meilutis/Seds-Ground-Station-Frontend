@@ -228,8 +228,10 @@ const WHEEL_GESTURE_LOCK_MS = 180;
 const WHEEL_ZOOM_LIMIT_EPSILON = 0.001;
 const CACHE_SWEEP_DELAY_MS = 15000;
 const TILE_CACHE_ENABLED_BY_DEFAULT = true;
-const TILE_CACHE_PREFIXES = ["gs26-tiles-v1:", "gs26-tiles-v2:"];
-const TILE_CACHE_PREFIX = "gs26-tiles-v2:";
+// v3: earlier stores may hold a station's made-up tiles (x-gs26-tile-source: fallback, kept as if
+// real while its download ran); the sweep drops them (05_prefetch.js scheduleTileCacheSweep).
+const TILE_CACHE_PREFIXES = ["gs26-tiles-v1:", "gs26-tiles-v2:", "gs26-tiles-v3:"];
+const TILE_CACHE_PREFIX = "gs26-tiles-v3:";
 const TILE_CACHE_USAGE_BYTES_STORAGE_KEY = "gs26_tile_cache_usage_bytes";
 const TILE_MEMORY_CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const TILE_CACHE_MAX_TILE_BYTES = 2 * 1024 * 1024;

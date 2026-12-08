@@ -392,6 +392,7 @@ The frontend map loads raster tiles from this path by default. On Android, the v
 Notes:
 
 - serving standard `image/jpeg` tile responses is sufficient
+- a tile made up from a coarser one (the station has none there yet) should say so with `x-gs26-tile-source: fallback:<ancestor zoom>` (GroundStation26 sends `exact` otherwise): the app shows it but does not cache it, so the real tile replaces it once the station has it
 - a `404` for a specific missing tile is tolerated by the native connection tester
 - if you proxy an upstream tile source, keep this route shape stable for compatibility
 - if tile size varies heavily by zoom/region, the frontend's prefetch storage estimate is approximate because it samples one tile size and applies that size to the plan

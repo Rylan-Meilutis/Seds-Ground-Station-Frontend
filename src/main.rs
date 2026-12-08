@@ -107,12 +107,53 @@ fn launch_fullscreen_requested() -> bool {
     false
 }
 
+/// The tile cache layout: one folder per station under it. Earlier builds kept
+/// tiles straight under the root, made-up ones among them (see
+/// [`tile_is_approximate`]); [`drop_unversioned_tile_folders`] removes those.
+#[cfg(not(target_arch = "wasm32"))]
+const TILE_CACHE_LAYOUT: &str = "tiles-v2";
+
+/// The station's answer header naming where a tile came from: `exact`, or
+/// `fallback:<z>` when it cut and scaled a coarser tile because it has none
+/// there (a map download still running, or no imagery at that zoom).
+#[cfg(not(target_arch = "wasm32"))]
+const TILE_SOURCE_HEADER: &str = "x-gs26-tile-source";
+
+/// Whether the station made this tile up from a coarser one. Such a tile is
+/// shown but never written to the disk cache: kept, it was served instead of
+/// the real tile long after the station had it (a blurry olive 3D ground whose
+/// roofs, draped with the same imagery, vanished into it).
+#[cfg(not(target_arch = "wasm32"))]
+fn tile_is_approximate(source: Option<&str>) -> bool {
+    source.is_some_and(|value| value.trim().to_ascii_lowercase().starts_with("fallback"))
+}
+
+/// Removes the station folders of the old cache layout (16 hex digits straight
+/// under the root), which may hold made-up tiles. Other entries are kept.
+#[cfg(not(target_arch = "wasm32"))]
+fn drop_unversioned_tile_folders(root: &std::path::Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.len() == 16
+            && name.chars().all(|c| c.is_ascii_hexdigit())
+            && entry.file_type().is_ok_and(|t| t.is_dir())
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn tile_cache_path(base: &str, z: u32, x: u32, y: u32) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     base.hash(&mut hasher);
     let base_key = format!("{:016x}", hasher.finish());
     tile_cache_root()
+        .join(TILE_CACHE_LAYOUT)
         .join(base_key)
         .join(z.to_string())
         .join(x.to_string())
@@ -179,11 +220,19 @@ pub(crate) fn fetch_station_tile(
     if !(200..300).contains(&status) {
         return Err(());
     }
+    let approximate = tile_is_approximate(
+        response
+            .headers()
+            .get(TILE_SOURCE_HEADER)
+            .and_then(|v| v.to_str().ok()),
+    );
     let bytes = response.bytes().map_err(|_| ())?.to_vec();
     if bytes.is_empty() {
         return Ok(None);
     }
-    write_cached_tile(base, z, x, y, &bytes);
+    if !approximate {
+        write_cached_tile(base, z, x, y, &bytes);
+    }
     Ok(Some(bytes))
 }
 
@@ -230,6 +279,10 @@ fn main() {
     #[cfg(target_os = "ios")]
     startup_diagnostics::mark(startup_diagnostics::Stage::CryptoReady);
     debug_log::append("[startup] native main entered");
+    // The old cache layout may hold made-up tiles: dropped once, off the start-up path.
+    let _ = std::thread::Builder::new()
+        .name("gs26-tile-cache-layout".to_string())
+        .spawn(|| drop_unversioned_tile_folders(&tile_cache_root()));
     #[cfg(target_os = "android")]
     init_android_platform_tls_verifier();
     let mut cfg = dioxus_desktop::Config::new().with_external_browser_enabled(false);
@@ -480,7 +533,10 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
             .header("Access-Control-Allow-Origin", "*")
             .header("Access-Control-Allow-Methods", "GET, OPTIONS")
             .header("Access-Control-Allow-Headers", "*")
-            .header("Access-Control-Expose-Headers", "x-gs26-cached-at")
+            .header(
+                "Access-Control-Expose-Headers",
+                "x-gs26-cached-at, x-gs26-tile-source",
+            )
             .header("Cross-Origin-Resource-Policy", "cross-origin");
         if let Some(ct) = content_type {
             builder = builder.header("Content-Type", ct);
@@ -626,6 +682,11 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
+    let source = upstream
+        .headers()
+        .get(TILE_SOURCE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
     let bytes = match upstream.bytes() {
         Ok(b) => b.to_vec(),
         Err(err) => {
@@ -643,17 +704,26 @@ fn handle_gs26_protocol(request: HttpRequest<Vec<u8>>) -> HttpResponse<Cow<'stat
         return build_response(204, content_type.as_deref(), Vec::new());
     }
 
+    let approximate = tile_is_approximate(source.as_deref());
     if (200..300).contains(&status) && !bytes.is_empty() {
-        write_cached_tile(&base, z, x, y, &bytes);
+        // A made-up tile is shown, not kept: the real one is fetched next time.
+        if !approximate {
+            write_cached_tile(&base, z, x, y, &bytes);
+        }
     } else if let Some(cached) = read_cached_tile(&base, z, x, y) {
         return build_response(200, content_type.as_deref().or(Some("image/jpeg")), cached);
     }
 
     debug_log::append(&format!(
-        "[protocol] tile completed status={status} bytes={}",
-        bytes.len()
+        "[protocol] tile completed status={status} bytes={} source={}",
+        bytes.len(),
+        source.as_deref().unwrap_or("-")
     ));
-    build_response(status, content_type.as_deref(), bytes)
+    let mut response = build_response(status, content_type.as_deref(), bytes);
+    if let Some(value) = source.and_then(|s| s.parse().ok()) {
+        response.headers_mut().insert(TILE_SOURCE_HEADER, value);
+    }
+    response
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -681,6 +751,34 @@ mod native_map_tests {
         if let Some(script) = head.find("<script") {
             assert!(charset < script, "inline assets must be decoded as UTF-8");
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn made_up_tiles_are_not_kept_and_the_old_layout_is_dropped() {
+        assert!(super::tile_is_approximate(Some("fallback:13")));
+        assert!(super::tile_is_approximate(Some(" Fallback:0")));
+        assert!(!super::tile_is_approximate(Some("exact")));
+        assert!(!super::tile_is_approximate(None));
+        let root = std::env::temp_dir()
+            .join("gs26-frontend-tests")
+            .join(format!("tile-layout-{}", std::process::id()));
+        let old = root.join("0123456789abcdef").join("17");
+        let kept = [
+            root.join(super::TILE_CACHE_LAYOUT).join("x"),
+            root.join("terrain-3d"),
+        ];
+        for dir in kept.iter().chain([&old]) {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        super::drop_unversioned_tile_folders(&root);
+        assert!(!root.join("0123456789abcdef").exists());
+        assert!(kept.iter().all(|dir| dir.exists()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            super::tile_cache_path("http://station:3000", 17, 1, 2)
+                .starts_with(super::tile_cache_root().join(super::TILE_CACHE_LAYOUT))
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

@@ -63,6 +63,14 @@ not yield through timers, and between batches the job waits a real gap.
   fetch time, `x-gs26-cached-at`).
 - The native tile handler does the same with its disk copy, and tells the page
   how old that copy is (`x-gs26-cached-at`).
+- A tile the station made up from a coarser one (`x-gs26-tile-source:
+  fallback:<z>`: it has no tile there yet, for example while a map download
+  runs) is shown but never kept, in memory, the browser store or the native
+  disk cache, so the real tile is fetched once the station has it. Earlier
+  builds kept them (a blurry, olive 3D ground whose roofs disappeared into it
+  long after the download finished); their stores (`gs26-tiles-v1:`/`v2:` and
+  the native cache's per-station folders straight under its root) are
+  dropped once, and tiles are fetched again.
 - Tiles are kept fresh by the pre-cache, not by the map waiting on the
   network: when it goes over the area (on the first start, a changed plan, or
   once its 7-day record expires) a cached tile older than 7 days is fetched
@@ -117,7 +125,7 @@ not yield through timers, and between batches the job waits a real gap.
 
 | Platform | Cache | Survives a restart |
 | --- | --- | --- |
-| Web | the app's own store in IndexedDB (`gs26-tile-store`, one entry per tile under `gs26-tiles-v2:<source>`), least recently used first out within the **Maximum local storage** setting (500 MiB by default), persistent storage requested | yes, until the browser evicts it or site data is cleared. The page itself comes from the station, so the cache serves an open page that lost the station, not a reload while it is away. IndexedDB works on a station opened over plain HTTP too (the Cache API needs HTTPS), so the tile cache and the pre-cache work there. |
+| Web | the app's own store in IndexedDB (`gs26-tile-store`, one entry per tile under `gs26-tiles-v3:<source>`), least recently used first out within the **Maximum local storage** setting (500 MiB by default), persistent storage requested | yes, until the browser evicts it or site data is cleared. The page itself comes from the station, so the cache serves an open page that lost the station, not a reload while it is away. IndexedDB works on a station opened over plain HTTP too (the Cache API needs HTTPS), so the tile cache and the pre-cache work there. |
 | Android | the app's tile handler (`https://gs26.local/tiles/...`) keeps tiles in the app's cache directory; the WebView's Cache API keeps a second copy | yes, until Android clears the app cache for space |
 | iOS, macOS | the app's tile handler (`gs26://`) keeps tiles in `Library/Caches/gs26/tile-cache`; the WebView's Cache API, where it has one, keeps a copy | yes, until the OS clears caches for space |
 | Windows | the tile handler's `%LOCALAPPDATA%\gs26\tile-cache`, and the WebView2 Cache API | yes |

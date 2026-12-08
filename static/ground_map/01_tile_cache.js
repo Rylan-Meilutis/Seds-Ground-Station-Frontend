@@ -471,10 +471,10 @@ function schedulePrefetchTileSizeSample(plan) {
             try {
                 const response = await fetch(url);
                 if (response && response.ok) {
-                    const clone = response.clone();
+                    const clone = tileIsApproximate(response) ? null : response.clone();
                     const data = await response.arrayBuffer();
                     sampleBytes = data.byteLength;
-                    if (tileCacheEnabled() && tileCacheSupported() && sampleBytes <= TILE_CACHE_MAX_TILE_BYTES) {
+                    if (clone && tileCacheEnabled() && tileCacheSupported() && sampleBytes <= TILE_CACHE_MAX_TILE_BYTES) {
                         try {
                             const cache = await openTileCache(tileCacheName(tilesUrl));
                             if (cache) {
@@ -574,6 +574,22 @@ function stampedTileHeaders(response) {
     const headers = new Headers(response.headers);
     if (!Number(headers.get(TILE_CACHED_AT_HEADER))) headers.set(TILE_CACHED_AT_HEADER, String(Date.now()));
     return headers;
+}
+
+const TILE_SOURCE_HEADER = "x-gs26-tile-source";
+
+/**
+ * Whether the station made this tile up from a coarser one it has (`x-gs26-tile-source:
+ * fallback:<z>`): it has no tile there yet (a map download still running) or none at that zoom.
+ * Such a tile is shown but never kept, in memory or on disk: kept, it stood in for the real tile
+ * after the station had it (a blurry olive 3D ground with roofs the same colour, for days).
+ */
+function tileIsApproximate(response) {
+    try {
+        return /^fallback/i.test(String((response && response.headers && response.headers.get(TILE_SOURCE_HEADER)) || ""));
+    } catch (e) {
+        return false;
+    }
 }
 
 /** The URL that makes the native tile handler skip its disk copy. */
