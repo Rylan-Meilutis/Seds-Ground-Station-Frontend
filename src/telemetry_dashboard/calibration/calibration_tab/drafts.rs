@@ -36,6 +36,10 @@ pub(crate) struct CalibrationSensorSpec {
     /// calibration at [`DEFAULT_CALIBRATION_ENDPOINT`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) store: Option<CalibrationStoreSpec>,
+    /// The station re-zeroes this sensor from its live stream
+    /// (`sensors[].rezero`, `POST {store endpoint}/rezero`). Omitted: no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) rezero: bool,
 }
 
 /// A calibration document the station serves for some sensors: `GET

@@ -25,6 +25,8 @@ mod fit;
 use fit::*;
 mod panels;
 use panels::*;
+mod rezero;
+use rezero::*;
 
 #[cfg(test)]
 #[path = "calibration_sequence_tests.rs"]
@@ -119,6 +121,14 @@ pub fn CalibrationTab(
     let sequence_direction = use_signal(|| CaptureDirection::Increasing);
     let sequence_capture_busy = use_signal(|| false);
     let calibration_save_busy = use_signal(|| false);
+    let rezero_ui = use_signal(RezeroUi::default);
+    let rezero_ctx = RezeroCtx {
+        owner: settings_owner,
+        ui: rezero_ui,
+        cfg,
+        cfg_store,
+        status,
+    };
     // Set when the station refused a save because its calibration moved on.
     let mut stale_save = use_signal(|| None::<String>);
     use_effect(move || {
@@ -831,6 +841,24 @@ pub fn CalibrationTab(
         .map(|((cx, cy), selection)| (cx, cy, selection))
         .collect();
 
+    // Re-zero of the selected sensor, when the station offers it.
+    let rezero_block = match selected_sensor.as_ref().filter(|s| can_edit && s.rezero) {
+        Some(sensor) => rezero_section(
+            rezero_ctx,
+            &theme,
+            sensor,
+            reading_unit,
+            raw_precision,
+            rezero_blocked(
+                *dirty.read(),
+                manual_capture_busy()
+                    || *sequence_capture_busy.read()
+                    || *calibration_save_busy.read(),
+                sensor.store_endpoint() == cfg_store.read().as_str(),
+            ),
+        ),
+        None => rsx! {},
+    };
     if sensors.is_empty() {
         let shell_style = format!(
             "padding:12px; display:flex; flex-direction:column; gap:12px; min-height:100%; overflow:visible; color:{}; background:{};",
@@ -1009,6 +1037,7 @@ pub fn CalibrationTab(
                                 "Save"
                             }
                         }
+                        {rezero_block}
                     }
                 }
 
