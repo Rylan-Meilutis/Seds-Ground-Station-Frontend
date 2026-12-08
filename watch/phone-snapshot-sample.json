@@ -1,0 +1,626 @@
+{
+  "account": {
+    "signed_in": true,
+    "sync": "synced"
+  },
+  "actions": {
+    "Abort": {
+      "enabled": true
+    },
+    "Dump": {
+      "active": true,
+      "enabled": true,
+      "output": "open"
+    },
+    "Nitrous": {
+      "badge": "Unconfirmed",
+      "enabled": false,
+      "output": "unknown",
+      "reason": "Fill is not armed."
+    },
+    "NormallyOpen": {
+      "enabled": true,
+      "output": "closed"
+    }
+  },
+  "catalog": {
+    "items": [
+      {
+        "group": "Flight",
+        "id": "flight_state",
+        "label": "State"
+      },
+      {
+        "group": "Flight",
+        "id": "t_clock",
+        "label": "T-clock"
+      },
+      {
+        "group": "Trajectory",
+        "id": "altitude",
+        "label": "Altitude"
+      },
+      {
+        "group": "Trajectory",
+        "id": "velocity",
+        "label": "Velocity"
+      },
+      {
+        "group": "Trajectory",
+        "id": "gps_altitude",
+        "label": "GPS altitude"
+      },
+      {
+        "group": "Trajectory",
+        "id": "gps_sats",
+        "label": "GPS satellites"
+      },
+      {
+        "group": "Trajectory",
+        "id": "rocket_fix_age",
+        "label": "Rocket fix age"
+      },
+      {
+        "group": "Propulsion",
+        "id": "tank_pressure",
+        "label": "Ox tank pressure"
+      },
+      {
+        "group": "Propulsion",
+        "id": "chamber_pressure",
+        "label": "Chamber pressure"
+      },
+      {
+        "group": "Propulsion",
+        "id": "loadcell_mass",
+        "label": "Load cell mass"
+      },
+      {
+        "group": "Propulsion",
+        "id": "fill_percent",
+        "label": "Fill level"
+      },
+      {
+        "group": "Health",
+        "id": "station_link",
+        "label": "Station link"
+      },
+      {
+        "group": "Health",
+        "id": "boards",
+        "label": "Boards seen"
+      },
+      {
+        "group": "Health",
+        "id": "av_battery",
+        "label": "AV battery"
+      }
+    ],
+    "pages": [
+      {
+        "id": "dashboard",
+        "items": [],
+        "kind": "dashboard",
+        "title": "Dashboard"
+      },
+      {
+        "id": "flight",
+        "items": [
+          "flight_state",
+          "t_clock",
+          "altitude",
+          "velocity"
+        ],
+        "kind": "items",
+        "title": "Flight"
+      },
+      {
+        "id": "propulsion",
+        "items": [
+          "tank_pressure",
+          "chamber_pressure",
+          "loadcell_mass",
+          "fill_percent"
+        ],
+        "kind": "items",
+        "title": "Propulsion"
+      },
+      {
+        "id": "trajectory",
+        "items": [
+          "altitude",
+          "velocity",
+          "gps_altitude",
+          "gps_sats"
+        ],
+        "kind": "items",
+        "title": "Trajectory"
+      },
+      {
+        "id": "health",
+        "items": [
+          "station_link",
+          "boards",
+          "av_battery",
+          "rocket_fix_age"
+        ],
+        "kind": "items",
+        "title": "Health"
+      },
+      {
+        "actions": [
+          {
+            "abort": true,
+            "cmd": "Abort",
+            "label": "Abort",
+            "role": "danger",
+            "section": "Safety"
+          },
+          {
+            "abort": false,
+            "cmd": "Dump",
+            "label": "Dump",
+            "role": "valve_dump",
+            "section": "Fill system"
+          },
+          {
+            "abort": false,
+            "cmd": "NormallyOpen",
+            "label": "Vent",
+            "role": "valve_vent",
+            "section": "Fill system"
+          },
+          {
+            "abort": false,
+            "cmd": "Nitrous",
+            "label": "Nitrous",
+            "role": "valve_nitrous",
+            "section": "Fill system"
+          }
+        ],
+        "id": "actions",
+        "items": [],
+        "kind": "actions",
+        "title": "Actions"
+      },
+      {
+        "id": "cycle",
+        "items": [],
+        "kind": "cycle",
+        "title": "Cycle"
+      },
+      {
+        "id": "compass",
+        "items": [],
+        "kind": "compass",
+        "title": "Recovery"
+      },
+      {
+        "id": "voice",
+        "items": [],
+        "kind": "voice",
+        "title": "Voice"
+      }
+    ],
+    "targets": [
+      {
+        "id": "rocket",
+        "label": "Rocket"
+      },
+      {
+        "id": "ground_station",
+        "label": "Ground station"
+      },
+      {
+        "id": "rrls",
+        "label": "RRLS"
+      }
+    ]
+  },
+  "items": {
+    "altitude": {
+      "age_ms": 200,
+      "label": "Altitude",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "m",
+      "value": 812.5
+    },
+    "av_battery": {
+      "age_ms": 200,
+      "label": "AV battery",
+      "level": "normal",
+      "stale": false,
+      "text": "812.50",
+      "unit": "V",
+      "value": 812.5
+    },
+    "boards": {
+      "age_ms": 0,
+      "label": "Boards seen",
+      "level": "warn",
+      "stale": false,
+      "text": "5/6",
+      "unit": "",
+      "value": 5.0
+    },
+    "chamber_pressure": {
+      "age_ms": 200,
+      "label": "Chamber pressure",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "psig",
+      "value": 812.5
+    },
+    "fill_percent": {
+      "age_ms": 200,
+      "label": "Fill level",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "%",
+      "value": 812.5
+    },
+    "flight_state": {
+      "age_ms": 0,
+      "label": "State",
+      "level": "normal",
+      "stale": false,
+      "text": "In flight · Descent",
+      "unit": ""
+    },
+    "gps_altitude": {
+      "age_ms": 200,
+      "label": "GPS altitude",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "m",
+      "value": 812.5
+    },
+    "gps_sats": {
+      "age_ms": 200,
+      "label": "GPS satellites",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "",
+      "value": 812.5
+    },
+    "loadcell_mass": {
+      "age_ms": 200,
+      "label": "Load cell mass",
+      "level": "normal",
+      "stale": false,
+      "text": "812.5",
+      "unit": "kg",
+      "value": 812.5
+    },
+    "rocket_fix_age": {
+      "age_ms": 3000,
+      "label": "Rocket fix age",
+      "level": "normal",
+      "stale": false,
+      "text": "3s",
+      "unit": "s",
+      "value": 3.0
+    },
+    "station_link": {
+      "age_ms": 0,
+      "label": "Station link",
+      "level": "normal",
+      "stale": false,
+      "text": "OK · 0s",
+      "unit": ""
+    },
+    "t_clock": {
+      "age_ms": 0,
+      "clock": {
+        "kind": "tplus",
+        "ms": 83000
+      },
+      "label": "T-clock",
+      "level": "normal",
+      "stale": false,
+      "text": "T+ 01:23",
+      "unit": ""
+    },
+    "tank_pressure": {
+      "age_ms": 200,
+      "label": "Ox tank pressure",
+      "level": "normal",
+      "stale": false,
+      "text": "812",
+      "unit": "psi",
+      "value": 812.5
+    },
+    "velocity": {
+      "age_ms": 200,
+      "label": "Velocity",
+      "level": "normal",
+      "stale": false,
+      "text": "812.5",
+      "unit": "m/s",
+      "value": 812.5
+    }
+  },
+  "link_timeout_s": 15,
+  "mode": "live",
+  "motor": {
+    "label": "Prediction (model estimate)",
+    "margin_pct": 0.5
+  },
+  "pages": [
+    {
+      "id": "dashboard",
+      "items": [],
+      "kind": "dashboard",
+      "title": "Dashboard"
+    },
+    {
+      "id": "flight",
+      "items": [
+        "flight_state",
+        "t_clock",
+        "altitude",
+        "velocity"
+      ],
+      "kind": "items",
+      "title": "Flight"
+    },
+    {
+      "id": "propulsion",
+      "items": [
+        "tank_pressure",
+        "chamber_pressure",
+        "loadcell_mass",
+        "fill_percent"
+      ],
+      "kind": "items",
+      "title": "Propulsion"
+    },
+    {
+      "id": "trajectory",
+      "items": [
+        "altitude",
+        "velocity",
+        "gps_altitude",
+        "gps_sats"
+      ],
+      "kind": "items",
+      "title": "Trajectory"
+    },
+    {
+      "id": "health",
+      "items": [
+        "station_link",
+        "boards",
+        "av_battery",
+        "rocket_fix_age"
+      ],
+      "kind": "items",
+      "title": "Health"
+    },
+    {
+      "actions": [
+        {
+          "abort": true,
+          "cmd": "Abort",
+          "label": "Abort",
+          "role": "danger",
+          "section": "Safety"
+        },
+        {
+          "abort": false,
+          "cmd": "Dump",
+          "confirm": {
+            "button": "Dump",
+            "message": "The valve moves now.",
+            "title": "Dump?"
+          },
+          "label": "Dump",
+          "role": "valve_dump",
+          "section": "Fill system"
+        },
+        {
+          "abort": false,
+          "cmd": "NormallyOpen",
+          "confirm": {
+            "button": "Vent",
+            "message": "The valve moves now.",
+            "title": "Vent?"
+          },
+          "label": "Vent",
+          "role": "valve_vent",
+          "section": "Fill system"
+        },
+        {
+          "abort": false,
+          "cmd": "Nitrous",
+          "confirm": {
+            "button": "Nitrous",
+            "message": "The valve moves now.",
+            "title": "Nitrous?"
+          },
+          "label": "Nitrous",
+          "role": "valve_nitrous",
+          "section": "Fill system"
+        }
+      ],
+      "id": "actions",
+      "items": [],
+      "kind": "actions",
+      "title": "Actions"
+    },
+    {
+      "id": "cycle",
+      "items": [],
+      "kind": "cycle",
+      "title": "Cycle"
+    },
+    {
+      "id": "compass",
+      "items": [],
+      "kind": "compass",
+      "title": "Recovery"
+    },
+    {
+      "id": "voice",
+      "items": [],
+      "kind": "voice",
+      "title": "Voice"
+    }
+  ],
+  "phone_fix": {
+    "age_ms": 4000,
+    "lat": 32.98,
+    "lon": -106.98
+  },
+  "seq": 7,
+  "settings": {
+    "compass": {
+      "north": "true",
+      "stale_after_s": 30,
+      "targets": [
+        "rocket",
+        "ground_station",
+        "rrls"
+      ]
+    },
+    "cycle": {
+      "autostart": true,
+      "interval_s": 5,
+      "items": [
+        "flight_state",
+        "t_clock",
+        "altitude",
+        "velocity",
+        "tank_pressure"
+      ]
+    },
+    "direct_link": true,
+    "hidden_actions": [],
+    "map": {
+      "cap_mb": 3,
+      "enabled": true
+    },
+    "pages": [
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "dashboard",
+        "items": []
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "flight",
+        "items": [
+          "flight_state",
+          "t_clock",
+          "altitude",
+          "velocity"
+        ]
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "propulsion",
+        "items": [
+          "tank_pressure",
+          "chamber_pressure",
+          "loadcell_mass",
+          "fill_percent"
+        ]
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "trajectory",
+        "items": [
+          "altitude",
+          "velocity",
+          "gps_altitude",
+          "gps_sats"
+        ]
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "health",
+        "items": [
+          "station_link",
+          "boards",
+          "av_battery",
+          "rocket_fix_age"
+        ]
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "actions",
+        "items": []
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "cycle",
+        "items": []
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "compass",
+        "items": []
+      },
+      {
+        "actions": [],
+        "enabled": true,
+        "id": "voice",
+        "items": []
+      }
+    ],
+    "power": "balanced",
+    "units": "metric",
+    "updated_by": "phone",
+    "updated_ms": 0,
+    "user_set": [],
+    "version": 4,
+    "voice": {
+      "channel": "crew",
+      "enabled": true,
+      "haptics": true,
+      "ptt": "hold",
+      "route": "auto",
+      "talker_haptics": false,
+      "volume": 100
+    }
+  },
+  "station": {
+    "address": "jupiter:3443",
+    "base": "https://jupiter:3443",
+    "link": "connected",
+    "name": "RRLS",
+    "role": "rrls",
+    "skip_tls": false,
+    "telemetry_age_ms": 500,
+    "tls_sha256": "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47"
+  },
+  "targets": [
+    {
+      "age_ms": 3000,
+      "alt_m": 1400.0,
+      "fallback": false,
+      "id": "rocket",
+      "label": "Rocket",
+      "lat": 32.99,
+      "lon": -106.97,
+      "predicted": false,
+      "source": "FC GPS",
+      "stale": false
+    }
+  ],
+  "v": 1
+}

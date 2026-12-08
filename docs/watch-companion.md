@@ -124,7 +124,7 @@ if it is not running, also after the user closed it. So the Apple Watch
 
 | Message | Phone app heard live in the last 10 s | Otherwise |
 | --- | --- | --- |
-| `hello` when the user opens the watch app without fresh phone data | live | live (may launch the phone app), at most once a minute |
+| `hello` when the user opens the watch app, or keeps it on screen, without fresh data from the phone or the station | live | live (may launch the phone app), at most once a minute |
 | `settings` edit, `search_share` change (the user's own action) | live | live (may launch the phone app); `transferUserInfo` when not reachable |
 | `activity` heartbeat (15 s), `hello` from a background wake-up or a reachability change, `search_track` batches, voice relay | live | dropped (never launches the phone app) |
 | `tiles` report, `direct_rejected` | live | `transferUserInfo` (delivered when the phone app next runs; never launches it) |
@@ -133,7 +133,23 @@ if it is not running, also after the user closed it. So the Apple Watch
 phone app sends. The phone opens the live exchange itself: when the watch
 app becomes reachable it publishes live at once (`publisher.rs`
 `Rate::note_link`), the watch then hears it and sends its `hello`,
-`activity` and tile report. So with the phone app running nothing changes;
+`activity` and tile report. On iOS the phone then stays live for as long
+as the watch app is reachable and has not said it is in the background
+(`activity` with `foreground: false`; `Rate::active`,
+`LIVE_WHILE_REACHABLE`), not only for 30 s after each heartbeat. Before
+2026-12-08 one phone stall longer than 10 s at a heartbeat could end the
+exchange for good: the watch dropped its heartbeat (it had not heard the
+phone live), the phone's 30 s hold ran out and it went quiet, so the watch
+never heard it live again. The latest-state application context still came
+every 30 s, except while iOS reports the watch app as not installed (often
+after a development install, see `InstallHold`), when
+`updateApplicationContext` fails and nothing arrives at all: the watch
+then shows "Open GS on the phone · no update for …" next to a phone
+showing live data (the Mac's check of 6ee92b6). As a second guard the watch, while on screen without fresh data
+from the phone or the station, repeats its snapshot request every minute
+(`requestSnapshotOnOpen`, from the 15 s activity timer). Wear OS keeps the
+heartbeat hold (a reachable node there is only a watch in range, and its
+data items need no live exchange). So with the phone app running nothing changes;
 with it closed, only the user's own demand on the watch launches it, and
 the 15 s heartbeat or the tile sync never do (before 2026-12 the watch's
 `hello` on every background wake-up and the tile report after every
@@ -757,7 +773,21 @@ Snapshot (phone → watch), abridged:
 * With very many actions (beyond about 40 with long confirmations) a full
   snapshot can exceed 32 KiB; the phone then sends `Snapshot::slimmed`:
   the catalog's copy of the Actions page is dropped, confirmation messages
-  are cut to 100 characters and disabled reasons to 60.
+  are cut to 100 characters and disabled reasons to 60. Since the action
+  states carry output states, badges and reasons, that can still exceed
+  it (64 actions with reasons: about 35 KB, `a_full_station_with_output_states_fits_one_message`);
+  the phone then sends `Snapshot::slimmed_further` (confirmation messages
+  dropped, the confirm step keeps title and button; reasons cut to 30
+  characters). Before 2026-12-08 a snapshot that did not fit was dropped
+  without a word and the watch said "no update"; now one that does not fit
+  even then is logged ("[watch] snapshot of N KB ... not sent").
+* `watch/phone-snapshot-sample.json` is a snapshot the phone builds with
+  every field it can send; Rust checks it covers every key the phone emits
+  (`phone_snapshot_sample_has_every_field_the_phone_sends`, regenerate with
+  `GS26_WRITE_SNAPSHOT_SAMPLE=1`) and both watch cores decode it
+  (WatchCore `ModelTests.testPhoneSnapshotSampleDecodes`, Wear core
+  `ModelTest.phoneSnapshotSampleDecodes`), so a new field the watches
+  cannot read fails a test instead of a watch dropping snapshots.
 * A direct status from the station has the same data keys plus
   `"source":"direct"` and `seq` = server time; it has no `pages`,
   `settings`, `catalog` or `account`.

@@ -282,6 +282,33 @@ class ModelTest {
         error("watch/test-vectors.json not found from ${File("").absolutePath}")
     }
 
+    /**
+     * `watch/phone-snapshot-sample.json`: a snapshot the phone builds with
+     * every field it can send (Rust `phone_snapshot_sample_has_every_field_the_phone_sends`
+     * keeps it current; ModelTests.swift decodes the same file). A field this
+     * watch cannot read must never make it drop the snapshot.
+     */
+    @Test
+    fun phoneSnapshotSampleDecodes() {
+        val file = File(vectorFile().parentFile, "phone-snapshot-sample.json")
+        val s = Protocol.parseSnapshot(file.readText())
+        assertNotNull("the phone's snapshot must decode", s)
+        s!!
+        assertEquals("live", s.mode)
+        assertEquals("open", s.actions["Dump"]?.output)
+        assertTrue(s.actions["Dump"]!!.active)
+        assertEquals("closed", s.actions["NormallyOpen"]?.output)
+        assertFalse(s.actions["Nitrous"]!!.enabled)
+        assertNotNull(s.actions["Nitrous"]?.reason)
+        val actions = s.pages.flatMap { it.actions }
+        assertEquals("valve_dump", actions.first { it.cmd == "Dump" }.role)
+        assertEquals("0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47", s.station?.tlsSha256)
+        assertEquals("jupiter:3443", s.station?.address)
+        assertNotNull(s.phoneFix)
+        assertTrue(s.targets.isNotEmpty())
+        assertTrue(s.catalog.pages.isNotEmpty())
+    }
+
     /** `predicted_target` vectors (CompassTests.swift checks the same ones). */
     @Test
     fun landingTargets() {

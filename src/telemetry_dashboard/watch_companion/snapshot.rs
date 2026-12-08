@@ -957,6 +957,223 @@ mod tests {
         assert!(serde_json::to_vec(&build(&i)).unwrap().len() < MAX_MESSAGE_BYTES);
     }
 
+    /// Every watch action of a station with output states (`output`),
+    /// badges, roles, reasons and confirmations, every item with a value:
+    /// what the publisher sends (the full copy, else the slimmed one) stays
+    /// under [`MAX_MESSAGE_BYTES`], so a snapshot is never silently dropped.
+    #[test]
+    fn a_full_station_with_output_states_fits_one_message() {
+        use super::super::actions::{ActionCatalog, CatalogAction};
+        use crate::telemetry_dashboard::layout::ActionConfirm;
+        let n = super::super::actions::MAX_TOKEN_COMMANDS;
+        let cmd = |i: usize| format!("SomeLongerCommandName{i}");
+        let actions: Vec<CatalogAction> = (0..n)
+            .map(|i| CatalogAction {
+                cmd: cmd(i),
+                label: format!("Some longer action label {i}"),
+                section: Some("fill_system".into()),
+                section_label: Some("Fill system".into()),
+                role: Some("valve_nitrous".into()),
+                enabled: false,
+                reason: Some("x".repeat(80)),
+                confirm: Some(ActionConfirm {
+                    title: "Confirm this action".into(),
+                    message: "m".repeat(160),
+                    button: "Send".into(),
+                }),
+                ..CatalogAction::default()
+            })
+            .collect();
+        let catalog = ActionCatalog {
+            actions,
+            ..ActionCatalog::default()
+        };
+        // Every control reports a state: open, closed or unknown.
+        let controls: Vec<serde_json::Value> = (0..n)
+            .map(|i| {
+                let actuated = [Some(true), Some(false), None][i % 3];
+                serde_json::json!({
+                    "cmd": cmd(i), "enabled": false, "blink": "none",
+                    "actuated": actuated,
+                    "disabled_reason": "r".repeat(80),
+                })
+            })
+            .collect();
+        let policy: crate::telemetry_dashboard::ActionPolicyMsg =
+            serde_json::from_value(serde_json::json!({"key_enabled": true, "controls": controls}))
+                .unwrap();
+        let telemetry = |_: &str, _: Option<&str>, _: usize| Some((-12345.678, 99_900));
+        let settings = WatchSettings::default();
+        let mut i = input(&settings, &telemetry, None);
+        i.catalog = &catalog;
+        i.policy = Some(&policy);
+        let s = build(&i);
+        assert_eq!(s.actions.len(), n);
+        assert!(s.actions.values().any(|a| a.output == Some("open")));
+        assert!(s.actions.values().any(|a| a.output == Some("closed")));
+        // The full copy (about 48 KB) and the first slimmed one (about
+        // 35 KB) are too large; the publisher then sends the further
+        // slimmed one, which keeps every command, label and state.
+        let full = serde_json::to_vec(&s).unwrap().len();
+        let slim = serde_json::to_vec(&s.clone().slimmed()).unwrap().len();
+        let further = s.clone().slimmed_further();
+        let last = serde_json::to_vec(&further).unwrap().len();
+        assert!(
+            last <= MAX_MESSAGE_BYTES,
+            "full {full} B, slimmed {slim} B, further {last} B"
+        );
+        assert_eq!(further.actions.len(), n);
+        assert_eq!(further.actions[&cmd(0)].output, Some("open"));
+        let page = further.pages.iter().find(|p| p.id == "actions").unwrap();
+        assert_eq!(page.actions.len(), n);
+        assert_eq!(
+            page.actions[0].confirm.as_ref().unwrap().title,
+            "Confirm this action"
+        );
+        // A normal station (about twenty-five actions, these with long
+        // confirmations and reasons) sends the full copy.
+        let mut few = catalog.clone();
+        few.actions.truncate(25);
+        i.catalog = &few;
+        let len = serde_json::to_vec(&build(&i)).unwrap().len();
+        assert!(len <= MAX_MESSAGE_BYTES, "{len}");
+    }
+
+    /// Every key path of `value` ("a.b[].c"; map keys of `items` and
+    /// `actions` collapsed to `*`).
+    fn key_paths(
+        value: &serde_json::Value,
+        at: &str,
+        out: &mut std::collections::BTreeSet<String>,
+    ) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (k, v) in map {
+                    let key = if at == "items" || at == "actions" {
+                        "*"
+                    } else {
+                        k.as_str()
+                    };
+                    let path = if at.is_empty() {
+                        key.to_string()
+                    } else {
+                        format!("{at}.{key}")
+                    };
+                    out.insert(path.clone());
+                    key_paths(v, &path, out);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for v in items {
+                    key_paths(v, &format!("{at}[]"), out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `watch/phone-snapshot-sample.json` is a snapshot this phone builds,
+    /// with every field it can send (roles, output states, badges, the
+    /// station's pin, the phone's fix, the motor numbers). WatchCore
+    /// `ModelTests.testPhoneSnapshotSampleDecodes` and the Wear core
+    /// `ModelTest.phoneSnapshotSampleDecodes` decode it, so a field the
+    /// watches cannot read fails there, not as a watch that drops every
+    /// snapshot. A new field must be added to the sample
+    /// (`GS26_WRITE_SNAPSHOT_SAMPLE=1 cargo test phone_snapshot_sample`).
+    #[test]
+    fn phone_snapshot_sample_has_every_field_the_phone_sends() {
+        use super::super::actions::{ActionCatalog, CatalogAction};
+        use crate::telemetry_dashboard::layout::ActionConfirm;
+        let action = |cmd: &str, label: &str, role: &str, abort: bool| CatalogAction {
+            cmd: cmd.into(),
+            label: label.into(),
+            section: Some(if abort { "safety" } else { "fill_system" }.into()),
+            section_label: Some(if abort { "Safety" } else { "Fill system" }.into()),
+            role: Some(role.into()),
+            abort,
+            enabled: true,
+            confirm: (!abort).then(|| ActionConfirm {
+                title: format!("{label}?"),
+                message: "The valve moves now.".into(),
+                button: label.into(),
+            }),
+            ..CatalogAction::default()
+        };
+        let catalog = ActionCatalog {
+            actions: vec![
+                action("Abort", "Abort", "danger", true),
+                action("Dump", "Dump", "valve_dump", false),
+                action("NormallyOpen", "Vent", "valve_vent", false),
+                action("Nitrous", "Nitrous", "valve_nitrous", false),
+            ],
+            ..ActionCatalog::default()
+        };
+        let policy: crate::telemetry_dashboard::ActionPolicyMsg =
+            serde_json::from_value(serde_json::json!({
+                "key_enabled": true,
+                "controls": [
+                    {"cmd": "Abort", "enabled": true, "blink": "none", "actuated": null},
+                    {"cmd": "Dump", "enabled": true, "blink": "none", "actuated": true},
+                    {"cmd": "NormallyOpen", "enabled": true, "blink": "none", "actuated": false},
+                    {"cmd": "Nitrous", "enabled": false, "blink": "none", "actuated": null,
+                     "disabled_reason": "Fill is not armed."},
+                ],
+            }))
+            .unwrap();
+        let status = AntennaStatus {
+            rocket: Some(StationFix {
+                latitude: 32.99,
+                longitude: -106.97,
+                altitude_m: Some(1400.0),
+                age_ms: 2_000,
+                source: "FC GPS".into(),
+                ..StationFix::default()
+            }),
+            ..AntennaStatus::default()
+        };
+        let telemetry = |_: &str, _: Option<&str>, _: usize| Some((812.5, 99_800));
+        let mut settings = WatchSettings::default();
+        settings.pages.iter_mut().for_each(|p| p.enabled = true);
+        let mut i = input(&settings, &telemetry, Some((&status, 1_000)));
+        i.catalog = &catalog;
+        i.policy = Some(&policy);
+        i.station.base = "https://jupiter:3443".into();
+        i.station.address = "jupiter:3443".into();
+        i.station.tls_sha256 =
+            "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47".into();
+        i.phone_fix = Some(PhoneFix {
+            lat: 32.98,
+            lon: -106.98,
+            age_ms: 4_000,
+        });
+        i.motor =
+            Some(serde_json::json!({"label": "Prediction (model estimate)", "margin_pct": 0.5}));
+        let built = serde_json::to_value(build(&i)).unwrap();
+        let states = &built["actions"];
+        assert_eq!(states["Dump"]["output"], "open");
+        assert_eq!(states["NormallyOpen"]["output"], "closed");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/watch/phone-snapshot-sample.json"
+        );
+        if std::env::var_os("GS26_WRITE_SNAPSHOT_SAMPLE").is_some() {
+            let text = serde_json::to_string_pretty(&built).unwrap() + "\n";
+            std::fs::write(path, text).unwrap();
+        }
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let (mut want, mut have) = Default::default();
+        key_paths(&built, "", &mut want);
+        key_paths(&saved, "", &mut have);
+        let missing: Vec<_> = want.difference(&have).collect();
+        assert!(
+            missing.is_empty(),
+            "watch/phone-snapshot-sample.json lacks {missing:?}: regenerate it \
+             (GS26_WRITE_SNAPSHOT_SAMPLE=1) and run the watch decode tests"
+        );
+        assert!(serde_json::to_vec(&saved).unwrap().len() <= MAX_MESSAGE_BYTES);
+    }
+
     #[test]
     fn clock_text_formats() {
         assert_eq!(

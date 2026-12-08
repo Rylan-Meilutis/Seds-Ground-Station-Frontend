@@ -346,6 +346,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             // Keeps the phone at its live rate (it holds it for 30 s).
             activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
                 self?.sendActivity()
+                // On screen without fresh data from the phone or the station:
+                // ask the phone again (at most once a minute), as on opening.
+                self?.requestSnapshotOnOpen()
             }
         }
     }
@@ -435,6 +438,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
               WCSession.default.activationState == .activated else { return }
         let now = currentTimeMs()
         if let age = phoneAge(now), age <= phoneFreshMs(power) { return }
+        // Fresh data from the station itself: no need to wake the phone.
+        if direct.snapshot != nil, let age = directAge(now), age <= phoneFreshMs(power) { return }
         if let last = lastDemandHelloMs, now - last < phoneDemandHelloMinIntervalMs { return }
         lastDemandHelloMs = now
         lastHelloMs = now

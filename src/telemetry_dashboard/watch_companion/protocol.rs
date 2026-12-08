@@ -310,6 +310,27 @@ impl Snapshot {
         }
         self
     }
+
+    /// The last resort when even [`Snapshot::slimmed`] exceeds
+    /// [`MAX_MESSAGE_BYTES`] (every watch action of a large station, each
+    /// with an output state, badge and disabled reason: about 35 KB):
+    /// confirmation messages go (the watch's confirm step keeps the title
+    /// and button) and disabled reasons are cut to 30 characters. Commands,
+    /// labels, roles, enable and output states stay.
+    pub fn slimmed_further(self) -> Self {
+        let mut s = self.slimmed();
+        for action in s.pages.iter_mut().flat_map(|p| p.actions.iter_mut()) {
+            if let Some(confirm) = action.confirm.as_mut() {
+                confirm.message.clear();
+            }
+        }
+        for state in s.actions.values_mut() {
+            if let Some(reason) = state.reason.as_mut() {
+                shorten(reason, 30);
+            }
+        }
+        s
+    }
 }
 
 /// Every page with its default content. The dashboard carries the

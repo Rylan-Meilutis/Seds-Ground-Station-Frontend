@@ -198,6 +198,22 @@ class WatchWakesThePhoneAppOnlyOnDemand(unittest.TestCase):
         publisher = (ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs").read_text(encoding="utf-8")
         self.assertEqual(publisher.count("rate.note_link(now, link.reachable);"), 2)
 
+    def test_the_live_exchange_survives_a_dropped_heartbeat(self):
+        # iOS: the phone stays live while the watch app is reachable and has
+        # not said it is in the background, not only 30 s after a heartbeat
+        # the watch may drop (docs "When the watch wakes the phone app").
+        publisher = (ROOT / "src/telemetry_dashboard/watch_companion/publisher.rs").read_text(encoding="utf-8")
+        self.assertIn('const LIVE_WHILE_REACHABLE: bool = cfg!(target_os = "ios");', publisher)
+        active = publisher[publisher.index("fn active(&self, now: f64"):]
+        active = active[:active.index("fn new(force: bool)")]
+        self.assertIn("(now < self.active_until || (self.live_while_reachable && !self.watch_background))", active)
+        self.assertIn("self.watch_background = !foreground;", publisher)
+        self.assertEqual(publisher.count("let mut rate = Rate::new(true);"), 2)
+        # The watch, on screen without fresh data, asks again once a minute.
+        timer = self.link[self.link.index("activityTimer = Timer.scheduledTimer"):]
+        timer = timer[:timer.index("\n            }")]
+        self.assertIn("self?.requestSnapshotOnOpen()", timer)
+
 
 class AndroidNeverRestarts(unittest.TestCase):
     def setUp(self):

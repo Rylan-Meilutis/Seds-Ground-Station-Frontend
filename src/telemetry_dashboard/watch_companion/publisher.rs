@@ -135,6 +135,13 @@ fn account_state() -> Account {
     }
 }
 
+/// iOS: `WCSession.isReachable` on the phone means the watch app runs
+/// (on screen, or kept up for a voice call or search track), so the phone
+/// stays live while it is reachable, without waiting for the watch's
+/// heartbeat (`Rate::active`). Android: a reachable node is only a watch in
+/// range, so the heartbeat's hold decides.
+const LIVE_WHILE_REACHABLE: bool = cfg!(target_os = "ios");
+
 #[derive(Default)]
 struct Rate {
     active_until: f64,
@@ -142,6 +149,11 @@ struct Rate {
     force: bool,
     /// The watch app was reachable at the last loop.
     was_reachable: bool,
+    /// The watch said it is in the background (`activity` with
+    /// `foreground: false`) since it last became reachable or said hello.
+    watch_background: bool,
+    /// [`LIVE_WHILE_REACHABLE`] (a field so the tests can set it).
+    live_while_reachable: bool,
 }
 
 impl Rate {
@@ -154,6 +166,7 @@ impl Rate {
     fn note_link(&mut self, now: f64, reachable: bool) {
         if reachable && !self.was_reachable {
             self.active_until = now + ACTIVE_HOLD_MS;
+            self.watch_background = false;
             self.force = true;
         }
         self.was_reachable = reachable;
@@ -172,6 +185,7 @@ impl Rate {
                         super::provision_needed();
                     }
                     self.active_until = now + ACTIVE_HOLD_MS;
+                    self.watch_background = false;
                     self.force = true;
                 }
                 Some(WatchMessage::Activity {
@@ -183,6 +197,7 @@ impl Rate {
                     } else {
                         0.0
                     };
+                    self.watch_background = !foreground;
                     self.force = true;
                 }
                 Some(WatchMessage::Settings { settings }) => {
@@ -216,8 +231,29 @@ impl Rate {
         }
     }
 
+    /// Publish live (`sendMessage` / urgent) at the foreground rate. Within
+    /// [`ACTIVE_HOLD_MS`] of a `hello` or foreground `activity`, and on iOS
+    /// also whenever the watch app is reachable and has not said it is in
+    /// the background. The watch sends its 15 s heartbeat live only after
+    /// hearing this phone live within 10 s (so it never launches a closed
+    /// phone app); one phone stall longer than that at a heartbeat used to
+    /// end the live exchange for good: the hold ran out, the phone went
+    /// quiet, the watch never heard it again and dropped every heartbeat,
+    /// and with the application context not delivered (iOS refuses it while
+    /// it reports the watch app as not installed, which a development
+    /// install often does) the watch showed "Open GS on the phone · no
+    /// update for …" next to a phone showing live data.
     fn active(&self, now: f64, link: bridge::LinkState) -> bool {
-        link.reachable && now < self.active_until
+        link.reachable
+            && (now < self.active_until || (self.live_while_reachable && !self.watch_background))
+    }
+
+    fn new(force: bool) -> Self {
+        Rate {
+            force,
+            live_while_reachable: LIVE_WHILE_REACHABLE,
+            ..Rate::default()
+        }
     }
 
     fn due(&mut self, now: f64, active: bool, settings: &WatchSettings) -> bool {
@@ -245,9 +281,28 @@ fn publish(snapshot: &super::protocol::Snapshot, urgent: bool) {
             .ok()
             .filter(|json| json.len() <= super::protocol::MAX_MESSAGE_BYTES)
     };
-    // Very many watch actions: send the slimmed copy rather than nothing.
-    if let Some(json) = encode(snapshot).or_else(|| encode(&snapshot.clone().slimmed())) {
-        bridge::publish(&json, urgent);
+    // Very many watch actions: send a slimmed copy rather than nothing.
+    match encode(snapshot)
+        .or_else(|| encode(&snapshot.clone().slimmed()))
+        .or_else(|| encode(&snapshot.clone().slimmed_further()))
+    {
+        Some(json) => bridge::publish(&json, urgent),
+        // Never silently: a dropped snapshot leaves the watch saying "no update".
+        None => note_oversized(snapshot),
+    }
+}
+
+/// Logs (once per size class) a snapshot too large for one message even
+/// slimmed; the watch then gets nothing from this publish.
+fn note_oversized(snapshot: &super::protocol::Snapshot) {
+    static LOGGED_KB: AtomicU64 = AtomicU64::new(0);
+    let kb = serde_json::to_vec(snapshot).map_or(0, |v| v.len() as u64 / 1024);
+    if LOGGED_KB.swap(kb, Ordering::AcqRel) != kb {
+        crate::debug_log::append(&format!(
+            "[watch] snapshot of {kb} KB ({} actions) exceeds {} KB even slimmed: not sent",
+            snapshot.actions.len(),
+            super::protocol::MAX_MESSAGE_BYTES / 1024
+        ));
     }
 }
 
@@ -410,10 +465,7 @@ pub(crate) fn use_status_publisher() {
             return;
         }
         bridge::start();
-        let mut rate = Rate {
-            force: true,
-            ..Rate::default()
-        };
+        let mut rate = Rate::new(true);
         let mut last_bits = None;
         let mut last_phase = None;
         loop {
@@ -484,10 +536,7 @@ pub(in crate::telemetry_dashboard) fn use_live_publisher(
     use_future(move || async move {
         bridge::start();
         SYNC_REQUESTED.store(true, Ordering::Release);
-        let mut rate = Rate {
-            force: true,
-            ..Rate::default()
-        };
+        let mut rate = Rate::new(true);
         let mut last_sync = f64::NEG_INFINITY;
         let mut last_direct = f64::NEG_INFINITY;
         let mut last_map = f64::NEG_INFINITY;
@@ -723,6 +772,46 @@ mod tests {
         // Not reachable: never live, whatever the hold says.
         rate.note_link(3_000.0, false);
         assert!(!rate.active(3_000.0, link(false)));
+    }
+
+    /// iOS: a reachable watch app keeps the phone live after the hold runs
+    /// out (a dropped heartbeat no longer ends the live exchange) until the
+    /// watch says it is in the background; Android keeps the hold.
+    #[test]
+    fn a_reachable_watch_app_keeps_the_phone_live_on_ios() {
+        let link = |reachable| bridge::LinkState {
+            supported: true,
+            paired: true,
+            installed: true,
+            reachable,
+            activated: true,
+            retrying: false,
+            bits: 0,
+        };
+        let later = 1_000.0 + ACTIVE_HOLD_MS + 60_000.0;
+        let mut ios = Rate {
+            live_while_reachable: true,
+            ..Rate::default()
+        };
+        ios.note_link(1_000.0, true);
+        assert!(ios.active(later, link(true)), "no heartbeat for 90 s");
+        assert!(!ios.active(later, link(false)));
+        // The watch went to the background: idle rate until it is back.
+        ios.watch_background = true;
+        assert!(!ios.active(later, link(true)));
+        ios.note_link(later, false);
+        ios.note_link(later + 1.0, true);
+        assert!(ios.active(later + ACTIVE_HOLD_MS + 5.0, link(true)));
+        let mut android = Rate::default();
+        android.note_link(1_000.0, true);
+        assert!(
+            !android.active(later, link(true)),
+            "a node in range is not an open app"
+        );
+        assert_eq!(
+            Rate::new(true).live_while_reachable,
+            cfg!(target_os = "ios")
+        );
     }
 
     fn signed_out() -> Account {

@@ -215,4 +215,31 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(s.userSet, ["page:cycle"])
         XCTAssertEqual(resolvedPages(s, catalog: snap.catalog?.pages ?? []).map(\.id), ["propulsion", "compass", "cycle"])
     }
+
+    /// `watch/phone-snapshot-sample.json`: a snapshot the phone builds with
+    /// every field it can send (Rust `phone_snapshot_sample_has_every_field_the_phone_sends`
+    /// keeps it current). A field this watch cannot read must never make it
+    /// drop the snapshot.
+    func testPhoneSnapshotSampleDecodes() throws {
+        let packageDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = packageDir.appendingPathComponent("../../phone-snapshot-sample.json").standardizedFileURL
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let snap = try XCTUnwrap(Snapshot.parse(text))
+        XCTAssertEqual(snap.mode, .live)
+        XCTAssertEqual(snap.actions["Dump"]?.output, "open")
+        XCTAssertEqual(snap.actions["Dump"]?.active, true)
+        XCTAssertEqual(snap.actions["NormallyOpen"]?.output, "closed")
+        XCTAssertEqual(snap.actions["Nitrous"]?.enabled, false)
+        XCTAssertNotNil(snap.actions["Nitrous"]?.reason)
+        let actions = snap.pages.flatMap(\.actions)
+        XCTAssertEqual(actions.first { $0.cmd == "Dump" }?.role, "valve_dump")
+        XCTAssertEqual(actions.first { $0.cmd == "Abort" }?.colourRole.key, ActionRoles.danger)
+        XCTAssertEqual(snap.station?.tlsSHA256, "0c7ebdafc7607ca5a3aa37133d45158a6d1637ffdab838f1a740e1269f639c47")
+        XCTAssertEqual(snap.station?.address, "jupiter:3443")
+        XCTAssertNotNil(snap.phoneFix)
+        XCTAssertFalse(snap.targets.isEmpty)
+        XCTAssertNotNil(snap.settings)
+        XCTAssertFalse(snap.catalog?.pages.isEmpty ?? true)
+    }
 }
