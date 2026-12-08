@@ -283,6 +283,11 @@ pub fn MapTab(
                     if changed {
                         last_location = Some((lat, lon));
                         native_user_gps.set(Some((lat, lon)));
+                        js_eval(&native_device_fix_js(
+                            lat,
+                            lon,
+                            crate::telemetry_dashboard::gps::latest_device_motion(),
+                        ));
                     }
                 }
 
@@ -300,6 +305,11 @@ pub fn MapTab(
                     if changed {
                         last_location = Some((lat, lon));
                         native_user_gps.set(Some((lat, lon)));
+                        js_eval(&native_device_fix_js(
+                            lat,
+                            lon,
+                            crate::telemetry_dashboard::gps::latest_device_motion(),
+                        ));
                     }
                 }
 
@@ -641,5 +651,60 @@ pub fn MapTab(
                 super::recovery_search_view::RecoverySearchPanel { theme: theme.clone(), open: search_shown, on_close: move |_| search_open.set(false) }
             }
         }
+    }
+}
+
+/// The native fix as `window.__gs26_device_fix`, the same object the browser
+/// writes from `GeolocationPosition` (map_tab/js_setup.rs), with the speed and
+/// course for the map's smoothing (docs/native-map-and-gse.md "Location
+/// modes"). `lat`/`lon` are exactly the numbers the map draws (it matches the
+/// fix by them); unknown fields are `null`.
+#[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
+fn native_device_fix_js(
+    lat: f64,
+    lon: f64,
+    motion: Option<crate::telemetry_dashboard::gps::DeviceMotion>,
+) -> String {
+    let num = |v: Option<f64>| {
+        v.filter(|v| v.is_finite())
+            .map_or_else(|| "null".to_owned(), |v| format!("{v:?}"))
+    };
+    let at = motion.map_or_else(|| "Date.now()".to_owned(), |m| m.at_ms.to_string());
+    format!(
+        "window.__gs26_device_fix={{latitude:{},longitude:{},altitude_m:null,accuracy_m:{},speed_mps:{},course_deg:{},at:{at}}};",
+        num(Some(lat)),
+        num(Some(lon)),
+        num(motion.and_then(|m| m.accuracy_m)),
+        num(motion.and_then(|m| m.speed_mps)),
+        num(motion.and_then(|m| m.course_deg)),
+    )
+}
+
+#[cfg(test)]
+mod native_device_fix_tests {
+    use super::native_device_fix_js;
+    use crate::telemetry_dashboard::gps::DeviceMotion;
+
+    #[test]
+    fn the_native_fix_carries_exact_coordinates_and_its_motion() {
+        let js = native_device_fix_js(
+            42.9999829,
+            -78.7915133,
+            DeviceMotion::from_raw(1.25, 90.0, 4.0, 1_800_000_000_000),
+        );
+        assert_eq!(
+            js,
+            "window.__gs26_device_fix={latitude:42.9999829,longitude:-78.7915133,altitude_m:null,accuracy_m:4.0,speed_mps:1.25,course_deg:90.0,at:1800000000000};"
+        );
+        let none = native_device_fix_js(
+            43.0,
+            -78.8,
+            DeviceMotion::from_raw(f64::NAN, -1.0, f64::NAN, 5),
+        );
+        assert!(
+            none.contains("accuracy_m:null,speed_mps:null,course_deg:null,at:5"),
+            "{none}"
+        );
+        assert!(native_device_fix_js(43.0, -78.8, None).contains("at:Date.now()"));
     }
 }

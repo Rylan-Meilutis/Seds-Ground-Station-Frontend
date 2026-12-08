@@ -78,7 +78,11 @@ course_deg, accuracy_m, at_ms }`, `None` fields where unknown); iOS
 speed, course or their accuracy is negative); Android
 `LocationShim.nativeOnLocationMotion(speedMps, courseDeg, fixTimeMs)` (NaN
 without `hasSpeed` / `hasBearing`), sent just before each
-`nativeOnLocationUpdate`; the web map reads `GeolocationPosition.coords`
+`nativeOnLocationUpdate`. On iOS and Android the map tab publishes each
+new native fix as `window.__gs26_device_fix` (`latitude`, `longitude`,
+`accuracy_m`, `speed_mps`, `course_deg`, `at`; `null` where unknown), the
+same object the browser writes, with exactly the coordinates the map draws.
+The web map reads `GeolocationPosition.coords`
 (`speed`, `heading`, `accuracy`) and `timestamp`; the Apple Watch
 `CLLocation` (`speed`, `course`, their accuracies) and Wear OS `Location`
 (`speed`, `bearing`).
