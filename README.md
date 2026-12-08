@@ -481,8 +481,8 @@ you, each station such as the ground station, RRLS and pad, the line from you
 to the rocket, search teams' tracks) and each path or area (flight plan,
 predicted path, actual flight path, landing area, searched area) on or off.
 Each switch shows the layer as the maps draw it: the station badges' icons (a
-laptop for the ground station, a backpack for the RRLS, the launch tower for
-the pad) and swatches of the paths and areas in their map colours.
+laptop for the ground station, a backpack for the RRLS, a rocket on its launch
+stand for the pad) and swatches of the paths and areas in their map colours.
 The choices apply to the 2D and 3D maps and are remembered on this device.
 Hiding something only stops drawing it: tracking, recording and searching go
 on. On a phone the sheet slides up from the bottom; Escape, the close button or

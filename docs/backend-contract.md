@@ -1997,12 +1997,19 @@ an antenna on a roof with a receiver's 5-15 m vertical error read as "42 m above
 ground", which is the GPS, not the station, being in the air.
 Each station has its own icon, the same in 2D (the MapLibre badge and the
 raster fallback's) and 3D (the badge and the model on the ground): the ground
-station is a dish on a small building, the pad a launch tower with its rocket,
-the RRLS a relay mast with radio waves (`STATION_GLYPHS` in `map-3d.js`,
-`GS26_STATION_GLYPHS` in `static/ground_map/`, original 24 px stroke drawings;
-the badge stays solid teal for a live position and dashed amber for a saved
-one). A station role the app has no icon for shows its name alone. The watch
-maps draw stations as coloured dots, not icons.
+station is a laptop, the pad a rocket on its launch stand beside the tower, the
+RRLS a backpack (`STATION_GLYPHS` in `map-3d.js`, `GS26_STATION_GLYPHS` in
+`static/ground_map/`, original 24 px stroke drawings). In 3D the badge is a
+pill in the app's panel colours (theme background, text and border, so it reads
+over light and dark imagery), the glyph on a disc that is teal for a live
+position and slate for a saved one; the models on the ground use the same two
+colours, and the pad is a concrete pad with its tower and rail inside a ring.
+No label has a dashed border. Stations whose points are within
+`STATION_GROUP_PX` (36 px) of each other on screen, such as a GS a few metres
+from the pad, share one badge listing each (pad first; `groupStationLabels`).
+A station role the app has no icon for shows its name alone. The watch maps
+draw stations as coloured dots, not icons. The rocket glyph stands on its point
+(its fins there) while within 15 m of the ground, else is centred on it.
 The 3D view's labels never overlap: each frame they are laid out in screen
 space by priority (the rocket and the viewer's dot are never covered, then the
 flight's own labels such as apogee, the pad, the ground station, the RRLS, other

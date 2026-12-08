@@ -332,10 +332,10 @@ const OVERLAY_ROLE_STATION = "station";
 const STATION_LABELS = {gs: "GS", rrls: "RRLS", pad: "Pad"};
 // The badges' glyphs (24 x 24 strokes), shared with the 3D map (station_ui/rendering/three/map-3d.js
 // STATION_GLYPHS; tests/map-3d.test.mjs checks they stay identical): the ground station a laptop,
-// the pad a launch tower with its rocket, the RRLS a backpack (the relay is carried).
+// the pad a rocket on its launch stand beside the tower, the RRLS a backpack (the relay is carried).
 const GS26_STATION_GLYPHS = {
     gs: "M4.5 15.5V6A1.5 1.5 0 0 1 6 4.5H18A1.5 1.5 0 0 1 19.5 6V15.5M2 18.5H22L20.5 15.5H3.5ZM10.5 17H13.5",
-    pad: "M3.5 21.5H20.5M7 21.5L9 3.5H11L13 21.5M8.4 9H11.6M7.7 15H12.3M12 11H15.4M17 6.5C18.3 7.8 18.6 9.5 18.6 11.5V18.5H15.4V11.5C15.4 9.5 15.7 7.8 17 6.5ZM15.4 16.5L14.2 18.8M18.6 16.5L19.8 18.8",
+    pad: "M2.5 21.5H21.5M5.5 21.5V18.5H18.5V21.5M12 2.5C14 4.2 15 6.8 15 9.8V18.5H9V9.8C9 6.8 10 4.2 12 2.5ZM9 14L7 16.5V18.5M15 14L17 16.5V18.5M4 21.5V5.5M4 8.5H9.2",
     rrls: "M4.5 21.5V11.5A7.5 7.5 0 0 1 19.5 11.5V21.5ZM9.5 4.6V2.5H14.5V4.6M8 21.5V15H16V21.5M8 18H16M10 10.5H14",
 };
 const MAP_STATE_STORAGE_KEY = "gs26_ground_map_state_v3";

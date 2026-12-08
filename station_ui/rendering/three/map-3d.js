@@ -64,8 +64,8 @@ export {ORBIT_RAD_PER_PX, TILT_RAD_PER_PX, GESTURE_DECIDE_PX, ROTATE_WEIGHT, ROT
 import {loadTerrain, groundOffset, placeholderTerrain, localToGps, TERRAIN_DEFAULTS, TERRAIN_LIGHT, FAR_FIELD, tileCache, TILE_CACHE_BYTES, ImageryClipmap, orthometricHeight, markerHeight, aboveGroundText} from './terrain.js';
 import {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf, PhasedTrack} from './trajectory-path.js';
 export {PHASE_COLORS, PHASE_LABELS, PHASE_ORDER, phaseColor, phaseAt, pointPhase, phaseRuns, trackUntil, apogeeOf};
-import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith} from './buildings.js';
-export {markerStandHeight};
+import {BuildingsLayer, markerStandHeight, stationModel as stationModelWith, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels} from './buildings.js';
+export {markerStandHeight, STATION_PRIORITY, STATION_GROUP_PX, labelBox, groupStationLabels, declutterLabels};
 /** A station's model (buildings.js stationModel) built with this view's three.js. */
 export const stationModel = (role, live = false) => stationModelWith(T, role, live);
 
@@ -82,6 +82,8 @@ let lastTilt = null;
 // draws the same path and colours; tests/map-3d.test.mjs checks they stay identical).
 export const ROCKET_PATH = 'M12 1.5C14.7 3.7 16 7.2 16 11.2V16.4L18.8 19V22.5L15.2 20.6H8.8L5.2 22.5V19L8 16.4V11.2C8 7.2 9.3 3.7 12 1.5Z';
 export const ROCKET_FILL = '#f97316', ROCKET_STROKE = '#0f172a', ROCKET_WINDOW = '#f8fafc';
+/** A rocket this close to the ground (m, within GPS altitude error) stands on its point: the glyph lifted by ROCKET_STAND_PX (its fins at the point). */
+export const ROCKET_GROUNDED_M = 15, ROCKET_STAND_PX = 14;
 export const USER_DOT_FILL = '#2563eb', USER_DOT_RING = '#f8fafc', USER_HEADING_FILL = '#3b82f6';
 // The guide line (viewer to rocket), as on the 2D map (static/ground_map/09_style_and_raster_fallback.js
 // guideLineLayerSpecs): the theme's accent (--gs26-info-accent), not a status red; dashed, fading toward the viewer.
@@ -92,11 +94,11 @@ export function guideLineStyle(doc = globalThis.document) {
 }
 // The station badges' glyphs (24 x 24 strokes in the badge's text colour), shared with the 2D map
 // (static/ground_map/00_state_and_runtime.js GS26_STATION_GLYPHS; tests/map-3d.test.mjs checks they
-// stay identical): the ground station is a laptop, the pad a launch tower with its rocket, the RRLS
+// stay identical): the ground station is a laptop, the pad a rocket on its launch stand beside the tower, the RRLS
 // a backpack (the relay is carried). A role without one (another station kind) has its name only.
 export const STATION_GLYPHS = Object.freeze({
   gs: 'M4.5 15.5V6A1.5 1.5 0 0 1 6 4.5H18A1.5 1.5 0 0 1 19.5 6V15.5M2 18.5H22L20.5 15.5H3.5ZM10.5 17H13.5',
-  pad: 'M3.5 21.5H20.5M7 21.5L9 3.5H11L13 21.5M8.4 9H11.6M7.7 15H12.3M12 11H15.4M17 6.5C18.3 7.8 18.6 9.5 18.6 11.5V18.5H15.4V11.5C15.4 9.5 15.7 7.8 17 6.5ZM15.4 16.5L14.2 18.8M18.6 16.5L19.8 18.8',
+  pad: 'M2.5 21.5H21.5M5.5 21.5V18.5H18.5V21.5M12 2.5C14 4.2 15 6.8 15 9.8V18.5H9V9.8C9 6.8 10 4.2 12 2.5ZM9 14L7 16.5V18.5M15 14L17 16.5V18.5M4 21.5V5.5M4 8.5H9.2',
   rrls: 'M4.5 21.5V11.5A7.5 7.5 0 0 1 19.5 11.5V21.5ZM9.5 4.6V2.5H14.5V4.6M8 21.5V15H16V21.5M8 18H16M10 10.5H14',
 });
 /** A station's glyph as inline SVG ('' for a role without one). */
@@ -109,6 +111,8 @@ export {TERRAIN_LIGHT};
 import {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState} from './replay-scene.js';
 export {PHI_MIN, PHI_MAX, normalizeDeg, bearingOfTheta, thetaOfBearing, clampPhi, orbitAngles, tiltAngle, clampDistance, nextFollowMode, locateLabel, metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState};
 const STATION_NAMES = Object.freeze({gs: 'GS', rrls: 'RRLS', pad: 'Pad'});
+/** The top of each station's model (m, buildings.js stationModel): its badge sits just above it on screen (STATION_BADGE_GAP_PX). */
+const STATION_TOPS = Object.freeze({pad: 18, gs: 8, rrls: 9.5, other: 18}), STATION_BADGE_GAP_PX = 8;
 
 const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
 const validRect = r => !!r && r.width > 0 && r.height > 0;
@@ -216,6 +220,27 @@ export function lastMovement(points, minM = 3) {
   }
   return null;
 }
+/**
+ * The labels: station badges and marker labels as the app's panels draw them (theme background,
+ * text and border, rounded, a soft shadow), readable over light and dark imagery alike. A station
+ * badge is a pill with one part per station (a grouped badge lists several): the station's glyph
+ * on a disc (teal when its own GPS placed it, slate for a saved position) and its name. Solid
+ * borders only. A lifted label keeps a thin leader line down to its point.
+ */
+export const LABEL_CSS = `
+.gs26-map3d-label{position:absolute;transform:translate(-50%,-120%);padding:2px 7px;border-radius:6px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 1px 4px #0006;white-space:nowrap;font:600 11px/1.3 system-ui,sans-serif;pointer-events:none}
+.gs26-map3d-station::after,.gs26-map3d-label::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:var(--gs26-lead,0px);margin-left:-1px;background:var(--gs26-app-text,#f8fafc);opacity:.85;box-shadow:0 0 2px #0009}
+.gs26-map3d-station{position:absolute;box-sizing:border-box;height:24px;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:0 8px 0 2px;border-radius:999px;background:var(--gs26-panel-background,#0b1628);color:var(--gs26-app-text,#edf3ff);border:1px solid var(--gs26-border,#314156);box-shadow:0 2px 6px #0007;font:600 12px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.gs26-map3d-station b{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.gs26-map3d-station b+b{padding-left:6px;border-left:1px solid var(--gs26-border,#314156)}
+.gs26-map3d-station i{display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#64748b;color:#fff;flex:none}
+.gs26-map3d-station b[data-live="true"] i{background:#0f766e}
+.gs26-map3d-station b:not([data-glyph]):first-child{padding-left:6px}
+`;
+/** A station badge's inner HTML: one part per station [{role, label, live}] (names set as text after). */
+export function stationBadgeHtml(parts) {
+  return parts.map(p => {const glyph = stationGlyphSvg(p.role, 13);return `<b data-live="${p.live === true}"${glyph ? ' data-glyph=""' : ''}>${glyph ? `<i>${glyph}</i>` : ''}<span></span></b>`;}).join('');
+}
 const CONTROL_CSS = `
 .gs26-map3d-controls{position:absolute;right:10px;top:calc(var(--gs26-map-ctrl-top,0px) + 10px);display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
 .gs26-map3d-ctrl-group{pointer-events:auto;background:var(--gs26-panel-background,#142033);border:1px solid var(--gs26-border,#46566e);border-radius:10px;overflow:hidden;box-shadow:0 3px 12px #0003}
@@ -230,10 +255,8 @@ const CONTROL_CSS = `
 .gs26-map3d-north i::before{content:"";position:absolute;left:50%;top:1px;transform:translateX(-50%);border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #dc2626}
 .gs26-map3d-north i::after{content:"N";position:absolute;left:50%;bottom:-1px;transform:translateX(-50%);font:800 8px/1 system-ui,sans-serif;color:currentColor}
 .gs26-map3d-marker{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
-.gs26-map3d-label{position:absolute;transform:translate(-50%,-120%);padding:1px 5px;border-radius:5px;background:#0f172acc;white-space:nowrap;font-size:11px;pointer-events:none}
-.gs26-map3d-station::after,.gs26-map3d-label::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:var(--gs26-lead,0px);margin-left:-1px;background:#f8fafccc;box-shadow:0 0 2px #0f172a}
-.gs26-map3d-station{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;gap:4px;padding:3px 7px 3px 5px;border-radius:2px;font:700 12px/1.1 system-ui,sans-serif;color:#f8fafc;white-space:nowrap;pointer-events:none}
-`;
+.gs26-map3d-rocket svg{filter:drop-shadow(0 1px 1.5px #0009)}
+${LABEL_CSS}`;
 function ensureControlStyles() {
   if (typeof document === 'undefined' || document.getElementById('gs26-map3d-styles')) return;
   const style = document.createElement('style');style.id = 'gs26-map3d-styles';style.textContent = CONTROL_CSS;document.head.append(style);
@@ -353,44 +376,6 @@ export function retireTree(o, retired) {
   for (const m of retired.splice(0, Math.max(0, retired.length - RETIRED_MAX))) m.dispose?.();
 }
 export const RETIRED_MAX = 256;export function flushRetired(retired) {for (const m of retired.splice(0)) m.dispose?.();}
-
-/** Which label wins a place first (lower first): the pad, then the ground station, then the RRLS. */
-export const STATION_PRIORITY = Object.freeze({pad: 1, gs: 2, rrls: 3});
-/** A label's size on screen (px) from its text, as its CSS draws it (no layout read). */
-export function labelBox(kind, text, glyph = false) {
-  const n = String(text ?? '').length;
-  return kind === 'station' ? {w: Math.ceil(n * 7.6 + 16 + (glyph ? 19 : 0)), h: 22} : {w: Math.ceil(n * 6.2 + 16), h: 17};
-}
-/** The lifts a label tries, in px: in place, then stacked one, two and three rows up. */
-const LABEL_LIFTS = Object.freeze([0, 1, 2, 3]);
-/**
- * Screen-space label decluttering (cheap: at most a few dozen labels, four places each). items:
- * [{x, cy (the label's centre at its point), w, h, priority (lower placed first; 0 never hides),
- * dy? (its last lift, tried first so labels do not jump)}]; obstacles: [{x, y, w, h}] (the rocket,
- * the viewer) no label may cover. Each item gets dy (0 or negative: lifted up with a leader line)
- * and hidden (no place free). Returns items.
- */
-export function declutterLabels(items, obstacles = []) {
-  const placed = [];
-  const free = (x0, y0, x1, y1) => {
-    for (const b of placed) if (x0 < b[2] && b[0] < x1 && y0 < b[3] && b[1] < y1) return false;
-    for (const o of obstacles) if (x0 < o.x + o.w / 2 && o.x - o.w / 2 < x1 && y0 < o.y + o.h / 2 && o.y - o.h / 2 < y1) return false;
-    return true;
-  };
-  items.sort((a, b) => a.priority - b.priority || a.cy - b.cy);
-  for (const it of items) {
-    const step = it.h + 3, prev = Number.isFinite(it.dy) ? Math.round(-it.dy / step) : 0;
-    it.hidden = true;
-    for (const k of [prev, ...LABEL_LIFTS.filter(l => l !== prev)]) {
-      if (!LABEL_LIFTS.includes(k)) continue;
-      const cy = it.cy - k * step, x0 = it.x - it.w / 2, y0 = cy - it.h / 2;
-      if (free(x0, y0, x0 + it.w, y0 + it.h)) {it.dy = k ? -k * step : 0;it.hidden = false;placed.push([x0, y0, x0 + it.w, y0 + it.h]);break;}
-    }
-    if (it.hidden && it.priority === 0) {it.dy = 0;it.hidden = false;}
-    if (it.hidden) it.dy = 0;
-  }
-  return items;
-}
 
 
 export class Map3dView {
@@ -900,12 +885,20 @@ export class Map3dView {
     if (apogee) this.addMarker(this.marks, apogee.latitude, apogee.longitude, apogee.altitude_m, PHASE_COLORS.apogee, `Apogee ${Math.round(apogee.altitude_m - (this.origin?.[2] ?? 0))} m AGL`, {outline: '#0f172a', size: 1.4, name: 'apogee-marker'});
   }
 
-  /** Where the rocket glyph goes: the track's last fix, else the live GPS fix on the ground. */
+  /**
+   * Where the rocket glyph goes: the track's last fix, else the live GPS fix (on the ground when it
+   * is not above it: on the roof of a building drawn there, as the pad's marker stands).
+   */
   rocketPosition() {
     if (this.trackRocket) return this.trackRocket;
     if (!this.liveRocket || !this.origin) return null;
     const at = this.placeMarker(this.liveRocket[0], this.liveRocket[1], this.rocketAlt, 2);
-    return at ? {position: at.position, movement: null, aboveGround: at.aboveGround, clamped: at.clamped} : null;
+    if (!at) return null;
+    if (!(at.aboveGround > 0)) {
+      const stand = this.standAt(at.position[0], at.position[2]), y = markerStandHeight(stand.ground, this.buildings?.roofShown(stand.roof) ? stand.roof.height : null);
+      if (y > at.ground) at.position = [at.position[0], y + 0.6, at.position[2]];
+    }
+    return {position: at.position, movement: null, aboveGround: at.aboveGround, clamped: at.clamped};
   }
   userPosition() {
     if (!this.user || !this.origin) return null;
@@ -1052,8 +1045,10 @@ export class Map3dView {
     const padAt = (served && this.local(Number(served.lat), Number(served.lon), this.origin[2])) || null;
     const [padX, padZ] = padAt ? [padAt[0], padAt[2]] : [0, 0];
     const padStand = stand(padX, padZ, 'pad-stand');
-    const pad = new T.Mesh(new T.RingGeometry(16, 26, 40), new T.MeshBasicMaterial({color: color(PHASE_COLORS.pad), side: T.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false}));
-    pad.rotation.x = -Math.PI / 2;pad.position.set(0, 1.5, 0);pad.name = 'pad-marker';pad.userData = {served: !!padAt};pad.renderOrder = 3;padStand.add(pad);
+    // The pad's ring: just around the concrete (buildings.js stationModel), the pad colour on a dark casing.
+    const ring = (inner, outer, fill, opacity) => {const m = new T.Mesh(new T.RingGeometry(inner, outer, 48), new T.MeshBasicMaterial({color: color(fill), side: T.DoubleSide, transparent: true, opacity, depthWrite: false}));m.rotation.x = -Math.PI / 2;m.position.set(0, 1.5, 0);m.renderOrder = 3;padStand.add(m);return m;};
+    ring(10.2, 11.4, '#0f172a', 0.75).name = 'pad-casing';
+    const pad = ring(8.4, 10.2, PHASE_COLORS.pad, 0.95);pad.name = 'pad-marker';pad.userData = {served: !!padAt};
     const tower = stationModel('pad');tower.name = 'pad-tower';padStand.add(tower);padStand.visible = this.shown('station.pad');
     if (!padAt && padStand.visible) this.markers.push({position: new T.Vector3(0, 30, 0), stand: padStand, label: 'Pad', color: PHASE_COLORS.pad});
     // Stations as the 2D map draws them: a badge (solid when live, dashed amber when saved) over
@@ -1065,7 +1060,7 @@ export class Map3dView {
       const role = s.role || 'station', name = STATION_NAMES[s.role] || String(s.role || 'Station').toUpperCase();
       const g = s.role === 'pad' && padAt ? padStand : stand(l[0], l[2], 'stand-' + role);
       if (s.role !== 'pad') {const model = stationModel(s.role, s.live === true);model.name = 'station-' + role;g.add(model);}
-      this.stationLabelData.push({position: new T.Vector3(0, s.role === 'pad' ? 34 : 30, 0), stand: g, label: s.role === 'pad' ? STATION_NAMES.pad : name, live: s.live === true, role: s.role});
+      this.stationLabelData.push({position: new T.Vector3(0, STATION_TOPS[s.role] ?? STATION_TOPS.other, 0), stand: g, label: s.role === 'pad' ? STATION_NAMES.pad : name, live: s.live === true, role: s.role});
     }
     this.markers = saved;
   }
@@ -1336,10 +1331,20 @@ export class Map3dView {
     // Station badges: centred over their point.
     const stations = this.stationLabelData || [];
     while (this.stationLabels.length < stations.length) {const d = document.createElement('div');d.className = 'gs26-map3d-station';this.labelLayer.insertBefore(d, this.userEl);this.stationLabels.push(d);}
+    // Stations a few metres apart (close on screen) share one badge, on the first one's element.
+    const placedStations = [];
     this.stationLabels.forEach((d, i) => {
       const s = stations[i], p = s && at(s);if (!p) {setStyle(d, 'display', 'none');return;}
-      items.push({el: d, kind: 'station', data: s, x: p[0], y: p[1], cy: p[1], dy: d.__gs26Lift, ...labelBox('station', s.label, !!STATION_GLYPHS[s.role]), priority: STATION_PRIORITY[s.role] ?? 4});
+      placedStations.push({el: d, data: s, x: p[0], y: p[1], priority: STATION_PRIORITY[s.role] ?? 4});
     });
+    for (const group of groupStationLabels(placedStations)) {
+      const lead = group[0], parts = group.map(g => g.data);
+      for (const g of group.slice(1)) setStyle(g.el, 'display', 'none');
+      const box = labelBox('station', parts.map(q => [q.label, !!STATION_GLYPHS[q.role]]));
+      // Above the model's top whatever the zoom (a fixed height in metres floated far off close up).
+      const y = lead.y - box.h / 2 - STATION_BADGE_GAP_PX;
+      items.push({el: lead.el, kind: 'station', data: lead.data, parts, x: lead.x, y, cy: y, dy: lead.el.__gs26Lift, ...box, priority: lead.priority});
+    }
     // Track, overlay and plain station labels: just above their point.
     const all = (this.allMarkers ||= []);all.length = 0;
     // The flight's own labels (apogee) come before the stations, the overlays' after them.
@@ -1356,7 +1361,10 @@ export class Map3dView {
     const user = this.shown('me') && this.userPosition(), uAt = user && screen(...user);
     const uh = uAt && this.userHeight(), userText = uh ? aboveGroundText(uh.aboveGround) : '';
     const obstacles = this.labelObstacles ||= [];obstacles.length = 0;
-    if (rAt) obstacles.push({x: rAt[0], y: rAt[1], w: 30, h: 34});
+    // On the ground the glyph stands on its point (its fins at the point), else it is centred on it.
+    const rAbove = rAt ? rocket.aboveGround ?? rocket.position[1] - this.heightAt(rocket.position[0], rocket.position[2]) : 0;
+    const rLift = rAt && !(rAbove > ROCKET_GROUNDED_M) ? ROCKET_STAND_PX : 0;
+    if (rAt) obstacles.push({x: rAt[0], y: rAt[1] - rLift, w: 30, h: 34});
     if (uAt) obstacles.push({x: uAt[0], y: uAt[1], w: 22, h: 22});
     // The height text: 18 px under the dot's centre, 11 px bold (about 6.5 px a character).
     if (uAt && userText) obstacles.push({x: uAt[0], y: uAt[1] + 26, w: userText.length * 6.5 + 12, h: 18});
@@ -1365,10 +1373,10 @@ export class Map3dView {
       const d = it.el;
       if (it.hidden) {setStyle(d, 'display', 'none');continue;}
       if (it.kind === 'station') {
-        const s = it.data;setStyle(d, 'display', 'flex');
-        const key = `${s.role}|${s.label}`;if (d.dataset.key !== key) {d.dataset.key = key;d.innerHTML = stationGlyphSvg(s.role) + '<span></span>';d.lastChild.textContent = s.label;}
-        setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));
-        setStyle(d, 'background', s.live ? '#0f766e' : 'rgba(15,23,42,0.88)');setStyle(d, 'border', s.live ? '2px solid #f8fafc' : '2px dashed #fbbf24');
+        const s = it.data, parts = it.parts || [s];setStyle(d, 'display', 'flex');
+        const key = parts.map(q => `${q.role}|${q.label}|${q.live === true}`).join(',');
+        if (d.dataset.key !== key) {d.dataset.key = key;d.innerHTML = stationBadgeHtml(parts);d.querySelectorAll('span').forEach((el, k) => {el.textContent = parts[k].label;});}
+        setData(d, 'station', s.role || '');setData(d, 'live', String(s.live));setData(d, 'group', parts.length > 1 ? parts.map(q => q.role).join(',') : '');
       } else {setStyle(d, 'display', 'block');setText(d, it.data.label);setStyle(d, 'borderLeft', `3px solid ${it.data.color}`);}
       setStyle(d, 'left', `${it.x.toFixed(1)}px`);setStyle(d, 'top', `${(it.y + it.dy).toFixed(1)}px`);
       // A lifted label keeps a leader line down to its point (a badge: to where it would sit).
@@ -1380,7 +1388,7 @@ export class Map3dView {
     if (rAt) {
       let angle = 0;
       if (rocket.movement) {const a = screen(...rocket.movement[0]), b = screen(...rocket.movement[1]);if (a && b && Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.5) angle = deg(Math.atan2(b[0] - a[0], a[1] - b[1]));}
-      setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));
+      setStyle(this.rocketEl, 'display', 'block');setStyle(this.rocketEl, 'transform', `translate(${(rAt[0] - 17).toFixed(1)}px,${(rAt[1] - 17 - rLift).toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`);setData(this.rocketEl, 'angle', angle.toFixed(1));setData(this.rocketEl, 'grounded', String(rLift > 0));
     } else setStyle(this.rocketEl, 'display', 'none');
     // The viewer: the dot, and the heading fan turned to the heading as seen from the camera.
     if (uAt) {

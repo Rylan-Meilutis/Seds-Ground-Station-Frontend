@@ -8,7 +8,7 @@ import {PHASE_COLORS, PHASE_ORDER, phaseAt, pointPhase, phaseRuns, legendEntries
   USER_DOT_FILL, USER_DOT_RING, USER_HEADING_FILL, orbitAngles, bearingOfTheta, thetaOfBearing, nextFollowMode, lastMovement,
   LOCATE_ICONS, LOCATE_ICON_IDLE, LOCATE_ICON_FOLLOW, LOCATE_ICON_USER_UP, LOCATE_ACTIVE_BACKGROUND, LOCATE_ACTIVE_TEXT, LOCATE_ACTIVE_RING, locateLabel,
   metresPerPixel, distanceForZoom, zoomForDistance, normalizeViewState, report3d, info3d, resetReports, skyColorAt, hazeRange, horizonDistance, clipPlanes, stationDataVersion, chooseTerrainCentre, SKY_HORIZON,
-  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY,
+  sameHeightmap, setStyle, setText, setData, TERRAIN_LIGHT, STATION_GLYPHS, stationGlyphSvg, declutterLabels, labelBox, STATION_PRIORITY, groupStationLabels, STATION_GROUP_PX, LABEL_CSS, stationBadgeHtml, ROCKET_GROUNDED_M, ROCKET_STAND_PX,
   retireTree, flushRetired, RETIRED_MAX, guideLineStyle, GUIDE_FALLBACK_ACCENT} from '../station_ui/rendering/three/map-3d.js';
 import * as T from '../station_ui/rendering/three/three.module.js';
 import {PhasedTrack} from '../station_ui/rendering/three/trajectory-path.js';
@@ -367,6 +367,42 @@ console.log('PASS terrain light: same flat brightness, readable slopes');
   for (const a of crowd) for (const b of crowd) if (a !== b && !a.hidden && !b.hidden) assert(!overlap(a, b), 'no two shown labels overlap');
   assert(STATION_PRIORITY.pad < STATION_PRIORITY.gs && STATION_PRIORITY.gs < STATION_PRIORITY.rrls);
   console.log('PASS 3D labels declutter: pad > GS > RRLS > overlays, stacked with a leader or hidden, the rocket never covered');
+}
+
+// ---- 3D station badges: markers a few metres apart share one badge; shown badges never overlap
+{
+  const overlap = (a, b) => Math.abs(a.x - b.x) * 2 < a.w + b.w && Math.abs(a.cy + a.dy - (b.cy + b.dy)) * 2 < a.h + b.h;
+  // The layout renderLabels does: group, then one item per group, decluttered.
+  const layout = stations => {
+    const groups = groupStationLabels(stations.map(s => ({...s, priority: STATION_PRIORITY[s.role]})));
+    const items = groups.map(g => ({x: g[0].x, cy: g[0].y, roles: g.map(m => m.role), ...labelBox('station', g.map(m => [m.label, true])), priority: g[0].priority}));
+    return declutterLabels(items);
+  };
+  // Pad, GS and RRLS within a few metres (a few px apart at a typical zoom): one badge, pad first.
+  const close = layout([{role: 'rrls', label: 'RRLS', x: 202, y: 300}, {role: 'gs', label: 'GS', x: 196, y: 306}, {role: 'pad', label: 'Pad', x: 200, y: 302}]);
+  assert.equal(close.length, 1, 'one combined badge');
+  assert.deepEqual(close[0].roles, ['pad', 'gs', 'rrls']);
+  assert(close[0].w > labelBox('station', 'Pad', true).w + labelBox('station', 'RRLS', true).w, 'wide enough for every name');
+  // Apart on screen (but their badges would touch): separate badges that do not overlap.
+  const apart = layout([{role: 'pad', label: 'Pad', x: 200, y: 300}, {role: 'gs', label: 'GS', x: 200 + STATION_GROUP_PX + 4, y: 304}, {role: 'rrls', label: 'RRLS', x: 200 - STATION_GROUP_PX - 6, y: 298}]);
+  assert.equal(apart.length, 3);
+  for (const a of apart) for (const b of apart) if (a !== b) assert(!a.hidden && !b.hidden && !overlap(a, b), `${a.roles} and ${b.roles} badges do not overlap`);
+  // Many positions around: whatever is shown never overlaps.
+  for (let k = 0; k < 200; k++) {
+    const r = i => 200 + Math.sin(k * 7.1 + i * 3.3) * 60;
+    const out = layout(['pad', 'gs', 'rrls'].map((role, i) => ({role, label: role === 'pad' ? 'Pad' : role.toUpperCase(), x: r(i), y: r(i + 5)})));
+    for (const a of out) for (const b of out) if (a !== b && !a.hidden && !b.hidden) assert(!overlap(a, b));
+  }
+  // Style: no dashed label borders anywhere (the construction-tape look); badges in the theme's panel colours.
+  assert(!/dashed/.test(LABEL_CSS), 'no dashed borders in the label styles');
+  assert(/var\(--gs26-panel-background/.test(LABEL_CSS) && /var\(--gs26-app-text/.test(LABEL_CSS), 'theme panel colours');
+  const html = stationBadgeHtml([{role: 'pad', label: 'Pad', live: false}, {role: 'gs', label: 'GS', live: true}]);
+  assert(!/dashed/.test(html) && (html.match(/<b /g) || []).length === 2 && /data-live="true"/.test(html) && /data-live="false"/.test(html));
+  assert(html.includes(STATION_GLYPHS.pad) && html.includes(STATION_GLYPHS.gs), 'each part shows its shared glyph');
+  const src = fs.readFileSync(new URL('../station_ui/rendering/three/map-3d.js', import.meta.url), 'utf8');
+  assert(!/dashed #/.test(src), 'no label is given a dashed border at render time');
+  assert(ROCKET_GROUNDED_M > 0 && ROCKET_STAND_PX > 0);
+  console.log('PASS 3D station badges: close markers share one badge, shown badges never overlap, no dashed borders');
 }
 
 // ---- replaced objects: geometry and textures freed at once, materials after the next frame

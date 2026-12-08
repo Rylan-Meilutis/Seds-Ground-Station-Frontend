@@ -598,7 +598,7 @@ export function markerStandHeight(ground, roof) {return Number.isFinite(roof) &&
 /**
  * A station's model at true scale, standing at its group's origin (the ground or a roof), drawn
  * like its badge's glyph (STATION_GLYPHS), at a marker's size: the ground station an open laptop,
- * the pad a launch tower with a rail, the RRLS a backpack (the relay is carried), any other station
+ * the pad a concrete pad with its launch tower and rail, the RRLS a backpack (the relay is carried), any other station
  * a relay mast with an antenna. Teal when the station's own GPS placed it (live), grey for a saved
  * position. T is three.js.
  */
@@ -621,9 +621,21 @@ export function stationModel(T, role, live = false) {
     add(new T.BoxGeometry(3.8, 0.5, 1), accent, 0, 3.4, 1.8);
     add(new T.TorusGeometry(0.8, 0.18, 6, 12, Math.PI), light, 0, 8.4, 0);
   } else if (role === 'pad') {
-    // A square lattice tower (four sides, tapering) and its launch rail.
-    add(new T.CylinderGeometry(0.9, 1.8, 24, 4, 1, true), new T.MeshLambertMaterial({color: 0x94a3b8, side: T.DoubleSide, wireframe: true}), -3, 12, 0);
-    add(new T.BoxGeometry(0.4, 22, 0.4), new T.MeshLambertMaterial({color: 0xcbd5e1}), -1.2, 11, 0);
+    // A launch pad: a concrete disc on the ground with a dark rim and a blast plate, a solid square
+    // lattice tower beside its centre (four legs braced every 3 m, an arm at the top) and the rail.
+    const concrete = new T.MeshLambertMaterial({color: 0xd6dde6}), rim = new T.MeshLambertMaterial({color: 0x334155});
+    const steel = new T.MeshLambertMaterial({color: 0x94a3b8}), rail = new T.MeshLambertMaterial({color: 0xf8fafc});
+    add(new T.CylinderGeometry(7.6, 7.6, 0.5, 40), rim, 0, 0.25, 0);
+    add(new T.CylinderGeometry(7, 7, 0.62, 40), concrete, 0, 0.31, 0);
+    add(new T.BoxGeometry(3.2, 0.2, 3.2), rim, 0, 0.72, 0);
+    const H = 17, s = 0.9, tx = -3.4, base = 0.62;
+    for (const [dx, dz] of [[-s, -s], [s, -s], [s, s], [-s, s]]) add(new T.BoxGeometry(0.24, H, 0.24), steel, tx + dx, base + H / 2, dz);
+    for (let y = 2; y < H; y += 3) {
+      for (const dz of [-s, s]) add(new T.BoxGeometry(2 * s + 0.24, 0.16, 0.16), steel, tx, base + y, dz);
+      for (const dx of [-s, s]) add(new T.BoxGeometry(0.16, 0.16, 2 * s + 0.24), steel, tx + dx, base + y, 0);
+    }
+    add(new T.BoxGeometry(2.3, 0.22, 0.22), steel, tx + s + 1.1, base + H - 1.5, 0);
+    add(new T.BoxGeometry(0.28, H - 1, 0.28), rail, -1.15, base + (H - 1) / 2, 0);
   } else {
     add(new T.CylinderGeometry(0.25, 0.45, 18, 6), accent, 0, 9, 0);
     for (const a of [0, 2.1, 4.2]) add(new T.CylinderGeometry(0.12, 0.12, 8.5, 4), accent, Math.cos(a) * 1.9, 3.6, Math.sin(a) * 1.9, Math.sin(a) * 0.46, -Math.cos(a) * 0.46);
@@ -631,6 +643,67 @@ export function stationModel(T, role, live = false) {
   }
   g.userData.role = role;
   return g;
+}
+
+// ---- the station badges' place on screen (the 3D map's labels; positions are computed, not measured)
+/** Which label wins a place first (lower first): the pad, then the ground station, then the RRLS. */
+export const STATION_PRIORITY = Object.freeze({pad: 1, gs: 2, rrls: 3});
+/** Station badges whose points are closer than this on screen (px) are drawn as one badge. */
+export const STATION_GROUP_PX = 36;
+/** One station's part of a badge (px): the glyph disc (18) and its gap, the name (600 12px). */
+const badgePart = (text, glyph) => Math.ceil(String(text ?? '').length * 7.2 + (glyph ? 22 : 0));
+/**
+ * A label's size on screen (px) from its text, as its CSS draws it (no layout read). A station
+ * badge: a pill 24 px high (map-3d.js LABEL_CSS); `text` may be a list of [name, glyph] parts
+ * (a grouped badge, the parts 13 px apart with a divider).
+ */
+export function labelBox(kind, text, glyph = false) {
+  if (kind !== 'station') return {w: Math.ceil(String(text ?? '').length * 6.4 + 18), h: 19};
+  const parts = Array.isArray(text) ? text : [[text, glyph]];
+  return {w: parts.reduce((w, [t, g]) => w + badgePart(t, g), 0) + 13 * (parts.length - 1) + 12, h: 24};
+}
+/**
+ * Station badges a few metres apart on the ground, or close on screen, become one badge listing
+ * each (pad first): items [{x, y, priority, ...}] → groups of items, each sorted by priority. Their
+ * points within STATION_GROUP_PX of a member join its group.
+ */
+export function groupStationLabels(items, px = STATION_GROUP_PX) {
+  const groups = [];
+  for (const it of [...items].sort((a, b) => a.priority - b.priority)) {
+    const g = groups.find(members => members.some(o => Math.hypot(o.x - it.x, o.y - it.y) < px));
+    if (g) g.push(it); else groups.push([it]);
+  }
+  return groups;
+}
+/** The lifts a label tries, in px: in place, then stacked one, two and three rows up. */
+const LABEL_LIFTS = Object.freeze([0, 1, 2, 3]);
+/**
+ * Screen-space label decluttering (cheap: at most a few dozen labels, four places each). items:
+ * [{x, cy (the label's centre at its point), w, h, priority (lower placed first; 0 never hides),
+ * dy? (its last lift, tried first so labels do not jump)}]; obstacles: [{x, y, w, h}] (the rocket,
+ * the viewer) no label may cover. Each item gets dy (0 or negative: lifted up with a leader line)
+ * and hidden (no place free). Returns items.
+ */
+export function declutterLabels(items, obstacles = []) {
+  const placed = [];
+  const free = (x0, y0, x1, y1) => {
+    for (const b of placed) if (x0 < b[2] && b[0] < x1 && y0 < b[3] && b[1] < y1) return false;
+    for (const o of obstacles) if (x0 < o.x + o.w / 2 && o.x - o.w / 2 < x1 && y0 < o.y + o.h / 2 && o.y - o.h / 2 < y1) return false;
+    return true;
+  };
+  items.sort((a, b) => a.priority - b.priority || a.cy - b.cy);
+  for (const it of items) {
+    const step = it.h + 3, prev = Number.isFinite(it.dy) ? Math.round(-it.dy / step) : 0;
+    it.hidden = true;
+    for (const k of [prev, ...LABEL_LIFTS.filter(l => l !== prev)]) {
+      if (!LABEL_LIFTS.includes(k)) continue;
+      const cy = it.cy - k * step, x0 = it.x - it.w / 2, y0 = cy - it.h / 2;
+      if (free(x0, y0, x0 + it.w, y0 + it.h)) {it.dy = k ? -k * step : 0;it.hidden = false;placed.push([x0, y0, x0 + it.w, y0 + it.h]);break;}
+    }
+    if (it.hidden && it.priority === 0) {it.dy = 0;it.hidden = false;}
+    if (it.hidden) it.dy = 0;
+  }
+  return items;
 }
 
 let facadeCache = null;

@@ -282,14 +282,17 @@ try {
       window.__gs26_pending_stations = [{role: 'pad', lat: PAD[0], lon: PAD[1], live: false}, {role: 'gs', lat: PAD[0] + 0.0025, lon: PAD[1] - 0.0004, live: false}];
       window.dispatchEvent(new CustomEvent('gs26-map-stations'));
       v.setFollowMode('idle');const l = v.local(PAD[0], PAD[1], v.origin[2]);v.target.set(l[0], v.heightAt(l[0], l[2]), l[2]);v.bearing = 0;v.phi = 1.42;v.distance = 6000;v.render();
-      const rect = role => {const d = v.host.querySelector(`.gs26-map3d-station[data-station="${role}"]`);const r = d.getBoundingClientRect();return {x0: r.left, x1: r.right, y0: r.top, y1: r.bottom, shown: d.style.display !== 'none', lift: Number(d.dataset.lift), lead: d.style.getPropertyValue('--gs26-lead'), svg: !!d.querySelector('svg path')};};
+      const rect = role => {const d = v.host.querySelector(`.gs26-map3d-station[data-station="${role}"]`);const r = d.getBoundingClientRect();return {x0: r.left, x1: r.right, y0: r.top, y1: r.bottom, shown: d.style.display !== 'none', lift: Number(d.dataset.lift), lead: d.style.getPropertyValue('--gs26-lead'), svg: !!d.querySelector('svg path'), group: d.dataset.group || '', border: getComputedStyle(d).borderTopStyle, partBorders: [...d.querySelectorAll('b')].map(b => getComputedStyle(b).borderLeftStyle)};};
       const out = {pad: rect('pad'), gs: rect('gs')};
       window.__gs26_pending_stations = saved;window.dispatchEvent(new CustomEvent('gs26-map-stations'));
       return out;
     }, {PAD});
     const apart = (a, b) => a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
-    check(badges.pad.shown && badges.gs.shown && apart(badges.pad, badges.gs), `GS and Pad badges do not overlap at a low tilt (GS lifted ${badges.gs.lift} px, leader ${badges.gs.lead})`);
-    check(badges.gs.lift > 0 && parseFloat(badges.gs.lead) > 0 && badges.gs.y1 <= badges.pad.y0 && badges.gs.svg && badges.pad.svg, 'the GS badge stacks over the pad\'s with a leader line; both show their glyphs');
+    // Close on screen: one badge for both (pad first); else two that do not overlap, the GS's stacked over the pad's.
+    const grouped = badges.pad.shown && !badges.gs.shown && badges.pad.group === 'pad,gs';
+    check(grouped || (badges.pad.shown && badges.gs.shown && apart(badges.pad, badges.gs)), `GS and Pad badges do not overlap at a low tilt (${grouped ? 'one grouped badge' : `GS lifted ${badges.gs.lift} px, leader ${badges.gs.lead}`})`);
+    check(grouped ? badges.pad.svg : badges.gs.lift > 0 && parseFloat(badges.gs.lead) > 0 && badges.gs.y1 <= badges.pad.y0 && badges.gs.svg && badges.pad.svg, 'the GS badge joins or stacks over the pad\'s; the badges show their glyphs');
+    check(![badges.pad.border, ...badges.pad.partBorders].includes('dashed'), `no dashed badge borders (${badges.pad.border}, ${badges.pad.partBorders})`);
     // The viewer standing at the pad (map-feedback-5: the Pad badge was hidden under the blue
     // dot): the badge moves off the dot and shows its whole name.
     await setUser(page, PAD);
