@@ -280,6 +280,10 @@ function installMapHooks() {
             viewerMoveActive = true;
         }
     });
+    onMap("zoom", "map zoom scale", () => {
+        const step = plainScaleControl ? plainGridStep(groundMap.getCenter().lat, groundMap.getZoom(), plainDistanceMetric()) : null;
+        if (step) plainScaleControl.update(step);
+    });
     onMap("moveend", "map moveend", () => {
         viewerMoveActive = false;
         updateGraticule();

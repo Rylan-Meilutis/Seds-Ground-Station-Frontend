@@ -248,17 +248,10 @@ struct CompassPage: View {
         camera.targetChanged()
     }
 
-    /// The map is on and some tiles are cached, or the watch has no working
-    /// compass (WatchCore `MapCamera.showsMap`); it also needs a centre.
+    /// The map is on (WatchCore `MapCamera.showsMap`; with no tile cached it
+    /// draws on its plain grid); it also needs a centre.
     private var mapAllowed: Bool {
-        MapCamera.showsMap(enabled: link.settings?.map.enabled ?? true, hasCenter: true,
-                           tilesCached: !link.tiles.keys.isEmpty, compass: compassWorks)
-    }
-
-    /// The watch has a compass and its last reading was not invalid
-    /// (uncalibrated). Until the first reading it counts as working.
-    private var compassWorks: Bool {
-        location.headingAvailable && !(location.needsCalibration && location.trueHeading == nil)
+        MapCamera.showsMap(enabled: link.settings?.map.enabled ?? true, hasCenter: true)
     }
 
     /// Zoom range: the cached tile levels (WatchCore `viewZoomRange`).

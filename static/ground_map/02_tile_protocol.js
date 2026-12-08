@@ -46,7 +46,7 @@ function setMapContainerFirstPaintHidden(hidden) {
     const container = document.getElementById("ground-map");
     if (!container) return;
     try {
-        container.style.backgroundColor = MAP_BACKGROUND_COLOR;
+        container.style.backgroundColor = plainBaseTheme().background;
     } catch (e) {
     }
     try {

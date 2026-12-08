@@ -269,15 +269,12 @@ const FOLLOW_CAMERA_FRAME_STALL_SNAP_MS = 180;
 const TILE_SOURCE_ID = "gs26-raster-source";
 const TILE_LAYER_ID = "gs26-raster-layer";
 const MAP_BACKGROUND_LAYER_ID = "gs26-map-background-layer";
-// A latitude/longitude grid under the raster tiles: the map always shows a
+// A metric grid under the raster tiles (16_plain_base.js): the map always shows a
 // usable base, even where the station has no offline tiles.
 const GRATICULE_SOURCE_ID = "gs26-graticule-source";
 const GRATICULE_LAYER_ID = "gs26-graticule-layer";
-const GRATICULE_STEPS_DEG = [20, 10, 5, 2, 1, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01, 0.005, 0.002, 0.001];
-const GRATICULE_TARGET_LINES = 8;
 // Zoom used when the map centres itself on the viewer's first fix.
 const USER_AUTO_CENTER_ZOOM = 13;
-const MAP_BACKGROUND_COLOR = "#111827";
 const OVERLAY_SOURCE_ID = "gs26-overlay-source";
 const GUIDE_LAYER_ID = "gs26-guide-layer";
 // The guide line (viewer to rocket) is drawn over a soft halo so it reads over satellite imagery.

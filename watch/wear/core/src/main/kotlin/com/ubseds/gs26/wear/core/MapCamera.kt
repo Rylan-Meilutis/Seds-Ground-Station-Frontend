@@ -181,15 +181,12 @@ data class MapCamera(
         const val DOUBLE_TAP_LEVELS = 1.0
 
         /**
-         * The compass page draws the map when the map background is on, it
-         * has a centre, and some tiles are cached or the watch has no
-         * working compass ([compass] false: no rotation-vector sensor, or an
-         * unreliable one). Without one the plain arrow cannot point, while
-         * the north-up map still shows the watch, the targets and the arrow
-         * toward the selected one.
+         * The compass page draws the map whenever the map background is on
+         * and it has a centre: with no tile cached it draws on its plain grid
+         * (the watch, the targets, the arrow), never an empty map or the plain
+         * arrow for want of tiles (`show_map` vectors).
          */
-        fun showsMap(enabled: Boolean, hasCenter: Boolean, tilesCached: Boolean, compass: Boolean): Boolean =
-            enabled && hasCenter && (tilesCached || !compass)
+        fun showsMap(enabled: Boolean, hasCenter: Boolean): Boolean = enabled && hasCenter
 
         /** Rotary offset kept so the view zoom stays within [range]. */
         fun clampedOffset(offset: Double, fit: Double, range: ClosedFloatingPointRange<Double>): Double =

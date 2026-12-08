@@ -142,12 +142,10 @@ final class MapCameraTests: XCTestCase {
     func testNoHeadingKeepsTheMapNorthUp() throws {
         for c in try cases("show_map") {
             XCTAssertEqual(MapCamera.showsMap(enabled: c["enabled"] as? Bool ?? false,
-                                              hasCenter: c["has_center"] as? Bool ?? false,
-                                              tilesCached: c["tiles_cached"] as? Bool ?? false,
-                                              compass: c["compass"] as? Bool ?? false),
+                                              hasCenter: c["has_center"] as? Bool ?? false),
                            c["expect"] as? Bool, c["name"] as? String ?? "")
         }
-        XCTAssertTrue(MapCamera.showsMap(enabled: true, hasCenter: true, tilesCached: false, compass: false))
+        XCTAssertTrue(MapCamera.showsMap(enabled: true, hasCenter: true))
         var cam = MapCamera()
         XCTAssertEqual(cam.orientation, .heading, "heading-up is the default choice")
         XCTAssertEqual(cam.rotationDeg(headingTrue: nil), 0, accuracy: 1e-9)
@@ -396,5 +394,21 @@ final class MapCameraTests: XCTestCase {
         // A broken fix never breaks the snapshot.
         let broken = try XCTUnwrap(Snapshot.parse(#"{"v":1,"phone_fix":{"age_ms":3}}"#))
         XCTAssertNil(broken.phoneFix)
+    }
+
+    /// The plain grid where no tile is cached (`map_grid` vectors; the Kotlin test checks the same).
+    func testPlainGrid() throws {
+        for c in try cases("map_grid") {
+            let name = c["name"] as? String ?? ""
+            let g = try XCTUnwrap(MapGrid.of(centerLat: d(c["lat"]), centerLon: d(c["lon"]), zoom: d(c["zoom"]),
+                                             metric: c["metric"] as? Bool ?? true), name)
+            XCTAssertEqual(g.label, c["label"] as? String, name)
+            XCTAssertEqual(g.stepM, d(c["step_m"]), accuracy: 1e-9, name)
+            XCTAssertEqual(g.cellPx, d(c["cell_px"]), accuracy: 1e-6, name)
+            XCTAssertEqual(g.phaseX, d(c["phase_x"]), accuracy: 1e-6, name)
+            XCTAssertEqual(g.phaseY, d(c["phase_y"]), accuracy: 1e-6, name)
+            XCTAssertTrue(g.cellPx >= MapGrid.minCellPx && g.phaseX <= 0 && g.phaseX > -g.cellPx, name)
+        }
+        XCTAssertNil(MapGrid.of(centerLat: .nan, centerLon: 0, zoom: 15, metric: true))
     }
 }

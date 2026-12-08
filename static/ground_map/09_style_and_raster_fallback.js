@@ -66,7 +66,10 @@ let guideLineThemeObserved = false;
 function applyGuideLineTheme() {
     if (!guideLineThemeObserved && typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
         guideLineThemeObserved = true;
-        new MutationObserver(() => applyGuideLineTheme()).observe(document.documentElement, {attributes: true, attributeFilter: ["style", "class", "data-theme"]});
+        new MutationObserver(() => {
+            applyGuideLineTheme();
+            applyPlainBaseTheme();
+        }).observe(document.documentElement, {attributes: true, attributeFilter: ["style", "class", "data-theme"]});
     }
     if (!groundMap || !groundMap.getLayer || !groundMap.getLayer(GUIDE_LAYER_ID)) return;
     const colors = guideLineColors();
@@ -78,6 +81,7 @@ function applyGuideLineTheme() {
 }
 
 function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
+    const plain = plainBaseTheme();
     const rasterTemplate = shouldUseNativeTileTemplate(tilesUrl) ? String(tilesUrl || "") : tileProtocolTemplate();
     const sourceMaxZoom = Math.max(effectiveMinZoom(), MAX_NATIVE_ZOOM_LIMIT);
     return {
@@ -98,11 +102,11 @@ function makeMapStyle(tilesUrl, effectiveMaxNativeZoom) {
             },
         }, layers: [{
             id: MAP_BACKGROUND_LAYER_ID, type: "background", paint: {
-                "background-color": MAP_BACKGROUND_COLOR,
+                "background-color": plain.background,
             },
         }, {
             id: GRATICULE_LAYER_ID, type: "line", source: GRATICULE_SOURCE_ID, paint: {
-                "line-color": "#334155", "line-width": 1, "line-opacity": 0.8,
+                "line-color": plain.grid, "line-width": 1, "line-opacity": plain.gridOpacity,
             },
         }, {
             id: TILE_LAYER_ID, type: "raster", source: TILE_SOURCE_ID, paint: {
@@ -433,7 +437,14 @@ function renderRasterFallbackMap() {
     const position = typeof getComputedStyle === "function" ? getComputedStyle(container).position : "";
     if (!position || position === "static") container.style.position = "relative";
     container.style.overflow = "hidden";
-    container.style.background = "#0b1220";
+    container.style.background = plainBaseTheme().background;
+
+    // The plain base's grid under the tiles (16_plain_base.js), and its scale bar over the map.
+    const gridLayer = document.createElement("div");
+    gridLayer.className = "gs26-raster-grid";
+    gridLayer.setAttribute("aria-hidden", "true");
+    gridLayer.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;";
+    container.appendChild(gridLayer);
 
     const tileLayer = document.createElement("div");
     tileLayer.style.position = "absolute";
@@ -464,7 +475,10 @@ function renderRasterFallbackMap() {
     badge.style.fontWeight = "800";
     badge.style.letterSpacing = "0.04em";
     overlay.appendChild(badge);
-    layers = container.__gs26RasterLayers = {tileLayer, overlay, badge, levels: new Map(), tiles: new Map()};
+    const scale = new PlainScaleControl().onAdd();
+    scale.style.cssText = "position:absolute;left:0;bottom:0;";
+    overlay.appendChild(scale);
+    layers = container.__gs26RasterLayers = {tileLayer, overlay, badge, gridLayer, scale: plainScaleControl, levels: new Map(), tiles: new Map()};
     installRasterFallbackControls(container);
     }
     const {overlay} = layers;
@@ -489,6 +503,7 @@ function renderRasterFallbackMap() {
     container.dataset && (container.dataset.rasterZoom = view.zoom.toFixed(4), container.dataset.rasterBearing = view.bearing.toFixed(3), container.dataset.rasterTileZoom = String(z));
 
     const project = (lat, lon) => rasterFallbackProject(view, lat, lon);
+    drawRasterFallbackGrid(layers, view, width, height, project);
     const addMarkerIfVisible = (latLng, label, color, station) => {
         if (!Array.isArray(latLng)) return;
         const [left, top] = project(latLng[0], latLng[1]);
@@ -510,6 +525,30 @@ function renderRasterFallbackMap() {
     if (show.rocket) addMarkerIfVisible(lastRocketLatLng, "🚀", "#fca5a5");
     if (show.me) addMarkerIfVisible(currentUserAnchorLatLng(), "🧍", "#93c5fd");
     updateRasterFallbackControls();
+}
+
+/** The plain grid under the fallback's tiles, and its scale bar (a 256 px world tile is MapLibre's zoom - 1). */
+function drawRasterFallbackGrid(layers, view, width, height, project) {
+    const svg = layers.gridLayer;
+    if (!svg) return;
+    const theme = plainBaseTheme();
+    const step = plainGridStep(view.lat, view.zoom - 1, plainDistanceMetric());
+    if (layers.scale && step) layers.scale.update(step);
+    if (!step) {
+        svg.innerHTML = "";
+        return;
+    }
+    const halfM = Math.hypot(width, height) / 2 * plainMetersPerPixel(view.lat, view.zoom - 1) + step.stepM;
+    const dLat = halfM / PLAIN_M_PER_DEG_LAT, dLon = halfM / (PLAIN_M_PER_DEG_LAT * Math.max(0.01, Math.cos(view.lat * Math.PI / 180)));
+    const lines = plainGridFeatures(view.lon - dLon, view.lat - dLat, view.lon + dLon, view.lat + dLat, step.stepM);
+    let d = "";
+    for (const f of lines) {
+        const [a, b] = f.geometry.coordinates;
+        const p = project(a[1], a[0]), q = project(b[1], b[0]);
+        d += `M${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+    }
+    svg.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" style="position:absolute;inset:0">`
+        + `<path d="${d}" fill="none" stroke="${theme.grid}" stroke-opacity="${theme.gridOpacity}" stroke-width="1"/></svg>`;
 }
 
 /** The fallback's locate, compass and zoom buttons show the map's state (as MapLibre's do). */
@@ -946,5 +985,7 @@ function addOverlayControls() {
     groundMap.addControl(mapCenterControl, "top-right");
     mapNorthControl = new NorthIndicatorControl();
     groundMap.addControl(mapNorthControl, "top-right");
+    groundMap.addControl(new PlainScaleControl(), "bottom-left");
+    applyPlainBaseTheme();
 }
 

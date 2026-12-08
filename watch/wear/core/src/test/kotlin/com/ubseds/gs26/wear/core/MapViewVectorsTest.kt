@@ -163,12 +163,10 @@ class MapViewVectorsTest {
                 MapCamera.showsMap(
                     c["enabled"]!!.jsonPrimitive.boolean,
                     c["has_center"]!!.jsonPrimitive.boolean,
-                    c["tiles_cached"]!!.jsonPrimitive.boolean,
-                    c["compass"]!!.jsonPrimitive.boolean,
                 ),
             )
         }
-        assertTrue(MapCamera.showsMap(enabled = true, hasCenter = true, tilesCached = false, compass = false))
+        assertTrue(MapCamera.showsMap(enabled = true, hasCenter = true))
         var cam = MapCamera()
         assertEquals(MapOrientation.HEADING, cam.orientation)
         assertEquals(0.0, cam.rotationDeg(null), 1e-9)
@@ -325,5 +323,20 @@ class MapViewVectorsTest {
             val text = c["bearing_text"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
             assertEquals(c.name(), c["expect"]!!.jsonPrimitive.content, Compass.bearingLine(text, c["age_line"]!!.jsonPrimitive.content))
         }
+    }
+
+    /** The plain grid where no tile is cached (`map_grid` vectors; the Swift core checks the same). */
+    @Test
+    fun plainGrid() {
+        for (c in cases("map_grid")) {
+            val g = MapGrid.of(c["lat"]!!.d(), c["lon"]!!.d(), c["zoom"]!!.d(), c["metric"]!!.jsonPrimitive.boolean)!!
+            assertEquals(c.name(), c["label"]!!.jsonPrimitive.content, g.label)
+            assertTrue(c.name(), close(g.stepM, c["step_m"]!!.d(), 1e-9))
+            assertTrue(c.name(), close(g.cellPx, c["cell_px"]!!.d(), 1e-6))
+            assertTrue(c.name(), close(g.phaseX, c["phase_x"]!!.d(), 1e-6))
+            assertTrue(c.name(), close(g.phaseY, c["phase_y"]!!.d(), 1e-6))
+            assertTrue(c.name(), g.cellPx >= MapGrid.MIN_CELL_PX && g.phaseX <= 0 && g.phaseX > -g.cellPx)
+        }
+        assertNull(MapGrid.of(Double.NaN, 0.0, 15.0, true))
     }
 }

@@ -18,6 +18,25 @@ Pressure failure thresholds are nitrogen target +100 psi and nitrous target
 +50 psi, constrained by any lower optional hardware ceiling. All interlocks
 and sensor freshness prerequisites remain enforced.
 
+## Without map tiles
+
+The map never goes empty for want of tiles. Under the imagery there is
+always a plain base (`static/ground_map/16_plain_base.js`): the theme's
+background (dark slate, or light grey-blue in a light theme, following
+`--gs26-app-background`), a grid every round distance (10 m to 2000 km, or
+25 ft to 1000 mi with imperial units; a cell at least 70 px wide) and, bottom
+left, a scale bar one cell long with its length ("200 m"). The north
+indicator shows whenever the map is turned; north-up, the grid's lines run
+north-south. Where the station has no tiles, the device is offline or a tile
+is not cached, the rocket, the GroundStation, RRLS and pad, the viewer, the
+guide line, the paths and the landing area draw on this base; tiles cover it
+where they load. The same base is drawn by the WebGL map (web, iOS, Android,
+desktop) and by the raster renderer of ARM Linux builds (an SVG grid under
+its tiles, the same scale bar). The "No map tiles from the station" notice
+(`map_tab/tiles_notice.rs`) still says why. The watches draw the same idea
+on their compass map (docs/watch-companion.md "Map background").
+Tests: `tests/map-plain-base.test.cjs`, `tests/map-markers-no-tiles-browser.mjs`.
+
 ## No fix is no position
 
 A receiver without a fix, a zeroed struct and a missing JSON number all come

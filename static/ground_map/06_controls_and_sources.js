@@ -110,7 +110,7 @@ function ensureMarkerStylesOnce() {
       color: currentColor;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     }
-  `;
+  ` + PLAIN_BASE_CSS;
     document.head.appendChild(style);
 }
 
@@ -326,6 +326,7 @@ function installImmediateZoomButtonHandlers() {
     install(zoomOut, -1);
 }
 
+/** The north indicator shows whenever the map is turned (north-up, the grid's lines run north-south). */
 function shouldShowNorthControl() {
     return Math.abs(shortestAngleDiff(mapBearingDeg, 0)) >= 1.0;
 }

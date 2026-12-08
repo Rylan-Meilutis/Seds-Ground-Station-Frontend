@@ -4421,10 +4421,19 @@
   "show_map": [
    {"name": "tiles cached, compass", "enabled": true, "has_center": true, "tiles_cached": true, "compass": true, "expect": true},
    {"name": "tiles cached, no compass", "enabled": true, "has_center": true, "tiles_cached": true, "compass": false, "expect": true},
-   {"name": "no tiles, compass: the plain compass arrow", "enabled": true, "has_center": true, "tiles_cached": false, "compass": true, "expect": false},
+   {"name": "no tiles, compass: the map on its plain grid (never the plain arrow for want of tiles)", "enabled": true, "has_center": true, "tiles_cached": false, "compass": true, "expect": true},
    {"name": "no tiles, no compass: the north-up map with the watch and the targets", "enabled": true, "has_center": true, "tiles_cached": false, "compass": false, "expect": true},
    {"name": "map background off", "enabled": false, "has_center": true, "tiles_cached": true, "compass": false, "expect": false},
    {"name": "nothing to centre on", "enabled": true, "has_center": false, "tiles_cached": true, "compass": false, "expect": false}
+  ],
+  "map_grid": [
+   {"name": "Spaceport, zoom 15, metric", "lat": 32.99, "lon": -106.97, "zoom": 15.0, "metric": true, "step_m": 200, "cell_px": 49.91206830576057, "phase_x": -20.282738954527304, "phase_y": -9.783570034895092, "label": "200 m"},
+   {"name": "Spaceport, zoom 15, imperial", "lat": 32.99, "lon": -106.97, "zoom": 15.0, "metric": false, "step_m": 304.8, "cell_px": 76.0659920979791, "phase_x": -50.03033166495152, "phase_y": -50.911114319227636, "label": "1000 ft"},
+   {"name": "Buffalo, zoom 13.4", "lat": 42.8864, "lon": -78.8784, "zoom": 13.4, "metric": true, "step_m": 500, "cell_px": 47.12044315048169, "phase_x": -38.75310988968704, "phase_y": -11.66585173283238, "label": "500 m"},
+   {"name": "zoom 11, imperial", "lat": 32.99, "lon": -106.97, "zoom": 11.0, "metric": false, "step_m": 3218.688, "cell_px": 50.20355478466622, "phase_x": -26.51718829917081, "phase_y": -44.25758037783089, "label": "2 mi"},
+   {"name": "zoom 17.6", "lat": 43.00193, "lon": -78.78707, "zoom": 17.6, "metric": true, "step_m": 50, "cell_px": 86.76615653380453, "phase_x": -56.76658411696553, "phase_y": -39.01914259046316, "label": "50 m"},
+   {"name": "zoom 10", "lat": 32.99, "lon": -106.97, "zoom": 10.0, "metric": true, "step_m": 10000, "cell_px": 77.98760672775089, "phase_x": -69.26292951275536, "phase_y": -4.984992967263679, "label": "10 km"},
+   {"name": "southern hemisphere, east", "lat": -33.86, "lon": 151.21, "zoom": 14.0, "metric": true, "step_m": 500, "cell_px": 63.01850437436049, "phase_x": -1.091584854759276, "phase_y": -12.829291058238596, "label": "500 m"}
   ],
   "heading_hint": [
    {"name": "no compass on the map, heading-up chosen", "on_map": true, "compass": false, "calibrate": false, "orientation": "heading", "expect": "No compass · map north up"},

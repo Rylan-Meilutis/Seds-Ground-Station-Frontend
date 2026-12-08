@@ -5,6 +5,7 @@
     api.initGroundMap = safeMapCallback("api initGroundMap", initGroundMap);
     api.updateGroundMapMarkers = safeMapCallback("api updateGroundMapMarkers", updateGroundMapMarkers);
     api.pushGroundMapUserFix = safeMapCallback("api pushGroundMapUserFix", pushGroundMapUserFix);
+    api.setGroundMapDistanceUnits = safeMapCallback("api setGroundMapDistanceUnits", setGroundMapDistanceUnits);
     api.setGroundMapStations = safeMapCallback("api setGroundMapStations", setGroundMapStations);
     api.setGroundMapSimTrack = safeMapCallback("api setGroundMapSimTrack", setGroundMapSimTrack);
     api.centerGroundMapOn = safeMapCallback("api centerGroundMapOn", centerGroundMapOn);

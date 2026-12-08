@@ -473,10 +473,13 @@ on the pad, unless you moved it or follow mode is on. Switching to 3D keeps the
 2D map's centre, zoom, bearing and tilt; a 2D view more than 100 km from the
 flight (the station's default view, say) shows the flight instead: the track,
 the flight plan and the predictions, on flat ground when the station has no
-terrain. When the station serves no map imagery (or none around its launch
-site), a "No map tiles from the station" notice sits over the map, as on the
-watches, instead of a bare grid or plain ground; it goes away once the station
-has its map data (`download_map.py` on the station).
+terrain. Without tiles (none on the station, offline, not cached) the map is
+never empty: the markers, the viewer and the paths draw on a plain base in the
+theme's colours with a metric grid and a scale bar (docs/native-map-and-gse.md
+"Without map tiles"). When the station serves no map imagery (or none around
+its launch site), a "No map tiles from the station" notice sits over the map,
+as on the watches; it goes away once the station has its map data
+(`download_map.py` on the station).
 
 The **layers** button (top right, above the 2D/3D button) opens the map's
 Layers sheet: switch the 3D view and the buildings, each marker (the rocket,

@@ -525,6 +525,13 @@ pub fn MapTab(
         }
     }));
 
+    // The scale bar under the plain grid (static/ground_map/16_plain_base.js) in the app's units.
+    use_effect(use_reactive!(|distance_units_metric| {
+        js_eval(&format!(
+            "window.__gs26_distance_metric={distance_units_metric};try{{window.GS26&&window.GS26.setGroundMapDistanceUnits&&window.GS26.setGroundMapDistanceUnits({distance_units_metric});}}catch(e){{}}"
+        ));
+    }));
+
     let on_toggle_fullscreen = move |_| {
         let next = !*is_fullscreen.read();
         is_fullscreen.set(next);

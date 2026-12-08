@@ -1486,7 +1486,7 @@ settings) but never got a tile.
   link; the other pages stack them all) above the buttons; below them the
   distance once it is known, and at most one short status line: when no
   tile covers the view, the tile hint ("No map tiles yet", "Map tiles: 3 of
-  40 received", …: why the map is black comes first), else a hint that
+  40 received", …: why the map is a plain grid comes first), else a hint that
   needs the user (phone GPS, waiting for GPS, look around, calibrate), else
   "Stale" / "Predicted" (with the small struck-through
   no-compass icon), else the bearing · fix-age line (`bearing_line`
@@ -1510,16 +1510,19 @@ settings) but never got a tile.
   between the same rows; Wear OS keeps its centred text with the arrow round
   the rim, with the same single banner and status line.
 * When the map shows (`show_map` vectors, `MapCamera.showsMap`): the map
-  background is on, there is a centre, and some tiles are cached or the
-  watch has no working compass (none, or uncalibrated). Without a compass
-  the plain arrow cannot point, so the north-up map is drawn even with no
-  tiles: the watch dot, the targets and the arrow toward the selected one
-  on black, with pan, the double-tap zoom and both buttons. With a working
-  compass and nothing cached, or with the map off, the page shows the plain
-  compass (with the map off and no compass: "No compass on this watch").
+  background is on and there is a centre, whether or not any tile is cached
+  and whether or not the watch has a compass. With no tiles the map is never
+  empty: the watch dot, the targets and the arrow toward the selected one
+  draw on the plain base (a dark slate background with a grid every round
+  distance, `map_grid` vectors, WatchCore / Wear core `MapGrid`: cells at
+  least 40 px, 10 m to 100 km, panning, zooming and turning with the map),
+  with pan, the double-tap zoom and both buttons; the distance line and the
+  orientation button's north needle say how far and which way. Only with
+  the map off does the page show the plain compass (with no compass: "No
+  compass on this watch").
 * No cached tile under the view (`covers` vectors: the view centre's tile
   at the drawn level or an ancestor up to 6 levels up): the dot, the
-  targets and the arrow still draw, on black, and the one status line says
+  targets and the arrow still draw, on the plain grid, and the one status line says
   why (`tileHint`, unless a hint that needs the user takes the line): with
   nothing cached, which tile path is missing ("No map tiles: phone not
   reachable, station not set up", see "Tile paths"), "Map tiles: 40 of 120

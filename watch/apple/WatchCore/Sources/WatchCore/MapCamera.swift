@@ -120,13 +120,12 @@ public struct MapCamera: Equatable {
         orientation == .heading && headingTrue != nil
     }
 
-    /// The compass page draws the map when the map background is on, it
-    /// has a centre, and some tiles are cached or the watch has no working
-    /// compass (`compass` false: none, or uncalibrated). Without one the
-    /// plain arrow cannot point, while the north-up map still shows the
-    /// watch, the targets and the arrow toward the selected one.
-    public static func showsMap(enabled: Bool, hasCenter: Bool, tilesCached: Bool, compass: Bool) -> Bool {
-        enabled && hasCenter && (tilesCached || !compass)
+    /// The compass page draws the map whenever the map background is on
+    /// and it has a centre: with no tile cached it draws on its plain grid
+    /// (the watch, the targets, the arrow), never an empty map or the plain
+    /// arrow for want of tiles (`show_map` vectors).
+    public static func showsMap(enabled: Bool, hasCenter: Bool) -> Bool {
+        enabled && hasCenter
     }
 
     /// The view's centre: `user` (the watch, or the target before a fix)

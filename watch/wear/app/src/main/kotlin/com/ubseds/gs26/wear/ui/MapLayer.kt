@@ -29,6 +29,7 @@ import com.ubseds.gs26.wear.TileCache
 import com.ubseds.gs26.wear.core.Compass
 import com.ubseds.gs26.wear.core.LatLon
 import com.ubseds.gs26.wear.core.MapGeometry
+import com.ubseds.gs26.wear.core.MapGrid
 import com.ubseds.gs26.wear.core.MapTiles
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -94,7 +95,7 @@ private val MarkerColors = mapOf(
  * the direction cue (core `Compass.mapCue`): a wedge for the way the watch
  * faces and an arrow toward the selected target. Where no cached tile
  * covers the view (none cached, or far from the cached area) the watch dot,
- * the targets and the arrow still draw, on black. The imagery credit
+ * the targets and the arrow still draw, on a dark grid (core `MapGrid`). The imagery credit
  * is in the settings (the station's credits), not on the map. [onVisible]
  * gets the keys of the view's tiles at the drawn zoom (to fetch missing ones
  * directly).
@@ -126,8 +127,13 @@ fun MapLayer(
                 }
             }
         }
+        val grid = MapGrid.of(view.center.lat, view.center.lon, view.zoom, true, MapGrid.MIN_CELL_PX * density.density)
         Canvas(Modifier.fillMaxSize()) {
             val c = center
+            // The plain base (core MapGrid): where no tile is cached the map is never empty, the
+            // dot, the targets and the paths draw on a dark grid that pans, zooms and turns with it.
+            drawRect(PlainBackground)
+            if (grid != null) rotate(view.rotationDeg.toFloat(), c) { drawGrid(grid, c) }
             rotate(view.rotationDeg.toFloat(), c) {
                 val size = ceil(visible.tilePx).toInt() + 1
                 for ((p, image, crop) in sources) {
@@ -163,6 +169,26 @@ fun MapLayer(
                 drawCircle(if (view.userFromPhone) PhoneGrey else UserBlue, 4.dp.toPx(), user)
             }
         }
+    }
+}
+
+/** The plain base under the tiles: the phone map's dark background and grid colours. */
+private val PlainBackground = Color(0xFF111827)
+private val PlainGrid = Color(0xFF334155)
+
+/** Grid lines a cell apart across the whole (turned) face, through the grid's phase. */
+private fun DrawScope.drawGrid(grid: MapGrid, c: Offset) {
+    val reach = hypot(size.width.toDouble(), size.height.toDouble()) / 2 + grid.cellPx
+    val stroke = 1.dp.toPx()
+    var x = grid.phaseX - ceil((reach + grid.phaseX) / grid.cellPx) * grid.cellPx
+    while (x <= reach) {
+        drawLine(PlainGrid, Offset((c.x + x).toFloat(), (c.y - reach).toFloat()), Offset((c.x + x).toFloat(), (c.y + reach).toFloat()), stroke)
+        x += grid.cellPx
+    }
+    var y = grid.phaseY - ceil((reach + grid.phaseY) / grid.cellPx) * grid.cellPx
+    while (y <= reach) {
+        drawLine(PlainGrid, Offset((c.x - reach).toFloat(), (c.y + y).toFloat()), Offset((c.x + reach).toFloat(), (c.y + y).toFloat()), stroke)
+        y += grid.cellPx
     }
 }
 

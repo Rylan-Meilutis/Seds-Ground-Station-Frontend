@@ -398,36 +398,16 @@ function updateGroundMapMarkers(rLat, rLon, uLat, uLon) {
     }), delayMs);
 }
 
-/// Lines every "nice" step so about GRATICULE_TARGET_LINES cross the view.
-function graticuleFeatures(west, south, east, north) {
-    const span = Math.max(east - west, north - south);
-    if (!Number.isFinite(span) || span <= 0) return [];
-    let step = GRATICULE_STEPS_DEG[GRATICULE_STEPS_DEG.length - 1];
-    for (const candidate of GRATICULE_STEPS_DEG) {
-        if (span / candidate >= GRATICULE_TARGET_LINES) {
-            step = candidate;
-            break;
-        }
-    }
-    const features = [];
-    const s = Math.max(-85, south - step), n = Math.min(85, north + step);
-    const w = Math.max(-180, west - step), e = Math.min(180, east + step);
-    for (let lon = Math.ceil(w / step) * step; lon <= e && features.length < 200; lon += step) {
-        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[lon, s], [lon, n]]}});
-    }
-    for (let lat = Math.ceil(s / step) * step; lat <= n && features.length < 400; lat += step) {
-        features.push({type: "Feature", properties: {}, geometry: {type: "LineString", coordinates: [[w, lat], [e, lat]]}});
-    }
-    return features;
-}
-
+/// The plain base's grid (16_plain_base.js): one line every grid step, and the scale bar to match.
 function updateGraticule() {
-    if (!groundMap || typeof groundMap.getSource !== "function") return;
+    if (!groundMap || typeof groundMap.getBounds !== "function") return;
     try {
-        const source = groundMap.getSource(GRATICULE_SOURCE_ID);
-        if (!source || typeof source.setData !== "function") return;
         const b = groundMap.getBounds();
-        source.setData({type: "FeatureCollection", features: graticuleFeatures(b.getWest(), b.getSouth(), b.getEast(), b.getNorth())});
+        const step = plainGridStep(groundMap.getCenter().lat, groundMap.getZoom(), plainDistanceMetric());
+        if (plainScaleControl && step) plainScaleControl.update(step);
+        const source = typeof groundMap.getSource === "function" ? groundMap.getSource(GRATICULE_SOURCE_ID) : null;
+        if (!source || typeof source.setData !== "function" || !step) return;
+        source.setData({type: "FeatureCollection", features: plainGridFeatures(b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), step.stepM)});
     } catch (e) {
     }
 }

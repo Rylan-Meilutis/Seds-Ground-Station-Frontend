@@ -200,7 +200,6 @@ fun CompassPage(
     val declination = declinationAt(fix)
     // An unreliable (uncalibrated) reading counts as no heading: north-up.
     val headingTrue = heading?.takeUnless { it.unreliable }?.let { Geodesy.magneticToTrueDeg(it.magneticDeg, declination) }
-    val compassWorks = headingAvailable && heading?.unreliable != true
     // The watch's own fix; the phone's relayed one only while the watch has none.
     val user = MapGeometry.userPosition(fix?.let { LatLon(it.latitude, it.longitude) }, snapshot.phoneFix, state.receivedAtMs, now)
     val userPos = user?.position
@@ -230,9 +229,9 @@ fun CompassPage(
     val mapCenter = camera.viewCenter(drawnUser ?: selectedPos)
     val zoom = camera.viewZoom(fitZoom, zoomRange)
     val rotation = camera.rotationDeg(drawnHeading)
-    val showMap = MapCamera.showsMap(settings.map.enabled, mapCenter != null, cachedKeys.isNotEmpty(), compassWorks)
-    // A page that draws no map yet (no tile cached and a working compass)
-    // still asks for the tiles a map here would need, so the map can appear.
+    val showMap = MapCamera.showsMap(settings.map.enabled, mapCenter != null)
+    // A page that draws no map (no centre yet) still asks for the tiles a
+    // map here would need, so they are there when it appears.
     val density = LocalDensity.current
     val screen = LocalConfiguration.current
     val pendingTiles = if (!showMap && settings.map.enabled && mapCenter != null) {

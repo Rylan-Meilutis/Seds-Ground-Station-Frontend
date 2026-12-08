@@ -43,7 +43,8 @@ struct MapViewState: Equatable {
 /// watch dot the direction cue (WatchCore `Compass.mapCue`): a wedge for
 /// the way the watch faces and an arrow toward the selected target. Where
 /// no cached tile covers the view (none cached, or far from the cached
-/// area) the watch dot, the targets and the arrow still draw, on black. The
+/// area) the watch dot, the targets and the arrow still draw, on a dark
+/// grid (WatchCore `MapGrid`). The
 /// imagery credit is in Settings (the station's credits), not on the map.
 /// `onVisible` gets the keys of the view's tiles (to fetch missing ones in
 /// direct mode). `size` is the screen the map fills (the page's geometry):
@@ -108,6 +109,12 @@ struct MapBackground: View {
         var map = context
         map.translateBy(x: c.x, y: c.y)
         map.rotate(by: .degrees(state.rotationDeg))
+        // The plain base (WatchCore `MapGrid`): where no tile is cached the map is never empty,
+        // the dot, the targets and the arrow draw on a dark grid that pans, zooms and turns with it.
+        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Self.plainBackground))
+        if let grid = MapGrid.of(centerLat: state.center.lat, centerLon: state.center.lon, zoom: state.zoom, metric: true) {
+            drawGrid(&map, grid: grid, size: size)
+        }
         let edge = tilePx + 1
         for s in sources {
             let rect = CGRect(x: s.left, y: s.top, width: edge, height: edge)
@@ -155,6 +162,30 @@ struct MapBackground: View {
             context.fill(Path(ellipseIn: CGRect(x: user.x - 4, y: user.y - 4, width: 8, height: 8)),
                          with: .color(state.userFromPhone ? Self.phoneGrey : Self.userBlue))
         }
+    }
+
+    /// The plain base under the tiles: the phone map's dark background and grid colours.
+    private static let plainBackground = Color(red: 0x11 / 255, green: 0x18 / 255, blue: 0x27 / 255)
+    private static let plainGrid = Color(red: 0x33 / 255, green: 0x41 / 255, blue: 0x55 / 255)
+
+    /// Grid lines a cell apart across the whole (turned) face, through the grid's phase; `map` is
+    /// already moved to the view centre and turned.
+    private func drawGrid(_ map: inout GraphicsContext, grid: MapGrid, size: CGSize) {
+        let reach = hypot(Double(size.width), Double(size.height)) / 2 + grid.cellPx
+        var lines = Path()
+        var x = grid.phaseX - ((reach + grid.phaseX) / grid.cellPx).rounded(.up) * grid.cellPx
+        while x <= reach {
+            lines.move(to: CGPoint(x: x, y: -reach))
+            lines.addLine(to: CGPoint(x: x, y: reach))
+            x += grid.cellPx
+        }
+        var y = grid.phaseY - ((reach + grid.phaseY) / grid.cellPx).rounded(.up) * grid.cellPx
+        while y <= reach {
+            lines.move(to: CGPoint(x: -reach, y: y))
+            lines.addLine(to: CGPoint(x: reach, y: y))
+            y += grid.cellPx
+        }
+        map.stroke(lines, with: .color(Self.plainGrid), lineWidth: 1)
     }
 
     private static let userBlue = Color.userBlue

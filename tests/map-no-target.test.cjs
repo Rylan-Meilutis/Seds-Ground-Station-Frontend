@@ -1,4 +1,4 @@
-// The 2D map with no tracked target: a lat/lon grid base under the tiles and
+// The 2D map with no tracked target: a metric grid base under the tiles and
 // a one-time centre on the rocket's first fix, else the viewer's own position (static/ground_map/).
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
@@ -28,13 +28,13 @@ test('the style always has a grid layer under the raster tiles',()=>{
  assert(style.sources['gs26-graticule-source']);
 });
 
-test('grid lines use a step that puts a handful of lines across any view',()=>{
+test('grid lines: one every grid step, a handful across any view',()=>{
  const c=runtime();
- for(const [w,s,e,n] of [[-100,30,-98,32],[-78.8,43,-78.79,43.01],[-170,15,-50,72]]){
-  const lines=vm.runInContext(`graticuleFeatures(${w},${s},${e},${n})`,c);
-  assert(lines.length>=8&&lines.length<=60,`${lines.length} lines for ${w},${s},${e},${n}`);
+ for(const [w,s,e,n,z] of [[-100,30,-98,32,9],[-78.8,43,-78.79,43.01,15],[-170,15,-50,72,3]]){
+  const lines=vm.runInContext(`plainGridFeatures(${w},${s},${e},${n},plainGridStep(${(s+n)/2},${z}).stepM)`,c);
+  assert(lines.length>=4&&lines.length<=400,`${lines.length} lines for ${w},${s},${e},${n}`);
  }
- assert.equal(vm.runInContext('graticuleFeatures(0,0,0,0).length',c),0);
+ assert.equal(vm.runInContext('plainGridFeatures(0,0,0,0,NaN).length',c),0);
 });
 
 test('the first fix centres the map on the viewer when there is no target',()=>{
