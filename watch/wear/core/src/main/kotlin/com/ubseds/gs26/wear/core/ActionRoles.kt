@@ -22,6 +22,19 @@ object ActionRoles {
     const val DANGER = "danger"
     const val NEUTRAL = "neutral"
 
+    // Brightness follows the output's state (`watch/action-roles.json`
+    // `states`, dark themes: the watches use the dark table). Open: lit
+    // from behind, the enabled fill mixed toward the border, a soft inner
+    // glow and an outer bloom of the border colour. Closed: the enabled
+    // fill mixed toward black. Unknown: that fill greyed (never open).
+    // Disabled: the disabled colours greyed.
+    const val OPEN_FILL_MIX = 0.2
+    const val INNER_GLOW_ALPHA = 0.5
+    const val BLOOM_ALPHA = 0.6
+    const val CLOSED_DIM = 0.35
+    const val UNKNOWN_DESATURATE = 0.6
+    const val DISABLED_DESATURATE = 0.5
+
     /** `watch/action-roles.json` `roles`, in its order. */
     val all: List<ActionRole> = listOf(
         ActionRole("danger", 2, dark = intArrayOf(0xC51E21, 0xFE655A, 0xFEEDEB, 0xC51E21, 0xFE655A, 0xFEEDEB), light = intArrayOf(0xCC2827, 0x94020D, 0xFFFBFA, 0xCC2827, 0x94020D, 0xFFFBFA)),
@@ -57,8 +70,15 @@ data class ActionTileLook(
     val borderWidth: Int,
     /** 1, or a slight dim while the Actions lock holds the button. */
     val opacity: Double,
-    /** Lit (output confirmed on/open, sequence running or done): an inner ring in the border colour. */
-    val ring: Boolean,
+    /**
+     * Lit (output confirmed on/open, sequence running or done): lit from
+     * behind, [fill] already the brighter lit fill; the view adds a soft
+     * inner glow ([ActionRoles.INNER_GLOW_ALPHA]) and an outer bloom
+     * ([ActionRoles.BLOOM_ALPHA]) in the border colour. No ring.
+     */
+    val glow: Boolean,
+    /** Unknown state (nothing confirmed the output): a dashed border. */
+    val dashed: Boolean,
     /** The lock glyph (the Actions lock, not the station, holds it). */
     val lockBadge: Boolean,
     /** The phone's state badge ("Complete", "Unconfirmed", "Disabled", ...). */
@@ -69,28 +89,82 @@ data class ActionTileLook(
 const val ACTION_LOCKED_OPACITY = 0.8
 
 /**
- * The one rule for a tile's look (the phone's `tile_style::card_style` plus
- * the watch's lock): the role's full colours when the button is enabled
- * once unlocked ([ActionButtonState.enabled], or [ActionButtonState.locked]),
- * the same hue dimmed when disabled. Abort (`danger`) never looks disabled
- * or locked and keeps its wider border. Watches use the dark table.
+ * The one rule for a tile's look (the phone's `tile_style::state_look`
+ * plus the watch's lock): brightness follows the output's state ([active]
+ * or the phone's [output]: `open`, `closed`, `unknown`): open lit from
+ * behind whatever the permissions, a disabled button that is not open its
+ * role's disabled colours greyed, closed the enabled fill dimmed, unknown
+ * that fill greyed with a dashed border, a plain command its enabled
+ * colours. Locked keeps its state's colours with the lock and 0.8 opacity,
+ * never the disabled look. Abort (`danger`) never dims and keeps its wider
+ * border. Watches use the dark table.
  */
-fun actionTileLook(role: ActionRole, state: ActionButtonState, active: Boolean, badge: String?, light: Boolean = false): ActionTileLook {
+fun actionTileLook(
+    role: ActionRole,
+    state: ActionButtonState,
+    active: Boolean,
+    badge: String?,
+    output: String? = null,
+    light: Boolean = false,
+): ActionTileLook {
     val danger = role.key == ActionRoles.DANGER
     val usable = danger || state.enabled || state.locked
     val colours = if (light) role.light else role.dark
-    val base = if (usable) 0 else 3
     val locked = state.locked && !danger
+    // The output's state (the phone's `tile_style::state_look`): lit (`active`)
+    // wins, then the phone's `output`; an older phone sends only `active`.
+    val open = active || output == "open"
+    var fill = colours[0]
+    var border = colours[1]
+    var text = colours[2]
+    var dashed = false
+    when {
+        danger -> Unit // Abort never dims.
+        open -> fill = actionMix(colours[0], colours[1], ActionRoles.OPEN_FILL_MIX)
+        !usable -> {
+            val t = ActionRoles.DISABLED_DESATURATE
+            fill = actionDesaturate(colours[3], t)
+            border = actionDesaturate(colours[4], t)
+            text = actionDesaturate(colours[5], t)
+        }
+        output == "closed" || output == "unknown" -> {
+            fill = actionMix(colours[0], if (light) 0xFFFFFF else 0x000000, ActionRoles.CLOSED_DIM)
+            if (output == "unknown") {
+                fill = actionDesaturate(fill, ActionRoles.UNKNOWN_DESATURATE)
+                dashed = true
+            }
+        }
+    }
     return ActionTileLook(
-        fill = colours[base],
-        border = colours[base + 1],
-        text = colours[base + 2],
-        borderWidth = role.borderWidth + if (active) 1 else 0,
+        fill = fill,
+        border = border,
+        text = text,
+        borderWidth = role.borderWidth,
         opacity = if (locked) ACTION_LOCKED_OPACITY else 1.0,
-        ring = active,
+        glow = open,
+        dashed = dashed,
         lockBadge = locked,
         badge = badge?.takeIf { it.isNotEmpty() },
     )
+}
+
+/** [a] mixed [t] of the way toward [b] in sRGB (0xRRGGBB; the phone's `tile_style::mix`). */
+fun actionMix(a: Int, b: Int, t: Double): Int {
+    fun channel(shift: Int): Int {
+        val x = (a shr shift) and 0xFF
+        val y = (b shr shift) and 0xFF
+        return Math.round(x + (y - x) * t).toInt() shl shift
+    }
+    return channel(16) or channel(8) or channel(0)
+}
+
+/** [colour] mixed [t] of the way toward its grey (0.299 R + 0.587 G + 0.114 B; the phone's `tile_style::desaturate`). */
+fun actionDesaturate(colour: Int, t: Double): Int {
+    val r = (colour shr 16) and 0xFF
+    val g = (colour shr 8) and 0xFF
+    val b = colour and 0xFF
+    val grey = Math.round(0.299 * r + 0.587 * g + 0.114 * b).toInt()
+    return actionMix(colour, (grey shl 16) or (grey shl 8) or grey, t)
 }
 
 /** WCAG relative luminance of 0xRRGGBB. */

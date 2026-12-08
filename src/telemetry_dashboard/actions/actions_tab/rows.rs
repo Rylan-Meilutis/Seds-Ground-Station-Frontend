@@ -178,20 +178,22 @@ pub(super) fn packed_items<'a>(rows: &[ActionLayoutRow<'a>]) -> Vec<PackedItem<'
 /// variant.
 pub(in crate::telemetry_dashboard) fn action_card_class(
     danger: bool,
-    enabled: bool,
-    actuated: Option<bool>,
+    state: super::super::tile_style::OutputState,
     pending: bool,
 ) -> String {
+    use super::super::tile_style::OutputState;
     let mut class = String::from("gs26-action-card");
     if danger {
         class.push_str(" is-danger");
     }
     // A confirmed On output shows as on whatever the permissions or gates
     // say; a confirmed Off or unknown output never looks on.
-    let _ = enabled;
-    if actuated == Some(true) {
-        class.push_str(" is-on");
-    }
+    class.push_str(match state {
+        OutputState::Open => " is-on",
+        OutputState::Closed => " is-off",
+        OutputState::Unknown => " is-unknown",
+        OutputState::None => "",
+    });
     if pending {
         class.push_str(" is-pending");
     }
@@ -203,13 +205,22 @@ mod card_class_tests {
     use super::*;
     #[test]
     fn danger_and_state_classes() {
+        use super::super::super::tile_style::OutputState;
         assert_eq!(
-            action_card_class(false, true, None, false),
+            action_card_class(false, OutputState::None, false),
             "gs26-action-card"
         );
         assert_eq!(
-            action_card_class(true, true, Some(true), true),
+            action_card_class(true, OutputState::Open, true),
             "gs26-action-card is-danger is-on is-pending"
+        );
+        assert_eq!(
+            action_card_class(false, OutputState::Closed, false),
+            "gs26-action-card is-off"
+        );
+        assert_eq!(
+            action_card_class(false, OutputState::Unknown, false),
+            "gs26-action-card is-unknown"
         );
     }
 }

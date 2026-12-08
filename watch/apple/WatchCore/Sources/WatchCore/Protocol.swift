@@ -356,15 +356,20 @@ public struct ActionState: Decodable, Equatable {
     /// The phone's Actions-tab badge ("Complete", "Unconfirmed",
     /// "Disabled", ...); nil when none (and on the direct link).
     public var badge: String?
+    /// The output's state (`open`, `closed`, `unknown`), nil for a plain
+    /// command and from an older phone.
+    public var output: String?
 
-    public init(enabled: Bool, reason: String? = nil, active: Bool = false, badge: String? = nil) {
+    public init(enabled: Bool, reason: String? = nil, active: Bool = false, badge: String? = nil,
+                output: String? = nil) {
         self.enabled = enabled
         self.reason = reason
         self.active = active
         self.badge = badge
+        self.output = output
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, reason, active, badge }
+    enum CodingKeys: String, CodingKey { case enabled, reason, active, badge, output }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -372,6 +377,7 @@ public struct ActionState: Decodable, Equatable {
         reason = c.softOptional(.reason)
         active = c.soft(.active, false)
         badge = c.softOptional(.badge)
+        output = c.softOptional(.output)
     }
 }
 

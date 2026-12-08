@@ -84,15 +84,60 @@ final class ActionRolesTests: XCTestCase {
         }
     }
 
-    func testRolesFallBackAndLitTilesGetARing() {
+    func testRolesFallBackAndBrightnessFollowsTheOutputState() throws {
         XCTAssertEqual(ActionRoles.role(nil, abort: true).key, "danger")
         XCTAssertEqual(ActionRoles.role("no_such_role", abort: false).key, "neutral")
         XCTAssertEqual(ActionRoles.role("valve_dump", abort: false).key, "valve_dump")
         let dump = ActionRoles.role("valve_dump", abort: false)
         let lit = actionTileLook(role: dump, state: enabled, active: true, badge: "")
-        XCTAssertTrue(lit.ring)
-        XCTAssertGreaterThan(lit.borderWidth, dump.borderWidth)
+        XCTAssertTrue(lit.glow)
+        XCTAssertEqual(lit.borderWidth, dump.borderWidth, "no wider border or ring")
         XCTAssertNil(lit.badge)
+        // The table's dark `states` values.
+        let states = try XCTUnwrap(try Self.table()["states"] as? [String: Any])
+        func value(_ path: String...) -> Double? {
+            var e: Any? = states
+            for k in path { e = (e as? [String: Any])?[k] }
+            return (e as? NSNumber)?.doubleValue
+        }
+        XCTAssertEqual(ActionRoles.openFillMix, value("open", "fill_mix", "dark"))
+        XCTAssertEqual(ActionRoles.innerGlowAlpha, value("open", "inner_glow_alpha", "dark"))
+        XCTAssertEqual(ActionRoles.bloomAlpha, value("open", "bloom_alpha", "dark"))
+        XCTAssertEqual(ActionRoles.closedDim, value("closed", "dim", "dark"))
+        XCTAssertEqual(ActionRoles.unknownDesaturate, value("unknown", "desaturate"))
+        XCTAssertEqual(ActionRoles.disabledDesaturate, value("disabled", "desaturate"))
+        for role in ActionRoles.all where role.key != ActionRoles.danger {
+            let open = actionTileLook(role: role, state: enabled, active: true, badge: nil, output: "open")
+            let closed = actionTileLook(role: role, state: enabled, active: false, badge: nil, output: "closed")
+            let unknown = actionTileLook(role: role, state: enabled, active: false, badge: nil, output: "unknown")
+            let off = actionTileLook(role: role, state: disabled, active: false, badge: nil, output: "closed")
+            // Open vs closed: the fill's brightness, not the border.
+            XCTAssertGreaterThanOrEqual(actionColourContrast(open.fill, closed.fill), 1.5, role.key)
+            XCTAssertGreaterThan(actionColourLuminance(open.fill), actionColourLuminance(closed.fill), role.key)
+            XCTAssertEqual(open.borderWidth, closed.borderWidth, role.key)
+            // Unknown: never open.
+            XCTAssertTrue(!unknown.glow && unknown.dashed, role.key)
+            XCTAssertGreaterThanOrEqual(actionColourContrast(unknown.fill, open.fill), 1.5, role.key)
+            // Disabled: dimmer still.
+            XCTAssertLessThan(actionColourLuminance(off.fill), actionColourLuminance(closed.fill), role.key)
+            // Open shows on a disabled button too; locked is not disabled.
+            XCTAssertEqual(actionTileLook(role: role, state: disabled, active: true, badge: nil, output: "open"), open)
+            let held = actionTileLook(role: role, state: locked, active: false, badge: nil, output: "closed")
+            XCTAssertEqual(held.fill, closed.fill, role.key)
+            XCTAssertNotEqual(held.fill, off.fill, role.key)
+            // Text readable in every state (open under the inner glow's edge).
+            let underText = actionMix(open.fill, open.border, ActionRoles.innerGlowAlpha * 0.1)
+            XCTAssertGreaterThanOrEqual(actionColourContrast(open.text, underText), 4.5, role.key)
+            for look in [closed, unknown, off] {
+                XCTAssertGreaterThanOrEqual(actionColourContrast(look.text, look.fill), 4.5, role.key)
+            }
+        }
+        // Abort never dims.
+        let abort = ActionRoles.role("danger", abort: true)
+        for output in [nil, "open", "closed", "unknown"] as [String?] {
+            XCTAssertEqual(actionTileLook(role: abort, state: disabled, active: false, badge: nil, output: output).fill,
+                           abort.dark[0])
+        }
     }
 
     func testDecodesRoleAndStateAndOlderPayloads() throws {

@@ -1,5 +1,62 @@
 {
-  "about": "The one colour table for Actions buttons on the phone/web app (actions/tile_style.rs) and both watches (WatchCore ActionRoles.swift, Wear core ActionRoles.kt). The station serves only the role key per action (GroundStation26 sequences::control_role); colours live here. Each platform's copy is checked against this file by tests (tile_style_tests.rs, ActionRolesTests.swift, ActionRolesTest.kt). 'dark' applies to dark themes, 'light' to light ones; 'disabled' is the same hue dimmed. Abort (danger) is never dimmed.",
+  "about": "The one colour table for Actions buttons on the phone/web app (actions/tile_style.rs) and both watches (WatchCore ActionRoles.swift, Wear core ActionRoles.kt). The station serves only the role key per action (GroundStation26 sequences::control_role); colours live here. Each platform's copy is checked against this file by tests (tile_style_tests.rs, ActionRolesTests.swift, ActionRolesTest.kt). 'dark' applies to dark themes, 'light' to light ones; 'disabled' is the same hue dimmed. Abort (danger) is never dimmed. A button's role: the station's, else command_roles (for a station that serves none, built before GroundStation26 e56cdbe: a copy of sequences::control_role's per-command keys), else section_roles by its section, else neutral.",
+  "states": {
+    "about": "How a button shows its output's state (valve open/closed, sequence running or not, network output on/off), the same rule on every client. open: lit from behind: the ENABLED fill mixed toward its border by fill_mix (even while the button is disabled: the state shows whatever the permissions), a soft inner glow of the border colour at inner_glow_alpha and an outer bloom at bloom_alpha. closed: the enabled fill mixed toward the page (black in dark themes, white in light ones) by dim, no glow. unknown (nothing has confirmed the state): the closed fill desaturated by desaturate (mixed toward its grey, grey = 0.299 R + 0.587 G + 0.114 B), no glow, a dashed border and its badge; never the open look. disabled (and not open): the role's disabled colours desaturated by desaturate, dimmer than closed. A button without an output state shows its enabled colours. Abort (danger) never dims: its enabled colours in every state, its bloom always. The border is never the only difference.",
+    "open": {
+      "fill_mix": {
+        "dark": 0.2,
+        "light": 0.2
+      },
+      "inner_glow_alpha": {
+        "dark": 0.5,
+        "light": 0.4
+      },
+      "bloom_alpha": {
+        "dark": 0.6,
+        "light": 0.45
+      }
+    },
+    "closed": {
+      "dim": {
+        "dark": 0.35,
+        "light": 0.5
+      }
+    },
+    "unknown": {
+      "desaturate": 0.6
+    },
+    "disabled": {
+      "desaturate": 0.5
+    }
+  },
+  "command_roles": {
+    "Abort": "danger",
+    "Dump": "valve_dump",
+    "NormallyOpen": "valve_vent",
+    "Pilot": "valve_pilot",
+    "Nitrogen": "valve_nitrogen",
+    "NitrogenClose": "valve_nitrogen",
+    "Nitrous": "valve_nitrous",
+    "NitrousClose": "valve_nitrous",
+    "RetractPlumbing": "fill_lines",
+    "StartFill": "fill_sequence",
+    "PauseFill": "fill_sequence",
+    "CancelFill": "fill_sequence",
+    "ContinueFillSequence": "fill_sequence",
+    "Turbocharge": "fill_sequence",
+    "Igniter": "ignition",
+    "IgniterSequence": "ignition",
+    "Launch": "ignition",
+    "GroundStationLaunch": "ignition",
+    "IgtLivePyro": "ignition",
+    "ValveSelfTest": "testing",
+    "NitrogenTest": "testing",
+    "AutoColdFlow": "testing",
+    "ColdFlowPanelRelease": "testing",
+    "DeployParachute": "recovery",
+    "ExpandParachute": "recovery",
+    "ResetTClock": "neutral"
+  },
   "section_roles": {
     "safety": "danger",
     "ground_test": "testing",

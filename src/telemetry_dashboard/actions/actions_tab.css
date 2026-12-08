@@ -42,18 +42,25 @@
 .gs26-action-cell>.gs26-action-card{flex:1 1 auto}
 
 /* One card: the action name, the badge always top-right. */
-/* Colours: the card's role (tile_style.rs, watch/action-roles.json) sets
-   --gs26-role-*: a full-brightness tint when enabled, the same hue dimmed
-   when disabled (never opacity alone). State sits on top of the tint: a lit
-   output adds an inner ring in the role colour, Abort (is-danger) a wider
-   border and a glow, the most prominent card. Without a role (an older
-   build's card) the theme's control colours and the old opacity apply. */
+/* Colours: the card's role and its output's state (tile_style.rs
+   state_look, watch/action-roles.json "states") set --gs26-role-*; the
+   brightness follows the state, never the border alone. Open (is-on): lit
+   from behind, a bright fill with a soft inner glow and an outer bloom in
+   the role colour (--gs26-role-glow-inner, --gs26-role-glow), on a disabled
+   card too. Closed (is-off): the same colour clearly dimmer, no glow.
+   Unknown (is-unknown): that dim fill greyed, a dashed border, never lit.
+   Disabled: dimmer still and desaturated. A plain command: its role's
+   colours. Abort (is-danger) keeps a wider border, an outline and its
+   bloom: the most prominent card. Without a role (an older build's card)
+   the theme's control colours and the old opacity apply. */
 .gs26-action-card{position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;align-items:start;gap:var(--gs-space-1);width:100%;height:100%;min-height:64px;padding:var(--gs-space-2) var(--gs-space-3);box-sizing:border-box;border:var(--gs26-role-border-width,1px) solid var(--gs26-role-border,var(--gs-line));border-radius:var(--gs-radius);background:var(--gs26-role-fill,var(--gs-control-bg,var(--gs26-button-background,#162235)));color:var(--gs26-role-text,var(--gs-text));font:700 var(--gs-text-sm)/1.3 var(--gs-font);text-align:left;cursor:pointer;touch-action:manipulation}
 .gs26-action-card:not([data-role]).is-danger{background:var(--gs-danger-bg);border-color:var(--gs-danger-line);color:var(--gs-danger-text)}
-.gs26-action-card.is-danger{box-shadow:0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 4px 14px rgba(0,0,0,.35);font-weight:800}
-.gs26-action-card.is-on{box-shadow:inset 0 0 0 2px var(--gs26-role-border,var(--gs-accent,#4f8cff))}
-.gs26-action-card.is-danger.is-on{box-shadow:inset 0 0 0 2px var(--gs26-role-text,var(--gs-danger-text)),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line))}
+.gs26-action-card.is-danger{box-shadow:0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 12px 1px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35);font-weight:800}
+.gs26-action-card.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,rgba(124,198,255,.4)),0 0 16px 2px var(--gs26-role-glow,rgba(124,198,255,.55))}
+.gs26-action-card.is-danger.is-on{box-shadow:inset 0 0 10px var(--gs26-role-glow-inner,transparent),0 0 0 1px var(--gs26-role-border,var(--gs-danger-line)),0 0 22px 4px var(--gs26-role-glow,transparent),0 4px 14px rgba(0,0,0,.35)}
 .gs26-action-card:disabled{cursor:not-allowed}
+.gs26-action-card.is-unknown{border-style:dashed}
+.gs26-action-card:not([data-role]).is-off,.gs26-action-card:not([data-role]).is-unknown{opacity:.62}
 .gs26-action-card:not([data-role]):disabled{opacity:.62}
 .gs26-action-card:not([data-role]):disabled.is-on{opacity:1}
 .gs26-action-card[data-role] .gs26-action-badge{border-color:var(--gs26-role-border);color:var(--gs26-role-text);background:transparent}

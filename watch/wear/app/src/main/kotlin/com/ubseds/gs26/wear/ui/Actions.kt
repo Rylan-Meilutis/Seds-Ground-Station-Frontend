@@ -37,13 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
@@ -70,7 +72,9 @@ import com.ubseds.gs26.wear.core.ActionGridPage
 import com.ubseds.gs26.wear.core.ActionLayout
 import com.ubseds.gs26.wear.core.ActionOutcome
 import com.ubseds.gs26.wear.core.ActionResult
+import com.ubseds.gs26.wear.core.ActionRoles
 import com.ubseds.gs26.wear.core.ActionState
+import com.ubseds.gs26.wear.core.ActionTileLook
 import com.ubseds.gs26.wear.core.ActionTileMetrics
 import com.ubseds.gs26.wear.core.ActionTileText
 import com.ubseds.gs26.wear.core.ActionGridLayout
@@ -322,33 +326,22 @@ private fun ActionTile(
     // dimmed disabled, slightly dimmed while the Actions lock holds it (core
     // `actionTileLook`, the phone's shared table). The badge (the phone's
     // state) only where it costs the name nothing (`fit.stateBadge`).
-    val look = actionTileLook(action.colourRole, state, live?.active ?: false, fit?.stateBadge)
+    val look = actionTileLook(action.colourRole, state, live?.active ?: false, fit?.stateBadge, live?.output)
     val textColour = rgb(look.text)
     val shape = RoundedCornerShape(12.dp)
     Button(
         onClick = tap,
         shape = shape,
+        // The tile draws its own fill (behind the name) so a lit one can
+        // glow from behind: `look.fill` is already the brighter lit fill.
         colors = ButtonDefaults.buttonColors(
-            backgroundColor = rgb(look.fill),
+            backgroundColor = Color.Transparent,
             contentColor = textColour,
         ),
         modifier = modifier
             .alpha(look.opacity.toFloat())
-            .border(look.borderWidth.dp, rgb(look.border), shape)
-            .drawWithContent {
-                drawContent()
-                // Lit: an inner ring in the border colour.
-                if (look.ring) {
-                    val inset = (look.borderWidth + 1).dp.toPx()
-                    drawRoundRect(
-                        color = rgb(look.border).copy(alpha = 0.7f),
-                        topLeft = Offset(inset, inset),
-                        size = Size(this.size.width - 2 * inset, this.size.height - 2 * inset),
-                        cornerRadius = CornerRadius((12.dp.toPx() - inset).coerceAtLeast(0f)),
-                        style = Stroke(1.dp.toPx()),
-                    )
-                }
-            }
+            .drawBehind { backlitTile(look, 12.dp.toPx()) }
+            .then(if (look.dashed) Modifier else Modifier.border(look.borderWidth.dp, rgb(look.border), shape))
             .semantics {
                 contentDescription = action.title +
                     when {
@@ -407,6 +400,58 @@ private fun ActionTile(
 
 /** A colour from 0xRRGGBB (core `ActionRoles`). */
 private fun rgb(value: Int): Color = Color(0xFF000000.toInt() or value)
+
+/** Glow steps (1 dp each) of a lit tile's inner glow and outer bloom. */
+private const val GLOW_STEPS = 6
+
+/**
+ * The tile's fill and, while lit, its backlit look in the border colour
+ * (core `ActionTileLook.glow`; the phone's `.gs26-action-card.is-on`): an
+ * outer bloom fading out over [GLOW_STEPS] dp and a soft inner glow fading
+ * in from the edge, never a ring. Drawn behind the name.
+ */
+private fun DrawScope.backlitTile(look: ActionTileLook, radius: Float) {
+    val step = 1.dp.toPx()
+    val glow = rgb(look.border)
+    if (look.glow) {
+        for (i in GLOW_STEPS downTo 1) {
+            val grow = i * step
+            val fade = 1f - (i - 1f) / GLOW_STEPS
+            drawRoundRect(
+                color = glow.copy(alpha = (ActionRoles.BLOOM_ALPHA * fade * fade).toFloat()),
+                topLeft = Offset(-grow, -grow),
+                size = Size(size.width + 2 * grow, size.height + 2 * grow),
+                cornerRadius = CornerRadius(radius + grow),
+                style = Stroke(step * 1.5f),
+            )
+        }
+    }
+    drawRoundRect(color = rgb(look.fill), cornerRadius = CornerRadius(radius))
+    // Unknown state: a dashed border (Compose's `border` has no dash).
+    if (look.dashed) {
+        val width = look.borderWidth.dp.toPx()
+        drawRoundRect(
+            color = rgb(look.border),
+            topLeft = Offset(width / 2, width / 2),
+            size = Size(size.width - width, size.height - width),
+            cornerRadius = CornerRadius(radius - width / 2),
+            style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+        )
+    }
+    if (look.glow) {
+        for (i in 0 until GLOW_STEPS) {
+            val inset = i * step + step / 2
+            val fade = 1f - i.toFloat() / GLOW_STEPS
+            drawRoundRect(
+                color = glow.copy(alpha = (ActionRoles.INNER_GLOW_ALPHA * fade * fade).toFloat()),
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - 2 * inset, size.height - 2 * inset),
+                cornerRadius = CornerRadius((radius - inset).coerceAtLeast(0f)),
+                style = Stroke(step),
+            )
+        }
+    }
+}
 
 /** The expanded step: the action's name and the exact command, then Cancel and Confirm (or the station's answer and Done). No description text. */
 @Composable

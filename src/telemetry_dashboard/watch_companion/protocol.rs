@@ -148,7 +148,7 @@ pub struct PageAction {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
     /// The button's colour role, already resolved (the station's role, else
-    /// its section's; `actions::tile_style`): a key of the shared table
+    /// its command's, else its section's; `actions::tile_style`): a key of the shared table
     /// `watch/action-roles.json`, which both watches carry. An older watch
     /// ignores it; a newer watch without it (an older phone) uses `neutral`,
     /// `danger` for Abort.
@@ -184,6 +184,7 @@ impl PageAction {
             role: Some(
                 crate::telemetry_dashboard::tile_style::resolve_role(
                     a.role.as_deref(),
+                    &a.cmd,
                     Some(a.action_section()),
                 )
                 .to_owned(),
@@ -209,6 +210,12 @@ pub struct ActionState {
     /// "Unconfirmed", "Disabled", ...), absent when it shows none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub badge: Option<String>,
+    /// The output's state, which sets the tile's brightness
+    /// (`tile_style::OutputState`): `open`, `closed` or `unknown`; absent
+    /// for a plain command (and from an older phone: the watch then lights
+    /// `active` and shows the rest plain).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -237,7 +237,7 @@ struct ActionTile: View {
         // dimmed disabled, slightly dimmed while the Actions lock holds it
         // (WatchCore `actionTileLook`, the phone's shared table).
         let look = actionTileLook(role: action.colourRole, state: state, active: live?.active ?? false,
-                                  badge: stateBadge)
+                                  badge: stateBadge, output: live?.output)
         Button(action: tap) {
             VStack(spacing: 1) {
                 HStack(spacing: 3) {
@@ -274,8 +274,12 @@ struct ActionTile: View {
 }
 
 /// The tile's rounded background in its role's colours (WatchCore
-/// `ActionTileLook`): fill, border (wider for Abort and while lit, with an
-/// inner ring while lit), dimmed while locked, brighter while pressed.
+/// `ActionTileLook`): fill (its brightness follows the output's state),
+/// border (wider for Abort, dashed while the state is unknown), dimmed
+/// while locked, brighter while pressed. Open, it glows from behind (the phone's
+/// `.gs26-action-card.is-on`): the brighter lit fill (`look.fill`), a soft
+/// inner glow and an outer bloom in the border colour, behind the name;
+/// never a ring.
 struct ActionTileStyle: ButtonStyle {
     let look: ActionTileLook
 
@@ -283,13 +287,21 @@ struct ActionTileStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         let border = Color(rgb: look.border)
         return configuration.label
-            .background(shape.fill(Color(rgb: look.fill)).brightness(configuration.isPressed ? 0.12 : 0))
-            .overlay(shape.strokeBorder(border, lineWidth: CGFloat(look.borderWidth)))
-            .overlay {
-                if look.ring {
-                    shape.inset(by: CGFloat(look.borderWidth) + 1).strokeBorder(border.opacity(0.7), lineWidth: 1)
-                }
-            }
+            .background(
+                shape.fill(Color(rgb: look.fill))
+                    .overlay {
+                        if look.glow {
+                            shape.strokeBorder(border.opacity(ActionRoles.innerGlowAlpha), lineWidth: 6)
+                                .blur(radius: 4)
+                                .clipShape(shape)
+                        }
+                    }
+                    .shadow(color: look.glow ? border.opacity(ActionRoles.bloomAlpha) : .clear,
+                            radius: look.glow ? 6 : 0)
+                    .brightness(configuration.isPressed ? 0.12 : 0)
+            )
+            .overlay(shape.strokeBorder(border, style: StrokeStyle(lineWidth: CGFloat(look.borderWidth),
+                                                                   dash: look.dashed ? [4, 3] : [])))
             .opacity(look.opacity)
             .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.96 : 1)

@@ -18,6 +18,15 @@
 //!   in linear sRGB), for borders, and for Abort also for fills;
 //! * Abort is the most prominent tile: widest border, its fill stands off
 //!   every theme surface more than any other role's, and it is never dimmed.
+//! * Output state sets the brightness (the table's `states`, `state_look`):
+//!   text on every state's fill >= 4.5 (open under the inner glow where the
+//!   text starts: a tenth of its alpha, a 10 px blur seen from the 8 px
+//!   inset); open vs closed fill luminance ratio >= 1.5 with closed nearer
+//!   the page (open brighter in dark themes); disabled nearer the page than
+//!   closed (ratio >= 1.1) and less saturated than the table's disabled
+//!   colour; unknown never open (no glow, fill ratio to open >= 1.5); open
+//!   the same on a disabled button; the CSS draws an inner glow and an
+//!   outer bloom for open, a dashed border for unknown, never a hard ring.
 use super::*;
 use crate::telemetry_dashboard::{ActionControl, ControlProgress};
 
@@ -296,29 +305,51 @@ fn abort_is_the_most_prominent_tile_and_never_dimmed() {
             );
         }
     }
-    assert_eq!(
-        card_style(danger, false, false),
-        card_style(danger, false, true)
-    );
+    for state in [
+        OutputState::None,
+        OutputState::Open,
+        OutputState::Closed,
+        OutputState::Unknown,
+    ] {
+        for light in [false, true] {
+            let look = state_look(danger, light, false, state);
+            assert_eq!(look.fill, danger.colours(light, true).fill, "{state:?}");
+            assert_eq!(
+                card_style(danger, light, false, state),
+                card_style(danger, light, true, state)
+            );
+            assert!(card_style(danger, light, true, state).contains("--gs26-role-glow:"));
+        }
+    }
 }
 
 #[test]
-fn roles_resolve_from_the_station_then_the_section() {
-    assert_eq!(resolve_role(Some("valve_dump"), None), "valve_dump");
+fn roles_resolve_from_the_station_then_the_command_then_the_section() {
+    assert_eq!(resolve_role(Some("valve_dump"), "X", None), "valve_dump");
+    // The station's role wins over the command's.
+    assert_eq!(resolve_role(Some("neutral"), "Dump", None), "neutral");
     assert_eq!(
-        resolve_role(Some("not_a_role"), Some(ActionSection::Safety)),
+        resolve_role(Some("not_a_role"), "X", Some(ActionSection::Safety)),
         "danger"
     );
     assert_eq!(
-        resolve_role(None, Some(ActionSection::FlightComputer)),
+        resolve_role(None, "X", Some(ActionSection::FlightComputer)),
         "fc"
     );
-    assert_eq!(resolve_role(None, None), "neutral");
+    assert_eq!(
+        resolve_role(None, "Pilot", Some(ActionSection::FillSystem)),
+        "valve_pilot"
+    );
+    assert_eq!(resolve_role(None, "X", None), "neutral");
     assert!(theme_is_light("#edf4fb") && !theme_is_light("#030712"));
     let dump = ROLE_TABLE.get("valve_dump").unwrap();
-    let on = card_style(dump, false, true);
-    let off = card_style(dump, false, false);
-    assert!(on.contains(&dump.dark.enabled.fill) && off.contains(&dump.dark.disabled.fill));
+    let on = card_style(dump, false, true, OutputState::None);
+    let off = card_style(dump, false, false, OutputState::None);
+    assert!(on.contains(&dump.dark.enabled.fill));
+    assert!(off.contains(&desaturate(
+        &dump.dark.disabled.fill,
+        ROLE_TABLE.states.disabled.desaturate
+    )));
     assert!(on.contains("--gs26-role-border-width:1px;"));
 }
 
@@ -338,6 +369,35 @@ fn platform_lines(kotlin: bool) -> Vec<String> {
         .map(|v| int(v))
         .join(", ")
     };
+    let states = &ROLE_TABLE.states;
+    let constants = [
+        ("openFillMix", "OPEN_FILL_MIX", states.open.fill_mix.dark),
+        (
+            "innerGlowAlpha",
+            "INNER_GLOW_ALPHA",
+            states.open.inner_glow_alpha.dark,
+        ),
+        ("bloomAlpha", "BLOOM_ALPHA", states.open.bloom_alpha.dark),
+        ("closedDim", "CLOSED_DIM", states.closed.dim.dark),
+        (
+            "unknownDesaturate",
+            "UNKNOWN_DESATURATE",
+            states.unknown.desaturate,
+        ),
+        (
+            "disabledDesaturate",
+            "DISABLED_DESATURATE",
+            states.disabled.desaturate,
+        ),
+    ]
+    .map(|(swift, kotlin_name, value)| {
+        // The watches use the dark table, so the dark state looks.
+        if kotlin {
+            format!("const val {kotlin_name} = {value:?}")
+        } else {
+            format!("public static let {swift} = {value:?}")
+        }
+    });
     ROLE_TABLE
         .roles
         .iter()
@@ -360,6 +420,7 @@ fn platform_lines(kotlin: bool) -> Vec<String> {
                 )
             }
         })
+        .chain(constants)
         .collect()
 }
 
@@ -396,7 +457,7 @@ fn the_watch_tables_match_the_shared_table() {
         };
         assert_eq!(
             source.matches(entry).count(),
-            lines.len(),
+            ROLE_TABLE.roles.len(),
             "{name}: one entry per role"
         );
     }
@@ -439,4 +500,232 @@ fn one_state_rule_gives_the_lit_state_and_the_badge() {
     qd.progress = Some(progress);
     let s = tile_state("RetractPlumbing", true, Some(&qd), None, false);
     assert_eq!((s.actuated, s.badge), (Some(true), Some("Retracted")));
+}
+
+/// The CSS rule for one selector in actions_tab.css (its declarations).
+fn css_rule(selector: &str) -> &'static str {
+    let css = include_str!("actions_tab.css");
+    let start = css
+        .find(&format!("\n{selector}{{"))
+        .unwrap_or_else(|| panic!("actions_tab.css has {selector}"))
+        + selector.len()
+        + 2;
+    &css[start..start + css[start..].find('}').unwrap()]
+}
+
+/// Saturation (HSV: (max - min) / max) of a colour.
+fn saturation((r, g, b): Rgb) -> f64 {
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max == 0 {
+        0.0
+    } else {
+        f64::from(max - min) / f64::from(max)
+    }
+}
+
+#[test]
+fn brightness_follows_the_output_state_not_the_border() {
+    let states = &ROLE_TABLE.states;
+    for role in ROLE_TABLE.roles.iter().filter(|r| !r.is_danger()) {
+        for (theme, light, colours) in themes(role) {
+            let who = format!("{} {theme}", role.role);
+            let look = |enabled, state| state_look(role, light, enabled, state);
+            let open = look(true, OutputState::Open);
+            let closed = look(true, OutputState::Closed);
+            let unknown = look(true, OutputState::Unknown);
+            let plain = look(true, OutputState::None);
+            let disabled = look(false, OutputState::Closed);
+            // Open: lit from behind, the same on a disabled button.
+            assert!(open.glow && !closed.glow && !unknown.glow && !plain.glow && !disabled.glow);
+            assert_eq!(
+                look(false, OutputState::Open),
+                open,
+                "{who}: state shows whatever the permissions"
+            );
+            assert_eq!(plain.fill, colours.enabled.fill, "{who}: a plain command");
+            // Text readable in every state (open under the inner glow's edge).
+            let under_text = hex(&mix(
+                &open.fill,
+                &open.border,
+                states.open.inner_glow_alpha.get(light) * 0.1,
+            ));
+            assert!(
+                contrast(hex(&open.text), under_text) >= 4.5,
+                "{who} open text"
+            );
+            for (name, l) in [
+                ("closed", &closed),
+                ("unknown", &unknown),
+                ("disabled", &disabled),
+            ] {
+                let c = contrast(hex(&l.text), hex(&l.fill));
+                assert!(c >= 4.5, "{who} {name} text {c:.2}");
+            }
+            // Open vs closed differ by the fill's brightness, not the border.
+            let (o, c) = (hex(&open.fill), hex(&closed.fill));
+            let ratio = contrast(o, c);
+            assert!(ratio >= 1.5, "{who}: open vs closed fill {ratio:.2}");
+            let nearer_page = |a: Rgb, b: Rgb| {
+                if light {
+                    luminance(a) > luminance(b)
+                } else {
+                    luminance(a) < luminance(b)
+                }
+            };
+            assert!(nearer_page(c, o), "{who}: closed is the dimmer");
+            assert!(
+                nearer_page(c, hex(&plain.fill)),
+                "{who}: closed dims the plain fill"
+            );
+            if !light {
+                assert!(
+                    luminance(o) > luminance(hex(&plain.fill)),
+                    "{who}: open is brighter"
+                );
+            }
+            // Disabled: dimmer still and desaturated.
+            let d = hex(&disabled.fill);
+            assert!(nearer_page(d, c), "{who}: disabled dimmer than closed");
+            let ratio = contrast(d, c);
+            assert!(ratio >= 1.1, "{who}: disabled vs closed fill {ratio:.2}");
+            assert!(
+                saturation(d) < saturation(hex(&colours.disabled.fill))
+                    || saturation(hex(&colours.disabled.fill)) == 0.0,
+                "{who}: disabled is desaturated"
+            );
+            for (surface, page) in surfaces(light) {
+                let dim = contrast(hex(&disabled.border), page);
+                assert!(dim >= 1.4, "{who} disabled border on {surface}: {dim:.2}");
+            }
+            // Unknown: never the open look.
+            let ratio = contrast(hex(&unknown.fill), o);
+            assert!(ratio >= 1.5, "{who}: unknown vs open fill {ratio:.2}");
+            assert!(
+                saturation(hex(&unknown.fill)) <= saturation(c),
+                "{who}: unknown greyed"
+            );
+            // The glow variables carry the open look's border colour.
+            let style = card_style(role, light, true, OutputState::Open);
+            let (r, g, b) = hex(&open.border);
+            for var in [
+                format!("--gs26-role-fill:{};", open.fill),
+                format!(
+                    "--gs26-role-glow-inner:rgba({r},{g},{b},{});",
+                    states.open.inner_glow_alpha.get(light)
+                ),
+                format!(
+                    "--gs26-role-glow:rgba({r},{g},{b},{});",
+                    states.open.bloom_alpha.get(light)
+                ),
+            ] {
+                assert!(style.contains(&var), "{who}: {var} in {style}");
+            }
+            // The same properties in every state (a state change leaves none stale).
+            let keys = |style: String| {
+                style
+                    .split(';')
+                    .map(|d| d.split(':').next().unwrap_or("").to_owned())
+                    .collect::<Vec<_>>()
+            };
+            for state in [OutputState::Closed, OutputState::Unknown, OutputState::None] {
+                for enabled in [true, false] {
+                    assert_eq!(
+                        keys(card_style(role, light, enabled, state)),
+                        keys(style.clone()),
+                        "{who} {state:?}"
+                    );
+                }
+            }
+        }
+    }
+    // The state from the station's control: unknown is never open.
+    assert_eq!(OutputState::of(Some(true), false), OutputState::Open);
+    assert_eq!(OutputState::of(Some(false), false), OutputState::Closed);
+    assert_eq!(OutputState::of(None, true), OutputState::Unknown);
+    assert_eq!(OutputState::of(None, false), OutputState::None);
+    // The CSS: open glows from behind, unknown is dashed, no hard ring anywhere.
+    let on = css_rule(".gs26-action-card.is-on");
+    assert!(
+        on.contains("inset 0 0 10px var(--gs26-role-glow-inner"),
+        "{on}"
+    );
+    assert!(on.contains("0 0 16px 2px var(--gs26-role-glow"), "{on}");
+    assert!(css_rule(".gs26-action-card.is-unknown").contains("border-style:dashed"));
+    let abort_on = css_rule(".gs26-action-card.is-danger.is-on");
+    assert!(
+        abort_on.contains("var(--gs26-role-glow-inner")
+            && abort_on.contains("22px 4px var(--gs26-role-glow")
+    );
+    assert!(css_rule(".gs26-action-card.is-danger").contains("var(--gs26-role-glow"));
+    let css = include_str!("actions_tab.css");
+    // Only an open card and Abort draw the glow.
+    for line in css.lines().filter(|l| l.contains("var(--gs26-role-glow")) {
+        let selector = line.split('{').next().unwrap();
+        assert!(
+            selector.contains(".is-on") || selector.ends_with(".is-danger"),
+            "{selector}"
+        );
+    }
+    assert!(
+        !css.contains("inset 0 0 0 "),
+        "no inset ring in actions_tab.css"
+    );
+}
+
+#[test]
+fn a_station_without_roles_still_colours_each_button() {
+    // An older station's layout actions: no `role` (and from an older one
+    // still no `section`), as the screenshot's Fill system showed them.
+    let old: Vec<crate::telemetry_dashboard::layout::ActionSpec> =
+        serde_json::from_value(serde_json::json!([
+            {"cmd": "RetractPlumbing", "label": "Fill Lines", "section": "fill_system", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "Dump", "label": "Dump", "section": "fill_system", "border": "#ef4444", "bg": "#b91c1c", "fg": "#fff"},
+            {"cmd": "Pilot", "label": "Pilot", "section": "fill_system", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "NormallyOpen", "label": "Vent", "section": "fill_system", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "Nitrogen", "label": "Nitrogen", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "Nitrous", "label": "Nitrous", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "StartFill", "label": "Start fill", "border": "#475569", "bg": "#1f2937", "fg": "#e5e7eb"},
+            {"cmd": "Abort", "label": "Abort", "border": "#ef4444", "bg": "#b91c1c", "fg": "#fff"}
+        ]))
+        .unwrap();
+    let roles: Vec<_> = old
+        .iter()
+        .map(|a| {
+            assert!(a.role.is_none());
+            ROLE_TABLE
+                .resolve(a.role.as_deref(), &a.cmd, a.section)
+                .role
+                .as_str()
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            "fill_lines",
+            "valve_dump",
+            "valve_pilot",
+            "valve_vent",
+            "valve_nitrogen",
+            "valve_nitrous",
+            "fill_sequence",
+            "danger"
+        ]
+    );
+    // The fallback is the station's own rule: every command the station
+    // serves a role for (contract fixture watch/action-labels) that the
+    // table lists maps to that same role, and every entry is a known role.
+    let labels: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/backend-contract/watch/action-labels.json"
+    ))
+    .unwrap();
+    for action in labels["actions"].as_array().unwrap() {
+        let cmd = action["cmd"].as_str().unwrap();
+        if let Some(role) = ROLE_TABLE.command_roles.get(cmd) {
+            assert_eq!(Some(role.as_str()), action["role"].as_str(), "{cmd}");
+        }
+    }
+    for (cmd, role) in &ROLE_TABLE.command_roles {
+        assert!(ROLE_TABLE.get(role).is_some(), "{cmd}: {role}");
+    }
 }

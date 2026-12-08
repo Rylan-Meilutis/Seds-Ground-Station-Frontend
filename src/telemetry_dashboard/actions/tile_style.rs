@@ -8,7 +8,16 @@
 //!   (`ActionRoles.swift`) and Wear (`ActionRoles.kt`) copies by
 //!   `tile_style_tests.rs`. Each role has an enabled and a disabled (same
 //!   hue, dimmed) fill/border/text, for dark and light themes. Abort
-//!   (`danger`) is never dimmed.
+//!   (`danger`) is never dimmed. A station that serves no role (built
+//!   before it served one) gets the table's per-command role, then the
+//!   section's: never plain grey for a known command.
+//! * Brightness follows the output's state (the table's `states`,
+//!   [`OutputState`], [`state_look`]): open is lit from behind (a bright
+//!   fill, a soft inner glow and an outer bloom in the role colour), closed
+//!   a clearly dimmer fill of the same colour, unknown that dim fill
+//!   greyed with a dashed border (never the open look), disabled dimmer
+//!   still and desaturated. Never the border alone. [`card_style`] sets
+//!   the colours, actions_tab.css draws them.
 //! * State: [`tile_state`] turns the station's control state into the
 //!   button's lit/active state and its badge (Complete, Unconfirmed,
 //!   Disabled, ...). The Actions tab and the watch snapshot both call it.
@@ -71,8 +80,56 @@ impl RoleEntry {
     }
 }
 
+/// One value per theme.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub(in crate::telemetry_dashboard) struct PerTheme<T> {
+    pub dark: T,
+    pub light: T,
+}
+
+impl<T: Copy> PerTheme<T> {
+    pub fn get(&self, light: bool) -> T {
+        if light { self.light } else { self.dark }
+    }
+}
+
+/// Open: lit from behind (`states.open`).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(in crate::telemetry_dashboard) struct OpenLook {
+    /// The open fill: the enabled fill mixed this far toward its border.
+    pub fill_mix: PerTheme<f64>,
+    /// The soft inner glow (border colour) at this alpha.
+    pub inner_glow_alpha: PerTheme<f64>,
+    /// The outer bloom (border colour) at this alpha.
+    pub bloom_alpha: PerTheme<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(in crate::telemetry_dashboard) struct ClosedLook {
+    /// The closed fill: the enabled fill mixed this far toward the page.
+    pub dim: PerTheme<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(in crate::telemetry_dashboard) struct Desaturated {
+    /// Mixed this far toward its grey.
+    pub desaturate: f64,
+}
+
+/// How a button shows its output's state (`watch/action-roles.json` `states`).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub(in crate::telemetry_dashboard) struct StateLooks {
+    pub open: OpenLook,
+    pub closed: ClosedLook,
+    pub unknown: Desaturated,
+    pub disabled: Desaturated,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub(in crate::telemetry_dashboard) struct RoleTable {
+    pub states: StateLooks,
+    /// Command → role, for a station that serves no role.
+    pub command_roles: BTreeMap<String, String>,
     /// Section id → role, for an action the station serves no role for.
     pub section_roles: BTreeMap<String, String>,
     /// Roles shown side by side (one section); the tests require them to
@@ -95,10 +152,21 @@ impl RoleTable {
     }
 
     /// The role a button shows: the station's when this table knows it,
+    /// else its command's (`command_roles`, a station that serves none),
     /// else its section's, else `neutral`.
-    pub fn resolve(&self, served: Option<&str>, section: Option<ActionSection>) -> &RoleEntry {
+    pub fn resolve(
+        &self,
+        served: Option<&str>,
+        cmd: &str,
+        section: Option<ActionSection>,
+    ) -> &RoleEntry {
         served
             .and_then(|role| self.get(role.trim()))
+            .or_else(|| {
+                self.command_roles
+                    .get(cmd.trim())
+                    .and_then(|role| self.get(role))
+            })
             .or_else(|| {
                 let section = ActionSection::of(section).id();
                 self.section_roles
@@ -113,9 +181,10 @@ impl RoleTable {
 /// The role key a button shows ([`RoleTable::resolve`]).
 pub(in crate::telemetry_dashboard) fn resolve_role(
     served: Option<&str>,
+    cmd: &str,
     section: Option<ActionSection>,
 ) -> &'static str {
-    ROLE_TABLE.resolve(served, section).role.as_str()
+    ROLE_TABLE.resolve(served, cmd, section).role.as_str()
 }
 
 /// Whether a theme is light, by its app background (the same rule as the
@@ -134,17 +203,160 @@ pub(in crate::telemetry_dashboard) fn theme_is_light(app_background: &str) -> bo
     }
 }
 
+/// `#rrggbb` (or `#rgb`) as channels.
+pub(in crate::telemetry_dashboard) fn rgb(hex: &str) -> (u8, u8, u8) {
+    let hex = hex.trim().trim_start_matches('#');
+    let at = |i: usize, len: usize| {
+        let v = u8::from_str_radix(hex.get(i * len..i * len + len).unwrap_or("0"), 16).unwrap_or(0);
+        if len == 1 { v * 17 } else { v }
+    };
+    let len = if hex.len() == 3 { 1 } else { 2 };
+    (at(0, len), at(1, len), at(2, len))
+}
+
+/// `a` mixed `t` of the way toward `b` in sRGB, as `#rrggbb` (the watches
+/// use the same rule, WatchCore/Wear `actionMix`).
+pub(in crate::telemetry_dashboard) fn mix(a: &str, b: &str, t: f64) -> String {
+    let (a, b) = (rgb(a), rgb(b));
+    let one = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * t).round() as u8;
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        one(a.0, b.0),
+        one(a.1, b.1),
+        one(a.2, b.2)
+    )
+}
+
+/// `colour` mixed `t` of the way toward its grey (0.299 R + 0.587 G +
+/// 0.114 B), as `#rrggbb` (WatchCore/Wear `actionDesaturate`).
+pub(in crate::telemetry_dashboard) fn desaturate(colour: &str, t: f64) -> String {
+    let (r, g, b) = rgb(colour);
+    let grey = (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)).round() as u8;
+    mix(colour, &format!("#{grey:02x}{grey:02x}{grey:02x}"), t)
+}
+
+fn rgba(hex: &str, alpha: f64) -> String {
+    let (r, g, b) = rgb(hex);
+    format!("rgba({r},{g},{b},{alpha})")
+}
+
+/// The state of a button's output, which sets its brightness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::telemetry_dashboard) enum OutputState {
+    /// No output state (a plain command): its role's colours.
+    None,
+    /// Confirmed on/open, or its sequence runs, paused or completed.
+    Open,
+    /// Confirmed off/closed, or its sequence idle.
+    Closed,
+    /// A physical or network output nothing has confirmed.
+    Unknown,
+}
+
+impl OutputState {
+    /// From [`TileState`]: `actuated` and `unconfirmed`.
+    pub fn of(actuated: Option<bool>, unconfirmed: bool) -> Self {
+        match actuated {
+            Some(true) => Self::Open,
+            Some(false) => Self::Closed,
+            None if unconfirmed => Self::Unknown,
+            None => Self::None,
+        }
+    }
+
+    /// The watch snapshot's `output` key (absent for `None`).
+    pub fn key(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Open => Some("open"),
+            Self::Closed => Some("closed"),
+            Self::Unknown => Some("unknown"),
+        }
+    }
+}
+
+/// One button's colours in one state.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::telemetry_dashboard) struct StateLook {
+    pub fill: String,
+    pub border: String,
+    pub text: String,
+    /// Lit from behind: the inner glow and outer bloom in `border`.
+    pub glow: bool,
+}
+
+/// The one rule for a button's colours (the table's `states`): open is
+/// lit from behind from the enabled colours whatever the permissions say
+/// (the state shows on a disabled button too), a disabled button that is
+/// not open its role's disabled colours desaturated, closed the enabled
+/// fill dimmed toward the page, unknown that fill greyed, a plain command
+/// its enabled colours. Abort keeps its enabled colours in every state.
+pub(in crate::telemetry_dashboard) fn state_look(
+    role: &RoleEntry,
+    light: bool,
+    enabled: bool,
+    state: OutputState,
+) -> StateLook {
+    let looks = &ROLE_TABLE.states;
+    let on = role.colours(light, true);
+    let plain = |fill: String| StateLook {
+        fill,
+        border: on.border.clone(),
+        text: on.text.clone(),
+        glow: false,
+    };
+    if role.is_danger() {
+        return StateLook {
+            glow: state == OutputState::Open,
+            ..plain(on.fill.clone())
+        };
+    }
+    if state == OutputState::Open {
+        return StateLook {
+            glow: true,
+            ..plain(mix(&on.fill, &on.border, looks.open.fill_mix.get(light)))
+        };
+    }
+    if !enabled {
+        let off = role.colours(light, false);
+        let t = looks.disabled.desaturate;
+        return StateLook {
+            fill: desaturate(&off.fill, t),
+            border: desaturate(&off.border, t),
+            text: desaturate(&off.text, t),
+            glow: false,
+        };
+    }
+    let page = if light { "#ffffff" } else { "#000000" };
+    let closed = || mix(&on.fill, page, looks.closed.dim.get(light));
+    match state {
+        OutputState::Closed => plain(closed()),
+        OutputState::Unknown => plain(desaturate(&closed(), looks.unknown.desaturate)),
+        _ => plain(on.fill.clone()),
+    }
+}
+
 /// The card's inline colour variables (`.gs26-action-card` in
-/// actions_tab.css reads them).
+/// actions_tab.css reads them): its colours for its state ([`state_look`])
+/// and the inner glow and outer bloom in its border colour, which the CSS
+/// draws only while open (`is-on`) and for Abort's bloom. Always the same
+/// properties, so a state change rewrites values, never leaves a stale one.
 pub(in crate::telemetry_dashboard) fn card_style(
     role: &RoleEntry,
     light: bool,
     enabled: bool,
+    state: OutputState,
 ) -> String {
-    let colours = role.colours(light, enabled);
+    let look = state_look(role, light, enabled, state);
+    let open = &ROLE_TABLE.states.open;
+    let glow = format!(
+        "--gs26-role-glow-inner:{};--gs26-role-glow:{};",
+        rgba(&look.border, open.inner_glow_alpha.get(light)),
+        rgba(&look.border, open.bloom_alpha.get(light)),
+    );
     format!(
-        "--gs26-role-fill:{};--gs26-role-border:{};--gs26-role-text:{};--gs26-role-border-width:{}px;",
-        colours.fill, colours.border, colours.text, role.border_width
+        "--gs26-role-fill:{};--gs26-role-border:{};--gs26-role-text:{};--gs26-role-border-width:{}px;{glow}",
+        look.fill, look.border, look.text, role.border_width,
     )
 }
 

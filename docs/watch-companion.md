@@ -486,8 +486,10 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
 * **Button colours.** The watch tiles use the phone's Actions-tab
   colours and states (Apple and Wear alike). Colour: each action's role
   (GroundStation26 `sequences::control_role`, served per action as `role`;
-  the phone resolves it, falling back to the section's role, and sends it
-  as the page action's `role`) looked up in the one shared table
+  the phone resolves it and sends it as the page action's `role`; a
+  station that serves none, built before it did, gets the table's
+  `command_roles` copy of that rule, then the section's role, so its valves
+  still differ instead of all showing `neutral` grey) looked up in the one shared table
   `watch/action-roles.json`: `danger` (Abort), one role per valve by
   function (`valve_dump`, `valve_vent`, `valve_pilot`, `valve_nitrogen`,
   `valve_nitrous`, `fill_lines`), `fill_sequence`, `ignition`, `fc`,
@@ -498,10 +500,30 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   and `ActionRolesTests` / `ActionRolesTest` read the file again. State:
   an enabled tile has its role's full fill, border and text; a disabled one
   the same hue dimmed (darker fill, border and text, never opacity alone);
-  a lit tile (`active`: output confirmed on/open, sequence running or done,
-  the phone's `tile_style::tile_state`, also on the direct link) has a
-  wider border and an inner ring; Abort keeps a wider border and is never
-  dimmed. While the Actions lock holds a button it keeps its enabled
+  the tile's brightness follows its output's state, never the border
+  alone (the table's `states`; the phone's `tile_style::state_look`,
+  WatchCore/Wear `actionTileLook`; state from `tile_style::tile_state`,
+  sent as `active` and `output`):
+  **open** (output confirmed on/open, sequence running, paused or done) is
+  lit from behind in its role colour: the enabled fill mixed 20 % toward
+  its border, a soft inner glow of the border colour (alpha 0.5 dark, 0.4
+  light) and an outer bloom of it (0.6 dark, 0.45 light), shown on a
+  disabled button too (the state shows whatever the permissions);
+  **closed** (confirmed off/closed, sequence idle) the same colour clearly
+  dimmer: the enabled fill mixed toward the page (black 35 % in dark
+  themes and on the watches, white 50 % in light themes), no glow;
+  **unknown** (a valve or network output nothing has confirmed) that dim
+  fill greyed (mixed 60 % toward its grey, 0.299 R + 0.587 G + 0.114 B),
+  a dashed border and the "Unconfirmed" badge, never the open look;
+  **disabled** (and not open) dimmer still and desaturated: the role's
+  disabled colours mixed 50 % toward their grey. A plain command (no
+  output state) shows its role's enabled colours. The phone and web app
+  draw it in CSS (`.gs26-action-card.is-on`: `inset 0 0 10px` glow,
+  `0 0 16px 2px` bloom; `.is-off`; `.is-unknown` dashed); Apple a blurred
+  inner stroke and a shadow in the border colour, Wear stepped 1 dp inner
+  and outer glow rings fading out over 6 dp, both behind the name, and a
+  dashed border for unknown. Abort keeps its colours in every state, a
+  wider border and a red bloom (wider while lit). While the Actions lock holds a button it keeps its enabled
   colours at 0.8 opacity with the lock badge, so locked never looks like
   disabled (`actionTileLook`). The phone's state badge (`badge`) goes on
   its own line under the name, in the tile's text colour, only where the
@@ -517,7 +539,11 @@ Ground test, Fill system, Launch, FC, AV bay, Recovery, Testing, Other.
   between roles shown side by side (and Abort against every role) under
   normal vision and simulated protanopia, deuteranopia and tritanopia
   (Machado 2009); Abort the widest border and the fill that stands off the
-  page most. Section headers are unchanged.
+  page most; text ≥ 4.5:1 in every output state (open under the inner
+  glow's edge); open vs closed fill luminance ratio ≥ 1.5 with closed
+  nearer the page; disabled nearer the page than closed (≥ 1.1) and less
+  saturated; unknown never open (no glow, fill ≥ 1.5 from open). Section
+  headers are unchanged.
 * Every press needs a confirmation on the watch. Tapping a button expands it
   into Cancel and Confirm and shows what will be sent: the name and "Sends
   <command>" (the exact GS command name); the Confirm button carries the
@@ -661,11 +687,13 @@ Snapshot (phone → watch), abridged:
   permitted actions (`cmd`, `label`, `abort`, `section` label, `role`,
   optional `confirm:{title, message, button}`); `actions` holds the station's enable
   state (and `reason` when disabled) of every action on them, with
-  `active: true` while the button is lit and the Actions tab's `badge`
-  ("Complete", "Unconfirmed", "Disabled", ...) when it shows one (both
-  absent otherwise; see "Button colours"). An older watch ignores `role`,
-  `active` and `badge`; a newer watch reading an older phone colours by
-  `abort` alone (`danger` / `neutral`) and shows no badge. Both are
+  `active: true` while the button is lit, `output` (`open`, `closed` or
+  `unknown`: the output's state, which sets the tile's brightness) and the
+  Actions tab's `badge` ("Complete", "Unconfirmed", "Disabled", ...) when
+  it shows one (all absent otherwise; see "Button colours"). An older watch
+  ignores `role`, `active`, `output` and `badge`; a newer watch reading an
+  older phone colours by `abort` alone (`danger` / `neutral`), lights
+  `active` and shows the rest plain, without a badge. Both are
   absent/empty when no page has actions. The dashboard page carries its
   resolved highlights (the user's or the station's defaults); the Actions
   page carries every watch action that is not hidden, the ones the account

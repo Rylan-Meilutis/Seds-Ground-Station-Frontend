@@ -28,6 +28,19 @@ public enum ActionRoles {
     public static let danger = "danger"
     public static let neutral = "neutral"
 
+    // Brightness follows the output's state (`watch/action-roles.json`
+    // `states`, dark themes: the watches use the dark table). Open: lit
+    // from behind, the enabled fill mixed toward the border, a soft inner
+    // glow and an outer bloom of the border colour. Closed: the enabled
+    // fill mixed toward black. Unknown: that fill greyed (never open).
+    // Disabled: the disabled colours greyed.
+    public static let openFillMix = 0.2
+    public static let innerGlowAlpha = 0.5
+    public static let bloomAlpha = 0.6
+    public static let closedDim = 0.35
+    public static let unknownDesaturate = 0.6
+    public static let disabledDesaturate = 0.5
+
     /// `watch/action-roles.json` `roles`, in its order.
     public static let all: [ActionRole] = [
         ActionRole(key: "danger", borderWidth: 2, dark: [0xC51E21, 0xFE655A, 0xFEEDEB, 0xC51E21, 0xFE655A, 0xFEEDEB], light: [0xCC2827, 0x94020D, 0xFFFBFA, 0xCC2827, 0x94020D, 0xFFFBFA]),
@@ -64,9 +77,13 @@ public struct ActionTileLook: Equatable {
     public var borderWidth: Double
     /// 1, or a slight dim while the Actions lock holds the button.
     public var opacity: Double
-    /// Lit (output confirmed on/open, sequence running or done): an inner
-    /// ring in the border colour.
-    public var ring: Bool
+    /// Lit (output confirmed on/open, sequence running or done): lit from
+    /// behind, `fill` already the brighter lit fill; the view adds a soft
+    /// inner glow (`ActionRoles.innerGlowAlpha`) and an outer bloom
+    /// (`ActionRoles.bloomAlpha`) in the border colour. No ring.
+    public var glow: Bool
+    /// Unknown state (nothing confirmed the output): a dashed border.
+    public var dashed: Bool
     /// The lock glyph (the Actions lock, not the station, holds it).
     public var lockBadge: Bool
     /// The phone's state badge ("Complete", "Unconfirmed", "Disabled", ...).
@@ -78,23 +95,66 @@ public struct ActionTileLook: Equatable {
 /// like disabled.
 public let actionLockedOpacity = 0.8
 
-/// The one rule for a tile's look (the phone's `tile_style::card_style` plus
-/// the watch's lock): `enabled` from `actionButton` once unlocked (`state`
-/// enabled, or `locked`), the role's full colours when enabled, the same hue
-/// dimmed when disabled. Abort (`danger`) never looks disabled or locked and
-/// keeps its wider border. Watches use the dark table (`light` false).
+/// The one rule for a tile's look (the phone's `tile_style::state_look`
+/// plus the watch's lock): brightness follows the output's state (`active`
+/// or the phone's `output`: `open`, `closed`, `unknown`): open lit from
+/// behind whatever the permissions, a disabled button that is not open
+/// (`state` neither enabled nor locked) its role's disabled colours greyed,
+/// closed the enabled fill dimmed, unknown that fill greyed with a dashed
+/// border, a plain command its enabled colours. Locked keeps its state's
+/// colours with the lock and 0.8 opacity, never the disabled look. Abort
+/// (`danger`) never dims and keeps its wider border. Watches use the dark
+/// table (`light` false).
 public func actionTileLook(role: ActionRole, state: ActionButtonState, active: Bool, badge: String?,
-                           light: Bool = false) -> ActionTileLook {
+                           output: String? = nil, light: Bool = false) -> ActionTileLook {
     let danger = role.key == ActionRoles.danger
     let usable = danger || state.enabled || state.locked
     let colours = light ? role.light : role.dark
-    let base = usable ? 0 : 3
     let locked = state.locked && !danger
-    return ActionTileLook(fill: colours[base], border: colours[base + 1], text: colours[base + 2],
-                          borderWidth: role.borderWidth + (active ? 1 : 0),
+    // The output's state (the phone's `tile_style::state_look`): lit (`active`)
+    // wins, then the phone's `output`; an older phone sends only `active`.
+    let open = active || output == "open"
+    var fill = colours[0], border = colours[1], text = colours[2]
+    var dashed = false
+    if danger {
+        // Abort never dims.
+    } else if open {
+        fill = actionMix(colours[0], colours[1], ActionRoles.openFillMix)
+    } else if !usable {
+        let t = ActionRoles.disabledDesaturate
+        fill = actionDesaturate(colours[3], t)
+        border = actionDesaturate(colours[4], t)
+        text = actionDesaturate(colours[5], t)
+    } else if output == "closed" || output == "unknown" {
+        fill = actionMix(colours[0], light ? 0xFFFFFF : 0x000000, ActionRoles.closedDim)
+        if output == "unknown" {
+            fill = actionDesaturate(fill, ActionRoles.unknownDesaturate)
+            dashed = true
+        }
+    }
+    return ActionTileLook(fill: fill, border: border, text: text,
+                          borderWidth: role.borderWidth,
                           opacity: locked ? actionLockedOpacity : 1,
-                          ring: active, lockBadge: locked,
+                          glow: open, dashed: dashed, lockBadge: locked,
                           badge: badge.flatMap { $0.isEmpty ? nil : $0 })
+}
+
+/// `a` mixed `t` of the way toward `b` in sRGB (0xRRGGBB; the phone's
+/// `tile_style::mix`).
+public func actionMix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+    func channel(_ shift: UInt32) -> UInt32 {
+        let x = Double((a >> shift) & 0xFF), y = Double((b >> shift) & 0xFF)
+        return UInt32((x + (y - x) * t).rounded()) << shift
+    }
+    return channel(16) | channel(8) | channel(0)
+}
+
+/// `colour` mixed `t` of the way toward its grey (0.299 R + 0.587 G +
+/// 0.114 B; the phone's `tile_style::desaturate`).
+public func actionDesaturate(_ colour: UInt32, _ t: Double) -> UInt32 {
+    let r = Double((colour >> 16) & 0xFF), g = Double((colour >> 8) & 0xFF), b = Double(colour & 0xFF)
+    let grey = UInt32((0.299 * r + 0.587 * g + 0.114 * b).rounded())
+    return actionMix(colour, grey << 16 | grey << 8 | grey, t)
 }
 
 /// WCAG relative luminance of 0xRRGGBB (for the tests and anyone checking a look).

@@ -596,14 +596,15 @@ pub fn ActionsTab(
                                                         let sequence_label = tile.sequence_label;
                                                         let badge_visibility = if tile.badge.is_some() { "visible" } else { "hidden" };
                                                         let badge_label = tile.badge.unwrap_or("Disabled");
-                                                        let role = super::tile_style::ROLE_TABLE.resolve(action.role.as_deref(), action.section);
-                                                        let role_style = super::tile_style::card_style(role, theme_light, enabled);
+                                                        let role = super::tile_style::ROLE_TABLE.resolve(action.role.as_deref(), &action.cmd, action.section);
+                                                        let output_state = super::tile_style::OutputState::of(actuated, unconfirmed);
+                                                        let role_style = super::tile_style::card_style(role, theme_light, enabled, output_state);
                                                         let progress_animation = progress.as_ref().map(|p| p.animation).unwrap_or("");
                                                         let progress_state = progress.as_ref().map(|p| p.state).unwrap_or("");
                                                         let progress_detail = progress.as_ref().map(|p| p.detail.clone()).unwrap_or_default();
                                                         let progress_busy = progress.as_ref().is_some_and(|p| p.busy);
                                                         let command_source = format!("action:{}", action.cmd);
-                                                        let card_class = action_card_class(role.is_danger(), enabled, actuated, sequence.is_some() || progress_busy);
+                                                        let card_class = action_card_class(role.is_danger(), output_state, sequence.is_some() || progress_busy);
                                                         let animation = action_animation_style(enabled, blink, actuated);
                                                         rsx! {
                                                           div { class: "gs26-action-cell",

@@ -239,6 +239,8 @@ data class ActionState(
     val reason: String? = null,
     val active: Boolean = false,
     val badge: String? = null,
+    /** The output's state (`open`, `closed`, `unknown`), absent for a plain command and from an older phone. */
+    val output: String? = null,
 )
 
 @Serializable

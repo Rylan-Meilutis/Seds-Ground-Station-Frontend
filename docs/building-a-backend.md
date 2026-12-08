@@ -588,9 +588,15 @@ A button's colours come from its `role`, a key of the app's one colour table
 `valve_pilot`, `valve_nitrogen`, `valve_nitrous`, `fill_lines`,
 `fill_sequence`, `ignition`, `fc`, `av_bay`, `recovery`, `testing` or
 `neutral`. Serve only the key; without one (or with a key the app does not
-know) the button takes its `section`'s role. Each role has a full-brightness
+know) the button takes the table's role for its command (`command_roles`,
+GroundStation26's own commands), else its `section`'s role. Each role has a full-brightness
 look for an enabled button and the same hue dimmed for a disabled one, in
-dark and light themes. `border`, `bg` and `fg` are still required but no
+dark and light themes. Its brightness follows its output's state from
+the action policy (`actuated`, sequence progress): open (confirmed on/open,
+sequence running or done) glows from behind in its role colour, closed is
+clearly dimmer, an output nothing has confirmed is dim and greyed with a
+dashed border, and a disabled button that is not open is dimmer still and
+desaturated. `border`, `bg` and `fg` are still required but no
 longer colour the Actions tab.
 
 Each Actions-tab section (`section`) is laid out as one continuous grid in

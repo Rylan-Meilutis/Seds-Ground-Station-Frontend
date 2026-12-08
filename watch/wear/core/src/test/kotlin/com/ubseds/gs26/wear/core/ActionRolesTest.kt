@@ -2,6 +2,7 @@ package com.ubseds.gs26.wear.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -98,14 +99,56 @@ class ActionRolesTest {
     }
 
     @Test
-    fun rolesFallBackAndLitTilesGetARing() {
+    fun rolesFallBackAndBrightnessFollowsTheOutputState() {
         assertEquals("danger", ActionRoles.role(null, abort = true).key)
         assertEquals("neutral", ActionRoles.role("no_such_role", abort = false).key)
         val dump = ActionRoles.role("valve_dump", abort = false)
         assertEquals("valve_dump", dump.key)
         val lit = actionTileLook(dump, enabled, active = true, badge = "")
-        assertTrue(lit.ring && lit.borderWidth > dump.borderWidth)
+        assertTrue(lit.glow)
+        assertEquals("no wider border or ring", dump.borderWidth, lit.borderWidth)
         assertNull(lit.badge)
+        // The table's dark `states` values.
+        val states = Json.parseToJsonElement(tableFile().readText()).jsonObject["states"]!!.jsonObject
+        fun value(vararg path: String): Double {
+            var e: JsonElement = states
+            for (k in path) e = e.jsonObject[k]!!
+            return e.jsonPrimitive.double
+        }
+        assertEquals(value("open", "fill_mix", "dark"), ActionRoles.OPEN_FILL_MIX, 0.0)
+        assertEquals(value("open", "inner_glow_alpha", "dark"), ActionRoles.INNER_GLOW_ALPHA, 0.0)
+        assertEquals(value("open", "bloom_alpha", "dark"), ActionRoles.BLOOM_ALPHA, 0.0)
+        assertEquals(value("closed", "dim", "dark"), ActionRoles.CLOSED_DIM, 0.0)
+        assertEquals(value("unknown", "desaturate"), ActionRoles.UNKNOWN_DESATURATE, 0.0)
+        assertEquals(value("disabled", "desaturate"), ActionRoles.DISABLED_DESATURATE, 0.0)
+        for (role in ActionRoles.all.filter { it.key != ActionRoles.DANGER }) {
+            val open = actionTileLook(role, enabled, active = true, badge = null, output = "open")
+            val closed = actionTileLook(role, enabled, active = false, badge = null, output = "closed")
+            val unknown = actionTileLook(role, enabled, active = false, badge = null, output = "unknown")
+            val off = actionTileLook(role, disabled, active = false, badge = null, output = "closed")
+            // Open vs closed: the fill's brightness, not the border.
+            assertTrue(role.key, actionColourContrast(open.fill, closed.fill) >= 1.5)
+            assertTrue(role.key, actionColourLuminance(open.fill) > actionColourLuminance(closed.fill))
+            assertEquals(role.key, open.borderWidth, closed.borderWidth)
+            // Unknown: never open.
+            assertTrue(role.key, !unknown.glow && unknown.dashed && actionColourContrast(unknown.fill, open.fill) >= 1.5)
+            // Disabled: dimmer still.
+            assertTrue(role.key, actionColourLuminance(off.fill) < actionColourLuminance(closed.fill))
+            // Open shows on a disabled button too; locked is not disabled.
+            assertEquals(role.key, open, actionTileLook(role, disabled, active = true, badge = null, output = "open"))
+            val held = actionTileLook(role, locked, active = false, badge = null, output = "closed")
+            assertEquals(role.key, closed.fill, held.fill)
+            assertNotEquals(role.key, off.fill, held.fill)
+            // Text readable in every state (open under the inner glow's edge).
+            val underText = actionMix(open.fill, open.border, ActionRoles.INNER_GLOW_ALPHA * 0.1)
+            assertTrue(role.key, actionColourContrast(open.text, underText) >= 4.5)
+            for (look in listOf(closed, unknown, off)) assertTrue(role.key, actionColourContrast(look.text, look.fill) >= 4.5)
+        }
+        // Abort never dims.
+        val abort = ActionRoles.role("danger", abort = true)
+        for (output in listOf(null, "open", "closed", "unknown")) {
+            assertEquals(abort.dark[0], actionTileLook(abort, disabled, active = false, badge = null, output = output).fill)
+        }
     }
 
     @Test

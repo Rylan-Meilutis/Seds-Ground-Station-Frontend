@@ -159,14 +159,16 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
         "visible"
     };
     // Coloured like its layout action (GroundStation `control_role`: testing).
-    let role = super::tile_style::ROLE_TABLE.resolve(Some("testing"), None);
+    let role = super::tile_style::ROLE_TABLE.resolve(Some("testing"), "AutoColdFlow", None);
+    // Lit while its sequence reports progress, else a plain command.
+    let state = super::tile_style::OutputState::of(progress.map(|_| true), false);
     let role_style = super::tile_style::card_style(
         role,
         super::tile_style::theme_is_light(&theme.app_background),
         enabled,
+        state,
     );
-    let class =
-        super::actions_tab::action_card_class(false, enabled, progress.map(|_| true), working);
+    let class = super::actions_tab::action_card_class(false, state, working);
     let title = if enabled {
         "Pressurizes with nitrogen to its own Cold Flow target, then isolates and waits. No ignition or countdown.".to_string()
     } else {

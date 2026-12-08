@@ -422,6 +422,11 @@ pub(in crate::telemetry_dashboard) fn states_with(
                 false,
             );
             state.active = tile.actuated == Some(true);
+            state.output = crate::telemetry_dashboard::tile_style::OutputState::of(
+                tile.actuated,
+                tile.unconfirmed,
+            )
+            .key();
             state.badge = tile.badge.map(str::to_owned);
             (a.cmd.clone(), state)
         })
@@ -803,6 +808,7 @@ mod tests {
                 active: false,
                 // Nothing confirmed the valve's position.
                 badge: Some("Unconfirmed".into()),
+                output: Some("unknown"),
             }
         );
         assert!(states["ToggleFlightBuzzer"].enabled);
@@ -867,6 +873,7 @@ mod tests {
                 reason: Some(REASON_SIGN_IN.into()),
                 active: false,
                 badge: Some("Disabled".into()),
+                output: None,
             }
         );
         assert!(token_commands(&s, &merged).is_empty());
