@@ -362,6 +362,18 @@ pub(super) fn monotonic_now_ms() -> f64 {
         .expect("browser performance.now must return milliseconds")
 }
 
+/// The time a render or effect judges freshness with: the monotonic clock,
+/// read now. `tick` is the periodic signal value the caller read only to be
+/// redrawn on schedule; it is never used as the time. A value stamped since
+/// the last tick (a response, a pushed status, a board receipt) would look
+/// received in the future against the tick's stored time and read as expired
+/// until the next tick: the "Current" / "Last reported (unverified)" and live
+/// / last-value flashes. Every freshness judgement made while drawing goes
+/// through here.
+pub(crate) fn judged_now_ms<T>(_tick: T) -> f64 {
+    monotonic_now_ms()
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 thread_local! {
     /// A test's simulated monotonic clock (this thread only); `None` reads the
@@ -382,6 +394,16 @@ pub(super) fn monotonic_now_ms() -> f64 {
     }
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+/// The station's UTC clock as this client estimates it: this client's wall
+/// clock less the offset measured from the station's `NetworkTime` frames
+/// (this client's clock when none has arrived yet). Compare station-stamped
+/// times with this, never with this client's own clock, which can be off the
+/// station's by any amount.
+pub(crate) fn station_now_estimate_ms() -> i64 {
+    current_wallclock_ms()
+        .saturating_sub(GRAPH_CLOCK_OFFSET_MS.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 #[inline]

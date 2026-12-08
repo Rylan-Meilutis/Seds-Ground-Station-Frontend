@@ -56,7 +56,7 @@ pub(in crate::telemetry_dashboard) fn ModeRequestNotice(theme: ThemeConfig) -> E
         return rsx! {};
     };
     let observed = observer::OBSERVED.read();
-    let now = *observer::CLOCK.read();
+    let now = super::judged_now_ms(*observer::CLOCK.read());
     let applied = observed.as_ref().is_some_and(|o| {
         o.current(now)
             && contract::applied_by(&notice.request, &notice.target, &o.value, o.received, now)
@@ -265,7 +265,7 @@ pub(in crate::telemetry_dashboard) fn StationModeSettings(
         message: use_signal(String::new),
     };
     let observed = observer::OBSERVED.read().clone();
-    let now = *observer::CLOCK.read();
+    let now = super::judged_now_ms(*observer::CLOCK.read());
     let mut sync = controls.clone();
     use_effect(move || {
         let observed = observer::OBSERVED.read().clone();
@@ -273,8 +273,7 @@ pub(in crate::telemetry_dashboard) fn StationModeSettings(
         // the actual monotonic time: CLOCK can trail a review prepared since
         // its last tick, and a review "received in the future" reads as
         // expired, closing it before the operator can confirm.
-        let _tick = *observer::CLOCK.read();
-        let now = super::monotonic_now_ms();
+        let now = super::judged_now_ms(*observer::CLOCK.read());
         if !sync.alive() {
             return;
         }

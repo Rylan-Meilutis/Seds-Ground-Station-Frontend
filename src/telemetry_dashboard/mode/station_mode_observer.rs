@@ -149,11 +149,6 @@ pub(in crate::telemetry_dashboard) fn admit_owned_response(
             raw["authority_id"].as_str(),
         );
     }
-    // The display clock moves to this completion before the observation is
-    // shown: `received` (taken when the request started) must never be newer
-    // than the `now` the banner and Settings judge it with, or every refresh
-    // would draw one frame as expired until the next tick.
-    advance_clock(super::monotonic_now_ms());
     match result.and_then(Snapshot::decode) {
         Ok(value) => {
             retire_applied_owner_if_needed();
@@ -207,18 +202,11 @@ pub(in crate::telemetry_dashboard) fn admit_owned_response(
     true
 }
 
-/// Moves the display clock forward to `now` (never back).
-fn advance_clock(now: f64) {
-    if *CLOCK.peek() < now {
-        *CLOCK.write() = now;
-    }
-}
-
 /// Whether the banner and the Settings line show the observed mode as current
-/// (`None` with no observation): the observation judged at the display clock.
+/// (`None` with no observation), judged as they judge it while drawing.
 #[cfg(test)]
 pub(in crate::telemetry_dashboard) fn displayed_current() -> Option<bool> {
-    let now = *CLOCK.peek();
+    let now = super::judged_now_ms(*CLOCK.peek());
     OBSERVED.peek().as_ref().map(|o| o.current(now))
 }
 
@@ -275,10 +263,11 @@ pub(in crate::telemetry_dashboard) fn tick(now: f64) {
     retire_applied_owner_if_needed();
     let _ = super::station_policy_context::tick(now);
     super::synchronize_mode_ingress_context();
-    // CLOCK only redraws the mode banner and notices; a hidden page
-    // skips that and catches up on its first visible tick.
+    // CLOCK only schedules redraws of the mode banner and notices (they
+    // judge with `judged_now_ms`); a hidden page skips that and catches up
+    // on its first visible tick.
     if super::dashboard_page_visible() {
-        advance_clock(now);
+        *CLOCK.write() = now;
     }
     // Retire accepted display based on current ownership, independently of
     // any late response. Retain same-owner expired observations as last known.
@@ -372,7 +361,7 @@ pub(in crate::telemetry_dashboard) fn StationModeObserver() -> Element {
         }
     });
     let current = OBSERVED.read().clone();
-    let now = *CLOCK.read();
+    let now = super::judged_now_ms(*CLOCK.read());
     let firmware_sim_reported = current
         .as_ref()
         .is_some_and(|o| o.value.current.as_ref().is_some_and(|c| c.firmware_sim));

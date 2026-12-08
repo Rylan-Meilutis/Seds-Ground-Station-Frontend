@@ -738,6 +738,5 @@ pub(super) fn use_board_age_clock() -> i64 {
         }
     });
     // New board receipts may be newer than the last timer signal.
-    let _tick = *now.read();
-    super::monotonic_now_ms() as i64
+    super::judged_now_ms(*now.read()) as i64
 }

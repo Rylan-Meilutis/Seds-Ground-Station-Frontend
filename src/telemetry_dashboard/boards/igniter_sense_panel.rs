@@ -54,7 +54,11 @@ pub(in crate::telemetry_dashboard) fn IgniterSensePanel(theme: ThemeConfig) -> E
     let epoch = *WS_EPOCH.read();
     let binding = ConnectionBinding::current();
     let mut timer = use_signal(|| 0_u32);
-    let _tick = *timer.read();
+    let matched = use_hook(|| {
+        std::rc::Rc::new(std::cell::RefCell::new(
+            None::<(LatestTelemetrySample, LatestTelemetrySample)>,
+        ))
+    });
     let mut session = use_signal(|| (epoch, binding.clone(), monotonic_now_ms()));
     use_effect(move || {
         let epoch = *WS_EPOCH.read();
@@ -90,15 +94,40 @@ pub(in crate::telemetry_dashboard) fn IgniterSensePanel(theme: ThemeConfig) -> E
             )
         })
         .unwrap_or_default();
-    let now = monotonic_now_ms();
+    let now = judged_now_ms(*timer.read());
     let owned = session.peek();
-    let elapsed = status
-        .as_ref()
-        .and_then(|row| row.live_received_mono_ms)
-        .filter(|received| owned.0 == epoch && owned.1 == binding && *received as f64 >= owned.2)
-        .and_then(|received| now.is_finite().then_some(now - received as f64))
-        .filter(|age| age.is_finite() && *age >= 0.0)
-        .map(|age| age.ceil() as u64);
+    let elapsed_of = |row: &LatestTelemetrySample| {
+        row.live_received_mono_ms
+            .filter(|received| {
+                owned.0 == epoch && owned.1 == binding && *received as f64 >= owned.2
+            })
+            .and_then(|received| now.is_finite().then_some(now - received as f64))
+            .filter(|age| age.is_finite() && *age >= 0.0)
+            .map(|age| age.ceil() as u64)
+    };
+    // A live status whose signal row has not arrived yet (the two can land
+    // in different batches) keeps showing the last matched pair for up to
+    // PAIR_HOLD_MS instead of flashing "waiting for matching ADC sample".
+    let (status, signal) = {
+        let mut held = matched.borrow_mut();
+        match (&status, &signal) {
+            (Some(st), Some(sg)) if igniter_sense_model::same_sample(&st.values, &sg.values) => {
+                *held = Some((st.clone(), sg.clone()));
+                (status, signal)
+            }
+            (Some(st), _) if igniter_sense_model::reports_live(&st.values) => match held.as_ref() {
+                Some((hs, hg))
+                    if elapsed_of(hs)
+                        .is_some_and(|age| age <= igniter_sense_model::PAIR_HOLD_MS) =>
+                {
+                    (Some(hs.clone()), Some(hg.clone()))
+                }
+                _ => (status, signal),
+            },
+            _ => (status, signal),
+        }
+    };
+    let elapsed = status.as_ref().and_then(elapsed_of);
     let data = igniter_sense_model::view(
         status
             .as_ref()
@@ -109,7 +138,7 @@ pub(in crate::telemetry_dashboard) fn IgniterSensePanel(theme: ThemeConfig) -> E
             .map(|row| row.values.as_ref())
             .unwrap_or_default(),
         elapsed,
-        u64::try_from(current_wallclock_ms()).ok(),
+        u64::try_from(station_now_estimate_ms()).ok(),
     );
     let capability = igniter_sense_model::capability(
         status
@@ -129,7 +158,7 @@ pub(in crate::telemetry_dashboard) fn IgniterSensePanel(theme: ThemeConfig) -> E
                 span {"Current: {data.amps}"}
             }
             small {style:"display:block;margin-top:6px;color:{theme.text_muted};",
-                if data.counts=="—" && data.volts=="—" {"Signal unconfirmed"}else{"Last reported signal"}
+                if data.counts=="—" && data.volts=="—" {"Signal unconfirmed"}else if data.label=="Live measured signal" {"Live signal"}else{"Last reported signal"}
             }
             crate::telemetry_dashboard::RememberedDetails { section_id: "boards.igniter_sense.signal_details", style:"margin-top:8px;", summary_style: "cursor:pointer;min-height:44px;display:flex;align-items:center;", summary: rsx! { "Signal details"},
                 div {role:"status","{data.label}"}

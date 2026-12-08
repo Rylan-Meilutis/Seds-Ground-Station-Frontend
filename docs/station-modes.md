@@ -67,10 +67,10 @@ The Settings mode line reads "Current:" while the last answer is within its
 `valid_for_ms`, and "Last reported (unverified):" only once it is not. The
 client rereads the status every 2 s over HTTP, or, when the station pushes
 `/api/station-modes` over `/ws`, on each pushed change and at least every 3 s,
-so a station that keeps answering never lets it lapse. The display clock moves
-to each answer's arrival before the answer is drawn: the request time the TTL
-counts from is never newer than the time it is judged at, so a refresh never
-draws an expired frame. While the socket reconnects or carries no frames, the
+so a station that keeps answering never lets it lapse. The line is judged with
+the monotonic clock read while drawing (`judged_now_ms`), never with the
+observer's 100 ms tick: the request time the TTL counts from is never newer
+than the time it is judged at, so a refresh never draws an expired frame. While the socket reconnects or carries no frames, the
 pushed status is a local stand-in, not an answer: the client skips it rather
 than marking the mode unverified, and the line turns unverified when the last
 real answer's `valid_for_ms` runs out. A refusal or a failed HTTP read still

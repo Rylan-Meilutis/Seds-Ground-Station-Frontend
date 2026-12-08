@@ -113,8 +113,7 @@ pub(in crate::telemetry_dashboard) fn AutoColdFlow(
     let observed = status();
     // A response can arrive between periodic ticks. The tick only schedules
     // rendering; it must not make a newly received observation appear future-dated.
-    let _clock_tick = clock();
-    let render_now = super::monotonic_now_ms();
+    let render_now = super::judged_now_ms(clock());
     let primary = auth::current_status().station_role.as_deref() != Some("rrls");
     let connected = *super::WS_CONNECTED_SIGNAL.read();
     let current_binding = observed.current_binding();

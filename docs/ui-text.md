@@ -25,6 +25,26 @@ the installed base only; flashing resets the board"), the HITL retraction
 note from the station, "Disconnected from Ground Station" on Network Topology.
 Why a control is disabled is a short `.gs-disabled-reason` beside it.
 
+## Live, last value and unverified states do not flicker
+
+A reading, status or mode shows as live or current while the station keeps
+answering, and as a last value, stale or unverified only once it really is.
+Two rules keep a drawn frame from flipping between them:
+
+- A periodic signal (the mode observer's `CLOCK`, a panel's timer) only
+  schedules redraws. Freshness is judged with `judged_now_ms`, the monotonic
+  clock read while drawing, never with the tick's stored time: a value stamped
+  since the last tick would otherwise look received in the future and read as
+  expired until the next tick.
+- A time stamped by the station is compared with the station's clock as this
+  client estimates it (`station_now_estimate_ms`, from `NetworkTime`), never
+  with this device's own clock, which can be off the station's by any amount.
+  The igniter current-sense panel uses it, and holds the last matched status
+  and ADC sample for up to a second while a new status waits for its sample.
+
+`tests/live-freshness-browser.mjs` runs 60 s of live data on a client 400 ms
+off the station and fails on any last-value or unverified frame.
+
 ## Empty states
 
 One empty state per section (`.gs-empty`), never one per card: the Dashboard

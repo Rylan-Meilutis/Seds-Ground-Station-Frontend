@@ -377,8 +377,7 @@ pub fn SequenceProgressHost(
     });
     // The periodic signal schedules expiry updates. Sample the actual clock after
     // reading a new response, rather than comparing it against an older tick.
-    let _clock_tick = clock();
-    let render_now = now_ms();
+    let render_now = super::judged_now_ms(clock()).max(0.0) as u64;
     let panels: Vec<_> = state
         .read()
         .panels()

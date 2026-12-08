@@ -119,8 +119,7 @@ pub fn ActionsTab(
     use_effect(move || {
         let observation = shared_sequence_status.read();
         let current_source = *super::WS_EPOCH.read();
-        let _tick = *sequence_now.read();
-        let now = super::monotonic_now_ms();
+        let now = super::judged_now_ms(*sequence_now.read());
         let mut confirmation = self_test_confirmation.peek().clone();
         let owner_retired = self_test_owner
             .peek()

@@ -27,11 +27,40 @@ fn owner(values: &[Option<f32>], start: usize) -> Option<[u16; 6]> {
     }
     Some(words)
 }
+/// How long the last matched status/signal pair keeps standing in for a newer
+/// live status whose own signal row has not arrived yet (the station sends
+/// the two together; a batch boundary or socket hop can split them).
+pub(super) const PAIR_HOLD_MS: u64 = 1_000;
+
+/// Whether a status row and a signal row describe the same ADC sample.
+pub(super) fn same_sample(status: &[Option<f32>], signal: &[Option<f32>]) -> bool {
+    owner(status, 4)
+        .zip(owner(signal, 3))
+        .is_some_and(|(a, b)| a == b)
+}
+
+/// Whether a status reports a live measurement (measured, or at the rail).
+pub(super) fn reports_live(status: &[Option<f32>]) -> bool {
+    matches!(finite(status, 0), Some(code) if code == 1.0 || code == 7.0)
+}
+
+/// How far a sample's station stamp may lead the station clock as this client
+/// estimates it before the stamp is treated as unusable. The estimate (the
+/// client clock minus the offset measured from `NetworkTime`) trails the true
+/// station clock by that frame's network delay, so a fresh sample can lead it
+/// by that much; that is delay, not a bad clock.
+pub(super) const STAMP_LEAD_TOLERANCE_MS: u64 = 1_000;
+
+/// `station_now_ms` is the station's UTC clock as this client estimates it
+/// ([`super::station_now_estimate_ms`]), never this client's own wall clock:
+/// a phone or laptop a few hundred ms off the station would otherwise see
+/// every sample "from the future" or old, and the label would flip between
+/// live and "last signal retained" with network jitter.
 pub(super) fn view(
     status: &[Option<f32>],
     signal: &[Option<f32>],
     live_elapsed_ms: Option<u64>,
-    client_utc_ms: Option<u64>,
+    station_now_ms: Option<u64>,
 ) -> View {
     let code = finite(status, 0)
         .filter(|n| n.fract() == 0.0 && (0.0..=8.0).contains(n))
@@ -46,12 +75,13 @@ pub(super) fn view(
         }
         Some(stamp)
     });
-    let transit = backend_utc.zip(client_utc_ms).and_then(|(backend, now)| {
+    let transit = backend_utc.zip(station_now_ms).and_then(|(backend, now)| {
         const FIRST: u64 = 1_577_836_800_000;
         const LAST: u64 = 4_102_444_800_000;
         ((FIRST..LAST).contains(&backend)
             && (FIRST..LAST).contains(&now)
-            && backend <= now.saturating_add(100))
+            && backend <= now.saturating_add(STAMP_LEAD_TOLERANCE_MS))
+        // A stamp just ahead of the estimate is network delay: age 0.
         .then_some(now.saturating_sub(backend))
     });
     let age = source_age
@@ -116,6 +146,8 @@ pub(super) fn view(
         amps,
     }
 }
+#[cfg(test)]
+mod live_sim;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +222,38 @@ mod tests {
         assert_eq!(
             view(&report, &[], Some(20), Some(NOW)).label,
             "Waiting for an owned ADC sample"
+        );
+    }
+    #[test]
+    fn pairing_follows_the_sample_identity() {
+        assert!(same_sample(&status(1.0, 0.0), &signal()));
+        let mut other = signal();
+        other[7] = Some(2.0);
+        assert!(!same_sample(&status(1.0, 0.0), &other));
+        assert!(reports_live(&status(1.0, 0.0)) && reports_live(&status(7.0, 0.0)));
+        assert!(!reports_live(&status(3.0, 0.0)) && !reports_live(&[]));
+    }
+    #[test]
+    fn a_sample_stamped_just_ahead_of_the_estimated_station_clock_stays_live() {
+        // The estimate trails the station by the NetworkTime frame's delay,
+        // so fresh samples can lead it by a few hundred ms: still live.
+        for lead in [0, 1, 99, 101, 250, 600, STAMP_LEAD_TOLERANCE_MS] {
+            assert_eq!(
+                view(&status(1.0, 0.0), &signal(), Some(50), Some(NOW - lead)).label,
+                "Live measured signal",
+                "{lead} ms lead"
+            );
+        }
+        assert_eq!(
+            view(
+                &status(1.0, 0.0),
+                &signal(),
+                Some(50),
+                Some(NOW - STAMP_LEAD_TOLERANCE_MS - 1)
+            )
+            .label,
+            "Source clock unavailable · last signal retained",
+            "a stamp far ahead of the station clock is a bad clock"
         );
     }
     #[test]
@@ -311,10 +375,17 @@ mod tests {
             .label
             .starts_with("Stale")
         );
+        // A stamp further ahead of the estimated station clock than network
+        // delay explains is a bad source clock.
         assert!(
-            view(&status(1.0, 0.0), &signal(), Some(0), Some(NOW - 1000))
-                .label
-                .starts_with("Source clock")
+            view(
+                &status(1.0, 0.0),
+                &signal(),
+                Some(0),
+                Some(NOW - STAMP_LEAD_TOLERANCE_MS - 1)
+            )
+            .label
+            .starts_with("Source clock")
         );
         assert!(
             view(&status(1.0, 0.0), &signal(), Some(0), None)
