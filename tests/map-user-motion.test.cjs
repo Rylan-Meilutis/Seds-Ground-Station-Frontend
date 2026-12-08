@@ -159,3 +159,17 @@ test('the browser compass is magnetic: the map adds the declination at the viewe
   run(c, 'handleOrientation({alpha:355});');
   assert(Math.abs(run(c, 'deviceHeadingDeg') - 354.1) < 1e-9, '360 - alpha, then true');
 });
+
+test('a native fix (window.__gs26_device_fix from map_tab.rs) gives the dot its speed and course', () => {
+  const c = runtime();
+  run(c, 'groundMap={getSource(){return null;},getBearing(){return 0;},jumpTo(){}};mapRuntimeActive=true;followUserEnabled=false;');
+  // The object native_device_fix_js writes, then the same position through updateGroundMapMarkers.
+  run(c, `window.__gs26_device_fix={latitude:${PAD.lat},longitude:${PAD.lon},altitude_m:null,accuracy_m:10,speed_mps:2,course_deg:90,at:${c.clock.now}};`);
+  run(c, `animateUserMarkerTo([${PAD.lat},${PAD.lon}]);`);
+  const p = run(c, `userMotionPositionAt(userMotionTrack,${c.clock.now + 1000})`);
+  assert(Math.abs(metres(p, PAD) - 2) < 0.01 && p.lon > PAD.lon, 'dead-reckons east at 2 m/s');
+  assert.notEqual(run(c, 'userMarkerAnimationFrame'), null, 'and draws frames while it does');
+  // A fix for another position is not this one's details.
+  run(c, `window.__gs26_device_fix.latitude=${PAD.lat + 1};animateUserMarkerTo([${PAD.lat + 5 / 111320},${PAD.lon}]);`);
+  assert.equal(run(c, 'userMotionTrack.fix.vEast'), 0);
+});

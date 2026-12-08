@@ -282,12 +282,14 @@ pub fn MapTab(
                         .unwrap_or(true);
                     if changed {
                         last_location = Some((lat, lon));
-                        native_user_gps.set(Some((lat, lon)));
+                        // Before the position: the map reads the fix's speed and course when the
+                        // position reaches it (static/ground_map/07_follow_camera.js).
                         js_eval(&native_device_fix_js(
                             lat,
                             lon,
                             crate::telemetry_dashboard::gps::latest_device_motion(),
                         ));
+                        native_user_gps.set(Some((lat, lon)));
                     }
                 }
 
@@ -304,12 +306,14 @@ pub fn MapTab(
                         .unwrap_or(true);
                     if changed {
                         last_location = Some((lat, lon));
-                        native_user_gps.set(Some((lat, lon)));
+                        // Before the position: the map reads the fix's speed and course when the
+                        // position reaches it (static/ground_map/07_follow_camera.js).
                         js_eval(&native_device_fix_js(
                             lat,
                             lon,
                             crate::telemetry_dashboard::gps::latest_device_motion(),
                         ));
+                        native_user_gps.set(Some((lat, lon)));
                     }
                 }
 
