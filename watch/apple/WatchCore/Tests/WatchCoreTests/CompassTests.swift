@@ -164,6 +164,32 @@ final class CompassTests: XCTestCase {
         }
     }
 
+    /// `rocket_arrow` vectors from watch/test-vectors.json (the Wear OS core
+    /// checks the same ones in ModelTest.kt `rocketArrowVectors`).
+    func testRocketArrowVectors() throws {
+        struct Case: Decodable { let name: String; let heading_true: Double?; let map_rotation: Double; let arrow: Double? }
+        struct Section: Decodable { let target: Target; let cases: [Case] }
+        struct Vectors: Decodable { let rocket_arrow: Section }
+        let packageDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = packageDir.appendingPathComponent("../../test-vectors.json").standardizedFileURL
+        let v = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url)).rocket_arrow
+        XCTAssertEqual(v.target.headingDeg ?? .nan, 40, accuracy: 1e-9)
+        XCTAssertEqual(v.target.headingSource, "attitude")
+        // Older snapshots carry no heading: a plain dot.
+        let plain = try JSONDecoder().decode(Target.self, from: Data(#"{"id":"rocket","lat":1.0,"lon":2.0}"#.utf8))
+        XCTAssertNil(plain.headingDeg)
+        XCTAssertNil(plain.headingSource)
+        for c in v.cases {
+            let got = Compass.markerArrowDeg(headingTrue: c.heading_true, mapRotationDeg: c.map_rotation)
+            if let want = c.arrow {
+                XCTAssertEqual(got ?? .nan, want, accuracy: 1e-9, c.name)
+            } else {
+                XCTAssertNil(got, c.name)
+            }
+        }
+    }
+
     func testLandingTargets() {
         XCTAssertTrue(Compass.isLandingTarget("landing_planned"))
         XCTAssertTrue(Compass.isLandingTarget("landing"))

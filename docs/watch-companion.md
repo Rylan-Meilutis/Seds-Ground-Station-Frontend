@@ -829,8 +829,9 @@ Snapshot (phone → watch), abridged:
   `heading_source` appear on the live `rocket` target only: `attitude` (the
   station's vehicle attitude, backend-contract.md "Vehicle attitude", also at
   rest on the pad) or, only without any attitude, `gps_course` (GPS_NAV's
-  ground velocity, at least 1 m/s, under 10 s old). The watch draws the rocket
-  as an arrow along it (turned with the map); without it, its plain dot. The
+  ground velocity, at least 1 m/s, under 10 s old). Both watches draw the
+  rocket as an arrow along it (turned with the map; WatchCore and the Wear core
+  `Compass.markerArrowDeg`, `rocket_arrow` vectors); without it, its plain dot. The
   phone (`snapshot.rs` `rocket_heading`) and GroundStation26 `/api/watch/status`
   follow the same rule.
 * `demo_offset:{north_m,east_m}` appears only in demo mode: the watch places

@@ -201,10 +201,16 @@ public struct Target: Decodable, Equatable {
     /// the last real fix. Absent (older phones/stations) means false.
     public var predicted: Bool
     public var demoOffset: DemoOffset?
+    /// The live rocket's heading (true compass degrees) for its map arrow:
+    /// the station's vehicle attitude (also at rest on the pad), else a GPS
+    /// course (`headingSource` `attitude` / `gps_course`). Absent: a plain dot.
+    public var headingDeg: Double?
+    public var headingSource: String?
 
     enum CodingKeys: String, CodingKey {
         case id, label, lat, lon, altM = "alt_m", ageMs = "age_ms", stale, source, fallback, predicted
         case demoOffset = "demo_offset"
+        case headingDeg = "heading_deg", headingSource = "heading_source"
     }
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +226,8 @@ public struct Target: Decodable, Equatable {
         fallback = c.soft(.fallback, false)
         predicted = c.soft(.predicted, false)
         demoOffset = c.softOptional(.demoOffset)
+        headingDeg = (c.softOptional(.headingDeg) as Double?).flatMap { $0.isFinite ? $0 : nil }
+        headingSource = c.softOptional(.headingSource)
     }
 }
 

@@ -613,6 +613,8 @@
       "age_ms": 3000,
       "alt_m": 1400.0,
       "fallback": false,
+      "heading_deg": 40.0,
+      "heading_source": "attitude",
       "id": "rocket",
       "label": "Rocket",
       "lat": 32.99,

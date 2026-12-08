@@ -92,6 +92,15 @@ public enum Compass {
                facingDeg: headingTrue.map { normalizeDeg($0 + mapRotationDeg) })
     }
 
+    /// The screen angle (degrees clockwise from up) of a target's own arrow
+    /// (the rocket's heading, true degrees) on a map turned `mapRotationDeg`;
+    /// nil without a heading (the marker stays a dot). Wear OS:
+    /// `Compass.markerArrowDeg`; `rocket_arrow` vectors.
+    public static func markerArrowDeg(headingTrue: Double?, mapRotationDeg: Double) -> Double? {
+        guard let h = headingTrue, h.isFinite else { return nil }
+        return normalizeDeg(h + mapRotationDeg)
+    }
+
     /// Length of the map arrow: up to 10 px short of the target marker
     /// (`targetPx` from the watch dot), at least 10 % and at most 20 % of the
     /// face's smaller side (`facePx`) so it always reads as an arrow.

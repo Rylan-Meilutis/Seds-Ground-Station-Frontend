@@ -344,7 +344,7 @@ struct CompassPage: View {
             guard Compass.wants(t.id, wanted: wanted), let p = Compass.position(of: t, watch: user?.position)
             else { return nil }
             return MapMarker(id: t.id, position: p, selected: t.id == selected.id, stale: t.stale,
-                             predicted: t.predicted, landing: Compass.isLandingTarget(t.id))
+                             predicted: t.predicted, landing: Compass.isLandingTarget(t.id), headingDeg: t.headingDeg)
         }
         let pivot = CGPoint(x: size.width / 2, y: size.height / 2 + centerOffsetY)
         let fit = fittedZoom(distanceM: selected.distanceM, user: user)

@@ -13,6 +13,9 @@ struct MapMarker: Equatable {
     /// A landing target (WatchCore `Compass.isLandingTarget`): a lavender
     /// point with a dark outline, the landing area's colours on the phone's map.
     var landing = false
+    /// The rocket's heading (true degrees, the target's `heading_deg`): an
+    /// arrow along it, turned with the map (WatchCore `Compass.markerArrowDeg`).
+    var headingDeg: Double? = nil
 }
 
 /// What the map shows: centre, zoom, rotation (degrees clockwise; the
@@ -228,6 +231,22 @@ struct MapBackground: View {
             let natural = icon.size, fit = radius * 1.3 / max(natural.width, natural.height, 1)
             let w = natural.width * fit, h = natural.height * fit
             context.draw(icon, in: CGRect(x: at.x - w / 2, y: at.y - h / 2, width: w, height: h))
+            return
+        }
+        if let arrowDeg = Compass.markerArrowDeg(headingTrue: m.headingDeg, mapRotationDeg: state.rotationDeg) {
+            // A heading: an arrow along it (the phone map's rocket glyph points the same way).
+            let len: CGFloat = m.selected ? 9 : 7.5
+            var arrow = Path()
+            arrow.move(to: CGPoint(x: 0, y: -len))
+            arrow.addLine(to: CGPoint(x: len * 0.62, y: len * 0.7))
+            arrow.addLine(to: CGPoint(x: 0, y: len * 0.32))
+            arrow.addLine(to: CGPoint(x: -len * 0.62, y: len * 0.7))
+            arrow.closeSubpath()
+            let turned = arrow.applying(CGAffineTransform(rotationAngle: CGFloat(arrowDeg * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: at.x, y: at.y)))
+            context.stroke(turned, with: .color(.black), style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+            context.fill(turned, with: .color(color(m.id).opacity(m.stale ? 0.5 : 1)))
+            if m.selected { context.stroke(turned, with: .color(.white), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)) }
             return
         }
         let radius: CGFloat = m.selected ? 6 : 4

@@ -1222,6 +1222,8 @@ mod tests {
         });
         i.motor =
             Some(serde_json::json!({"label": "Prediction (model estimate)", "margin_pct": 0.5}));
+        // The rocket's arrow (heading_deg, heading_source).
+        i.rocket_heading = Some((40.0, "attitude"));
         let built = serde_json::to_value(build(&i)).unwrap();
         let states = &built["actions"];
         assert_eq!(states["Dump"]["output"], "open");
